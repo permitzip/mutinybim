@@ -2917,7 +2917,7 @@ export default defineScript({
   {
     name: "drafting.editNote",
     summary:
-      "Changes or patches a text note (`edit_text_note`) on a view or sheet: either full `text`/`paragraphs`, OR targeted `replace: [{ old, new, all? }]`, `append`, `insertAt`, `removeParagraphs` (preserving bold/italic/size/list formatting without resending the whole note). Reads the content fingerprint automatically; refuses on concurrent conflict.",
+      "Changes or patches a text note (`edit_text_note`) on a view or sheet: either full `text`/`paragraphs`, OR targeted `replace: [{ old, new, all? }]`, `append`, `insertAt`, `removeParagraphs` (preserving bold/italic/size/list formatting without resending the whole note). Reads the content fingerprint automatically; refuses on concurrent conflict. A raw edit_text_note command takes the fingerprint, never the note's text.",
     signature: "editNote(ctx: ScriptContext, spec: DraftEditNoteSpec): void",
     example: layout(`    const detail = drafting.view(ctx, { name: "Edit Note Example", scale: 16 });\n    const n = drafting.note(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, text: "SEAL JOINTS\\nTEST TO 1 IN. WG" });\n    drafting.editNote(ctx, { note: n, replace: [{ old: "1 IN. WG", new: "2 IN. WG" }], append: "VERIFY WITH TAB REPORT" });`),
     topics: ["edit note", "patch note", "replace text", "edit note text", "change note", "reword note", "text note", "fingerprint", "expectedContent", "edit_text_note", "annotation"],
@@ -3132,6 +3132,20 @@ export default defineScript({
     signature: "featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string",
     example: layout(`    const pad = civil.featureLine(ctx, { name: "Building Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(10), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(40), elevation: units.ft(102), label: "FFE" }, { x: units.ft(10), y: units.ft(40), elevation: units.ft(102), label: "FFE" }] });\n    ctx.report("Pad", { pad });`),
     topics: ["civil", "grading", "feature line", "building pad", "curb", "swale", "ada", "daylight"],
+  },
+  {
+    name: "civil.terrainWallContact",
+    summary: "Declares which terrain must reach the left or right face of a straight wall, between two plan points along it. The points stay where they are in plan when the wall is later lengthened, moved or turned end for end. Supply an open design feature line with its own elevations, drawn within 5 mm of that face, to also check grade along it.",
+    signature: "terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string",
+    example: layout(`    civil.terrainWallContact(ctx, { id: "frontage", wallId: "wall-1", wallSide: "left", terrainId: "gs-site", from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(3000), y: units.mm(0) }, gradeLineId: "facade-design" });`, '{ levels: true, kinds: ["wall", "civil.grading_surface", "civil.feature_line"] }'),
+    topics: ["terrain", "grading", "exterior wall", "junctions"],
+  },
+  {
+    name: "civil.terrainWallFindings",
+    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. The contact check excludes door and window openings at the elevation of the terrain edge. The grade check compares elevations wherever the terrain reaches the wall face.",
+    signature: "terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown",
+    example: layout(`    ctx.report("Facade contact and grade", civil.terrainWallFindings(ctx, "frontage", units.mm(10)));`, '{ levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] }'),
+    topics: ["terrain", "grading", "exterior wall", "junctions"],
   },
   {
     name: "civil.buildGradingSurface",

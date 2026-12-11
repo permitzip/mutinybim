@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, resolveNecEdition, type NecEdition, type ProjectElectricalAdoption } from "@permitzip/bim-calc";
-import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { necElectricalRules } from "./calc/aggregation-rules";
@@ -58,28 +58,11 @@ export interface ModelElectricalCodeRecord {
  * (ignoring superseded/rejected records), matching `ctx.calc`.
  */
 export function readModelElectricalCodeRecord(model: Pick<ModelState, "elements">): ModelElectricalCodeRecord {
-  let adoption: ProjectElectricalAdoption | null = null;
-  let jurisdiction: string | null = null;
-  for (const el of elementsOfKind(model.elements, "determination")) {
-    const det = el.determination;
-    if (!det || det.status === "superseded" || det.status === "rejected") continue;
-    if (typeof det.key !== "string") continue;
-    if (det.key === "code_of_record.electrical" && !adoption) {
-      const editionText =
-        (typeof det.edition === "string" && det.edition.trim()) ||
-        (typeof det.value === "string" && det.value.trim()) ||
-        "";
-      if (editionText) {
-        adoption = {
-          codeName: typeof det.value === "string" && det.value.trim() ? det.value.trim() : "NEC",
-          edition: editionText,
-          status: "confirmed",
-        };
-      }
-    } else if (det.key === "jurisdiction" && !jurisdiction && typeof det.value === "string" && det.value.trim()) {
-      jurisdiction = det.value.trim();
-    }
-  }
+  const { jurisdiction, byDomain } = readActiveCodeAdoptions(model, { electrical: "NEC" });
+  const hit = byDomain.electrical;
+  const adoption: ProjectElectricalAdoption | null = hit
+    ? { codeName: hit.codeName, edition: hit.edition, status: hit.status }
+    : null;
   return { adoption, jurisdiction };
 }
 

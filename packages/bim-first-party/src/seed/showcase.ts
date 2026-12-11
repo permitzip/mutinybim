@@ -49,6 +49,7 @@ import {
   CIVIL_STORM_SERVICE,
   CONSTRUCTION_ENTRANCE_TYPE,
   CREATE_FEATURE_LINE,
+  CREATE_TERRAIN_WALL_CONTACT,
   DECIDUOUS_TREE_TYPE,
   DUMPSTER_ENCLOSURE_TYPE,
   EVERGREEN_TREE_TYPE,
@@ -4289,6 +4290,18 @@ function buildShowcase(modelId: string): ModelState {
       width: 320,
       paragraphs: standardNoteParagraphs("electrical-demolition"),
     },
+    {
+      type: "create_text_note",
+      itemId: "note-e001-type-undo-demo",
+      ownerId: "sheet-e001",
+      at: { x: 410, y: 440 },
+      width: 290,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE EXERCISE: UNDO AN EQUIPMENT TYPE CHANGE", bold: true }] },
+        { runs: [{ text: "In a demo copy, swap SD-RTU-1 to the 60 A fused disconnect from the starter library. Compare the rating labels on E-201." }] },
+        { runs: [{ text: "Undo that change. The original disconnect and its circuit return, and the newly added type is removed if no other equipment uses it." }] },
+      ],
+    },
     // Mark SD-1(E) as Existing (halftone solid) and SD-2(D) as Demolished (dashed halftone + TO BE DEMOLISHED) on the One-Line Diagram
     {
       type: "set_element_phases",
@@ -4328,6 +4341,8 @@ function buildShowcase(modelId: string): ModelState {
   const existingTin = grading.surfaces.find((s) => s.role === "existing");
   const proposedTin = grading.surfaces.find((s) => s.role === "proposed");
   if (!existingTin || !proposedTin) throw new Error("showcase: missing Civil LandXML grading surfaces");
+  const northCurbY = Math.round(44 * FT);
+  const lawnWallY = northCurbY + HALF_EXT;
 
   const proposedGradeMm = (xFt: number, yFt: number, fallbackFt: number): number => {
     const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: proposedTin.id as never });
@@ -4412,8 +4427,12 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L1",
       priority: 60,
       vertices: [
-        { xMm: Math.round(52 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.35 * FT), label: "TC" },
-        { xMm: Math.round(-14 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.91 * FT), label: "TC" },
+        { xMm: Math.round(52 * FT), yMm: northCurbY, elevationMm: Math.round(-0.35 * FT), label: "TC" },
+        // The curb runs flush with the ground at the lawn wall. Its design heights
+        // are independent of the terrain, so a change to either can be detected.
+        { xMm: Math.round(22 * FT), yMm: northCurbY, elevationMm: Math.round(-1.13 * FT), label: "TC" },
+        { xMm: Math.round(6 * FT), yMm: northCurbY, elevationMm: Math.round(-1.22 * FT), label: "TC" },
+        { xMm: Math.round(-14 * FT), yMm: northCurbY, elevationMm: Math.round(-0.91 * FT), label: "TC" },
       ],
     } as unknown as Command,
     {
@@ -4441,6 +4460,19 @@ function buildShowcase(modelId: string): ModelState {
         { xMm: Math.round(33 * FT), yMm: 0, elevationMm: 0, label: "FFE" },
         { xMm: Math.round(33 * FT), yMm: Math.round(-10 * FT), gradePctFromPrev: -2.0, label: "EP" },
       ],
+    } as unknown as Command,
+    // Check the middle eight feet of the wall's south face against the north curb.
+    {
+      type: "create_element", elementId: "w-north-lawn", levelId: "L1", kind: "wall",
+      label: "North lawn wall", typeId: "type-wall-concrete", baseOffsetMm: -600,
+      placement: { kind: "line", start: pt(6 * FT, lawnWallY), end: pt(22 * FT, lawnWallY) },
+      size: { thicknessMm: EXT_T, heightMm: 800 },
+    },
+    {
+      type: CREATE_TERRAIN_WALL_CONTACT, id: "twc-north-lawn",
+      wallId: "w-north-lawn", wallSide: "right", terrainId: proposedTin.id,
+      from: { xMm: Math.round(10 * FT), yMm: lawnWallY }, to: { xMm: Math.round(18 * FT), yMm: lawnWallY },
+      gradeLineId: "fl-north-curb",
     } as unknown as Command,
   ]);
 
@@ -4915,6 +4947,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `ADJUSTED (6" TOPSOIL ${topsoilYd3.toFixed(0)} yd³, 0.85 SHRINK / 1.15 SWELL): CUT ${adjCutYd3.toFixed(1)} yd³ | FILL ${adjFillYd3.toFixed(1)} yd³ | NET ${adjNetYd3 >= 0 ? "+" : ""}${adjNetYd3.toFixed(1)} yd³ (${earthworkBal.haulDirection.toUpperCase()})` }] },
         { runs: [{ text: "DESIGN STORM: 10-YR IDF Rational Method + FHWA HEC-22 HGL/EGL, Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
         { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00'." }] },
+        { runs: [{ text: "NORTH LAWN WALL: Check ground contact and finish grade along the middle 8 ft of its south face." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
       ],
     },
@@ -6397,6 +6430,15 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
+    // On both campus plans the lawn wall displaces the automatic utility marks
+    // onto the grid and lights. Keep the labels beside their parts with leaders.
+    ...["view-campus-overview", "view-5d-campus-key"].flatMap(ownerId => [
+      { elementId: "cwmv-1", at: pt(1 * FT, 77 * FT) },
+      { elementId: "cpiv-1", at: pt(23 * FT, 77 * FT) },
+    ].map(({ elementId, at }): Command => ({
+      type: "add_drawing_item", itemId: `tag-${ownerId}-${elementId}`, ownerId,
+      shape: "tag", points: [at], tag: { elementId, template: "mark", leader: true },
+    }))),
     ...showcaseDeliverableMatrix(m),
     ...actionReviewShowcaseCommands(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box

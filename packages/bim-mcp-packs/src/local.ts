@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { resolveNecEdition, type ProjectCodeAdoption, type ProjectElectricalAdoption } from "@permitzip/bim-calc";
-import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import type { BimToolPack } from "@permitzip/bim-mcp";
 import { withSession, type Extra, type ResolveBimCaller } from "./runtime";
 import type { ProjectCodeAdoptions } from "./calc/capabilities";
@@ -35,41 +35,20 @@ function usStateFromJurisdiction(jurisdiction: string | null): string | null {
  * before refusing.
  */
 export function readModelCodeAdoptions(model: Pick<ModelState, "elements">): ModelCodeAdoptionsSnapshot {
-  let electrical: ProjectElectricalAdoption | null = null;
-  let plumbing: ProjectCodeAdoption | null = null;
-  let fuelGas: ProjectCodeAdoption | null = null;
-  let jurisdiction: string | null = null;
-
-  for (const el of elementsOfKind(model.elements, "determination")) {
-    const det = el.determination;
-    if (!det || det.status === "superseded" || det.status === "rejected") continue;
-    if (typeof det.key !== "string") continue;
-    const editionText =
-      (typeof det.edition === "string" && det.edition.trim()) ||
-      (typeof det.value === "string" && det.value.trim()) ||
-      "";
-    if (det.key === "code_of_record.electrical" && !electrical && editionText) {
-      electrical = {
-        codeName: typeof det.value === "string" && det.value.trim() ? det.value.trim() : "NEC",
-        edition: editionText,
-        status: "confirmed",
-      };
-    } else if (det.key === "code_of_record.plumbing" && !plumbing && editionText) {
-      plumbing = {
-        codeName: typeof det.value === "string" && det.value.trim() ? det.value.trim() : "IPC",
-        edition: editionText,
-        status: "confirmed",
-      };
-    } else if (det.key === "code_of_record.fuel_gas" && !fuelGas && editionText) {
-      fuelGas = {
-        codeName: typeof det.value === "string" && det.value.trim() ? det.value.trim() : "IFGC",
-        edition: editionText,
-        status: "confirmed",
-      };
-    } else if (det.key === "jurisdiction" && !jurisdiction && typeof det.value === "string" && det.value.trim()) {
-      jurisdiction = det.value.trim();
-    }
-  }
+  const { jurisdiction, byDomain } = readActiveCodeAdoptions(model, {
+    electrical: "NEC",
+    plumbing: "IPC",
+    fuel_gas: "IFGC",
+  });
+  let electrical: ProjectElectricalAdoption | null = byDomain.electrical
+    ? { codeName: byDomain.electrical.codeName, edition: byDomain.electrical.edition, status: byDomain.electrical.status }
+    : null;
+  const plumbing: ProjectCodeAdoption | null = byDomain.plumbing
+    ? { codeName: byDomain.plumbing.codeName, edition: byDomain.plumbing.edition, status: byDomain.plumbing.status }
+    : null;
+  const fuelGas: ProjectCodeAdoption | null = byDomain.fuel_gas
+    ? { codeName: byDomain.fuel_gas.codeName, edition: byDomain.fuel_gas.edition, status: byDomain.fuel_gas.status }
+    : null;
 
   if (!electrical && jurisdiction) {
     const fromJurisdiction = resolveNecEdition({ jurisdiction });

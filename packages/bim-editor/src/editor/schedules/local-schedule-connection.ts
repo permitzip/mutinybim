@@ -68,6 +68,12 @@ interface LocalSub {
   readonly listener: (event: GridScheduleEvent) => void
   window: ScheduleWindow
   rows: RowSet | null
+  cached: {
+    readonly model: ModelState
+    readonly viewId: string
+    readonly definition: ScheduleDefinitionV2
+    readonly session: ReturnType<typeof openModelSchedule>
+  } | null
   closed: boolean
 }
 
@@ -85,7 +91,7 @@ function resolveLocalDefinition(
       return { reason: 'closed', message: 'This view has no schedule yet. Choose what it lists in the schedule builder first.' }
     }
     if (def.presentation.kind === 'form') {
-      return { reason: 'closed', message: 'Panel, switchboard and feeder schedules open on their sheet for now. The grid shows list schedules.' }
+      return { reason: 'closed', message: 'Form schedules open on their sheet for now. The grid shows list schedules.' }
     }
     return { viewId: target.viewId, definition: def }
   }
@@ -99,19 +105,28 @@ function evaluateSub(sub: LocalSub, getModel: () => ModelState | null): void {
   const resolved = resolveLocalDefinition(model, sub.target)
   if ('reason' in resolved) {
     sub.rows = null
+    sub.cached = null
     sub.listener({ type: 'closed', reason: resolved.reason, message: resolved.message })
     return
   }
   try {
-    const session = openModelSchedule(model, resolved.definition, {
-      viewId: resolved.viewId,
-      revision: model.revision,
-    })
+    const session =
+      sub.cached &&
+      sub.cached.model === model &&
+      sub.cached.viewId === resolved.viewId &&
+      sub.cached.definition === resolved.definition
+        ? sub.cached.session
+        : openModelSchedule(model, resolved.definition, {
+            viewId: resolved.viewId,
+            revision: model.revision,
+          })
+    sub.cached = { model, viewId: resolved.viewId, definition: resolved.definition, session }
     const sliced = sanitizeRowSet(session.window(sub.window.offset, sub.window.limit))
     sub.rows = sliced
     sub.listener({ type: 'rows', rows: sliced })
   } catch (err) {
     sub.rows = null
+    sub.cached = null
     const message =
       err instanceof ScheduleDefinitionError
         ? `This schedule can't be shown: ${err.problems.map((p) => p.message).join(' ')}`
@@ -169,6 +184,7 @@ export function createLocalScheduleConnection(options: LocalScheduleConnectionOp
         listener,
         window: { offset: 0, limit: 200 },
         rows: null,
+        cached: null,
         closed: false,
       }
       subs.add(sub)
