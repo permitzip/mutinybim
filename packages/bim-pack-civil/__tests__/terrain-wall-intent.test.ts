@@ -90,6 +90,17 @@ describe("authoring a terrain contact", () => {
     expect(terrainWallStretch({ ...wall, end: turned }, contact)).toBeNull();
   });
 
+  it("allows 1 mm of transverse drift across the marks and detects a small wall rotation", () => {
+    const marked = { ...contact, from: { xMm: 0, yMm: 0 }, to: { xMm: 1000, yMm: 0 } };
+    const rotated = (angle: number) => ({
+      start: { x: 0, y: 0 }, end: { x: 2000 * Math.cos(angle), y: 2000 * Math.sin(angle) },
+    });
+    expect(terrainWallStretch(rotated(Math.asin(0.9 / 1000)), marked)?.side).toBe("left");
+    expect(terrainWallStretch(rotated(Math.asin(1.1 / 1000)), marked)).toBeNull();
+    // At 2°, the projections shorten by only 0.61 mm, but the far marker misses the wall by 34.9 mm.
+    expect(terrainWallStretch(rotated(2 * Math.PI / 180), marked)).toBeNull();
+  });
+
   it("uses explicit elevations and increasing stations, even for a line drawn backwards", () => {
     const model = withGrade(site());
     const wall = model.elements.wall!;

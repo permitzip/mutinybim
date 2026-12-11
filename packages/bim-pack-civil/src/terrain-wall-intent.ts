@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, draftElements, finish, guard, refuse, TrackedReader, wallFaceFrame,
+  asElementId, cross, draftElements, finish, guard, refuse, sub, TrackedReader, wallFaceFrame,
   type BimElement, type ElementKindItem, type Wall,
 } from "@permitzip/bim-kernel";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
@@ -11,7 +11,7 @@ import { GRADING_SURFACE_KIND } from "./surfaces";
 export const TERRAIN_WALL_CONTACT_KIND = "civil.terrain_wall_contact";
 export const CREATE_TERRAIN_WALL_CONTACT = "civil.create_terrain_wall_contact";
 
-/** A marked end this far past a wall end still counts as that end; marked ends closer than this are one point. */
+/** Tolerance for snapping ends, separating two picks and keeping the marked stretch parallel to the wall. */
 const SNAP_MM = 1;
 /**
  * A design line belongs to the face it is drawn at. Whole-millimetre coordinates
@@ -68,9 +68,10 @@ export function terrainWallStretch(
   if (!(length > 0)) return null;
   const from = station(contact.from), to = station(contact.to);
   const first = Math.min(from, to), last = Math.max(from, to);
-  const marked = Math.hypot(contact.to.xMm - contact.from.xMm, contact.to.yMm - contact.from.yMm);
-  // A wall turned away from the marked points shortens the distance between them along it.
-  if (Math.abs(last - first - marked) > SNAP_MM || first < -SNAP_MM || last > length + SNAP_MM) return null;
+  const marked = { x: contact.to.xMm - contact.from.xMm, y: contact.to.yMm - contact.from.yMm };
+  // A parallel move shifts both marks equally. A turn changes their separation across the wall.
+  const acrossMm = cross(sub(wall.end, wall.start), marked) / length;
+  if (Math.abs(acrossMm) > SNAP_MM || first < -SNAP_MM || last > length + SNAP_MM) return null;
   const fromMm = Math.max(0, first), toMm = Math.min(length, last);
   if (!(toMm > fromMm)) return null;
   const otherSide = contact.wallSide === "left" ? "right" : "left";
