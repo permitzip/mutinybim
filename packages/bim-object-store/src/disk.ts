@@ -8,10 +8,10 @@
  * and a failed write leaves nothing under its key. A write-once put moves it
  * with a hard link, which fails when the key is already there, so of two
  * writers racing for one key exactly one wins. On a filesystem without hard
- * links (some network and mounted volumes) it renames instead, after checking
- * the key is free: still published in one step, and a retry still finds the
- * first write, but two writers racing for one key at the same moment can both
- * succeed, the later one replacing the earlier. A process killed mid-write can
+ * links (some network and mounted volumes) it creates the target exclusively
+ * and copies into it, as a plain exclusive write would: still exactly one
+ * winner, but there, and only there, a reader can see the file while it is
+ * being copied. A copy that fails removes what it wrote. A process killed mid-write can
  * leave a `.partial-` file behind; listings never show one, and no key may
  * name one.
  *
@@ -24,7 +24,7 @@
  * keeps an emptied folder, and lists it, until `deletePrefix` removes it.
  */
 import { randomUUID } from "node:crypto";
-import { constants, createWriteStream } from "node:fs";
+import { constants, createReadStream, createWriteStream } from "node:fs";
 import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -145,10 +145,24 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
         return there;
       }
     }
-    // No hard links here: check, then rename (one step for readers; see the note at the top).
-    const there = await kindAt(target);
-    if (there !== "none") return there;
-    await rename(partial, target);
+    // No hard links here: create the target exclusively and copy into it (see the note at the top).
+    let created;
+    try {
+      created = await open(target, "wx");
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw error;
+      const there = await kindAt(target);
+      if (there === "none") throw error;
+      return there;
+    }
+    try {
+      await pipeline(createReadStream(partial), created.createWriteStream());
+    } catch (error) {
+      // Only the file this put created.
+      await created.close().catch(() => undefined);
+      await unlink(target).catch(() => undefined);
+      throw error;
+    }
     return "placed";
   }
 

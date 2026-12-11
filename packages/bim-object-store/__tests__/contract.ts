@@ -21,23 +21,13 @@ function deferred<T>() {
 }
 const invalidKey = { ok: false, error: expect.objectContaining({ _tag: "InvalidObjectKey" }) };
 
-/** What a backend can promise beyond the contract every store keeps. */
-export interface ObjectStoreGuarantees {
-  /**
-   * Of two write-once puts racing for one key, exactly one wins (default
-   * true). A disk store on a filesystem without hard links can't promise it.
-   */
-  readonly exclusiveWriteOnce?: boolean;
-}
-
 /**
  * Register the ObjectStore contract tests for one backend.
  *
  * @param name - The backend's name, shown in test titles.
  * @param make - Makes an empty store for one test.
- * @param guarantees - What the backend promises beyond every store's contract.
  */
-export function describeObjectStore(name: string, make: () => ObjectStore | Promise<ObjectStore>, guarantees: ObjectStoreGuarantees = {}): void {
+export function describeObjectStore(name: string, make: () => ObjectStore | Promise<ObjectStore>): void {
   describe(`${name} store`, () => {
     it("stores, reads and describes an object", async () => {
       const store = await make();
@@ -87,7 +77,7 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
       expect(text(valueOrThrow(await store.getBytes("k")))).toBe("fourth");
     });
 
-    it(guarantees.exclusiveWriteOnce === false ? "keeps one whole write when write-once puts race" : "lets one of two racing write-once puts win", async () => {
+    it("lets one of two racing write-once puts win, with its whole bytes", async () => {
       const store = await make();
       const first = "a".repeat(50_000);
       const second = "b".repeat(70_000);
@@ -98,9 +88,7 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
         },
       });
       const results = await Promise.all([store.put("race", chunked(first), { ifAbsent: true }), store.put("race", chunked(second), { ifAbsent: true })]);
-      const won = results.map(valueOrThrow).filter((r) => !r.existed).length;
-      if (guarantees.exclusiveWriteOnce === false) expect(won).toBeGreaterThanOrEqual(1);
-      else expect(won).toBe(1);
+      expect(results.map(valueOrThrow).filter((r) => !r.existed)).toHaveLength(1);
       // Whole: one writer's bytes, never a mix or a part.
       expect([first, second]).toContain(text(valueOrThrow(await store.getBytes("race"))));
     });

@@ -41,7 +41,7 @@ describeObjectStore("disk without hard links", () => diskObjectStore(path.join(d
   link: async () => {
     throw Object.assign(new Error("hard links are not supported here"), { code: "EPERM" });
   },
-}), { exclusiveWriteOnce: false });
+}));
 describeObjectStore("scoped", () => scopedObjectStore(memoryObjectStore(), valueOrThrow(parseObjectKey("people/alex"))));
 
 describe("memory store", () => {
