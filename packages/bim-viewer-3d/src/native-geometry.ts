@@ -1090,40 +1090,39 @@ function getInteriorFootprintIndex(model: ModelState, rules: ElevationRules): In
   const cached = interiorIndexCache.get(model.elements);
   if (cached && cached.rules === rules) return cached;
   const levels: Level[] = [];
+  for (const el of elementsOfKind(model.elements, "level")) {
+    levels.push(el);
+  }
   const allSlabs: IndexedSlab[] = [];
   const rooms = new Map<string, IndexedFootprint[]>();
   const spaces = new Map<string, IndexedFootprint[]>();
   const slabs = new Map<string, IndexedFootprint[]>();
-  for (const id in model.elements) {
-    const el = model.elements[id];
-    if (!el) continue;
-    if (el.kind === "level") {
-      levels.push(el);
-    } else if (el.kind === "room") {
-      if (el.outline.length >= 3) insertFootprint(rooms, floorOf(el, rules, model), el.outline);
-    } else if (el.kind === "space") {
-      const outline = el.bounds.kind === "outline" || el.bounds.kind === "bounded" ? el.bounds.outline : null;
-      if (outline && outline.length >= 3) insertFootprint(spaces, floorOf(el, rules, model), outline);
-    } else if (el.kind === "slab") {
-      if (el.outline.length >= 3) {
-        const floor = floorOf(el, rules, model);
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i < el.outline.length; i++) {
-          const p = el.outline[i]!;
-          if (p.x < minX) minX = p.x;
-          if (p.x > maxX) maxX = p.x;
-          if (p.y < minY) minY = p.y;
-          if (p.y > maxY) maxY = p.y;
-        }
-        if (Number.isFinite(minX)) {
-          allSlabs.push({ floor, thickness: el.thickness, minX, maxX, minY, maxY });
-        }
-        if (el.partition?.discipline !== "civil") {
-          insertFootprint(slabs, floor, el.outline);
-        }
+  for (const el of elementsOfKind(model.elements, "room")) {
+    if (el.outline.length >= 3) insertFootprint(rooms, floorOf(el, rules, model), el.outline);
+  }
+  for (const el of elementsOfKind(model.elements, "space")) {
+    const outline = el.bounds.kind === "outline" || el.bounds.kind === "bounded" ? el.bounds.outline : null;
+    if (outline && outline.length >= 3) insertFootprint(spaces, floorOf(el, rules, model), outline);
+  }
+  for (const el of elementsOfKind(model.elements, "slab")) {
+    if (el.outline.length >= 3) {
+      const floor = floorOf(el, rules, model);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < el.outline.length; i++) {
+        const p = el.outline[i]!;
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (Number.isFinite(minX)) {
+        allSlabs.push({ floor, thickness: el.thickness, minX, maxX, minY, maxY });
+      }
+      if (el.partition?.discipline !== "civil") {
+        insertFootprint(slabs, floor, el.outline);
       }
     }
   }

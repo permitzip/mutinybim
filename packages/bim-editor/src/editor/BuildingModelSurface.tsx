@@ -1090,15 +1090,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     let yM = 0
     let zM = 0
     if (model) {
-      const levels = Object.values(model.elements).filter((e): e is Extract<typeof e, { readonly kind: 'level' }> => e.kind === 'level')
+      const levels = elementsOfKind(model.elements, 'level')
       const sortedLevels = [...levels].sort((a, b) => a.elevationMm - b.elevationMm)
       const groundLevel = sortedLevels.find((l) => l.elevationMm >= -100) ?? sortedLevels[0]
       const groundElevMm = groundLevel?.elevationMm ?? 0
       const groundLevelId = groundLevel?.id
       const groundLevelName = groundLevel?.name
       const onGround = (lvl?: string) => !groundLevel || !lvl || lvl === groundLevelId || lvl === groundLevelName
-      const rooms = Object.values(model.elements).filter(
-        (e): e is Extract<typeof e, { readonly kind: 'room' }> => e.kind === 'room' && e.outline.length >= 3 && onGround(e.partition?.level),
+      const rooms = elementsOfKind(model.elements, 'room').filter(
+        (e) => e.outline.length >= 3 && onGround(e.partition?.level),
       )
       const pickRoom = rooms.find((r) => /lobby|reception|entry|living|studio/i.test(r.name)) ?? rooms[0]
       if (pickRoom) {
@@ -1112,9 +1112,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         yM = groundElevMm / 1000
         zM = -(sy / pickRoom.outline.length) / 1000
       } else {
-        const slabs = Object.values(model.elements).filter(
-          (e): e is Extract<typeof e, { readonly kind: 'slab' }> =>
-            e.kind === 'slab' && e.outline.length >= 3 && e.partition?.discipline !== 'civil' && onGround(e.partition?.level),
+        const slabs = elementsOfKind(model.elements, 'slab').filter(
+          (e) => e.outline.length >= 3 && e.partition?.discipline !== 'civil' && onGround(e.partition?.level),
         )
         const slab = slabs[0]
         if (slab) {

@@ -2770,7 +2770,7 @@ export class ModelViewer3D {
     const next = THREE.MathUtils.clamp(scale, WALK_SPEED_SCALE_MIN, WALK_SPEED_SCALE_MAX);
     if (next === this.walk.speedScale) return;
     this.walk.speedScale = next;
-    this.gameWalk.setSpeedScale(next);
+    this.gameWalk?.setSpeedScale(next);
     for (const listener of this.walkSpeedListeners) listener(next);
   }
 
