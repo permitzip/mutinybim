@@ -15,3 +15,4 @@ export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnector
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
 export { PART_VIEWS, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
 export { partSymbolLines } from "./symbols";
+export { firstRigidContact, type RigidContactMotion, type RigidContactObstacle, type RigidContactResult } from "./rigid-contact";

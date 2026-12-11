@@ -638,6 +638,13 @@ export default defineScript({
     topics: ["action receipt", "exact review", "preview", "approval", "excluded output", "model edits"],
   },
   {
+    name: "ctx.partTravelContact",
+    summary: "Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked.",
+    signature: 'partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string} | {kind: "not-checked"; reason: string}',
+    example: layout('    ctx.report("Door swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));', '{ all: true }'),
+    topics: ["door", "swing", "hinge", "slide", "travel", "first contact"],
+  },
+  {
     name: "ctx.report",
     summary: "Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview. Plain data only (numbers, text, lists, objects); at most 50 reports and 16 KB a run. A script that only reports and makes no edits still runs (nothing to apply), and a run that stops says what it reported so far. Use it instead of throwing an error to see a value.",
     signature: "report(label: string, value: unknown): void",

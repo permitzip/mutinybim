@@ -4,6 +4,26 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Check the Showcase hinge door
+
+Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
+
+Run it: `npm run example -- check-door-travel --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-door-travel.ts`](../../packages/bim-script/examples/check-door-travel.ts).
+
+```ts
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
+  run(ctx) {
+    ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.

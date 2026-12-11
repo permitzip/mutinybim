@@ -708,9 +708,12 @@ export class SyncClient implements SyncAdapter {
           else this.events.onOutcome?.(req, outcome);
           for (const channel of this.scheduleChannels) channel.outcome(req, outcome);
         }
-        // "Base is ahead of the model": the server's model went backwards under us.
-        // Only for an edit we still track: a repeated delivery after the reload is ignored.
-        if (req && outcome.status === "rejected" && outcome.error.code === "stale_base") this.reloadAfterReset(1);
+        if (req && outcome.status === "rejected" && outcome.error.code === "stale_base") {
+          // A reviewed batch also gets stale_base when another edit advances the head.
+          // Check the actual head: catch up on forward progress, reload on a real reset.
+          if (req.command.type === "batch_edits" && req.command.expectedHeadRevision !== undefined) this.checkHead();
+          else this.reloadAfterReset(1);
+        }
         this.emitSaveState();
         return;
       }

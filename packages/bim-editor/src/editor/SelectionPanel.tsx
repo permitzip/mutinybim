@@ -11,6 +11,7 @@ import { Separator } from '../ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { linkedSupplyOf, syncLuminaireEmergencyEdits } from './electrical/linked-supply'
 import type { EquipmentParameter } from './equipment-list/parameters'
+import { confirmedExportSource } from './export-3d/saved-export-source'
 import { LinkedElementProperties } from './LinkedElementProperties'
 import type { ModelSession, Selection } from './model-session'
 import type { ModelStore } from './model-store'
@@ -188,6 +189,11 @@ export function SelectionPanel({
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
+        getTravelModel={() => {
+          const channel = session?.syncChannel()
+          if (!session || !channel || channel.pendingCount()) return null
+          return confirmedExportSource(channel, session.liveModelId(), viewStore.getSnapshot().model?.modelId ?? null)
+        }}
         onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}
