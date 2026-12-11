@@ -5,15 +5,18 @@
  *
  * A write goes to a temporary file beside its target (`.partial-<id>`) and is
  * then moved into place in one step, so a reader never sees part of a file
- * and a failed write leaves nothing under its key. A write-once put moves it
+ * and a failed write leaves its key as it was. A write-once put moves it
  * with a hard link, which fails when the key is already there, so of two
  * writers racing for one key exactly one wins. On a filesystem without hard
- * links (some network and mounted volumes) it creates the target exclusively
- * and copies into it, as a plain exclusive write would: still exactly one
- * winner, but there, and only there, a reader can see the file while it is
- * being copied. A copy that fails removes what it wrote. A process killed mid-write can
- * leave a `.partial-` file behind; listings never show one, and no key may
- * name one.
+ * links (some network and mounted volumes) it claims the key by creating an
+ * empty file there exclusively, then renames the written file over it: still
+ * exactly one winner, but there, and only there, a reader can see the empty
+ * claim for the moment between the two steps (never part of the bytes). A
+ * rename that fails removes the claim, unless another put has replaced it
+ * since; the check and the removal are two steps, so a put landing between
+ * them is lost. A process killed mid-write can leave a `.partial-` file behind
+ * (listings never show one, and no key may name one) or, without hard links,
+ * an empty claim that write-once puts then treat as stored.
  *
  * The store follows no symbolic link below its folder (the folder itself may
  * be one): an operation whose path passes through a link fails, and listings
@@ -24,18 +27,19 @@
  * keeps an emptied folder, and lists it, until `deletePrefix` removes it.
  */
 import { randomUUID } from "node:crypto";
-import { constants, createReadStream, createWriteStream } from "node:fs";
-import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { constants, createWriteStream } from "node:fs";
+import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
+import { pathToFileURL } from "node:url";
 import { InvalidObjectKey, ObjectStoreUnavailable, ObjectTooLarge, type ObjectStoreOperation } from "./errors";
 import { isObjectKey, parseObjectKey, type ObjectKey } from "./object-key";
 import type { ListedObject, ObjectInfo, ObjectStore, StoredObject } from "./object-store";
 import { objectPage, pageOf, type FolderEntry } from "./paging";
 import { err, ok, type Result } from "./result";
-import { discard } from "./streams";
+import { concat, discard } from "./streams";
 
 /** How a write in progress is named, beside its target. No key segment may start with it. */
 const PARTIAL = ".partial";
@@ -72,21 +76,21 @@ function diskKey(key: string): Result<ObjectKey, InvalidObjectKey> {
 }
 
 /**
- * Where `key` is, or would be, kept by `diskObjectStore(root)`: for a local
- * server's file:// links.
+ * The file:// link to where `key` is, or would be, kept by
+ * `diskObjectStore(root)`: for a local server's download links.
  *
  * @param root - The store's folder.
  * @param key - The key.
- * @returns The file's path, or `InvalidObjectKey` for a key no disk store accepts.
+ * @returns The file's URL, or `InvalidObjectKey` for a key no disk store accepts.
  */
-export function diskPathOf(root: string, key: string): Result<string, InvalidObjectKey> {
+export function diskFileUrl(root: string, key: string): Result<string, InvalidObjectKey> {
   const parsed = diskKey(key);
-  return parsed.ok ? ok(path.join(path.resolve(root), ...parsed.value.split("/"))) : parsed;
+  return parsed.ok ? ok(pathToFileURL(path.join(path.resolve(root), ...parsed.value.split("/"))).href) : parsed;
 }
 
 /** How a disk store reaches the filesystem, where a caller needs to choose. */
 export interface DiskObjectStoreOptions {
-  /** Makes the hard link a write-once put moves its file into place with (default: `fs.promises.link`). */
+  /** Makes the hard link a write-once put moves its file into place with (default: `fs.promises.link`). Tests pass one that fails, to take the path for filesystems without hard links. */
   readonly link?: (existingPath: string, newPath: string) => Promise<void>;
 }
 
@@ -101,6 +105,44 @@ async function kindAt(full: string): Promise<PathKind> {
     if (isMissing(error)) return "none";
     throw error;
   }
+}
+
+/** What an exclusive create found at `target` when it failed EEXIST; any other failure is rethrown. */
+async function taken(error: unknown, target: string): Promise<Exclude<PathKind, "none">> {
+  if (errorCode(error) !== "EEXIST") throw error;
+  const there = await kindAt(target);
+  // Gone again between the attempt and the look: report it rather than guess.
+  if (there === "none") throw error;
+  return there;
+}
+
+/** The regular file at `full`, opened for reading without following a link, with its size; null when what is there isn't one. */
+async function openFile(full: string): Promise<{ readonly handle: FileHandle; readonly info: { size: number; mtime: Date } } | null> {
+  const handle = await open(full, READ_NO_FOLLOW);
+  try {
+    const info = await handle.stat();
+    if (info.isFile()) return { handle, info };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+  await handle.close();
+  return null;
+}
+
+/** A whole open file, refusing one past `maxBytes` (checked again while reading, in case it grew). */
+async function readUpTo(rawKey: string, handle: FileHandle, sizeBytes: number, maxBytes = Infinity): Promise<Result<Uint8Array, ObjectTooLarge>> {
+  if (sizeBytes > maxBytes) return err(new ObjectTooLarge(rawKey, sizeBytes, maxBytes));
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of handle.createReadStream({ autoClose: false })) {
+    // SAFETY: a file read stream with no encoding yields Buffers.
+    const bytes = chunk as Uint8Array;
+    length += bytes.byteLength;
+    if (length > maxBytes) return err(new ObjectTooLarge(rawKey, length, maxBytes));
+    chunks.push(bytes);
+  }
+  return ok(concat(chunks, length));
 }
 
 /**
@@ -131,77 +173,39 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
     return false;
   }
 
-  /** Publish `partial` at `target` unless something is there: "placed", or what was found there. */
-  async function placeOnce(partial: string, target: string): Promise<"placed" | Exclude<PathKind, "none">> {
+  /** Publish `staged` at `target` unless something is there: "placed", or what was found there. */
+  async function placeOnce(staged: string, target: string): Promise<"placed" | Exclude<PathKind, "none">> {
     try {
-      await link(partial, target);
+      await link(staged, target);
       return "placed";
     } catch (error) {
-      if (errorCode(error) !== "EEXIST" && !noHardLinks(error)) throw error;
-      if (errorCode(error) === "EEXIST") {
-        const there = await kindAt(target);
-        // Gone again between the link and the look: report it rather than guess.
-        if (there === "none") throw error;
-        return there;
+      if (!noHardLinks(error)) return taken(error, target);
+    }
+    // No hard links here: claim the key exclusively, then rename over the claim (see the note at the top).
+    let claim;
+    try {
+      const handle = await open(target, "wx");
+      try {
+        claim = await handle.stat();
+      } finally {
+        await handle.close();
       }
-    }
-    // No hard links here: create the target exclusively and copy into it (see the note at the top).
-    let created;
-    try {
-      created = await open(target, "wx");
     } catch (error) {
-      if (errorCode(error) !== "EEXIST") throw error;
-      const there = await kindAt(target);
-      if (there === "none") throw error;
-      return there;
+      return taken(error, target);
     }
-    // Which file this put created, taken before the copy (a failed copy closes the handle).
-    const mine = await created.stat().catch(() => null);
     try {
-      await pipeline(createReadStream(partial), created.createWriteStream());
+      await rename(staged, target);
+      return "placed";
     } catch (error) {
-      // Remove the part this put wrote, but only while the key still holds the file it created:
-      // another put may have replaced it since.
-      await created.close().catch(() => undefined);
       const there = await lstat(target).catch(() => null);
-      if (mine && there && mine.dev === there.dev && mine.ino === there.ino) await unlink(target).catch(() => undefined);
+      if (there && there.dev === claim.dev && there.ino === claim.ino) await unlink(target).catch(() => undefined);
       throw error;
     }
-    return "placed";
   }
 
   /** What a put answers when `kind` is already stored under its key. */
   const answerFor = (rawKey: string, kind: Exclude<PathKind, "none">) =>
     kind === "file" ? ok({ existed: true }) : kind === "folder" ? folderInTheWay(rawKey) : notAFile(rawKey);
-
-  /** Read a whole file, refusing one past `maxBytes` (checked again while reading, in case it grew). */
-  async function readWhole(rawKey: string, file: string, maxBytes: number | undefined): Promise<Result<Uint8Array | null, ObjectTooLarge>> {
-    const handle = await open(file, READ_NO_FOLLOW);
-    try {
-      const info = await handle.stat();
-      if (!info.isFile()) return ok(null);
-      if (maxBytes === undefined) return ok(new Uint8Array(await handle.readFile()));
-      if (info.size > maxBytes) return err(new ObjectTooLarge(rawKey, info.size, maxBytes));
-      const chunks: Uint8Array[] = [];
-      let length = 0;
-      for await (const chunk of handle.createReadStream({ autoClose: false })) {
-        // SAFETY: a file read stream with no encoding yields Buffers.
-        const bytes = chunk as Uint8Array;
-        length += bytes.byteLength;
-        if (length > maxBytes) return err(new ObjectTooLarge(rawKey, length, maxBytes));
-        chunks.push(bytes);
-      }
-      const whole = new Uint8Array(length);
-      let offset = 0;
-      for (const bytes of chunks) {
-        whole.set(bytes, offset);
-        offset += bytes.byteLength;
-      }
-      return ok(whole);
-    } finally {
-      await handle.close();
-    }
-  }
 
   return {
     async head(rawKey) {
@@ -259,21 +263,11 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (!key.ok) return key;
       try {
         if (await passesLink(key.value)) return throughLink("get", rawKey);
-        const handle = await open(fileOf(key.value), READ_NO_FOLLOW);
-        let info;
-        try {
-          info = await handle.stat();
-        } catch (error) {
-          await handle.close();
-          throw error;
-        }
-        if (!info.isFile()) {
-          await handle.close();
-          return ok(null);
-        }
+        const opened = await openFile(fileOf(key.value));
+        if (!opened) return ok(null);
         // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
-        const body = Readable.toWeb(handle.createReadStream()) as unknown as ReadableStream<Uint8Array>;
-        const stored: StoredObject = { info: infoOf(key.value, info), body };
+        const body = Readable.toWeb(opened.handle.createReadStream()) as unknown as ReadableStream<Uint8Array>;
+        const stored: StoredObject = { info: infoOf(key.value, opened.info), body };
         return ok(stored);
       } catch (error) {
         return isMissing(error) || errorCode(error) === "EISDIR" ? ok(null) : failed("get", rawKey, error);
@@ -285,7 +279,13 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (!key.ok) return key;
       try {
         if (await passesLink(key.value)) return throughLink("get", rawKey);
-        return await readWhole(rawKey, fileOf(key.value), getOptions?.maxBytes);
+        const opened = await openFile(fileOf(key.value));
+        if (!opened) return ok(null);
+        try {
+          return await readUpTo(rawKey, opened.handle, opened.info.size, getOptions?.maxBytes);
+        } finally {
+          await opened.handle.close();
+        }
       } catch (error) {
         return isMissing(error) || errorCode(error) === "EISDIR" ? ok(null) : failed("get", rawKey, error);
       }

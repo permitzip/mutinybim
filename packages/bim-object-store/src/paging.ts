@@ -17,9 +17,9 @@ export interface FolderEntry {
 }
 
 /** One page of a folder's entries. */
-export interface EntryPage<E extends FolderEntry> {
+export interface EntryPage {
   /** The entries on this page, in key order. */
-  readonly entries: readonly E[];
+  readonly entries: readonly FolderEntry[];
   /** Where the next page starts; absent on the last page. */
   readonly nextCursor?: string;
 }
@@ -50,7 +50,7 @@ function compareKeys(a: string, b: string): number {
  * @param options - The page to return.
  * @returns The entries after the cursor, in key order, at most `limit` of them.
  */
-export function pageOf<E extends FolderEntry>(entries: readonly E[], options: ListOptions = {}): EntryPage<E> {
+export function pageOf(entries: readonly FolderEntry[], options: ListOptions = {}): EntryPage {
   const asked = options.limit;
   const limit = asked !== undefined && Number.isFinite(asked) ? Math.max(1, Math.min(MAX_PAGE, Math.floor(asked))) : MAX_PAGE;
   const after = options.cursor;
@@ -68,7 +68,7 @@ export function pageOf<E extends FolderEntry>(entries: readonly E[], options: Li
  * @param objects - What the store says of the page's objects, in page order (an object gone since it was listed is left out).
  * @returns The listing page.
  */
-export function objectPage(page: EntryPage<FolderEntry>, objects: readonly ListedObject[]): ObjectPage {
+export function objectPage(page: EntryPage, objects: readonly ListedObject[]): ObjectPage {
   return {
     objects,
     folders: page.entries.flatMap((entry) => (entry.kind === "folder" ? [entry.name] : [])),

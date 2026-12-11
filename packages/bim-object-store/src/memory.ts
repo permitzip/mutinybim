@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ObjectStoreUnavailable, ObjectTooLarge } from "./errors";
-import { parseObjectFolder, parseObjectKey } from "./object-key";
+import { parseObjectKey } from "./object-key";
 import type { ObjectInfo, ObjectStore } from "./object-store";
 import { objectPage, pageOf, type FolderEntry } from "./paging";
 import { err, ok } from "./result";
@@ -74,9 +74,9 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
       return ok(stored.bytes.slice());
     },
     async list(rawFolder, options) {
-      const folder = parseObjectFolder(rawFolder);
+      const folder = rawFolder === "" ? ok("") : parseObjectKey(rawFolder);
       if (!folder.ok) return folder;
-      const { prefix } = folder.value;
+      const prefix = folder.value === "" ? "" : `${folder.value}/`;
       const names = new Map<string, FolderEntry>();
       for (const key of objects.keys()) {
         if (!key.startsWith(prefix)) continue;

@@ -52,11 +52,17 @@ const BACKFILL_MARKER = ".model-files-backfilled-v1";
 async function digestOf(stored: StoredObject): Promise<{ readonly sizeBytes: number; readonly sha256: string }> {
   const hash = createHash("sha256");
   let sizeBytes = 0;
-  for await (const chunk of stored.body) {
-    hash.update(chunk);
-    sizeBytes += chunk.byteLength;
+  const reader = stored.body.getReader();
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    hash.update(next.value);
+    sizeBytes += next.value.byteLength;
   }
   return { sizeBytes, sha256: hash.digest("hex") };
+}
+
+/** A read's value, where a key the store can't hold names nothing stored; any other failure rejects. */
+function storedOrNull<T, E extends Error & { readonly _tag: string }>(result: Result<T | null, E>): T | null {
+  return !result.ok && result.error._tag === "InvalidObjectKey" ? null : valueOrThrow(result);
 }
 
 /** What a model file store is built on. */
@@ -68,10 +74,9 @@ export interface ModelFileStoreOptions {
   readonly origin: string;
   /**
    * The link for a stored set file that isn't a set PDF (an issue's manifest),
-   * which has no model_files row to download through: a disk store's file://
-   * URL. Without it, such a file's link is its /files address, which finds nothing.
+   * which has no model_files row to download through: a disk store's file:// URL.
    */
-  readonly localFileUrl?: (storageKey: string) => string;
+  readonly localFileUrl: (storageKey: string) => string;
   /** Files are listed on Main. Do not write an artifact from a narrower branch audience. */
   readonly canPublishFrom?: (modelId: string, legacy: boolean) => Promise<boolean>;
   readonly canExportCopy?: (input: Pick<SaveModelExportInput, "personId" | "modelId" | "approvedWrite" | "revision">) => Promise<boolean>;
@@ -108,14 +113,6 @@ export interface SavedModelExport {
   readonly sha256: string;
 }
 
-/** A stored file's bytes, opened for one download. */
-export interface OpenedFile {
-  /** The bytes. Cancel the stream when it isn't sent. */
-  readonly body: StoredObject["body"];
-  /** How many bytes are stored. */
-  readonly sizeBytes: number;
-}
-
 /** Where the hosted app keeps a model's stored files, and their `model_files` rows. */
 export interface ModelFileStore {
   /** The drawing-set store the tool families write through, for one person. */
@@ -128,7 +125,7 @@ export interface ModelFileStore {
   /** Gives every set stored before the table existed its row. Runs once per data folder. */
   backfill(): Promise<BackfillResult | "done_before">;
   /** A file's bytes, to stream to someone already allowed to read them; null when they are no longer stored. Cancel `body` when it isn't sent. */
-  open(file: Pick<ModelFile, "storage_key">): Promise<Result<OpenedFile | null, ObjectStoreError>>;
+  open(file: Pick<ModelFile, "storage_key">): Promise<Result<StoredObject | null, ObjectStoreError>>;
   /** What each set's own record says of it (its sheets, the assistant that made it), by file id. A file whose record can't be read is left out. Never throws. */
   describe(files: readonly Pick<ModelFile, "id" | "kind" | "model_id" | "storage_key">[]): Promise<Map<string, ModelFileDetail>>;
   /** Removes a deleted model's stored sets. Never throws: what couldn't be removed is logged. */
@@ -225,8 +222,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     const pdfFolder = SET_MODEL_FOLDER.exec(record.pdfFile)?.[1];
     if (!await publishable(sourceOfFolder(folder), legacy) || (pdfFolder && !await publishable(sourceOfFolder(pdfFolder), legacy))) return "skipped";
     const storageKey = keyOf(personId, record.pdfFile);
-    if (!isObjectKey(storageKey)) return "skipped";
-    const stored = valueOrThrow(await store.get(storageKey));
+    const stored = storedOrNull(await store.get(storageKey));
     if (!stored) {
       console.warn("[mutinybim-web] a set's record names a PDF that isn't stored; it isn't listed", { personId, record: relative });
       return "skipped";
@@ -306,8 +302,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const sets = valueOrThrow(parseObjectKey(`${personId}/sets`));
       const files = storeDrawingSetFiles(scopedObjectStore(store, sets), (relative) => {
         const key = keyOf(personId, relative);
-        const local = isSetPdf(relative) ? undefined : options.localFileUrl?.(key);
-        return { downloadUrl: local ?? downloadUrl(modelFileId(key)), expiresInSeconds: LINK_SECONDS };
+        return { downloadUrl: isSetPdf(relative) ? downloadUrl(modelFileId(key)) : options.localFileUrl(key), expiresInSeconds: LINK_SECONDS };
       });
       const hosted: DrawingSetFiles = {
         ...files,
@@ -361,18 +356,16 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     },
 
     async open(file) {
-      if (!isObjectKey(file.storage_key)) return ok(null);
       const stored = await store.get(file.storage_key);
       // A key this store can't hold names nothing stored here.
-      if (!stored.ok) return stored.error._tag === "InvalidObjectKey" ? ok(null) : stored;
-      return ok(stored.value ? { body: stored.value.body, sizeBytes: stored.value.info.sizeBytes } : null);
+      return !stored.ok && stored.error._tag === "InvalidObjectKey" ? ok(null) : stored;
     },
 
     async describe(files) {
       const details = new Map<string, ModelFileDetail>();
       /** A record's contents when it is the one naming this file's PDF. */
       const recordAt = async (key: string, pdfFile: string): Promise<ModelFileDetail | null> => {
-        const bytes = isObjectKey(key) ? valueOrThrow(await store.getBytes(key)) : null;
+        const bytes = storedOrNull(await store.getBytes(key));
         if (!bytes) return null;
         const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
         return isRecord(parsed) && parsed.pdfFile === pdfFile ? detailOf(parsed) : null;

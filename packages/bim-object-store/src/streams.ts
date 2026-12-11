@@ -16,6 +16,17 @@ export async function readAll(body: ReadableStream<Uint8Array>): Promise<Uint8Ar
     chunks.push(value);
     length += value.byteLength;
   }
+  return concat(chunks, length);
+}
+
+/**
+ * Chunks joined into one array.
+ *
+ * @param chunks - The chunks, in order.
+ * @param length - Their total length in bytes.
+ * @returns The only chunk as it is, or a new array holding them all.
+ */
+export function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
   const [only] = chunks;
   if (chunks.length === 1 && only) return only;
   const out = new Uint8Array(length);

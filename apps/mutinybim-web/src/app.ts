@@ -13,14 +13,14 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { diskObjectStore, diskPathOf } from "@permitzip/bim-object-store/disk";
+import { diskFileUrl, diskObjectStore } from "@permitzip/bim-object-store/disk";
 import {
   AnalyticalDesignDaySolver,
   HttpThermalSolver,
@@ -45,7 +45,8 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
-import { createModelFileStore, type OpenedFile } from "./model-file-store";
+import { createModelFileStore } from "./model-file-store";
+import type { StoredObject } from "@permitzip/bim-object-store";
 import type { ObjectStoreError } from "@permitzip/bim-object-store/errors";
 import { valueOrThrow, type Result } from "@permitzip/bim-object-store/result";
 import { downloadName } from "./model-files";
@@ -170,7 +171,7 @@ class Refusal extends Error {
 }
 
 /** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
-function openedOrRefuse(opened: Result<OpenedFile | null, ObjectStoreError>, fileId: string): OpenedFile | null {
+function openedOrRefuse(opened: Result<StoredObject | null, ObjectStoreError>, fileId: string): StoredObject | null {
   if (opened.ok) return opened.value;
   const { error } = opened;
   console.error("[mutinybim-web] a stored file couldn't be opened", {
@@ -180,9 +181,9 @@ function openedOrRefuse(opened: Result<OpenedFile | null, ObjectStoreError>, fil
 }
 
 /** Send an opened stored file as a private download. Its stream is cancelled when the response can't start. */
-async function sendStored(res: ServerResponse, stored: OpenedFile, headers: Record<string, string>): Promise<void> {
+async function sendStored(res: ServerResponse, stored: StoredObject, headers: Record<string, string>): Promise<void> {
   try {
-    res.writeHead(200, { "content-length": String(stored.sizeBytes), "cache-control": "private, no-store", "x-content-type-options": "nosniff", ...headers });
+    res.writeHead(200, { "content-length": String(stored.info.sizeBytes), "cache-control": "private, no-store", "x-content-type-options": "nosniff", ...headers });
   } catch (error) {
     await stored.body.cancel().catch(() => undefined);
     throw error;
@@ -323,7 +324,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   const filesRoot = path.join(config.dataDir, "assistant-files");
   const fileStore = createModelFileStore({
     store: diskObjectStore(filesRoot), files: db.files, origin: config.origin,
-    localFileUrl: (key) => pathToFileURL(valueOrThrow(diskPathOf(filesRoot, key))).href,
+    localFileUrl: (key) => valueOrThrow(diskFileUrl(filesRoot, key)),
     canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
     canExportCopy: async ({ personId, modelId, approvedWrite, revision }) => {
       const copy = await copyExportAccess(personId, modelId);
@@ -1456,7 +1457,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       let sendable = false;
       try {
         // Checked again after opening: access can change while the file opens.
-        sendable = stored.sizeBytes === file.size_bytes && await copyExportAccess(user.id, scope);
+        sendable = stored.info.sizeBytes === file.size_bytes && Boolean(await copyExportAccess(user.id, scope));
       } finally {
         if (!sendable) await stored.body.cancel().catch(() => undefined);
       }

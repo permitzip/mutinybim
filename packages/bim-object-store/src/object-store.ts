@@ -100,7 +100,7 @@ export interface StoredObject {
 
 /** Where a host keeps stored files. */
 export interface ObjectStore {
-  /** Store bytes under `key`. With `ifAbsent`, an existing object is kept and `existed` is true. A failed write leaves nothing under `key`. */
+  /** Store bytes under `key`. With `ifAbsent`, an existing object is kept and `existed` is true. A failed write leaves `key` as it was. */
   put(key: string, body: ObjectBody, options?: PutOptions): Promise<Result<{ readonly existed: boolean }, ObjectStoreError>>;
   /** What is stored under `key`; null when nothing is. */
   head(key: string): Promise<Result<ObjectInfo | null, ObjectStoreError>>;

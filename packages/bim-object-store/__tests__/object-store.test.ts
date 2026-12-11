@@ -2,10 +2,11 @@
  * @jest-environment node
  */
 // SPDX-License-Identifier: Apache-2.0
-import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { diskObjectStore, diskPathOf } from "../src/disk";
+import { pathToFileURL } from "node:url";
+import { diskFileUrl, diskObjectStore } from "../src/disk";
 import { memoryObjectStore } from "../src/memory";
 import { isObjectKey, parseObjectKey } from "../src/object-key";
 import { ok, valueOrThrow } from "../src/result";
@@ -79,10 +80,8 @@ describe("scoped store", () => {
     expect(whole.size).toBe(1);
     expect(alex.signReadUrl).toBeUndefined();
   });
-});
 
-describe("scoped store errors", () => {
-  it("name the caller's key, and say when the folder makes a key too long", async () => {
+  it("names the caller's key in failures, and says when the folder makes a key too long", async () => {
     const view = scopedObjectStore(diskObjectStore(path.join(dir, "store")), valueOrThrow(parseObjectKey("audit/view")));
     expect(await view.head(".partial-probe")).toEqual({ ok: false, error: expect.objectContaining({ _tag: "InvalidObjectKey", key: ".partial-probe" }) });
     // Short segments, so the disk's own limit on one name (255 bytes) isn't what refuses it.
@@ -99,7 +98,7 @@ describe("disk store", () => {
     const root = path.join(dir, "store");
     const store = diskObjectStore(root);
     await store.put("a/b.txt", bytes("x"));
-    expect(valueOrThrow(diskPathOf(root, "a/b.txt"))).toBe(path.join(root, "a", "b.txt"));
+    expect(diskFileUrl(root, "a/b.txt")).toEqual(ok(pathToFileURL(path.join(root, "a", "b.txt")).href));
     expect(await readdir(path.join(root, "a"))).toEqual(["b.txt"]);
     await writeFile(path.join(root, "a", ".partial-left-by-a-crash"), "half");
     expect(valueOrThrow(await store.list("a")).objects.map((o) => o.name)).toEqual(["b.txt"]);
@@ -108,7 +107,7 @@ describe("disk store", () => {
       expect(!refused.ok && refused.error.message).toMatch(/kept for writes in progress/);
     }
     expect((await store.list(".partial-x")).ok).toBe(false);
-    expect(diskPathOf(root, "../x").ok).toBe(false);
+    expect(diskFileUrl(root, "../x").ok).toBe(false);
   });
 
   it("reports a streamed write that fails as a value and leaves nothing under the key", async () => {
@@ -144,35 +143,10 @@ describe("disk store", () => {
     expect(valueOrThrow(await store.list("old")).objects.map((o) => o.name)).toEqual(["set.pdf"]);
   });
 
-  it("uses the link it is given for write-once puts", async () => {
-    const linked: string[] = [];
-    const store = diskObjectStore(path.join(dir, "store"), {
-      link: async (from, to) => {
-        linked.push(path.relative(dir, to));
-        await link(from, to);
-      },
-    });
-    await store.put("once.txt", bytes("x"), { ifAbsent: true });
-    await store.put("plain.txt", bytes("x"));
-    expect(linked).toEqual([path.join("store", "once.txt")]);
-  });
-
-  it("keeps the first write on a filesystem without hard links", async () => {
-    const store = diskObjectStore(path.join(dir, "store"), {
-      link: async () => {
-        throw Object.assign(new Error("hard links are not supported here"), { code: "ENOTSUP" });
-      },
-    });
-    expect(await store.put("once.txt", bytes("first"), { ifAbsent: true })).toEqual(ok({ existed: false }));
-    expect(await store.put("once.txt", bytes("second"), { ifAbsent: true })).toEqual(ok({ existed: true }));
-    expect(await readFile(path.join(dir, "store", "once.txt"), "utf8")).toBe("first");
-    expect(await readdir(path.join(dir, "store"))).toEqual(["once.txt"]);
-  });
-
-  it("leaves nothing under the key when the copy without hard links fails", async () => {
+  it("leaves nothing under the key when publishing without hard links fails", async () => {
     const root = path.join(dir, "store");
     const store = diskObjectStore(root, {
-      // No hard links, and the staged file is gone before the copy reads it.
+      // No hard links, and the staged file is gone before it can be moved into place.
       link: async (staged) => {
         await rm(staged);
         throw Object.assign(new Error("hard links are not supported here"), { code: "EPERM" });

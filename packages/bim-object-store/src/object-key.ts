@@ -56,18 +56,3 @@ export function parseObjectKey(key: string): Result<ObjectKey, InvalidObjectKey>
 export function isObjectKey(key: string): key is ObjectKey {
   return keyProblem(key) === null;
 }
-
-/** A folder to list: the store's top, or a key whose objects are under `<key>/`. */
-export type ObjectFolder = { readonly _tag: "top"; readonly prefix: "" } | { readonly _tag: "folder"; readonly key: ObjectKey; readonly prefix: string };
-
-/**
- * Parse a folder name: `""` for the store's top, otherwise a key.
- *
- * @param folder - The folder name to parse.
- * @returns The folder with the key prefix its objects share, or `InvalidObjectKey`.
- */
-export function parseObjectFolder(folder: string): Result<ObjectFolder, InvalidObjectKey> {
-  if (folder === "") return ok({ _tag: "top", prefix: "" });
-  const key = parseObjectKey(folder);
-  return !key.ok ? key : ok({ _tag: "folder", key: key.value, prefix: `${key.value}/` });
-}
