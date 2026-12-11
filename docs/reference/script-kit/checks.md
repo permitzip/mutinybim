@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
 - [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+- [`checks.openEnds`](#checksopenends): Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.
 - [`checks.mergeBranches`](#checksmergebranches): Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.
 - [`checks.rebaseCommands`](#checksrebasecommands): Replay a command batch authored against an earlier `base` snapshot onto the live model head (or an explicit `head` snapshot): auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
@@ -67,6 +68,36 @@ export default defineScript({
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "ra-1", kind: "return_air" }, height: units.ft(9), points: [{ x: units.ft(15), y: units.ft(2) }, { x: units.ft(15), y: units.ft(18) }] });
     const report = checks.clashReport(ctx, { types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });
     ctx.report("clashes", report);
+  },
+});
+```
+
+</details>
+
+## checks.openEnds
+
+Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.
+
+```ts
+openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport
+```
+
+Topics: open ends, unconnected connectors, free connectors, open ports, open_as_designed, connector dispositions, open-part-connector, open-run-end
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Mechanical", scale: 48, cutHeight: units.ft(10) });
+    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(2), y: units.ft(10) }, { x: units.ft(28), y: units.ft(10) }] });
+    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "ra-1", kind: "return_air" }, height: units.ft(9), points: [{ x: units.ft(15), y: units.ft(2) }, { x: units.ft(15), y: units.ft(18) }] });
+    const open = checks.openEnds(ctx, { domains: ["duct", "pipe", "electrical"] });
+    ctx.report("open_ends", open);
   },
 });
 ```

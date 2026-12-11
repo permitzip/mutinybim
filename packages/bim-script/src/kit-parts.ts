@@ -18,6 +18,8 @@ import {
   partTypeIssues,
   previewPartReloadImpact,
   type PartReloadImpact,
+  type ConnectorDisposition,
+  type ConnectorRole,
   planeFrame,
   rawServiceLabel,
   refreshBuiltinPartTypes,
@@ -321,6 +323,10 @@ export interface ConnectorOnFace {
   readonly offset?: readonly [Length, Length];
   readonly flow?: number | Dim;
   readonly flowDirection?: "in" | "out" | "bidirectional";
+  /** Explicit network role on this port (`"source"`, `"load"`, or `"passthrough"`). */
+  readonly role?: ConnectorRole;
+  /** True when this connector is intentionally open to atmosphere / space by design. */
+  readonly openAsDesigned?: boolean;
   /** How the opening joins the next piece: an end type an add-on declares (`<pack>.<name>`). */
   readonly endType?: string;
   /** Electrical: voltage and poles of the supply or circuit. */
@@ -1016,6 +1022,8 @@ export class PartBuilder {
       ...(c.voltage !== undefined ? { voltage: c.voltage } : {}),
       ...(c.poles !== undefined ? { poles: c.poles } : {}),
       ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
+      ...(c.role ? { role: c.role } : {}),
+      ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
       ...(c.shape === "rect" ? { widthAxis: [...widthAxis] } : {}),
       ...(c.endType ? { endType: c.endType } : {}),
     });
@@ -1323,6 +1331,23 @@ export const parts = {
       types: [{ typeId: resolved.typeId, definition: resolved.definition }],
     });
     return { typeId: resolved.typeId };
+  },
+  /**
+   * Mark one connector on a placed part as intentionally open (`"open_as_designed"`, `"capped"`, `"future"`),
+   * or pass `null` to clear an instance disposition so open-end checks inspect it again.
+   */
+  setConnectorDisposition(
+    ctx: ScriptContext,
+    partId: string,
+    connectorId: string,
+    disposition: ConnectorDisposition | null,
+  ): void {
+    ctx.edit({
+      type: "set_parameters",
+      id: partId,
+      scope: "instance",
+      connectorDispositions: { [connectorId]: disposition },
+    });
   },
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */
   part: (name: string, start: PartStart): PartBuilder => new PartBuilder(name, start),

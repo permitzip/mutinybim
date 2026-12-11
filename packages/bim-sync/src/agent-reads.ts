@@ -612,9 +612,21 @@ export function inspectNetwork(model: ModelState, elementId: string): NetworkIns
   return { revision: model.revision, element: self, connectedTo, pathToEquipment: found ? path : [] };
 }
 
-export function validationIssues(model: ModelState, limit = 50): { readonly revision: number; readonly total: number; readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[] } {
+export function validationIssues(model: ModelState, limit = 50): {
+  readonly revision: number;
+  readonly scope: "model_invariants";
+  readonly note: string;
+  readonly total: number;
+  readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
+} {
   const issues = validateModel(model);
-  return { revision: model.revision, total: issues.length, issues: issues.slice(0, Math.max(1, Math.min(limit, 500))) };
+  return {
+    revision: model.revision,
+    scope: "model_invariants",
+    note: 'Covers broken links and invalid geometry/values only; unconnected part connectors and open run ends are checked via checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }).',
+    total: issues.length,
+    issues: issues.slice(0, Math.max(1, Math.min(limit, 500))),
+  };
 }
 
 export function airDeviceSchedule(model: ModelState): { readonly revision: number; readonly rows: readonly ScheduleRow[] } {

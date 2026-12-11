@@ -5,7 +5,7 @@ import { readStoredPackPins } from "./packs/pin";
  * MutinyBIM domain model. All lengths are millimetres in plan coordinates
  * (x east, y north). Identity is stable and never derived from geometry.
  */
-import type { PartTypeDefinition } from "./parts";
+import type { ConnectorDisposition, PartTypeDefinition } from "./parts";
 import type { ClearanceOverrides } from "./part-model/clearance";
 import type { PartHost } from "./spatial";
 import type { PortRef, RunElement } from "./routing/types";
@@ -470,6 +470,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly mount?: PartMount;
   /** Authored: hood, louver or screen per duct opening, over the type's (part-model/intake-hood.ts). */
   readonly intakes?: Readonly<Record<string, IntakeChoice>>;
+  /** Authored: connectors intentionally left unconnected, by connector id. */
+  readonly connectorDispositions?: Readonly<Record<string, ConnectorDisposition>>;
   /** Authored: the mounting plane it was placed on; changing the plane's height moves it (mounting-plane.ts). */
   readonly planeId?: ElementId;
   /**

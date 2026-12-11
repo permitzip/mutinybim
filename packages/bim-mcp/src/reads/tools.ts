@@ -211,7 +211,8 @@ export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadTool
     {
       title: "List MutinyBIM validation issues",
       annotations: READ_ONLY_TOOL,
-      description: "Open validation issues (disconnected connectors, undersized branches, …) with element IDs and revision.",
+      description:
+        'Model invariant issues (broken links, mismatched sizes, invalid slopes/values) with element IDs and revision. Does not report unconnected part connectors or open run ends — call checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }) in bim_run_script.',
       inputSchema: { ...target, ...BRANCH_ARG, ...area, limit: z.number().int().min(1).max(500).optional() },
     },
     async (args, extra) => {

@@ -1192,7 +1192,10 @@ export interface BodyOptions { cut?: boolean; show?: DetailLevel[]; material?: s
 export type PathSegment = { straight: Length } | { bend: { radius: Length; angle: number; turn: "left" | "right" } };
 export interface SweepPath { on: View; at?: Length; start: [Length, Length]; heading: "right" | "left" | "up" | "down"; segments: PathSegment[] }
 export interface ImportedBodyRef { fileId: string; format: string; contentHash: string; mmPerUnit: number; upAxis?: "y" | "z" }
-export interface ConnectorSpec { id: string; label: string; domain: string; systemKind: string; shape: "rect" | "round" | "none"; width?: Length; height?: Length; diameter?: Length; flow?: number; flowDirection?: "in" | "out" | "bidirectional"; endType?: string; voltage?: number; poles?: 1 | 2 | 3 }
+export type ConnectorRole = "source" | "load" | "passthrough";
+export type ConnectorDispositionStatus = "open_as_designed" | "capped" | "future";
+export interface ConnectorDisposition { readonly status: ConnectorDispositionStatus; readonly reason?: string }
+export interface ConnectorSpec { id: string; label: string; domain: string; systemKind: string; shape: "rect" | "round" | "none"; width?: Length; height?: Length; diameter?: Length; flow?: number; flowDirection?: "in" | "out" | "bidirectional"; role?: ConnectorRole; openAsDesigned?: boolean; endType?: string; voltage?: number; poles?: 1 | 2 | 3 }
 export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type ConduitType = Extract<RunSize, { shape: "conduit" }>["conduitType"];
@@ -1730,6 +1733,39 @@ export interface ClashReport {
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   readonly findings?: readonly unknown[];
+}
+export interface OpenEndDisposition {
+  readonly status: ConnectorDispositionStatus;
+  readonly source: "instance" | "part_type" | "intake";
+  readonly reason?: string;
+}
+export interface OpenEnd {
+  readonly kind: "run_end" | "part_connector";
+  readonly elementId: string;
+  readonly port: string;
+  readonly label: string;
+  readonly elementName: string;
+  readonly domain: string;
+  readonly systemKind: string | null;
+  readonly levelId: string | null;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly disposition: OpenEndDisposition | null;
+}
+export interface OpenEndsSpec {
+  readonly scope?: "touched" | "level" | "all";
+  readonly level?: string;
+  readonly ids?: readonly string[];
+  readonly domains?: readonly ("duct" | "pipe" | "electrical")[];
+  readonly includeIntentional?: boolean;
+}
+export interface OpenEndsReport {
+  readonly scope: "touched" | "level" | "all";
+  readonly total: number;
+  readonly runEnds: readonly OpenEnd[];
+  readonly partConnectors: readonly OpenEnd[];
+  readonly intentionalCount: number;
+  readonly byDomain: Readonly<Record<string, number>>;
+  readonly summary: string;
 }
 export type DetailLineStyleId = "thin" | "medium" | "wide" | "heavy" | "hidden" | "overhead" | "dashed" | "match" | "center" | "phantom" | "dotted";
 export type LineWeight2D = "thin" | "medium" | "wide" | "heavy";

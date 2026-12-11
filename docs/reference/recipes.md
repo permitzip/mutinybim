@@ -169,9 +169,9 @@ Close the far end of a duct or pipe run with a cap: `capEnd: true` on the route 
 1. Draw the run with `capEnd: true`; its last point gets a cap. A branch: routes.branch({ …, capEnd: true }).
 2. There is no separate command or kit function that places a cap. The caps routes.fittingTypes lists (duct.cap.flat) are what capEnd places; ctx.edit's route_run takes the same capEnd.
 3. A run already in the model that ends open: continue it from that end with routes.along({ from: routes.atRunEnd(segmentId, "end"), points: […], capEnd: true }).
-4. bim_validation_issues doesn't list open ends. Run checks.clashes(ctx, { ruleset: "issue" }) for informational open-run-end findings, and say which ends are intentionally open.
+4. bim_validation_issues doesn't list open ends. Run checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }) for open-run-end and open-part-connector findings, and mark intentionally open part ports with parts.setConnectorDisposition.
 
-Uses: `routes.along`, `routes.branch`, `routes.drop`, `routes.atRunEnd`, `checks.clashes`
+Uses: `routes.along`, `routes.branch`, `routes.drop`, `routes.atRunEnd`, `checks.openEnds`, `checks.clashes`
 
 ## Pipe routing
 
@@ -209,12 +209,12 @@ Task: lint and checks
 
 Find what is wrong with bim_validation_issues (a core read), then fix it in one script; a calculation can check a design before it is drawn.
 
-1. bim_validation_issues lists the model's own checks (a run not connected to equipment, a missing size, a slope below the minimum). It doesn't list an open duct or pipe end: to close one, route it with `capEnd: true` (bim_script_reference({ search: "cap" })).
+1. bim_validation_issues lists model-invariant checks (broken links, missing sizes, slopes below minimum). It doesn't list open duct/pipe ends or unconnected part connectors: inspect them with checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }), and close open run ends with `capEnd: true` (bim_script_reference({ search: "cap" })).
 2. One script fixes them (ctx.edit with the command that corrects each); ctx.calc checks a size or a slope before the script draws it.
 3. checks.clashes runs the coordination check (clashes, clearances) on the model as the script has it, so a script can route, check and move in one run.
 4. Accepting a coordination finding and lint settings are kept by the host app: not a script's job.
 
-Uses: `ctx.calc`, `checks.clashes`, `ctx.edit`, `ctx.model`
+Uses: `ctx.calc`, `checks.clashes`, `checks.openEnds`, `ctx.edit`, `ctx.model`
 
 ## Imports
 
