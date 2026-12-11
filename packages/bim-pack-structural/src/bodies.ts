@@ -76,6 +76,7 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     const t = tilt ? { tilt0: tilt, tilt1: tilt } : {};
     const parts: ClassSolidPart[] = [
       {
+        ...(sec ? { resolvedSection: true as const } : {}),
         shape: {
           form: "prisms",
           category: "structure",
@@ -112,6 +113,7 @@ export const STEEL_COLUMN_BODY: ClassSolidsRow = {
     const hy = dMm / 2;
     return [
       {
+        ...(sec ? { resolvedSection: true as const } : {}),
         shape: {
           form: "prisms",
           category: "structure",

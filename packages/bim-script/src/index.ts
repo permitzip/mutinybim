@@ -38,6 +38,8 @@ export * from "./kit-documents";
 export * from "./kit-markups";
 export * from "./kit-drafting";
 export * from "./kit-checks";
+export * from "./kit-workcells";
+export type { StraightSlider, StraightSliderAttachment, SliderResolution, SliderPose, SavedSliderStatus } from "@permitzip/bim-kernel";
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export * from "./kit-cost";
 export * from "./kit-schedule";

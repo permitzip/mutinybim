@@ -113,6 +113,9 @@ export interface ModelSlice {
   readonly seedRevision?: number;
   /** Linked IFC/architectural reference sources attached by the host for read-only geometric queries and wall-face snapping. */
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** Host attests that attached sources (including none) and their placed bounds are exhaustive.
+   * Ordinary display/snap sources may be truncated. Absence is not an empty inventory. */
+  readonly moveLinkInventoryComplete?: true;
 }
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
@@ -131,6 +134,9 @@ export interface SliceModelOptions {
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** Host attests that attached sources (including none) and their placed bounds are exhaustive.
+   * Ordinary display/snap sources may be truncated. Absence is not an empty inventory. */
+  readonly moveLinkInventoryComplete?: true;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -214,6 +220,7 @@ export const modelSliceSchema = z.object({
   branch: sliceBranchInfoSchema.nullable().optional(),
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   seedRevision: z.number().int().min(0).optional(),
+  moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
 });
 
@@ -558,6 +565,7 @@ export function sliceModel(
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
+    ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
   };
 }

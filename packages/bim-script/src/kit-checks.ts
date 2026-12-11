@@ -1,4 +1,4 @@
-import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkStraightMove, type StraightMove, type MoveAnswer, LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -29,6 +29,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError } from "./slice";
 import { onCompleteWorking, onWorking, onWorkingWithTouched } from "./working";
+import { moveLinks } from "./move-input";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
 /**
@@ -370,6 +371,7 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
   return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
 }
 
+export type MoveCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 export const checks = {
   /**
    * Segments and fittings that reach no equipment: by default no part joined
@@ -380,6 +382,14 @@ export const checks = {
    */
   orphanRuns(ctx: ScriptContext, options: OrphanRunsOptions = {}): OrphanRunsReport {
     return onWorking(ctx, "checks.orphanRuns", (model) => orphanRuns(model, options));
+  },
+  /** Inclusive contact check over modeled solids. A 3D-only render asset is
+   * not a physical body. The check neither edits nor certifies its pixels. */
+  move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer {
+    return onCompleteWorking(ctx, "checks.move", model => {
+      return checkStraightMove(model,{partId:spec.partId, kind:spec.kind,localAxis:spec.localAxis,
+        fromMm:measureIn(spec.from,"mm"),toMm:measureIn(spec.to,"mm")},moveLinks(ctx,"checks.move"));
+    });
   },
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {

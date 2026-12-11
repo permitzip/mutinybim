@@ -185,7 +185,7 @@ async function serveLocal(
 ): Promise<Started> {
   // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is decided.
   installFirstPartyAddOns();
-  const server = given ? given.server : options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer();
+  const server = given ? given.server : options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer({nativeOnlySeedSet:true});
   if (!given && !options.modelServer) for (const id of options.models) await server.seed(starterModel(id));
   const scriptRunner = cliScriptRunner(options);
   const host = createLocalHost({ server, repoRoot, approve: options.approve, readOnly: options.readOnly, scripts: options.scripts, ...(scriptRunner.runner ? { runner: scriptRunner.runner } : {}) });

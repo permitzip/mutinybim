@@ -273,7 +273,7 @@ export interface ScriptToolHost {
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly moveLinkInventoryComplete?: true }>;
   now?(): Date;
 }
 

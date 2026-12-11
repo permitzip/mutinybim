@@ -133,7 +133,7 @@ function lineBox(a: RunPoint, b: RunPoint, half: number): Aabb {
 }
 
 /** A placed part's primitives as convex pieces. With `mount`, `drawn` is as the type draws it and each is mounted here, so an extrusion stood on its side stays a prism (`mountedGeometry` would make it its box). */
-function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
+export function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
   const world = (x: number, y: number) => partToWorld(el, { x, y });
   const pieces: Convex[] = [];
   const prims: ResolvedPrimitive[] = [];
@@ -248,7 +248,7 @@ function tiltedZAt(z: number, tilt: { readonly at: { readonly x: number; readonl
   return tilt ? z + tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : z;
 }
 
-function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
+export function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
   const out: Convex[] = [];
   for (const part of parts) {
     const s = part.shape;

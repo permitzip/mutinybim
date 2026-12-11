@@ -90,6 +90,9 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
   return {
     person,
     runId,
+    ...(options.server.nativeOnlySeedSet ? {
+      linkedSurfaces: async () => ({sources: [], note: null, moveLinkInventoryComplete: true as const}),
+    } : {}),
     caller: localCaller({ ...access, approvals }),
     withModel: models.withModel,
     withArea: models.withArea,

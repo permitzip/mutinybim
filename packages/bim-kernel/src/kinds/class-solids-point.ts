@@ -28,6 +28,9 @@ export type SolidLook = (typeof SOLID_LOOKS)[number];
 export interface ClassSolidPart {
   readonly shape: KindSolidShape;
   readonly look?: SolidLook;
+  /** The returned prismatic pieces use a resolved engineering section, not a drawing fallback.
+   * Derived provider evidence only; not a document or storage field. */
+  readonly resolvedSection?: true;
 }
 
 /** A record's body by its class, or null when this one has none (not hosted yet, zero size). */

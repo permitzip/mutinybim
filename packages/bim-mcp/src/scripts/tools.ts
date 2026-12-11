@@ -590,6 +590,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
+    let completeMoveLinks = false;
     const wantsLinked = script.reads.linked === true || script.reads.all === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
     if (wantsLinked) {
       if (!helpers.linkedSurfaces) {
@@ -602,6 +603,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
           }
+          // A display/snap subset cannot exclude geometry. Only pass through an explicit
+          // provider attestation when bounding the slice has kept EVERY source and row.
+          completeMoveLinks = fetched.moveLinkInventoryComplete === true && !fetched.note &&
+            (linkedSources?.length ?? 0) === fetched.sources.length &&
+            fetched.sources.every((source,index) => linkedSources?.[index]?.elements.length === source.elements.length);
           if (fetched.note && (script.reads.linked === true || fetched.sources.length === 0)) {
             linkedNote = fetched.note;
           }
@@ -618,6 +624,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? { branch: branchRef ? toSliceBranchInfo(branchRef) : null, branches: liveBranches.map(toSliceBranchInfo) } : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(completeMoveLinks ? {moveLinkInventoryComplete: true as const} : {}),
       }), readSurfaces);
     return {
       slice,

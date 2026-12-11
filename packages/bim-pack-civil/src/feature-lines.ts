@@ -9,6 +9,7 @@ import {
   type BimElement,
   type ElementId,
   type ElementKindItem,
+  type KindMoveObstacleFace,
   type ExecuteResult,
   type ModelState,
   type PackCommand,
@@ -51,6 +52,7 @@ export const FEATURE_LINE_ROLES = [
   "silt_fence",
   "super_silt_fence",
   "diversion_dike",
+  /** Vehicle-path calculation input: a reference centerline, not an installed object. */
   "swept_path",
 ] as const;
 
@@ -903,6 +905,49 @@ function featureLinePlanGraphics(
   ];
 }
 
+/**
+ * A FeatureLine can be the alignment of a physical fence/dike, a grade
+ * input, or a swept-path analysis trace. The stored item has no section,
+ * and imported/rebuilt TINs don't attest which line was materialized.
+ * Only the self-contained swept-path centerline has a reference contract.
+ */
+const featureLineMoveObstacle:KindMoveObstacleFace = (el,elements) => {
+  const decoded=decodeFeatureLineRecord(el);
+  if(!decoded.ok) return {mode:"unresolved",reason:"invalid-civil-feature-line"};
+  const line=decoded.featureLine;
+  if (line.role==="site_fence" || line.role==="silt_fence" || line.role==="super_silt_fence" || line.role==="diversion_dike")
+    return {mode:"unresolved",reason:"civil-physical-control-section-not-authored"};
+  if (!NON_GRADING_FEATURE_LINE_ROLES.has(line.role))
+    return {mode:"unresolved",reason:"civil-grading-line-body-or-terrain-provenance-missing"};
+  if (line.role!=="swept_path") return null;
+
+  const raw=el as unknown as Record<string,unknown>;
+  // A future or malformed record must not become harmless merely because its
+  // older role string still parses. Allow only the existing alignment fields
+  // and ordinary element metadata, not hints of a physical representation.
+  if (Object.keys(raw).some(k=>!moveTraceRecordKeys.has(k)) || raw.classId!==FEATURE_LINE_KIND)
+    return {mode:"unresolved",reason:"unsupported-civil-reference-record"};
+  const {id,name,role,closed,vertices,site,priority,crossSlopePct,parentFeatureLineId,targetSurfaceId,stageId,levelId}=raw;
+  const authored=createFeatureLineCommandSchema.safeParse({
+    type:CREATE_FEATURE_LINE,id,name,role,closed,vertices,site,priority,crossSlopePct,parentFeatureLineId,targetSurfaceId,stageId,levelId,
+  });
+  if (!authored.success || closed!==false || !line.vertices.some((v,i)=>
+    i>0 && (v.xMm!==line.vertices[0]!.xMm || v.yMm!==line.vertices[0]!.yMm)))
+    return {mode:"unresolved",reason:"invalid-civil-reference-centerline"};
+  const level=typeof levelId==="string" ? elements[levelId] : undefined;
+  if (parentFeatureLineId!==undefined || targetSurfaceId!==undefined ||
+    line.vertices.some(v=>v.relativeToSurfaceId!==undefined || v.offsetMm!==undefined) ||
+    levelId!==undefined && (level?.kind!=="level" || !Number.isFinite(level.elevationMm)))
+    return {mode:"unresolved",reason:"civil-reference-placement-dependency-not-certified"};
+  return {mode:"reference",reason:"civil-swept-path-analysis-centerline"};
+};
+
+const moveTraceRecordKeys=new Set([
+  "id","kind","version","authoredRev","partition","classId","levelId",
+  "name","role","closed","vertices","site","priority","crossSlopePct","parentFeatureLineId","targetSurfaceId",
+  "stageId","phaseCreated","phaseDemolished","groupId",
+]);
+
 /** Element kind registration row for `civil.feature_line`. */
 export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
   kind: FEATURE_LINE_KIND,
@@ -949,6 +994,7 @@ export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
     return { form: "segment", a: pts[0]!, b: pts[pts.length - 1]!, halfWidthMm: 250 };
   },
   planGraphics: (el, ctx) => featureLinePlanGraphics(el, ctx.elements, ctx.discipline, ctx.lookingUp),
+  moveObstacle: featureLineMoveObstacle,
 };
 
 const featureLineVertexSchema = z

@@ -21,6 +21,7 @@ import { componentContributions } from './contributions/registry'
 import { PART_SECTION } from './contributions/slots'
 import type { PartSectionProps } from './contributions/types'
 import { PartProperties, type SaveLabel } from './PartProperties'
+import { savedSliderSource } from './inspector/saved-slider-source'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { PartSpaceProperties } from './PartSpaceProperties'
 import { ElementLinkedDetails } from './LinkedDetailsSection'
@@ -35,6 +36,7 @@ const SpaceBoundaryProperties = dynamic(() => import('./spaces/SpaceBoundaryProp
 const RunProperties = dynamic(() => import('./RunProperties').then((m) => m.RunProperties), { ssr: false })
 // Reads the firm library only when a placed part is selected.
 const PartUpdateReview = dynamic(() => import('./part-editor/PartUpdateReview').then((m) => m.PartUpdateReview), { ssr: false })
+const SavedSliderCard = dynamic(() => import('./inspector/SavedSliderCard').then((m) => m.SavedSliderCard), { ssr: false })
 
 const INSPECTOR_BLOCKED = "Live editing isn't connected, so changes can't be saved"
 
@@ -136,6 +138,8 @@ export function SelectionPanel({
     const type = view?.elements[el.typeId] ?? null
     const level = view?.elements[el.levelId] ?? null
     const definition = type?.kind === 'part_type' ? type.definition : null
+    const sliderModel = el.straightSlider !== undefined ? savedSliderSource(view, session.syncChannel(), saveLabel === 'saved') : null
+
     const submitInstance = (
       values: Record<string, ParamValue | null>,
       mark: string | undefined,
@@ -227,7 +231,12 @@ export function SelectionPanel({
         linkedSupply={linkedSupplyOf(view, el.id)}
         library={equipmentParameters}
         onCommand={(c) => session.submitCommand(c)}
-      />
+      >
+        {el.straightSlider !== undefined && (
+          <SavedSliderCard model={sliderModel} part={el}
+            onPark={canEdit ? () => session.submitCommand({ type: 'park_straight_slider', childId: el.id }, 'Realign saved slider') : undefined} />
+        )}
+      </PartProperties>
     )
   }
   const info = selectionRows(selection.element, units)

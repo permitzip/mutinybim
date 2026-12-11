@@ -103,7 +103,7 @@ export interface LintToolsHost {
 // Linked models as surfaces
 
 /** The project's linked models as surface sources, with a note in words when they couldn't all be read. Throws when none could be read. */
-export type LinkedSurfaceSources = (extra: Extra, projectId: string) => Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+export type LinkedSurfaceSources = (extra: Extra, projectId: string) => Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly moveLinkInventoryComplete?: true }>;
 
 // ---------------------------------------------------------------------------
 // Branches (canonical contracts live in @permitzip/bim-mcp)

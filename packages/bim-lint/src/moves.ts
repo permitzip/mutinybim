@@ -1,0 +1,290 @@
+import {
+  activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, hostVoidsOf, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountPoint,
+  partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
+} from "@permitzip/bim-kernel";
+import { boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
+import { moveParkedModeledPart } from "./move-parked-part";
+import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
+import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "./shapes";
+
+/** Complete native model, one placed body; displacements from its parked pose in its own frame. */
+export interface StraightMove {
+  partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
+}
+/** Trusted host evidence only. A world-mm outer bound can exclude, never witness a contact.
+ * Every known attachment must have a row, including an unloaded one with no bound. */
+export interface MoveLink { id: string; revision?: string; geometryKey?: string; bound?: Aabb }
+export interface MoveUncertainty {
+  readonly obstacleId: string;
+  readonly reason: string;
+  /** The earliest the obstacle could matter. 0 if no spatial enclosure is known. */
+  readonly earliestPossibleMm: number;
+  /** The first intersecting span of the enclosure, not a contact interval. */
+  readonly possibleSpanMm: readonly [number, number] | null;
+}
+export interface MovePrefix {
+  /** Proof from the requested starting pose up to this travel (exclusive unless `includesLimit`). */
+  readonly distanceMm: number;
+  readonly includesLimit: boolean;
+  readonly limits: readonly { readonly kind: "witness" | "uncertainty"; readonly obstacleId: string }[];
+}
+export interface MoveAnswer {
+  state: "clear" | "blocked" | "not-proven";
+  contacts: { obstacleId: string; enterMm: number; exitMm: number }[];
+  unresolved: string[];
+  unresolvedEvidence: readonly MoveUncertainty[];
+  prefix: MovePrefix;
+  /** May be null even when contacts exist: an earlier obstacle wasn't resolved. */
+  firstContactMm: number | null;
+  /** All travel strictly below this distance was checked; not a pose safe to commit. */
+  clearBeforeMm: number;
+  /** A reference is a certified analysis input, not obstacle geometry. */
+  coverage: { id: string; grade: "exact" | "outer" | "unknown" | "reference"; reason: string }[];
+  basis: { modelId: string; revision: number; moveKey: string; geometryKey: string; contact: "closed"; toleranceMm: 0 };
+}
+export function isMoveAnswerCurrent(a: MoveAnswer, b: MoveAnswer): boolean {
+  return a.basis.modelId === b.basis.modelId && a.basis.revision === b.basis.revision &&
+    a.basis.moveKey === b.basis.moveKey && a.basis.geometryKey === b.basis.geometryKey;
+}
+type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | "reference"; reason: string; residency?: unknown };
+const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
+const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
+const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
+function parts(pieces: readonly Convex[], grade: "exact" | "outer", reason: string): Body {
+  return pieces.length && pieces.every(valid) ? {pieces, grade, reason} : unknown("invalid-or-empty-solid");
+}
+function translate(c: Convex, direction: P3, s: number): Convex {
+  return {...c, points:c.points.map(p => p3(p.x + s*direction.x, p.y + s*direction.y, p.z + s*direction.z))};
+}
+function axisOf(part: PartInstance, local: Vec3): P3 | null {
+  const [a,b,c] = mountPoint(part.mount,local), n = Math.hypot(a,b,c);
+  if (!Number.isFinite(n) || n === 0) return null;
+  const xy = partToWorld({position:{x:0,y:0}, rotationDeg:part.rotationDeg},{x:a/n,y:b/n});
+  return p3(xy.x,xy.y,c/n);
+}
+// Explicitly nonphysical records; unknown/new kinds are NOT silently omitted.
+const nonphysical = new Set(["level","part_type","element_type","view","view_template","sheet","tag","dimension","viewport",
+  "drawing_item","grid","room","space","zone","space_separator","reference_plane","mounting_plane","mep_system","service_link",
+  // Typed model metadata: service sizing records/demand anchors, project coordinate datums,
+  // records of decisions/lifecycle, and an underlay drawn as a 2-D reference only. No
+  // inference from an id, missing body, or class prefix (an electrical panel is a Part).
+  "service_catalog","load_point","site","organization","determination","rule","divergence",
+  "construction_stage","issued_artifact","submittal","question","drawing_underlay"]);
+/** A regular INSCRIBED ring from the analytic drawing is not an outer bound. Move its vertices
+ * to the circumscribed ring in the same plane (any circle at this radius is then contained). */
+function outerCylinder(p: Convex): Convex {
+  const n = p.points.length/2;
+  const points: P3[] = [];
+  for (let k=0; k<2; k++) {
+    const ring = p.points.slice(n*k,n*(k+1));
+    const center = p3(0,0,0);
+    const sum = ring.reduce((s,q) => p3(s.x+q.x,s.y+q.y,s.z+q.z),center);
+    const c = p3(sum.x/n,sum.y/n,sum.z/n), f = (1 + 1e-12)/Math.cos(Math.PI/n);
+    for (const q of ring) points.push(p3(c.x+(q.x-c.x)*f,c.y+(q.y-c.y)*f,c.z+(q.z-c.z)*f));
+  }
+  return {...p,points};
+}
+function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, obstacle:boolean): Body {
+  const els=m.elements;
+  if (obstacle) {
+    const row=kindRowOf(e.kind);
+    const evidence=row?.moveObstacle?.(e,els);
+    if (evidence?.mode==="unresolved") return unknown(evidence.reason,e);
+    if (evidence?.mode==="reference" && !row?.solid && !row?.displaySupplement &&
+      !classSolidsFace(e,els,activeClassRegistry())) {
+      // Keep the excluded record in the coverage and stability receipt. An
+      // explicit reference is not a silent skip of a bodiless physical kind.
+      return {pieces:[],grade:"reference",reason:evidence.reason,residency:e};
+    }
+  }
+  if (e.kind === "part") {
+    const t=els[e.typeId];
+    if (e.planned || t?.kind !== "part_type" || els[e.levelId]?.kind !== "level") return unknown("part-placement-or-type-missing");
+    const def=t.definition;
+    if (e.curbMm !== undefined && e.curbMm !== 0) return unknown("part-curb-not-bounded");
+    if (def.model || e.intakes || def.connectors?.some(c=>c.intake)) {
+      const imports = def.model?.features.filter(f=>f.kind==="imported").map(f=>{
+        return [f.body.contentHash, importedBodyGeometryKey(f.body,"fine")];
+      });
+      if (obstacle && def.model && !imports?.length) {
+        const envelope=moveParkedModeledPart(m,e,def);
+        if (envelope) return parts(envelope,"outer","saved-modeled-rectangular-extrusion-envelope");
+      }
+      return unknown(imports?.some(x=>!x[1]) ? "unloaded-imported-body" : "unsupported-modeled-or-intake-body", imports);
+    }
+    const r=partPrimitives(t,e);
+    if ("error" in r || !r.prims.length) return unknown("unresolved-primitives");
+    let exact=true;
+    const pieces:Convex[]=[];
+    for(const prim of r.prims) {
+      const [piece]=partPieces(e,[prim],partBaseMm(m,e),e.mount);
+      if(!piece) return unknown("invalid-native-primitive");
+      // Nonconvex extrusions are represented by a hull. It only supplies negative evidence.
+      if(prim.kind!=="box") exact=false;
+      pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
+    }
+    return parts(pieces,exact?"exact":"outer",exact?"placed-boxes":"circumscribed-or-hulled-primitive");
+  }
+  if (e.kind==="beam") {
+    const z=placedFloor(els,e,byName); if(z.layer!==null) return unknown("beam-level-missing");
+    const s=classSolidsOf(e,{elements:els,floorMm:z.floorMm},activeClassRegistry());
+    if(!s?.length || !s.every(p=>p.resolvedSection && p.shape.form==="prisms"))
+      return unknown("beam-section-not-certified");
+    // Only the envelope is certified in V1; never promote fallback or rounded profiles.
+    const p=classSolidConvexes(s);
+    return parts(p,"outer","resolved-section-prisms");
+  }
+  if (e.kind === "run_fitting") {
+    const valid = moveRouteGeometry(e);
+    if (!valid.ok) return unknown(valid.reason);
+    const box = moveFittingEnvelope(m, e);
+    return box ? parts([boxConvex(box)], "outer", "fitting-body-and-wrap-envelope") : unknown("fitting-body-not-bounded");
+  }
+  if (e.kind === "run_segment") {
+    if (els[e.levelId]?.kind !== "level") return unknown("run-level-missing");
+    const route = moveRouteGeometry(e);
+    if (!route.ok) return unknown(route.reason);
+    // Only a closed rectangular duct with no cutbacks, bend, differing elevation
+    // or alternative open section may witness contact in V1.
+    if (e.domain === "duct" && e.size.shape === "rect" && e.size.openWallMm === undefined && !e.flex &&
+      !e.links.start && !e.links.end && e.start.z === e.end.z) {
+      const outer = runOuterSize(e.size,e.insulation);
+      // The legacy lint helper rounds a wrap to 0.001 mm whereas the
+      // drawn insulation rings have the raw dimensions. If they differ,
+      // the positive proof falls back to the conservative route envelope.
+      if (outer.shape === "rect" && outer.width === e.size.width + 2 * route.wrapMm &&
+        outer.height === e.size.height + 2 * route.wrapMm) {
+        const s = elementShape(els, e, byName);
+        return s ? parts(s.pieces(), "exact", "level-rectangular-duct-with-insulation") : unknown("duct-shape-unavailable");
+      }
+    }
+    const narrow=moveSlopedDuctOuter(m,e,route.wrapMm);
+    if(narrow&&valid(narrow)) return parts([narrow],"outer","sloped-rectangular-duct-local-envelope");
+    const box = moveRunEnvelope(m, e);
+    return box ? parts([boxConvex(box)], "outer", "swept-run-and-wrap-envelope") : unknown("run-body-not-bounded");
+  }
+  const outerBox = (b: Aabb | null, good: string, bad: string) =>
+    b ? parts([boxConvex(b)], "outer", good) : unknown(bad);
+  if (String(e.kind) === "architecture.stair") {
+    const pieces = moveStairOuter(m, e);
+    return pieces ? parts(pieces, "outer", "whole-stair-with-guards-and-landings") : unknown("whole-stair-envelope-unavailable");
+  }
+  if(e.kind==="ceiling") return outerBox(moveCeilingEnvelope(m,e),"ceiling-board-and-soffit-skirt","ceiling-body-not-bounded");
+  if(e.kind==="slab" && (e.placement?.kind==="area" && e.placement.slope)) return unknown("sloping-slab");
+  if(e.kind==="wall") {
+    if (e.classId && e.classId !== "arch.wall") return unknown("wall-class-not-bounded");
+    const binding=moveWallBinding(m,e);
+    if (binding==="unresolved") return unknown("wall-bound-body-missing-or-stale");
+    const joins=lineJoinsOf(els,e.id);
+    const profiled=wallBodyProfile(e) || e.endAttachments;
+    const curtain=elementTypeValue(els,e,"architecture.wall_function")==="CURTAIN";
+    const hosted=hostVoidsOf(els,e.id).length>0 || Object.values(els).some(o=>"hostId" in o && o.hostId===e.id);
+    if(binding==="resolved" || e.height<300 || profiled || curtain || hosted || joins && !joinsChangeNothing(joins))
+      return outerBox(moveWallEnvelope(m,e),binding==="resolved"?"verified-bound-wall-envelope":"joined-or-profiled-wall-envelope","wall-body-not-bounded");
+    if(e.placement && (e.placement.kind!=="line" || e.placement.lateral!=="center") ||
+      !(e.height>0 && e.thickness>0)) return unknown("unsupported-wall-placement");
+  }
+  if (e.kind==="column" && (e.material!=="concrete" || e.classId) ||
+    e.kind!=="wall" && e.kind!=="slab" && e.kind!=="column")
+    return outerBox(moveClassEnvelope(m,e),"registered-whole-solid-envelope","unsupported-physical-record:"+e.kind);
+  const s=elementShape(els,e,byName);
+  if(!s || s.layer !== undefined) return unknown("world-geometry-not-resolved");
+  if(e.kind==="column") return parts(s.pieces(),"exact","rectangular-column");
+  const cut=hostVoidsOf(els,e.id).length>0 || Object.values(els).some(o=>"hostId" in o && o.hostId===e.id);
+  return parts(s.pieces(),cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
+}
+
+/** Recompute from the current snapshot. Candidate discovery deliberately starts with the record
+ * set, not the lint index: that index drops bodiless records, slabs, and some linked kinds. */
+export function checkStraightMove(model: ModelState, spec: StraightMove, links: readonly MoveLink[] = []): MoveAnswer {
+  const obstacleBodies: [string, Body][]=[];
+  const movers = model.elements[spec.partId];
+  const native = Object.values(model.elements).sort((a,b)=>a.id.localeCompare(b.id));
+  const byName = (name:string): number|null => {
+    const l=native.filter(x=>x.kind==="level" && x.name===name); return l.length===1 && l[0]?.kind==="level" ? l[0].elevationMm : null;
+  };
+  const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle); } catch { return unknown("geometry-unavailable"); } };
+  const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
+  for(const e of native) if(e.id!==spec.partId && !nonphysical.has(e.kind)) obstacleBodies.push([e.id,read(e,true)]);
+  for(const l of links) {
+    const b=l.bound;
+    const ok=b && finite(b.min) && finite(b.max) && b.max.x>b.min.x && b.max.y>b.min.y && b.max.z>b.min.z;
+    obstacleBodies.push([l.id,ok?parts([boxConvex(b)],"outer","host-world-outer-bound"):unknown("no-trusted-link-bound")]);
+  }
+  const hash=(v:unknown)=>sha256HexOf(canonicalJson(v));
+  const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:hash(spec),
+    geometryKey:hash([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
+  const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:moving.reason}];
+  const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
+    unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
+    prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
+    coverage:[...coverage,{id:spec.partId, grade:"unknown",reason}],basis});
+  if(spec.kind!=="slide") return fail("unsupported-path");
+  const dir=movers?.kind==="part" ? axisOf(movers,spec.localAxis) : null;
+  const length=Math.abs(spec.toMm-spec.fromMm);
+  if(!dir || !finite(dir) || !Number.isFinite(length) || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
+  const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
+  const start=moving.pieces.map(c=>translate(c,dir,spec.fromMm));
+  const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
+  const unresolvedEvidence:MoveUncertainty[]=[];
+  for(const [id,o] of obstacleBodies) {
+    coverage.push({id,grade:o.grade,reason:o.reason});
+    if (o.grade === "reference") continue;
+    if (o.grade === "unknown") {
+      unresolved.push(id);
+      unresolvedEvidence.push({obstacleId:id,reason:o.reason,earliestPossibleMm:0,possibleSpanMm:null});
+      continue;
+    }
+    const spans:[number,number][]=[];
+    for(const a of start) for(const b of o.pieces) {
+      const span=slideContactInterval(a,b,delta,length); if(span) spans.push(span);
+    }
+    if(!spans.length) continue;
+    spans.sort((a,b)=>a[0]-b[0]);
+    if(o.grade!=="exact" || moving.grade!=="exact"){
+      const span=spans[0]!;
+      unresolved.push(id);
+      unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:"moving-body-is-outer",
+        earliestPossibleMm:span[0],possibleSpanMm:span});
+      continue;
+    }
+    const merged:[number,number][]=[];
+    for(const [lo,hi] of spans){
+      const last=merged.at(-1);
+      if(last && lo<=last[1]) last[1]=Math.max(last[1],hi); else merged.push([lo,hi]);
+    }
+    for(const [enterMm,exitMm] of merged) contacts.push({obstacleId:id,enterMm,exitMm});
+  }
+  contacts.sort((a,b)=>a.enterMm-b.enterMm || a.obstacleId.localeCompare(b.obstacleId));
+  const first=contacts[0]?.enterMm;
+  unresolvedEvidence.sort((a,b)=>a.earliestPossibleMm-b.earliestPossibleMm || a.obstacleId.localeCompare(b.obstacleId));
+  const uncertainty=unresolvedEvidence[0]?.earliestPossibleMm ?? Infinity;
+  const distanceMm=Math.min(first??length,uncertainty);
+  const witnessIds=[...new Set(contacts.filter(c=>c.enterMm===distanceMm).map(c=>c.obstacleId))];
+  const uncertaintyIds=[...new Set(unresolvedEvidence.filter(o=>o.earliestPossibleMm===distanceMm).map(o=>o.obstacleId))];
+  const limits:MovePrefix["limits"]=[
+    ...witnessIds.map(obstacleId=>({kind:"witness" as const,obstacleId})),
+    ...uncertaintyIds.map(obstacleId=>({kind:"uncertainty" as const,obstacleId})),
+  ];
+  return {state:first!==undefined?"blocked":unresolved.length?"not-proven":"clear",contacts,unresolved,unresolvedEvidence,
+    prefix:{distanceMm,includesLimit:limits.length===0,limits},
+    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage,basis};
+}
+
+
+/** Same hypothetical named trajectory for the editor and script, no writes.
+ * Callers must supply the linked coverage facts, including the unknown row
+ * when they cannot attest that inventory. */
+export function checkResolvedSliderTravel(model: ModelState, result: ResolvedSlider, links: readonly MoveLink[]): MoveAnswer {
+  const [x,y,z] = result.from.childOriginMm;
+  const { partId } = result.relation.child;
+  const child = model.elements[partId];
+  const projected = child?.kind !== "part" ? model : {
+    ...model,
+    elements: { ...model.elements, [child.id]: { ...child, position:{x,y},
+      offsetMm:z-result.childLevelElevationMm, rotationDeg:result.from.yawDeg } },
+  };
+  return checkStraightMove(projected,{partId,kind:"slide",localAxis:result.childAxis,
+    fromMm:0,toMm:result.to.travelMm-result.from.travelMm},links);
+}

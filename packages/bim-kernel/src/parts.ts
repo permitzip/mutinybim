@@ -449,6 +449,16 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
 export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor"] as const;
 export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];
 
+export const PARTS_DATUM_FRAMES_FEATURE = "parts:datum_frames";
+
+/** A part-owned datum: authored local point plus an upright orientation, never a face index. */
+export const partDatumNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/);
+export const partDatumFramesSchema = z.array(z.object({
+  name: partDatumNameSchema,
+  originMm: dim3Schema,
+  yawDeg: z.number().finite().min(-360).max(360),
+}).strict()).max(24).refine(frames => new Set(frames.map(f => f.name)).size === frames.length, "Frame names must be unique within a part type");
+
 export const partTypeDefinitionSchema = z.object({
   familyName: z.string().min(1).max(200),
   typeName: z.string().min(1).max(200),
@@ -473,6 +483,8 @@ export const partTypeDefinitionSchema = z.object({
   model: anyPartModelSchema.optional(),
   /** Optional high-fidelity visual glTF/GLB asset rendered in 3D beside the parametric/clash body. */
   visualAsset: partVisualAssetSchema.optional(),
+  /** Stable names travel with this definition, independently of its display mesh and type name. */
+  datumFrames: partDatumFramesSchema.optional(),
   /** Space the part needs kept clear (service, combustibles, economizer, NEC 110.26 working space); never solid (part-model/clearance.ts). */
   clearances: clearanceZonesSchema.optional(),
   /** Named positions of a part that moves (open, closed, travel) and the space each takes; read like clearances (part-model/clearance.ts). */
@@ -541,6 +553,7 @@ function referencedParams(def: PartTypeDefinition): Set<string> {
   const out = new Set<string>();
   const each = (dims: readonly Dim[]) => dims.forEach((d) => dimParams(d, out));
   each(drawingDimensions(def));
+  for (const frame of def.datumFrames ?? []) each(frame.originMm);
   for (const c of def.connectors) {
     each([...c.position]);
     for (const d of [c.width, c.height, c.diameter, c.flow, c.voltage]) if (d !== undefined) dimParams(d, out);
@@ -557,6 +570,7 @@ function definitionFormulas(def: PartTypeDefinition): Array<{ field: string; for
   def.connectors.forEach((c) => {
     for (const d of [...c.position, c.width, c.height, c.diameter, c.flow, c.voltage]) if (d !== undefined) dims.push({ field: c.id, d });
   });
+  for (const frame of def.datumFrames ?? []) for (const d of frame.originMm) dims.push({ field: frame.name, d });
   if (def.model) for (const d of modelDims(def.model)) dims.push({ field: "model", d });
   for (const { field, d } of dims) if (typeof d !== "number" && "formula" in d) out.push({ field, formula: d.formula });
   return out;

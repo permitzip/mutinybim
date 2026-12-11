@@ -1,0 +1,175 @@
+/** @jest-environment node */
+import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
+import { checks, defineScript, runScript, sliceModel, units } from "../src";
+installFirstPartyAddOns();
+const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
+const rec=(id:string,kind:string,data:Record<string,unknown>)=>({id,kind,version:1,authoredRev:{},...data} as unknown as BimElement);
+const level=(id:string,elevationMm:number)=>rec(id,"level",{name:id,elevationMm});
+const box=(center:number[],size:number[])=>({kind:"box",center,size});
+const partType=(id:string, primitive:unknown)=>rec(id,"part_type",{definition:{familyName:"Bay",typeName:id,category:"generic",typeParams:[],typeValues:{},instanceParams:[],geometry:[primitive],
+  symbol:[],connectors:[],tagFields:[],source:{kind:"builtin",libraryVersion:"1"}}});
+const part=(id:string,typeId:string,x:number,y:number,z:number,ang=0)=>rec(id,"part",{typeId,position:{x,y},offsetMm:z,levelId:"floor",rotationDeg:ang,values:{},mark:id});
+function bay(postY:number,deg=0) {
+  const ang=deg*Math.PI/180;
+  const pt=(x:number,y:number)=>({x:500+x*Math.cos(ang)-y*Math.sin(ang),y:300+y*Math.cos(ang)+x*Math.sin(ang)});
+  const p=(id:string,t:string,x:number,y:number,z:number)=>{const q=pt(x,y);return part(id,t,q.x,q.y,z,deg);};
+  const elements=[
+    level("floor",0),level("rack",3000),partType("jaw",box([200,0,0],[400,100,100])),partType("obstruction",box([60,0,0],[120,80,200])),
+    p("carriage","jaw",0,0,150),p("post","obstruction",1540,postY,150),
+    rec("deck","slab",{partition:{level:"floor"},outline:[pt(-600,-1200),pt(3000,-1200),pt(3000,1200),pt(-600,1200)],thickness:150}),
+    rec("side","wall",{partition:{level:"floor"},start:pt(-650,800),end:pt(3000,800),height:2500,thickness:150,wallType:"simple"}),
+    rec("top","beam",{classId:"struct.beam_steel",sectionName:"W16X26",partition:{level:"rack"},start:pt(1500,-1000),end:pt(1500,1000)}),
+    rec("duct","run_segment",{levelId:"rack",links:{},domain:"duct",size:{shape:"rect",width:180,height:180},insulation:{kind:"wrap",thicknessMm:15},start:{...pt(1900,-500),z:150},end:{...pt(1900,500),z:150}})
+  ];
+  return {modelId:"bay",revision:1 as ModelState["revision"],elements:Object.fromEntries(elements.map(e=>[e.id,e])),connections:[],settings:DEFAULT_SETTINGS} satisfies ModelState;
+}
+async function run(m:ModelState,inventory=true,stroke=2000){
+  const script=defineScript({kind:"layout",parameters:{},reads:{all:true},run(ctx){
+    ctx.report("answer",checks.move(ctx,{partId:"carriage",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(stroke)}));
+  }});
+  const out=await runScript(script,{slice:sliceModel(m,{all:true},[],[],{},inventory?{moveLinkInventoryComplete:true}:{}),scriptHash:"sha256:move",values:{}});
+  return out.report?.[0]?.value as unknown as MoveAnswer;
+}
+it.each([0,37])("2m slide at %i degrees: cluttered deck, steel beam, wall, elevated duct, post out/in/out",async d=>{
+  const clear=await run(bay(400,d)),blocked=await run(bay(0,d)),back=await run(bay(400,d));
+  expect(clear.unresolved).toEqual([]);expect(clear.state).toBe("clear");expect(back.state).toBe("clear");
+  expect(blocked.state).toBe("blocked");expect(blocked.contacts).toHaveLength(1);
+  expect(blocked.contacts[0]?.obstacleId).toBe("post");expect(blocked.firstContactMm).toBeCloseTo(1140,7);expect(blocked.contacts[0]?.exitMm).toBeCloseTo(1660,7);
+  expect(isMoveAnswerCurrent(clear,blocked)).toBe(false);
+});
+it("touch at zero; unknown early obstacle withholds first, never hides witnessed blockage",async()=>{
+  const m=bay(0);
+  const touch={...m,elements:{...m.elements,carriage:part("carriage","jaw",500,300,50)}};
+  expect((await run(touch)).firstContactMm).toBe(0);
+  const result=await run(m,false);
+  expect(result.state).toBe("blocked");expect(result.firstContactMm).toBeNull();expect(result.unresolved).toContain("$linked-inventory");
+});
+it("level edit changes duct evidence, while unsupported two-leaf motion refuses",()=>{
+  const m=bay(400);const duct=m.elements.duct!;
+  const lowered={...m,elements:{...m.elements,duct:{...duct,levelId:"floor"} as BimElement}};
+  const a=checkStraightMove(lowered,request);expect(a.contacts.map(c=>c.obstacleId)).toEqual(["duct"]);
+  expect(checkStraightMove(m,{...request,kind:"unsupported"}).state).toBe("not-proven");
+});
+it("circumscribed round envelope excludes 40-mm corner block despite overlapping AABBs",()=>{
+  const m=bay(400);
+  const native=[
+    level("floor",0),partType("round",{kind:"cylinder",center:[200,0,0],axis:"x",radius:200,height:400}),
+    partType("corner",box([0,0,0],[40,40,40])),part("carriage","round",0,0,300),part("speck","corner",1200,215,515)
+  ];const model={...m,elements:Object.fromEntries(native.map(e=>[e.id,e]))};
+  expect(checkStraightMove(model,request).state).toBe("clear");
+});
+it("vise: widening the workpiece moves the jaw's stop, including after a JSON snapshot roundtrip",async()=>{
+  const blank=bay(500);
+  const t=partType("stock", {kind:"box",center:[0,0,0],size:[{param:"width"},100,120]});
+  if(t.kind!=="part_type") throw Error("bad fixture type");
+  const stockType:BimElement={...t,definition:{...t.definition,instanceParams:[{name:"width",kind:"length",label:"Width"}]}};
+  const elements=[level("floor",0),blank.elements.jaw!,part("carriage","jaw",0,0,150),stockType];
+  const make=(width:number)=>{const stock=part("workpiece","stock",1500,0,150);
+    if(stock.kind!=="part") throw Error("bad fixture instance");
+    return {...blank,elements:{...Object.fromEntries(elements.map(e=>[e.id,e])),workpiece:{...stock,values:{width}}}};};
+  const initial=await run(make(200));
+  const wider=await run(make(350));
+  expect(initial.firstContactMm).toBe(1000);expect(wider.firstContactMm).toBe(925);
+  expect(wider.basis.geometryKey).not.toBe(initial.basis.geometryKey);
+  expect(await run(JSON.parse(JSON.stringify(make(350))))).toEqual(wider);
+});
+
+it("retains a fitting or sloping duct in coverage near its body but can exclude it from a distant move", async () => {
+  const m = bay(400);
+  const stock = box([0,0,0], [2,2,2]);
+  const base = [level("floor",0), partType("jaw-small",stock)];
+  const levelDuct = {id:"slope", kind:"run_segment",domain:"duct",levelId:"floor",start:{x:0,y:0,z:0},
+    end:{x:1000,y:1000,z:1000},size:{shape:"rect",width:200,height:200},links:{}};
+  const conduitCap = {id:"cap",kind:"run_fitting",fittingType:"cap",domain:"conduit",levelId:"floor",position:{x:1800,y:1900,z:150},
+    ports:[{id:"p",position:{x:1800,y:1900,z:150},direction:{x:1,y:0,z:0},size:{shape:"conduit",tradeSizeMm:100,conduitType:"emt"}}]};
+  const make=(near:boolean,piece:typeof levelDuct|typeof conduitCap) => ({...m,elements:Object.fromEntries([
+    ...base, piece === levelDuct ? part("carriage","jaw-small",970,near?1111:1130,918)
+      : part("carriage","jaw-small",0,near?1900:2100,150),rec(piece.id,piece.kind,piece)
+  ].map(e=>[e.id,e]))});
+  for (const e of [levelDuct,conduitCap]) {
+    const hit = await run(make(true,e));
+    const away = await run(make(false,e));
+    expect(hit.contacts).toEqual([]);
+    expect(hit.state).toBe("not-proven");
+    expect(hit.unresolved).toEqual([e.id]);
+    expect(away.state).toBe("clear");
+  }
+  // The old near fixture sat only inside the world AABB, not on the diagonal
+  // duct. The actual high-Y corner is approximately (970.11,1111.54,918.35).
+  // Whole-stroke separation: this 2 mm cube starts beyond the duct's end
+  // plane x+y+z=3000 (minimum cube sum 3097); +X travel only increases it.
+  expect((1030+1110+960-3-3000)/Math.sqrt(3)).toBeGreaterThan(56);
+  const miss=make(true,levelDuct);
+  const disjoint=await run({...miss,elements:{...miss.elements,carriage:part("carriage","jaw-small",1030,1110,960)}});
+  expect(disjoint.state).toBe("clear");
+});
+
+it("roof-profile and soffit enclosures reach above their old nominal tops, but cannot witness", async () => {
+  const m = bay(400);
+  const moving = part("carriage","jaw",500,300,400);
+  const wall = rec("profile","wall",{classId:"arch.wall",partition:{level:"floor"},start:{x:1000,y:300},end:{x:2000,y:300},
+    height:200,thickness:100,wallType:"simple",bodyProfile:[{atMm:0,baseMm:0,topMm:450},{atMm:1000,baseMm:0,topMm:520}]});
+  const soffit = rec("soffit","ceiling",{levelId:"floor",form:"soffit",heightMm:200,
+    outline:[{x:1400,y:200},{x:1600,y:200},{x:1600,y:400},{x:1400,y:400}]});
+  const elements=Object.fromEntries([m.elements.floor!,m.elements.rack!,m.elements.jaw!,moving,wall,soffit].map(e=>[e.id,e]));
+  const a = await run({...m,elements});
+  expect(a.state).toBe("not-proven");
+  expect(a.contacts).toEqual([]);
+  expect(a.unresolved).toEqual(["profile","soffit"]);
+  expect(a.unresolvedEvidence.every(o=>o.possibleSpanMm!==null)).toBe(true);
+  expect(a.prefix.limits).toEqual([{kind:"uncertainty",obstacleId:"profile"}]);
+  expect(a.prefix.distanceMm).toBeCloseTo(50,2);
+});
+
+it("prefix names earlier and later uncertainty and never marks a touching endpoint clear", () => {
+  const m=bay(0);
+  const bound=(id:string,x:number)=>({id,revision:"r1",bound:{min:{x,y:285,z:125},max:{x:x+20,y:315,z:175}}});
+  const before=checkStraightMove(m,request,[bound("near",1200)]);
+  expect(before.contacts[0]?.enterMm).toBeCloseTo(1140,8);
+  expect(before.firstContactMm).toBeNull();
+  expect(before.prefix).toEqual({distanceMm:300,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:"near"}]});
+  expect(before.unresolvedEvidence).toEqual([{obstacleId:"near",reason:"host-world-outer-bound",earliestPossibleMm:300,possibleSpanMm:[300,720]}]);
+  const after=checkStraightMove(m,request,[bound("later",2400)]);
+  expect(after.firstContactMm).toBe(1140);
+  expect(after.prefix).toEqual({distanceMm:1140,includesLimit:false,limits:[{kind:"witness",obstacleId:"post"}]});
+  expect(after.unresolvedEvidence[0]?.earliestPossibleMm).toBe(1500);
+  const tie=checkStraightMove(m,request,[bound("tie",2040)]);
+  expect(tie.firstContactMm).toBe(1140);
+  expect(tie.prefix.limits).toEqual([{kind:"witness",obstacleId:"post"},{kind:"uncertainty",obstacleId:"tie"}]);
+  const unknown=checkStraightMove(m,request,[{id:"unloaded-link"}]);
+  expect(unknown.prefix).toEqual({distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:"unloaded-link"}]});
+  expect(checkStraightMove(bay(400),request).prefix).toEqual({distanceMm:2000,includesLimit:true,limits:[]});
+});
+
+it.each([0,37])("stair at %i degrees: a rail-only probe is not proven; moving away is clear",async degrees=>{
+  const theta=degrees*Math.PI/180;
+  const xy=(x:number,y:number)=>({x:200+x*Math.cos(theta)-y*Math.sin(theta),y:300+x*Math.sin(theta)+y*Math.cos(theta)});
+  const top=level("upper",3000);
+  const floor=level("floor",0);
+  const shape=partType("probe",box([0,0,0],[2,2,2]));
+  const stairs=rec("stair","architecture.stair",{classId:"arch.stair",levelId:"floor",topLevelId:"upper",widthMm:1000,
+    start:xy(0,0),end:xy(4000,0),form:"straight",risers:16});
+  // Around x=1500, the top rail spans z=1998..2040 while no tread on
+  // the 1400..1600 mm interval reaches 1300 mm. y=490 is 10 mm inboard of the rail.
+  const model=(y:number,s: BimElement=stairs)=>{
+    const p=xy(1400,y);
+    const moved=part("carriage","probe",p.x,p.y,2020,degrees);
+    return {...bay(400),elements:Object.fromEntries([top,floor,shape,s,moved].map(e=>[e.id,e]))};
+  };
+  const near=await run(model(490),true,200);
+  expect(near.state).toBe("not-proven");
+  expect(near.contacts).toEqual([]);
+  expect(near.unresolvedEvidence[0]).toMatchObject({obstacleId:"stair",reason:"whole-stair-with-guards-and-landings"});
+  expect(near.unresolvedEvidence[0]?.possibleSpanMm).not.toBeNull();
+  const far=await run(model(4000),true,200);
+  expect(far.state).toBe("clear");
+  expect(far.prefix).toEqual({distanceMm:200,includesLimit:true,limits:[]});
+  const missingParams={...stairs,topLevelId:"missing"} as unknown as BimElement;
+  const unknown=await run(model(4000,missingParams),true,200);
+  expect(unknown.unresolvedEvidence[0]).toEqual({obstacleId:"stair",reason:"whole-stair-envelope-unavailable",
+    earliestPossibleMm:0,possibleSpanMm:null});
+  const legacy={...stairs,values:{"architecture.stair_form":"future-form"}} as BimElement;
+  expect((await run(model(4000,legacy),true,200)).unresolvedEvidence[0]?.possibleSpanMm).toBeNull();
+});

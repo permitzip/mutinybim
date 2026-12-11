@@ -12,9 +12,9 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { savedSliderStatus, executeCommand, buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
-import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { checkResolvedSliderTravel, activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -32,6 +32,47 @@ describe("createShowcaseDemoModel", () => {
     const [owner, submission] = showcaseIssueVariantSelections().map((selection) => projectIssueVariant(model, selection).plan);
     expect(owner?.sheets.map((sheet) => [sheet.number, sheet.wallCount, sheet.noteCount])).toEqual([["G-903", 2, 2], ["G-904", 0, 1]]);
     expect(submission?.sheets.map((sheet) => [sheet.number, sheet.wallCount, sheet.noteCount])).toEqual([["G-903", 1, 1]]);
+  });
+
+  it("G-440 shows a saved slider whose path changes when its post moves", () => {
+    const shuttleId = "showcase-slider-shuttle";
+    const postId = "showcase-slider-post";
+    const view = model.elements["view-g440-saved-slider"];
+    expect(model.elements["sheet-g440-saved-slider"]).toMatchObject({ kind: "sheet", number: "G-440" });
+    if (view?.kind !== "view") throw new Error("Showcase saved slider plan is missing");
+    expect(visiblePlanParts(model, view).has(shuttleId)).toBe(true);
+    expect(visiblePlanParts(model, view).has(postId)).toBe(true);
+
+    const aligned = savedSliderStatus(model, shuttleId);
+    if (aligned.state !== "aligned") throw new Error("Showcase shuttle is not aligned");
+    const links = [{ id: "$linked-inventory" }];
+    expect(checkResolvedSliderTravel(model, aligned.resolution, links)).toMatchObject({ state: "not-proven", contacts: [] });
+
+    const moved = executeCommand(model, { type: "move_elements", ids: [postId], delta: { x: 0, y: -450 } });
+    if (!moved.ok) throw new Error(moved.error.message);
+    const after = savedSliderStatus(moved.model, shuttleId);
+    if (after.state !== "aligned") throw new Error("Moving the obstacle changed the joint");
+    expect(checkResolvedSliderTravel(moved.model, after.resolution, links)).toMatchObject({
+      state: "blocked", firstContactMm: null,
+      contacts: [{ obstacleId: postId, enterMm: 1140, exitMm: 1660 }],
+    });
+  });
+
+  it("a second slider claiming the shuttle's guide frame, or parked on the shuttle, leaves both unresolved", () => {
+    const shuttleId = "showcase-slider-shuttle";
+    const shuttle = model.elements[shuttleId];
+    if (shuttle?.kind !== "part" || shuttle.straightSlider === undefined) throw new Error("Showcase shuttle is missing");
+    const parentId = (shuttle.straightSlider as { parent: { partId: string } }).parent.partId;
+    // A copy of the shuttle on the same rail and guide frame: the frame is occupied.
+    const twin = { ...shuttle, id: "showcase-slider-twin" };
+    const occupied = { ...model, elements: { ...model.elements, [twin.id]: twin } } as typeof model;
+    expect(savedSliderStatus(occupied, shuttleId)).toMatchObject({ state: "unresolved", problem: { reason: "occupied-parent-frame", partId: twin.id } });
+    // A part parked on the shuttle itself: the shuttle now has a slider child, a nested relation.
+    const rider = { ...shuttle, id: "showcase-slider-rider",
+      straightSlider: { ...(shuttle.straightSlider as object), parent: { ...(shuttle.straightSlider as { parent: object }).parent, partId: shuttleId } } };
+    const nested = { ...model, elements: { ...model.elements, [rider.id]: rider } } as unknown as typeof model;
+    expect(savedSliderStatus(nested, shuttleId)).toMatchObject({ state: "unresolved", problem: { reason: "nested-relation", partId: rider.id } });
+    expect(parentId).not.toBe(shuttleId);
   });
 
   it("prints the atan2 formula markers from their stored part geometry and parameter tags", () => {
@@ -480,6 +521,7 @@ describe("createShowcaseDemoModel", () => {
       "G-024",
       "G-025",
       "G-439",
+      "G-440",
       "G-700",
       "G-706",
       "G-721",
@@ -540,6 +582,11 @@ describe("createShowcaseDemoModel", () => {
         const svg = sceneToSvg(scene);
         expect(svg).toContain("atan2(1, 1) = 45°");
         expect(svg).toContain("atan2(1, -1) = 135°");
+      } else if (sh.number === "G-440") {
+        // Saved slider proof: one small plan of the rail, shuttle and post.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const svg = sceneToSvg(scene);
+        for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

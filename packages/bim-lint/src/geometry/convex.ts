@@ -381,3 +381,35 @@ export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: n
   if (deepest > 0) return { kind: "overlap", depthMm: deepest };
   return { kind: "gap", gapMm: nearest };
 }
+
+/** Closed distance interval (mm from the start) in which translating a solid touches
+ * another convex solid. Fixed orientation only: the projection on each separating
+ * axis moves linearly. Intersect those intervals, including contact at either end.
+ * The caller supplies valid convex solids and a unit translation direction. */
+export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number): [number, number] | null {
+  let lo = 0, hi = stroke;
+  const on = (n: P3): boolean => {
+    const l = len(n);
+    if (l === 0) return true;
+    const axis = p3(n.x/l, n.y/l, n.z/l);
+    // Shift the common origin before projection (models can have large site coordinates).
+    const origin = a.points[0]!;
+    const range = (points: readonly P3[]): [number, number] => {
+      let min = Infinity, max = -Infinity;
+      for (const p of points) {
+        const v = dot(sub(p, origin), axis);
+        min = Math.min(min, v); max = Math.max(max, v);
+      }
+      return [min, max];
+    };
+    const [amin, amax] = range(a.points), [bmin, bmax] = range(b.points);
+    const v = dot(d, axis);
+    if (v === 0) return amax >= bmin && bmax >= amin;
+    const u = (bmin - amax) / v, w = (bmax - amin) / v;
+    lo = Math.max(lo, Math.min(u, w)); hi = Math.min(hi, Math.max(u, w));
+    return lo <= hi;
+  };
+  for (const n of [...a.normals, ...b.normals]) if (!on(n)) return null;
+  for (const u of a.edges) for (const v of b.edges) if (!on(cross(u, v))) return null;
+  return [lo, hi];
+}
