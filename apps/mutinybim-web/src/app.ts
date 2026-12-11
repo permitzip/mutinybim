@@ -6,12 +6,13 @@
  * One Node process, no framework; see README.md.
  */
 import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
@@ -19,6 +20,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import {
   AnalyticalDesignDaySolver,
   HttpThermalSolver,
@@ -291,7 +293,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
   const fileStore = createModelFileStore({
-    root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin,
+    store: diskObjectStore(path.join(config.dataDir, "assistant-files")), files: db.files, origin: config.origin,
     canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
     canExportCopy: async ({ personId, modelId, approvedWrite, revision }) => {
       const copy = await copyExportAccess(personId, modelId);
@@ -1418,9 +1420,12 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
       if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
-      const stored = file ? await fileStore.open(file) : null;
-      if (!file || !stored || stored.sizeBytes !== file.size_bytes) throw new Refusal(404, NO_FILE);
-      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      if (!file || !await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      const stored = await fileStore.open(file);
+      if (!stored || stored.sizeBytes !== file.size_bytes) {
+        await stored?.body.cancel();
+        throw new Refusal(404, NO_FILE);
+      }
       res.writeHead(200, {
         "content-type": file.content_type,
         "content-length": String(stored.sizeBytes),
@@ -1430,7 +1435,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         etag: `"${file.sha256}"`,
       });
       // Someone cancelling a download isn't an error.
-      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+      await pipeline(Readable.fromWeb(stored.body as NodeReadableStream<Uint8Array>), res).catch((err: unknown) => {
         if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
       });
       return;
@@ -1453,7 +1458,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         "x-content-type-options": "nosniff",
       });
       // Someone cancelling a download isn't an error.
-      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+      await pipeline(Readable.fromWeb(stored.body as NodeReadableStream<Uint8Array>), res).catch((err: unknown) => {
         if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
       });
       return;

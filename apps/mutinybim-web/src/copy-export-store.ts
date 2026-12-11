@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
+import type { ObjectStore } from "@permitzip/bim-object-store";
 import { MODEL_FILE_ID, modelFileId, modelFileRow, type ModelFile } from "./model-files";
 import type { SavedModelExport, SaveModelExportInput } from "./model-file-store";
 
@@ -13,10 +12,6 @@ export interface SavedCopyFile extends ModelFile {
   readonly download_name: string;
 }
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
-function code(error: unknown, value: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === value;
-}
 
 function copyScope(modelId: string): { readonly base: string; readonly branch: string; readonly dir: string } {
   const branch = parseBranchModelId(modelId);
@@ -31,26 +26,17 @@ export function copyExportDirectory(base: string): string | null {
 type Authorize = (input: Pick<SaveModelExportInput, "personId" | "modelId" | "approvedWrite" | "revision">) => Promise<boolean>;
 
 /** Separate from model_files: Main readers and older hosts cannot index these receipts. */
-export function createCopyExportStore(root: string, origin: string, authorize?: Authorize) {
-  function fullPath(key: string): string {
-    const full = path.resolve(root, key);
-    if (!full.startsWith(root + path.sep)) throw new Error("Copy export path escaped its store.");
-    return full;
-  }
-
+export function createCopyExportStore(store: ObjectStore, origin: string, authorize?: Authorize) {
   async function get(modelId: string, fileId: string): Promise<SavedCopyFile | null> {
     if (!MODEL_FILE_ID.test(fileId)) return null;
     const scoped = copyScope(modelId);
-    try {
-      const raw: unknown = JSON.parse(await readFile(fullPath(`${scoped.dir}/${fileId}.json`), "utf8"));
-      if (!raw || typeof raw !== "object" || !("download_name" in raw) || typeof raw.download_name !== "string" || !SAFE_DOWNLOAD_NAME.test(raw.download_name)) return null;
-      const file = modelFileRow(raw);
-      return file.id === fileId && file.model_id === scoped.base && file.storage_key === `${scoped.dir}/${fileId}.bytes` && file.revision !== null
-        ? { ...file, download_name: raw.download_name } : null;
-    } catch (error) {
-      if (code(error, "ENOENT")) return null;
-      throw error;
-    }
+    const stored = await store.getBytes(`${scoped.dir}/${fileId}.json`);
+    if (!stored) return null;
+    const raw: unknown = JSON.parse(new TextDecoder().decode(stored));
+    if (!raw || typeof raw !== "object" || !("download_name" in raw) || typeof raw.download_name !== "string" || !SAFE_DOWNLOAD_NAME.test(raw.download_name)) return null;
+    const file = modelFileRow(raw);
+    return file.id === fileId && file.model_id === scoped.base && file.storage_key === `${scoped.dir}/${fileId}.bytes` && file.revision !== null
+      ? { ...file, download_name: raw.download_name } : null;
   }
 
   async function save(input: SaveModelExportInput, fileName: string): Promise<SavedModelExport> {
@@ -72,21 +58,20 @@ export function createCopyExportStore(root: string, origin: string, authorize?: 
       name: label, content_type: input.mime, size_bytes: input.bytes.byteLength, sha256: digest, revision,
       created_at: input.createdAt ?? new Date().toISOString(), storage_key: storageKey, download_name: fileName,
     };
-    await mkdir(fullPath(scope.dir), { recursive: true });
-    try {
-      await writeFile(fullPath(storageKey), input.bytes, { flag: "wx" });
-    } catch (error) {
-      if (!code(error, "EEXIST") || sha256(await readFile(fullPath(storageKey))) !== digest) throw error;
+    const bytes = await store.put(storageKey, input.bytes, { contentType: input.mime, ifAbsent: true });
+    if (bytes.existed) {
+      const earlier = await store.getBytes(storageKey);
+      if (!earlier || sha256(earlier) !== digest) throw new Error("A different file is already stored for this copy export.");
     }
     // Only the receipt makes a file listable. A role change during rendering
     // can never index bytes as a Main file or give the caller a download.
     if (!await authorize(input)) throw new Error("Access to this copy changed. No download was published.");
-    try {
-      await writeFile(fullPath(metaKey), JSON.stringify(file), { flag: "wx" });
-    } catch (error) {
-      if (!code(error, "EEXIST")) throw error;
+    const receipt = await store.put(metaKey, new TextEncoder().encode(JSON.stringify(file)), { contentType: "application/json", ifAbsent: true });
+    if (receipt.existed) {
       const previous = await get(input.modelId, fileId);
-      if (!previous || previous.sha256 !== digest || previous.revision !== revision || previous.size_bytes !== file.size_bytes) throw error;
+      if (!previous || previous.sha256 !== digest || previous.revision !== revision || previous.size_bytes !== file.size_bytes) {
+        throw new Error("A different receipt is already stored for this copy export.");
+      }
     }
     return {
       fileId, sizeBytes: file.size_bytes, sha256: digest,
@@ -96,14 +81,8 @@ export function createCopyExportStore(root: string, origin: string, authorize?: 
 
   async function list(modelId: string): Promise<readonly ModelFile[]> {
     const scope = copyScope(modelId);
-    let entries: string[];
-    try {
-      entries = await readdir(fullPath(scope.dir));
-    } catch (error) {
-      if (code(error, "ENOENT")) return [];
-      throw error;
-    }
-    const rows = await Promise.all(entries.filter((name) => name.endsWith(".json")).map((name) => get(modelId, name.slice(0, -5))));
+    const { objects } = await store.list(scope.dir);
+    const rows = await Promise.all(objects.filter(({ name }) => name.endsWith(".json")).map(({ name }) => get(modelId, name.slice(0, -5))));
     return rows.filter((row): row is SavedCopyFile => row !== null).sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
   }
   return { get, list, save };

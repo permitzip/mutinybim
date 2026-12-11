@@ -23,6 +23,8 @@ import type { WebConfig } from "../src/config";
 import { openDb, type WebStore } from "../src/db";
 import { openSupabaseStore } from "../src/db-supabase";
 import { createModelFileStore } from "../src/model-file-store";
+import { memoryObjectStore, readAll } from "@permitzip/bim-object-store";
+import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
 import type { Fetch } from "../src/oauth";
@@ -289,7 +291,7 @@ test("sets stored before the table existed are listed once at start, for the mod
   await again.settled();
   expect(rows("SELECT count(*) AS n FROM model_files")).toEqual([{ n: 4 }]);
   await rm(path.join(dataDir, "assistant-files", ".model-files-backfilled-v1"));
-  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: again.db.files, origin: base });
+  const store = createModelFileStore({ store: diskObjectStore(path.join(dataDir, "assistant-files")), files: again.db.files, origin: base });
   expect(await store.backfill()).toEqual({ found: 8, saved: 1, failed: 0 });
   expect(await store.backfill()).toBe("done_before");
 });
@@ -334,7 +336,7 @@ describe("the hosted set store", () => {
     const db = openDb(path.join(dataDir, "accounts.sqlite"));
     await db.createUser({ id: "alex", email: "alex@example.test", displayName: "Alex", passwordHash: null });
     await db.createModel({ id: "m-plantroom", ownerId: "alex", name: "Plant room" });
-    const files = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: db.files, origin: "https://app.example.test" });
+    const files = createModelFileStore({ store: diskObjectStore(path.join(dataDir, "assistant-files")), files: db.files, origin: "https://app.example.test" });
     return { db, files, sets: files.setFilesFor("alex")({} as never, HOSTED_PROJECT_ID) };
   }
 
@@ -350,7 +352,8 @@ describe("the hosted set store", () => {
       expect(await db.files.of("m-plantroom")).toEqual([]);
       const record = new TextEncoder().encode(JSON.stringify({ kind: "set_print", modelId: "m-plantroom", modelRevision: 2, pdfFile: `${stem}.pdf`, pdfSha256: sha(bytes),
         sheets: [], printedBy: "alex", printedAt: "2026-11-30T10:00:00.000Z" }));
-      expect((await sets.put(`${stem}.json`, record, "application/json")).downloadUrl).toMatch(/^file:\/\//);
+      // Every link is the app's access-checked address; only the PDF has a row behind it.
+      expect((await sets.put(`${stem}.json`, record, "application/json")).downloadUrl).toBe(`https://app.example.test/files/${modelFileId(`alex/sets/${stem}.json`)}`);
       expect(await db.files.of("m-plantroom")).toEqual([{ id, model_id: "m-plantroom", created_by: "alex", created_by_name: "Alex", kind: "printed_set", name: "Printed set",
         content_type: "application/pdf", size_bytes: bytes.byteLength, sha256: sha(bytes), revision: 2, created_at: "2026-11-30T10:00:00.000Z", storage_key: `alex/sets/${stem}.pdf` }]);
       // A retried tool call stores the same paths again and changes nothing.
@@ -358,13 +361,42 @@ describe("the hosted set store", () => {
       await sets.put(`${stem}.json`, record, "application/json");
       expect(await db.files.of("m-plantroom")).toHaveLength(1);
       expect(await sets.link(`${stem}.pdf`)).toEqual({ downloadUrl: `https://app.example.test/files/${id}`, expiresInSeconds: 86_400 });
-      expect((await sets.link(`${stem}.json`)).downloadUrl).toMatch(/^file:\/\//);
+      expect((await sets.link(`${stem}.json`)).downloadUrl).not.toMatch(/^file:/);
       expect(await sets.list(`${BUILDING}/sets/m-plantroom/prints`, 10)).toHaveLength(2);
       expect(new TextDecoder().decode((await sets.read(`${stem}.pdf`)) ?? new Uint8Array())).toContain("a print");
       expect(await sets.fileInProject({ storagePath: `${stem}.pdf`, name: "x", sizeBytes: 1, sha256: "x", userId: "alex" })).toMatchObject({ status: "not_filed" });
-      expect(await files.open({ storage_key: `alex/sets/${stem}.pdf` })).toEqual({ path: path.join(dataDir, "assistant-files", "alex", "sets", `${stem}.pdf`), sizeBytes: bytes.byteLength });
+      const opened = await files.open({ storage_key: `alex/sets/${stem}.pdf` });
+      expect(opened?.sizeBytes).toBe(bytes.byteLength);
+      expect(opened ? Buffer.from(await readAll(opened.body)).equals(Buffer.from(bytes)) : false).toBe(true);
       expect(await files.open({ storage_key: "../accounts.sqlite" })).toBeNull();
       expect(await files.open({ storage_key: "alex/sets/nothing.pdf" })).toBeNull();
+    } finally { await db.close(); }
+  });
+
+  test("runs on any object store: records, reads, backfills and removes without a disk folder", async () => {
+    const db = openDb(path.join(dataDir, "accounts.sqlite"));
+    try {
+      await db.createUser({ id: "alex", email: "alex@example.test", displayName: "Alex", passwordHash: null });
+      await db.createModel({ id: "m-plantroom", ownerId: "alex", name: "Plant room" });
+      const objects = memoryObjectStore();
+      const files = createModelFileStore({ store: objects, files: db.files, origin: "https://app.example.test" });
+      const sets = files.setFilesFor("alex")({} as never, HOSTED_PROJECT_ID);
+      const stem = `${BUILDING}/sets/m-plantroom/prints/2026-11-30T10-00-00-000Z-rev2-abc`;
+      const bytes = pdf("a print in memory");
+      await sets.put(`${stem}.pdf`, bytes, "application/pdf");
+      await sets.put(`${stem}.json`, new TextEncoder().encode(JSON.stringify({ kind: "set_print", modelId: "m-plantroom", modelRevision: 2, pdfFile: `${stem}.pdf`,
+        pdfSha256: sha(bytes), sheets: [{ number: "M-101", title: "Plant room" }], printedBy: "alex", printedByName: "Alex's assistant", printedAt: "2026-11-30T10:00:00.000Z" })), "application/json");
+      const [row] = await db.files.of("m-plantroom");
+      expect(row).toMatchObject({ kind: "printed_set", storage_key: `alex/sets/${stem}.pdf`, sha256: sha(bytes) });
+      if (!row) throw new Error("no row");
+      expect((await files.describe([row])).get(row.id)).toEqual({ sheets: [{ number: "M-101", title: "Plant room", revision: null }], madeWith: "Alex's assistant" });
+      const opened = await files.open(row);
+      expect(opened ? sha(await readAll(opened.body)) : null).toBe(sha(bytes));
+      expect(await files.backfill()).toEqual({ found: 1, saved: 0, failed: 0 });
+      expect(await files.backfill()).toBe("done_before");
+      await files.removeStored("m-plantroom", [row]);
+      expect(await files.open(row)).toBeNull();
+      expect(await objects.list(`alex/sets/${BUILDING}/sets`)).toEqual({ objects: [], folders: [] });
     } finally { await db.close(); }
   });
 
@@ -460,7 +492,7 @@ test("the base model file store refuses private-copy exports and drawing PDFs be
   const person = userId("copy-file-author@example.com");
   const root = path.join(dataDir, "copy-file-store");
   const sources: string[] = [];
-  const store = createModelFileStore({ root, files: running.db.files, origin: base, canPublishFrom: async (source) => {
+  const store = createModelFileStore({ store: diskObjectStore(root), files: running.db.files, origin: base, canPublishFrom: async (source) => {
     sources.push(source);
     return source === modelId;
   } });
@@ -485,7 +517,7 @@ test("3D exports saved via saveExport appear in model files and download exact b
   const modelId = await makeModel(cookie, "Export Shop", "sample");
   const userId = String(rows("SELECT id FROM users WHERE email = ?", "exporter@example.com")[0]?.id ?? "");
   const db = openDb(path.join(dataDir, "accounts.sqlite"));
-  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: db.files, origin: base });
+  const store = createModelFileStore({ store: diskObjectStore(path.join(dataDir, "assistant-files")), files: db.files, origin: base });
   const glbBytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
   const sha256 = createHash("sha256").update(glbBytes).digest("hex");
   const saved = await store.saveExport({
@@ -524,7 +556,7 @@ test("withdrawing a live-model share denies an existing issued PDF link without 
   const modelId = await makeModel(owner, "Sample Coordination Building");
   const bytes = pdf("approved coordination sheet");
   const person = userId(ownerEmail);
-  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: running.db.files, origin: base });
+  const store = createModelFileStore({ store: diskObjectStore(path.join(dataDir, "assistant-files")), files: running.db.files, origin: base });
   const sets = store.setFilesFor(person)({} as never, HOSTED_PROJECT_ID);
   const issueId = "11111111-2222-4333-8444-555555555555";
   const pdfFile = `${BUILDING}/issues/${issueId}/set.pdf`;
