@@ -1,4 +1,5 @@
 import type { Ceiling } from "./ceilings/types";
+import { elementTypeOf } from "./elements/types";
 import { findLevelByName } from "./levels";
 import { parseHexColor, resolveElementMaterial, type MaterialDef } from "./materials";
 import { registerRevisionCarry } from "./revision-carry";
@@ -461,7 +462,9 @@ function wallVisibleTransmittance(model: Pick<ModelState, "elements">, wall: Wal
   const wt = wall.wallType.toLowerCase();
   if (/\b(curtain|storefront)\b/.test(wt)) return 0.68;
   if (/\b(glass|glazed|window\s*wall)\b/.test(wt)) return 0.78;
-  const wallFn = readSuffixedValue(wall.values, "wall_function");
+  const wallFn =
+    readSuffixedValue(wall.values, "wall_function") ??
+    readSuffixedValue(elementTypeOf(model.elements, wall)?.values, "wall_function");
   if (typeof wallFn === "string" && wallFn.toUpperCase() === "CURTAIN") return 0.68;
   return 0;
 }
@@ -550,6 +553,8 @@ function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
     k === "slab" ||
     k === "ceiling" ||
     k === "level" ||
+    k === "element_type" ||
+    k === "part_type" ||
     k.endsWith(".roof")
   );
 }
@@ -578,7 +583,10 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
     const host = elements[op.hostId];
     if (!host || host.kind !== "wall") continue;
     const baseZ = resolveElementBaseZ(host, levels, sortedLevels);
-    const sillVal = op.values?.["opening.sill_mm"] ?? readSuffixedValue(op.values, "sill_height");
+    const sillVal =
+      op.values?.["opening.sill_mm"] ??
+      readSuffixedValue(op.values, "sill_height") ??
+      readSuffixedValue(elementTypeOf(elements, op)?.values, "sill_height");
     const sillMm =
       typeof sillVal === "number" && Number.isFinite(sillVal) ? sillVal : op.openingType === "window" ? 900 : 0;
     const halfW = op.width * 0.5;
@@ -1143,7 +1151,14 @@ const SPATIAL_SURFACE_CACHE = new WeakMap<Elements, SpatialSurfaceIndex>();
 function affectsSpatialSurfaces(el: BimElement | undefined): boolean {
   if (!el) return false;
   const k = el.kind as string;
-  return k === "wall" || k === "slab" || k === "ceiling" || k === "level";
+  return (
+    k === "wall" ||
+    k === "slab" ||
+    k === "ceiling" ||
+    k === "level" ||
+    k === "element_type" ||
+    k === "part_type"
+  );
 }
 
 registerRevisionCarry("spatial.surfaces", (from, to, changedIds) => {
@@ -1226,7 +1241,9 @@ function buildSpatialSurfaceIndex(model: Pick<ModelState, "elements">): SpatialS
     const lengthMm = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const mat = resolveElementMaterial(model, wall);
     const isGlazed =
-      isGlazingMaterial(mat) || /\b(glass|glazed|curtain|storefront|window\s*wall)\b/i.test(wall.wallType);
+      isGlazingMaterial(mat) ||
+      wallVisibleTransmittance(model, wall) > 0 ||
+      /\b(glass|glazed|curtain|storefront|window\s*wall)\b/i.test(wall.wallType);
     walls.push({
       idx: walls.length,
       id: wall.id,

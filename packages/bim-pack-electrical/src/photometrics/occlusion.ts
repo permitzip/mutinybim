@@ -120,6 +120,7 @@ function affectsElectricalOcclusion(elements: Elements, el: BimElement | undefin
     k === "slab" ||
     k === "ceiling" ||
     k === "level" ||
+    k === "element_type" ||
     k === "architecture.roof" ||
     k === "stair" ||
     k === "architecture.stair" ||

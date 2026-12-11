@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  MATERIAL_POINT,
   spatialOcclusionOf,
   spatialSurfaceIndexOf,
   asElementId,
@@ -15,6 +16,7 @@ import {
   type ModelState,
   type Revision,
 } from "../src/index";
+import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
 const FT = 304.8;
 
@@ -246,5 +248,86 @@ describe("bim-kernel spatial-occlusion primitive", () => {
     const surfaces = spatialSurfaceIndexOf(m);
     const near = surfaces.queryWallsInBox(-500, 4500, -500, 500);
     expect(near.map((w) => w.id)).toEqual(["w-near"]);
+  });
+
+  it("invalidates spatialOcclusionOf and spatialSurfaceIndexOf on wall type-only edits (concrete -> glazing) with warm/cold parity", () => {
+    const testMaterials = definePack({ id: "testmats", name: "Test Materials", version: "1.0.0", kernel: "^1.11.0" }, [
+      contribute(MATERIAL_POINT, [
+        {
+          id: "testmats.concrete",
+          name: "Cast Concrete",
+          category: "concrete",
+          color: "#808080",
+          reflectance: 0.25,
+        },
+        {
+          id: "testmats.glazing",
+          name: "Clear Glazing",
+          category: "glazing",
+          color: "#cde8f5",
+          reflectance: 0.12,
+          visibleTransmittance: 0.68,
+        },
+      ]),
+    ]);
+
+    withPackSet(PackSet.create([testMaterials]), () => {
+      const m1 = runCmds(baseModel(), [
+        {
+          type: "create_element_type",
+          typeId: "wt-partition",
+          name: "Partition Type",
+          forKinds: ["wall"],
+          values: { "material.id": "testmats.concrete" },
+        },
+        {
+          type: "add_architecture",
+          levelId: "L1",
+          walls: [
+            { wallId: "w-mid", start: { x: 10 * FT, y: 0 }, end: { x: 10 * FT, y: 20 * FT }, thicknessMm: 150, heightMm: 3000 },
+          ],
+          rooms: [],
+          openings: [],
+          casework: [],
+        },
+        { type: "set_element_type", elementIds: ["w-mid"], typeId: "wt-partition" },
+      ]);
+
+      // Warm BOTH indexes on concrete wall type
+      const occ1 = spatialOcclusionOf(m1);
+      const surf1 = spatialSurfaceIndexOf(m1);
+      expect(occ1.rayTransmittance(5 * FT, 10 * FT, 1200, 15 * FT, 10 * FT, 1200)).toBe(0);
+      expect(occ1.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(true);
+      expect(surf1.walls[0]!.material?.id).toBe("testmats.concrete");
+      expect(surf1.walls[0]!.isGlazed).toBe(false);
+
+      // Type-only edit: change ONLY the element_type from concrete to glazing (wall instance untouched)
+      const m2 = runCmds(m1, [
+        { type: "set_element_values", elementIds: ["wt-partition"], values: { "material.id": "testmats.glazing" } },
+      ]);
+
+      const warmOcc = spatialOcclusionOf(m2);
+      const warmSurf = spatialSurfaceIndexOf(m2);
+      expect(warmOcc).not.toBe(occ1);
+      expect(warmSurf).not.toBe(surf1);
+
+      // Cold rebuild on fresh elements reference must match warm cache identically
+      const coldModel: ModelState = { ...m2, elements: { ...m2.elements } };
+      const coldOcc = spatialOcclusionOf(coldModel);
+      const coldSurf = spatialSurfaceIndexOf(coldModel);
+
+      expect(warmOcc.rayTransmittance(5 * FT, 10 * FT, 1200, 15 * FT, 10 * FT, 1200)).toBeCloseTo(0.68, 4);
+      expect(warmOcc.rayTransmittance(5 * FT, 10 * FT, 1200, 15 * FT, 10 * FT, 1200)).toBe(
+        coldOcc.rayTransmittance(5 * FT, 10 * FT, 1200, 15 * FT, 10 * FT, 1200),
+      );
+      expect(warmOcc.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(false);
+      expect(warmOcc.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(
+        coldOcc.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743),
+      );
+      expect(warmSurf.walls[0]!.material?.id).toBe("testmats.glazing");
+      expect(warmSurf.walls[0]!.material?.id).toBe(coldSurf.walls[0]!.material?.id);
+      expect(warmSurf.walls[0]!.isGlazed).toBe(true);
+      expect(warmSurf.walls[0]!.isGlazed).toBe(coldSurf.walls[0]!.isGlazed);
+    });
   });
 });
