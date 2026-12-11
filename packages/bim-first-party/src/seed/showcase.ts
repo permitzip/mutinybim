@@ -765,7 +765,8 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-wall-cmu",
       placement: { kind: "line", start: pt(W_WEST, 0), end: pt(W_WEST, D_ALL) },
       baseSurface: { to: "floor", elementId: "slab-l1-main", offsetMm: 0 },
-      size: { thicknessMm: CORE_T, heightMm: H1 },
+      topSurface: { to: "structure", elementId: "slab-l2-main" },
+      size: { thicknessMm: CORE_T },
     },
     wall("w-l1-wet", "L1", 0, Y_WET, W_WEST, Y_WET, WET_T, H1, "type-wall-wet"),
     wall("w-l1-studio-div", "L1", W_MAIN, 0, W_MAIN, D_ALL, INT_T, H1, "type-wall-interior"),
@@ -3009,6 +3010,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "Extend wall heads to the underside of the shed roof." }] },
         { runs: [{ text: "WEST WING — LEVEL 1", bold: true }] },
         { runs: [{ text: "Seat the core wall on the main ground-floor slab." }] },
+        { runs: [{ text: "At grid 2, its head meets the underside of the Level 2 slab." }] },
       ],
     },
 

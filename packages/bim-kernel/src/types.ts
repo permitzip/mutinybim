@@ -223,6 +223,14 @@ export interface ElementCore extends ClassifiedCore {
   readonly constructionStageId?: string;
 }
 
+/**
+ * The longest mark (an opening's, a part's, a load point's) the model keeps: IFC's
+ * `Tag` is an IfcIdentifier of up to 255 characters, so a mark round-trips whole.
+ * Every writer, import and intake path checks this one limit. It was 40 before; a
+ * model saved then is still valid (a longer limit accepts every older mark).
+ */
+export const MARK_MAX_LENGTH = 255;
+
 export const KNOWN_OPENING_TYPES = ["door", "window"] as const;
 export type OpeningType = (typeof KNOWN_OPENING_TYPES)[number] | (string & {});
 
