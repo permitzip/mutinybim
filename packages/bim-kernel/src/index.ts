@@ -54,6 +54,7 @@ export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidt
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export * from "./drawing/views";
+export * from "./drawing/sheet-proof";
 export * from "./drawing/title-block-definition";
 export * from "./drawing/title-block";
 export * from "./project-parameters";

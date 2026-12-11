@@ -16,7 +16,7 @@ Generated from the code on every change, for people and for agents. For guides a
   - [equipment](script-kit/equipment.md): 5 functions
   - [parts](script-kit/parts.md): 11 functions
   - [PartBuilder](script-kit/part-builder.md): 24 functions
-  - [documents](script-kit/documents.md): 127 functions
+  - [documents](script-kit/documents.md): 128 functions
   - [markups](script-kit/markups.md): 16 functions
   - [drafting](script-kit/drafting.md): 25 functions
   - [checks](script-kit/checks.md): 6 functions

@@ -2188,6 +2188,13 @@ export default defineScript({
     topics: ["title block", "signature fields", "assignment", "review", "stamped PDF"],
   },
   {
+    name: "documents.proofSheet",
+    summary: "Print Proof: check one sheet against the model that printed it. Reports labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, and lengths a metric model prints in feet and inches. Read-only; needs reads: { all: true }.",
+    signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; maxFindings?: number }): ProofSheetReport",
+    example: KIT_EXAMPLE_SOURCES["print-proof"]!,
+    topics: ["sheets", "print proof", "labels", "collisions", "units", "checks"],
+  },
+  {
     name: "documents.sealProjectTemplate",
     summary: "Make an exact pinned reference of reusable phase IDs, folders, deliverable slots and review policy. The template schema refuses live values, private notes and undeclared extra data.",
     signature: "sealProjectTemplate(input: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }",
