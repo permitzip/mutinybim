@@ -2,10 +2,11 @@
 /**
  * Object keys are `/`-separated paths with no `.` or `..` segment, no leading
  * or trailing `/`, no empty segment, no `\` and no control characters, at most
- * 1024 characters. Every store parses the keys it is given, so a key can never
- * reach outside its store; code that turns a key into a path or a URL takes an
- * `ObjectKey`, which only `parseObjectKey` makes. A backend may refuse more
- * names than these (a disk store refuses segments starting `.partial`).
+ * 1024 bytes in UTF-8 (S3's limit). Every store parses the keys it is given,
+ * so a key can never reach outside its store; code that turns a key into a
+ * path or a URL takes an `ObjectKey`, which only `parseObjectKey` makes. A
+ * backend may refuse more names than these (a disk store refuses segments
+ * starting `.partial`).
  */
 import { InvalidObjectKey } from "./errors";
 import { err, ok, type Result } from "./result";
@@ -16,11 +17,13 @@ declare const objectKeyBrand: unique symbol;
 export type ObjectKey = string & { readonly [objectKeyBrand]: true };
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const MAX_KEY_LENGTH = 1024;
+/** S3's limit on a key, in UTF-8 bytes. */
+const MAX_KEY_BYTES = 1024;
+const utf8 = new TextEncoder();
 
 function keyProblem(key: string): string | null {
   if (key === "") return "it is empty";
-  if (key.length > MAX_KEY_LENGTH) return `it is longer than ${MAX_KEY_LENGTH} characters`;
+  if (key.length > MAX_KEY_BYTES || utf8.encode(key).length > MAX_KEY_BYTES) return `it is longer than ${MAX_KEY_BYTES} bytes`;
   if (key.includes("\\")) return "it contains a backslash";
   if (CONTROL.test(key)) return "it contains a control character";
   for (const segment of key.split("/")) {

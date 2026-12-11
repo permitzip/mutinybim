@@ -24,11 +24,11 @@ afterEach(async () => {
 });
 
 describe("object keys", () => {
-  it.each(["a", "a/b.pdf", ".model-files-backfilled-v1", "alex/sets/projects/p/building-model/x.json"])("accepts %p", (key) => {
+  it.each(["x".repeat(1024), "é".repeat(512), "a", "a/b.pdf", ".model-files-backfilled-v1", "alex/sets/projects/p/building-model/x.json"])("accepts %p", (key) => {
     expect(isObjectKey(key)).toBe(true);
     expect(parseObjectKey(key)).toEqual(ok(key));
   });
-  it.each(["", "/a", "a/", "a//b", "../a", "a/../b", "a/./b", ".", "..", "a\\b", "a\u0000b", "a\nb", "x".repeat(1025)])("refuses %p, saying why", (key) => {
+  it.each(["", "/a", "a/", "a//b", "../a", "a/../b", "a/./b", ".", "..", "a\\b", "a\u0000b", "a\nb", "x".repeat(1025), "é".repeat(513)])("refuses %p, saying why", (key) => {
     expect(isObjectKey(key)).toBe(false);
     const parsed = parseObjectKey(key);
     expect(!parsed.ok && parsed.error._tag === "InvalidObjectKey" && parsed.error.message.startsWith(`"${key}" can't be a stored file's name: `)).toBe(true);
@@ -78,6 +78,19 @@ describe("scoped store", () => {
     await alex.deletePrefix("a");
     expect(whole.size).toBe(1);
     expect(alex.signReadUrl).toBeUndefined();
+  });
+});
+
+describe("scoped store errors", () => {
+  it("name the caller's key, and say when the folder makes a key too long", async () => {
+    const view = scopedObjectStore(diskObjectStore(path.join(dir, "store")), valueOrThrow(parseObjectKey("audit/view")));
+    expect(await view.head(".partial-probe")).toEqual({ ok: false, error: expect.objectContaining({ _tag: "InvalidObjectKey", key: ".partial-probe" }) });
+    // Short segments, so the disk's own limit on one name (255 bytes) isn't what refuses it.
+    const segments = Array.from({ length: 10 }, () => "k".repeat(100)).join("/");
+    const long = `${segments}/abcd`;
+    const refused = await view.put(long, bytes("x"));
+    expect(!refused.ok && [refused.error.key, refused.error.message]).toEqual([long, expect.stringContaining(`inside "audit/view" it is longer than 1024 bytes`)]);
+    expect(await view.put(`${segments}/abc`, bytes("x"))).toEqual(ok({ existed: false }));
   });
 });
 
