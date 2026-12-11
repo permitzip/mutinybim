@@ -151,7 +151,8 @@ export function evaluateTerrainWallContact(
       findings.push({
         rule: TERRAIN_WALL_CONTACT_RULE, severity: "warning", subject: `opening/${span.elementId}/${span.fromMm}`,
         elementIds: [...contactIds, span.elementId], atMm: { ...wallFaceFrame(wall, span.stationMm, side).position, z: null }, span,
-        message: `An opening spans ${stationsText(span, units)} at the terrain edge's elevation. Mark the wall on either side to check contact.`,
+        // The wall on either side is measured already. Only the opening itself is left out.
+        message: `An opening at ${stationsText(span, units)} is at the terrain edge's elevation and is not checked. Mark the wall on either side to leave it out.`,
       });
       continue;
     }

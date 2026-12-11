@@ -115,7 +115,7 @@ test("an opening interrupts the contact only where the ground reaches it; the wa
   expect(result.map(f => f.subject).sort()).toEqual(["gap/5000", "opening/door/2650"]);
   const atDoor = result.find(f => f.subject === "opening/door/2650")!;
   expect(atDoor).toMatchObject({ rule: TERRAIN_WALL_CONTACT_RULE, elementIds: ["c", "door", "tin", "wall"] });
-  expect(atDoor.message).toContain("stations 2 650 mm–3 550 mm");
+  expect(atDoor.message).toBe("An opening at stations 2 650 mm–3 550 mm is at the terrain edge's elevation and is not checked. Mark the wall on either side to leave it out.");
   expect(atDoor.at.x_ft).toBeCloseTo(3100 / 304.8);
   const raw = withPackSet(CIVIL_SET, () => evaluateTerrainWallContact(door, contact, 12.7));
   expect(raw.find(f => f.span?.kind === "opening")?.span).toMatchObject({ fromMm: 2650, toMm: 3550, distanceMm: null });
