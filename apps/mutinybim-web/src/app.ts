@@ -1452,11 +1452,15 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
       if (!file) throw new Refusal(404, NO_FILE);
       const stored = openedOrRefuse(await fileStore.open(file), file.id);
-      // Checked again after opening: access can change while the file opens.
-      if (!stored || stored.sizeBytes !== file.size_bytes || !await copyExportAccess(user.id, scope)) {
-        await stored?.body.cancel();
-        throw new Refusal(404, NO_FILE);
+      if (!stored) throw new Refusal(404, NO_FILE);
+      let sendable = false;
+      try {
+        // Checked again after opening: access can change while the file opens.
+        sendable = stored.sizeBytes === file.size_bytes && await copyExportAccess(user.id, scope);
+      } finally {
+        if (!sendable) await stored.body.cancel().catch(() => undefined);
       }
+      if (!sendable) throw new Refusal(404, NO_FILE);
       return sendStored(res, stored, {
         "content-type": file.content_type,
         "content-disposition": `attachment; filename="${file.download_name}"`,

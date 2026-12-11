@@ -190,6 +190,32 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
       expect(seen).toEqual(["d-e.txt", "d.txt", "d/"]);
     });
 
+    it("orders names by UTF-8 bytes, as S3 does", async () => {
+      const store = await make();
+      // UTF-16 code units put U+10000 (a surrogate pair, 0xD800…) first; UTF-8 bytes put U+E000 first.
+      await store.put("u/\u{10000}", bytes("2"));
+      await store.put("u/\uE000", bytes("1"));
+      await store.put("u/z", bytes("0"));
+      const first = valueOrThrow(await store.list("u", { limit: 2 }));
+      const rest = valueOrThrow(await store.list("u", { limit: 2, cursor: first.nextCursor }));
+      expect([...first.objects, ...rest.objects].map((o) => o.name)).toEqual(["z", "\uE000", "\u{10000}"]);
+    });
+
+    it("answers a write-once retry without reading its body", async () => {
+      const store = await make();
+      await store.put("kept", bytes("first"));
+      let pulled = false;
+      const failing = new ReadableStream<Uint8Array>({
+        pull() {
+          pulled = true;
+          throw new Error("this body should never be read");
+        },
+      }, { highWaterMark: 0 });
+      expect(await store.put("kept", failing, { ifAbsent: true })).toEqual(ok({ existed: true }));
+      expect(pulled).toBe(false);
+      expect(text(valueOrThrow(await store.getBytes("kept")))).toBe("first");
+    });
+
     it("reads a folder of more than one default page", async () => {
       const store = await make();
       const names = Array.from({ length: 1001 }, (_, i) => `n${String(i).padStart(4, "0")}`);

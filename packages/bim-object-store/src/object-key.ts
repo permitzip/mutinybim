@@ -4,7 +4,8 @@
  * or trailing `/`, no empty segment, no `\` and no control characters, at most
  * 1024 characters. Every store parses the keys it is given, so a key can never
  * reach outside its store; code that turns a key into a path or a URL takes an
- * `ObjectKey`, which only `parseObjectKey` makes.
+ * `ObjectKey`, which only `parseObjectKey` makes. A backend may refuse more
+ * names than these (a disk store refuses segments starting `.partial`).
  */
 import { InvalidObjectKey } from "./errors";
 import { err, ok, type Result } from "./result";

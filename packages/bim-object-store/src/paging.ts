@@ -27,10 +27,21 @@ export interface EntryPage<E extends FolderEntry> {
 /**
  * Where an entry sorts. A folder sorts as its prefix `name/`, as a bucket
  * sorts a common prefix among keys: `d.txt` comes before the folder `d`, and
- * an object `a` before the folder `a`. Names compare by UTF-16 code unit,
- * which is S3's UTF-8 byte order for every character below U+E000.
+ * an object `a` before the folder `a`.
  */
 const sortKeyOf = (entry: FolderEntry) => (entry.kind === "folder" ? `${entry.name}/` : entry.name);
+
+const utf8 = new TextEncoder();
+/** S3's key order: UTF-8 bytes, compared one by one. */
+function compareKeys(a: string, b: string): number {
+  const left = utf8.encode(a);
+  const right = utf8.encode(b);
+  for (let i = 0; i < left.length && i < right.length; i++) {
+    const step = (left[i] ?? 0) - (right[i] ?? 0);
+    if (step !== 0) return step;
+  }
+  return left.length - right.length;
+}
 
 /**
  * One page of a folder's entries.
@@ -43,8 +54,8 @@ export function pageOf<E extends FolderEntry>(entries: readonly E[], options: Li
   const asked = options.limit;
   const limit = asked !== undefined && Number.isFinite(asked) ? Math.max(1, Math.min(MAX_PAGE, Math.floor(asked))) : MAX_PAGE;
   const after = options.cursor;
-  const sorted = entries.map((entry) => ({ entry, key: sortKeyOf(entry) })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const remaining = after === undefined ? sorted : sorted.filter(({ key }) => key > after);
+  const sorted = entries.map((entry) => ({ entry, key: sortKeyOf(entry) })).sort((a, b) => compareKeys(a.key, b.key));
+  const remaining = after === undefined ? sorted : sorted.filter(({ key }) => compareKeys(key, after) > 0);
   const page = remaining.slice(0, limit);
   const last = page[page.length - 1];
   return { entries: page.map(({ entry }) => entry), ...(remaining.length > limit && last ? { nextCursor: last.key } : {}) };

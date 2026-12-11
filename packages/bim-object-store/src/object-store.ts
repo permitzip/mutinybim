@@ -60,7 +60,7 @@ export interface ListOptions {
 
 /** How much of an object to read whole. */
 export interface GetBytesOptions {
-  /** Refuse an object larger than this many bytes, without reading it. */
+  /** Refuse an object larger than this many bytes: before reading it when its size says so, and while reading it if it grew. */
   readonly maxBytes?: number;
 }
 

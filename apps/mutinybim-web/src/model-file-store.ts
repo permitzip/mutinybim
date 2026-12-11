@@ -47,8 +47,6 @@ const STORED_EXPORT = /^([^/]+)\/exports\/([^/]+)\/[^/]+$/;
 const LINK_SECONDS = 24 * 60 * 60;
 /** Written once every set stored before the table existed has a row, so later starts don't read them again. */
 const BACKFILL_MARKER = ".model-files-backfilled-v1";
-/** A print record or issue summary is a few kilobytes; one larger than this isn't read. */
-const MAX_RECORD_BYTES = 1024 * 1024;
 
 /** A stored object's length and SHA-256, read as a stream so a large PDF is never held whole. */
 async function digestOf(stored: StoredObject): Promise<{ readonly sizeBytes: number; readonly sha256: string }> {
@@ -344,9 +342,8 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
                 const relative = `projects/${project}/building-model/sets/${folder}/${records}/${name}`;
                 found += 1;
                 try {
-                  const read = await store.getBytes(key, { maxBytes: MAX_RECORD_BYTES });
-                  // A record too large to be one is skipped, not retried on every start.
-                  const bytes = !read.ok && read.error._tag === "ObjectTooLarge" ? null : valueOrThrow(read);
+                  // Read whole, as before: an issue summary grows with the sheets it lists, with no set bound.
+                  const bytes = valueOrThrow(await store.getBytes(key));
                   if (bytes && (await index(personId, relative, bytes, true)) === "saved") saved += 1;
                 } catch (err) {
                   failed += 1;
@@ -366,7 +363,8 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     async open(file) {
       if (!isObjectKey(file.storage_key)) return ok(null);
       const stored = await store.get(file.storage_key);
-      if (!stored.ok) return stored;
+      // A key this store can't hold names nothing stored here.
+      if (!stored.ok) return stored.error._tag === "InvalidObjectKey" ? ok(null) : stored;
       return ok(stored.value ? { body: stored.value.body, sizeBytes: stored.value.info.sizeBytes } : null);
     },
 
@@ -374,7 +372,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const details = new Map<string, ModelFileDetail>();
       /** A record's contents when it is the one naming this file's PDF. */
       const recordAt = async (key: string, pdfFile: string): Promise<ModelFileDetail | null> => {
-        const bytes = isObjectKey(key) ? valueOrThrow(await store.getBytes(key, { maxBytes: MAX_RECORD_BYTES })) : null;
+        const bytes = isObjectKey(key) ? valueOrThrow(await store.getBytes(key)) : null;
         if (!bytes) return null;
         const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
         return isRecord(parsed) && parsed.pdfFile === pdfFile ? detailOf(parsed) : null;

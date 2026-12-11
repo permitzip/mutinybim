@@ -37,6 +37,10 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
         await discard(body);
         return key;
       }
+      if (options?.ifAbsent && objects.has(key.value)) {
+        await discard(body);
+        return ok({ existed: true });
+      }
       let bytes: Uint8Array;
       try {
         // A copy the caller can't change afterwards (a Buffer's slice() would share its memory).
@@ -44,6 +48,7 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
       } catch (cause) {
         return err(new ObjectStoreUnavailable("put", rawKey, "memory", "the bytes to store couldn't be read", cause));
       }
+      // Checked again: another put may have stored the key while this one read its body.
       if (options?.ifAbsent && objects.has(key.value)) return ok({ existed: true });
       objects.set(key.value, { bytes, modifiedAt: now().toISOString(), contentType: options?.contentType });
       return ok({ existed: false });

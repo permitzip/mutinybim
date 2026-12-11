@@ -24,7 +24,7 @@
  * keeps an emptied folder, and lists it, until `deletePrefix` removes it.
  */
 import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { constants, createWriteStream } from "node:fs";
 import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -40,6 +40,8 @@ import { discard } from "./streams";
 /** How a write in progress is named, beside its target. No key segment may start with it. */
 const PARTIAL = ".partial";
 const BACKEND = "disk";
+/** Opens for reading without following a link at the last step (where the platform has the flag). */
+const READ_NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
@@ -54,6 +56,7 @@ function failed(operation: ObjectStoreOperation, key: string, cause: unknown) {
 }
 const throughLink = (operation: ObjectStoreOperation, key: string) => err(new ObjectStoreUnavailable(operation, key, BACKEND, "the path passes through a symbolic link, which the store doesn't follow"));
 const folderInTheWay = (key: string) => err(new ObjectStoreUnavailable("put", key, BACKEND, "a folder is stored under that name"));
+const notAFile = (key: string) => err(new ObjectStoreUnavailable("put", key, BACKEND, "something other than a file is stored under that name"));
 
 /** A key this store can keep: a parsed key with no segment named like a write in progress. */
 function diskKey(key: string): Result<ObjectKey, InvalidObjectKey> {
@@ -124,25 +127,34 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
     return false;
   }
 
-  /** Publish `partial` at `target` unless something is there. */
-  async function placeOnce(partial: string, target: string): Promise<"placed" | "existed" | "folder"> {
+  /** Publish `partial` at `target` unless something is there: "placed", or what was found there. */
+  async function placeOnce(partial: string, target: string): Promise<"placed" | Exclude<PathKind, "none">> {
     try {
       await link(partial, target);
       return "placed";
     } catch (error) {
-      if (errorCode(error) === "EEXIST") return (await kindAt(target)) === "folder" ? "folder" : "existed";
-      if (!noHardLinks(error)) throw error;
+      if (errorCode(error) !== "EEXIST" && !noHardLinks(error)) throw error;
+      if (errorCode(error) === "EEXIST") {
+        const there = await kindAt(target);
+        // Gone again between the link and the look: report it rather than guess.
+        if (there === "none") throw error;
+        return there;
+      }
     }
     // No hard links here: check, then rename (one step for readers; see the note at the top).
     const there = await kindAt(target);
-    if (there !== "none") return there === "folder" ? "folder" : "existed";
+    if (there !== "none") return there;
     await rename(partial, target);
     return "placed";
   }
 
+  /** What a put answers when `kind` is already stored under its key. */
+  const answerFor = (rawKey: string, kind: Exclude<PathKind, "none">) =>
+    kind === "file" ? ok({ existed: true }) : kind === "folder" ? folderInTheWay(rawKey) : notAFile(rawKey);
+
   /** Read a whole file, refusing one past `maxBytes` (checked again while reading, in case it grew). */
   async function readWhole(rawKey: string, file: string, maxBytes: number | undefined): Promise<Result<Uint8Array | null, ObjectTooLarge>> {
-    const handle = await open(file, "r");
+    const handle = await open(file, READ_NO_FOLLOW);
     try {
       const info = await handle.stat();
       if (!info.isFile()) return ok(null);
@@ -189,35 +201,34 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
         return key;
       }
       const target = fileOf(key.value);
-      const partial = path.join(path.dirname(target), `${PARTIAL}-${randomUUID()}`);
+      let staged: string | undefined;
       try {
         if (await passesLink(key.value)) {
           await discard(body);
           return throughLink("put", rawKey);
         }
-        if (putOptions?.ifAbsent) {
-          const there = await kindAt(target);
-          if (there !== "none") {
-            await discard(body);
-            return there === "folder" ? folderInTheWay(rawKey) : ok({ existed: true });
-          }
+        const there = await kindAt(target);
+        if (there !== "none" && (putOptions?.ifAbsent || there !== "file")) {
+          await discard(body);
+          return answerFor(rawKey, there);
         }
         await mkdir(path.dirname(target), { recursive: true });
-        if (body instanceof Uint8Array) await writeFile(partial, body, { flag: "wx" });
+        staged = path.join(path.dirname(target), `${PARTIAL}-${randomUUID()}`);
+        if (body instanceof Uint8Array) await writeFile(staged, body, { flag: "wx" });
         // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
-        else await pipeline(Readable.fromWeb(body as NodeReadableStream<Uint8Array>), createWriteStream(partial, { flags: "wx" }));
+        else await pipeline(Readable.fromWeb(body as NodeReadableStream<Uint8Array>), createWriteStream(staged, { flags: "wx" }));
         if (!putOptions?.ifAbsent) {
-          await rename(partial, target);
+          await rename(staged, target);
           return ok({ existed: false });
         }
-        const placed = await placeOnce(partial, target);
-        return placed === "folder" ? folderInTheWay(rawKey) : ok({ existed: placed === "existed" });
+        const placed = await placeOnce(staged, target);
+        return placed === "placed" ? ok({ existed: false }) : answerFor(rawKey, placed);
       } catch (error) {
         await discard(body);
         return failed("put", rawKey, error);
       } finally {
-        // Already published or already failed: a leftover temporary file changes neither.
-        await rm(partial, { force: true }).catch(() => undefined);
+        // Only a file this put made. Already published or already failed: a leftover changes neither.
+        if (staged !== undefined) await rm(staged, { force: true }).catch(() => undefined);
       }
     },
 
@@ -226,7 +237,7 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (!key.ok) return key;
       try {
         if (await passesLink(key.value)) return throughLink("get", rawKey);
-        const handle = await open(fileOf(key.value), "r");
+        const handle = await open(fileOf(key.value), READ_NO_FOLLOW);
         let info;
         try {
           info = await handle.stat();
