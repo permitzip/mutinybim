@@ -217,9 +217,9 @@ export interface CostProvenance {
 export interface CostRate {
   /** Classification code this rate targets; omit when targeting by native selector (`classId`, `groupKey`, `typeId`, etc.). */
   readonly classification?: ClassificationAssignment;
-  /** Native class id selector (e.g. `"arch.wall"`). Matches lines whose `classId` or `group.key` (`"class:<id>"`) matches. */
+  /** Native class id selector (e.g. `"acme.partition"`). Matches lines whose `classId` or `group.key` (`"class:<id>"`) matches. */
   readonly classId?: string;
-  /** Exact takeoff group key selector (e.g. `"class:arch.wall"`, `"type:t-1hr"`, `"kind:opening"`). */
+  /** Exact takeoff group key selector (e.g. `"class:acme.partition"`, `"type:t-1hr"`, `"kind:opening"`). */
   readonly groupKey?: string;
   readonly stageId?: string;
   readonly typeId?: string;
