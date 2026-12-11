@@ -12,7 +12,7 @@ import {
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { CIVIL_STORM_SERVICE } from "./ids";
-import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
+import { FEATURE_LINE_KIND, readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
 import { evaluateGradingChecks } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
@@ -23,6 +23,8 @@ import { analyzeSiteUtilities } from "./utility-checks";
 import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
+import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
+import { evaluateTerrainWallContact, registeredWallVoidKinds } from "./wall-terrain-checks";
 
 /**
  * Pure model reads contributed by the Civil add-on (`PACK_READ_POINT`),
@@ -519,7 +521,42 @@ export const CIVIL_ESC_SUMMARY_READ: PackReadDef = {
   },
 };
 
+const CIVIL_TERRAIN_WALL_FINDINGS_READ: PackReadDef = {
+  id: "civil.terrain_wall_findings",
+  label: "Terrain contact and design grade along a named wall face",
+  run(model, input, scope) {
+    const { id, toleranceMm } = (input ?? {}) as { id?: unknown; toleranceMm?: unknown };
+    const unavailable = (reason: string) => ({ status: "unavailable", reason });
+    if (typeof id !== "string" || typeof toleranceMm !== "number" || !Number.isFinite(toleranceMm) || toleranceMm < 0) {
+      return unavailable("Provide a contact ID and a finite, nonnegative tolerance in millimetres.");
+    }
+    const record = model.elements[id];
+    const contact = record && readTerrainWallContact(record);
+    if (!contact) return unavailable(`Cannot read contact "${id}". Include its ID or "${TERRAIN_WALL_CONTACT_KIND}" in the script's reads.`);
+
+    // A named record may be brought in by ID. Missing records only prove absence when the slice holds the entire kind.
+    const outside = (key: string, kind: string) => !model.elements[key] && scope && !scope.holdsAll(kind);
+    const wall = model.elements[contact.wallId];
+    if (outside(contact.wallId, "wall") || outside(contact.terrainId, GRADING_SURFACE_KIND) ||
+        (contact.gradeLineId && outside(contact.gradeLineId, FEATURE_LINE_KIND))) {
+      return unavailable("Include the named wall, terrain and any design line in the script's reads.");
+    }
+    if (wall?.kind === "wall" && scope && !scope.holdsAll("level")) {
+      const placement = wall.placement;
+      const levelId = placement && "levelId" in placement ? placement.levelId : undefined;
+      if (!levelId || model.elements[levelId]?.kind !== "level") {
+        return unavailable("Set reads.levels to include the level used to measure the wall elevation.");
+      }
+    }
+    // An opening is reverse-linked to its wall. Its absence cannot be inferred from just the named records.
+    const missingVoids = registeredWallVoidKinds().filter(kind => scope && !scope.holdsAll(kind));
+    if (missingVoids.length) return unavailable(`Add ${missingVoids.join(", ")} to reads.kinds to include wall openings.`);
+    return { status: "checked", findings: evaluateTerrainWallContact(model, contact, toleranceMm) };
+  },
+};
+
 export const CIVIL_PACK_READS: readonly PackReadDef[] = [
+  CIVIL_TERRAIN_WALL_FINDINGS_READ,
   CIVIL_STORM_NETWORK_READ,
   CIVIL_GRADING_SURFACES_READ,
   CIVIL_SITE_DIAGNOSTICS_READ,

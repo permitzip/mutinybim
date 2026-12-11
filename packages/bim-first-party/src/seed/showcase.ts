@@ -49,6 +49,7 @@ import {
   CIVIL_STORM_SERVICE,
   CONSTRUCTION_ENTRANCE_TYPE,
   CREATE_FEATURE_LINE,
+  CREATE_TERRAIN_WALL_CONTACT,
   DECIDUOUS_TREE_TYPE,
   DUMPSTER_ENCLOSURE_TYPE,
   EVERGREEN_TREE_TYPE,
@@ -4328,6 +4329,7 @@ function buildShowcase(modelId: string): ModelState {
   const existingTin = grading.surfaces.find((s) => s.role === "existing");
   const proposedTin = grading.surfaces.find((s) => s.role === "proposed");
   if (!existingTin || !proposedTin) throw new Error("showcase: missing Civil LandXML grading surfaces");
+  const lawnGradeY = Math.round(50 * FT);
 
   const proposedGradeMm = (xFt: number, yFt: number, fallbackFt: number): number => {
     const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: proposedTin.id as never });
@@ -4441,6 +4443,27 @@ function buildShowcase(modelId: string): ModelState {
         { xMm: Math.round(33 * FT), yMm: 0, elevationMm: 0, label: "FFE" },
         { xMm: Math.round(33 * FT), yMm: Math.round(-10 * FT), gradePctFromPrev: -2.0, label: "EP" },
       ],
+    } as unknown as Command,
+    // The north lawn wall straddles the proposed ground elevation. Its south face
+    // carries an independently specified finish grade over the middle eight feet.
+    {
+      type: "create_element", elementId: "w-north-lawn", levelId: "L1", kind: "wall",
+      label: "North lawn wall", typeId: "type-wall-concrete", baseOffsetMm: -600,
+      placement: { kind: "line", start: pt(6 * FT, lawnGradeY + HALF_EXT), end: pt(22 * FT, lawnGradeY + HALF_EXT) },
+      size: { thicknessMm: EXT_T, heightMm: 800 },
+    },
+    {
+      type: CREATE_FEATURE_LINE, id: "fl-north-lawn-grade", levelId: "L1",
+      name: "North lawn wall finish grade", role: "breakline",
+      vertices: [
+        { xMm: Math.round(6 * FT), yMm: lawnGradeY, elevationMm: Math.round(-1.24 * FT) },
+        { xMm: Math.round(22 * FT), yMm: lawnGradeY, elevationMm: Math.round(-1.20 * FT) },
+      ],
+    } as unknown as Command,
+    {
+      type: CREATE_TERRAIN_WALL_CONTACT, id: "twc-north-lawn",
+      wallId: "w-north-lawn", wallSide: "right", terrainId: proposedTin.id,
+      fromMm: Math.round(4 * FT), toMm: Math.round(12 * FT), gradeLineId: "fl-north-lawn-grade",
     } as unknown as Command,
   ]);
 
@@ -4915,6 +4938,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `ADJUSTED (6" TOPSOIL ${topsoilYd3.toFixed(0)} yd³, 0.85 SHRINK / 1.15 SWELL): CUT ${adjCutYd3.toFixed(1)} yd³ | FILL ${adjFillYd3.toFixed(1)} yd³ | NET ${adjNetYd3 >= 0 ? "+" : ""}${adjNetYd3.toFixed(1)} yd³ (${earthworkBal.haulDirection.toUpperCase()})` }] },
         { runs: [{ text: "DESIGN STORM: 10-YR IDF Rational Method + FHWA HEC-22 HGL/EGL, Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
         { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00'." }] },
+        { runs: [{ text: "NORTH LAWN WALL: Check ground contact and finish grade along the middle 8 ft of its south face." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
       ],
     },

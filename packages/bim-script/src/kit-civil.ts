@@ -190,6 +190,16 @@ export interface CivilZoningRequirementsSpec {
   readonly rearSetback?: Measure | number;
 }
 
+export interface CivilTerrainWallContactSpec {
+  readonly id: string;
+  readonly wallId: string;
+  readonly wallSide: "left" | "right";
+  readonly terrainId: string;
+  readonly from: Measure;
+  readonly to: Measure;
+  readonly gradeLineId?: string;
+}
+
 export interface CivilGradingSpotSpec {
   readonly id?: string;
   readonly x: Measure | number;
@@ -445,6 +455,22 @@ export const civil = {
       ...(levelId !== undefined ? { levelId } : {}),
     } as unknown as Command);
     return id;
+  },
+
+  /** Names the terrain expected at one face between two stations measured from the wall start. */
+  terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string {
+    ctx.edit({
+      type: "civil.create_terrain_wall_contact",
+      id: spec.id, wallId: spec.wallId, wallSide: spec.wallSide, terrainId: spec.terrainId,
+      fromMm: lengthMm(spec.from, "Wall contact start"), toMm: lengthMm(spec.to, "Wall contact end"),
+      ...(spec.gradeLineId !== undefined ? { gradeLineId: spec.gradeLineId } : {}),
+    } as unknown as Command);
+    return spec.id;
+  },
+
+  /** Reads the contact and optional design-height findings for one declared stretch. */
+  terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown {
+    return ctx.read("civil.terrain_wall_findings", { id, toleranceMm: lengthMm(tolerance, "Wall contact tolerance") });
   },
 
   /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. */

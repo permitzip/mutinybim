@@ -1,10 +1,11 @@
-import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
   collapseHistoryRows,
   elementValues,
   openEndsOf,
+  recordsOfKinds,
   rebaseCommands as kernelRebaseCommands,
   resolveThreeWayMerge,
   threeWayMerge,
@@ -27,8 +28,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { ScriptReadError } from "./slice";
-import { onCompleteWorking, onWorking, onWorkingWithTouched } from "./working";
+import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
+import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
 /**
@@ -141,11 +142,14 @@ function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<stri
     const list = RULES_FOR_TYPE[t];
     if (list) for (const r of list) out.add(r);
   }
+  for (const rule of activeLintRules()) {
+    if (rule.coordinationGroup && types.includes(rule.coordinationGroup)) out.add(rule.id);
+  }
   return out;
 }
 
 /** Runs `@permitzip/bim-lint` on `model` with configurable clash types, severity, scope, tolerances and cap. */
-export function evaluateClashes(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): readonly Finding[] {
+export function evaluateClashes(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = [], slice?: ModelSlice): readonly Finding[] {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
     options.ids && options.ids.length > 0
@@ -163,6 +167,18 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
     ...(options.structureClearanceIn !== undefined ? { structure_clearance_in: options.structureClearanceIn } : {}),
     ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}),
   });
+  const rules = allowedRules(options.types);
+  if (slice && !slice.complete && !slice.reads.all) {
+    // An add-on's saved intent can be in the slice while its geometry is absent.
+    // Ask for the rule's inputs before judging a contact on this partial model.
+    for (const rule of rulesFor(activeLintRules(), config)) {
+      if (!rule.coordinationGroup || !rule.kinds || (rules && !rules.has(rule.id))) continue;
+      const missing = rule.reads?.filter(kind => !sliceHoldsAll(slice, kind));
+      if (missing?.length && recordsOfKinds(model.elements, rule.kinds).length > 0) {
+        throw new ScriptReadError(`To run ${rule.id}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`);
+      }
+    }
+  }
   const engine = new LintEngine();
   engine.build(model);
   const raw = engine.check({
@@ -171,7 +187,6 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
     ...(ids && ids.length > 0 ? { ids } : {}),
   });
 
-  const rules = allowedRules(options.types);
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
   const idSet = ids && ids.length > 0 ? new Set(ids) : null;
   let wantedLevel: string | null = null;
@@ -197,11 +212,11 @@ export function compactClashFinding(f: Finding): CompactClashFinding {
 }
 
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
-export function evaluateClashReport(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): ClashReport {
+export function evaluateClashReport(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = [], slice?: ModelSlice): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
   const detail: ClashDetailLevel = options.detail ?? "compact";
   const maxFindings = Math.max(1, Math.min(100, Math.round(options.maxFindings ?? 20)));
-  const all = evaluateClashes(model, options, touchedIds);
+  const all = evaluateClashes(model, options, touchedIds, slice);
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -385,14 +400,14 @@ export const checks = {
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
-      const all = evaluateClashes(model, raw, touchedIds);
+      const all = evaluateClashes(model, raw, touchedIds, sliceOf(ctx));
       return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
     });
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
-    return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds));
+    return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
   },
   /** Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), respecting intentional dispositions (`connectorDispositions`, `openAsDesigned`, weather hoods). */
   openEnds(ctx: ScriptContext, spec: OpenEndsSpec = {}): OpenEndsReport {

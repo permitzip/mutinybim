@@ -3543,6 +3543,16 @@ export interface CivilFeatureLineSpec {
   readonly site?: string; readonly priority?: number; readonly crossSlopePct?: number;
   readonly parentFeatureLineId?: string; readonly targetSurfaceId?: string; readonly level?: string;
 }
+export interface CivilTerrainWallContactSpec {
+  readonly id: string;
+  readonly wallId: string;
+  readonly wallSide: "left" | "right";
+  readonly terrainId: string;
+  readonly from: Measure;
+  readonly to: Measure;
+  readonly gradeLineId?: string;
+}
+
 export interface CivilGradingSpotSpec {
   readonly id?: string; readonly x: Measure | number; readonly y: Measure | number;
   readonly elevation: Measure | number; readonly priority?: number;

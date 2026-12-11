@@ -3113,6 +3113,20 @@ export default defineScript({
     topics: ["civil", "grading", "feature line", "building pad", "curb", "swale", "ada", "daylight"],
   },
   {
+    name: "civil.terrainWallContact",
+    summary: "Declares which terrain must reach the left or right face of a straight wall, between two distances from its start. Supply an open design feature line with independent elevations to also check grade along that face.",
+    signature: "terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string",
+    example: layout(`    civil.terrainWallContact(ctx, { id: "frontage", wallId: "wall-1", wallSide: "left", terrainId: "gs-site", from: units.mm(0), to: units.mm(3000), gradeLineId: "facade-design" });`, '{ levels: true, kinds: ["wall", "civil.grading_surface", "civil.feature_line"] }'),
+    topics: ["terrain", "grading", "exterior wall", "junctions"],
+  },
+  {
+    name: "civil.terrainWallFindings",
+    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. Contact and intended grade are reported separately.",
+    signature: "terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown",
+    example: layout(`    ctx.report("Facade contact and grade", civil.terrainWallFindings(ctx, "frontage", units.mm(10)));`, '{ levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] }'),
+    topics: ["terrain", "grading", "exterior wall", "junctions"],
+  },
+  {
     name: "civil.buildGradingSurface",
     summary: "Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id.",
     signature: "buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string",

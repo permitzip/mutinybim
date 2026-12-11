@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { asElementId, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { bindModelPacks, withPackSet } from "@permitzip/bim-pack";
+import { qty } from "@permitzip/bim-units";
+import { CREATE_FEATURE_LINE, type FeatureLine } from "../src/feature-lines";
+import { gradingSurfaceRecord } from "../src/surfaces";
+import {
+  CREATE_TERRAIN_WALL_CONTACT, readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND, terrainWallGradeProfile,
+} from "../src/terrain-wall-intent";
+import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
+
+const contact = {
+  id: "contact", wallId: "wall", wallSide: "left", terrainId: "terrain", fromMm: 250, toMm: 750,
+} as const;
+
+const designLine: FeatureLine = {
+  id: "grade", name: "Design grade", role: "breakline", closed: false,
+  // Digitised from the far end of the face back towards the wall start.
+  vertices: [
+    { xMm: 900, yMm: 100, elevationMm: 500 },
+    { xMm: 450, yMm: 100, elevationMm: 200 },
+    { xMm: 50, yMm: 100, elevationMm: 300 },
+  ],
+};
+
+function author(model: ModelState, changes: object = {}): ModelState {
+  return withPackSet(CIVIL_SET, () => commit(model, { type: CREATE_TERRAIN_WALL_CONTACT, ...contact, ...changes }));
+}
+
+function site(): ModelState {
+  const modelId = "terrain-wall-authoring";
+  bindModelPacks(modelId, CIVIL_SET);
+  const surface = gradingSurfaceRecord(asElementId("terrain"), {
+    id: "terrain", name: "Terrain", role: "proposed", linearUnit: "mm", sourceLinearUnit: "millimeter",
+    points: [[0, 100], [1000, 100], [0, 800]].map(([x, y], i) => ({
+      id: String(i), easting: qty("length", x!, "mm"), northing: qty("length", y!, "mm"), elevation: qty("length", 200, "mm"),
+    })),
+    faces: [{ a: 0, b: 1, c: 2 }],
+  });
+  const seed: ModelState = {
+    modelId, revision: 0 as ModelState["revision"], elements: { terrain: surface }, connections: [], settings: DEFAULT_SETTINGS,
+  };
+  const level = commit(seed, { type: "create_level", levelId: "L1", name: "Site", elevationMm: 0 });
+  return commit(level, {
+    type: "create_element", kind: "wall", elementId: "wall", levelId: "L1",
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 1000, y: 0 } },
+    size: { thicknessMm: 200, heightMm: 3000 },
+  });
+}
+
+function withGrade(model: ModelState, line = designLine): ModelState {
+  return withPackSet(CIVIL_SET, () => commit(model, { type: CREATE_FEATURE_LINE, ...line }));
+}
+
+describe("authoring a terrain contact", () => {
+  it("saves the named side and stretch, with grade optional, through the Civil pack", () => {
+    const model = site();
+    const saved = author(model);
+    const record = JSON.parse(JSON.stringify(saved.elements.contact));
+    expect(record.kind).toBe(TERRAIN_WALL_CONTACT_KIND);
+    expect(readTerrainWallContact(record)).toMatchObject(contact);
+    expect(record).not.toHaveProperty("gradeLineId");
+    expect(record.partition).toEqual(model.elements.wall!.partition);
+    expect(() => author(saved)).toThrow(/already exists/);
+  });
+
+  it("uses explicit elevations and increasing stations, even for a line drawn backwards", () => {
+    const model = withGrade(site());
+    const wall = model.elements.wall!;
+    if (wall.kind !== "wall") throw new Error("Missing test wall");
+    const saved = author(model, { gradeLineId: "grade" });
+    expect(readTerrainWallContact(saved.elements.contact!)).toMatchObject({ ...contact, gradeLineId: "grade" });
+    expect(terrainWallGradeProfile(designLine, wall, contact)).toEqual([
+      { stationMm: 50, elevationMm: 300 }, { stationMm: 450, elevationMm: 200 }, { stationMm: 900, elevationMm: 500 },
+    ]);
+  });
+
+  it("refuses a path wall whose stored endpoints only describe its chord", () => {
+    const model = commit(site(), {
+      type: "set_element_placement", elementId: "wall",
+      placement: {
+        kind: "path", levelId: "L1", start: { x: 0, y: 0 }, segments: [{ kind: "arc", to: { x: 1000, y: 0 }, bulge: 0.2 }],
+        startStationMm: 0, offsetMm: 0, lateral: "center",
+      },
+    });
+    expect(() => author(model)).toThrow(/straight wall/);
+  });
+
+  it.each([
+    { fromMm: 750 }, { toMm: 1001 }, { fromMm: -1 }, { wallSide: "center" },
+    { wallId: "terrain" }, { terrainId: "wall" }, { terrainId: "absent" }, { gradeLineId: "wall" },
+  ])("rejects an invalid station, side or reference %j", (changes) => {
+    expect(() => author(site(), changes)).toThrow();
+  });
+
+  it.each<[string, Partial<FeatureLine>]>([
+    ["the wall axis", { vertices: designLine.vertices.map(vertex => ({ ...vertex, yMm: 0 })) }],
+    ["the opposite face", { vertices: designLine.vertices.map(vertex => ({ ...vertex, yMm: -100 })) }],
+    ["a partial stretch", { vertices: designLine.vertices.slice(1) }],
+    ["a closed line", { closed: true }],
+    ["a line that doubles back", { vertices: [...designLine.vertices, designLine.vertices[1]!] }],
+    ["surface-relative elevations", { vertices: designLine.vertices.map(vertex => ({ ...vertex, relativeToSurfaceId: "terrain" })) }],
+    ["a slope with no explicit elevation", { vertices: [designLine.vertices[0]!, { xMm: 0, yMm: 100, gradePctFromPrev: 0 }] }],
+    ["a daylight projection onto the same terrain", { targetSurfaceId: "terrain" }],
+    ["an offset line with elevations copied from its parent", { parentFeatureLineId: "daylight-line" }],
+  ])("rejects %s as the design grade", (_name, changes) => {
+    const model = withGrade(site(), { ...designLine, ...changes });
+    expect(() => author(model, { gradeLineId: "grade" })).toThrow(/design line/);
+  });
+});
