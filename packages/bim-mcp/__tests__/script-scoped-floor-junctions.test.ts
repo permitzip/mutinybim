@@ -170,6 +170,22 @@ it("reports the top clearance in touched-scope preview clashes when only the nam
   } finally { await env.close(); }
 });
 
+it("includes a wall-to-slab warning in clashes: true and respects an explicit hard-only check", async () => {
+  const env = await open("slab", false, topFixture(true));
+  try {
+    expect(await env.call("bim_run_script", { clashes: true })).toMatchObject({
+      status: "previewed",
+      clashes: {
+        scope: "touched", detail: "compact", by_severity: { error: 0, warning: 1 },
+        findings: [{ rule: "wall-top-slab-clearance", severity: "warning", elements: ["slab", "wall"] }],
+      },
+    });
+    expect(await env.call("bim_run_script", { clashes: { types: ["hard"] } })).toMatchObject({
+      status: "previewed", clashes: { total: 0 },
+    });
+  } finally { await env.close(); }
+});
+
 it.each(boundEnds)("keeps a cut in touched-scope preview clashes when only the slab bound at the wall %s changes", async (_end, makeFixture) => {
   const env = await open("slab", true, makeFixture(true));
   try {
