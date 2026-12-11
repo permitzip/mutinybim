@@ -236,6 +236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
   },
   {
+    name: "wall-end-attachments",
+    title: "Check an intended wall-to-wall junction",
+    builds: "Binds a partition end to a wall face, checks the gap that opens when the wall becomes thinner, and clears the attachment to record a deliberate gap.",
+    topics: ["wall", "tee", "wall end", "attachment", "junctions", "coordination"],
+  },
+  {
     name: "wall-floor-junctions",
     title: "Wall-to-slab junction",
     builds: "Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.",
