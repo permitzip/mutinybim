@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Object keys are `/`-separated paths with no `.` or `..` segment, no leading
+ * or trailing `/`, no empty segment, no `\` and no control characters, at most
+ * 1024 characters. Every store parses the keys it is given, so a key can never
+ * reach outside its store; code that turns a key into a path or a URL takes an
+ * `ObjectKey`, which only `parseObjectKey` makes.
+ */
+import { InvalidObjectKey } from "./errors";
+import { err, ok, type Result } from "./result";
+
+declare const objectKeyBrand: unique symbol;
+
+/** A key that passed `parseObjectKey`. */
+export type ObjectKey = string & { readonly [objectKeyBrand]: true };
+
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const MAX_KEY_LENGTH = 1024;
+
+function keyProblem(key: string): string | null {
+  if (key === "") return "it is empty";
+  if (key.length > MAX_KEY_LENGTH) return `it is longer than ${MAX_KEY_LENGTH} characters`;
+  if (key.includes("\\")) return "it contains a backslash";
+  if (CONTROL.test(key)) return "it contains a control character";
+  for (const segment of key.split("/")) {
+    if (segment === "") return "it has an empty segment or a leading or trailing /";
+    if (segment === "." || segment === "..") return `it has a "${segment}" segment`;
+  }
+  return null;
+}
+
+/**
+ * Parse an object key from a caller's name.
+ *
+ * @param key - The name to parse.
+ * @returns The key, or `InvalidObjectKey` saying which rule it breaks.
+ */
+export function parseObjectKey(key: string): Result<ObjectKey, InvalidObjectKey> {
+  const problem = keyProblem(key);
+  // SAFETY: keyProblem checked every rule ObjectKey stands for; this is the only place the brand is applied.
+  return problem ? err(new InvalidObjectKey(key, problem)) : ok(key as ObjectKey);
+}
+
+/**
+ * Whether `key` is a usable object key.
+ *
+ * @param key - The name to check.
+ * @returns True when `parseObjectKey` would accept it.
+ */
+export function isObjectKey(key: string): key is ObjectKey {
+  return keyProblem(key) === null;
+}
+
+/** A folder to list: the store's top, or a key whose objects are under `<key>/`. */
+export type ObjectFolder = { readonly _tag: "top"; readonly prefix: "" } | { readonly _tag: "folder"; readonly key: ObjectKey; readonly prefix: string };
+
+/**
+ * Parse a folder name: `""` for the store's top, otherwise a key.
+ *
+ * @param folder - The folder name to parse.
+ * @returns The folder with the key prefix its objects share, or `InvalidObjectKey`.
+ */
+export function parseObjectFolder(folder: string): Result<ObjectFolder, InvalidObjectKey> {
+  if (folder === "") return ok({ _tag: "top", prefix: "" });
+  const key = parseObjectKey(folder);
+  return key._tag === "err" ? key : ok({ _tag: "folder", key: key.value, prefix: `${key.value}/` });
+}

@@ -8,7 +8,7 @@
  * start, and deleting a model deletes its files.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -23,7 +23,9 @@ import type { WebConfig } from "../src/config";
 import { openDb, type WebStore } from "../src/db";
 import { openSupabaseStore } from "../src/db-supabase";
 import { createModelFileStore } from "../src/model-file-store";
-import { memoryObjectStore, readAll } from "@permitzip/bim-object-store";
+import { memoryObjectStore } from "@permitzip/bim-object-store/memory";
+import { ok, valueOrThrow } from "@permitzip/bim-object-store/result";
+import { readAll } from "@permitzip/bim-object-store/streams";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
@@ -324,6 +326,13 @@ test("deleting a model deletes its files' rows and contents and leaves another m
   expect((await get(`/files/${modelFileId(keptPrint)}`, owner)).status).toBe(200);
   expect((await get(`/files/${modelFileId(keptIssue)}`, owner)).status).toBe(200);
 
+  // A file the disk refuses to read is a 503 that says to try again, not a crash or a missing file.
+  await chmod(path.join(files, keptIssue), 0o000);
+  const refused = await get(`/files/${modelFileId(keptIssue)}`, owner);
+  expect(refused.status).toBe(503);
+  expect(await refused.text()).toContain("answering right now. Try the download again in a minute.");
+  await chmod(path.join(files, keptIssue), 0o644);
+
   // A listed file whose contents went missing says so instead of failing.
   await rm(path.join(files, keptPrint));
   const gone = await get(`/files/${modelFileId(keptPrint)}`, owner);
@@ -365,11 +374,11 @@ describe("the hosted set store", () => {
       expect(await sets.list(`${BUILDING}/sets/m-plantroom/prints`, 10)).toHaveLength(2);
       expect(new TextDecoder().decode((await sets.read(`${stem}.pdf`)) ?? new Uint8Array())).toContain("a print");
       expect(await sets.fileInProject({ storagePath: `${stem}.pdf`, name: "x", sizeBytes: 1, sha256: "x", userId: "alex" })).toMatchObject({ status: "not_filed" });
-      const opened = await files.open({ storage_key: `alex/sets/${stem}.pdf` });
+      const opened = valueOrThrow(await files.open({ storage_key: `alex/sets/${stem}.pdf` }));
       expect(opened?.sizeBytes).toBe(bytes.byteLength);
       expect(opened ? Buffer.from(await readAll(opened.body)).equals(Buffer.from(bytes)) : false).toBe(true);
-      expect(await files.open({ storage_key: "../accounts.sqlite" })).toBeNull();
-      expect(await files.open({ storage_key: "alex/sets/nothing.pdf" })).toBeNull();
+      expect(await files.open({ storage_key: "../accounts.sqlite" })).toEqual(ok(null));
+      expect(await files.open({ storage_key: "alex/sets/nothing.pdf" })).toEqual(ok(null));
     } finally { await db.close(); }
   });
 
@@ -380,6 +389,7 @@ describe("the hosted set store", () => {
       await db.createModel({ id: "m-plantroom", ownerId: "alex", name: "Plant room" });
       const objects = memoryObjectStore();
       const files = createModelFileStore({ store: objects, files: db.files, origin: "https://app.example.test" });
+      // SAFETY: the hosted set store never reads the tool call's context; the other tests here pass it the same way.
       const sets = files.setFilesFor("alex")({} as never, HOSTED_PROJECT_ID);
       const stem = `${BUILDING}/sets/m-plantroom/prints/2026-11-30T10-00-00-000Z-rev2-abc`;
       const bytes = pdf("a print in memory");
@@ -390,13 +400,13 @@ describe("the hosted set store", () => {
       expect(row).toMatchObject({ kind: "printed_set", storage_key: `alex/sets/${stem}.pdf`, sha256: sha(bytes) });
       if (!row) throw new Error("no row");
       expect((await files.describe([row])).get(row.id)).toEqual({ sheets: [{ number: "M-101", title: "Plant room", revision: null }], madeWith: "Alex's assistant" });
-      const opened = await files.open(row);
+      const opened = valueOrThrow(await files.open(row));
       expect(opened ? sha(await readAll(opened.body)) : null).toBe(sha(bytes));
       expect(await files.backfill()).toEqual({ found: 1, saved: 0, failed: 0 });
       expect(await files.backfill()).toBe("done_before");
       await files.removeStored("m-plantroom", [row]);
-      expect(await files.open(row)).toBeNull();
-      expect(await objects.list(`alex/sets/${BUILDING}/sets`)).toEqual({ objects: [], folders: [] });
+      expect(await files.open(row)).toEqual(ok(null));
+      expect(await objects.list(`alex/sets/${BUILDING}/sets`)).toEqual(ok({ objects: [], folders: [] }));
     } finally { await db.close(); }
   });
 

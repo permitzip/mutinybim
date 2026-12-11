@@ -45,7 +45,9 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
-import { createModelFileStore } from "./model-file-store";
+import { createModelFileStore, type OpenedFile } from "./model-file-store";
+import type { ObjectStoreError } from "@permitzip/bim-object-store/errors";
+import type { Result } from "@permitzip/bim-object-store/result";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
@@ -165,6 +167,22 @@ class Refusal extends Error {
   constructor(readonly status: number, readonly words: string) {
     super(words);
   }
+}
+
+/** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
+function openedOrRefuse(opened: Result<OpenedFile | null, ObjectStoreError>, fileId: string): OpenedFile | null {
+  if (opened._tag === "ok") return opened.value;
+  const { error } = opened;
+  console.error("[mutinybim-web] a stored file couldn't be opened", {
+    fileId, error: error._tag, ...(error._tag === "ObjectStoreUnavailable" ? { operation: error.operation, backend: error.backend, detail: error.detail } : {}),
+  });
+  throw new Refusal(503, "The file store isn't answering right now. Try the download again in a minute.");
+}
+
+/** A stored file's web stream as a Node stream, to pipe to a response. */
+function nodeReadable(body: ReadableStream<Uint8Array>): Readable {
+  // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
+  return Readable.fromWeb(body as NodeReadableStream<Uint8Array>);
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string | Uint8Array, headers: Record<string, string> = {}): void {
@@ -1421,7 +1439,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
       if (!file || !await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
-      const stored = await fileStore.open(file);
+      const stored = openedOrRefuse(await fileStore.open(file), file.id);
       if (!stored || stored.sizeBytes !== file.size_bytes) {
         await stored?.body.cancel();
         throw new Refusal(404, NO_FILE);
@@ -1435,7 +1453,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         etag: `"${file.sha256}"`,
       });
       // Someone cancelling a download isn't an error.
-      await pipeline(Readable.fromWeb(stored.body as NodeReadableStream<Uint8Array>), res).catch((err: unknown) => {
+      await pipeline(nodeReadable(stored.body), res).catch((err: unknown) => {
         if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
       });
       return;
@@ -1445,7 +1463,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const file = await db.files.byId(fileRoute[1]);
       const found = file ? await db.accessTo(user.id, file.model_id) : null;
       if (!file || !found) throw new Refusal(404, NO_FILE);
-      const stored = await fileStore.open(file);
+      const stored = openedOrRefuse(await fileStore.open(file), file.id);
       if (!stored) {
         console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
         throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
@@ -1458,7 +1476,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         "x-content-type-options": "nosniff",
       });
       // Someone cancelling a download isn't an error.
-      await pipeline(Readable.fromWeb(stored.body as NodeReadableStream<Uint8Array>), res).catch((err: unknown) => {
+      await pipeline(nodeReadable(stored.body), res).catch((err: unknown) => {
         if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
       });
       return;
