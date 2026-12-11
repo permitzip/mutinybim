@@ -3548,8 +3548,9 @@ export interface CivilTerrainWallContactSpec {
   readonly wallId: string;
   readonly wallSide: "left" | "right";
   readonly terrainId: string;
-  readonly from: Measure;
-  readonly to: Measure;
+  /** The two plan points that end the stretch. It runs between where they fall on the wall. */
+  readonly from: PlanPoint;
+  readonly to: PlanPoint;
   readonly gradeLineId?: string;
 }
 

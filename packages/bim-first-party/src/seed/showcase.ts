@@ -4463,7 +4463,8 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: CREATE_TERRAIN_WALL_CONTACT, id: "twc-north-lawn",
       wallId: "w-north-lawn", wallSide: "right", terrainId: proposedTin.id,
-      fromMm: Math.round(4 * FT), toMm: Math.round(12 * FT), gradeLineId: "fl-north-lawn-grade",
+      from: { xMm: Math.round(10 * FT), yMm: lawnGradeY + HALF_EXT }, to: { xMm: Math.round(18 * FT), yMm: lawnGradeY + HALF_EXT },
+      gradeLineId: "fl-north-lawn-grade",
     } as unknown as Command,
   ]);
 

@@ -34,8 +34,10 @@ export default defineScript({
     civil.importLandXml(ctx, { landXml, level, roles: { "Facade ground": "proposed" } });
     const terrainId = "gs-facade-ground";
 
+    // Mark each stretch by two plan points along the wall. They stay put if the wall is edited later.
+    const along = (station: number) => ({ x: mm(100000 + station), y: mm(0) });
     const gap = civil.terrainWallContact(ctx, { id: "terrain-demo-gap", wallId, wallSide: "left", terrainId,
-      from: mm(0), to: mm(3000) });
+      from: along(0), to: along(3000) });
     ctx.report("Contact along the first 3 m", civil.terrainWallFindings(ctx, gap, mm(10)));
 
     const gradeLineId = civil.featureLine(ctx, { id: "terrain-demo-design-line", level,
@@ -44,7 +46,7 @@ export default defineScript({
         { x: mm(106000), y: mm(100), elevation: mm(1600) },
       ] });
     const grade = civil.terrainWallContact(ctx, { id: "terrain-demo-grade", wallId, wallSide: "left", terrainId,
-      from: mm(3000), to: mm(6000), gradeLineId });
+      from: along(3000), to: along(6000), gradeLineId });
     ctx.report("Grade along the last 3 m", civil.terrainWallFindings(ctx, grade, mm(10)));
 
     if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {

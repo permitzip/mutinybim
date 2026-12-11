@@ -2,6 +2,7 @@ import { type Command } from "@permitzip/bim-kernel";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import type { PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import { levelOf } from "./levels";
 
@@ -195,8 +196,9 @@ export interface CivilTerrainWallContactSpec {
   readonly wallId: string;
   readonly wallSide: "left" | "right";
   readonly terrainId: string;
-  readonly from: Measure;
-  readonly to: Measure;
+  /** The two plan points that end the stretch. It runs between where they fall on the wall. */
+  readonly from: PlanPoint;
+  readonly to: PlanPoint;
   readonly gradeLineId?: string;
 }
 
@@ -457,12 +459,13 @@ export const civil = {
     return id;
   },
 
-  /** Names the terrain expected at one face between two stations measured from the wall start. */
+  /** Names the terrain expected at one face of a wall, between two plan points along it. */
   terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string {
+    const point = (at: PlanPoint, what: string) => ({ xMm: lengthMm(at.x, `${what} x`), yMm: lengthMm(at.y, `${what} y`) });
     ctx.edit({
       type: "civil.create_terrain_wall_contact",
       id: spec.id, wallId: spec.wallId, wallSide: spec.wallSide, terrainId: spec.terrainId,
-      fromMm: lengthMm(spec.from, "Wall contact start"), toMm: lengthMm(spec.to, "Wall contact end"),
+      from: point(spec.from, "Wall contact start"), to: point(spec.to, "Wall contact end"),
       ...(spec.gradeLineId !== undefined ? { gradeLineId: spec.gradeLineId } : {}),
     } as unknown as Command);
     return spec.id;

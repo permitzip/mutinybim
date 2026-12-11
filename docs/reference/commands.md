@@ -420,8 +420,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - wallId: string
 - wallSide: "left"|"right"
 - terrainId: string
-- fromMm: number
-- toMm: number
+- from: { xMm: number; yMm: number }
+- to: { xMm: number; yMm: number }
 - gradeLineId?: string
 
 ## civil.import_landxml_pipe_networks

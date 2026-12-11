@@ -6,10 +6,13 @@ import { qty } from "@permitzip/bim-units";
 import { CREATE_FEATURE_LINE } from "../src/feature-lines";
 import { gradingSurfaceRecord, type TinFace, type TinVertex } from "../src/surfaces";
 import { CREATE_TERRAIN_WALL_CONTACT, type TerrainWallContact } from "../src/terrain-wall-intent";
-import { evaluateTerrainWallContact, TERRAIN_WALL_CONTACT_RULE, TERRAIN_WALL_GRADE_RULE } from "../src/wall-terrain-checks";
+import {
+  evaluateTerrainWallContact, TERRAIN_WALL_CONTACT_RULE, TERRAIN_WALL_GRADE_RULE, terrainWallFindings,
+} from "../src/wall-terrain-checks";
 import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
 
-const contact: TerrainWallContact = { id: "c", wallId: "wall", wallSide: "left", terrainId: "tin", fromMm: 0, toMm: 6000 };
+const at = (xMm: number, yMm = 0) => ({ xMm, yMm });
+const contact: TerrainWallContact = { id: "c", wallId: "wall", wallSide: "left", terrainId: "tin", from: at(0), to: at(6000) };
 type Strip = [from: number, to: number, faceY: number, z0: number, z1: number];
 // Each strip consists of two triangles, at the selected face or set back from it.
 function surface(strips: Strip[], place = (x: number, y: number): Vec2 => ({ x, y })): BimElement {
@@ -43,7 +46,7 @@ function findings(model: ModelState, ids?: string[]) {
 test("lint names and locates a 50 mm setback only in the designated stretch; a light well outside it is quiet", () => {
   const model = site(surface([[0, 2000, 100, 1100, 1100], [2000, 4000, 150, 1100, 1100], [4000, 6000, 100, 1100, 1100]]));
   expect(findings(model)).toEqual([]);
-  expect(findings(bind(model, { toMm: 2000 }))).toEqual([]);
+  expect(findings(bind(model, { to: at(2000) }))).toEqual([]);
   const saved = bind(model);
   const all = findings(saved);
   expect(all).toHaveLength(1);
@@ -96,12 +99,94 @@ test("editing a bound wall into a path does not report a measurement along its f
   expect(findings(curved, ["wall"])[0]?.subject).toBe("path");
 });
 
-test("an opening in the designated stretch makes physical contact indeterminate", () => {
+test("an opening interrupts the contact only where the ground reaches it; the wall beside it is still checked", () => {
+  // The ground stands 400 mm above the wall base and stops 50 mm short of the face over the last metre.
+  const saved = bind(site(surface([[0, 5000, 100, 1400, 1400], [5000, 6000, 150, 1400, 1400]])));
+  const short = findings(saved);
+  expect(short.map(f => f.subject)).toEqual(["gap/5000"]);
+  const hosted = { type: "create_hosted", kind: "opening", hostId: "wall", side: 1 } as const;
+  // A window with its sill 900 mm up never meets this ground.
+  const window = commit(saved, { ...hosted, elementId: "window", openingType: "window", s: 1500,
+    size: { widthMm: 900, heightMm: 1200 }, values: { "opening.sill_mm": 900 } });
+  expect(findings(window, ["window"])).toEqual(short);
+  // A door stands on the wall base: across its width the ground meets an opening, not the wall.
+  const door = commit(window, { ...hosted, elementId: "door", openingType: "door", s: 3100, size: { widthMm: 900, heightMm: 2100 } });
+  const result = findings(door, ["door"]);
+  expect(result.map(f => f.subject).sort()).toEqual(["gap/5000", "opening/door/2650"]);
+  const atDoor = result.find(f => f.subject === "opening/door/2650")!;
+  expect(atDoor).toMatchObject({ rule: TERRAIN_WALL_CONTACT_RULE, elementIds: ["c", "door", "tin", "wall"] });
+  expect(atDoor.message).toContain("stations 2 650 mm–3 550 mm");
+  expect(atDoor.at.x_ft).toBeCloseTo(3100 / 304.8);
+  const raw = withPackSet(CIVIL_SET, () => evaluateTerrainWallContact(door, contact, 12.7));
+  expect(raw.find(f => f.span?.kind === "opening")?.span).toMatchObject({ fromMm: 2650, toMm: 3550, distanceMm: null });
+  // Ground lowered below the door sill leaves the door out of it; the wall itself now stands clear of the ground.
+  const lowered = { ...door, elements: { ...door.elements, tin: surface([[0, 6000, 100, 900, 900]]) } };
+  expect(findings(lowered).map(f => f.subject)).toEqual(["below-wall/0"]);
+});
+
+test("the marked stretch stays where it is in plan when the wall is lengthened at its start", () => {
+  const notch = surface([[-2000, 2000, 100, 1400, 1400], [2000, 4000, 150, 1400, 1400], [4000, 6000, 100, 1400, 1400]]);
+  const saved = bind(site(notch), { from: at(2000), to: at(4000) });
+  const stations = (model: ModelState) => withPackSet(CIVIL_SET, () =>
+    evaluateTerrainWallContact(model, { ...contact, from: at(2000), to: at(4000) }, 12.7)).map(f => f.span);
+  expect(stations(saved)).toMatchObject([{ kind: "gap", fromMm: 2000, toMm: 4000, distanceMm: 50 }]);
+  const longer = commit(saved, { type: "move_line_end", elementId: "wall", end: "start", to: { x: -2000, y: 0 } });
+  // Still the same two metres of wall, now further from its start.
+  expect(stations(longer)).toMatchObject([{ kind: "gap", fromMm: 4000, toMm: 6000, distanceMm: 50 }]);
+  expect(findings(longer, ["wall"])).toHaveLength(1);
+});
+
+test("a wall turned end for end keeps its marked face; one turned away from the marked points says so", () => {
   const saved = bind(site(surface([[0, 6000, 100, 1400, 1400]])));
   expect(findings(saved)).toEqual([]);
-  const cut = commit(saved, { type: "create_hosted", elementId: "opening", kind: "opening", openingType: "door", hostId: "wall",
-    s: 3100, side: 1, size: { widthMm: 900, heightMm: 2100 } });
-  expect(findings(cut, ["opening"])[0]?.subject).toBe("opening");
+  const wall = saved.elements.wall!;
+  if (wall.kind !== "wall" || wall.placement?.kind !== "line") throw new Error("Missing test wall");
+  const turned = (start: Vec2, end: Vec2): ModelState => ({ ...saved, elements: { ...saved.elements,
+    wall: { ...wall, start, end, placement: { ...wall.placement!, start, end } } as BimElement } });
+  // The ground lies on one side only: looking at the other face would report no coverage.
+  expect(findings(turned(wall.end, wall.start))).toEqual([]);
+  const away = findings(turned(wall.start, { x: 5900, y: 1100 }));
+  expect(away).toHaveLength(1);
+  expect(away[0]).toMatchObject({ subject: "extent", message: expect.stringContaining("no longer lines up") });
+});
+
+test("an edit elsewhere in the model keeps the saved answer; an edit to what it was read from measures again", () => {
+  const base = site(surface([[0, 6000, 100, 1400, 1400]]));
+  const other = commit(base, { type: "create_element", kind: "wall", elementId: "other", levelId: "L1",
+    placement: { kind: "line", start: { x: 0, y: -9000 }, end: { x: 6000, y: -9000 } }, size: { thicknessMm: 200, heightMm: 3000 } });
+  const saved = bind(other);
+  const answer = (model: ModelState) => withPackSet(CIVIL_SET, () => terrainWallFindings(model, model.elements.c!, contact, 12.7));
+  const first = answer(saved);
+  expect(first).toEqual([]);
+  expect(answer(commit(saved, { type: "move_wall", wallId: "other", delta: { x: 0, y: -500 } }))).toBe(first);
+  expect(withPackSet(CIVIL_SET, () => terrainWallFindings(saved, saved.elements.c!, contact, 1))).not.toBe(first);
+  const again = answer(saved);
+  for (const edit of [
+    { type: "move_wall", wallId: "wall", delta: { x: 0, y: -40 } },
+    { type: "update_level", levelId: "L1", elevationMm: 1500 },
+    { type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", hostId: "wall", s: 3100, side: 1, size: { widthMm: 900, heightMm: 2100 } },
+  ] as const) {
+    const edited = answer(commit(saved, edit));
+    expect(edited).not.toBe(again);
+    expect(edited).toHaveLength(1);
+  }
+  const regraded = { ...saved, elements: { ...saved.elements, tin: surface([[0, 6000, 160, 1400, 1400]]) } };
+  expect(answer(regraded)).toMatchObject([{ span: { kind: "gap", distanceMm: 60 } }]);
+});
+
+test("a design line given in whole millimetres along a skewed wall is taken as the line at its face", () => {
+  const end = { x: 4312, y: 3957 };
+  const length = Math.hypot(end.x, end.y);
+  const tangent = { x: end.x / length, y: end.y / length };
+  const place = (s: number, n: number) => ({ x: tangent.x * s - tangent.y * n, y: tangent.y * s + tangent.x * n });
+  const base = site(surface([[0, length, 100, 1100, 1100]], place), end);
+  const vertex = (s: number, elevationMm: number) => ({ xMm: Math.round(place(s, 100).x), yMm: Math.round(place(s, 100).y), elevationMm });
+  const line = withPackSet(CIVIL_SET, () => commit(base, { type: CREATE_FEATURE_LINE, id: "grade", name: "Design", role: "breakline",
+    vertices: [vertex(0, 1100), vertex(length, 1300)] }));
+  const saved = bind(line, { from: at(0), to: at(end.x, end.y), gradeLineId: "grade" });
+  const result = findings(saved);
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ rule: TERRAIN_WALL_GRADE_RULE, message: expect.stringContaining("below the design line") });
 });
 
 test("a full-length oblique contact checks the fraction beyond the rounded end of its wall profile", () => {
@@ -115,7 +200,7 @@ test("a full-length oblique contact checks the fraction beyond the rounded end o
   const last = Math.floor(length);
   const slopingWall = { ...wall, bodyProfile: [{ atMm: 0, baseMm: 200, topMm: 3200 }, { atMm: last, baseMm: 200, topMm: 3200 }] };
   const result = withPackSet(CIVIL_SET, () => evaluateTerrainWallContact({ ...saved, elements: { ...saved.elements, wall: slopingWall } },
-    { ...contact, fromMm: last, toMm: length }, 0));
+    { ...contact, from: at(tangent.x * last, tangent.y * last), to: at(end.x, end.y) }, 0));
   expect(result[0]?.span).toMatchObject({ kind: "below-wall", distanceMm: 100 });
   expect(result[0]?.span?.fromMm).toBeCloseTo(last, 5);
   expect(result[0]?.span?.toMm).toBeCloseTo(length, 5);

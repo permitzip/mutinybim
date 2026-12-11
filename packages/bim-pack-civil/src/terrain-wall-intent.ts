@@ -11,44 +11,92 @@ import { GRADING_SURFACE_KIND } from "./surfaces";
 export const TERRAIN_WALL_CONTACT_KIND = "civil.terrain_wall_contact";
 export const CREATE_TERRAIN_WALL_CONTACT = "civil.create_terrain_wall_contact";
 
+/** A marked end this far past a wall end still counts as that end; marked ends closer than this are one point. */
+const SNAP_MM = 1;
+/**
+ * A design line belongs to the face it is drawn at. Whole-millimetre coordinates
+ * on a skewed wall sit up to 0.7 mm off that face; a line set out from the wall
+ * is a different line.
+ */
+export const GRADE_LINE_FACE_TOLERANCE_MM = 5;
+
 const id = z.string().trim().min(1).max(200);
+const planPoint = z.object({ xMm: z.number().finite(), yMm: z.number().finite() }).strict();
 const contactFields = {
   id, wallId: id, wallSide: z.enum(["left", "right"]), terrainId: id,
-  fromMm: z.number().finite().nonnegative(), toMm: z.number().finite().positive(),
+  // Plan points in model coordinates. They stay put when the wall is edited.
+  from: planPoint, to: planPoint,
   gradeLineId: id.optional(),
 };
 const recordSchema = z.object({ kind: z.literal(TERRAIN_WALL_CONTACT_KIND), ...contactFields });
 const commandSchema = z.object({ type: z.literal(CREATE_TERRAIN_WALL_CONTACT), ...contactFields }).strict();
 
 export type TerrainWallContact = Omit<z.output<typeof recordSchema>, "kind">;
+type PlanPoint = TerrainWallContact["from"];
 
 export function readTerrainWallContact(record: object): TerrainWallContact | null {
   const result = recordSchema.safeParse(record);
-  return result.success && result.data.toMm > result.data.fromMm ? result.data : null;
+  if (!result.success) return null;
+  const { from, to } = result.data;
+  return from.xMm !== to.xMm || from.yMm !== to.yMm ? result.data : null;
+}
+
+/** The marked stretch along the wall as it stands now: its face, and distances from the wall start. */
+export interface TerrainWallStretch {
+  readonly side: "left" | "right";
+  readonly fromMm: number;
+  readonly toMm: number;
+}
+
+function alongWall(wall: Pick<Wall, "start" | "end">): { length: number; station(point: PlanPoint): number } {
+  const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
+  const length = Math.hypot(dx, dy);
+  return { length, station: point => ((point.xMm - wall.start.x) * dx + (point.yMm - wall.start.y) * dy) / length };
+}
+
+/**
+ * Where the two marked plan points fall along the wall as it stands now.
+ * The command saves them on the wall line, in the wall's direction, so the side is
+ * the wall's left or right at that time. A wall since turned end for end keeps the
+ * same physical face. Null when the points no longer line up with the wall or fall
+ * beyond its ends.
+ */
+export function terrainWallStretch(
+  wall: Pick<Wall, "start" | "end">, contact: Pick<TerrainWallContact, "wallSide" | "from" | "to">,
+): TerrainWallStretch | null {
+  const { length, station } = alongWall(wall);
+  if (!(length > 0)) return null;
+  const from = station(contact.from), to = station(contact.to);
+  const first = Math.min(from, to), last = Math.max(from, to);
+  const marked = Math.hypot(contact.to.xMm - contact.from.xMm, contact.to.yMm - contact.from.yMm);
+  // A wall turned away from the marked points shortens the distance between them along it.
+  if (Math.abs(last - first - marked) > SNAP_MM || first < -SNAP_MM || last > length + SNAP_MM) return null;
+  const fromMm = Math.max(0, first), toMm = Math.min(length, last);
+  if (!(toMm > fromMm)) return null;
+  const otherSide = contact.wallSide === "left" ? "right" : "left";
+  return { side: to < from ? otherSide : contact.wallSide, fromMm, toMm };
 }
 
 /** Stations along the wall axis with model elevations on its selected face. */
-export function terrainWallGradeProfile(line: FeatureLine, wall: Wall, contact: TerrainWallContact):
+export function terrainWallGradeProfile(line: FeatureLine, wall: Wall, stretch: TerrainWallStretch):
     readonly { stationMm: number; elevationMm: number }[] | null {
   // Offsets and daylight lines can store sampled terrain elevations as plain numbers.
   if (line.closed || line.vertices.length < 2 || line.parentFeatureLineId || line.targetSurfaceId) return null;
-  const { position, normal, tangent } = wallFaceFrame(wall, 0, contact.wallSide === "left" ? 1 : -1);
-  // Wall-face plan coordinates are rounded to 0.001 mm by the kernel.
-  const epsilonMm = 0.002;
+  const { position, normal, tangent } = wallFaceFrame(wall, 0, stretch.side === "left" ? 1 : -1);
   const profile: { stationMm: number; elevationMm: number }[] = [];
   for (const vertex of line.vertices) {
     if (vertex.elevationMm === undefined || vertex.relativeToSurfaceId !== undefined) return null;
     const dx = vertex.xMm - position.x;
     const dy = vertex.yMm - position.y;
-    if (Math.abs(dx * normal.x + dy * normal.y) > epsilonMm) return null;
+    if (Math.abs(dx * normal.x + dy * normal.y) > GRADE_LINE_FACE_TOLERANCE_MM) return null;
     profile.push({ stationMm: dx * tangent.x + dy * tangent.y, elevationMm: vertex.elevationMm });
   }
   if (profile[0]!.stationMm > profile[profile.length - 1]!.stationMm) profile.reverse();
   if (profile.some((p, i) => i > 0 && p.stationMm <= profile[i - 1]!.stationMm)) return null;
   const first = profile[0]!, last = profile[profile.length - 1]!;
-  if (first.stationMm > contact.fromMm + epsilonMm || last.stationMm < contact.toMm - epsilonMm) return null;
-  first.stationMm = Math.min(first.stationMm, contact.fromMm);
-  last.stationMm = Math.max(last.stationMm, contact.toMm);
+  if (first.stationMm > stretch.fromMm + GRADE_LINE_FACE_TOLERANCE_MM || last.stationMm < stretch.toMm - GRADE_LINE_FACE_TOLERANCE_MM) return null;
+  first.stationMm = Math.min(first.stationMm, stretch.fromMm);
+  last.stationMm = Math.max(last.stationMm, stretch.toMm);
   return profile;
 }
 
@@ -59,7 +107,7 @@ export const TERRAIN_WALL_CONTACT_KIND_ROW: ElementKindItem = {
   upgrade: { newForOlderPeers: true },
   read: record => readTerrainWallContact(record)
     ? { ok: true }
-    : { ok: false, reason: "A terrain contact needs a wall face, a terrain surface and an ordered stretch along the wall." },
+    : { ok: false, reason: "A terrain contact needs a wall face, a terrain surface and two separate plan points along the wall." },
 };
 
 export const CREATE_TERRAIN_WALL_CONTACT_COMMAND: PackCommandDef = {
@@ -68,25 +116,34 @@ export const CREATE_TERRAIN_WALL_CONTACT_COMMAND: PackCommandDef = {
   execute(model, command) {
     return guard(() => {
       const parsed = commandSchema.safeParse(command);
-      if (!parsed.success) refuse("invalid_value", "Give a wall face, terrain surface and start and end stations in millimetres.");
-      const { type: _type, ...contact } = parsed.data;
+      if (!parsed.success) refuse("invalid_value", "Give a wall face, a terrain surface and the two plan points that end the stretch, in millimetres.");
+      const { type: _type, ...given } = parsed.data;
       const reader = new TrackedReader(model);
-      const contactId = asElementId(contact.id);
+      const contactId = asElementId(given.id);
       if (reader.find(contactId)) refuse("already_exists", `Element ${contactId} already exists. Choose another contact ID.`, [contactId]);
-      const wall = reader.get(asElementId(contact.wallId));
+      const wall = reader.get(asElementId(given.wallId));
       if (wall.kind !== "wall") refuse("wrong_kind", "Choose a wall for this terrain contact.", [wall.id]);
       if (wall.placement?.kind === "path") refuse("unsupported_geometry", "Choose a straight wall for this terrain contact.", [wall.id]);
-      const terrain = reader.get(asElementId(contact.terrainId));
+      const terrain = reader.get(asElementId(given.terrainId));
       if (String(terrain.kind) !== GRADING_SURFACE_KIND) refuse("wrong_kind", "Choose a civil grading surface for this wall.", [terrain.id]);
-      const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
-      if (!(length > 0 && wall.thickness > 0 && contact.fromMm < contact.toMm && contact.toMm <= length)) {
-        refuse("invalid_value", "Choose start and end stations in order, within the length of the wall.", [wall.id]);
+
+      // Save where the points fall on the wall line, first the one nearer the wall start.
+      const { length, station } = alongWall(wall);
+      const stations = [station(given.from), station(given.to)].sort((a, b) => a - b);
+      const fromMm = Math.max(0, stations[0]!), toMm = Math.min(length, stations[1]!);
+      if (!(length > 0 && wall.thickness > 0 && stations[0]! >= -SNAP_MM && stations[1]! <= length + SNAP_MM && toMm - fromMm >= SNAP_MM)) {
+        refuse("invalid_value", "Choose two points along the wall, at least 1 mm apart.", [wall.id]);
       }
+      const onWall = (mm: number): PlanPoint => ({
+        xMm: Math.round((wall.start.x + (wall.end.x - wall.start.x) * mm / length) * 1000) / 1000,
+        yMm: Math.round((wall.start.y + (wall.end.y - wall.start.y) * mm / length) * 1000) / 1000,
+      });
+      const contact: TerrainWallContact = { ...given, from: onWall(fromMm), to: onWall(toMm) };
       if (contact.gradeLineId !== undefined) {
         const grade = reader.get(asElementId(contact.gradeLineId));
         const decoded = decodeFeatureLineRecord(grade);
-        if (!decoded.ok || !terrainWallGradeProfile(decoded.featureLine, wall, contact)) {
-          refuse("invalid_value", "Choose an open design line with independent elevations along the selected wall face, covering the whole contact stretch.", [grade.id, wall.id]);
+        if (!decoded.ok || !terrainWallGradeProfile(decoded.featureLine, wall, { side: contact.wallSide, fromMm, toMm })) {
+          refuse("invalid_value", `Choose an open design line with its own elevations, within ${GRADE_LINE_FACE_TOLERANCE_MM} mm of the selected wall face and covering the whole marked stretch.`, [grade.id, wall.id]);
         }
       }
 

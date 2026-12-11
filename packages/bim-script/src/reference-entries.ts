@@ -3114,14 +3114,14 @@ export default defineScript({
   },
   {
     name: "civil.terrainWallContact",
-    summary: "Declares which terrain must reach the left or right face of a straight wall, between two distances from its start. Supply an open design feature line with independent elevations to also check grade along that face.",
+    summary: "Declares which terrain must reach the left or right face of a straight wall, between two plan points along it. The points stay where they are in plan when the wall is later lengthened, moved or turned end for end. Supply an open design feature line with its own elevations, drawn within 5 mm of that face, to also check grade along it.",
     signature: "terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string",
-    example: layout(`    civil.terrainWallContact(ctx, { id: "frontage", wallId: "wall-1", wallSide: "left", terrainId: "gs-site", from: units.mm(0), to: units.mm(3000), gradeLineId: "facade-design" });`, '{ levels: true, kinds: ["wall", "civil.grading_surface", "civil.feature_line"] }'),
+    example: layout(`    civil.terrainWallContact(ctx, { id: "frontage", wallId: "wall-1", wallSide: "left", terrainId: "gs-site", from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(3000), y: units.mm(0) }, gradeLineId: "facade-design" });`, '{ levels: true, kinds: ["wall", "civil.grading_surface", "civil.feature_line"] }'),
     topics: ["terrain", "grading", "exterior wall", "junctions"],
   },
   {
     name: "civil.terrainWallFindings",
-    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. Contact and intended grade are reported separately.",
+    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. Contact and intended grade are reported separately; a door or window is reported only where the ground reaches it.",
     signature: "terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown",
     example: layout(`    ctx.report("Facade contact and grade", civil.terrainWallFindings(ctx, "frontage", units.mm(10)));`, '{ levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] }'),
     topics: ["terrain", "grading", "exterior wall", "junctions"],

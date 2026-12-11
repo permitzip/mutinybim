@@ -6,13 +6,14 @@ import { qty } from "@permitzip/bim-units";
 import { CREATE_FEATURE_LINE, type FeatureLine } from "../src/feature-lines";
 import { gradingSurfaceRecord } from "../src/surfaces";
 import {
-  CREATE_TERRAIN_WALL_CONTACT, readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND, terrainWallGradeProfile,
+  CREATE_TERRAIN_WALL_CONTACT, readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND, terrainWallGradeProfile, terrainWallStretch,
 } from "../src/terrain-wall-intent";
 import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
 
 const contact = {
-  id: "contact", wallId: "wall", wallSide: "left", terrainId: "terrain", fromMm: 250, toMm: 750,
+  id: "contact", wallId: "wall", wallSide: "left", terrainId: "terrain", from: { xMm: 250, yMm: 0 }, to: { xMm: 750, yMm: 0 },
 } as const;
+const stretch = { side: "left", fromMm: 250, toMm: 750 } as const;
 
 const designLine: FeatureLine = {
   id: "grade", name: "Design grade", role: "breakline", closed: false,
@@ -65,13 +66,37 @@ describe("authoring a terrain contact", () => {
     expect(() => author(saved)).toThrow(/already exists/);
   });
 
+  it("saves the two points where they fall on the wall line, the one nearer the wall start first", () => {
+    // Picked on the face and beside the wall, far end first.
+    const saved = author(site(), { from: { xMm: 750, yMm: 100 }, to: { xMm: 250, yMm: -40 } });
+    expect(readTerrainWallContact(saved.elements.contact!)).toMatchObject(contact);
+    // A point within 1 mm of a wall end is that end.
+    const whole = author(site(), { from: { xMm: -0.4, yMm: 0 }, to: { xMm: 1000.6, yMm: 0 } });
+    expect(readTerrainWallContact(whole.elements.contact!)).toMatchObject({ from: { xMm: 0, yMm: 0 }, to: { xMm: 1000, yMm: 0 } });
+  });
+
+  it("keeps the marked stretch in place and on the same face while the wall is edited", () => {
+    const wall = { start: { x: 0, y: 0 }, end: { x: 1000, y: 0 } };
+    expect(terrainWallStretch(wall, contact)).toEqual(stretch);
+    // Lengthened at its start: the same plan points now lie further along the wall.
+    expect(terrainWallStretch({ ...wall, start: { x: -2000, y: 0 } }, contact)).toEqual({ side: "left", fromMm: 2250, toMm: 2750 });
+    // Moved sideways: the points still fall on the same stretch.
+    expect(terrainWallStretch({ start: { x: 0, y: 3000 }, end: { x: 1000, y: 3000 } }, contact)).toEqual(stretch);
+    // Turned end for end: the wall's left is now its right, and the marked face stays the same one.
+    expect(terrainWallStretch({ start: wall.end, end: wall.start }, contact)).toEqual({ side: "right", fromMm: 250, toMm: 750 });
+    // Shortened past the stretch, or turned away from it: the points no longer mark a stretch of this wall.
+    expect(terrainWallStretch({ ...wall, end: { x: 600, y: 0 } }, contact)).toBeNull();
+    const turned = { x: 1000 * Math.cos(Math.PI / 36), y: 1000 * Math.sin(Math.PI / 36) };
+    expect(terrainWallStretch({ ...wall, end: turned }, contact)).toBeNull();
+  });
+
   it("uses explicit elevations and increasing stations, even for a line drawn backwards", () => {
     const model = withGrade(site());
     const wall = model.elements.wall!;
     if (wall.kind !== "wall") throw new Error("Missing test wall");
     const saved = author(model, { gradeLineId: "grade" });
     expect(readTerrainWallContact(saved.elements.contact!)).toMatchObject({ ...contact, gradeLineId: "grade" });
-    expect(terrainWallGradeProfile(designLine, wall, contact)).toEqual([
+    expect(terrainWallGradeProfile(designLine, wall, stretch)).toEqual([
       { stationMm: 50, elevationMm: 300 }, { stationMm: 450, elevationMm: 200 }, { stationMm: 900, elevationMm: 500 },
     ]);
   });
@@ -88,10 +113,18 @@ describe("authoring a terrain contact", () => {
   });
 
   it.each([
-    { fromMm: 750 }, { toMm: 1001 }, { fromMm: -1 }, { wallSide: "center" },
+    { from: contact.to }, { to: { xMm: 250.5, yMm: 0 } }, { to: { xMm: 1002, yMm: 0 } }, { from: { xMm: -2, yMm: 0 } },
+    { from: { xMm: 250 } }, { fromMm: 250 }, { wallSide: "center" },
     { wallId: "terrain" }, { terrainId: "wall" }, { terrainId: "absent" }, { gradeLineId: "wall" },
-  ])("rejects an invalid station, side or reference %j", (changes) => {
+  ])("rejects an invalid point, side or reference %j", (changes) => {
     expect(() => author(site(), changes)).toThrow();
+  });
+
+  it.each<[number, boolean]>([[97, true], [103, true], [106, false]])("takes a design line drawn within 5 mm of the face: y = %d", (yMm, accepted) => {
+    const model = withGrade(site(), { ...designLine, vertices: designLine.vertices.map(vertex => ({ ...vertex, yMm })) });
+    const save = () => author(model, { gradeLineId: "grade" });
+    if (accepted) expect(readTerrainWallContact(save().elements.contact!)).toMatchObject({ gradeLineId: "grade" });
+    else expect(save).toThrow(/design line/);
   });
 
   it.each<[string, Partial<FeatureLine>]>([
