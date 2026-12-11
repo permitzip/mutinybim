@@ -23,6 +23,8 @@ const utf8 = new TextEncoder();
 
 function keyProblem(key: string): string | null {
   if (key === "") return "it is empty";
+  // A lone surrogate has no UTF-8 form: two such keys would share one file name and one place in a listing.
+  if (!key.isWellFormed()) return "it isn't valid Unicode";
   if (key.length > MAX_KEY_BYTES || utf8.encode(key).length > MAX_KEY_BYTES) return `it is longer than ${MAX_KEY_BYTES} bytes`;
   if (key.includes("\\")) return "it contains a backslash";
   if (CONTROL.test(key)) return "it contains a control character";

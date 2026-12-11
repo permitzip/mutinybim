@@ -40,8 +40,12 @@ import { discard } from "./streams";
 /** How a write in progress is named, beside its target. No key segment may start with it. */
 const PARTIAL = ".partial";
 const BACKEND = "disk";
-/** Opens for reading without following a link at the last step (where the platform has the flag). */
-const READ_NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+/**
+ * Opens for reading without following a link at the last step, and without
+ * waiting on a named pipe (where the platform has the flags; a regular file
+ * reads the same either way).
+ */
+const READ_NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
@@ -283,7 +287,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
         const entries: FolderEntry[] = [];
         // Links and anything else that is neither a file nor a folder are left out.
         for (const entry of await readdir(dir, { withFileTypes: true })) {
-          if (entry.name.startsWith(PARTIAL) || !isObjectKey(entry.name)) continue;
+          // The whole key, not just the name: a file the store couldn't open again isn't listed.
+          if (entry.name.startsWith(PARTIAL) || !isObjectKey(`${prefix}${entry.name}`)) continue;
           if (entry.isFile()) entries.push({ kind: "object", name: entry.name });
           else if (entry.isDirectory()) entries.push({ kind: "folder", name: entry.name });
         }

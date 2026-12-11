@@ -28,7 +28,7 @@ describe("object keys", () => {
     expect(isObjectKey(key)).toBe(true);
     expect(parseObjectKey(key)).toEqual(ok(key));
   });
-  it.each(["", "/a", "a/", "a//b", "../a", "a/../b", "a/./b", ".", "..", "a\\b", "a\u0000b", "a\nb", "x".repeat(1025), "é".repeat(513)])("refuses %p, saying why", (key) => {
+  it.each(["", "/a", "a/", "a//b", "../a", "a/../b", "a/./b", ".", "..", "a\\b", "a\u0000b", "a\nb", "x".repeat(1025), "é".repeat(513), "a\uD800", "a\uDBFF/b"])("refuses %p, saying why", (key) => {
     expect(isObjectKey(key)).toBe(false);
     const parsed = parseObjectKey(key);
     expect(!parsed.ok && parsed.error._tag === "InvalidObjectKey" && parsed.error.message.startsWith(`"${key}" can't be a stored file's name: `)).toBe(true);
@@ -203,6 +203,19 @@ describe("disk store", () => {
     const store = diskObjectStore(path.join(dir, "linked-root"));
     expect(await store.put("a/b.txt", bytes("x"))).toEqual(ok({ existed: false }));
     expect(text(valueOrThrow(await store.getBytes("a/b.txt")))).toBe("x");
+  });
+
+  it("lists only files whose whole key it can open", async () => {
+    const root = path.join(dir, "store");
+    const deep = Array.from({ length: 5 }, () => "d".repeat(200));
+    await mkdir(path.join(root, ...deep), { recursive: true });
+    // 1004 bytes of folders, then a 30-byte name: over the limit only as a whole key.
+    await writeFile(path.join(root, ...deep, `${"n".repeat(25)}.json`), "{}");
+    await writeFile(path.join(root, ...deep, "ok.json"), "{}");
+    const store = diskObjectStore(root);
+    const listed = valueOrThrow(await store.list(deep.join("/")));
+    expect(listed.objects.map((o) => o.name)).toEqual(["ok.json"]);
+    expect((await store.getBytes(listed.objects[0]?.key ?? "")).ok).toBe(true);
   });
 
   it("refuses to write once over a folder, and deletes only folders by prefix", async () => {
