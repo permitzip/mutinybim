@@ -377,6 +377,17 @@ export class ScheduleSubscriptions {
     return loading;
   }
 
+  /** Re-anchor all open schedules against a replaced model head (e.g. after a branch rebase). */
+  reset(): void {
+    this.early = [];
+    if (this.evaluations.size === 0) {
+      this.model = null;
+      this.pending = [];
+      return;
+    }
+    this.reload();
+  }
+
   /** A gap: reload the model and re-open every schedule from it. */
   private reload(): void {
     this.metrics.reloads += 1;

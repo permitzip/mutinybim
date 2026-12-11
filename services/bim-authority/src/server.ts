@@ -460,10 +460,11 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
               if (hasOpenChild) {
                 throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
               }
-              const mainHeadModel = await baseSource.head();
+              const [mainHeadModel, branchHeadModel] = await Promise.all([baseSource.head(), store.head()]);
               const computed = await computeBranchRebase({
                 branch: current,
                 mainHeadModel,
+                branchHeadModel,
                 mainHistory,
                 branchHistory: ownHistory,
                 ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
@@ -589,7 +590,14 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   if (here?.lineage.parent && branchRef) {
     // Off the commit path: a copy writes its net change every LINEAGE_CHECKPOINT_EVERY own revisions once they are durable.
     sequencer.onDurable(
-      lineageCheckpointer({ store: lineageCheckpoints, modelId, lineageId: here.lineage.id, forkRevision: branchRef.baseRevision, head: () => sequencer.head(), ownChanges: (since) => storedChangesSince(modelId, since) }),
+      lineageCheckpointer({
+        store: lineageCheckpoints,
+        modelId,
+        lineageId: here.lineage.id,
+        forkRevision: () => service.current()?.baseRevision ?? branchRef.baseRevision,
+        head: () => sequencer.head(),
+        ownChanges: (since) => storedChangesSince(modelId, since),
+      }),
     );
   }
   const hub = new SyncHub(sequencer, {
@@ -603,7 +611,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     lineages,
     ...(merge ? { merge } : {}),
     quantityDelta: async (msg) =>
-      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: branchRef, hostedNow: (hostId) => hostedIds(headNow.elements, hostId) }, modelId)) ?? {
+      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: service.current() ?? branchRef, hostedNow: (hostId) => hostedIds(headNow.elements, hostId) }, modelId)) ?? {
         type: "quantity_delta_refused",
         requestId: msg.requestId,
         reason: "That comparison request wasn't understood. Reload and try again.",

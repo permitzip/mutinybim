@@ -100,7 +100,7 @@ import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
-import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
+import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
@@ -1443,9 +1443,11 @@ function drawPlan(
         break;
       }
       case "tag": {
-        if (inside(p, el.position)) {
+        if (view.props?.annotationCrop === false || inside(p, el.position)) {
+          const startIdx = p.prims.length;
           p.tags.push({ elementId: el.targetId, ref: "insertion", text: el.text, at: p.toPaper(el.position) });
           textIn(p, el.position, el.text, 2.5, "start", tone);
+          markAnnotationUnclipped(p, startIdx);
         }
         break;
       }
@@ -1454,7 +1456,11 @@ function drawPlan(
         const b = model.elements[el.bId];
         const pa = a ? anchorOf(a) : null;
         const pb = b ? anchorOf(b) : null;
-        if (pa && pb) drawLinearDimension(p, pa, pb, el.offset, tone);
+        if (pa && pb) {
+          const startIdx = p.prims.length;
+          drawLinearDimension(p, pa, pb, el.offset, tone);
+          if (view.props?.annotationCrop !== undefined) markAnnotationUnclipped(p, startIdx);
+        }
         break;
       }
       case "run_segment": {
@@ -2611,8 +2617,22 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
     if (!makeHalftone) continue;
     for (let i = from; i < p.prims.length; i++) {
       const prim = p.prims[i];
-      if (prim && !(prim.kind === "fill" && prim.grey >= 0.99)) p.prims[i] = halftoned(prim);
+      if (prim && !(prim.kind === "fill" && prim.grey >= 0.99)) {
+        const wasUnclipped = p.unclipped?.has(prim) === true;
+        const next = halftoned(prim);
+        p.prims[i] = next;
+        if (wasUnclipped) p.unclipped?.add(next);
+      }
     }
+  }
+}
+
+/** Mark primitives appended since `from` as annotation primitives exempt from the model crop clip path. */
+function markAnnotationUnclipped(p: Painter, from: number): void {
+  if (!p.unclipped) return;
+  for (let i = from; i < p.prims.length; i++) {
+    const prim = p.prims[i];
+    if (prim) p.unclipped.add(prim);
   }
 }
 
@@ -2655,37 +2675,45 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
     for (let i = startIdx; i < ctx.prims.length; i++) {
       ctx.prims[i] = { ...ctx.prims[i]!, noteId: item.id };
     }
+    markAnnotationUnclipped(p, startIdx);
     return;
   }
+  const annotCrop = ctx.view?.props?.annotationCrop;
+  const cropEnabled = ctx.view?.props?.cropView !== false;
   switch (item.shape) {
     case "text": {
-      // Plans/sections require the whole note box inside the annotation crop window.
+      // Plans/sections require the whole note box inside the annotation crop window when annotation crop is active.
+      // When annotationCrop is explicitly false, explicit annotations are not cropped by noteMin/noteMax.
       // Detail views keep notes whose box or leader target intersects the view window so callouts beside tight geometry crops never vanish on exit.
       const lo = p.toPaper({ x: p.noteMin.x, y: p.noteMax.y });
       const hi = p.toPaper({ x: p.noteMax.x, y: p.noteMin.y });
       const inBox = (pt: Vec2) => pt.x >= lo.x - 1e-6 && pt.x <= hi.x + 1e-6 && pt.y >= lo.y - 1e-6 && pt.y <= hi.y + 1e-6;
       const fits =
-        ctx.view?.viewType === "detail"
-          ? (corners: readonly Vec2[]) => {
-              let minX = Infinity;
-              let minY = Infinity;
-              let maxX = -Infinity;
-              let maxY = -Infinity;
-              for (const c of corners) {
-                if (c.x < minX) minX = c.x;
-                if (c.y < minY) minY = c.y;
-                if (c.x > maxX) maxX = c.x;
-                if (c.y > maxY) maxY = c.y;
+        !cropEnabled || annotCrop === false
+          ? () => true
+          : ctx.view?.viewType === "detail"
+            ? (corners: readonly Vec2[]) => {
+                let minX = Infinity;
+                let minY = Infinity;
+                let maxX = -Infinity;
+                let maxY = -Infinity;
+                for (const c of corners) {
+                  if (c.x < minX) minX = c.x;
+                  if (c.y < minY) minY = c.y;
+                  if (c.x > maxX) maxX = c.x;
+                  if (c.y > maxY) maxY = c.y;
+                }
+                if (maxX >= lo.x - 1e-6 && minX <= hi.x + 1e-6 && maxY >= lo.y - 1e-6 && minY <= hi.y + 1e-6) return true;
+                const leaders = [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])];
+                return leaders.some((l) => inBox(p.toPaper(l.to)) || (l.elbow !== undefined && inBox(p.toPaper(l.elbow))));
               }
-              if (maxX >= lo.x - 1e-6 && minX <= hi.x + 1e-6 && maxY >= lo.y - 1e-6 && minY <= hi.y + 1e-6) return true;
-              const leaders = [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])];
-              return leaders.some((l) => inBox(p.toPaper(l.to)) || (l.elbow !== undefined && inBox(p.toPaper(l.elbow))));
-            }
-          : (corners: readonly Vec2[]) => corners.every(inBox);
+            : (corners: readonly Vec2[]) => corners.every(inBox);
+      const startIdx = p.prims.length;
       const drawn = noteDrawing(item, p.toPaper, fits);
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
+      markAnnotationUnclipped(p, startIdx);
       break;
     }
     case "line":
@@ -2695,7 +2723,11 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       if (b) polygonIn(p, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], item.lineStyle?.weight ?? "medium", item.lineStyle?.tone ?? "ink", item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined);
       break;
     case "dimension":
-      if (b) drawLinearDimension(p, a, b, 300, "ink");
+      if (b) {
+        const startIdx = p.prims.length;
+        drawLinearDimension(p, a, b, 300, "ink");
+        markAnnotationUnclipped(p, startIdx);
+      }
       break;
     case "cloud":
       if (b) {
@@ -2705,12 +2737,19 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
         }
       }
       break;
-    case "tag":
+    case "tag": {
+      if (cropEnabled && annotCrop === true && !inside(p, a)) break;
+      const startIdx = p.prims.length;
       drawTag(ctx, item);
+      markAnnotationUnclipped(p, startIdx);
       break;
-    case "callout":
+    }
+    case "callout": {
+      const startIdx = p.prims.length;
       drawCallout(model, item, p.toPaper, p.prims);
+      markAnnotationUnclipped(p, startIdx);
       break;
+    }
   }
 }
 
@@ -2839,15 +2878,14 @@ function drawViewBody(
       const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions);
       drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
       modelBodyEnd = body.length;
-      // Revit annotation extent: section heads & tails extend cleanly into the annotation margin past the crop box (not amputated at the model crop edge).
-      const annotPad = (view.props?.annotationCropOffsetMm ?? 24) * frame.scale;
-      const clipBounds =
-        view.props?.cropView !== false
-          ? { min: { x: p.min.x - annotPad, y: p.min.y - annotPad }, max: { x: p.max.x + annotPad, y: p.max.y + annotPad } }
-          : undefined;
+      const { bounds: clipBounds, annotationPad } = planReferenceClip(view, p, frame.scale);
+      const marksStart = p.prims.length;
       for (const refView of planReferenceViews(model, view)) {
         if (refView.viewType === "elevation") drawElevationMark(model, refView, p.toPaper, p.prims, clipBounds);
         else drawSectionMark(model, refView, p.toPaper, p.prims, clipBounds);
+      }
+      if (annotationPad > 0 || view.props?.annotationCrop === false) {
+        markAnnotationUnclipped(p, marksStart);
       }
       break;
     }

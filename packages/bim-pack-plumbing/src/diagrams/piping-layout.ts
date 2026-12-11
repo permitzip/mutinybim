@@ -61,6 +61,10 @@ export interface PipingLayoutOptions {
   readonly highlightCriticalPath?: boolean;
   /** Live model elements passed by the diagram evaluator for exact capacity & critical-path hydraulic lookups. */
   readonly elements?: Readonly<Record<string, BimElement>>;
+  /** Target maximum diagram paper width (mm); uniformly compresses horizontal spacing when exceeded. */
+  readonly maxWidthMm?: number;
+  /** Tighten horizontal column and stack spacing for dense multi-stack risers. */
+  readonly compact?: boolean;
 }
 
 const COL = 15;
@@ -111,16 +115,106 @@ interface Printed {
   slope?: string;
 }
 
+function maybeFit(layout: PipingLayout, maxWidthMm: number | undefined): PipingLayout {
+  return maxWidthMm !== undefined ? fitRiserLayoutWidth(layout, maxWidthMm) : layout;
+}
+
+/**
+ * Uniformly compress a riser layout's horizontal coordinates so its total width
+ * fits within `maxWidthMm` (e.g. ~820 mm for ARCH D), preserving vertical level
+ * bands, the left level-label margin, and relative horizontal order.
+ */
+export function fitRiserLayoutWidth(layout: PipingLayout, maxWidthMm: number): PipingLayout {
+  if (!Number.isFinite(maxWidthMm) || maxWidthMm <= 0) return layout;
+  const curMinX = layout.extent.min.x;
+  const curMaxX = layout.extent.max.x;
+  const curWidth = curMaxX - curMinX;
+  if (curWidth <= maxWidthMm + 0.01) return layout;
+
+  const gutter = Math.min(28, maxWidthMm * 0.15);
+  const anchorX = curMinX + gutter;
+  const spanOld = curMaxX - anchorX;
+  const spanNew = maxWidthMm - gutter;
+  const useGutter = spanOld > 1 && spanNew > 1;
+  const baseScale = useGutter ? spanNew / spanOld : maxWidthMm / Math.max(1, curWidth);
+
+  const transform = (scaleX: number): PipingLayout => {
+    const mapX = (x: number): number => {
+      if (!useGutter) return Math.round((curMinX + (x - curMinX) * scaleX) * 100) / 100;
+      if (x <= anchorX) return Math.round(x * 100) / 100;
+      return Math.round((anchorX + (x - anchorX) * scaleX) * 100) / 100;
+    };
+    const mapPt = (p: Vec2): Vec2 => ({ x: mapX(p.x), y: p.y });
+    const rightBound = curMinX + maxWidthMm;
+
+    const items: OneLineItem[] = layout.items.map((item) => {
+      switch (item.shape) {
+        case "line":
+          return { ...item, points: [mapPt(item.points[0]), mapPt(item.points[1])] as const };
+        case "polyline":
+          return { ...item, points: item.points.map(mapPt) };
+        case "component": {
+          const widthMm = Math.round(Math.max(4, item.widthMm * Math.max(scaleX, 0.55)) * 100) / 100;
+          const cx = Math.min(rightBound - widthMm / 2, Math.max(curMinX + widthMm / 2, mapX(item.at.x)));
+          return { ...item, at: { x: Math.round(cx * 100) / 100, y: item.at.y }, widthMm };
+        }
+        case "oval": {
+          const widthMm = Math.round(Math.max(4.5, item.widthMm * Math.max(scaleX, 0.5)) * 100) / 100;
+          const cx = Math.min(rightBound - widthMm / 2, Math.max(curMinX + widthMm / 2, mapX(item.center.x)));
+          return { ...item, center: { x: Math.round(cx * 100) / 100, y: item.center.y }, widthMm };
+        }
+        case "text": {
+          if (item.nodeId === "levels") {
+            const widthMm = Math.round(Math.min(item.widthMm, Math.max(10, gutter - 2)) * 100) / 100;
+            return { ...item, at: { x: curMinX, y: item.at.y }, widthMm };
+          }
+          const widthMm = Math.round(Math.max(6, Math.min(item.widthMm, item.widthMm * Math.max(scaleX, 0.35))) * 100) / 100;
+          const oldCx = item.at.x + item.widthMm / 2;
+          const newCx = mapX(oldCx);
+          const atX = Math.min(rightBound - widthMm, Math.max(curMinX, newCx - widthMm / 2));
+          return {
+            ...item,
+            at: { x: Math.round(atX * 100) / 100, y: item.at.y },
+            widthMm,
+            ...(item.ref !== undefined ? { ref: mapX(item.ref) } : {}),
+          };
+        }
+      }
+    });
+
+    const nodes = layout.nodes.map((n) => ({ ...n, center: mapPt(n.center) }));
+    const entries = layout.entries
+      ? Object.fromEntries(Object.entries(layout.entries).map(([k, v]) => [k, mapPt(v)]))
+      : undefined;
+    return {
+      ...layout,
+      items,
+      extent: oneLineItemsExtent(items),
+      nodes,
+      ...(entries ? { entries } : {}),
+    };
+  };
+
+  let fitted = transform(baseScale);
+  const fittedWidth = fitted.extent.max.x - fitted.extent.min.x;
+  if (fittedWidth > maxWidthMm + 0.5) {
+    fitted = transform(baseScale * (maxWidthMm / fittedWidth));
+  }
+  return fitted;
+}
+
 export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonly RiserLevel[], opts: PipingLayoutOptions = {}): PipingLayout {
   if (roots.length > 0 && roots.every((r) => isDomesticWaterKind(r.service))) {
-    return layoutWaterRiser(roots, levels, opts);
+    return maybeFit(layoutWaterRiser(roots, levels, opts), opts.maxWidthMm);
   }
   if (roots.length > 0 && roots.every((r) => isFuelGasKind(r.service))) {
-    return layoutGasRiser(roots, levels, opts);
+    return maybeFit(layoutGasRiser(roots, levels, opts), opts.maxWidthMm);
   }
   if (hasMergedDwvRoots(roots)) {
-    return layoutDwvRiser(roots, levels, opts);
+    return maybeFit(layoutDwvRiser(roots, levels, opts), opts.maxWidthMm);
   }
+  const col = opts.compact ? 11 : COL;
+  const rootLead = opts.compact ? 12 : ROOT_LEAD;
   const items: OneLineItem[] = [];
   const pipes: Record<string, PipeRef> = {};
   const ranges: Record<string, readonly [number, number]> = {};
@@ -152,10 +246,10 @@ export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonl
     for (const s of stations) {
       const b = band(s);
       const stacked = b !== prevBand;
-      if (!stacked) x += prev ? (widthOf.get(prev) ?? COL) : lead;
+      if (!stacked) x += prev ? (widthOf.get(prev) ?? col) : lead;
       // A fixture that feeds a system of its own (the water heater on the cold line) makes room for that system's line.
       const base =
-        s.role === "branch" ? (isDrop(s.children, b) ? COL : Math.max(COL, measure(s.children, b))) : s.role === "device" ? DEVICE_W : s.children.length > 0 ? Math.max(COL, measure(s.children, b, HEATER_LEAD)) : COL;
+        s.role === "branch" ? (isDrop(s.children, b) ? col : Math.max(col, measure(s.children, b))) : s.role === "device" ? DEVICE_W : s.children.length > 0 ? Math.max(col, measure(s.children, b, HEATER_LEAD)) : col;
       const w = base + (stacked && s.role !== "device" ? STUB : 0);
       widthOf.set(s, w);
       upStack.set(s, stacked);
@@ -182,7 +276,7 @@ export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonl
       drain ? floorY(b) - 5 - (Math.min(maxDepth, 4) - Math.min(depth, 4)) * TIER : Math.max(floorY(b) + 26, topY(b) - 8 - depth * TIER);
     const fixtureY = (b: number) => (drain ? floorY(b) + 4 : floorY(b) + 15);
     const rb = band(root);
-    const width = Math.max(COL, measure(root.children, rb, ROOT_LEAD)) + COL;
+    const width = Math.max(col, measure(root.children, rb, rootLead)) + col;
     // Gas tags every piece with its size and length (the IFGC tables size by length); other systems print a size where it changes.
     const everySize = labels.includes("length");
     // Drains flow right to their outfall: their x runs from the right.
@@ -327,7 +421,7 @@ export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonl
       for (const s of stations) {
         const b = band(s);
         const stacked = upStack.get(s) === true;
-        const at: Vec2 = stacked ? { x: cur.x, y: tierY(b, depth) } : { x: cur.x + (prev ? (widthOf.get(prev) ?? COL) : lead), y: cur.y };
+        const at: Vec2 = stacked ? { x: cur.x, y: tierY(b, depth) } : { x: cur.x + (prev ? (widthOf.get(prev) ?? col) : lead), y: cur.y };
         const t0 = items.length;
         entries[s.id] = P(cur);
         if (s.role === "terminal" && !stacked) {
@@ -389,9 +483,9 @@ export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonl
       items.push({ shape: "text", at: round({ x: drain ? sx + 3 : sx - COL * 2 - 2.5, y: start.y + h / 2 }), widthMm: COL * 2, lines, nodeId: root.id, role: "equipment", mask: true });
     }
     nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round({ x: sx, y: start.y }), depth: 0 });
-    drawLine(root.children, start, 0, ROOT_LEAD);
+    drawLine(root.children, start, 0, rootLead);
     ranges[root.id] = [t0, items.length];
-    originX += width + COL * 3;
+    originX += width + col * 3;
   }
 
   const extentX = originX;
@@ -401,5 +495,5 @@ export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonl
     items.push({ shape: "line", points: [round({ x: 0, y }), round({ x: extentX, y })], weight: "thin", nodeId: "levels" });
     items.push({ shape: "text", at: round({ x: 0, y: y + oneLineTextHeight([{ text: name }], LEFT - 4) + 1 }), widthMm: LEFT - 4, lines: [{ text: name.toUpperCase(), bold: true }], nodeId: "levels", role: "note" });
   });
-  return { items, extent: oneLineItemsExtent(items), nodes, ranges, entries, pipes };
+  return maybeFit({ items, extent: oneLineItemsExtent(items), nodes, ranges, entries, pipes }, opts.maxWidthMm);
 }

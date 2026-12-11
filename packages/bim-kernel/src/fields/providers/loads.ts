@@ -1,4 +1,5 @@
 import { QUANTITY_BINDINGS } from "@permitzip/bim-units";
+import { loadPointSystemKind } from "../../load-points/model";
 import { QUANTITIES, QUANTITY_KEYS, formatQuantity, type QuantityKey } from "../../quantities";
 import type { ClassId, FieldProvider } from "../../registry/types";
 import { allocatedActualLine } from "../../requirements/allocation";
@@ -201,6 +202,20 @@ const summaryFields: ProviderField[] = [
       }
       const f = figuresOf(el, ctx.elements);
       return f?.hasEstimates ? textOrNull(estimateVsDevicesText(f.figures)) : null;
+    },
+  },
+  {
+    path: "service",
+    label: "Service",
+    classes: LOAD,
+    valueType: "text",
+    writer: locked("Assigned from the load's service or connected system."),
+    deps: { ...DEPS, connections: true },
+    group: "Loads",
+    description: "The service or system kind this load point draws on.",
+    read: (el, ctx) => {
+      if (el.kind !== "load_point") return null;
+      return textOrNull(el.service ?? loadPointSystemKind(ctx.elements, el));
     },
   },
   {

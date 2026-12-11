@@ -138,7 +138,7 @@ export const TAG_STYLE_CATEGORIES_B16: readonly TagStyleCategory[] = ["room", "s
 export type TagStyleCategory = (typeof TAG_STYLE_CATEGORIES)[number];
 
 /** The outline drawn round a tag's words. `box` is the square-cornered box every older style has. */
-export const TAG_STYLE_BOXES = ["box", "none", "rounded", "circle", "hexagon", "diamond"] as const;
+export const TAG_STYLE_BOXES = ["box", "none", "rounded", "circle", "hexagon", "diamond", "pill"] as const;
 export type TagStyleBox = (typeof TAG_STYLE_BOXES)[number];
 
 /** horizontal: words read across the sheet. along: they turn with the element (a duct's run), never upside down or reading downward. */
@@ -197,6 +197,8 @@ export interface TagStyleEntry {
   readonly mask?: boolean;
   /** Optional model Text Style id (`TextStyleEntry`) supplying font, cap height, weight, and opaque mask. */
   readonly textStyleId?: string;
+  /** Optional side-by-side compartment templates (e.g. `["{mark}", "{value}"]`) separated by full-height vertical dividers. */
+  readonly columns?: readonly string[];
 }
 
 /** Peers that store model-wide Text Types (`text_style`) and `TagStyleEntry.mask` / `textStyleId`. */
@@ -602,10 +604,15 @@ export function displayContextOf(view: ViewElement | null | undefined): DisplayC
   };
 }
 
-/** The phase a view shows: its own, else the latest phase. */
+/**
+ * The phase a view shows: its own, else the model's active phase (the one new
+ * work is drawn in). Not the latest phase: adding a later phase (a future
+ * expansion) must not quietly turn every view without a phase into a view of
+ * that future, where all current work reads as existing and prints halftone.
+ */
 export function viewPhaseId(org: Organization, ctx: DisplayContext): string {
   if (ctx.phaseId && org.phaseIndex.has(ctx.phaseId)) return ctx.phaseId;
-  return org.phases[org.phases.length - 1]?.id ?? DEFAULT_PHASE_ID;
+  return org.activePhaseId;
 }
 
 export function viewPhaseFilterId(org: Organization, ctx: DisplayContext): string {

@@ -114,6 +114,10 @@ export const diagramHintsSchema = z
     includeEquipmentIds: z.array(idSchema).max(200),
     /** Specific equipment element ids to exclude from diagram loads even when they match minLoadRatingA. */
     excludeEquipmentIds: z.array(idSchema).max(200),
+    /** Target maximum diagram paper width (mm) for wide risers (e.g. 820 mm for ARCH D). Absent: unconstrained natural width. */
+    maxWidthMm: z.number().finite().min(80).max(5000),
+    /** Tighten horizontal column and stack spacing for dense multi-stack risers. Absent: standard spacing. */
+    compact: z.boolean(),
   })
   .partial()
   .strict();

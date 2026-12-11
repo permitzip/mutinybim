@@ -344,6 +344,24 @@ export function sliceModel(
         for (const p of el.ports) if (p.link) addPartAndDeps(p.link.elementId, true);
       }
     }
+    // A run in the slice brings the run pieces it is linked to (the fitting at a segment's end, the
+    // segments on a fitting's ports), so an edit on it is never refused for an open "is connected to
+    // dcw-wc1-f1, which is no longer there" issue the slice made up (a script that read
+    // `run_segment` but not `run_fitting`). One hop only: what the links name, not the whole network.
+    const linkedRunIds: string[] = [];
+    for (const el of Object.values(elements)) {
+      if (el.kind === "run_segment") {
+        if (el.links.start) linkedRunIds.push(el.links.start.elementId);
+        if (el.links.end) linkedRunIds.push(el.links.end.elementId);
+      } else if (el.kind === "run_fitting") {
+        for (const p of el.ports) if (p.link) linkedRunIds.push(p.link.elementId);
+      }
+    }
+    for (const id of linkedRunIds) {
+      if (elements[id]) continue;
+      const linked = model.elements[id];
+      if (linked?.kind === "run_segment" || linked?.kind === "run_fitting") elements[id] = linked;
+    }
   }
   // Named surface bindings need the line's own levels as well as each target and its level.
   // Even a missing target's plan marker is located on the line's level (#434).

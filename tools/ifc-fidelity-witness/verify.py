@@ -155,12 +155,8 @@ def verify(directory):
             require(native["kind"] == expected_kind, f"Incorrect native kind for {label}.")
             fact(name, label, "class and GlobalId", "preserved", [original_class, obj["guid"]], [expected_kind, obj["guid"]])
             before, after = obj["source_bounds_m"], obj["landed_bounds_m"]
-            if name == "foreign-structure" and label == "Raised floor":
-                require(close(before, [0, 5, 0.3, 6, 9, 0.4]) and close(after, [0, 5, -0.1, 6, 9, 0]), "Unexpected raised slab witness.")
-                fact(name, label, "world-space bounds in m", "measured-change", before, after)
-            else:
-                require(close(before, after), f"World bounds exceed 1 mm tolerance for {label}.")
-                fact(name, label, "world-space bounds in m", "preserved-within-tolerance", before, after)
+            require(close(before, after), f"World bounds exceed 1 mm tolerance for {label}.")
+            fact(name, label, "world-space bounds in m", "preserved-within-tolerance", before, after)
             if original_class == "IfcDuctSegment":
                 a, b = systems(obj["source"]), systems(obj["after"])
                 system = by_id[native["systemId"]]

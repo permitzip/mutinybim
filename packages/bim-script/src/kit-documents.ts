@@ -236,6 +236,8 @@ export interface ScheduleSpec {
   readonly itemize?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
+  /** Optional footer notes printed below the schedule table / grand totals. */
+  readonly footerNotes?: readonly string[];
   readonly id?: string;
 }
 
@@ -265,6 +267,8 @@ export interface ClassScheduleSpec {
   readonly includeSubclasses?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
+  /** Optional footer notes printed below the schedule table / grand totals. */
+  readonly footerNotes?: readonly string[];
   readonly id?: string;
 }
 
@@ -514,6 +518,7 @@ export interface TagStyleSummary {
   readonly id: string;
   readonly name: string;
   readonly lines: readonly string[];
+  readonly columns?: readonly string[];
   readonly textSizeMm: number;
   readonly leader: boolean;
   readonly box: CreateTagStyle["box"];
@@ -1204,6 +1209,7 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     itemize: spec.itemize ?? true,
     presentation: { kind: "list" as const },
     display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
+    ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
   };
   return normalizeScheduleDefinitionV2(raw) as ScheduleDefinitionV2;
 }
@@ -2239,7 +2245,11 @@ export const documents = {
               ...(spec.itemize !== undefined ? { itemize: spec.itemize } : {}),
               ...(spec.graphics ? { graphics: spec.graphics } : {}),
             });
-            return spec.graphics ? { ...v1, display: { ...v1.display, graphics: spec.graphics } } : v1;
+            return {
+              ...v1,
+              ...(spec.graphics ? { display: { ...v1.display, graphics: spec.graphics } } : {}),
+              ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
+            };
           })();
     if ("classes" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
@@ -2727,9 +2737,10 @@ export const documents = {
   /**
    * Tags every element of these categories in a view, each head placed clear
    * of the others and of notes and dimensions, as one edit. Returns how many
-   * it tagged and what it skipped, with why.
+   * it tagged, what it skipped (with why), and any tag that had to sit across
+   * a grid line or section cut (with their ids).
    */
-  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string }[] } {
+  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
     const { view, plan } = onWorking(ctx, "documents.autoTag", (model) => {
       const v = viewIn(model, spec.view, "view");
       return {
@@ -2747,7 +2758,7 @@ export const documents = {
     });
     const items = plan.items.slice(0, 500);
     for (const it of items) ctx.edit({ type: "add_drawing_item", itemId: it.itemId, ownerId: view.id, shape: "tag", points: [it.at], tag: it.tag });
-    return { tagged: items.length, skipped: plan.skipped };
+    return { tagged: items.length, skipped: plan.skipped, crossing: items.flatMap((it) => (it.crosses ? [{ elementId: it.elementId, crosses: it.crosses }] : [])) };
   },
   /** Dimensions runs, walls or grid lines in a plan or section as one edit; every dimension follows its elements. */
   autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
@@ -2968,6 +2979,7 @@ export const documents = {
         id,
         name: entry.name,
         lines: [...entry.lines],
+        ...(entry.columns ? { columns: [...entry.columns] } : {}),
         textSizeMm: entry.textSizeMm,
         leader: entry.leader,
         box: entry.box,

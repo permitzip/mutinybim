@@ -63,6 +63,7 @@ const SHAPE_LABEL: Record<(typeof TAG_STYLE_BOXES)[number], string> = {
   circle: 'Circle',
   hexagon: 'Hexagon',
   diamond: 'Diamond',
+  pill: 'Pill',
 }
 
 const UNITS_LABEL: Record<(typeof TAG_STYLE_UNITS)[number], string> = {

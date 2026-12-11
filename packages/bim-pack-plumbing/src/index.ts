@@ -45,6 +45,7 @@ export { PLUMBING_FIELD_PROVIDER } from "./fields/providers/plumbing";
 export * from "./connections/plumbing/adapter";
 export * from "./connect/fixtures";
 export * from "./schedules/forms/fuel-forms";
+export * from "./schedules/pipe-insulation-form";
 export * from "./schedules/templates";
 
 export * from "./calc/plumbing/plugins";

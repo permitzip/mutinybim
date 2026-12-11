@@ -769,8 +769,17 @@ export class SyncHub {
     const started = performance.now();
     this.held.clear();
     this.scheduleHeld.clear();
+    this.pendingByActor.clear();
+    this.pendingBySender.clear();
+    this.pendingSenders.clear();
+    this.recovering.clear();
+    for (const id of [...this.recoveryRetries.keys()]) this.clearRecoveryRetry(id);
     const head = await this.sequencer.head();
+    // Rebasing squashes branch commits onto Main's head, which can legitimately lower head.revision
+    // below the pre-rebase observedHead. Re-anchor observedHead so welcome/join/heartbeat reads never stall.
+    this.observedHead = head.revision;
     this.durable = this.sequencer.durableRevision(head.revision);
+    this.schedules?.reset();
     for (const conn of this.connections.values()) {
       if (!this.principals.has(conn.id)) continue;
       await this.sendWelcome(conn, started);

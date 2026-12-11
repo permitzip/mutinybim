@@ -3,8 +3,10 @@ import {
   asElementId,
   branchAcceptsEdits,
   branchClosedMessage,
+  ForkHistoryError,
   planCommit,
   resolveThreeWayMerge,
+  stateAt,
   threeWayMerge,
   type Actor,
   type BimElement,
@@ -37,6 +39,8 @@ export interface ComputeBranchRebaseInput {
   readonly branch: BranchRef;
   /** Consistent head state of the parent (Main) to rebase onto. */
   readonly mainHeadModel: ModelState;
+  /** Optional consistent head state of the branch itself (avoids an extra store round-trip). */
+  readonly branchHeadModel?: ModelState;
   readonly mainHistory: HistoryReader;
   readonly branchHistory: HistoryReader;
   readonly actor: Actor;
@@ -89,14 +93,14 @@ function touchedIds(changesets: readonly Changeset[]): ElementId[] {
 }
 
 export async function computeBranchRebase(input: ComputeBranchRebaseInput): Promise<ComputedBranchRebase> {
-  const { branch, mainHeadModel, mainHistory, branchHistory, actor, now } = input;
+  const { branch, mainHeadModel, branchHeadModel, mainHistory, branchHistory, actor, now } = input;
   if (!branchAcceptsEdits(branch.state)) {
     throw new BranchRefusal(branchClosedMessage(branch.state));
   }
 
   const oldBase = branch.baseRevision;
   const mainHead = mainHeadModel.revision;
-  const branchHead = await branchHistory.headRevision();
+  const branchHead = branchHeadModel ? branchHeadModel.revision : await branchHistory.headRevision();
 
   if (mainHead <= oldBase) {
     return {
@@ -120,10 +124,26 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
   const onMain = new Set(touchedIds(mainChanges));
   const both = [...new Set<ElementId>([...onBranch, ...onMain])];
 
-  const [atBase, atBranch] = await Promise.all([
-    both.length > 0 ? mainHistory.elementsAt(oldBase, both) : Promise.resolve({} as Record<string, BimElement | null>),
-    onBranch.length > 0 ? branchHistory.elementsAt(branchHead, onBranch) : Promise.resolve({} as Record<string, BimElement | null>),
-  ]);
+  // Derive the fork-base snapshot directly from `mainHeadModel` + `mainChanges` when complete
+  // so it stays 100% atomic with `mainHeadModel` and avoids reloading the whole Main model again.
+  let atBase: Record<string, BimElement | null>;
+  if (both.length === 0) {
+    atBase = {};
+  } else {
+    try {
+      atBase = stateAt(mainHeadModel, oldBase, mainChanges, both);
+    } catch (err) {
+      if (!(err instanceof ForkHistoryError)) throw err;
+      atBase = await mainHistory.elementsAt(oldBase, both);
+    }
+  }
+
+  const atBranch: Record<string, BimElement | null> =
+    onBranch.length === 0
+      ? {}
+      : branchHeadModel
+        ? Object.fromEntries(onBranch.map((id) => [id, branchHeadModel.elements[id] ?? null]))
+        : await branchHistory.elementsAt(branchHead, onBranch);
 
   const readBase = (id: ElementId): BimElement | null => atBase[id] ?? null;
   const readMain = (id: ElementId): BimElement | null => mainHeadModel.elements[id] ?? null;
@@ -210,7 +230,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     };
   }
 
-  const ownChangeset: Changeset = { ...decision.changeset, rebased: true };
+  const ownChangeset: Changeset = {
+    ...decision.changeset,
+    rebased: true,
+    ...(branchSettings && !mainChangedSettings ? { settings: branchSettings, beforeSettings: baseBranch.settings } : {}),
+  };
   const autoPart = autoMergedIds.length > 0 ? `, ${autoMergedIds.length} auto-merged` : "";
   return {
     status: "rebased",

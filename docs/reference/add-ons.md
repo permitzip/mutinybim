@@ -80,7 +80,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Field providers | 2 |
 | Field resolvers | 4 |
 | Fitting families | 54 |
-| Form schedules | 2 |
+| Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
 | Lint rules | 29 |
@@ -141,7 +141,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Space-use rates | 2 |
 | Symbols | 12 |
 | Tag field aliases | 1 |
-| Tag style presets | 4 |
+| Tag style presets | 5 |
 | View graphics | 1 |
 
 ### Fire protection

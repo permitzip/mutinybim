@@ -108,6 +108,8 @@ const tagStyleExtras = {
   mask: z.boolean().optional(),
   /** Model Text Type id; "" clears on update. */
   textStyleId: z.string().max(200).optional(),
+  /** Side-by-side compartment templates (e.g. `["{mark}", "{value}"]`); [] clears on update. */
+  columns: z.array(z.string().trim().min(1).max(120)).max(6).readonly().optional(),
 };
 const textStyleSize = z.number().min(1.2).max(20);
 const textStyleFont = z.string().trim().max(80);
@@ -982,11 +984,12 @@ type TagStyleExtrasInput = {
   readonly arrow?: TagStyleArrow | "none";
   readonly mask?: boolean;
   readonly textStyleId?: string;
+  readonly columns?: readonly string[];
 };
 
 /** A style without its optional look fields, so an update can leave a cleared one out rather than store it empty. */
 function tagStyleBase(entry: TagStyleEntry): TagStyleEntry {
-  const { prefix: _p, suffix: _s, orientation: _o, units: _u, leaderEnd: _l, appliesTo: _a, arrow: _w, mask: _m, textStyleId: _t, ...base } = entry;
+  const { prefix: _p, suffix: _s, orientation: _o, units: _u, leaderEnd: _l, appliesTo: _a, arrow: _w, mask: _m, textStyleId: _t, columns: _c, ...base } = entry;
   return base;
 }
 
@@ -1001,6 +1004,7 @@ function tagStyleExtrasFrom(was: TagStyleEntry | undefined, c: TagStyleExtrasInp
   const arrow = c.arrow ?? was?.arrow;
   const mask = c.mask !== undefined ? c.mask : was?.mask;
   const textStyleId = c.textStyleId !== undefined ? c.textStyleId : was?.textStyleId;
+  const columns = c.columns !== undefined ? c.columns : was?.columns;
   return {
     ...(prefix ? { prefix } : {}),
     ...(suffix ? { suffix } : {}),
@@ -1011,6 +1015,7 @@ function tagStyleExtrasFrom(was: TagStyleEntry | undefined, c: TagStyleExtrasInp
     ...(arrow && arrow !== "none" ? { arrow } : {}),
     ...(mask !== undefined ? { mask } : {}),
     ...(textStyleId ? { textStyleId } : {}),
+    ...(columns && columns.length > 0 ? { columns: [...columns] } : {}),
   };
 }
 

@@ -80,7 +80,7 @@ describe("the Plumbing and gas add-on", () => {
     expect(byPoint("kernel.command").map((c) => (c as { type: string }).type)).toEqual(["name_stacks", "edit_stack", "delete_stacks", "set_stack_checks"]);
     expect(byPoint("kernel.diagram_graph").map((d) => (d as { kind: string }).kind)).toEqual(["plumbing_riser", "plumbing_isometric"]);
     expect(byPoint("kernel.diagram_layout").map((d) => (d as { kind: string }).kind)).toEqual(["plumbing_riser", "plumbing_isometric"]);
-    expect(byPoint("kernel.form_schedule").map((f) => (f as { kind: string }).kind)).toEqual(["gas_equipment", "gas_connections"]);
+    expect(byPoint("kernel.form_schedule").map((f) => (f as { kind: string }).kind)).toEqual(["gas_equipment", "gas_connections", "pipe_insulation"]);
     expect(byPoint("calc.calc")).toEqual([...PLUMBING_CALCS]);
     expect(byPoint("kernel.starter_connection_type")).toEqual([...PLUMBING_STARTER_CONNECTION_TYPES]);
     expect(byPoint(AGENT_TOOL_POINT.id)).toEqual([...PLUMBING_AGENT_TOOLS]);

@@ -31,6 +31,8 @@ function riserOptionsOf(input: DiagramGraphLayoutInput) {
     ...(input.hints.pins ? { pins: input.hints.pins } : {}),
     ...(input.hints.showCapacity ? { showCapacity: true } : {}),
     ...(input.hints.highlightCriticalPath ? { highlightCriticalPath: true } : {}),
+    ...(input.hints.maxWidthMm !== undefined ? { maxWidthMm: input.hints.maxWidthMm } : {}),
+    ...(input.hints.compact ? { compact: true } : {}),
     elements: input.elements,
   };
 }

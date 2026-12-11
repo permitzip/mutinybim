@@ -67,6 +67,8 @@ export const pipeInsulationRowSchema = z
     belowNominalIn: z.number().positive().max(48),
     thicknessIn: z.number().min(0).max(6),
     material: z.string().trim().min(1).max(60).optional(),
+    /** Optional explicit thermal insulance R-value (h·ft²·°F/Btu); derived from thickness & material conductivity when absent. */
+    rValue: z.number().finite().min(0).max(100).optional(),
   })
   .strict();
 export type PipeInsulationRow = z.infer<typeof pipeInsulationRowSchema>;
@@ -418,12 +420,42 @@ export function sizingInputs(
 }
 
 /**
+ * Nominal thermal insulance R-value (h·ft²·°F/Btu) for pipe insulation of thickness `thicknessIn`
+ * and optional `material`, using standard ASHRAE/ASTM C547 conductivity factors when `explicitRValue` is absent.
+ */
+export function pipeInsulationRValue(thicknessIn: number, material?: string, explicitRValue?: number): number {
+  if (explicitRValue !== undefined && Number.isFinite(explicitRValue) && explicitRValue >= 0) {
+    return Math.round(explicitRValue * 100) / 100;
+  }
+  if (!Number.isFinite(thicknessIn) || thicknessIn <= 0) return 0;
+  const m = (material ?? "").toLowerCase();
+  // Typical k-values in Btu·in/(h·ft²·°F) at 75–100 °F mean temperature.
+  let k = 0.25; // fiberglass / mineral wool default (R-4.0 / in)
+  if (m.includes("phenolic")) k = 0.16;
+  else if (m.includes("polyisocyanurate") || m.includes("polyiso") || m.includes("pir")) k = 0.18;
+  else if (m.includes("elastomeric") || m.includes("armaflex") || m.includes("rubber")) k = 0.27;
+  else if (m.includes("cellular") || m.includes("foamglass")) k = 0.29;
+  else if (m.includes("calcium") || m.includes("silicate")) k = 0.38;
+  return Math.round((thicknessIn / k) * 10) / 10;
+}
+
+/**
  * The schedule's insulation for one pipe: the first row for its system kind
  * whose band the size is below (rows are read smallest band first). Null:
  * the schedule says nothing for this pipe; `{ thicknessIn: 0 }`: it says none.
  */
-export function scheduledPipeInsulation(rows: readonly PipeInsulationRow[] | undefined, kind: SystemKind, nominalIn: number): { readonly thicknessIn: number; readonly material?: string } | null {
+export function scheduledPipeInsulation(
+  rows: readonly PipeInsulationRow[] | undefined,
+  kind: SystemKind,
+  nominalIn: number,
+): { readonly thicknessIn: number; readonly material?: string; readonly rValue?: number } | null {
   const mine = (rows ?? []).filter((r) => r.systemKinds.includes(kind)).sort((a, b) => a.belowNominalIn - b.belowNominalIn);
   const row = mine.find((r) => nominalIn < r.belowNominalIn - 1e-9) ?? null;
-  return row ? { thicknessIn: row.thicknessIn, ...(row.material ? { material: row.material } : {}) } : null;
+  return row
+    ? {
+        thicknessIn: row.thicknessIn,
+        ...(row.material ? { material: row.material } : {}),
+        ...(row.rValue !== undefined ? { rValue: row.rValue } : {}),
+      }
+    : null;
 }

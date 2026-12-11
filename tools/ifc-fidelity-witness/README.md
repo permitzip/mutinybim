@@ -20,7 +20,7 @@ python tools/ifc-fidelity-witness/verify.py synthetic-ifc-witness
 |---|---|
 | Native structure | A deck subclass, steel beam section, beam placement at +750 mm, original IFC classes and IDs, and retained world-space bounds. |
 | Native rooftop runs | Four duct bodies and their distribution systems, and six connector relations checked by owning product. |
-| Foreign structure | A level slab whose bounds match, a different slab that converts but lands 400 mm lower, a source property not carried, and an unknown beam section left linked instead of fabricating its body. |
+| Foreign structure | A level slab whose bounds match, a raised slab that now lands at its own height (it landed 400 mm low before #700), a source property not carried, and an unknown beam section left linked instead of fabricating its body. |
 | Foreign runs | Two converted duct shapes and system memberships, their expected native axes and lack of guessed connections, and a pipe without material that remains linked. |
 
 The checker verifies every captured file against its SHA-256. It also alters

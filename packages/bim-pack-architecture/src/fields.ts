@@ -1,4 +1,4 @@
-import { boundsRooms, OPENING_VOID_ROW, type BimElement, type FieldProvider, type FieldWriter, type Vec2 } from "@permitzip/bim-kernel";
+import { boundsRooms, OPENING_VOID_ROW, polygonAreaAndCentroid, type BimElement, type FieldProvider, type FieldWriter, type Vec2 } from "@permitzip/bim-kernel";
 import { ARCHITECTURE_CLASSES } from "./classes";
 import { resolveDoorHanding, resolveDoorOperation, resolveDoorSide } from "./graphics";
 import { asRailing, railingCompliance, railingSpec } from "./railing";
@@ -19,14 +19,10 @@ const finite = (v: unknown): number | null => (typeof v === "number" && Number.i
 const textOrNull = (v: string | null | undefined): string | null => (v === undefined || v === null || v.trim() === "" ? null : v);
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(b.x - a.x, b.y - a.y);
 
-function outlineAreaMm2(outline: readonly Vec2[]): number {
-  let twice = 0;
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    const a = outline[j];
-    const b = outline[i];
-    if (a && b) twice += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(twice) / 2;
+/** Plan area less its holes, the same figure as the slab's qto.area. */
+function slabNetAreaM2(el: Extract<BimElement, { kind: "slab" }>): number {
+  const holes = el.placement?.kind === "area" ? (el.placement.holes ?? []) : [];
+  return Math.abs(polygonAreaAndCentroid(el.outline, holes).areaMm2) / MM2_PER_M2;
 }
 
 const mmLength = (path: string, label: string, classes: readonly string[], read: (el: BimElement) => number | null, writer: FieldWriter = locked("Edit it in the model.")): Field => ({
@@ -104,7 +100,7 @@ export const ARCHITECTURE_FIELD_PROVIDER: FieldProvider = {
     mmLength("width", "Width", ["arch.door", "arch.window"], (el) => (el.kind === "opening" ? el.width : null)),
     mmLength("height", "Height", ["arch.door", "arch.window"], (el) => (el.kind === "opening" ? el.height : null)),
     mmLength("thickness", "Thickness", ["arch.slab"], (el) => (el.kind === "slab" ? el.thickness : null)),
-    { path: "area", label: "Area", classes: ["arch.slab"], valueType: "quantity", kind: "area", unit: "m2", writer: locked("Edit the slab's outline."), group: "Dimensions", read: (el) => (el.kind === "slab" ? outlineAreaMm2(el.outline) / MM2_PER_M2 : null) },
+    { path: "area", label: "Area", classes: ["arch.slab"], valueType: "quantity", kind: "area", unit: "m2", writer: locked("Edit the slab's outline."), group: "Dimensions", read: (el) => (el.kind === "slab" ? slabNetAreaM2(el) : null) },
     { path: "number", label: "Room number", classes: ["arch.room"], valueType: "text", writer: locked("Rename the room in the model."), group: "Identity", read: (el) => (el.kind === "room" ? textOrNull(el.number) : null) },
     { path: "name", label: "Room name", classes: ["arch.room"], valueType: "text", writer: locked("Rename the room in the model."), group: "Identity", read: (el) => (el.kind === "room" ? textOrNull(el.name) : null) },
     { path: "area", label: "Area", classes: ["arch.room"], valueType: "quantity", kind: "area", unit: "m2", writer: locked("Edit the room's outline."), group: "Dimensions", read: (el) => (el.kind === "room" ? finite(el.areaSqM) : null) },

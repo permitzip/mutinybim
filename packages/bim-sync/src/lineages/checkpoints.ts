@@ -133,6 +133,8 @@ export interface LineageCheckpointStore {
   /** The newest checkpoint of a copy at or below `atMost` (its head), or null. */
   latest(modelId: string, atMost: number): Promise<LineageCheckpointBody | null>;
   write(modelId: string, body: LineageCheckpointBody): Promise<void>;
+  /** Drop all checkpoints for a copy (used after a branch rebase moves its fork pin). */
+  clear?(modelId: string): Promise<void>;
 }
 
 export class InMemoryLineageCheckpointStore implements LineageCheckpointStore {
@@ -148,5 +150,9 @@ export class InMemoryLineageCheckpointStore implements LineageCheckpointStore {
   async write(modelId: string, body: LineageCheckpointBody): Promise<void> {
     const list = (this.byModel.get(modelId) ?? []).filter((cp) => cp.checkpoint.revision !== body.checkpoint.revision);
     this.byModel.set(modelId, [...list, body]);
+  }
+
+  async clear(modelId: string): Promise<void> {
+    this.byModel.delete(modelId);
   }
 }

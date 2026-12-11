@@ -972,10 +972,10 @@ class Session implements ScheduleSession {
         if (g) g.ids.push(r.el.id);
         else byShown.set(shown, { first: r, ids: [r.el.id] });
       }
-      this.out = [...byShown.entries()].map(([shown, g]) => {
+      this.out = [...byShown.values()].map((g) => {
         const cells = [...g.first.cells];
         if (this.countColumn >= 0) cells[this.countColumn] = g.ids.length;
-        return { key: `combined:${shown}`, elementId: g.first.el.id, elementIds: g.ids, cells, varying: EMPTY_VARYING, children: g.first.children, highlights: g.first.highlights, groupKeys: g.first.groupKeys };
+        return { key: `combined:${g.ids[0]}`, elementId: g.first.el.id, elementIds: g.ids, cells, varying: EMPTY_VARYING, children: g.first.children, highlights: g.first.highlights, groupKeys: g.first.groupKeys };
       });
       this.outByKey = new Map(this.out.map((r) => [r.key, r]));
     }
@@ -1363,23 +1363,17 @@ export function openSchedule(model: ScheduleModel, definition: ScheduleDefinitio
  * Single canonical schedule opener shared by paper rendering, the live grid
  * server, script reads, and command validation.
  *
- * Schedules that open over the built-in registry open identically to before; a
- * native v2 schedule refused only for `unknown_field` retries over
- * `fieldProviderRegistry()` so trade provider fields behave identically on
- * paper, in the live grid, and in scripts. v1 schedules keep their v1 reading.
+ * Native v2 schedules (no explicit caller registry and not a v1 profile) open
+ * directly over `fieldProviderRegistry()` — a memoized strict superset of
+ * `builtinRegistry()` — so provider fields such as `load.*` and `pipe.*` never
+ * silently fall through to legacy record readers that return null. v1 schedules
+ * keep their v1 reading.
  */
 export function openScheduleWithFallback(model: ScheduleModel, definition: ScheduleDefinitionV2, ctx: ScheduleEngineContext): ScheduleSession {
-  try {
-    return openSchedule(model, definition, ctx);
-  } catch (err) {
-    const retryWithProviders =
-      !ctx.registry &&
-      definition.display.profile !== V1_SCHEDULE_PROFILE_ID &&
-      err instanceof ScheduleDefinitionError &&
-      err.problems.some((p) => p.code === "unknown_field");
-    if (!retryWithProviders) throw err;
+  if (!ctx.registry && definition.display.profile !== V1_SCHEDULE_PROFILE_ID) {
     return openSchedule(model, definition, { ...ctx, registry: fieldProviderRegistry() });
   }
+  return openSchedule(model, definition, ctx);
 }
 
 /** Rebuild from scratch: what `apply` must always equal. */
