@@ -858,9 +858,17 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
   const catalogEntry = kitNamespaceCatalog().find((n) => n.namespace.toLowerCase() === wanted && n.namespace !== "");
   if (!catalogEntry) return null;
   const canonical = catalogEntry.namespace;
-  const prefix = `${canonical.toLowerCase()}.`;
-  const allFns = KIT_ENTRIES.filter((e) => e.name.toLowerCase().startsWith(prefix));
-  const allRecipes = allKitRecipes().filter((r) => r.uses.some((u) => u.toLowerCase().startsWith(prefix)));
+  const prefixes = canonical.toLowerCase() === "parts" ? ["parts.", "partbuilder."] : [`${canonical.toLowerCase()}.`];
+  const allFns = KIT_ENTRIES.filter((e) => {
+    const lower = e.name.toLowerCase();
+    return prefixes.some((p) => lower.startsWith(p));
+  });
+  const allRecipes = allKitRecipes().filter((r) =>
+    r.uses.some((u) => {
+      const lower = u.toLowerCase();
+      return prefixes.some((p) => lower.startsWith(p));
+    }),
+  );
 
   const q = search ? words(search) : [];
   const phrase = search ? normalizeSearchPhrase(search) : "";
@@ -934,6 +942,83 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
     ...(recipes ? { recipes } : {}),
     ...(compact ? { read_more: `Pass { namespace: "${canonical}", search: "<keyword>" } or { topic: "<name>" } for full signatures and worked examples.` } : {}),
   };
+}
+
+export type KitTopicResult =
+  | {
+      readonly kind: "recipe";
+      readonly name: string;
+      readonly task: string;
+      readonly summary: string;
+      readonly steps: readonly string[];
+      readonly uses: readonly string[];
+      readonly example: string;
+    }
+  | {
+      readonly kind: "function";
+      readonly name: string;
+      readonly summary: string;
+      readonly signature: string;
+      readonly example: string;
+    };
+
+/**
+ * Resolve one kit recipe or function by exact name, recipe task, or exact
+ * case-insensitive topic tag (e.g. `"open ends"`, `"connector disposition"`,
+ * `"connector role"`). Skips topic-tag matching for exact `ctx.edit` command
+ * names so commands still answer as commands.
+ */
+export function referenceTopic(name: string): KitTopicResult | null {
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  const recipes = allKitRecipes();
+  const exactRecipe = recipes.find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
+  if (exactRecipe) {
+    return {
+      kind: "recipe",
+      name: exactRecipe.name,
+      task: exactRecipe.task,
+      summary: exactRecipe.summary,
+      steps: exactRecipe.steps,
+      uses: exactRecipe.uses,
+      example: exactRecipe.example,
+    };
+  }
+  const exactEntry = KIT_ENTRIES.find((e) => e.name.toLowerCase() === key);
+  if (exactEntry) {
+    return {
+      kind: "function",
+      name: exactEntry.name,
+      summary: exactEntry.summary,
+      signature: exactEntry.signature,
+      example: exactEntry.example,
+    };
+  }
+  // Exact `ctx.edit` command names (e.g. `lock_elements`, `demolish_elements`) stay commands, not topic-tag matches.
+  if (commandNamed(name) !== null) return null;
+  const taggedRecipe = recipes.find((r) => r.topics.some((t) => t.toLowerCase() === key));
+  if (taggedRecipe) {
+    return {
+      kind: "recipe",
+      name: taggedRecipe.name,
+      task: taggedRecipe.task,
+      summary: taggedRecipe.summary,
+      steps: taggedRecipe.steps,
+      uses: taggedRecipe.uses,
+      example: taggedRecipe.example,
+    };
+  }
+  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key));
+  if (taggedEntry) {
+    return {
+      kind: "function",
+      name: taggedEntry.name,
+      summary: taggedEntry.summary,
+      signature: taggedEntry.signature,
+      example: taggedEntry.example,
+    };
+  }
+  return null;
 }
 
 /** The functions and recipes a guessed topic name most likely meant, best first: a near spelling, then a search on its words. */
@@ -1044,6 +1129,16 @@ export interface TitleBlockReview {
   readonly status: "matches_reviewed_fields" | "needs_review" | "unresolved_assignment"; readonly discipline: string; readonly source: ReviewedTitleProfile["source"];
   readonly fields: readonly { readonly field: TitleReviewField; readonly status: "match" | "mismatch" | "unobserved" | "required_blank" | "required_text_present" | "exception_blank" | "unexpected_text"; readonly reason?: string }[];
   readonly evidenceOrigin: "supplied_observations_only";
+}
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak";
+export interface SheetProofFinding {
+  readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
+  readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
+}
+export interface ProofSheetReport {
+  readonly sheetId: string; readonly sheetNumber: string; readonly findings: readonly SheetProofFinding[]; readonly totalFindings: number;
+  readonly counts: Readonly<Record<SheetProofKind, number>>; readonly crowdedLabels: number;
+  readonly views: readonly { readonly viewId: string; readonly labels: number; readonly crowded: number; readonly dense: boolean }[];
 }
 export type IssueAudience = "owner" | "submission";
 export type AudienceCategory = "internal_note" | "placeholder" | "private_price" | "client_detail" | "old_supplier_code";
@@ -1192,7 +1287,12 @@ export interface BodyOptions { cut?: boolean; show?: DetailLevel[]; material?: s
 export type PathSegment = { straight: Length } | { bend: { radius: Length; angle: number; turn: "left" | "right" } };
 export interface SweepPath { on: View; at?: Length; start: [Length, Length]; heading: "right" | "left" | "up" | "down"; segments: PathSegment[] }
 export interface ImportedBodyRef { fileId: string; format: string; contentHash: string; mmPerUnit: number; upAxis?: "y" | "z" }
-export interface ConnectorSpec { id: string; label: string; domain: string; systemKind: string; shape: "rect" | "round" | "none"; width?: Length; height?: Length; diameter?: Length; flow?: number; flowDirection?: "in" | "out" | "bidirectional"; endType?: string; voltage?: number; poles?: 1 | 2 | 3 }
+export type ConnectorRole = "source" | "load" | "passthrough";
+export type ConnectorDispositionStatus = "open_as_designed" | "capped" | "future";
+export interface ConnectorDisposition { readonly status: ConnectorDispositionStatus; readonly reason?: string }
+export interface ConnectorSpec { readonly id: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly shape: "rect" | "round" | "none"; readonly width?: Length; readonly height?: Length; readonly diameter?: Length; readonly flow?: number | Dim; readonly flowDirection?: "in" | "out" | "bidirectional"; readonly role?: ConnectorRole; readonly openAsDesigned?: boolean; readonly endType?: string; readonly voltage?: number; readonly poles?: 1 | 2 | 3 }
+export interface ConnectorOnFace extends ConnectorSpec { readonly offset?: readonly [Length, Length] }
+export interface ConnectorAtSpec extends ConnectorSpec { readonly at: readonly [Length, Length, Length]; readonly facing: Face }
 export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type ConduitType = Extract<RunSize, { shape: "conduit" }>["conduitType"];
@@ -1730,6 +1830,61 @@ export interface ClashReport {
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   readonly findings?: readonly unknown[];
+}
+export interface OpenEndDisposition {
+  readonly status: ConnectorDispositionStatus;
+  readonly source: "instance" | "part_type" | "intake";
+  readonly reason?: string;
+}
+export interface OpenEnd {
+  readonly kind: "run_end" | "part_connector";
+  readonly elementId: string;
+  readonly port: string;
+  readonly label: string;
+  readonly elementName: string;
+  readonly domain: string;
+  readonly systemKind: string | null;
+  readonly levelId: string | null;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly disposition: OpenEndDisposition | null;
+}
+export interface OpenEndsSpec {
+  readonly scope?: "touched" | "level" | "all";
+  readonly level?: string;
+  readonly ids?: readonly string[];
+  readonly domains?: readonly ("duct" | "pipe" | "electrical")[];
+  readonly includeIntentional?: boolean;
+}
+export interface OpenEndsReport {
+  readonly scope: "touched" | "level" | "all";
+  readonly total: number;
+  readonly runEnds: readonly OpenEnd[];
+  readonly partConnectors: readonly OpenEnd[];
+  readonly intentionalCount: number;
+  readonly byDomain: Readonly<Record<string, number>>;
+  readonly summary: string;
+}
+export interface ModelSettings {
+  readonly minStraightMm: number;
+  readonly tapEndClearanceMm: number;
+  readonly minTapSpacingMm: number;
+  readonly connectorToleranceMm: number;
+  readonly packs?: readonly unknown[];
+  readonly requirementsSources?: readonly unknown[];
+  readonly strictProvenance?: boolean;
+  readonly unitSystem?: "imperial" | "metric";
+}
+export interface SettingsMergeResult {
+  readonly nextSettings: ModelSettings | null;
+  readonly changedKeys: readonly string[];
+  readonly autoMergedKeys: readonly string[];
+  readonly alreadyOnMainKeys: readonly string[];
+  readonly conflict: {
+    readonly elementId: string;
+    readonly words: string;
+    readonly kind?: string;
+    readonly fields?: readonly { readonly path: string; readonly base: unknown; readonly ours: unknown; readonly theirs: unknown }[];
+  } | null;
 }
 export type DetailLineStyleId = "thin" | "medium" | "wide" | "heavy" | "hidden" | "overhead" | "dashed" | "match" | "center" | "phantom" | "dotted";
 export type LineWeight2D = "thin" | "medium" | "wide" | "heavy";

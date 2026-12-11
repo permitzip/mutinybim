@@ -603,6 +603,7 @@ export function showcaseDataHall(): readonly Command[] {
     { type: "place_part", partId: "cpiv-2", typeId: "civil-piv", levelId: "L1", discipline: "civil", position: pt(100 * FT, 49 * FT), offsetMm: Math.round(-5.60 * FT) + 1067, rotationDeg: 0, mark: "PIV-2" },
     { type: "place_part", partId: "cfh-2", typeId: "civil-fire-hydrant", levelId: "L1", discipline: "civil", position: pt(106 * FT, 45 * FT), offsetMm: Math.round(-5.60 * FT) + 1067, rotationDeg: -90, mark: "FH-2" },
     { type: "place_part", partId: "cfdc-2", typeId: "civil-fdc", levelId: "L1", discipline: "civil", position: pt(108 * FT, 56 * FT), offsetMm: Math.round(-5.60 * FT) + 1067, rotationDeg: 0, mark: "FDC-2" },
+    { type: "set_parameters", id: "cfdc-2", scope: "instance", connectorDispositions: { out: { status: "future", reason: "Future Bldg B fire-water loop tie-in stub" } } },
     {
       type: "route_run",
       idPrefix: "fm-201",
@@ -1218,7 +1219,6 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
     { type: "update_group", groupId: "grp-demolition", name: "Building B — Data Hall", description: "Phase 2 Tier III Data Center, 2N power yard and liquid cooling." },
     ...(buildingBPhaseIds.length > 0 ? [{ type: "assign_elements_to_group" as const, ids: buildingBPhaseIds, groupId: "grp-demolition" }] : []),
     ...(buildingBPhaseIds.length > 0 ? [{ type: "set_element_phases" as const, ids: buildingBPhaseIds, phaseCreated: "phase-2-data-center" }] : []),
-    { type: "set_active_phase" as const, phaseId: "phase-2-data-center" },
     ...(["view-3d-hero", "view-3d-realistic-exterior", "view-3d-walkthrough-reception", "view-3d-walkthrough-studio", "view-3d-walkthrough-conference", "view-3d-data-center"]
       .filter((vid) => Boolean(model.elements[vid]))
       .map((viewId) => ({ type: "set_view_properties" as const, viewId, props: { phaseId: "phase-2-data-center", phaseFilterId: "pf-complete" } }))),

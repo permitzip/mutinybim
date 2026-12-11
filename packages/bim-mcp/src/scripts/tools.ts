@@ -12,7 +12,6 @@ import {
   RUNNER_CONTRACT,
   SLICE_FORMAT,
   ScriptOutputError,
-  KIT_ENTRIES,
   KIT_EXAMPLES,
   RECIPE_PACKS,
   RECIPE_STAGES,
@@ -37,6 +36,7 @@ import {
   queryKitNamespace,
   readsWarnings,
   recipesForStage,
+  referenceTopic as kitReferenceTopic,
   runFailureWords,
   scriptAddOnReadTopic,
   scriptAddOnReads,
@@ -451,34 +451,54 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
   const read = new Map<string, readonly BimElement[] | null>();
   return async (model, subjects, options) => {
     const needed = new Set<string>();
-    for (const element of subjects) {
+    const collect = (element: BimElement) => {
+      if (element.kind === "wall" && element.endAttachments) {
+        for (const attachment of [element.endAttachments.start, element.endAttachments.end]) {
+          if (!attachment) continue;
+          const id = attachment.wallId;
+          if (model.elements[id]?.kind === "wall" || (!model.elements[id] && !base.elements[id])) needed.add(id);
+        }
+      }
       // The slab can be the sole edited element when a bound wall keeps its saved body.
       if (options?.includeSlabSubjects && cutKinds.length > 0 && element.kind === "slab" && base.elements[element.id]?.kind === "slab") {
         needed.add(element.id);
       }
       const bound = surfaceBoundPlacement(element);
-      if (!bound) continue;
-      for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
+      if (!bound) return;
+      for (const [binding, slabRole] of [[bound.topSurface, "structure"], [bound.baseSurface, "floor"]] as const) {
         // Keep deletions made by a preview, even while the stored revision still contains the surface.
-        if (id === undefined) continue;
+        if (binding?.elementId === undefined) continue;
+        const id = binding.elementId;
         const target = model.elements[id];
         if (!target && !base.elements[id]) needed.add(id);
         // A slab within the area may still have a cut hosted outside it.
-        if (cutKinds.length > 0 && target?.kind === "slab" && base.elements[id] &&
-            bound.baseSurface?.to === "floor" && bound.baseSurface.elementId === id) needed.add(id);
+        if (cutKinds.length > 0 && target?.kind === "slab" && base.elements[id] && binding.to === slabRole) needed.add(id);
       }
-    }
+    };
+    for (const element of subjects) collect(element);
     if (needed.size === 0) return model;
-    const unread = [...needed].filter((id) => !read.has(id));
-    if (unread.length > 0) {
+    // A chain of attachments may cross the area boundary in either direction.
+    // Always use the preview's version of a wall that is already here.
+    for (const id of needed) {
+      const target = model.elements[id] ?? read.get(id)?.[0];
+      if (target?.kind === "wall") collect(target);
+    }
+    if ([...needed].some(id => model.elements[id]?.kind !== "wall" && !read.has(id))) {
       await helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, async (session) => {
         const full = session.model();
         if (full.modelId !== base.modelId || full.revision !== base.revision) {
           throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
         }
-        for (const id of unread) {
+        for (const id of needed) {
+          const known = model.elements[id] ?? read.get(id)?.[0];
+          if (known?.kind === "wall") {
+            collect(known);
+            continue;
+          }
+          if (read.has(id)) continue;
           const target = full.elements[id];
           if (!target) { read.set(id, null); continue; }
+          if (target.kind === "wall") collect(target);
           const related = [target];
           const level = elementLevel(full.elements, target);
           if (level) related.push(level);
@@ -1069,13 +1089,10 @@ const SENDING_SCRIPTS = {
 
 const SENDING_WORDS = ["script id", "script_id", "replace", "replacement", "patch", "resend", "send a script", "sending", "fix a script", "apply by id", "inspect script", "read script", "script lines", "script grep"];
 
-/** One kit function, recipe or tool topic by its exact name (any case), whole; null when there is none. */
+/** One kit function, recipe or tool topic by its exact name or topic tag (any case), whole; null when there is none. */
 function kitTopic(key: string) {
   if (key === SENDING_SCRIPTS.name.toLowerCase()) return SENDING_SCRIPTS;
-  const recipe = allKitRecipes().find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
-  if (recipe) return { kind: "recipe", name: recipe.name, task: recipe.task, summary: recipe.summary, steps: recipe.steps, uses: recipe.uses, example: recipe.example };
-  const entry = KIT_ENTRIES.find((e) => e.name.toLowerCase() === key);
-  return entry ? { kind: "function", name: entry.name, summary: entry.summary, signature: entry.signature, example: entry.example } : null;
+  return kitReferenceTopic(key);
 }
 
 /**
