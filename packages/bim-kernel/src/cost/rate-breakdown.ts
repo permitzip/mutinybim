@@ -55,8 +55,16 @@ export function rateBreakdownUnitMinor(b: CostRateBreakdown): number {
   return subtotal * (1 + (b.markupPct ?? 0) / 100);
 }
 
+function rateIdentity(rate: CostRate): { readonly system: string; readonly code: string } {
+  if (rate.classification) return { system: rate.classification.system, code: rate.classification.code };
+  if (rate.classId) return { system: "class", code: rate.classId };
+  if (rate.groupKey) return { system: "group", code: rate.groupKey };
+  if (rate.typeId) return { system: "type", code: rate.typeId };
+  return { system: "native", code: rate.measure };
+}
+
 function rateWords(rate: CostRate): string {
-  return `The ${rate.classification.code} rate (${rate.measure.replace(/^qto\./, "").replace(/_/g, " ")})`;
+  return `The ${rateIdentity(rate).code} rate (${rate.measure.replace(/^qto\./, "").replace(/_/g, " ")})`;
 }
 
 /** The gap between one rate's breakdown and its unit rate, or null when it has no breakdown or they agree within the tolerance. */
@@ -65,9 +73,10 @@ export function checkRateBreakdown(rate: CostRate, options: RateBreakdownCheckOp
   if (!b || !hasParts(b)) return null;
   const tolerance = options.toleranceMinor ?? RATE_BREAKDOWN_TOLERANCE_MINOR;
   const currency = rate.unitRate.currency;
+  const id = rateIdentity(rate);
   const where = {
-    system: rate.classification.system,
-    code: rate.classification.code,
+    system: id.system,
+    code: id.code,
     measure: rate.measure,
     per: rate.per,
     ...(rate.stageId !== undefined ? { stageId: rate.stageId } : {}),

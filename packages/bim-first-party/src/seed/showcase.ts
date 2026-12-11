@@ -4613,6 +4613,27 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_values", elementIds: ["cfh-1"], values: { [CIVIL_PARAM.rimElevation]: fh1GradeMm, [UTILITY_PARAM.designFlowGpm]: 1500 } },
     { type: "set_element_values", elementIds: ["ctsv-1"], values: { [CIVIL_PARAM.rimElevation]: tsv1GradeMm } },
     { type: "set_element_values", elementIds: ["csan-co-1"], values: { [CIVIL_PARAM.rimElevation]: sanCo1GradeMm } },
+    // Explicit connector dispositions (#844) on intentional utility tie-in boundaries, future knockouts, and capped cleanouts
+    { type: "set_parameters", id: "fco-1", scope: "instance", connectorDispositions: { w: { status: "capped", reason: "Threaded brass cleanout plug at finished grade" } } },
+    { type: "set_parameters", id: "cgv-1", scope: "instance", connectorDispositions: { in: { status: "open_as_designed", reason: "Existing municipal 8\" fire main tie-in boundary" } } },
+    {
+      type: "set_parameters",
+      id: "ctsv-1",
+      scope: "instance",
+      connectorDispositions: {
+        main_e: { status: "open_as_designed", reason: "Existing municipal 8\" water main east boundary" },
+        main_w: { status: "open_as_designed", reason: "Existing municipal 8\" water main west boundary" },
+      },
+    },
+    {
+      type: "set_parameters",
+      id: "csan-mh-1",
+      scope: "instance",
+      connectorDispositions: {
+        in_n: { status: "future", reason: "Future north pad sanitary lateral knockout" },
+        out: { status: "open_as_designed", reason: "Municipal sanitary sewer discharge boundary" },
+      },
+    },
   ]);
 
   // Site power duct bank DB-1 (sheet E-104): a 1 x 3 bank of 4" PVC conduit at 7.5" centres, 6'-3" below the floor datum to
