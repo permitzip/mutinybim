@@ -744,6 +744,15 @@ const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
 });
 
 export const building = {
+  /** Sets the model's display unit system (`"imperial"` or `"metric"`). No-op when the model already uses `unitSystem`; otherwise emits `set_model_unit_system`. */
+  setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void {
+    if (unitSystem !== "imperial" && unitSystem !== "metric") {
+      throw new ScriptRunError(`Unknown unitSystem "${String(unitSystem)}". Expected "imperial" or "metric".`);
+    }
+    const current = onWorkingIfAny(ctx, (model) => unitSystemOf(model)) ?? "imperial";
+    if (current === unitSystem) return;
+    ctx.edit({ type: "set_model_unit_system", expected: current, unitSystem });
+  },
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
     if (spec === null) {

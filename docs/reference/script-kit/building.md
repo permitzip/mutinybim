@@ -47,6 +47,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.
 - [`building.envelopeAudit`](#buildingenvelopeaudit): Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.
+- [`building.setUnitSystem`](#buildingsetunitsystem): Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
 - [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site.
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
@@ -1185,6 +1186,32 @@ export default defineScript({
   run(ctx) {
     const audit = building.envelopeAudit(ctx);
     ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });
+  },
+});
+```
+
+</details>
+
+## building.setUnitSystem
+
+Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
+
+```ts
+setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void
+```
+
+Topics: unit system, units, imperial, metric, display units, model settings, setUnitSystem, set_model_unit_system
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.setUnitSystem(ctx, "metric");
   },
 });
 ```

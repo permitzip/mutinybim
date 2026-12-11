@@ -334,6 +334,12 @@ export interface ConnectorOnFace {
   readonly poles?: 1 | 2 | 3;
 }
 
+/** Connector placement spec at an exact local point on the part. */
+export type ConnectorAtSpec = Omit<ConnectorOnFace, "offset"> & {
+  readonly at: readonly [Length, Length, Length];
+  readonly facing: Face;
+};
+
 /** Common options of every body operation. */
 export interface BodyOptions {
   /** Removes material instead of adding it. */
@@ -977,7 +983,8 @@ export class PartBuilder {
   /**
    * A connector on a face, pointing out of it. `of: "envelope"` (default):
    * the first box, cylinder or transition; `of: "body"`: the box around
-   * everything built so far.
+   * everything built so far. Accepts `role` (`"source" | "load" | "passthrough"`)
+   * and `openAsDesigned` (`true` for ports intentionally open to atmosphere/space).
    */
   connector(face: Face, c: ConnectorOnFace, of: "envelope" | "body" = "envelope"): this {
     const env = of === "body" ? this.bodyBox() : this.envelope;
@@ -996,8 +1003,12 @@ export class PartBuilder {
     return this;
   }
 
-  /** A connector at an exact point of the part (its local frame: x to the front, y to the left, z up), facing out of `facing`. */
-  connectorAt(c: Omit<ConnectorOnFace, "offset"> & { readonly at: readonly [Length, Length, Length]; readonly facing: Face }): this {
+  /**
+   * A connector at an exact point of the part (its local frame: x to the front,
+   * y to the left, z up), facing out of `facing`. Accepts `role`
+   * (`"source" | "load" | "passthrough"`) and `openAsDesigned`.
+   */
+  connectorAt(c: ConnectorAtSpec): this {
     this.addConnector(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], NORMALS[c.facing], WIDTH_AXIS[c.facing]);
     return this;
   }

@@ -1,5 +1,6 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
+  DEFAULT_SETTINGS,
   buildHistoryGraph,
   collapseHistoryRows,
   elementValues,
@@ -7,6 +8,7 @@ import {
   rebaseCommands as kernelRebaseCommands,
   resolveThreeWayMerge,
   threeWayMerge,
+  threeWayMergeSettings,
   type BimElement,
   type BuildHistoryGraphInput,
   type CollapsedHistoryLayout,
@@ -16,9 +18,11 @@ import {
   type HistoryGraphEdge,
   type HistoryGraphNode,
   type MergeResolution,
+  type ModelSettings,
   type ModelState,
   type OpenEnd,
   type RebaseCommandsResult,
+  type SettingsMergeResult,
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
@@ -243,10 +247,18 @@ export interface MergeBranchesSpec {
   readonly changedOnOurs?: readonly string[];
   /** Optional per-element or per-field conflict resolutions supplied by the agent or reviewer. */
   readonly resolutions?: readonly MergeResolution[];
+  /** Optional base `ModelSettings` for key-level three-way settings merge. */
+  readonly baseSettings?: ModelSettings;
+  /** Optional target (`ours`) `ModelSettings`; defaults to `ours.settings` or the live working model's `settings` when settings merge is requested. */
+  readonly oursSettings?: ModelSettings;
+  /** Optional incoming (`theirs`) `ModelSettings` for key-level three-way settings merge. */
+  readonly theirsSettings?: ModelSettings;
 }
 
 export interface MergeBranchesReport extends ThreeWayMerge {
   readonly clean: boolean;
+  /** Present when `baseSettings`, `oursSettings`, or `theirsSettings` is supplied. */
+  readonly settings?: SettingsMergeResult;
 }
 
 export interface RebaseCommandsSpec {
@@ -277,6 +289,12 @@ function asElementMap(src: ModelState | ElementSnapshotMap, label: string, helpe
   return "elements" in src && typeof (src as ModelState).revision === "number"
     ? (src as ModelState).elements
     : (src as ElementSnapshotMap);
+}
+
+function settingsOfSnapshot(src: ModelState | ElementSnapshotMap | undefined): ModelSettings | undefined {
+  return src && "settings" in src && typeof (src as ModelState).revision === "number"
+    ? (src as ModelState).settings
+    : undefined;
 }
 
 function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): ElementId[] {
@@ -369,7 +387,7 @@ export const checks = {
   openEnds(ctx: ScriptContext, spec: OpenEndsSpec = {}): OpenEndsReport {
     return onWorkingWithTouched(ctx, "checks.openEnds", (model, touchedIds) => evaluateOpenEnds(model, spec, touchedIds));
   },
-  /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
+  /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits (and optional `ModelSettings` via `threeWayMergeSettings`) and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
     const runMerge = (model: ModelState): MergeBranchesReport => {
       const baseMap = asElementMap(spec.base, "base", "checks.mergeBranches");
@@ -382,7 +400,23 @@ export const checks = {
         spec.resolutions && spec.resolutions.length > 0
           ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
           : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
-      return { ...merged, clean: merged.conflicts.length === 0 };
+      const mergeSettings =
+        spec.baseSettings !== undefined || spec.oursSettings !== undefined || spec.theirsSettings !== undefined;
+      const settings: SettingsMergeResult | undefined = mergeSettings
+        ? threeWayMergeSettings(
+            spec.baseSettings ?? settingsOfSnapshot(spec.base) ?? DEFAULT_SETTINGS,
+            spec.oursSettings ?? (spec.ours !== undefined ? settingsOfSnapshot(spec.ours) : model.settings) ?? DEFAULT_SETTINGS,
+            spec.theirsSettings ?? settingsOfSnapshot(spec.theirs) ?? DEFAULT_SETTINGS,
+            spec.resolutions ?? [],
+          )
+        : undefined;
+      const conflicts = settings?.conflict ? [...merged.conflicts, settings.conflict] : merged.conflicts;
+      return {
+        ...merged,
+        conflicts,
+        ...(settings ? { settings } : {}),
+        clean: conflicts.length === 0,
+      };
     };
     // A partial read can omit an existing record; that is not a deletion.
     return spec.ours === undefined

@@ -60,7 +60,7 @@ Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `element_id`
 
 ### bim_validation_issues
 
-Model invariant issues (broken links, mismatched sizes, invalid slopes/values) with element IDs and revision. Does not report unconnected part connectors or open run ends — call checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }) in bim_run_script.
+Model invariant issues (element IDs, revision). Use checks.openEnds / checks.clashes for open ends.
 
 Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `limit`?
 

@@ -216,6 +216,19 @@ Find what is wrong with bim_validation_issues (a core read), then fix it in one 
 
 Uses: `ctx.calc`, `checks.clashes`, `checks.openEnds`, `ctx.edit`, `ctx.model`
 
+## Open ends and connector dispositions
+
+Task: open ends and connectors
+
+Audit open run ends and unconnected placed-part connectors with checks.openEnds(ctx), declare per-connector source/load/passthrough roles and openAsDesigned ports on custom parts, and mark intentionally open ports on placed parts with parts.setConnectorDisposition.
+
+1. Call checks.openEnds(ctx) (or checks.clashes(ctx, { ruleset: "issue" })) to inspect every open run end and unconnected part connector across duct, pipe, and electrical domains.
+2. On custom part definitions, pass explicit role ("source" | "load" | "passthrough") on PartBuilder.connector and PartBuilder.connectorAt so flow and load propagation classify equipment inlets as loads and discharge ports as sources, and pass openAsDesigned: true on ports intentionally open to atmosphere or space.
+3. On placed parts, mark intentionally open ports via parts.setConnectorDisposition(ctx, partId, connectorId, { status: "open_as_designed" | "capped" | "future", reason }), or pass null to clear an instance disposition so open-end checks inspect it again.
+4. bim_inspect_network also returns openConnectors on placed parts showing each free port and its disposition.
+
+Uses: `checks.openEnds`, `parts.setConnectorDisposition`, `PartBuilder.connector`, `PartBuilder.connectorAt`, `checks.clashes`
+
 ## Imports
 
 Task: imports

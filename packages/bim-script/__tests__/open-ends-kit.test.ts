@@ -7,17 +7,32 @@
  * - `parts.part(...).connector(..., { role, openAsDesigned })` emits per-connector role & openAsDesigned.
  * - `validationIssues(model)` honestly scopes itself to `model_invariants` with a pointer to `checks.openEnds`.
  */
-import { DEFAULT_SETTINGS, builtinPartType, executeCommand, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import {
+  DEFAULT_SETTINGS,
+  MODEL_SETTINGS_MERGE_ID,
+  builtinPartType,
+  executeCommand,
+  type BimElement,
+  type ModelSettings,
+  type ModelState,
+  type Revision,
+} from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES, validationIssues } from "@permitzip/bim-sync";
 import {
+  building,
+  checkScriptOutput,
   checks,
   defineScript,
+  kitDeclarations,
   parts,
+  queryKitNamespace,
+  referenceTopic,
   routes,
   runScript,
   sliceModel,
   units,
+  type MergeBranchesReport,
   type OpenEndsReport,
 } from "../src";
 
@@ -160,5 +175,227 @@ describe("#844 checks.openEnds, parts.setConnectorDisposition & honest validatio
     const def = out.types[0]?.definition;
     expect(def?.connectors.find((c) => c.id === "inlet")).toMatchObject({ role: "load" });
     expect(def?.connectors.find((c) => c.id === "discharge")).toMatchObject({ role: "passthrough", openAsDesigned: true });
+  });
+
+  it("PartBuilder.connectorAt forwards role and openAsDesigned to PartTypeDefinition", async () => {
+    const script = defineScript({
+      kind: "part",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        const p = parts.part("Fan Coil", { type: "400 CFM", category: "mechanical_equipment" });
+        p.box({ length: units.in(36), width: units.in(20), height: units.in(12) });
+        p.connectorAt({
+          id: "supply",
+          label: "Supply",
+          domain: "duct",
+          systemKind: "supply_air",
+          shape: "rect",
+          width: units.in(14),
+          height: units.in(8),
+          at: [units.in(18), units.in(0), units.in(6)],
+          facing: "front",
+          flowDirection: "out",
+          role: "source",
+        });
+        p.connectorAt({
+          id: "cw_in",
+          label: "Chilled water in",
+          domain: "pipe",
+          systemKind: "hydronic_supply",
+          shape: "round",
+          diameter: units.in(0.75),
+          at: [units.in(-18), units.in(-4), units.in(6)],
+          facing: "back",
+          flowDirection: "in",
+          role: "load",
+        });
+        p.connectorAt({
+          id: "bypass",
+          label: "Bypass",
+          domain: "duct",
+          systemKind: "return_air",
+          shape: "rect",
+          width: units.in(10),
+          height: units.in(6),
+          at: [units.in(0), units.in(10), units.in(6)],
+          facing: "left",
+          role: "passthrough",
+          openAsDesigned: true,
+        });
+        ctx.parts.define("custom:fan-coil", p.build());
+      },
+    });
+    const out = await runScript(script, {
+      slice: sliceModel(baseModel(), {}, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:part-at-role",
+    });
+    expect(out.kind).toBe("part_types");
+    if (out.kind !== "part_types") return;
+    const def = out.types[0]?.definition;
+    expect(def?.connectors.find((c) => c.id === "supply")).toMatchObject({ role: "source" });
+    expect(def?.connectors.find((c) => c.id === "cw_in")).toMatchObject({ role: "load" });
+    expect(def?.connectors.find((c) => c.id === "bypass")).toMatchObject({ role: "passthrough", openAsDesigned: true });
+  });
+
+  it("discovers connector role, open ends, connector disposition, building.setUnitSystem, and checks.mergeBranches settings in reference & declarations", () => {
+    const partsRole = queryKitNamespace("parts", "role");
+    expect(partsRole).not.toBeNull();
+    expect(partsRole?.compact).toBe(false);
+    expect(partsRole?.functions.map((f) => f.name)).toEqual(
+      expect.arrayContaining(["PartBuilder.connector", "PartBuilder.connectorAt"]),
+    );
+
+    expect(referenceTopic("open ends")).toMatchObject({
+      kind: "recipe",
+      name: "Open ends and connector dispositions",
+      task: "open ends and connectors",
+    });
+    expect(referenceTopic("connector disposition")).toMatchObject({
+      kind: "recipe",
+      name: "Open ends and connector dispositions",
+    });
+    expect(referenceTopic("connector role")).toMatchObject({
+      kind: "recipe",
+      name: "Open ends and connector dispositions",
+      uses: expect.arrayContaining(["PartBuilder.connector", "PartBuilder.connectorAt"]),
+    });
+    expect(referenceTopic("building.setUnitSystem")).toMatchObject({
+      kind: "function",
+      name: "building.setUnitSystem",
+    });
+    expect(referenceTopic("checks.mergeBranches")).toMatchObject({
+      kind: "function",
+      name: "checks.mergeBranches",
+      signature: expect.stringContaining("baseSettings?: ModelSettings"),
+    });
+    // Exact ctx.edit commands and unknown strings stay null so command lookup & did-you-mean keep working.
+    expect(referenceTopic("lock_elements")).toBeNull();
+    expect(referenceTopic("no such thing at all")).toBeNull();
+
+    const decls = kitDeclarations();
+    expect(decls).toContain('export type ConnectorRole = "source" | "load" | "passthrough"');
+    expect(decls).toContain("export interface ConnectorOnFace extends ConnectorSpec");
+    expect(decls).toContain("export interface ConnectorAtSpec extends ConnectorSpec");
+    expect(decls).toContain("export interface ModelSettings");
+    expect(decls).toContain("export interface SettingsMergeResult");
+    expect(decls).toContain('setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void');
+  });
+
+  it("building.setUnitSystem no-ops when unchanged and emits set_model_unit_system when switching", async () => {
+    const model = baseModel();
+    const noopScript = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      run(ctx) {
+        building.setUnitSystem(ctx, "imperial");
+        ctx.report("noop", true);
+      },
+    });
+    const noopOut = await runScript(noopScript, {
+      slice: sliceModel(model, { levels: true }, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:unit-noop",
+    });
+    expect(noopOut.kind).toBe("edits");
+    if (noopOut.kind === "edits") {
+      expect(noopOut.steps).toBe(0);
+      expect(noopOut.batches).toEqual([]);
+    }
+
+    const switchScript = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      run(ctx) {
+        building.setUnitSystem(ctx, "metric");
+        // Second call to metric in the same script sees the updated working copy and no-ops.
+        building.setUnitSystem(ctx, "metric");
+      },
+    });
+    const switchOut = await runScript(switchScript, {
+      slice: sliceModel(model, { levels: true }, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:unit-switch",
+    });
+    expect(switchOut.kind).toBe("edits");
+    if (switchOut.kind !== "edits") return;
+    expect(switchOut.steps).toBe(1);
+    expect(switchOut.batches[0]?.commands).toEqual([
+      { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" },
+    ]);
+    const checked = checkScriptOutput(model, switchOut, { features: FEATURES, pictures: false });
+    expect(checked.ok).toBe(true);
+  });
+
+  it("checks.mergeBranches merges ModelSettings via threeWayMergeSettings and supports resolutions", async () => {
+    const baseSettings: ModelSettings = { ...DEFAULT_SETTINGS, unitSystem: "imperial" };
+    const oursDisjoint: ModelSettings = { ...baseSettings, strictProvenance: true };
+    const theirsDisjoint: ModelSettings = { ...baseSettings, unitSystem: "metric" };
+
+    const oursConflict: ModelSettings = { ...baseSettings, minStraightMm: 200 };
+    const theirsConflict: ModelSettings = { ...baseSettings, minStraightMm: 250 };
+
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      run(ctx) {
+        const cleanMerge = checks.mergeBranches(ctx, {
+          base: {},
+          ours: {},
+          theirs: {},
+          baseSettings,
+          oursSettings: oursDisjoint,
+          theirsSettings: theirsDisjoint,
+        });
+        const conflictMerge = checks.mergeBranches(ctx, {
+          base: {},
+          ours: {},
+          theirs: {},
+          baseSettings,
+          oursSettings: oursConflict,
+          theirsSettings: theirsConflict,
+        });
+        const resolvedMerge = checks.mergeBranches(ctx, {
+          base: {},
+          ours: {},
+          theirs: {},
+          baseSettings,
+          oursSettings: oursConflict,
+          theirsSettings: theirsConflict,
+          resolutions: [{ elementId: MODEL_SETTINGS_MERGE_ID, field: "minStraightMm", choose: "theirs" }],
+        });
+        ctx.report("cleanMerge", cleanMerge);
+        ctx.report("conflictMerge", conflictMerge);
+        ctx.report("resolvedMerge", resolvedMerge);
+      },
+    });
+
+    const out = await runScript(script, {
+      slice: sliceModel(baseModel(), { levels: true }, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:merge-settings",
+    });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") return;
+
+    const cleanMerge = out.report?.find((r) => r.label === "cleanMerge")?.value as MergeBranchesReport;
+    const conflictMerge = out.report?.find((r) => r.label === "conflictMerge")?.value as MergeBranchesReport;
+    const resolvedMerge = out.report?.find((r) => r.label === "resolvedMerge")?.value as MergeBranchesReport;
+
+    expect(cleanMerge.clean).toBe(true);
+    expect(cleanMerge.settings?.conflict).toBeNull();
+    expect(cleanMerge.settings?.nextSettings).toMatchObject({ strictProvenance: true, unitSystem: "metric" });
+
+    expect(conflictMerge.clean).toBe(false);
+    expect(conflictMerge.settings?.conflict).toMatchObject({ elementId: MODEL_SETTINGS_MERGE_ID, kind: "both_modified" });
+    expect(conflictMerge.conflicts.some((c) => c.elementId === MODEL_SETTINGS_MERGE_ID)).toBe(true);
+
+    expect(resolvedMerge.clean).toBe(true);
+    expect(resolvedMerge.settings?.conflict).toBeNull();
+    expect(resolvedMerge.settings?.nextSettings).toMatchObject({ minStraightMm: 250 });
   });
 });
