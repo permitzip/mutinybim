@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BimElement, ModelDiffSummary, RebaseConflict } from '@permitzip/bim-kernel'
 
 export interface QueuedAgentProposal {
@@ -45,11 +45,17 @@ export function useAgentProposalQueue(modelId: string | null, enabled = false): 
   const [error, setError] = useState<string | null>(null)
   const lastJsonRef = useRef<string>('')
   const missingRef = useRef(false)
+  // The model the queue is for now. A reply that comes back after the person
+  // opened another model belongs to the old one and is dropped unread.
+  const currentRef = useRef<string | null>(enabled ? modelId : null)
 
   const refresh = useCallback(async () => {
     if (!enabled || !modelId || missingRef.current || typeof fetch !== 'function') return
+    const asked = modelId
+    const stillCurrent = () => currentRef.current === asked
     try {
-      const res = await fetch(`/api/dev/proposals?model=${encodeURIComponent(modelId)}`, { cache: 'no-store' })
+      const res = await fetch(`/api/dev/proposals?model=${encodeURIComponent(asked)}`, { cache: 'no-store' })
+      if (!stillCurrent()) return
       if (res.status === 404) {
         missingRef.current = true
         setAvailable(false)
@@ -61,19 +67,29 @@ export function useAgentProposalQueue(modelId: string | null, enabled = false): 
       }
       if (!res.ok) throw new Error(`Proposal queue returned ${res.status}`)
       const raw = await res.text()
+      if (!stillCurrent()) return
       setAvailable(true)
       // Avoid replacing React state on identical 5s polls so sheet diff views keep zoom/pan intact.
       if (raw !== lastJsonRef.current) {
         lastJsonRef.current = raw
         const data = JSON.parse(raw) as { proposals?: QueuedAgentProposal[] }
-        setProposals(Array.isArray(data.proposals) ? data.proposals : [])
+        // Only this model's proposals: one for another model must never be drawn over this one.
+        setProposals(Array.isArray(data.proposals) ? data.proposals.filter((p) => p.modelId === asked) : [])
       }
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not reach proposal queue.')
+      if (stillCurrent()) setError(err instanceof Error ? err.message : 'Could not reach proposal queue.')
     } finally {
-      setLoading(false)
+      if (stillCurrent()) setLoading(false)
     }
+  }, [enabled, modelId])
+
+  useLayoutEffect(() => {
+    // Opening another model drops the last one's proposals at once, before its first reply.
+    currentRef.current = enabled ? modelId : null
+    lastJsonRef.current = ''
+    setProposals([])
+    setError(null)
   }, [enabled, modelId])
 
   useEffect(() => {

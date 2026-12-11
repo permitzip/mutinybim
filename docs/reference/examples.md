@@ -386,6 +386,45 @@ export default defineScript({
 });
 ```
 
+## Proof a printed sheet against the model
+
+A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.
+
+Run it: `npm run example -- print-proof`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/print-proof.ts`](../../packages/bim-script/examples/print-proof.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Print Proof: put a plan on a sheet, then check the printed sheet against the model.
+ * A storage room drawn in the middle of an office prints its name and number on top of the
+ * office's, so the proof reports two collisions. Nothing is changed to fix it: the report says where.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const square = (x: number, y: number, w: number) => [
+  { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y + w) }, { x: units.ft(x), y: units.ft(y + w) },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Print a plan on a sheet and proof it against the model");
+    ctx.note({ publicNote: "Two rooms' labels print on the same spot; Print Proof names them and where they land on the paper." });
+    const level = building.level(ctx, { name: "Proof Level", elevation: units.ft(0) });
+    building.space(ctx, { level, number: "101", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "102", name: "Storage", outline: square(6, 6, 4) });
+    const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48 });
+    const sheet = documents.sheet(ctx, { number: "A-901", name: "PRINT PROOF SAMPLE", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
+    const proof = documents.proofSheet(ctx, sheet, { labelsOnly: true });
+    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s)`, proof);
+  },
+});
+```
+
 ## Bind reviewed project and contract identifiers
 
 A synthetic native cover and index title block, with separate identifiers and an explicit administrative signature-field exception that never names a signer.
@@ -3409,7 +3448,7 @@ export default defineScript({
 
 ## Wall-to-roof junctions
 
-Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: ["junctions"] }), then verifies both repairs.
+Checks an uncovered span in plan with checks.clashReport({ types: ["junctions"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.
 
 Run it: `npm run example -- wall-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-junctions.ts`](../../packages/bim-script/examples/wall-junctions.ts).
 
@@ -3417,8 +3456,8 @@ Run it: `npm run example -- wall-junctions`, or paste it to an assistant connect
 /**
  * Checks two explicitly roof-bound walls with `checks.clashReport`.
  * A flat roof stops 8 ft short in plan. Extending it clears the coverage warning.
- * A gable roof covers its wall in plan, but the wall top falls 150 mm short at the
- * off-center ridge. Binding a wall segment to each side of the ridge clears that finding.
+ * A gable roof's ridge is 1500 mm along a wall, off its middle: bound to the roof, the
+ * wall top follows both slopes up to the ridge, so the clearance check finds nothing.
  *
  * Run locally with `npm run example -- wall-junctions`.
  */
@@ -3513,14 +3552,9 @@ export default defineScript({
     // Keep the gable separate from the flat-roof example. Kernel coordinates are in millimetres.
     const gableRoofId = "roof-gable";
     const gableWallId = "wall-gable";
-    const secondWallId = "wall-gable-east";
-    const ridgeMm = 1500;
-    const line = (fromMm: number, toMm: number) => ({
-      kind: "line" as const, start: { x: fromMm, y: 10000 }, end: { x: toMm, y: 10000 },
-    });
     const roofLevel = ctx.model.get(l2);
     if (roofLevel.kind !== "level") throw new Error("Expected the roof level.");
-    const bindToGable = { to: "roof", elementId: gableRoofId } as const;
+    // The ridge runs across the wall at x = 1500 mm, halfway across the roof (x -4000 to 7000), not over the wall's middle.
     ctx.edit({
       type: "create_element", kind: "architecture.roof", elementId: gableRoofId, levelId: l2,
       placement: { kind: "area", outline: [{ x: -4000, y: 9000 }, { x: 7000, y: 9000 },
@@ -3530,30 +3564,18 @@ export default defineScript({
     });
     ctx.edit({
       type: "create_element", kind: "wall", elementId: gableWallId, levelId: l1,
-      placement: line(0, 6000), size: { thicknessMm: 200 }, topSurface: bindToGable,
+      placement: { kind: "line", start: { x: 0, y: 10000 }, end: { x: 6000, y: 10000 } },
+      size: { thicknessMm: 200 }, topSurface: { to: "roof", elementId: gableRoofId },
     });
 
-    // The single wall's top reaches 4400 mm at the ridge. The roof underside there is 4550 mm.
-    ctx.report("Before binding each side of the ridge", checks.clashReport(ctx, {
+    // The wall's top rises to the ridge (4550 mm, 1500 mm along it) and falls to its east end: nothing to report.
+    const gableWall = ctx.model.get(gableWallId);
+    ctx.report("Wall top under the gable", gableWall.kind === "wall" ? gableWall.bodyProfile : null);
+    ctx.report("Off-centre gable ridge", checks.clashReport(ctx, {
       ids: [gableWallId], types: ["junctions"], detail: "full",
     }));
-
-    // Keep the same roof and wall footprint. Giving each segment an end under the ridge
-    // lets the wall binding follow both roof slopes through that point.
-    ctx.edit({
-      type: "set_element_placement", elementId: gableWallId,
-      placement: { ...line(0, ridgeMm), levelId: l1, startOffsetMm: 0, endOffsetMm: 0,
-        lateral: "center", vertical: "bottom", topSurface: bindToGable },
-    });
-    ctx.edit({
-      type: "create_element", kind: "wall", elementId: secondWallId, levelId: l1,
-      placement: line(ridgeMm, 6000), size: { thicknessMm: 200 }, topSurface: bindToGable,
-    });
-    ctx.report("After binding each side of the ridge", checks.clashReport(ctx, {
-      ids: [gableWallId, secondWallId], types: ["junctions"], detail: "full",
-    }));
     if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
-      ctx.note({ publicNote: "Demonstrated and verified repairs for roof coverage in plan and clearance at an off-center gable ridge." });
+      ctx.note({ publicNote: "Demonstrated and verified the repair for roof coverage in plan, and clearance at an off-center gable ridge." });
     }
     ctx.label("Wall-to-roof junction check and repair");
   },
@@ -3616,60 +3638,6 @@ export default defineScript({
       ctx.note({ publicNote: "Demonstrated the wall-base clearance check on a raised slab and corrected the wall head while preserving the designed offset." });
     }
     ctx.label("Check and correct a wall-to-slab junction");
-  },
-});
-```
-
-## Wall head below a named slab
-
-Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.
-
-Run it: `npm run example -- wall-top-slab-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-top-slab-clearance.ts`](../../packages/bim-script/examples/wall-top-slab-clearance.ts).
-
-```ts
-/**
- * A low wall stops 20 mm below its named slab. Lower the slab until the wall
- * cannot follow, inspect the clearance finding, then restore the design.
- *
- * Run locally with `npm run example -- wall-top-slab-clearance`.
- */
-import { building, checks, defineScript, units } from "@permitzip/bim-script";
-
-const { mm } = units;
-
-export default defineScript({
-  kind: "layout",
-  reads: { levels: true, kinds: ["wall", "slab"] },
-  parameters: {},
-  run(ctx) {
-    const wallLevel = building.level(ctx, { id: "slab-head-wall-level", name: "Low wall base", elevation: mm(3680) });
-    const slabLevel = building.level(ctx, { id: "slab-head-slab-level", name: "Overhead slab", elevation: mm(4000) });
-    const slabId = building.floor(ctx, {
-      id: "slab-head-slab", level: slabLevel, thickness: mm(200),
-      points: [
-        { x: mm(102500), y: mm(-500) }, { x: mm(109500), y: mm(-500) },
-        { x: mm(109500), y: mm(500) }, { x: mm(102500), y: mm(500) },
-      ],
-    });
-    const wallId = building.wall(ctx, {
-      id: "slab-head-wall", level: wallLevel, thickness: mm(200),
-      from: { x: mm(103000), y: mm(0) }, to: { x: mm(109000), y: mm(0) },
-      top: { to: "structure above", elementId: slabId, offset: mm(-20) },
-    });
-    const report = () => checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
-    ctx.report("Before lowering the slab", report());
-
-    // The new underside is at 3680 mm. The target would be below the wall base, so the head stays at 3780 mm.
-    ctx.edit({ type: "update_level", levelId: slabLevel, elevationMm: 3880 });
-    ctx.report("After lowering the slab", report());
-
-    ctx.edit({ type: "update_level", levelId: slabLevel, elevationMm: 4000 });
-    ctx.report("After restoring the slab", report());
-
-    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
-      ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
-    }
-    ctx.label("Check the wall head below its slab");
   },
 });
 ```
