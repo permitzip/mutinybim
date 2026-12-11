@@ -731,4 +731,57 @@ describe("bim-script rendering kit", () => {
       expect("glbBase64" in noB64).toBe(false);
     });
   });
+
+  describe("layerSets and setLayerSet", () => {
+    it("lists registered kernel.material_layer_set assemblies and assigns material.layer_set driving face resolution", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads: { levels: true, kinds: ["wall"] },
+        parameters: {},
+        run(ctx) {
+          const all = rendering.layerSets(ctx);
+          const cedar = rendering.layerSets(ctx, { query: "cedar" });
+          ctx.report("counts", { all: all.length, cedar: cedar.length, firstId: cedar[0]?.id, r: cedar[0]?.rImperial });
+
+          const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.m(0) });
+          const wallId = building.wall(ctx, {
+            id: "w-ls-1",
+            level: lv,
+            from: { x: units.m(0), y: units.m(0) },
+            to: { x: units.m(6), y: units.m(0) },
+            height: units.m(3),
+            thickness: units.mm(254),
+          });
+          rendering.setLayerSet(ctx, wallId, "architecture.ext_wall_cedar_rainscreen");
+          ctx.report("wallId", wallId);
+        },
+      });
+
+      const base = emptyModel("layer-sets-assign");
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:rendering-layer-sets",
+      });
+      const counts = (out.report ?? []).find((r) => r.label === "counts")?.value as {
+        all: number;
+        cedar: number;
+        firstId: string;
+        r: number;
+      };
+      const wallId = (out.report ?? []).find((r) => r.label === "wallId")?.value as string;
+      expect(counts.all).toBeGreaterThanOrEqual(8);
+      expect(counts.cedar).toBeGreaterThanOrEqual(1);
+      expect(counts.firstId).toBe("architecture.ext_wall_cedar_rainscreen");
+      expect(counts.r).toBeGreaterThan(10);
+
+      const model = applyOutput(base, out);
+      const wall = model.elements[wallId] as Wall;
+      expect(wall).toBeDefined();
+      expect(wall.values?.["material.layer_set"]).toBe("architecture.ext_wall_cedar_rainscreen");
+      const faces = resolveElementFaceMaterials(model, wall);
+      expect(faces.exterior?.id).toBe("architecture.cedar_siding");
+      expect(faces.interior?.id).toBe("architecture.plaster_warm");
+    });
+  });
 });

@@ -744,12 +744,15 @@ export const RESERVED_BASE_FRAGMENT_TEXTURES = 10;
 
 export function computeSpotTextureBudget(opts: {
   readonly maxTextures?: number;
+  readonly directionalShadowCount?: number;
   readonly requestedSpotShadows?: number;
   readonly iesProjection?: boolean;
   readonly requestedIesMaps?: number;
 }): { readonly maxSpotShadows: number; readonly maxIesSpotMaps: number } {
   const maxTex = Math.max(8, Math.floor(opts.maxTextures ?? 16));
-  const available = Math.max(0, maxTex - RESERVED_BASE_FRAGMENT_TEXTURES);
+  // RESERVED_BASE_FRAGMENT_TEXTURES already includes 1 directional sun shadow map; extra CSM cascades consume 1 sampler each.
+  const extraDirShadows = Math.max(0, Math.round(opts.directionalShadowCount ?? 1) - 1);
+  const available = Math.max(0, maxTex - RESERVED_BASE_FRAGMENT_TEXTURES - extraDirShadows);
   const wantShadows = Math.max(0, Math.min(4, Math.round(opts.requestedSpotShadows ?? 0)));
   const wantIes = opts.iesProjection ? Math.max(0, Math.min(3, Math.round(opts.requestedIesMaps ?? 2))) : 0;
 
@@ -888,9 +891,11 @@ export class SceneLightingController {
     readonly iesProjection?: boolean;
     readonly maxIesSpotMaps?: number;
     readonly maxTextures?: number;
+    readonly directionalShadowCount?: number;
   }): void {
     const budget = computeSpotTextureBudget({
       maxTextures: opts.maxTextures,
+      directionalShadowCount: opts.directionalShadowCount,
       requestedSpotShadows: opts.maxSpotShadows,
       iesProjection: opts.iesProjection,
       requestedIesMaps: opts.maxIesSpotMaps,

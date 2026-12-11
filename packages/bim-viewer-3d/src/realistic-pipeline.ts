@@ -12,6 +12,27 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_REALISTIC_RENDER_STYLE, type RenderStyleDef } from "./render-style-point";
 export { DEFAULT_REALISTIC_RENDER_STYLE } from "./render-style-point";
 export { sampleIesCookieAlpha, buildIesSpotTexture } from "./ies-cookie";
+export {
+  SunCsmController,
+  resolveCsmConfig,
+  DEFAULT_CSM_CASCADES,
+  DEFAULT_CSM_MAX_FAR_M,
+  MIN_CSM_TEXTURES,
+  type CsmConfigOptions,
+  type ResolvedCsmConfig,
+  type SunCsmSyncOptions,
+} from "./csm-shadows";
+export {
+  HdriEnvironmentLoader,
+  buildProceduralHdriTexture,
+  isSafeHdriUri,
+  parseBuiltInHdriPreset,
+  BUILT_IN_HDRI_PRESETS,
+  type BuiltInHdriPreset,
+  type HdriApplyEnvironmentOptions,
+  type HdriLoadAndApplyOptions,
+} from "./hdri-environment";
+import { HdriEnvironmentLoader, isSafeHdriUri } from "./hdri-environment";
 import {
   registerRenderBackend,
   type RenderBackend,
@@ -172,6 +193,7 @@ export class PhysicalSkyController {
   private readonly envCache = new Map<string, THREE.WebGLRenderTarget>();
   private pmrem: THREE.PMREMGenerator | null = null;
   private pmremRenderer: THREE.WebGLRenderer | null = null;
+  private hdriLoader: HdriEnvironmentLoader | null = null;
   private disposed = false;
 
   private ensureSky(): Sky {
@@ -322,8 +344,24 @@ export class PhysicalSkyController {
     sunDirectionFromAngles(config.sunAzimuthDeg, params.elevationDeg, this.sunVec);
     applyAtmosphericUniforms(sky, params, this.sunVec, params.showSunDisc);
 
-    this.lastPresetVisible = params.visible;
-    sky.visible = this.userVisible && params.visible;
+    const useHdri = style.environment === "hdri" && Boolean(style.environmentMapUri && isSafeHdriUri(style.environmentMapUri));
+    const showSkyDome = params.visible && !(useHdri && style.environmentAsBackground === true);
+    this.lastPresetVisible = showSkyDome;
+    sky.visible = this.userVisible && showSkyDome;
+
+    if (useHdri && style.environmentMapUri) {
+      if (!this.hdriLoader) this.hdriLoader = new HdriEnvironmentLoader();
+      const intensity = style.environmentIntensity ?? Math.min(config.envIntensity * 0.85, 0.75);
+      void this.hdriLoader.apply({
+        renderer,
+        scene,
+        uri: style.environmentMapUri,
+        intensity,
+        rotationDeg: style.environmentRotationDeg ?? 0,
+        asBackground: style.environmentAsBackground === true,
+      });
+      return;
+    }
 
     const envTexture = this.getOrBakeEnvironment(renderer, config, style, params, this.sunVec);
     if (style.environment === "none") {
@@ -331,7 +369,12 @@ export class PhysicalSkyController {
     } else if (envTexture) {
       scene.environment = envTexture;
       // Keep physical sky IBL balanced with direct sun + hemisphere fill so white walls retain shadow depth.
-      scene.environmentIntensity = style.environment === "room" ? config.envIntensity : Math.min(config.envIntensity * 0.72, 0.52);
+      scene.environmentIntensity =
+        style.environmentIntensity ??
+        (style.environment === "room" ? config.envIntensity : Math.min(config.envIntensity * 0.72, 0.52));
+      if (scene.environmentRotation && typeof scene.environmentRotation.y === "number") {
+        scene.environmentRotation.y = ((style.environmentRotationDeg ?? 0) * Math.PI) / 180;
+      }
     }
   }
 
@@ -367,6 +410,10 @@ export class PhysicalSkyController {
       this.pmrem = null;
     }
     this.pmremRenderer = null;
+    if (this.hdriLoader) {
+      this.hdriLoader.dispose();
+      this.hdriLoader = null;
+    }
   }
 }
 

@@ -644,53 +644,54 @@ function synthesizePatternBuffers(
           }
         }
       } else if (variant === "terrazzo") {
-        sobelStrength = 1.05;
-        normalScale = 0.45;
+        sobelStrength = 0.85;
+        normalScale = 0.32;
         for (let y = 0; y < size; y++) {
           const v = y / size;
           for (let x = 0; x < size; x++) {
             const u = x / size;
-            const coarse = periodicVoronoi(u, v, 14, 401);
-            const fine = periodicVoronoi(u + 0.21, v + 0.37, 28, 409);
-            const binderNoise = (periodicFbm(u, v, 16, 16, 3, 419) - 0.5) * 10;
+            // Fine honed architectural terrazzo chips (~10–25 mm across a 1.5 m tile)
+            const coarse = periodicVoronoi(u, v, 44, 401);
+            const fine = periodicVoronoi(u + 0.21, v + 0.37, 88, 409);
+            const binderNoise = (periodicFbm(u, v, 24, 24, 3, 419) - 0.5) * 8;
 
-            const isCoarseChip = coarse.f1 < 0.24 && coarse.cellId > 0.38;
-            const isFineChip = !isCoarseChip && fine.f1 < 0.23 && fine.cellId > 0.32;
+            const isCoarseChip = coarse.f1 < 0.19 && coarse.cellId > 0.44;
+            const isFineChip = !isCoarseChip && fine.f1 < 0.18 && fine.cellId > 0.38;
 
             let r = br + binderNoise;
             let g = bg + binderNoise;
-            let b = bb + binderNoise * 0.9;
-            let h = 148 + binderNoise * 0.6;
-            let rough = 228 + binderNoise * 0.8;
+            let b = bb + binderNoise * 0.92;
+            let h = 148 + binderNoise * 0.5;
+            let rough = 224 + binderNoise * 0.8;
             let occ = 248;
 
             if (isCoarseChip || isFineChip) {
               const cid = isCoarseChip ? coarse.cellId : fine.cellId;
-              const chipEdge = smoothstep(0.01, 0.05, isCoarseChip ? coarse.edge : fine.edge);
-              if (cid > 0.82) {
+              const chipEdge = smoothstep(0.015, 0.055, isCoarseChip ? coarse.edge : fine.edge);
+              if (cid > 0.85) {
                 // Dark charcoal basalt fleck
-                r = lerp(r, 76, chipEdge);
-                g = lerp(g, 78, chipEdge);
-                b = lerp(b, 82, chipEdge);
-              } else if (cid > 0.66) {
-                // Warm ochre / sienna marble fleck
-                r = lerp(r, 184, chipEdge);
-                g = lerp(g, 152, chipEdge);
-                b = lerp(b, 114, chipEdge);
-              } else if (cid > 0.5) {
-                // Cool slate aggregate fleck
-                r = lerp(r, 148, chipEdge);
-                g = lerp(g, 154, chipEdge);
-                b = lerp(b, 158, chipEdge);
+                r = lerp(r, 94, chipEdge * 0.85);
+                g = lerp(g, 94, chipEdge * 0.85);
+                b = lerp(b, 92, chipEdge * 0.85);
+              } else if (cid > 0.70) {
+                // Warm travertine / taupe marble fleck
+                r = lerp(r, 194, chipEdge * 0.8);
+                g = lerp(g, 178, chipEdge * 0.8);
+                b = lerp(b, 154, chipEdge * 0.8);
+              } else if (cid > 0.54) {
+                // Muted dove-grey limestone fleck
+                r = lerp(r, 174, chipEdge * 0.78);
+                g = lerp(g, 174, chipEdge * 0.78);
+                b = lerp(b, 170, chipEdge * 0.78);
               } else {
                 // Bright ivory quartz chip
-                r = lerp(r, Math.min(248, br + 24), chipEdge);
-                g = lerp(g, Math.min(246, bg + 22), chipEdge);
-                b = lerp(b, Math.min(242, bb + 18), chipEdge);
+                r = lerp(r, Math.min(246, br + 18), chipEdge * 0.82);
+                g = lerp(g, Math.min(244, bg + 16), chipEdge * 0.82);
+                b = lerp(b, Math.min(240, bb + 14), chipEdge * 0.82);
               }
-              h = lerp(136, 164, chipEdge);
-              rough = lerp(236, 174, chipEdge);
-              occ = lerp(222, 252, chipEdge);
+              h = lerp(140, 160, chipEdge);
+              rough = lerp(232, 172, chipEdge);
+              occ = lerp(228, 252, chipEdge);
             }
 
             setPixel(y * size + x, r, g, b, h, rough, occ);
@@ -1135,7 +1136,10 @@ export function proceduralPbrMaps(
 
   const constrained = getDeviceBudgets().tier === "constrained";
   const size = constrained ? 256 : 512;
-  const maxEntries = constrained ? 32 : 64;
+  // Keep capacity comfortably above a full multi-discipline model's active
+  // material palette (~70–120 materials) so live scene materials never get
+  // evicted mid-render.
+  const maxEntries = constrained ? 96 : 192;
   const variant = resolvePatternVariant(pattern, materialId);
   const key = `${pattern}:${variant}:${colorHex.toLowerCase()}:${size}`;
 
@@ -1190,9 +1194,12 @@ export function proceduralPbrMaps(
   while (PBR_CACHE.size > maxEntries) {
     const oldest = PBR_CACHE.keys().next();
     if (oldest.done) break;
-    const evicted = PBR_CACHE.get(oldest.value);
+    // Drop from the lookup cache without zeroing canvas backing stores: a live
+    // scene material may still hold references to the evicted textures, and
+    // zeroing img.width/height triggers WebGL `texSubImage2D: no canvas` /
+    // `glTexStorage2D` errors on the next frame. Full disposal happens in
+    // `clearPbrTextureCache()` on viewer teardown.
     PBR_CACHE.delete(oldest.value);
-    evicted?.release();
   }
 
   return set;

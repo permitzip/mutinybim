@@ -8,10 +8,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`rendering.materials`](#renderingmaterials): Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs) with optional pattern or search filter.
 - [`rendering.material`](#renderingmaterial): Looks up one registered PBR material by id or case-insensitive name/alias, returning null if unknown.
+- [`rendering.layerSets`](#renderinglayersets): Lists registered multi-layer material assemblies (`kernel.material_layer_set`) with total thickness, ISO 6946 R-value / U-value, and exterior/interior finish material ids.
 - [`rendering.setMaterial`](#renderingsetmaterial): Validates a registered material id and assigns `values["material.id"]` on one or more elements.
+- [`rendering.setLayerSet`](#renderingsetlayerset): Validates a registered `kernel.material_layer_set` id and assigns (or clears with null) `values["material.layer_set"]` on one or more elements, driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.
 - [`rendering.setFaceMaterials`](#renderingsetfacematerials): Assigns per-face PBR materials (exterior/interior wall faces, top/bottom slab faces, primary finish, and exteriorSide) on one or more elements.
-- [`rendering.attachVisualAsset`](#renderingattachvisualasset): Attaches a validated glTF/GLB visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
-- [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, fine detail, and exact eye/target camera coordinates (using typed Measure lengths).
+- [`rendering.attachVisualAsset`](#renderingattachvisualasset): Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
+- [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"` (physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, GTAO ambient occlusion, and calibrated PBR), fine detail, and exact eye/target camera coordinates.
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
 
@@ -68,6 +70,33 @@ export default defineScript({
 
 </details>
 
+## rendering.layerSets
+
+Lists registered multi-layer material assemblies (`kernel.material_layer_set`) with total thickness, ISO 6946 R-value / U-value, and exterior/interior finish material ids.
+
+```ts
+layerSets(ctx: ScriptContext, filter?: RenderingLayerSetFilter): readonly RenderingLayerSetInfo[]
+```
+
+Topics: rendering, assembly, layer set, envelope, r-value, u-value, wall, slab, roof
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sets = rendering.layerSets(ctx, { query: "cedar" });
+    ctx.report("Cedar assemblies", sets);
+  },
+});
+```
+
+</details>
+
 ## rendering.setMaterial
 
 Validates a registered material id and assigns `values["material.id"]` on one or more elements.
@@ -90,6 +119,34 @@ export default defineScript({
     const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
     const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });
     rendering.setMaterial(ctx, w, "architecture.plaster_warm");
+  },
+});
+```
+
+</details>
+
+## rendering.setLayerSet
+
+Validates a registered `kernel.material_layer_set` id and assigns (or clears with null) `values["material.layer_set"]` on one or more elements, driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.
+
+```ts
+setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void
+```
+
+Topics: rendering, assembly, layer set, multi-face, thermal, r-value, wall, slab, roof
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });
+    rendering.setLayerSet(ctx, w, "architecture.ext_wall_cedar_rainscreen");
   },
 });
 ```
@@ -130,13 +187,13 @@ export default defineScript({
 
 ## rendering.attachVisualAsset
 
-Attaches a validated glTF/GLB visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
+Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
 
 ```ts
 attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: RenderingVisualAssetSpec): void
 ```
 
-Topics: rendering, gltf, glb, visual asset, furniture, mesh, part_type, realistic
+Topics: rendering, gltf, glb, draco, ktx2, visual asset, furniture, mesh, part_type, realistic
 
 <details><summary>Example script</summary>
 
@@ -163,13 +220,13 @@ export default defineScript({
 
 ## rendering.realisticView
 
-Creates a saved perspective 3D view with `visualStyle: "realistic"`, fine detail, and exact eye/target camera coordinates (using typed Measure lengths).
+Creates a saved perspective 3D view with `visualStyle: "realistic"` (physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, GTAO ambient occlusion, and calibrated PBR), fine detail, and exact eye/target camera coordinates.
 
 ```ts
 realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 ```
 
-Topics: rendering, realistic, 3d view, camera, perspective, presentation
+Topics: rendering, realistic, photorealistic, hdri, exr, csm, shadow, shadows, cascaded shadows, sky, sun, 3d view, camera, perspective, presentation
 
 <details><summary>Example script</summary>
 

@@ -51,6 +51,12 @@ export interface RenderShadowDef {
   readonly maxSpotShadows?: number;
   /** Project IES angular beam profiles onto spotlight cookies when available. */
   readonly iesProjection?: boolean;
+  /** Enable Cascaded Shadow Maps (CSM) for the directional sun in realistic 3D views. */
+  readonly csm?: boolean;
+  /** Number of directional shadow cascades in [2, 4] (default 3). */
+  readonly csmCascades?: number;
+  /** Maximum shadow distance for CSM in metres (default 120). */
+  readonly csmMaxFarM?: number;
 }
 
 export interface RenderStyleDef {
@@ -70,8 +76,16 @@ export interface RenderStyleDef {
   readonly postProcess?: RenderPostProcessDef;
   /** Physical atmospheric sky dome or flat background color. */
   readonly sky?: RenderSkyDef;
-  /** Reflection environment source (`"sky"` = live sky PMREM, `"studio"` = softbox studio, `"room"` = interior room, `"none"`). */
-  readonly environment?: "studio" | "sky" | "room" | "none";
+  /** Reflection environment source (`"sky"` = live sky PMREM, `"hdri"` = custom/preset equirectangular HDRI, `"studio"` = softbox studio, `"room"` = interior room, `"none"`). */
+  readonly environment?: "studio" | "sky" | "room" | "hdri" | "none";
+  /** Optional `.hdr` or `.exr` URI (`https://`, `/...`, or `data:...`) or built-in preset (`"preset:overcast" | "preset:golden_hour" | "preset:studio"`) when `environment === "hdri"`. */
+  readonly environmentMapUri?: string;
+  /** Horizontal Y-axis rotation of the environment map in degrees (aligns HDRI sun with project true north). */
+  readonly environmentRotationDeg?: number;
+  /** Optional override for environment IBL intensity in [0, 3]. */
+  readonly environmentIntensity?: number;
+  /** When true and `environment === "hdri"`, also show the HDRI as the visible scene background. */
+  readonly environmentAsBackground?: boolean;
   /** Shadow and luminaire projection settings. */
   readonly shadows?: RenderShadowDef;
   /** When true, engage progressive multi-sample studio accumulation while the camera rests. */
@@ -85,7 +99,7 @@ export interface RenderStyleDef {
 export const DEFAULT_REALISTIC_RENDER_STYLE: RenderStyleDef = {
   id: "viewer.realistic",
   label: "Realistic PBR",
-  description: "Physical sky, PBR normal/roughness/AO maps, GTAO crevice shadows, IES light projection, and subtle optical bloom.",
+  description: "Physical sky, PBR normal/roughness/AO maps, GTAO crevice shadows, CSM sun shadows, IES light projection, and subtle optical bloom.",
   shading: "realistic",
   hideEdges: true,
   physicalMaterials: true,
@@ -108,6 +122,9 @@ export const DEFAULT_REALISTIC_RENDER_STYLE: RenderStyleDef = {
   shadows: {
     maxSpotShadows: 2,
     iesProjection: true,
+    csm: true,
+    csmCascades: 3,
+    csmMaxFarM: 120,
   },
   progressiveStudio: false,
 };
@@ -120,6 +137,7 @@ export const RENDER_STYLE_POINT = defineExtensionPoint<RenderStyleDef>({
 });
 
 const HEX = /^#[0-9a-f]{6}$/i;
+const SAFE_ENV_URI = /^(?:https:\/\/[^\s]+|\/[^\s]+|preset:[a-z0-9_-]+|data:application\/octet-stream;base64,[A-Za-z0-9+/=]+)$/;
 
 /** Problems with render-style rows, in words (pack conformance). */
 export function renderStyleRowProblems(items: readonly RenderStyleDef[]): string[] {
@@ -128,6 +146,15 @@ export function renderStyleRowProblems(items: readonly RenderStyleDef[]): string
     if (s.label.trim().length === 0) out.push(`render style ${s.id} has no label`);
     if (s.edges && !HEX.test(s.edges.color)) out.push(`render style ${s.id}: edge colour "${s.edges.color}" isn't #rrggbb`);
     if (s.background !== undefined && !HEX.test(s.background)) out.push(`render style ${s.id}: background "${s.background}" isn't #rrggbb`);
+    if (s.environmentMapUri !== undefined && !SAFE_ENV_URI.test(s.environmentMapUri)) {
+      out.push(`render style ${s.id}: environmentMapUri must be https://, /..., preset:<name>, or base64 data URI`);
+    }
+    if (s.environmentIntensity !== undefined && (!Number.isFinite(s.environmentIntensity) || s.environmentIntensity < 0 || s.environmentIntensity > 3)) {
+      out.push(`render style ${s.id}: environmentIntensity must be in [0, 3]`);
+    }
+    if (s.shadows?.csmCascades !== undefined && (!Number.isInteger(s.shadows.csmCascades) || s.shadows.csmCascades < 2 || s.shadows.csmCascades > 4)) {
+      out.push(`render style ${s.id}: csmCascades must be an integer in [2, 4]`);
+    }
     for (const m of s.materials ?? []) {
       if (!HEX.test(m.color)) out.push(`render style ${s.id}: colour "${m.color}" isn't #rrggbb`);
       for (const [k, v] of [["opacity", m.opacity], ["roughness", m.roughness], ["metalness", m.metalness]] as const) if (v !== undefined && !(v >= 0 && v <= 1)) out.push(`render style ${s.id}: ${k} must be between 0 and 1`);

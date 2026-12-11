@@ -18,7 +18,7 @@ import { GameWalkController } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetManager } from "./visual-assets";
-import type { PhysicalSkyController } from "./realistic-pipeline";
+import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
@@ -329,6 +329,8 @@ export class ModelViewer3D {
   private activeBackend: RenderBackend | null = null;
   private activeBackendId: string | null = null;
   private physicalSky: PhysicalSkyController | null = null;
+  private sunCsm: SunCsmController | null = null;
+  private readonly csmSunDirScratch = new THREE.Vector3();
   private realisticModulePromise: Promise<typeof import("./realistic-pipeline")> | null = null;
   private visualAssetManager: VisualAssetManager | null = null;
   private visualAssetModulePromise: Promise<typeof import("./visual-assets")> | null = null;
@@ -792,6 +794,9 @@ export class ModelViewer3D {
     this.renderDirty = false;
     let handled = false;
     if (this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle) {
+      if (this.sunCsm?.isActive()) {
+        this.sunCsm.update();
+      }
       handled = this.activeBackend.render({
         renderer: this.renderer,
         scene: this.scene,
@@ -1819,18 +1824,34 @@ export class ModelViewer3D {
     return this.visualAssetModulePromise;
   }
 
+  private patchSceneMaterialsForCsm(): void {
+    const csm = this.sunCsm;
+    if (!csm || !csm.isActive()) return;
+    for (const entry of this.materials.values()) csm.setupMaterial(entry.material);
+    this.visualAssetRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) csm.setupMaterial(m);
+    });
+  }
+
   private syncRealisticPipeline(): void {
     const active = this.mode === "3d" && this.visualStyle === "realistic" && !this.disposed;
     if (!active) {
-      if (this.physicalSky) {
-        this.physicalSky.setVisible(false);
+      const hadCsm = this.sunCsm?.isActive() ?? false;
+      if (this.sunCsm) {
+        this.sunCsm.dispose();
+        this.sunCsm = null;
+      }
+      if (this.physicalSky || hadCsm) {
+        this.physicalSky?.setVisible(false);
         this.lightingController?.apply(this.lightingController.getPreset(), {
           is3d: this.mode === "3d",
           shadowsEnabled: this.shadowsEnabled,
           renderQuality: this.renderQuality,
         });
       }
-      this.lightingController?.setRealisticOptions({ maxSpotShadows: 0, iesProjection: false });
+      this.lightingController?.setRealisticOptions({ maxSpotShadows: 0, iesProjection: false, directionalShadowCount: 1 });
       this.activeBackend?.resetAccumulation();
       return;
     }
@@ -1859,9 +1880,54 @@ export class ModelViewer3D {
       const preset = this.lightingController?.getPreset() ?? "noon";
       const cfg = SCENE_LIGHTING_PRESETS[preset];
       this.physicalSky.sync(this.renderer, this.scene, cfg, style);
+
       const maxTextures = this.renderer.capabilities?.maxTextures ?? 16;
+      const csmCfg = mod.resolveCsmConfig({
+        enabled: style.shadows?.csm !== false && this.shadowsEnabled && cfg.sunShadows && cfg.sunIntensity > 0.05,
+        cascades: style.shadows?.csmCascades,
+        maxFarM: style.shadows?.csmMaxFarM,
+        quality: this.renderQuality,
+        isPerspective: this.projection === "perspective",
+        maxTextures,
+      });
+
+      let csmActive = false;
+      if (csmCfg.active) {
+        if (!this.sunCsm) this.sunCsm = new mod.SunCsmController();
+        const az = (cfg.sunAzimuthDeg * Math.PI) / 180;
+        const el = (Math.max(4, Math.min(85, cfg.sunElevationDeg)) * Math.PI) / 180;
+        const horiz = Math.cos(el);
+        this.csmSunDirScratch.set(Math.cos(az) * horiz, Math.sin(el), Math.sin(az) * horiz).normalize();
+        csmActive = this.sunCsm.sync({
+          scene: this.scene,
+          camera: this.perspective,
+          sunDirection: this.csmSunDirScratch,
+          sunColorHex: cfg.sunColorHex,
+          sunIntensity: cfg.sunIntensity,
+          cascades: csmCfg.cascades,
+          maxFarM: csmCfg.maxFarM,
+          shadowMapSize: csmCfg.shadowMapSize,
+          enabled: true,
+        });
+        if (csmActive) {
+          if (this.sunLight) {
+            this.sunLight.castShadow = false;
+            this.sunLight.intensity = 0;
+          }
+          this.patchSceneMaterialsForCsm();
+        }
+      } else if (this.sunCsm) {
+        this.sunCsm.dispose();
+        this.sunCsm = null;
+        if (this.sunLight) {
+          this.sunLight.intensity = cfg.sunIntensity;
+          this.sunLight.castShadow = this.shadowsEnabled && cfg.sunShadows && this.renderQuality !== "draft";
+        }
+      }
+
       this.lightingController?.setRealisticOptions({
         maxTextures,
+        directionalShadowCount: csmActive ? (this.sunCsm?.cascadeCount() ?? csmCfg.cascades) : 1,
         maxSpotShadows: this.renderQuality === "draft" ? 0 : (style.shadows?.maxSpotShadows ?? (this.renderQuality === "high" ? 3 : 2)),
         iesProjection: style.shadows?.iesProjection ?? true,
         maxIesSpotMaps: this.renderQuality === "draft" ? 0 : 2,
@@ -1933,6 +1999,7 @@ export class ModelViewer3D {
         if (this.disposed || mesh.parent !== this.nativeRoot) return;
         if (!this.visualAssetManager) {
           this.visualAssetManager = new mod.VisualAssetManager();
+          this.visualAssetManager.configureDecoders(this.renderer);
         }
         this.visualAssetManager.mount(
           this.visualAssetRoot,
@@ -1953,6 +2020,7 @@ export class ModelViewer3D {
                 }
                 this.visualFallbackMeshes.set(s.elementId, tracked);
               }
+              this.patchSceneMaterialsForCsm();
             }
             this.renderDirty = true;
           },
@@ -2297,6 +2365,7 @@ export class ModelViewer3D {
     this.controls.update(0);
     for (const { model } of this.references.values()) model.useCamera(to);
     void this.fragments.update(true);
+    this.syncRealisticPipeline();
     for (const listener of this.cameraListeners) listener();
   }
 
@@ -2386,6 +2455,7 @@ export class ModelViewer3D {
     const active = this.mode === "3d" && enabled && this.renderQuality !== "draft";
     if (this.sunLight) this.sunLight.castShadow = active;
     if (this.groundShadowPlane) this.groundShadowPlane.visible = active;
+    this.syncRealisticPipeline();
     this.invalidateShadows();
   }
 
@@ -3939,6 +4009,8 @@ export class ModelViewer3D {
     this.gameWalk.dispose();
     this.activeBackend?.dispose();
     this.activeBackend = null;
+    this.sunCsm?.dispose();
+    this.sunCsm = null;
     this.physicalSky?.dispose();
     this.physicalSky = null;
     this.visualAssetManager?.dispose();

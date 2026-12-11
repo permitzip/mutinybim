@@ -3234,6 +3234,17 @@ export interface RenderingMaterialInfo {
   readonly emissive?: string; readonly emissiveIntensity?: number; readonly textures?: RenderingMaterialTextureMaps;
 }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; }
+export interface RenderingLayerSetFilter { readonly query?: string; }
+export interface RenderingMaterialLayer {
+  readonly materialId: string; readonly thicknessMm: number;
+  readonly function?: "structure" | "substrate" | "insulation" | "membrane" | "air_gap" | "finish" | string;
+}
+export interface RenderingLayerSetInfo {
+  readonly id: string; readonly name: string; readonly totalThicknessMm: number;
+  readonly rImperial: number; readonly uValueImperial: number;
+  readonly exteriorMaterialId?: string; readonly interiorMaterialId?: string;
+  readonly layers: readonly RenderingMaterialLayer[];
+}
 export interface RenderingFaceMaterialsSpec {
   readonly primary?: string; readonly exterior?: string; readonly interior?: string;
   readonly top?: string; readonly bottom?: string; readonly exteriorSide?: "left" | "right";

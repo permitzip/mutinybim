@@ -3,18 +3,25 @@ import {
   MATERIAL_EXTERIOR_ID_KEY,
   MATERIAL_ID_KEY,
   MATERIAL_INTERIOR_ID_KEY,
+  MATERIAL_LAYER_SET_KEY,
   MATERIAL_PATTERNS,
   MATERIAL_TOP_ID_KEY,
+  allMaterialLayerSets,
   allMaterials,
   asElementId,
+  assemblyThermalSummary,
   boxOf,
   containsPoint,
   elementsOfKind,
+  layerSetThicknessMm,
+  materialLayerSetOf,
   materialOf,
   partVisualAssetSchema,
   spaceOutlines,
   type Discipline,
   type MaterialDef,
+  type MaterialLayer,
+  type MaterialLayerSet,
   type MaterialPattern,
   type MaterialTextureMaps,
   type ModelState,
@@ -231,14 +238,36 @@ export interface GlbExportSummaryResult {
   readonly truncated: boolean;
 }
 
+/** Plain JSON-serializable summary of a registered `kernel.material_layer_set` assembly. */
+export interface RenderingLayerSetInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly totalThicknessMm: number;
+  readonly rImperial: number;
+  readonly uValueImperial: number;
+  readonly exteriorMaterialId?: string;
+  readonly interiorMaterialId?: string;
+  readonly layers: readonly MaterialLayer[];
+}
+
+/** Optional filter for `rendering(ctx).layerSets(filter)`. */
+export interface LayerSetFilter {
+  /** Case-insensitive substring filter over layer-set id, name, or member material ids. */
+  readonly query?: string;
+}
+
 /** Strongly-typed script-first rendering API bound to a `ScriptContext`. */
 export interface RenderingKit {
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
   materials(filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   /** Looks up one registered material by id or case-insensitive name/alias (or `null`). */
   material(id: string): RenderingMaterialInfo | null;
+  /** Lists registered `kernel.material_layer_set` assemblies with total thickness, R-value, and exterior/interior finish ids. */
+  layerSets(filter?: LayerSetFilter): readonly RenderingLayerSetInfo[];
   /** Validates `materialId` against registered materials and assigns `values["material.id"]`. */
   setMaterial(elementIds: string | readonly string[], materialId: string): void;
+  /** Validates `layerSetId` against registered `kernel.material_layer_set` assemblies and assigns (or clears with `null`) `values["material.layer_set"]`. */
+  setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void;
   /** Validates every supplied material id and assigns per-face material keys and/or `material.exterior_side`. */
   setFaceMaterials(elementIds: string | readonly string[], faces: FaceMaterialsSpec): void;
   /** Validates and attaches a glTF/GLB `visualAsset` to an existing `part_type` while preserving all connectors, params, and parametric fallback geometry. */
@@ -257,6 +286,10 @@ export interface RenderingKit {
 
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
   pattern: true,
+  query: true,
+});
+
+const LAYER_SET_FILTER_OPTIONS = knownOptionKeys<LayerSetFilter>({
   query: true,
 });
 
@@ -674,6 +707,39 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return found ? toMaterialInfo(found) : null;
   }
 
+  function toLayerSetInfo(set: MaterialLayerSet): RenderingLayerSetInfo {
+    const thermal = assemblyThermalSummary(set);
+    const outer = set.layers[0]?.materialId;
+    const inner = set.layers[set.layers.length - 1]?.materialId;
+    return {
+      id: set.id,
+      name: set.name ?? set.id,
+      totalThicknessMm: Math.round(layerSetThicknessMm(set) * 100) / 100,
+      rImperial: Math.round(thermal.rImperial * 100) / 100,
+      uValueImperial: Math.round(thermal.uValueImperial * 1000) / 1000,
+      ...(outer ? { exteriorMaterialId: outer } : {}),
+      ...(inner ? { interiorMaterialId: inner } : {}),
+      layers: set.layers,
+    };
+  }
+
+  function layerSets(filter?: LayerSetFilter): readonly RenderingLayerSetInfo[] {
+    if (filter !== undefined) {
+      assertKnownOptions(filter, LAYER_SET_FILTER_OPTIONS, "rendering.layerSets");
+    }
+    const query = filter?.query?.trim().toLowerCase() ?? "";
+    const list = allMaterialLayerSets();
+    const out: RenderingLayerSetInfo[] = [];
+    for (const set of list) {
+      if (query) {
+        const hay = `${set.id} ${set.name ?? ""} ${set.layers.map((l) => l.materialId).join(" ")}`.toLowerCase();
+        if (!hay.includes(query)) continue;
+      }
+      out.push(toLayerSetInfo(set));
+    }
+    return out;
+  }
+
   function setMaterial(elementIds: string | readonly string[], materialId: string): void {
     const ids = normalizeElementIds(elementIds, "rendering.setMaterial");
     const resolved = requireMaterial(ctx, materialId, "rendering.setMaterial");
@@ -681,6 +747,37 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       type: "set_element_values",
       elementIds: ids,
       values: { [MATERIAL_ID_KEY]: resolved.id },
+    });
+  }
+
+  function setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void {
+    const ids = normalizeElementIds(elementIds, "rendering.setLayerSet");
+    if (layerSetId === null) {
+      ctx.edit({
+        type: "set_element_values",
+        elementIds: ids,
+        values: { [MATERIAL_LAYER_SET_KEY]: null },
+      });
+      return;
+    }
+    const trimmed = layerSetId.trim();
+    if (!trimmed) {
+      throw new ScriptRunError("rendering.setLayerSet requires a non-empty layerSetId or null.");
+    }
+    const found = materialLayerSetOf(trimmed);
+    if (!found) {
+      const available = allMaterialLayerSets()
+        .slice(0, 12)
+        .map((s) => s.id)
+        .join(", ");
+      throw new ScriptRunError(
+        `rendering.setLayerSet: unknown layer set "${layerSetId}". Registered layer sets include: ${available || "(none)"}.`,
+      );
+    }
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: ids,
+      values: { [MATERIAL_LAYER_SET_KEY]: found.id },
     });
   }
 
@@ -953,7 +1050,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   return {
     materials,
     material,
+    layerSets,
     setMaterial,
+    setLayerSet,
     setFaceMaterials,
     attachVisualAsset,
     realisticView,
@@ -966,7 +1065,9 @@ export interface RenderingNamespace {
   (ctx: ScriptContext): RenderingKit;
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null;
+  layerSets(ctx: ScriptContext, filter?: LayerSetFilter): readonly RenderingLayerSetInfo[];
   setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void;
+  setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void;
   setFaceMaterials(ctx: ScriptContext, elementIds: string | readonly string[], faces: FaceMaterialsSpec): void;
   attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: VisualAssetSpec): void;
   realisticView(ctx: ScriptContext, spec: RealisticViewSpec): string;
@@ -980,7 +1081,7 @@ export interface RenderingNamespace {
  * Script-first photorealistic rendering kit.
  *
  * Works both as a standard kit namespace (`rendering.materials(ctx)`,
- * `rendering.setFaceMaterials(ctx, ...)`, `rendering.realisticView(ctx, ...)`)
+ * `rendering.setLayerSet(ctx, ...)`, `rendering.setFaceMaterials(ctx, ...)`, `rendering.realisticView(ctx, ...)`)
  * and as a bound factory (`rendering(ctx).materials()`).
  */
 export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
@@ -990,8 +1091,14 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null {
     return createRenderingKit(ctx).material(id);
   },
+  layerSets(ctx: ScriptContext, filter?: LayerSetFilter): readonly RenderingLayerSetInfo[] {
+    return createRenderingKit(ctx).layerSets(filter);
+  },
   setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void {
     createRenderingKit(ctx).setMaterial(elementIds, materialId);
+  },
+  setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void {
+    createRenderingKit(ctx).setLayerSet(elementIds, layerSetId);
   },
   setFaceMaterials(ctx: ScriptContext, elementIds: string | readonly string[], faces: FaceMaterialsSpec): void {
     createRenderingKit(ctx).setFaceMaterials(elementIds, faces);

@@ -1,6 +1,17 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import type { PartVisualAsset } from "@permitzip/bim-kernel";
+
+/** Optional decoder base paths for Draco-compressed geometry and KTX2 Basis-Universal textures inside `.glb` assets. */
+export interface VisualAssetDecoderConfig {
+  readonly dracoDecoderPath?: string;
+  readonly ktx2TranscoderPath?: string;
+}
+
+const DEFAULT_DRACO_DECODER_PATH = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
+const DEFAULT_KTX2_TRANSCODER_PATH = "https://unpkg.com/three@0.187.0/examples/jsm/libs/basis/";
 
 /**
  * Pure glTF 2.0 binary (`.glb`) procedural mesh builder, base64 data-URI
@@ -549,14 +560,70 @@ function attachClonedAsset(
  */
 export class VisualAssetManager {
   private readonly loader = new GLTFLoader();
+  private dracoLoader: DRACOLoader | null = null;
+  private ktx2Loader: KTX2Loader | null = null;
   private readonly cache = new Map<string, THREE.Group>();
   private readonly inflight = new Map<string, Promise<THREE.Group | null>>();
   private readonly maxEntries: number;
   private disposed = false;
 
-  constructor(maxEntries = MAX_CACHED_ASSETS) {
+  constructor(maxEntries = MAX_CACHED_ASSETS, decoderConfig?: VisualAssetDecoderConfig) {
     this.maxEntries = Math.max(1, Math.floor(maxEntries));
     this.loader.setCrossOrigin("anonymous");
+    if (decoderConfig) {
+      this.configureDecoders(undefined, decoderConfig);
+    }
+  }
+
+  /**
+   * Attach Draco geometry and KTX2 Basis-Universal texture decoders to the
+   * underlying `GLTFLoader`. Both decoders load lazily only when a `.glb`
+   * declares `KHR_draco_mesh_compression` or `KHR_texture_basisu`, adding zero
+   * runtime overhead to uncompressed or procedural assets.
+   */
+  configureDecoders(renderer?: THREE.WebGLRenderer, config?: VisualAssetDecoderConfig): void {
+    if (this.disposed) return;
+    const dracoPath = config?.dracoDecoderPath ?? DEFAULT_DRACO_DECODER_PATH;
+    if (!this.dracoLoader) {
+      try {
+        const draco = new DRACOLoader();
+        draco.setDecoderPath(dracoPath);
+        this.loader.setDRACOLoader(draco);
+        this.dracoLoader = draco;
+      } catch {
+        this.dracoLoader = null;
+      }
+    } else if (config?.dracoDecoderPath) {
+      this.dracoLoader.setDecoderPath(config.dracoDecoderPath);
+    }
+
+    const ktx2Path = config?.ktx2TranscoderPath ?? DEFAULT_KTX2_TRANSCODER_PATH;
+    if (renderer) {
+      try {
+        if (!this.ktx2Loader) {
+          const ktx2 = new KTX2Loader();
+          ktx2.setTranscoderPath(ktx2Path);
+          ktx2.detectSupport(renderer);
+          this.loader.setKTX2Loader(ktx2);
+          this.ktx2Loader = ktx2;
+        } else {
+          if (config?.ktx2TranscoderPath) this.ktx2Loader.setTranscoderPath(config.ktx2TranscoderPath);
+          this.ktx2Loader.detectSupport(renderer);
+        }
+      } catch {
+        // Headless or software WebGL without compressed texture extensions simply skips KTX2.
+      }
+    }
+  }
+
+  /** True when Draco mesh decompression is attached to the loader. */
+  hasDracoDecoder(): boolean {
+    return this.dracoLoader !== null;
+  }
+
+  /** True when KTX2 Basis-Universal texture transcoding is attached to the loader. */
+  hasKtx2Decoder(): boolean {
+    return this.ktx2Loader !== null;
   }
 
   /**
@@ -599,7 +666,7 @@ export class VisualAssetManager {
     return holder;
   }
 
-  /** Dispose all cached prototype scenes and their GPU geometries, materials, and textures. */
+  /** Dispose all cached prototype scenes, decoder pools, and their GPU geometries, materials, and textures. */
   dispose(): void {
     this.disposed = true;
     this.inflight.clear();
@@ -607,6 +674,10 @@ export class VisualAssetManager {
       disposeSceneResources(scene);
     }
     this.cache.clear();
+    this.dracoLoader?.dispose();
+    this.dracoLoader = null;
+    this.ktx2Loader?.dispose();
+    this.ktx2Loader = null;
   }
 
   private getCached(uri: string): THREE.Group | null {

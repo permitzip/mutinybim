@@ -8,7 +8,9 @@ export {
   MATERIAL_CUT_HATCHES,
   MATERIAL_SURFACE_HATCHES,
   MATERIAL_POINT,
+  MATERIAL_LAYER_SET_POINT,
   materialRowProblems,
+  materialLayerSetRowProblems,
   type MaterialDef,
   type MaterialTextureMaps,
   type MaterialPattern,
@@ -17,6 +19,9 @@ export {
 } from "./contract";
 export {
   allMaterials,
+  allMaterialLayerSets,
+  materialLayerSetCatalogue,
+  materialLayerSetOf,
   materialOf,
   parseHexColor,
   materialCutGrey,

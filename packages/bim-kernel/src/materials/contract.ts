@@ -1,4 +1,5 @@
 import { defineExtensionPoint } from "../packs/contract";
+import type { MaterialLayerSet } from "../types";
 
 /**
  * Element/type value key pointing to a registered material id (`kernel.material`).
@@ -222,6 +223,46 @@ export function materialRowProblems(items: readonly MaterialDef[]): string[] {
       }
       if (item.textures.normalScale !== undefined && (!Number.isFinite(item.textures.normalScale) || item.textures.normalScale < 0 || item.textures.normalScale > 4)) {
         out.push(`material ${item.id} textures.normalScale must be in [0, 4]`);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Shared ordered material-layer assemblies contributed by add-ons
+ * (`kernel.material_layer_set` v1). Any pack registers multi-layer assemblies
+ * here so 3D per-face finishes, thermal calculations, 2D section cuts, and
+ * quantity takeoffs all read one source of truth.
+ */
+export const MATERIAL_LAYER_SET_POINT = defineExtensionPoint<MaterialLayerSet>({
+  id: "kernel.material_layer_set",
+  version: 1,
+  label: "Material layer sets",
+  idOf: (row) => row.id,
+});
+
+export function materialLayerSetRowProblems(items: readonly MaterialLayerSet[]): string[] {
+  const out: string[] = [];
+  for (const item of items) {
+    if (typeof item.id !== "string" || item.id.trim().length === 0) {
+      out.push("material layer set has no id");
+      continue;
+    }
+    if (!Array.isArray(item.layers) || item.layers.length === 0) {
+      out.push(`material layer set ${item.id} has no layers`);
+      continue;
+    }
+    for (let i = 0; i < item.layers.length; i++) {
+      const layer = item.layers[i]!;
+      if (typeof layer.materialId !== "string" || layer.materialId.trim().length === 0) {
+        out.push(`material layer set ${item.id} layer ${i + 1} has no materialId`);
+      }
+      if (typeof layer.thicknessMm !== "number" || !Number.isFinite(layer.thicknessMm) || layer.thicknessMm < 0) {
+        out.push(`material layer set ${item.id} layer ${i + 1} thicknessMm must be >= 0`);
+      }
+      if (layer.function !== undefined && typeof layer.function !== "string") {
+        out.push(`material layer set ${item.id} layer ${i + 1} function must be a string`);
       }
     }
   }

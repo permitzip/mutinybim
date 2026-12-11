@@ -5,8 +5,15 @@ import {
   DEFAULT_SETTINGS,
   MATERIAL_EXTERIOR_ID_KEY,
   MATERIAL_INTERIOR_ID_KEY,
+  MATERIAL_LAYER_SET_KEY,
+  MATERIAL_LAYER_SET_POINT,
   MATERIAL_POINT,
+  materialLayerSetOf,
+  materialOf,
+  resolveElementFaceMaterials,
   type BimElement,
+  type MaterialDef,
+  type MaterialLayerSet,
   type ModelState,
   type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
@@ -347,5 +354,111 @@ describe("Realistic rendering & Game Walk performance / GPU safety gates", () =>
     expect(partSolids.some((s) => s.materialId === "architecture.marble_carrara")).toBe(true);
     expect(partSolids.some((s) => s.materialId === "architecture.brass_brushed")).toBe(true);
     expect(elapsedMs).toBeLessThan(500);
+  });
+
+  it("resolves 50,000 material and layer-set lookups in O(1) via packSet.memo (< 150 ms)", () => {
+    const mats: MaterialDef[] = [];
+    const sets: MaterialLayerSet[] = [];
+    for (let i = 0; i < 120; i++) {
+      mats.push({
+        id: `trade.mat_${i}`,
+        name: `Trade Material ${i}`,
+        color: "#b0b8c0",
+        roughness: 0.55,
+        metalness: 0.1,
+      });
+    }
+    for (let i = 0; i < 40; i++) {
+      sets.push({
+        id: `trade.assembly_${i}`,
+        name: `Trade Assembly ${i}`,
+        layers: [
+          { materialId: `trade.mat_${i % 120}`, thicknessMm: 20, function: "finish" },
+          { materialId: `trade.mat_${(i + 1) % 120}`, thicknessMm: 100, function: "structure" },
+          { materialId: `trade.mat_${(i + 2) % 120}`, thicknessMm: 16, function: "finish" },
+        ],
+      });
+    }
+    const pack = definePack(
+      {
+        id: "trade",
+        name: "Perf Material Index",
+        version: "1.0.0",
+        kernel: PACK_CONTRACT_VERSION,
+      },
+      [
+        contribute(MATERIAL_POINT, mats),
+        contribute(MATERIAL_LAYER_SET_POINT, sets),
+      ],
+    );
+    const packSet = PackSet.create([pack]);
+    const model: ModelState = {
+      modelId: "perf-mat-index",
+      revision: 0 as ModelState["revision"],
+      elements: {
+        "w-ls": {
+          id: "w-ls",
+          kind: "wall",
+          version: 1,
+          levelId: "L1",
+          start: { x: 0, y: 0 },
+          end: { x: 5000, y: 0 },
+          heightMm: 3000,
+          thicknessMm: 200,
+          values: { [MATERIAL_LAYER_SET_KEY]: "trade.assembly_17" },
+        } as unknown as BimElement,
+      },
+      connections: [],
+      settings: DEFAULT_SETTINGS,
+    };
+
+    withPackSet(packSet, () => {
+      // Warm memoized index once
+      expect(materialOf("trade.mat_119")?.id).toBe("trade.mat_119");
+      expect(materialLayerSetOf("trade.assembly_17")?.id).toBe("trade.assembly_17");
+      const faces = resolveElementFaceMaterials(model, model.elements["w-ls"]!);
+      expect(faces.exterior?.id).toBe("trade.mat_17");
+      expect(faces.interior?.id).toBe("trade.mat_19");
+
+      const t0 = performance.now();
+      for (let i = 0; i < 50_000; i++) {
+        const m = materialOf(`trade.mat_${i % 120}`);
+        if (!m) throw new Error("missing material");
+      }
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(150);
+    });
+  });
+
+  it("keeps CSM (3 cascades) + PBR maps + spot shadows + IES strictly within WebGL2 MAX_TEXTURE_IMAGE_UNITS (16)", () => {
+    const budget = computeSpotTextureBudget({
+      maxTextures: 16,
+      requestedSpotShadows: 3,
+      iesProjection: true,
+      requestedIesMaps: 2,
+      directionalShadowCount: 3,
+    });
+    const extraDirectionalCascades = 2; // 3 cascades - 1 base directional shadow map
+    const maxTotalSamplers =
+      RESERVED_BASE_FRAGMENT_TEXTURES +
+      extraDirectionalCascades +
+      budget.maxSpotShadows +
+      budget.maxIesSpotMaps;
+    expect(maxTotalSamplers).toBeLessThanOrEqual(16);
+
+    const tightBudget = computeSpotTextureBudget({
+      maxTextures: 14,
+      requestedSpotShadows: 3,
+      iesProjection: true,
+      requestedIesMaps: 2,
+      directionalShadowCount: 3,
+    });
+    const tightTotal =
+      RESERVED_BASE_FRAGMENT_TEXTURES +
+      extraDirectionalCascades +
+      tightBudget.maxSpotShadows +
+      tightBudget.maxIesSpotMaps;
+    expect(tightTotal).toBeLessThanOrEqual(14);
+    expect(tightBudget.maxSpotShadows).toBeLessThanOrEqual(2);
   });
 });
