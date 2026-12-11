@@ -155,12 +155,16 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (there === "none") throw error;
       return there;
     }
+    // Which file this put created, taken before the copy (a failed copy closes the handle).
+    const mine = await created.stat().catch(() => null);
     try {
       await pipeline(createReadStream(partial), created.createWriteStream());
     } catch (error) {
-      // Only the file this put created.
+      // Remove the part this put wrote, but only while the key still holds the file it created:
+      // another put may have replaced it since.
       await created.close().catch(() => undefined);
-      await unlink(target).catch(() => undefined);
+      const there = await lstat(target).catch(() => null);
+      if (mine && there && mine.dev === there.dev && mine.ino === there.ino) await unlink(target).catch(() => undefined);
       throw error;
     }
     return "placed";

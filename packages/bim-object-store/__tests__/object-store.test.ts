@@ -169,6 +169,21 @@ describe("disk store", () => {
     expect(await readdir(path.join(dir, "store"))).toEqual(["once.txt"]);
   });
 
+  it("leaves nothing under the key when the copy without hard links fails", async () => {
+    const root = path.join(dir, "store");
+    const store = diskObjectStore(root, {
+      // No hard links, and the staged file is gone before the copy reads it.
+      link: async (staged) => {
+        await rm(staged);
+        throw Object.assign(new Error("hard links are not supported here"), { code: "EPERM" });
+      },
+    });
+    const result = await store.put("once.txt", bytes("first"), { ifAbsent: true });
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ _tag: "ObjectStoreUnavailable", operation: "put", detail: "the disk answered ENOENT" }) });
+    expect(await readdir(root)).toEqual([]);
+    expect(await store.put("once.txt", bytes("second"), { ifAbsent: true })).toEqual({ ok: false, error: expect.objectContaining({ _tag: "ObjectStoreUnavailable" }) });
+  });
+
   it("follows no symbolic link below its folder, and leaves links out of listings", async () => {
     const root = path.join(dir, "store");
     const outside = path.join(dir, "outside");
