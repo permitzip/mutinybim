@@ -22,7 +22,7 @@ import {
 } from "@permitzip/bim-library";
 import { bimFormulaEngine, bimUnitsCatalog } from "@permitzip/bim-library/bim-formula";
 import type { AgentSession } from "@permitzip/bim-sync";
-import { formatter, parseToSI, type DisplayOverride, type DisplayProfile, type Measure } from "@permitzip/bim-units";
+import { displayUnit, formatter, parseToSI, type DisplayOverride, type DisplayProfile, type Measure } from "@permitzip/bim-units";
 import { ensureFirstPartyAddOns, withPinnedPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { BUILTIN_LIST_IDS, BUILTIN_LIST_LABELS, builtinListDefinition, builtinListRegistry, type BuiltinListId } from "@permitzip/bim-editor/editor/schedules/builtin-lists";
 import { baseRevision, editIdempotencyKey, editResultBody, explain, failure, notSent, target, text, withSession, type Extra, type ResolveBimCaller } from "../runtime";
@@ -246,11 +246,17 @@ function cellText(column: RowSetColumn, def: ScheduleColumnDef | undefined, sche
   };
 }
 
-function columnSummary(c: RowSetColumn) {
+/** A column as bim_schedule_read lists it; `unit` is the unit its cells print in (`columnDisplay`), not the field's own. */
+function columnSummary(c: RowSetColumn, def: ScheduleColumnDef | undefined, schedule: ScheduleDefinitionV2, units: UnitSystem) {
+  let unit: string | undefined = c.unit;
+  if (c.quantityKind) {
+    const { profile, override } = columnDisplay(c, def, schedule, units);
+    unit = displayUnit(c.quantityKind, profile, override);
+  }
   return {
     id: c.id,
     heading: c.heading,
-    ...(c.unit ? { unit: c.unit } : {}),
+    ...(unit ? { unit } : {}),
     edit: c.writer ? c.writer.scope : null,
     ...(c.writer ? {} : c.lockedReason ? { locked: c.lockedReason } : {}),
     ...(c.childColumns ? { sub_columns: c.childColumns.map((s) => s.heading) } : {}),
@@ -280,7 +286,7 @@ function windowReport(rows: RowSet, def: ScheduleDefinitionV2, only: readonly st
     if (c && m) totals[id] = cellText(c, def.columns.find((d) => d.id === id), def, units)(m.value);
   }
   return {
-    columns: columns.map(columnSummary),
+    columns: columns.map((c) => columnSummary(c, def.columns.find((d) => d.id === c.id), def, units)),
     rows: out,
     ...(Object.keys(subRows).length > 0 ? { sub_rows: subRows } : {}),
     ...(Object.keys(totals).length > 0 ? { totals } : {}),

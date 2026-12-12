@@ -89,6 +89,16 @@ describe("bim_schedule_read follows the model's units", () => {
     expect(await lengths("imperial")).toEqual([`12'-6"`]);
   });
 
+  it("lists each column in the unit its cells print in, not the field's own unit", async () => {
+    const unitOf = async (modelId: string, def: Record<string, unknown>) => {
+      const body = bodyOf(await client.callTool({ name: "bim_schedule_read", arguments: { project_id: PROJECT, model_id: modelId, definition: def } }));
+      return (body.columns as { id: string; unit?: string }[]).map((c) => c.unit);
+    };
+    const pipes = { name: "Gas pipes", source: { kind: "classes", classes: ["mep.pipe"], includeSubclasses: true }, columns: [{ id: "gas.length", kind: "field", path: "gas.length" }, { id: "ft", kind: "field", path: "gas.length", unit: "ft" }] };
+    expect(await unitOf("metric", pipes)).toEqual(["mm", "ft"]);
+    expect(await unitOf("imperial", pipes)).toEqual(["ft", "ft"]);
+  });
+
   it("a profile the schedule names wins on a metric model", async () => {
     expect(await lengths("metric", { ...definition, display: { profile: PROFILE_US_FEET_INCHES.id } })).toEqual([`12'-6"`]);
   });
