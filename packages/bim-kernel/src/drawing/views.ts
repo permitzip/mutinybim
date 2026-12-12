@@ -2032,7 +2032,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     }
     if (!outline || outline.length < 3) continue;
     const rs = resolveTextStyle(model, "space_label");
-    const positioned = spaceLabelLines(model, space, centroidOf(outline), p.scale);
+    const positioned = spaceLabelLines(model, space, spaceLabelAnchor(outline), p.scale);
     if (positioned.length === 0) continue;
     const spaceTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, space));
     const styleObj = rs
@@ -2047,6 +2047,47 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
 function centroidOf(points: readonly Vec2[]): Vec2 {
   if (points.length === 0) return { x: 0, y: 0 };
   return scale(points.reduce((acc, q) => add(acc, q), { x: 0, y: 0 }), 1 / points.length);
+}
+
+/**
+ * Where a space's default label prints: the middle of its outline, kept inside
+ * the shape. The average of an outline's vertices falls outside a concave one
+ * (an L-shaped hall prints its name in the closet that sits in its cutout), so
+ * when that average is outside, the anchor moves to the nearest point inside
+ * the outline, found on a fixed grid so the same outline always prints in the
+ * same place. The drawn label, the editor hit target and Print Proof all read
+ * this one anchor.
+ */
+export function spaceLabelAnchor(outline: readonly Vec2[]): Vec2 {
+  const mid = centroidOf(outline);
+  if (outline.length < 3 || pointInPolygon(mid, outline)) return mid;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of outline) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const steps = 32;
+  let best: Vec2 | null = null;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < steps; i++) {
+    // Cell centres, so a candidate never sits on an outline edge.
+    const x = minX + ((maxX - minX) * (i + 0.5)) / steps;
+    for (let j = 0; j < steps; j++) {
+      const y = minY + ((maxY - minY) * (j + 0.5)) / steps;
+      if (!pointInPolygon({ x, y }, outline)) continue;
+      const distSq = (x - mid.x) ** 2 + (y - mid.y) ** 2;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        best = { x, y };
+      }
+    }
+  }
+  return best ?? mid;
 }
 
 /** Aligned dimension between two model points, offset to the left of a→b by `offset` model mm. */
@@ -4055,7 +4096,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       }
       if (!outline || outline.length < 3) continue;
       const text = [space.name.toUpperCase(), space.number].filter((x) => x.trim() !== "").join(" ");
-      pushHit(space.id, text, centroidOf(outline), 2.5, "auto", false);
+      pushHit(space.id, text, spaceLabelAnchor(outline), 2.5, "auto", false);
     }
   }
   for (const el of candidates) {
