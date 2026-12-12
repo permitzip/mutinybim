@@ -2,7 +2,7 @@
 
 import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SyncScheduleConnection, type ActorRef, type ScheduleTarget } from '@permitzip/bim-sync'
-import { createScheduleUnits, ScheduleColumnsSheet, ScheduleBuilder, ScheduleGrid, type BuilderSection, type ScheduleColumnStep, type ScheduleConnection as GridScheduleConnection, type ScheduleTarget as GridScheduleTarget } from '@permitzip/bim-schedules-ui'
+import { ScheduleColumnsSheet, ScheduleBuilder, ScheduleGrid, type BuilderSection, type ScheduleColumnStep, type ScheduleConnection as GridScheduleConnection, type ScheduleTarget as GridScheduleTarget } from '@permitzip/bim-schedules-ui'
 import { formulaEngine } from '@permitzip/bim-formula'
 import { scheduleStepsBetween } from '@permitzip/bim-kernel/schedules'
 import { toast } from 'sonner'
@@ -18,7 +18,7 @@ import { Button } from '../../ui/button'
 import { ArrowLeft, FileText, Printer, RotateCw } from 'lucide-react'
 import { Spinner } from '../../ui/spinner'
 import type { ModelSession } from '../model-session'
-import { KernelCellPlanner, scheduleGridProfile } from './schedule-planner'
+import { KernelCellPlanner, scheduleGridUnits } from './schedule-planner'
 import { useSchedulePrefsFrom } from './use-schedule-prefs'
 import { isTakeoffSchedule, PriceWith } from './PriceWith'
 import { ShowMainBeside } from '../branches/ShowMainBeside'
@@ -167,7 +167,7 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
   const library = useMemo(() => libraryPortFrom(firmLibrary), [firmLibrary])
   const definition = useMemo(() => (model ? viewScheduleDefinition(model, view.id) : null), [model, view.id])
   const unitSystem = unitSystemOf(model)
-  const gridUnits = useMemo(() => createScheduleUnits(scheduleGridProfile(definition, unitSystem)), [definition, unitSystem])
+  const gridUnits = useMemo(() => scheduleGridUnits(definition, unitSystem), [definition, unitSystem])
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [retryNonce, setRetryNonce] = useState(0)
   const columnFields = useMemo(() => (definition?.source.kind === 'classes' ? catalog.fieldsFor(definition.source.classes) : []), [catalog, definition])
