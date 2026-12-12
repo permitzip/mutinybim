@@ -216,6 +216,7 @@ const linkedSurfaceSourceSchema = z.object({
   label: z.string().max(400),
   elements: z.array(linkedSurfaceElementSchema).max(50_000),
   revision: z.string().max(200).optional(),
+  verifiedEmpty: z.literal(true).optional(),
 });
 
 /** For reading a slice a host sent (the runner's input). Elements and settings stay the kernel's to check when commands run. */

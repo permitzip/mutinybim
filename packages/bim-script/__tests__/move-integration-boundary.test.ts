@@ -3,7 +3,7 @@ import type { ModelState, PartTypeDefinition, PartVisualAsset } from "@permitzip
 import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { DEFAULT_ELEVATIONS, elementSolids } from "../../bim-viewer-3d/src/native-geometry";
-import { checks, defineScript, runScript, sliceModel, units } from "../src";
+import { checks, defineScript, modelSliceSchema, runScript, sliceModel, units } from "../src";
 
 const box:PartTypeDefinition={
   familyName:"Move integration",typeName:"Rectangular solid",category:"generic",typeParams:[],typeValues:{},instanceParams:[],
@@ -104,4 +104,23 @@ it("recomputes Clear → Blocked → Clear after accepted obstacle edits on the 
   expect(again.basis.revision).toBe(occupied.basis.revision+1);
   expect(again.basis.geometryKey).toBe(out.basis.geometryKey);
   expect(isMoveAnswerCurrent(out,again)).toBe(false);
+});
+
+it("an empty linked source survives host-to-runner serialization: unloaded stays Not proven, verified empty can read Clear", async () => {
+  const model = scene().head;
+  const viaRunner = async (source: { modelId: string; label: string; elements: []; revision: string; verifiedEmpty?: true }) => {
+    const slice = sliceModel(model, { all: true }, [], [], {}, { moveLinkInventoryComplete: true, linkedSources: [source] });
+    // The runner reads the slice from JSON and validates it, as bim_run_script does.
+    const parsed = modelSliceSchema.parse(JSON.parse(JSON.stringify(slice)));
+    const r = await runScript(proof, { slice: parsed, values: {}, scriptHash: "sha256:move-empty-source" });
+    if (r.report?.[0]?.label !== "answer") throw new Error(JSON.stringify(r));
+    return r.report[0].value as unknown as MoveAnswer;
+  };
+  const unloaded = await viaRunner({ modelId: "arch", label: "Architecture", elements: [], revision: "v7" });
+  const verified = await viaRunner({ modelId: "arch", label: "Architecture", elements: [], revision: "v7", verifiedEmpty: true });
+  expect(unloaded.state).toBe("not-proven");
+  expect(unloaded.unresolved).toContain("arch/$unloaded");
+  expect(verified.state).toBe("clear");
+  // Same link id, revision and empty body list, yet the receipts differ.
+  expect(verified.basis.geometryKey).not.toBe(unloaded.basis.geometryKey);
 });
