@@ -21,6 +21,7 @@ import {
   type Command,
   type ModelState,
 } from "../src";
+import { pointInPolygon } from "../src/drawing/polygon-clip";
 
 const NOW = () => "2026-11-08T00:00:00.000Z";
 let seq = 0;
@@ -79,5 +80,48 @@ describe("plans drawn for a discipline", () => {
     m = ok(m, { type: "set_view_properties", viewId: "v-all", props: { hiddenCategories: ["rooms"] } });
     expect(texts(m, "v-all")).not.toContain("TOILET ROOM");
     expect(texts(m, "v-all")).not.toContain("101");
+  });
+
+  it("keeps a concave space's default label inside its outline and leaves convex anchors put", () => {
+    const outline = (pairs: readonly (readonly [number, number])[]) => pairs.map(([x, y]) => ({ x, y }));
+    const hallOutline = outline([[0, 0], [6000, 0], [6000, 1500], [1500, 1500], [1500, 6000], [0, 6000]]);
+    const closetOutline = outline([[2000, 2000], [3000, 2000], [3000, 3000], [2000, 3000]]);
+    const rectHallOutline = outline([[0, 0], [6000, 0], [6000, 1500], [0, 1500]]);
+
+    let m: ModelState = { modelId: "m", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = ok(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    m = ok(m, { type: "create_space", spaces: [
+      { spaceId: "hall", levelId: "L1", name: "Hall", number: "101", outline: hallOutline },
+      { spaceId: "closet", levelId: "L1", name: "Closet", number: "102", outline: closetOutline },
+    ] });
+    m = ok(m, { type: "create_view", viewId: "plan", name: "Level 1", viewType: "floor_plan", props: { level: "Level 1", scale: 48 }, crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 6500 } } });
+
+    const labels = Object.fromEntries(
+      buildViewScene(m, "plan").scene.primitives
+        .filter((p) => p.kind === "text" && ["HALL", "CLOSET", "101", "102"].includes(p.text))
+        .map((p) => [p.text, p.at]),
+    );
+    expect(Object.keys(labels).sort()).toEqual(["101", "102", "CLOSET", "HALL"]);
+    expect(labels.HALL).not.toEqual(labels.CLOSET);
+
+    const hallAnchor = { x: labels.HALL.x, y: (labels.HALL.y + labels["101"].y) / 2 };
+    expect(pointInPolygon(hallAnchor, hallOutline)).toBe(true);
+    expect(pointInPolygon(hallAnchor, closetOutline)).toBe(false);
+
+    const closetAnchor = { x: labels.CLOSET.x, y: (labels.CLOSET.y + labels["102"].y) / 2 };
+    expect(closetAnchor).toEqual({ x: 2500, y: 2500 });
+
+    // Rectangle control keeps its existing (centroid) anchor.
+    let r: ModelState = { modelId: "r", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    r = ok(r, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    r = ok(r, { type: "create_space", spaces: [{ spaceId: "hall", levelId: "L1", name: "Hall", number: "101", outline: rectHallOutline }] });
+    r = ok(r, { type: "create_view", viewId: "plan", name: "Level 1", viewType: "floor_plan", props: { level: "Level 1", scale: 48 }, crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 6500 } } });
+    const rect = Object.fromEntries(
+      buildViewScene(r, "plan").scene.primitives
+        .filter((p) => p.kind === "text" && ["HALL", "101"].includes(p.text))
+        .map((p) => [p.text, p.at]),
+    );
+    const rectAnchor = { x: rect.HALL.x, y: (rect.HALL.y + rect["101"].y) / 2 };
+    expect(rectAnchor).toEqual({ x: 1500, y: 750 });
   });
 });
