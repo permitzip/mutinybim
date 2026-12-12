@@ -82,6 +82,10 @@ rule reads, so no existing rule's `version` moves.
 - `openings.access_gaps` (idea 371, first step; entry point `openings.accessGaps`): the doors with a card reader
   that none of the access levels a script names lets anyone through. It saves nothing, so every door is flagged or
   cleared exactly as before.
+- `openings.closure_label` (idea 358; entry point `openings.closureLabel`): a door's rating label and its door
+  hardware schedule cells in one shape, whatever way it opens (hinged, rolling, sliding or other). The rating is the
+  rating rule's own reading. The Showcase adds OP-5, a 45 min rolling door in the 1-hour wall. The shape lives in this
+  add-on for now; whether it belongs in the add-on contract, so another door add-on can fill it, is an open question.
 
 The read checks supplied level-to-door labels, not live access control. Give it non-personal, non-secret labels, not
 accounts, credential IDs, or schedules. The OP-101 example is linked from the `openings.access_gaps` reference topic.
@@ -99,7 +103,10 @@ reaches a host through the opt-in add-on list from #447 (see `docs/YOUR-FIRST-AD
    made-up doors (`OPENINGS_SHOWCASE_DOORS`: a stair exit, an electrified office door and an exterior door whose
    weathering states are lost), their hardware sets, and sheet OP-101 with the door hardware schedule. 0.9.0 adds
    OP-4 on a short wall 14 m south of the first: a base cabinet in its leaf swing raises the plan-overlap warning,
-   and a second cabinet just past its hinge stays clear. Called
+   and a second cabinet just past its hinge stays clear. 0.10.0 adds OP-5, a 45 min rolling door in the 1-hour wall:
+   the rating rule reads it like the hinged doors, and its only finding says pair hardware and leaf closing aren't
+   checked, since its operation doesn't say how many leaves it has. Sheet OP-101 also gets two notes, one on the rating
+   handover read and one on the access-gaps read. Called
    directly, `openingsShowcaseCommands({ levelId, elements })` takes `origin` and `idPrefix` to keep them clear of
    the host's own content. Batch 18: the example rating and exit tables go in once per model, under fixed ids, and
    only for a table type the model has no table of at all. A second Showcase reuses the first one's tables, and a
@@ -118,6 +125,7 @@ reaches a host through the opt-in add-on list from #447 (see `docs/YOUR-FIRST-AD
 | `openings.sortFindings(findings)` | findings in the safety-first order, each with its tier |
 | `openings.doorRatingHandover(model, doors)` | read-only rating handover for selected doors, with rating field provenance and supplied reading method |
 | `openings.accessGaps(model, levels)` | the doors whose security type has a card reader, and each one no access level given names |
+| `openings.closureLabel(model, doorId)` | a door's rating label and door-schedule cells, the same shape for a hinged or a rolling door; null otherwise |
 | `openings.showcaseCommands(options)` | the Showcase sheet's commands (step 2) |
 
 Each entry has a summary, a signature and a worked example; a test runs every example. All are read only.
@@ -140,6 +148,7 @@ detached values.
 | `openings.sort_findings` | `{ findings }` (as `checks.clashes` gives them) | `{ findings }`, sorted, each with `tier` |
 | `openings.door_rating_handover` | `{ doors: [{ elementId, readBy? }] }` (1–200 doors, one row each) | `{ doors }`, with status, annotation, rated duration where known, and reading method |
 | `openings.access_gaps` | `{ levels: [{ name, doors }] }` (door ids) | `{ readerDoors, unnamed, unclear, notes }`; `unnamed` lists the card-reader doors no level names |
+| `openings.closure_label` | `{ elementId }` | `{ elementId, closure, operation, hostId, rating, schedule }`; `label` is null, with `why`, for an element that isn't a door |
 | `openings.showcase_commands` | `{ levelId, idPrefix?, origin?, tables? }` | `{ commands }`, for `ctx.editSteps` or `ctx.edit` |
 
 ```ts

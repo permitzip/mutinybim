@@ -159,6 +159,24 @@ describe("a tool server that lists bim-pack-openings", () => {
     expect(body.status).toBe("reported");
   }, 120_000);
 
+  it("the reference's access-gaps and closure-label examples run on a pinned Showcase, read only", async () => {
+    const gaps = OPT_IN_EXAMPLE_SOURCES["openings-access-gaps"] ?? "";
+    expect(await reference({ target_add_ons: ["openings"], topic: "openings.access_gaps" })).toMatchObject({ example: gaps });
+    const gapsBody = await run("handover-pinned", gaps, declaredReads(gaps));
+    expect(gapsBody.report).toMatchObject([
+      { value: { unnamed: [{ mark: "OP-2" }] } },
+      { value: { unnamed: [], readerDoors: [{ mark: "OP-2", levels: ["Synthetic review level"] }] } },
+    ]);
+    const closure = OPT_IN_EXAMPLE_SOURCES["openings-closure-label"] ?? "";
+    expect(await reference({ target_add_ons: ["openings"], topic: "openings.closure_label" })).toMatchObject({ example: closure });
+    const body = await run("handover-pinned", closure, declaredReads(closure));
+    expect(body.report).toMatchObject([
+      { label: "Closure label for op-door-1", value: { closure: "hinged", rating: { s: "rated", hours: 1 } } },
+      { label: "Closure label for op-door-5", value: { closure: "rolling", operation: "ROLLINGUP", rating: { s: "rated", hours: 0.75 } } },
+    ]);
+    expect(body.status).toBe("reported");
+  }, 120_000);
+
   it("the reference's Showcase example proposes the Openings sheet on a pinned Showcase", async () => {
     const example = OPT_IN_EXAMPLE_SOURCES.showcase ?? "";
     expect(example).toContain(".showcase_commands");
