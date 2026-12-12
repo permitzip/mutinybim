@@ -159,7 +159,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "door-trim",
-    title: "Estimate door trim",
+    title: "Door trim",
     builds: "A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.",
     topics: ["door schedule", "round", "formula", "trim"],
   },

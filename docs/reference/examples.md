@@ -1270,7 +1270,7 @@ export default defineScript({
 });
 ```
 
-## Estimate door trim
+## Door trim
 
 A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.
 
