@@ -640,7 +640,9 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
       if (target?.kind === "wall") collect(target);
     }
     if ([...needed].some(id => model.elements[id]?.kind !== "wall" && !read.has(id))) {
-      await helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, async (session) => {
+      // Name the branch this run is on. Without it the host opens the thread's active branch.
+      const whole = { project_id: args.project_id, model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) };
+      await helpers.withModel(extra, whole, async (session) => {
         const full = session.model();
         if (full.modelId !== base.modelId || full.revision !== base.revision) {
           throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
@@ -844,7 +846,7 @@ interface Checked {
   readonly governance?: ScriptImpactReport;
 }
 
-const DEFAULT_RUN_CLASH_TYPES = ["hard", "self", "clearance", "dedicated_space", "ceiling"] as const;
+const DEFAULT_RUN_CLASH_TYPES = ["hard", "self", "clearance", "dedicated_space", "ceiling", "junctions"] as const;
 
 type RunClashesInput =
   | boolean
