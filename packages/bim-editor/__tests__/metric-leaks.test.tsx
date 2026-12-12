@@ -266,8 +266,8 @@ describe('surfaces that hardcode imperial today', () => {
   it.failing('tag length field', () => expectMetric(tagFieldValue(model, duct, 'length')))
   // Room tags: area defaults to SF.
   it.failing('tag area', () => expectMetric(withUnits(tagAreaText)(9.29, undefined, units)))
-  // Duct schedule LENGTH column (records.ts feetInchesLabel), also handed the model.
-  it.failing('duct schedule length column', () => {
+  // Duct schedule LENGTH column (records.ts), handed the model.
+  it('duct schedule length column', () => {
     const table = evaluateSchedule(model, { category: 'duct', columns: [{ field: 'length' }] })
     expectMetric(table.rows[0]?.[0] ?? '')
   })
