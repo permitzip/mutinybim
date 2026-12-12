@@ -13,6 +13,40 @@ export const MATERIAL_INTERIOR_ID_KEY = "material.interior_id";
 export const MATERIAL_TOP_ID_KEY = "material.top_id";
 export const MATERIAL_BOTTOM_ID_KEY = "material.bottom_id";
 
+/** Per-element/type UV texture mapping override keys (dimensionless repeat/offset, degrees rotation). */
+export const MATERIAL_UV_SCALE_U_KEY = "material.uv_scale_u";
+export const MATERIAL_UV_SCALE_V_KEY = "material.uv_scale_v";
+export const MATERIAL_UV_OFFSET_U_KEY = "material.uv_offset_u";
+export const MATERIAL_UV_OFFSET_V_KEY = "material.uv_offset_v";
+export const MATERIAL_UV_ROTATION_DEG_KEY = "material.uv_rotation_deg";
+
+/** Per-element/type UV texture transform override for aligning brick courses, tile joints, and wood grain. */
+export interface MaterialUvTransform {
+  readonly scaleU: number;
+  readonly scaleV: number;
+  readonly offsetU: number;
+  readonly offsetV: number;
+  readonly rotationDeg: number;
+}
+
+export const DEFAULT_MATERIAL_UV_TRANSFORM: MaterialUvTransform = {
+  scaleU: 1,
+  scaleV: 1,
+  offsetU: 0,
+  offsetV: 0,
+  rotationDeg: 0,
+};
+
+export function isIdentityMaterialUvTransform(uv: MaterialUvTransform): boolean {
+  return (
+    Math.abs(uv.scaleU - 1) < 1e-6 &&
+    Math.abs(uv.scaleV - 1) < 1e-6 &&
+    Math.abs(uv.offsetU) < 1e-6 &&
+    Math.abs(uv.offsetV) < 1e-6 &&
+    Math.abs(uv.rotationDeg) < 1e-6
+  );
+}
+
 export const MATERIAL_PATTERNS = [
   "solid",
   "concrete",

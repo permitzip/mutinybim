@@ -6,6 +6,11 @@ import {
   MATERIAL_LAYER_SET_KEY,
   MATERIAL_PATTERNS,
   MATERIAL_TOP_ID_KEY,
+  MATERIAL_UV_OFFSET_U_KEY,
+  MATERIAL_UV_OFFSET_V_KEY,
+  MATERIAL_UV_ROTATION_DEG_KEY,
+  MATERIAL_UV_SCALE_U_KEY,
+  MATERIAL_UV_SCALE_V_KEY,
   allMaterialLayerSets,
   allMaterials,
   allVisualAssets,
@@ -438,6 +443,16 @@ export interface RenderingKit {
   stillSpec(spec?: StillSpecInput): StillRenderSpec;
   /** Validate and build a smooth multi-keyframe Catmull-Rom `CameraPath` for flythrough previews and video/frame recording. */
   cameraPath(spec: CameraPathSpecInput): CameraPath;
+  /** Set or clear per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain. */
+  setMaterialUv(elementIds: string | readonly string[], uv: MaterialUvInput | null): void;
+}
+
+export interface MaterialUvInput {
+  readonly scaleU?: number;
+  readonly scaleV?: number;
+  readonly offsetU?: number;
+  readonly offsetV?: number;
+  readonly rotationDeg?: number;
 }
 
 export interface StillSpecInput {
@@ -1502,6 +1517,57 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return parsed.data;
   }
 
+  function setMaterialUv(elementIds: string | readonly string[], uv: MaterialUvInput | null): void {
+    const ids = normalizeElementIds(elementIds, "rendering.setMaterialUv");
+    if (uv === null) {
+      ctx.edit({
+        type: "set_element_values",
+        elementIds: ids,
+        values: {
+          [MATERIAL_UV_SCALE_U_KEY]: null,
+          [MATERIAL_UV_SCALE_V_KEY]: null,
+          [MATERIAL_UV_OFFSET_U_KEY]: null,
+          [MATERIAL_UV_OFFSET_V_KEY]: null,
+          [MATERIAL_UV_ROTATION_DEG_KEY]: null,
+        },
+      });
+      return;
+    }
+    const patch: Record<string, number> = {};
+    if (uv.scaleU !== undefined) {
+      if (!Number.isFinite(uv.scaleU) || uv.scaleU < 0.05 || uv.scaleU > 100) {
+        throw new ScriptRunError("rendering.setMaterialUv: scaleU must be in [0.05, 100].");
+      }
+      patch[MATERIAL_UV_SCALE_U_KEY] = uv.scaleU;
+    }
+    if (uv.scaleV !== undefined) {
+      if (!Number.isFinite(uv.scaleV) || uv.scaleV < 0.05 || uv.scaleV > 100) {
+        throw new ScriptRunError("rendering.setMaterialUv: scaleV must be in [0.05, 100].");
+      }
+      patch[MATERIAL_UV_SCALE_V_KEY] = uv.scaleV;
+    }
+    if (uv.offsetU !== undefined) {
+      if (!Number.isFinite(uv.offsetU)) throw new ScriptRunError("rendering.setMaterialUv: offsetU must be finite.");
+      patch[MATERIAL_UV_OFFSET_U_KEY] = uv.offsetU;
+    }
+    if (uv.offsetV !== undefined) {
+      if (!Number.isFinite(uv.offsetV)) throw new ScriptRunError("rendering.setMaterialUv: offsetV must be finite.");
+      patch[MATERIAL_UV_OFFSET_V_KEY] = uv.offsetV;
+    }
+    if (uv.rotationDeg !== undefined) {
+      if (!Number.isFinite(uv.rotationDeg)) {
+        throw new ScriptRunError("rendering.setMaterialUv: rotationDeg must be finite.");
+      }
+      patch[MATERIAL_UV_ROTATION_DEG_KEY] = uv.rotationDeg;
+    }
+    if (Object.keys(patch).length === 0) return;
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: ids,
+      values: patch,
+    });
+  }
+
   return {
     materials,
     material,
@@ -1521,6 +1587,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     setViewAtmosphere,
     stillSpec,
     cameraPath,
+    setMaterialUv,
   };
 }
 
@@ -1546,6 +1613,7 @@ export interface RenderingNamespace {
   setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void;
   stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec;
   cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath;
+  setMaterialUv(ctx: ScriptContext, elementIds: string | readonly string[], uv: MaterialUvInput | null): void;
 }
 
 /**
@@ -1609,5 +1677,8 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   },
   cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath {
     return createRenderingKit(ctx).cameraPath(spec);
+  },
+  setMaterialUv(ctx: ScriptContext, elementIds: string | readonly string[], uv: MaterialUvInput | null): void {
+    createRenderingKit(ctx).setMaterialUv(elementIds, uv);
   },
 }) as RenderingNamespace;

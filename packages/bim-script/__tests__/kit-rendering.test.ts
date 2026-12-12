@@ -21,6 +21,7 @@ import {
   asRevision,
   executeCommand,
   resolveElementFaceMaterials,
+  resolveElementMaterialUvTransform,
   withUpgradePolicy,
   type ModelState,
   type PartTypeElement,
@@ -975,6 +976,38 @@ describe("bim-script rendering kit", () => {
       expect(r.path.name).toBe("Golden Hour Tour");
       expect(r.path.keyframes).toHaveLength(2);
       expect(r.path.keyframes[0]!.eyeMm.x).toBe(24000);
+    });
+
+    it("persists and clears per-element UV transforms via rendering.setMaterialUv", async () => {
+      const base = emptyModel("w3-uv");
+      const setScript = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          const level = building.level(ctx, { name: "L1", elevation: units.m(0) });
+          const wallId = building.wall(ctx, {
+            level,
+            from: { x: units.m(0), y: units.m(0) },
+            to: { x: units.m(6), y: units.m(0) },
+            height: units.m(3),
+            thickness: units.mm(200),
+          });
+          rendering.setMaterialUv(ctx, wallId, { scaleU: 2, scaleV: 1.5, offsetU: 0.25, offsetV: -0.1, rotationDeg: 90 });
+          ctx.report("wallId", wallId);
+        },
+      });
+      const out = await runScript(setScript, {
+        slice: sliceModel(base, setScript.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:w3-uv",
+      });
+      const updated = applyOutput(base, out);
+      const wallId = (out.report ?? []).find((x) => x.label === "wallId")?.value as string;
+      const wall = updated.elements[wallId] as Wall | undefined;
+      expect(wall).toBeDefined();
+      const uv = resolveElementMaterialUvTransform(updated, wall!);
+      expect(uv).toEqual({ scaleU: 2, scaleV: 1.5, offsetU: 0.25, offsetV: -0.1, rotationDeg: 90 });
     });
   });
 });

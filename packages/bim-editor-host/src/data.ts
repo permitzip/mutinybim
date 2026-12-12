@@ -110,6 +110,16 @@ export interface EditorFirmLibraryPort {
   /** The firm's schedule templates. Body: `{ canWrite, firm: [...] }`; 401/403 when the person can't read them. */
   scheduleTemplates(): Promise<EditorDataAnswer>
   saveScheduleTemplate(input: { readonly kind: string; readonly name: string; readonly template: unknown; readonly makeDefault: boolean }): Promise<EditorDataAnswer>
+  /** Optional hosted visual asset catalog (personal, firm, and community `.glb` assets). Body: `{ assets: [...] }`. */
+  listVisualAssets?(query?: { readonly scope?: 'personal' | 'firm' | 'community' | 'all'; readonly domain?: string; readonly text?: string }): Promise<EditorDataAnswer>
+  /** Save a visual asset metadata record + storage key to the hosted library. */
+  saveVisualAsset?(input: { readonly scope: 'personal' | 'firm' | 'community'; readonly asset: unknown }): Promise<EditorDataAnswer>
+  /** Optional hosted custom PBR materials catalog (personal, firm, and community). Body: `{ materials: [...] }`. */
+  listCustomMaterials?(query?: { readonly scope?: 'personal' | 'firm' | 'community' | 'all'; readonly category?: string; readonly text?: string }): Promise<EditorDataAnswer>
+  /** Save a custom PBR material definition to the hosted library. */
+  saveCustomMaterial?(input: { readonly scope: 'personal' | 'firm' | 'community'; readonly material: unknown }): Promise<EditorDataAnswer>
+  /** Upload a binary `.glb` or PBR texture blob into content-addressed storage. Body: `{ key, url, sha256, byteSize, contentType }`. */
+  uploadLibraryBlob?(input: { readonly filename: string; readonly contentType: string; readonly bytes: Uint8Array }): Promise<EditorDataAnswer>
 }
 
 /** One confirmed edit intent. Keep this entire request for retries until the library answers. */
