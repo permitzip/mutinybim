@@ -75,6 +75,9 @@ lost states held text that no gate read as a hold, so no rule's `version` moves.
 rule reads, so no existing rule's `version` moves.
 
 0.10.0 collects four Openings changes. No rule is added and no rule's `version` moves:
+- A hardware set that pairs panic or fire exit hardware with `mechanicalLock: key_tool_or_knowledge` is refused when it
+  is saved (idea 324; see the exit-hardware section under "Basis and review"). The set's fields are unchanged, and a
+  set saved before this still reads.
 - `openings.door_rating_handover` (idea 229): selected-door rating handover. It reports the saved rating annotation and
   whether it came from the instance or its type, with the inspection method supplied by the caller or left unknown.
   `openings.door_rating_mismatch` now says whether an unrated door was marked not rated or has no rating written
