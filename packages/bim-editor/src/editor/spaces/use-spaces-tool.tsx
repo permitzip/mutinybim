@@ -11,7 +11,7 @@ import { acceptedWallRoomsCommand, proposeRoomsFromWalls } from './walls-rooms'
 import { linkedPlanHeight, linkedReferenceWords } from '../linked-reference/linked-reference-store'
 import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
 import { useEditorHost } from '@permitzip/bim-editor/host'
-import { underlayLineworkFrom, underlayPageInfoFrom } from './use-underlays'
+import { drawingLineworkFrom } from './use-underlays'
 import { useFireAreas } from './use-fire-areas'
 
 const AddUnderlayDialog = dynamic(() => import('./AddUnderlayDialog').then((m) => m.AddUnderlayDialog), { ssr: false })
@@ -22,6 +22,7 @@ interface Options {
   readonly projectId: string
   readonly model: ModelState | null
   readonly levelId: ElementId | null
+  readonly viewId?: ElementId
   readonly levelName: string | null
   readonly submit: (command: Command, undoLabel: string) => string | null
   /** Where a newly calibrated drawing's first picked point lands (the plan's centre). */
@@ -64,7 +65,7 @@ export interface ProposeControls {
  * as ghosts), the panel's handlers, and the Add drawing / Set scale dialogs.
  * Esc on the plan ends drawing or reviewing; closing a dialog changes nothing.
  */
-export function useSpacesTool({ projectId, model, levelId, levelName, submit, planCentre, currentModel }: Options) {
+export function useSpacesTool({ projectId, model, levelId, viewId, levelName, submit, planCentre, currentModel }: Options) {
   const underlays = useEditorHost().data.underlays
   const [mode, setMode] = useState<DrawSpaceMode | null>(null)
   const [addOpen, setAddOpen] = useState(false)
@@ -76,7 +77,7 @@ export function useSpacesTool({ projectId, model, levelId, levelName, submit, pl
   const propose = useMemo<ProposeState>(() => (proposeLevel === levelId ? proposeRaw : { kind: 'idle' }), [proposeRaw, proposeLevel, levelId])
 
   const underlay = calibrating && model ? model.elements[calibrating] : undefined
-  const proposeFrom = useMemo(() => (model && levelId ? (traceableUnderlays(model, levelId)[0] ?? null) : null), [model, levelId])
+  const proposeFrom = useMemo(() => (model && levelId ? (traceableUnderlays(model, levelId, viewId)[0] ?? null) : null), [model, levelId, viewId])
   const cancelPropose = useCallback(() => setPropose({ kind: 'idle' }), [])
   const stop = useCallback(() => {
     setMode(null)
@@ -102,16 +103,12 @@ export function useSpacesTool({ projectId, model, levelId, levelName, submit, pl
     const drawing = `${proposeFrom.source.name}${proposeFrom.source.page ? `, page ${proposeFrom.source.page}` : ''}`
     setProposeLevel(levelId)
     setPropose({ kind: 'loading', drawing })
-    underlayPageInfoFrom(underlays, projectId, proposeFrom.source.ref, proposeFrom.source.page ?? 1)
-      .then((info) => {
-        if (!info.lineworkUrl) {
-          setPropose({ kind: 'error', message: `${drawing} has no drawn lines to read (it is a scanned picture). Draw the spaces with Draw space.` })
-          return null
-        }
-        return underlayLineworkFrom(underlays, info.lineworkUrl)
-      })
+    drawingLineworkFrom(underlays, projectId, proposeFrom)
       .then((linework) => {
-        if (!linework) return
+        if (!linework) {
+          setPropose({ kind: 'error', message: `${drawing} has no drawn lines to read (it is a scanned picture). Draw the spaces with Draw space.` })
+          return
+        }
         const now = latest() ?? model
         const outcome = proposeRooms(now, levelId, proposeFrom, linework)
         if (outcome.kind === 'review') setPropose({ kind: 'review', drawing, underlayId: proposeFrom.id, proposals: outcome.proposals, alreadySpaces: outcome.alreadySpaces })

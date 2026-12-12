@@ -34,6 +34,17 @@ export class CameraPlacement {
   private next = 0
   private readonly active = new Set<number>()
 
+  private readonly opened3d = new WeakSet<object>()
+
+  /** The session frames the initial view. If that was a plan, the perspective
+   * camera is still at its construction defaults on the first switch to 3D.
+   * Only fit that first unsaved visit. Keep orbit and zoom on every return. */
+  openFree3d(viewer: object, previousKey: string | null, hasCamera: boolean): boolean {
+    const first = !this.opened3d.has(viewer)
+    this.opened3d.add(viewer)
+    return first && previousKey !== null && previousKey !== 'model:3d' && !hasCamera
+  }
+
   start(): number {
     const token = ++this.next
     this.active.add(token)

@@ -107,8 +107,13 @@ export function underlayCorners(cal: UnderlayCalibration, width: number, height:
 }
 
 /** The calibrated, visible underlays on a level that tracing can use (first one wins for the traced origin). */
-export function traceableUnderlays(model: ModelState, levelId: ElementId): DrawingUnderlay[] {
-  return elementsOfKind(model.elements, 'drawing_underlay').filter((u) => u.levelId === levelId && !u.hidden && isCalibrated(u))
+export function traceableUnderlays(model: ModelState, levelId: ElementId, viewId?: ElementId): DrawingUnderlay[] {
+  return elementsOfKind(model.elements, 'drawing_underlay').filter((u) => {
+    // Plan tracing maps calibrated XY directly. A section can share this level
+    // as metadata while its actual host is a vertical view plane.
+    if (u.placement && u.placement.kind !== 'level') return false
+    return (u.placement?.levelId ?? u.levelId) === levelId && (!u.viewOnlyId || u.viewOnlyId === viewId) && !u.hidden && isCalibrated(u)
+  })
 }
 
 interface PaperRect {

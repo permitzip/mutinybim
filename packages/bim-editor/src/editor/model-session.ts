@@ -1422,10 +1422,13 @@ export class ModelSession {
     }
   }
 
-  /** Frame the new work with its surroundings (the whole site when nothing is authored yet). */
+  /** A standalone model opens at Fit. Only linked sites need the extra context around the work. */
   async frameWork(): Promise<void> {
-    if (!this.viewer) return
-    await this.viewer.frame(await this.viewer.workBox())
+    const viewer = this.viewer
+    if (!viewer) return
+    const box = this.referenceInfo.size > 0 ? await viewer.workBox() : undefined
+    // Start in place so a pending zoom cannot compete with a restored camera.
+    await viewer.frame(box, false)
   }
 
   currentView(): ModelState | null {
@@ -1438,6 +1441,9 @@ export class ModelSession {
 
   /** Draw the model as the open view sets it: its phase, phase filter and which groups show. */
   setDisplayContext(ctx: DisplayContext | null) {
+    // Both open and retry3d install the current context before drawing. React
+    // publishing that viewer need not rebuild every mesh a second time.
+    if (this.displayContext === ctx) return
     this.displayContext = ctx
     if (!this.viewer) return
     this.viewer.setDisplayContext(ctx)
@@ -1446,6 +1452,7 @@ export class ModelSession {
 
   /** Follow the open view's Visibility/Graphics switches in the live model (null: the free model shows every category). */
   setCategoryView(view: CategoryView | null) {
+    if (this.categoryView === view) return
     this.categoryView = view
     if (!this.viewer) return
     this.viewer.setCategoryView(view)

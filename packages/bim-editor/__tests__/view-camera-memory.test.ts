@@ -42,3 +42,12 @@ describe('camera placement gate', () => {
     expect(placing.inFlight).toBe(true)
   })
 })
+
+it('fits the first 3D switch from plan once, preserving a saved camera or an earlier orbit', () => {
+  const placement = new CameraPlacement()
+  const viewer = {}
+  expect(placement.openFree3d(viewer, 'model:plan', false)).toBe(true)
+  expect(placement.openFree3d(viewer, 'model:plan', false)).toBe(false)
+  expect(placement.openFree3d({}, 'model:plan', true)).toBe(false)
+  expect(placement.openFree3d({}, null, false)).toBe(false)
+})

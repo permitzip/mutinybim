@@ -50,9 +50,9 @@ export function BranchPicker({ current, state, onOpen, onNewBranch, onRetry, can
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Branch: ${current ? current.name : 'Main'}. Change branch`}>
+        <Button variant="ghost" size="sm" className="min-w-0 shrink gap-1.5 px-1.5 text-xs" aria-label={`Branch: ${current ? current.name : 'Main'}. Change branch`}>
           <GitBranchIcon aria-hidden />
-          <span className="max-w-48 truncate">Branch: {current ? current.name : 'Main'}</span>
+          <span className="max-w-40 truncate">{current ? current.name : 'Main'}</span>
           <ChevronDownIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
