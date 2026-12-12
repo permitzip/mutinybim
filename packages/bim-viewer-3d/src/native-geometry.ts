@@ -71,7 +71,7 @@ import {
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { kernelToScene, MM, planAngleToSceneYaw, type Vec3Tuple } from "./coords";
 import { buildProfileRunSolids } from "./cable-tray-geometry";
-import { prismsSolid, type PrismBlock } from "./prism-mesh";
+import { clipHalfPlane2d, prismsSolid, type PrismBlock } from "./prism-mesh";
 
 export type SolidShape = "box" | "cylinder" | "mesh";
 
@@ -752,9 +752,10 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           const ny = ux * extSign;
           const extBlocks: PrismBlock[] = [];
           const intBlocks: PrismBlock[] = [];
+          const distance = (p: Vec2) => (p.x - el.start.x) * nx + (p.y - el.start.y) * ny;
           for (const blk of prismBlocks) {
-            const extPoly = clipHalfPlane2d(blk.outline, el.start.x, el.start.y, nx, ny);
-            const intPoly = clipHalfPlane2d(blk.outline, el.start.x, el.start.y, -nx, -ny);
+            const extPoly = clipHalfPlane2d(blk.outline, distance);
+            const intPoly = clipHalfPlane2d(blk.outline, (p) => -distance(p));
             if (extPoly.length >= 3 && polyArea2(extPoly) > 10) extBlocks.push({ ...blk, outline: extPoly });
             if (intPoly.length >= 3 && polyArea2(intPoly) > 10) intBlocks.push({ ...blk, outline: intPoly });
           }
@@ -1067,23 +1068,6 @@ function overheadSlabUndersideMm(model: ModelState | undefined, rules: Elevation
     }
   }
   return underside;
-}
-
-/** Clip a 2D polygon to the half-plane `(p - origin) · normal >= 0` (Sutherland-Hodgman). */
-function clipHalfPlane2d(poly: readonly Vec2[], ox: number, oy: number, nx: number, ny: number): Vec2[] {
-  const out: Vec2[] = [];
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i]!;
-    const b = poly[(i + 1) % poly.length]!;
-    const da = (a.x - ox) * nx + (a.y - oy) * ny;
-    const db = (b.x - ox) * nx + (b.y - oy) * ny;
-    if (da >= -1e-6) out.push(a);
-    if ((da >= 0) !== (db >= 0) && Math.abs(da - db) > 1e-9) {
-      const t = da / (da - db);
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-    }
-  }
-  return out;
 }
 
 /** Ray-casting 2D point-in-polygon check. */
