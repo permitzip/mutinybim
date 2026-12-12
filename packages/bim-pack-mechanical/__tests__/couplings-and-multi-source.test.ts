@@ -221,12 +221,18 @@ describe("mechanical couplings (#911) and multi-source schematics", () => {
     });
   });
 
-  it.each([
+  it.each<{
+    name: string;
+    flow: PartTypeDefinition["connectors"][number]["flow"];
+    typeValues: PartTypeDefinition["typeValues"];
+    waterDirection: "in" | "out";
+    demand: number;
+  }>([
     { name: "literal connector flow", flow: 250, typeValues: {}, waterDirection: "in", demand: 250 },
     { name: "parameterized connector flow", flow: { param: "design_airflow" }, typeValues: { design_airflow: 250 }, waterDirection: "in", demand: 250 },
     { name: "part flow parameter", flow: undefined, typeValues: { flow: 250 }, waterDirection: "in", demand: 250 },
     { name: "heating-water supply outlet", flow: undefined, typeValues: {}, waterDirection: "out", demand: 0 },
-  ] as const)("does not infer a reheat air path for $name", ({ flow, typeValues, waterDirection, demand }) => {
+  ])("does not infer a reheat air path for $name", ({ flow, typeValues, waterDirection, demand }) => {
     const definition = baseDef("Two-port terminal", [
       { id: "inlet", label: "Inlet", domain: "duct", systemKind: "supply_air", flowDirection: "in",
         position: [-300, 0, 200], direction: [-1, 0, 0], shape: "round", diameter: 250, flow },
