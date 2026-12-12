@@ -12,12 +12,7 @@ metadata:
 
 # Kernel Lens
 
-When invoked through the review plugin, resolve `permitzip/mutinybim` main
-once per review. Use [this workflow](https://github.com/permitzip/mutinybim/blob/main/.agents/skills/kernel-lens/SKILL.md)
-and its references at that commit. Record the SHA separately from the code
-under test. If offline, disclose the bundled fallback. Run each check once.
-
-Read the [contribution rules](https://github.com/permitzip/mutinybim/blob/main/CONTRIBUTING.md) and the
+Read the [contribution rules](../../../CONTRIBUTING.md) and the
 [MutinyBIM layer guide](references/mutiny-os.md). Before editing, explain
 where the rule belongs. List the callers that could disagree and the
 smallest real check that would expose each disagreement. Carry those

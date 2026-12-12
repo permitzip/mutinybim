@@ -1,7 +1,7 @@
 # Finding the right MutinyBIM layer
 
-Use [Architecture](https://github.com/permitzip/mutinybim/blob/main/docs/ARCHITECTURE.md) to trace an edit and
-[Performance](https://github.com/permitzip/mutinybim/blob/main/docs/PERFORMANCE.md) to choose the workload.
+Use [Architecture](../../../../docs/ARCHITECTURE.md) to trace an edit and
+[Performance](../../../../docs/PERFORMANCE.md) to choose the workload.
 
 | Question | Start here | Evidence to seek |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ layout and test its other uses. A kernel change needs a model invariant.
   redraws and schedule updates. Check spatial and reverse indexes, their
   maintenance cost and invalidation after undo. Measure applicable 250k
   and 1M element workloads. Keep import-layer and trade-neutrality ratchets.
-- Follow [scripting coverage](https://github.com/permitzip/mutinybim/blob/main/docs/SCRIPTING-COVERAGE.md).
+- Follow [scripting coverage](../../../../docs/SCRIPTING-COVERAGE.md).
   Check kit functions, `reference-entries.ts`, declarations in `reference.ts`
   and an example in `packages/bim-script/examples/`. Run `npm run docs`
   when inputs change. Commit regenerated `docs/reference/` and `llms.txt`.

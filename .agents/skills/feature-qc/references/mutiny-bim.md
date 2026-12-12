@@ -2,12 +2,12 @@
 
 ## Start a clean demo
 
-Follow [setup and tests](https://github.com/permitzip/mutinybim/blob/main/CONTRIBUTING.md) in an isolated checkout.
+Follow [setup and tests](../../../../CONTRIBUTING.md) in an isolated checkout.
 Use dependencies for the current OS and architecture. Check `git status -sb`,
 `git rev-parse HEAD`, `git log HEAD..origin/main` and the diff against the
 current target. Run relevant regressions and the repository checks. For kit
 changes regenerate docs, check reference declarations, examples, search and
-the [tool budget](https://github.com/permitzip/mutinybim/blob/main/packages/bim-mcp/__tests__/core-tool-budget.test.ts).
+the [tool budget](../../../../packages/bim-mcp/__tests__/core-tool-budget.test.ts).
 
 Use two terminals in the repo root. Pick free ports and update both commands
 together. Start with a clean environment without external authority, sign-in
@@ -35,7 +35,7 @@ node packages/bim-mcp/bin/mutinybim-mcp.mjs --http --host 127.0.0.1 --port 3397 
   --model-server ws://127.0.0.1:3197/sync --model showcase-demo --approve ask
 ```
 
-Connect a [Streamable HTTP client](https://github.com/permitzip/mutinybim/blob/main/docs/CONNECT-AN-AGENT.md)
+Connect a [Streamable HTTP client](../../../../docs/CONNECT-AN-AGENT.md)
 to `http://127.0.0.1:3397/mcp`. Use a client supporting elicitation for
 human approval. If the client cannot prompt, report the blocked step.
 Only for an authorized, isolated, throwaway local demo may you select
@@ -63,7 +63,7 @@ for access checks.
    Confirm the editor agrees after reload. Record the persistence boundary.
 
 For a smoke check, search for “grouped lengths” and inspect the
-[example](https://github.com/permitzip/mutinybim/blob/main/packages/bim-script/examples/grouped-lengths.ts).
+[example](../../../../packages/bim-script/examples/grouped-lengths.ts).
 With defaults on fresh Showcase, the new window marked `GROUP-1` should
 measure 1,524 mm, or 5 feet. Read the mark and width from the Window
 Schedule using `documents.scheduleRows` in a fresh script. Compare its

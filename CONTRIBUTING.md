@@ -21,16 +21,14 @@ Read these guides directly or use them with a coding agent in this checkout.
 In Codex CLI or the IDE, invoke `$kernel-lens` or `$feature-qc`. Other
 clients can read the linked files. These guides work without a plugin.
 
-[MutinyBIM Review](.agents/plugin.json) packages those same two skills.
-The plugin root is `.agents`. It adds no model connection. To build an
-archive from a reviewed commit, run the following from the repository root.
+[MutinyBIM Review](plugins/mutinybim-review/plugin.json) loads these two
+guides from a single commit on main at the start of a connected review.
+The plugin adds no model connection. Only the entry points are packaged.
+Build the archive from a reviewed commit with the following command.
 
 ```sh
-git archive --format=zip -o mutinybim-review.zip HEAD:.agents plugin.json assets skills
+git archive --format=zip -o mutinybim-review.zip HEAD:plugins/mutinybim-review
 ```
-
-Connected reviews read the current guidance from GitHub once per review.
-Uploaded archives keep their bundled fallback until the next release.
 
 ## Sign your commits (DCO)
 
