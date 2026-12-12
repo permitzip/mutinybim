@@ -146,7 +146,7 @@ single calls. Use a family's single tools for one or two edits.
   separated Plan North vs True North (`planNorthLabel`, `trueNorthDeg`,
   `trueAzimuthDeg`). Run EnergyPlus 26.1 script-first via
   `thermal.compileEpJson`, `thermal.exportEpJson`, and
-  `thermal.runEnergyPlus(ctx, { writeback: true, calculationMethod: "energyplus_native" })`
+  `thermal.runEnergyPlus(ctx, { writeback: true })`
   (stay in the core pack — never invent static load tables).
 - **Equipment curves, schedules & composable part sections (`parts:sections_1`):**
   Attach trade-neutral `PerformanceCurve` maps (`table_lookup`,
@@ -178,7 +178,7 @@ single calls. Use a family's single tools for one or two edits.
   the sheets in print order; the person picks the sheets when printing or
   issuing.
 - **Provenance Storybook (`ctx.note` & `ctx.decisions`):** On every mutating script, call `ctx.note({ publicNote: "..." })` so the model's Provenance Storybook (**Manage → Checklist → Storybook**) records what changed and why. For governing engineering or code decisions (code basis, equipment sizing, shaft/damper strategy, service configuration), record an explicit determination with `ctx.decisions.record({ subject, key, value, reasoning, publicNote, decidedBy })` (and inspect prior chapters with `ctx.decisions.storybook()` / `ctx.decisions.why()`).
-- **Use native live diagrams and schedules:** Always build schematics and schedules with MutinyBIM's native live objects (`documents.diagram` for `one_line`, `air_schematic`, `plumbing_riser`, `plumbing_isometric`, `lighting_controls`; `documents.schedule` / `documents.formSchedule` for equipment, panel, switchboard, feeder, and lighting-control schedules) rather than hand-drawing static `detail` drafting views or floating text tables, unless the person explicitly asks for an annotative detail. Static linework disconnects the sheet from live calculations and model edits.
+- **Use native live diagrams, schedules, legends, and 5D QTO:** Always build schematics, schedules, legends, and quantity takeoffs with MutinyBIM's native live objects (`documents.diagram` for `one_line`, `air_schematic`, `plumbing_riser`, `plumbing_isometric`, `lighting_controls`; `documents.schedule` / `documents.formSchedule` for equipment, panel, switchboard, feeder, and lighting-control schedules; `documents.placeLegend` for live symbol/line/duct/pipe legends; `cost.takeoff` / `cost.price` for 5D QTO and cost estimates) rather than hand-drawing static `detail` drafting views or floating text tables, unless the person explicitly asks for an annotative detail. `bim_check_output` emits advisory `native_first` warnings when a script hand-draws a schematic or table grid. Static linework disconnects the sheet from live calculations and model edits.
 - Anything else: `ctx.edit(command)` with any model command; its fields come
   from `bim_script_reference({ command })`. Circuits and loads are the
   add-ons' commands; search for them.

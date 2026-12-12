@@ -1,3 +1,4 @@
+import { roundBore } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -6,6 +7,7 @@ import {
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
+  OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   PARTS_PACK_VALUES_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
@@ -116,6 +118,15 @@ type ElementSize = NonNullable<CreateElements["size"]>;
 type Values = NonNullable<CreateElements["values"]>;
 
 /** A plan point, as lengths. */
+export interface FloorOpeningSpec {
+  readonly floor: string;
+  readonly center: PlanPoint;
+  readonly diameter?: Measure;
+  readonly width?: Measure;
+  readonly depth?: Measure;
+}
+const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+
 export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
@@ -749,6 +760,16 @@ const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({
   typeId: true, mark: true, material: true, frameDepth: true, external: true,
   values: true, id: true, partitioning: true,
 });
+export interface WallOpeningSpec extends OpeningSpec {
+  /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
+  readonly diameter?: Measure;
+}
+const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({
+  diameter: true,
+  wall: true, along: true, width: true, height: true, sill: true, side: true,
+  typeId: true, mark: true, material: true, frameDepth: true, external: true,
+  values: true, id: true,
+});
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
   values: true, onSlab: true, onWall: true, zone: true, id: true,
@@ -916,6 +937,28 @@ export const building = {
     assertKnownOptions(spec, WALL_OPTIONS, "wall");
     const { from, to, ...rest } = spec;
     return chain(ctx, "wall", { ...rest, points: [from, to] }).element(1);
+  },
+  /** Append a through-hole to a slab, preserving all previous voids and its identity. */
+  floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string {
+    assertKnownOptions(spec, FLOOR_CUT_KEYS, "floorOpening");
+    const floor = ctx.model.get(spec.floor);
+    if (floor.kind !== "slab" || floor.placement?.kind !== "area") throw new Error("Expected a floor slab.");
+    const { x, y } = planMm(spec.center, "Opening center");
+    const positive = (value: Measure, label: string) => {
+      const n = mm(value, label);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(label + " must be positive.");
+      return n / 2;
+    };
+    let ring: { x: number; y: number }[];
+    if (spec.diameter !== undefined && spec.width === undefined && spec.depth === undefined) {
+      ring = roundBore({ x, y }, mm(spec.diameter, "Diameter"));
+    } else if (spec.diameter === undefined && spec.width !== undefined && spec.depth !== undefined) {
+      const a = positive(spec.width, "Width"), b = positive(spec.depth, "Depth");
+      ring = [{ x: x-a, y: y-b }, { x: x+a, y: y-b }, { x: x+a, y: y+b }, { x: x-a, y: y+b }];
+    } else throw new Error("Specify diameter or both width and depth.");
+    ctx.edit({ type: "set_element_placement", elementId: floor.id,
+      placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
+    return floor.id;
   },
   /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. */
   floor(
@@ -1426,7 +1469,7 @@ export const building = {
           ? (pickVal("thicknessMm", "thickness_mm", "architecture.thickness_mm", "wall.thickness", "slab.thickness", "roof.thickness").value as number)
           : undefined);
 
-      const isGlazedOpening = el.kind === "opening" && el.openingType !== "door";
+      const isGlazedOpening = el.kind === "opening" && el.openingType !== "door" && el.openingType !== "opening";
       const incompleteFields: string[] = [];
       if (uValue.needsUpgrade) incompleteFields.push("uValue (legacy text — upgrade to numeric SI)");
       if (rValue.needsUpgrade) incompleteFields.push("rValue (legacy text — upgrade to numeric SI)");
@@ -1584,6 +1627,20 @@ export const building = {
       }
     }
     ctx.edit({ type: "set_element_values", elementIds: [doorId], values: patch });
+  },
+  /**
+   * A plain opening in a wall that nothing fills: a sleeve or framed hole a pipe or duct is meant to pass through.
+   * A straight run through it is listed as a penetration, not a clash. Give `diameter` or both `width` and `height`, plus `sill`; returns its id.
+   */
+  wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string {
+    assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
+    if (spec.diameter !== undefined) {
+      if (spec.width !== undefined || spec.height !== undefined || !(mm(spec.diameter, "Diameter") > 0))
+        throw new Error("Specify a positive diameter alone or both width and height.");
+      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round" });
+    }
+    if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
+    return opening(ctx, "opening", spec);
   },
   /** A window in a wall with optional sill height, partitioning, frame depth, and external flag; returns its id. */
   window(ctx: ScriptContext, spec: WindowSpec): string {

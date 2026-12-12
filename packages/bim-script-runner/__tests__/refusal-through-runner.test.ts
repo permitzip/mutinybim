@@ -13,8 +13,6 @@ import { resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, KIT_RECIPES, RUNNER_CONTRACT, runFailureWords, sliceModel, type ScriptRunResult } from "@permitzip/bim-script";
-import { PackSet, setModelStateBinder } from "@permitzip/bim-kernel/packs";
-import { addOnPack } from "bim-pack-openings";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { stoppedLine } from "../src/child";
 import { RUNNER_RESULT_SCHEMA, toScriptRunResult } from "../src/result";
@@ -90,32 +88,14 @@ describe("refusal-through-runner", () => {
   it("requires both kernel fields for step_refused", () => {
     const base = { ok: false as const, code: "step_refused" as const, message: "Step 1 (create_level) was refused: L1 already exists; choose a new id", ms: 3 };
     const refused = { ...base, kernel_code: "already_exists", element_ids: ["L1"] };
-    expect(toScriptRunResult(RUNNER_RESULT_SCHEMA.parse(refused), () => 3, oneLevel())).toEqual(refused);
+    expect(toScriptRunResult(RUNNER_RESULT_SCHEMA.parse(refused), () => 3)).toEqual(refused);
     expect(RUNNER_RESULT_SCHEMA.safeParse({ ...base, kernel_code: "already_exists" }).success).toBe(false);
     expect(RUNNER_RESULT_SCHEMA.safeParse({ ...base, element_ids: ["L1"] }).success).toBe(false);
     expect(RUNNER_RESULT_SCHEMA.safeParse({ ...refused, element_ids: "L1" }).success).toBe(false);
   });
 
-  it("reparses catalog writes only with the host model's pinned pack", () => {
-    const model = oneLevel();
-    const pin = { id: addOnPack.manifest.id, version: addOnPack.manifest.version };
-    const pinned = { ...model, settings: { ...model.settings, packs: [pin] } };
-    const set = PackSet.create([addOnPack]);
-    const restore = setModelStateBinder((state) => state.settings.packs?.some((p) => p.id === pin.id && p.version === pin.version) ? set : null);
-    try {
-      const record = { type: "openings.hardware_set", id: "hardware-test", name: "Synthetic hardware",
-        closingDevice: "closer", latching: "panic_hardware", holdOpen: "none", pairHardware: "none", handed: "non_handed" };
-      const entry = (mechanicalLock: string) => RUNNER_RESULT_SCHEMA.parse({ ok: true, bytes: 42, ms: 3, output: {
-        kind: "edits", label: "Test", steps: 1, batches: [{ type: "batch_edits", label: "Test",
-          commands: [{ type: "save_catalog_entry", entry: { ...record, mechanicalLock } }] }],
-      } });
-      expect(toScriptRunResult(entry("one_operation"), () => 3, pinned)).toMatchObject({ ok: true });
-      expect(toScriptRunResult(entry("one_operation"), () => 3, model)).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("No add-on loaded") });
-    } finally { restore(); }
-  });
-
   it("continues accepting an older runner's script_error", () => {
     const line = { ok: false, code: "script_error", message: "Step 1 (create_level) was refused: L1 already exists; choose a new id", ms: 3 };
-    expect(toScriptRunResult(RUNNER_RESULT_SCHEMA.parse(line), () => 3, oneLevel())).toEqual(line);
+    expect(toScriptRunResult(RUNNER_RESULT_SCHEMA.parse(line), () => 3)).toEqual(line);
   });
 });

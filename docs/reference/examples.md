@@ -1515,6 +1515,11 @@ Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connect
  * into a 2 in. vent stack, and tags the drain and
  * branches with their size and slope.
  *
+ * The routes in this script are made in the same run. A later script tapping
+ * an existing branch should include "run_segment" and "run_fitting" in
+ * reads.kinds. Read the branch's level fact, not its area, when interpreting
+ * its elevation below the Level 2 floor.
+ *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- plumbing-riser`.
  */
@@ -2101,6 +2106,72 @@ export default defineScript({
       fanDetail: { ok: fanQa.ok, items: fanQa.itemCount, notes: fanQa.noteCount, dims: fanQa.dimCount, issues: fanQa.issues },
     });
     ctx.label("Mechanical Details sheet M-501 (RTU curb & toilet exhaust fan)");
+  },
+});
+```
+
+## Check terrain against an exterior wall
+
+Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.
+
+Run it: `npm run example -- terrain-wall-contact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/terrain-wall-contact.ts`](../../packages/bim-script/examples/terrain-wall-contact.ts).
+
+```ts
+/** Run locally with `npm run example -- terrain-wall-contact`. */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "terrain-demo-level", name: "Terrain contact example", elevation: mm(0) });
+    const wallId = building.wall(ctx, { id: "terrain-demo-wall", level, thickness: mm(200), height: mm(3000),
+      from: { x: mm(100000), y: mm(0) }, to: { x: mm(106000), y: mm(0) } });
+
+    // Three rows at and beyond the wall face. LandXML stores northing, easting, elevation.
+    const stations = [0, 500, 2500, 3000, 4500, 6000];
+    const rows = [100, 150, 2000];
+    const points: string[] = [];
+    const faces: string[] = [];
+    for (const [i, station] of stations.entries()) {
+      const design = 1000 + station / 10;
+      const ground = design - (station === 4500 ? 150 : 0);
+      for (const [j, y] of rows.entries()) {
+        const id = i * rows.length + j + 1;
+        points.push(`<P id="${id}">${y} ${100000 + station} ${ground}</P>`);
+        if (i === 0 || j === 0) continue;
+        // Leave out only the inner 50 mm strip between stations 500 and 2500.
+        if (station === 2500 && j === 1) continue;
+        const previous = id - rows.length;
+        faces.push(`<F>${previous - 1} ${id - 1} ${id}</F><F>${previous - 1} ${id} ${previous}</F>`);
+      }
+    }
+    const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="millimeter"/></Units><Surfaces><Surface name="Facade ground"><Definition surfType="TIN"><Pnts>${points.join("")}</Pnts><Faces>${faces.join("")}</Faces></Definition></Surface></Surfaces></LandXML>`;
+    civil.importLandXml(ctx, { landXml, level, roles: { "Facade ground": "proposed" } });
+    const terrainId = "gs-facade-ground";
+
+    // Mark each stretch by two plan points along the wall. They stay put if the wall is edited later.
+    const along = (station: number) => ({ x: mm(100000 + station), y: mm(0) });
+    const gap = civil.terrainWallContact(ctx, { id: "terrain-demo-gap", wallId, wallSide: "left", terrainId,
+      from: along(0), to: along(3000) });
+    ctx.report("Contact along the first 3 m", civil.terrainWallFindings(ctx, gap, mm(10)));
+
+    const gradeLineId = civil.featureLine(ctx, { id: "terrain-demo-design-line", level,
+      name: "Design grade at facade", role: "breakline", vertices: [
+        { x: mm(103000), y: mm(100), elevation: mm(1300) },
+        { x: mm(106000), y: mm(100), elevation: mm(1600) },
+      ] });
+    const grade = civil.terrainWallContact(ctx, { id: "terrain-demo-grade", wallId, wallSide: "left", terrainId,
+      from: along(3000), to: along(6000), gradeLineId });
+    ctx.report("Grade along the last 3 m", civil.terrainWallFindings(ctx, grade, mm(10)));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Checked the terrain at the exterior wall and compared the last 3 m with its design grade." });
+    }
+    ctx.label("Check terrain contact and design grade along an exterior wall");
   },
 });
 ```
@@ -3551,6 +3622,46 @@ export default defineScript({
     );
 
     ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Wall sleeve and floor openings
+
+Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.
+
+Run it: `npm run example -- sleeve-openings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sleeve-openings.ts`](../../packages/bim-script/examples/sleeve-openings.ts).
+
+```ts
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "part_type", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: units.ft(300 + x), y: units.ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0,0), to: p(10,0), thickness: units.in(8), height: units.ft(10) });
+    const floor = building.floor(ctx, { level, points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
+    building.wallOpening(ctx, { wall, along: units.ft(4), sill: units.ft(3), diameter: units.in(6), mark: "SL-01" });
+    building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });
+    building.floorOpening(ctx, { floor, center: p(7,4), width: units.in(8), depth: units.in(6) });
+    const sleeve = parts.part("Through-wall sleeve", { type: "5 inch OD", category: "generic" });
+    sleeve.cylinder({ axis: "y", diameter: units.in(5), length: units.in(10) }, { z: units.mm(0) });
+    sleeve.cylinder({ axis: "y", diameter: units.in(4.5), length: units.in(11) }, { z: units.mm(0), cut: true });
+    const type = "example.wall_sleeve";
+    ctx.edit({ type: "save_part_types", label: "Define hollow wall sleeve", types: [{ typeId: type, definition: sleeve.build() }] });
+    equipment.place(ctx, { level, type, at: p(4, 0), height: units.in(39), mark: "SL-01A" });
+    ctx.edit({
+      type: "route_run", idPrefix: ctx.id("crossing"), levelId: level, domain: "pipe",
+      size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, elevationMm: 991,
+      system: { id: ctx.id("water"), kind: "domestic_cold_water", name: "Sleeve demo water" },
+      points: [{ x: 92659, y: -450 }, { x: 92659, y: 450 }],
+    });
+    ctx.report("Sleeve hosts", { wall, floor });
+    ctx.note({ publicNote: "Coordinate the service openings in the demonstration wall and slab." });
+    ctx.label("Cut a wall opening and two floor openings");
   },
 });
 ```

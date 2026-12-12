@@ -106,7 +106,7 @@ const UPDATED_ENTRY_OVERRIDES: ReadonlyMap<string, KitEntry> = new Map<string, K
 const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "ctx.analyze",
-    summary: "Queue an external host-executed simulation or analysis run (e.g. `engine: \"energyplus_native\"`) with optional model writeback; up to 4 analyses per script.",
+    summary: "Queue an external host-executed simulation or analysis run (e.g. `engine: \"energyplus_native\"`) with optional model writeback; up to 8 analyses per script.",
     topics: ["analyze", "analysis", "simulation", "energyplus", "thermal", "external", "worker", "writeback"],
     signature: "analyze(request: ScriptAnalysisRequest): void",
     example: `import { defineScript } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    ctx.analyze({ engine: "energyplus_native", label: "Design-day load check", options: { designDayOnly: true }, writeback: false });\n  },\n});\n`,
@@ -666,6 +666,10 @@ const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   turn: ["rotate_elements"],
   spin: ["rotate_elements"],
   orient: ["rotate_elements"],
+  occupancy: ["upsert_operating_schedule"],
+  curve: ["upsert_performance_curve"],
+  north: ["set_true_north"],
+  coupling: ["create_service_link"],
 };
 
 function aliasesOf(type: string): readonly string[] {
@@ -1025,6 +1029,9 @@ const ENVELOPE_AND_ENERGYPLUS_RECIPE: KitRecipe = {
       "building.siteLocation",
       "mechanical.envelopeSchedule",
       "mechanical.setSpaceThermalLoads",
+      "thermal.compileEpJson",
+      "thermal.exportEpJson",
+      "thermal.runEnergyPlus",
     ],
     topics: [
       "energyplus",
@@ -1792,7 +1799,7 @@ export interface TagStylePresetSummary {
 }
 export interface TagFieldCatalog { readonly common: readonly { readonly name: string; readonly label: string }[]; readonly available: readonly string[] }
 export interface TagStyleSummary {
-  readonly id: string; readonly name: string; readonly lines: readonly string[]; readonly textSizeMm: number; readonly leader: boolean;
+  readonly id: string; readonly name: string; readonly builtIn: boolean; readonly lines: readonly string[]; readonly columns?: readonly string[]; readonly textSizeMm: number; readonly leader: boolean;
   readonly box: CreateTagStyleFields["box"]; readonly orientation: CreateTagStyleFields["orientation"]; readonly units: CreateTagStyleFields["units"];
   readonly leaderEnd?: CreateTagStyleFields["leaderEnd"]; readonly prefix?: string; readonly suffix?: string; readonly appliesTo?: CreateTagStyleFields["appliesTo"];
   readonly defaultFor: NonNullable<CreateTagStyleFields["defaultFor"]>; readonly arrow?: CreateTagStyleFields["arrow"]; readonly mask?: boolean; readonly textStyleId?: string;
@@ -1809,9 +1816,10 @@ export interface ProposerAnswer { readonly ghosts: readonly GhostPlacement[]; re
 /** A schedule column beyond a plain field path: a formula, an aggregate over a relationship, a part parameter. */
 export interface ScheduleColumn { readonly id: string; readonly kind: "field" | "parameter" | "formula" | "aggregate"; readonly path?: string; readonly expression?: string; readonly fn?: string; readonly relationship?: string; readonly heading?: string; readonly total?: boolean }
 export interface ScheduleFilter { readonly path: string; readonly op: "equals" | "not_equals" | "contains" | "greater_than" | "less_than" | "present" | "absent"; readonly value?: string }
-/** One schedule row: cells by column id, quantities in SI (m², L/s, W…). */
-export interface ScheduleRow { readonly key: string; readonly element: string; readonly elements?: readonly string[]; readonly cells: Readonly<Record<string, number | string | boolean | null>> }
-export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly totalRows: number }
+/** One schedule row: cells by column id (SI by default, or display-unit numbers when units: "display"), and display formatted strings in the schedule's display units. */
+export interface ScheduleRow { readonly key: string; readonly element: string; readonly elements?: readonly string[]; readonly cells: Readonly<Record<string, number | string | boolean | null>>; readonly display: Readonly<Record<string, string>> }
+export interface ScheduleRowsOptions { readonly offset?: number; readonly limit?: number; readonly units?: "si" | "display" }
+export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string; readonly unit?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly displayTotals: Readonly<Record<string, string>>; readonly totalRows: number }
 export interface ScheduleCellEditSpec { readonly row: string; readonly column: string; readonly value: number | string | boolean | Measure | null }
 export interface ScheduleCellEditResult { readonly edited: number; readonly affectedElementIds: readonly string[]; readonly scopes: readonly ("instance" | "type")[] }
 export interface CalendarSource { readonly documentId: string; readonly revision: string; readonly locator: string }
@@ -1935,6 +1943,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A coordination finding: the rule, the elements, where, and what to do. */
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
+export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean }
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
@@ -2011,11 +2020,13 @@ export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
   ofKind(kind: string): BimElement[];
-  levels(): BimElement[];
+  levels(): Level[];
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
   libraryPart(typeId: string): object | undefined;
+  /** Compact summaries of linked IFC/architectural reference models attached to this run or referenced by the model. */
+  linkedModels(): readonly LinkedModelSummary[];
   /** Wall segments extracted from linked IFC/architectural models attached to this run. */
   linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[];
   /** Doors, windows, and openings extracted from linked IFC/architectural models attached to this run. */
@@ -2047,7 +2058,7 @@ export interface RouteSelectionReview {
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   height?: Measure; points: { x: Measure; y: Measure; height?: Measure }[]; from?: RouteEnd; to?: RouteEnd;
-  riseStyle?: "vertical" | "45" | "60" | "22.5"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; fittings?: Extract<EditCommand, { type: "route_run" }>["fittings"]; slope?: Slope; flow?: "with_points" | "against_points"; id?: string;
+  riseStyle?: "vertical" | "45" | "60" | "22.5"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; fittings?: Extract<EditCommand, { type: "route_run" }>["fittings"]; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }
 export type TopSurface = "structure above" | "ceiling" | "roof";
@@ -2093,7 +2104,9 @@ export type DoorOperation = "SINGLE_SWING_LEFT" | "SINGLE_SWING_RIGHT" | "DOUBLE
 export type DoorSwing = "inward" | "outward" | "INWARD" | "OUTWARD";
 export type DoorHanding = "LH" | "RH" | "LHR" | "RHR";
 export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOUBLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_VERTICAL" | "TRIPLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_BOTTOM" | "TRIPLE_PANEL_TOP" | "TRIPLE_PANEL_LEFT" | "TRIPLE_PANEL_RIGHT" | "USERDEFINED" | "NOTDEFINED" | "single" | "double_vertical" | "double_hung" | "double_horizontal" | "triple_vertical" | "triple_horizontal" | "triple_bottom" | "triple_top" | "triple_left" | "triple_right";
+export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; values?: Record<string, string | number | boolean>; id?: string }
+export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
 export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
@@ -2129,7 +2142,7 @@ export interface PlanViewSpec {
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
   /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
@@ -2155,10 +2168,35 @@ export interface ViewChanges {
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
   /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   /** Replaces the view's category override map; pass {} to clear all overrides. */
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   cropPolygon?: readonly PlanPoint[] | null;
+  diagramHints?: DiagramHints;
+}
+export interface SheetSummary {
+  readonly id: string;
+  readonly number: string;
+  readonly title: string;
+  readonly discipline: string | null;
+  readonly group: string | null;
+  readonly sortOrder: number | null;
+  readonly titleBlock: string | null;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly viewportCount: number;
+}
+export interface SetDiagramSpec {
+  readonly hints?: DiagramHints;
+  readonly name?: string;
+  readonly discipline?: string | null;
+  readonly browserGroup?: string | null;
+  readonly sortOrder?: number | null;
+}
+export interface SetDiagramResult {
+  readonly viewId: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly hints: DiagramHints;
 }
 export type ViewTemplateLockKey = "view_range" | "category_overrides" | "detail_level" | "visual_style" | "discipline" | "annotations" | "pack_props";
 export interface ViewTemplateSpec {
@@ -2174,7 +2212,7 @@ export interface ViewTemplateSpec {
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   packProps?: Readonly<Record<string, unknown>>;
   sourceLibraryId?: string;
@@ -2774,11 +2812,27 @@ export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;
   /** Elbow turns to allow instead (degrees), e.g. [45, 90]. */
   readonly discreteTurnAngles?: readonly number[];
+  /** Optional working-angle frame in degrees (rotates legal plan headings into the building's rotated axes). */
+  readonly workFrameDeg?: number;
 }
 /** The plan headings and elbow turns a run may take, in degrees. The step and turn lists are empty when any angle goes. */
 export interface LegalRunAngles {
   readonly allowsAnyAngle: boolean; readonly arbitraryHeadings?: true; readonly turnAnglesDeg: readonly number[]; readonly planStepsDeg: readonly number[];
   readonly headingsDeg: readonly number[]; readonly maxTurnDeg: number;
+  readonly workFrameDeg?: number;
+}
+/** Compact summary of one linked IFC/architectural reference model available on this slice. */
+export interface LinkedModelSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly format: "ifc" | "linked";
+  readonly source: "host" | "model_reference";
+  readonly revision?: string;
+  readonly elementCount: number;
+  readonly wallCount: number;
+  readonly openingCount: number;
+  readonly spaceCount: number;
+  readonly levelCount: number;
 }
 export type ViewKind = Extract<EditCommand, { type: "create_view" }>["viewType"];
 export type ViewCategory = NonNullable<Extract<EditCommand, { type: "set_view_properties" }>["props"]["hiddenCategories"]>[number];
@@ -3543,6 +3597,17 @@ export interface CivilFeatureLineSpec {
   readonly site?: string; readonly priority?: number; readonly crossSlopePct?: number;
   readonly parentFeatureLineId?: string; readonly targetSurfaceId?: string; readonly level?: string;
 }
+export interface CivilTerrainWallContactSpec {
+  readonly id: string;
+  readonly wallId: string;
+  readonly wallSide: "left" | "right";
+  readonly terrainId: string;
+  /** The two plan points that end the stretch. It runs between where they fall on the wall. */
+  readonly from: PlanPoint;
+  readonly to: PlanPoint;
+  readonly gradeLineId?: string;
+}
+
 export interface CivilGradingSpotSpec {
   readonly id?: string; readonly x: Measure | number; readonly y: Measure | number;
   readonly elevation: Measure | number; readonly priority?: number;
@@ -4293,6 +4358,74 @@ export interface RenderingExportGlbSummaryOptions {
 export interface RenderingGlbExportSummary {
   readonly bytes: number; readonly nodeCount: number; readonly materialCount: number;
   readonly triangleCount: number; readonly vertexCount: number; readonly glbBase64?: string; readonly truncated: boolean;
+}
+export interface VisualAssetFilter {
+  readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly tag?: string; readonly featured?: boolean; readonly query?: string;
+}
+export interface RenderingVisualAssetSummary {
+  readonly id: string; readonly name: string; readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly description?: string; readonly tags?: readonly string[];
+  readonly format: "glb" | "gltf"; readonly uriKind: "data" | "url";
+  readonly boundsMm?: { readonly widthMm: number; readonly depthMm: number; readonly heightMm: number };
+  readonly previewColor?: string; readonly materialIds?: readonly string[];
+  readonly featured?: boolean; readonly license?: string; readonly author?: string;
+}
+export interface RenderingVisualAssetDetail extends RenderingVisualAssetSummary {
+  readonly uri: string; readonly digest?: string;
+}
+export interface AttachLibraryAssetOptions {
+  readonly scale?: number; readonly offsetMm?: readonly [number, number, number];
+  readonly rotationDeg?: readonly [number, number, number]; readonly castShadow?: boolean; readonly receiveShadow?: boolean;
+}
+export interface SolarPositionSpec {
+  readonly localTimeHours: number; readonly dayOfYear?: number; readonly month?: number; readonly day?: number;
+}
+export interface SolarPosition {
+  readonly altitudeDeg: number; readonly azimuthTrueDeg: number; readonly azimuthModelDeg: number;
+  readonly directionModel: readonly [number, number, number];
+  readonly declinationDeg: number; readonly isDaylight: boolean;
+  readonly solarNoonHour: number; readonly sunriseHour: number | null; readonly sunsetHour: number | null;
+}
+export interface SiteContextSpec {
+  readonly imageryDrape?: {
+    readonly uri: string; readonly minX: Measure; readonly minY: Measure;
+    readonly maxX: Measure; readonly maxY: Measure; readonly opacity?: number;
+  } | null;
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly footprint: readonly { readonly x: Measure; readonly y: Measure }[];
+    readonly baseElevation?: Measure; readonly height: Measure; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: Measure; readonly y: Measure; readonly z?: Measure;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
+  readonly replace?: boolean;
+}
+export interface SiteVisualContext {
+  readonly imageryDrape?: {
+    readonly uri: string;
+    readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+    readonly opacity?: number;
+  };
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly outline: readonly { readonly x: number; readonly y: number }[];
+    readonly baseElevationMm?: number; readonly heightMm: number; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: number; readonly y: number; readonly z?: number;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
 }
 `;
 

@@ -59,10 +59,10 @@ describe("an off-angle pipe leg: the refusal names the offset that works", () =>
 
   it("reports approximate lengths in metric and omits the suggestion for pitched or too-short legs", () => {
     const vector = { ...end, z: 0 };
-    const metric = ductLegPlanIssue(0, vector, true, [45, 90], "metric", 150);
+    const metric = ductLegPlanIssue(0, vector, true, [45, 90], 0, "metric", 150);
     expect(metric).toMatch(/plan legs about .* mm/);
-    expect(ductLegPlanIssue(0, { ...vector, z: -25 }, true, [45, 90], "metric", 150)).not.toMatch(/plan legs/);
-    expect(ductLegPlanIssue(0, vector, true, [45, 90], "metric", 900)).not.toMatch(/plan legs/);
+    expect(ductLegPlanIssue(0, { ...vector, z: -25 }, true, [45, 90], 0, "metric", 150)).not.toMatch(/plan legs/);
+    expect(ductLegPlanIssue(0, vector, true, [45, 90], 0, "metric", 900)).not.toMatch(/plan legs/);
   });
 
   it("names no offset when the turn between the headings isn't one of the pipe's elbows", () => {

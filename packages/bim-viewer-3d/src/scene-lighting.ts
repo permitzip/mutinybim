@@ -503,11 +503,11 @@ function prepareActiveEmitters(
     let bounceTarget: readonly [number, number, number] | undefined;
     let bounceIntensity: number | undefined;
     let bounceDistanceM: number | undefined;
-    if (!isExterior && config.mood !== "day") {
+    if (!isExterior && (config.mood !== "day" || config.emitterFactor >= 0.85)) {
       const floorY = em.floorElevationMm !== undefined ? em.floorElevationMm * MM : Math.max(0, sy - 2.8);
       const mountH = Math.max(1.8, sy - floorY);
       const bounceY = floorY + 0.4;
-      const moodBounce = config.mood === "night" ? 1.0 : 0.72;
+      const moodBounce = config.mood === "night" ? 1.0 : config.mood === "evening" ? 0.72 : 0.65;
       bouncePos = [sx, bounceY, sz];
       bounceTarget = [sx, bounceY + 3, sz];
       bounceIntensity = Math.min(4.2, Math.max(0.35, (item.effectiveLumens / 1150) * 1.65 * densityAtten * moodBounce));
@@ -765,6 +765,9 @@ export function computeSpotTextureBudget(opts: {
 
 export class SceneLightingController {
   private preset: SceneLightingPreset = "noon";
+  private customConfig: ScenePresetConfig | null = null;
+  private emitterDimmer = 1.0;
+  private emitterColorHexOverride: number | null = null;
   private emitters: readonly SceneLightEmitter[] = [];
   private maxSpotShadows = 0;
   private maxIesSpotMaps = 0;
@@ -804,7 +807,21 @@ export class SceneLightingController {
   }
 
   getConfig(): ScenePresetConfig {
-    return SCENE_LIGHTING_PRESETS[this.preset];
+    return this.customConfig ?? SCENE_LIGHTING_PRESETS[this.preset];
+  }
+
+  /** Set live luminaire dimmer (`0..2`) and optional Kelvin color override (`0xRRGGBB` or `null` for fixture default). */
+  setEmitterOverrides(
+    opts: { readonly dimmer?: number; readonly colorHex?: number | null },
+    is3d: boolean,
+    renderQuality: "draft" | "standard" | "high",
+  ): void {
+    const nextDimmer = opts.dimmer !== undefined ? Math.max(0, Math.min(2, opts.dimmer)) : this.emitterDimmer;
+    const nextColor = opts.colorHex !== undefined ? opts.colorHex : this.emitterColorHexOverride;
+    if (nextDimmer === this.emitterDimmer && nextColor === this.emitterColorHexOverride) return;
+    this.emitterDimmer = nextDimmer;
+    this.emitterColorHexOverride = nextColor;
+    this.rebuildEmitters(is3d, renderQuality);
   }
 
   setEmitters(emitters: readonly SceneLightEmitter[], is3d: boolean, renderQuality: "draft" | "standard" | "high"): void {
@@ -822,8 +839,34 @@ export class SceneLightingController {
     },
   ): ScenePresetConfig {
     this.preset = preset;
+    this.customConfig = null;
     const cfg = SCENE_LIGHTING_PRESETS[preset];
+    return this.applyResolvedConfig(cfg, options);
+  }
 
+  /** Apply a continuously synthesized solar/atmosphere lighting configuration (e.g. from `synthesizeSolarSceneConfig`). */
+  applyCustomConfig(
+    cfg: ScenePresetConfig,
+    options: {
+      readonly is3d: boolean;
+      readonly shadowsEnabled: boolean;
+      readonly renderQuality: "draft" | "standard" | "high";
+      readonly customBackground?: boolean;
+    },
+  ): ScenePresetConfig {
+    this.customConfig = cfg;
+    return this.applyResolvedConfig(cfg, options);
+  }
+
+  private applyResolvedConfig(
+    cfg: ScenePresetConfig,
+    options: {
+      readonly is3d: boolean;
+      readonly shadowsEnabled: boolean;
+      readonly renderQuality: "draft" | "standard" | "high";
+      readonly customBackground?: boolean;
+    },
+  ): ScenePresetConfig {
     // 2D plan views always stay crisp bright daylight regardless of 3D night/evening mode
     const active = options.is3d ? cfg : SCENE_LIGHTING_PRESETS.noon;
 
@@ -933,17 +976,27 @@ export class SceneLightingController {
     this.lastCamPos.set(Infinity, Infinity, Infinity);
     if (!is3d) return;
 
-    const cfg = SCENE_LIGHTING_PRESETS[this.preset];
-    if (cfg.emitterFactor <= 0.001 || this.emitters.length === 0) return;
+    const baseCfg = this.getConfig();
+    const minFactor = this.emitterColorHexOverride !== null && this.emitterDimmer > 0 ? 0.95 : 0;
+    const effectiveFactor = Math.max(0, Math.max(baseCfg.emitterFactor, minFactor) * this.emitterDimmer);
+    if (effectiveFactor <= 0.001 || this.emitters.length === 0) return;
 
-    const { active, spotCandidates } = prepareActiveEmitters(this.emitters, cfg);
+    const cfg: ScenePresetConfig =
+      effectiveFactor === baseCfg.emitterFactor ? baseCfg : { ...baseCfg, emitterFactor: effectiveFactor };
+    const effectiveEmitters =
+      this.emitterColorHexOverride === null
+        ? this.emitters
+        : this.emitters.map((e) => (e.emitterRole === "sign" ? e : { ...e, colorHex: this.emitterColorHexOverride! }));
+
+    const { active, spotCandidates } = prepareActiveEmitters(effectiveEmitters, cfg);
     if (active.length === 0) return;
 
     const group = new THREE.Group();
     group.name = "scene-light-emitters";
     buildDiffuserMeshes(group, active);
 
-    const poolSize = Math.min(spotCandidates.length, spotPoolBudget(renderQuality, cfg.mood));
+    const poolMood: "day" | "evening" | "night" = cfg.mood === "day" && cfg.emitterFactor >= 0.85 ? "evening" : cfg.mood;
+    const poolSize = Math.min(spotCandidates.length, spotPoolBudget(renderQuality, poolMood));
     this.spotCandidates = spotCandidates;
     this.scoredIndices = spotCandidates.map((_, idx) => ({ idx, score: 0 }));
 
@@ -973,7 +1026,7 @@ export class SceneLightingController {
 
     // Bounded floor-to-ceiling diffuse bounce pool (evening/night/blackout interior rooms only)
     const bounceCands = spotCandidates.filter((c) => c.bouncePos !== undefined);
-    const bounceSize = Math.min(bounceCands.length, bouncePoolBudget(renderQuality, cfg.mood));
+    const bounceSize = Math.min(bounceCands.length, bouncePoolBudget(renderQuality, poolMood));
     const initialBounce: PrecomputedSpotCandidate[] = [];
     for (const c of bounceCands) {
       if (initialBounce.length >= bounceSize) break;

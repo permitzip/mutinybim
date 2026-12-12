@@ -16,6 +16,7 @@ import {
   linkedDetailImpacts,
   modelSetupHostPacks,
   proposersFor,
+  readActiveCodeAdoptions,
   runProposer,
   storybookIndex,
   why,
@@ -248,7 +249,7 @@ export interface ScriptContext {
    * Queues a host-executed external simulation / analysis run (e.g. `engine: "energyplus_native"`).
    * Pure declarative request inside the sealed script — the host executes the external solver after
    * the script finishes (and after any edits in the same script are saved or previewed) and optionally
-   * writes verified results back to the model (up to 4 analyses per run). Use `thermal.runEnergyPlus`
+   * writes verified results back to the model (up to 8 analyses per run). Use `thermal.runEnergyPlus`
    * for high-level thermal simulation ergonomics.
    */
   analyze(request: ScriptAnalysisRequest): void;
@@ -363,13 +364,20 @@ function addOnSwitchWords(slice: ModelSlice, carried: readonly ScriptAddOn[] | u
  * add to `reads` when the run didn't load or ask for that record. An
  * incomplete slice cannot tell "not on the model" from "not sent".
  */
-function outsideSliceWords(slice: ModelSlice, working: ModelState, error: CommandError): string | null {
+function outsideSliceWords(slice: ModelSlice, working: ModelState, error: CommandError, step?: Command): string | null {
   if (slice.complete) return null;
   const requested = slice.reads.ids === "selection" ? slice.selection : slice.reads.ids;
-  const outsideScope = (id: string) => id !== "" && !Object.hasOwn(working.elements, id) && !Object.hasOwn(slice.elements, id) && !requested?.includes(id);
+  const allRunsInSlice = step?.type === "connect_into" && step.into !== "nearest" && sliceHoldsAll(slice, "run_segment");
+  const { message } = error;
+  const outsideScope = (id: string) =>
+    id !== "" &&
+    !(allRunsInSlice && id === step.into) &&
+    !(slice.reads.levels && message.includes(`level ${id}`)) &&
+    !Object.hasOwn(working.elements, id) &&
+    !Object.hasOwn(slice.elements, id) &&
+    !requested?.includes(id);
   // A refusal can include the id of a proposed or edited record for context,
   // not just the missing record. Don't tell the script to read that id.
-  const { message } = error;
   const typed = error.elementIds.filter((id) => outsideScope(id) && message.includes(id));
   // Older lookup messages can name a missing dependency only in the words
   // (for example a sheet names the missing view, but the ID is the sheet).
@@ -380,6 +388,18 @@ function outsideSliceWords(slice: ModelSlice, working: ModelState, error: Comman
   const one = outside.length === 1;
   const level = outside.some((id) => message.includes(`level ${id}`)) && !slice.reads.levels;
   return `${outside.join(", ")} ${one ? "isn't" : "aren't"} in what this script reads, so this run can't see ${one ? "it" : "them"}, though the model may have ${one ? "it" : "them"}. Add ${outside.map((id) => `"${id}"`).join(", ")} to reads.ids${level ? ", or set reads.levels to true" : ""}, and run the script again.`;
+}
+
+/**
+ * A `connect_into` to the nearest run that found none, when this run's slice
+ * doesn't hold every run: the words name what to add to `reads`. Without them
+ * (MutinyBench RJ-03) a script that read only levels heard "No run of the same
+ * system is within 100 ft ... on its level" and the agent blamed the model.
+ */
+function nearestRunReadWords(slice: ModelSlice, step: Command, error: CommandError): string | null {
+  if (step.type !== "connect_into" || step.into !== "nearest") return null;
+  if (sliceHoldsAll(slice, "run_segment") || !error.message.includes("No run of the same system")) return null;
+  return `${error.message}. This script doesn't read every run ("run_segment" isn't in reads.kinds), so this run can't see runs the model may have: add "run_segment" to reads.kinds, or the run's id to reads.ids, and run the script again.`;
 }
 
 /** What a `ctx.decisions` reader asks about: the subjects it names, a key, superseded versions. */
@@ -762,24 +782,17 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (incomplete) throw new ScriptReadError(incomplete);
       // Derive project adopted code editions & jurisdiction from active model-level
       // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
-      let jurisdiction = request.jurisdiction;
-      let plumbingAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
-      let fuelGasAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
-      let electricalAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
-      for (const el of elementsOfKind(working.elements, "determination")) {
-        const det = el.determination;
-        if (!det || det.status === "superseded" || det.status === "rejected") continue;
-        if (typeof det.key !== "string") continue;
-        if (det.key === "jurisdiction" && !jurisdiction && typeof det.value === "string" && det.value.trim()) {
-          jurisdiction = det.value.trim();
-        } else if (det.key === "code_of_record.plumbing" && !plumbingAdopt && typeof det.edition === "string" && det.edition.trim()) {
-          plumbingAdopt = { codeName: String(det.value || "IPC"), edition: det.edition.trim(), status: "confirmed" };
-        } else if (det.key === "code_of_record.fuel_gas" && !fuelGasAdopt && typeof det.edition === "string" && det.edition.trim()) {
-          fuelGasAdopt = { codeName: String(det.value || "IFGC"), edition: det.edition.trim(), status: "confirmed" };
-        } else if (det.key === "code_of_record.electrical" && !electricalAdopt && typeof det.edition === "string" && det.edition.trim()) {
-          electricalAdopt = { codeName: String(det.value || "NEC"), edition: det.edition.trim(), status: "confirmed" };
-        }
-      }
+      const adoptions = readActiveCodeAdoptions(working, {
+        electrical: "NEC",
+        plumbing: "IPC",
+        fuel_gas: "IFGC",
+      });
+      const jurisdiction = request.jurisdiction ?? adoptions.jurisdiction ?? undefined;
+      const toAdoption = (a: (typeof adoptions.byDomain)[string] | undefined) =>
+        a ? { codeName: a.codeName, edition: a.edition, status: a.status } : undefined;
+      const plumbingAdopt = toAdoption(adoptions.byDomain.plumbing);
+      const fuelGasAdopt = toAdoption(adoptions.byDomain.fuel_gas);
+      const electricalAdopt = toAdoption(adoptions.byDomain.electrical);
       let modelKey: string | undefined;
       if (readsModel) {
         const scope = info.modelKinds ? JSON.stringify([...new Set(info.modelKinds)].sort()) : "*";
@@ -864,8 +877,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       };
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) {
-        const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error) : null;
+        const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error, step) : null;
         if (outside) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${outside}`), result.error);
+        const nearest = nearestRunReadWords(input.slice, step, result.error);
+        if (nearest) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${nearest}`), result.error);
         const switchWords = addOnSwitchWords(input.slice, input.carriedAddOns, step, result.error);
         if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error);
         throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`), result.error);
@@ -915,7 +930,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   };
   bindWorking(ctx, {
     model: () => working, uneditedInput: () => steps.length || types.length ? undefined : initialModel,
-    packs: input.packs, touchedIds: () => [...touched], features, slice: input.slice,
+    // Removing a named target can leave a finding on the record that referred to it.
+    packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
     recordBranchAction(action) {
       if (steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
       if (branchAction !== null) {

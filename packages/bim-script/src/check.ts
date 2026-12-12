@@ -16,6 +16,7 @@ import {
   type PartView,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { nativeFirstOutputWarnings, type NativeFirstWarning } from "./native-first-check";
 import { parseScriptOutput, type ScriptBranchAction, type ScriptOutput } from "./output";
 import { kernelRefusalFields, type ScriptRefusal } from "./refusal";
 import { sliceHoldsAll, type ModelSlice } from "./slice";
@@ -97,7 +98,13 @@ export interface PartCheck {
 }
 
 export type OutputCheck =
-  | { readonly kind: "edits"; readonly ok: boolean; readonly steps: number; readonly batches: readonly BatchCheck[] }
+  | {
+      readonly kind: "edits";
+      readonly ok: boolean;
+      readonly steps: number;
+      readonly batches: readonly BatchCheck[];
+      readonly warnings?: readonly NativeFirstWarning[];
+    }
   | { readonly kind: "part_types"; readonly ok: boolean; readonly types: readonly PartCheck[] }
   | { readonly kind: "branch_action"; readonly ok: boolean; readonly action: ScriptBranchAction; readonly problems: readonly string[] };
 
@@ -121,6 +128,8 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
     }
     return { kind: "branch_action", ok: problems.length === 0, action, problems };
   }
+  const warnings = nativeFirstOutputWarnings(output);
+  const warningsPart = warnings.length > 0 ? { warnings } : {};
   const batches: BatchCheck[] = [];
   const touched = new Set<string>();
   let head = model;
@@ -130,7 +139,7 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
     if (preview.status === "refused") {
       const refusal = kernelRefusalFields(preview);
       batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: refusedWords(model, options, preview.message, refusal, batch.commands), ...refusal, reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
-      return { kind: "edits", ok: false, steps: output.steps, batches };
+      return { kind: "edits", ok: false, steps: output.steps, batches, ...warningsPart };
     }
     // The next batch (or lint / post-edit clash check) needs the head after this one; the last batch without them doesn't.
     if (!options.lint && !options.onAfterEdits && index === output.batches.length - 1) {
@@ -141,15 +150,16 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
     if (!applied.ok) {
       const refusal = kernelRefusalFields(applied.error);
       batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: refusedWords(model, options, applied.error.message, refusal, batch.commands), ...refusal, reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
-      return { kind: "edits", ok: false, steps: output.steps, batches };
+      return { kind: "edits", ok: false, steps: output.steps, batches, ...warningsPart };
     }
     for (const id of applied.changedIds) touched.add(id);
+    for (const id of applied.removedIds) touched.add(id);
     const lint = options.lint ? options.lint(head, applied.model, applied.changedIds) : [];
     batches.push({ label: batch.label, steps: batch.commands.length, status: "checked", reopens: preview.reopens, quantityChanges: preview.quantityChanges, lint, fingerprint: preview.fingerprint });
     head = applied.model;
   }
   options.onAfterEdits?.(head, [...touched]);
-  return { kind: "edits", ok: true, steps: output.steps, batches };
+  return { kind: "edits", ok: true, steps: output.steps, batches, ...warningsPart };
 }
 
 function checkPart(typeId: string, def: PartTypeDefinition, pictures: boolean): PartCheck {

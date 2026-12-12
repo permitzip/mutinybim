@@ -33,8 +33,9 @@ import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { importedPipeSize } from "./pipe-size";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
-import { holedPrism, type HoledPrism, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun } from "./shape";
-import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
+import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
+import { cutTop, withoutTopCuts } from "./wall-top";
+import { OUTLINE_WITH_HOLES, TOP_CUTS, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
 /**
  * The kernel's import rules: one per generic kind, reading only geometry and
@@ -132,6 +133,8 @@ export function importedAngledWalls(scope: object): ReadonlyMap<string, { readon
 /** Why a wall written as pieces stays linked: a gap between its pieces isn't a door's or a window's. */
 export const PIECES_GAP_NOT_FILLED = "it is in pieces, and a gap between them isn't filled by one door or window as wide as the gap that reaches the wall's top";
 
+const NOT_ONE_PIECE = "it isn't one straight, upright piece";
+
 const wall: ImportRuleDef = {
   id: "kernel.wall",
   label: "Straight walls",
@@ -139,10 +142,16 @@ const wall: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const prism = verticalPrism(p.geometry);
+    // Planes cutting its top off: read as the solid without them, its top then taken from them.
+    const uncut = p.geometry.unread === TOP_CUTS ? withoutTopCuts(p.geometry) : null;
+    const cuts = uncut?.cuts ?? null;
+    const geometry = uncut?.geometry ?? p.geometry;
+    // One solid; or one solid per material layer, side by side, whose footprint together is the wall's.
+    const layers = layerStack(geometry);
+    const prism = layers ?? verticalPrism(geometry);
     if (!prism) {
-      const run = pieceRun(p.geometry);
-      if (!run) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight, upright piece");
+      const run = cuts ? null : pieceRun(geometry);
+      if (!run) return fail(geometry.unread ? `its shape is ${geometry.unread}` : NOT_ONE_PIECE);
       if (!gapsAreOpenings(run, ctx.openingsIn?.(p) ?? [])) return fail(PIECES_GAP_NOT_FILLED);
       rememberWall(ctx.joinedTo, p.sourceId, { level });
       return { ok: true, records: [straightWall(ctx, p, level, run.start, run.end, run.thickness, run.bottom, run.top)] };
@@ -151,20 +160,34 @@ const wall: ImportRuleDef = {
     // An angled end isn't kept on the wall: the model draws it again where the wall meets its neighbour, and the plan
     // says so when that doesn't come out as the file has it.
     const piece = straightPieceAxis(prism.outline);
-    if (!piece) return fail("its footprint isn't one straight piece of one thickness (it is curved, tapered or stepped, or an end is cut sharper than 30 degrees)");
+    if (!piece) return fail(layers ? NOT_ONE_PIECE : "its footprint isn't one straight piece of one thickness (it is curved, tapered or stepped, or an end is cut sharper than 30 degrees)");
     const { axis } = piece;
+    // Layers run along the wall: a piece shorter than its layers are thick would read across them.
+    if (layers && !alongLayers(axis, layers.along)) return fail(NOT_ONE_PIECE);
+    const top = cuts ? cutTop(axis, prism.bottom, prism.top, cuts) : null;
+    if (typeof top === "string") return fail(top);
     rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline } } : {}) });
-    return { ok: true, records: [straightWall(ctx, p, level, axis.start, axis.end, axis.thickness, prism.bottom, prism.top)] };
+    return { ok: true, records: [straightWall(ctx, p, level, axis.start, axis.end, axis.thickness, prism.bottom, top?.top ?? prism.top, top?.stations ?? undefined)] };
   },
 };
 
-/** A straight wall record from its line, thickness and bottom and top heights in the file. */
-function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, from: Vec2, to: Vec2, thickness: number, bottom: number, top: number): Wall {
+/** Whether a wall's line runs the way its layers do (within about half a degree). */
+function alongLayers(axis: { readonly start: Vec2; readonly end: Vec2 }, along: Vec2): boolean {
+  const l = Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y);
+  return l > 0 && Math.abs((axis.end.x - axis.start.x) * along.x + (axis.end.y - axis.start.y) * along.y) / l > 0.99996;
+}
+
+/**
+ * A straight wall record from its line, thickness and bottom and top heights in the file; `stations`, its top along
+ * its line where that isn't level (absolute heights), kept as its body profile.
+ */
+function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, from: Vec2, to: Vec2, thickness: number, bottom: number, top: number, stations?: readonly { readonly atMm: number; readonly z: number }[]): Wall {
   const start = roundPlan(from);
   const end = roundPlan(to);
   // Where its bottom is when that isn't on its level, kept as a native wall keeps it: its line placement's two end
   // offsets. A wall standing on its level is written with no placement.
   const offsetMm = steady(bottom - level.elevationMm);
+  const baseMm = Math.abs(offsetMm) >= ON_DATUM_MM ? offsetMm : 0;
   return {
     ...base(ctx, p, level),
     kind: "wall",
@@ -173,6 +196,8 @@ function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, fr
     thickness: round(thickness),
     height: round(top - bottom),
     wallType: typeNameOf(p, "Imported wall"),
+    // Whole millimetres, as a bound wall's derived profile is kept.
+    ...(stations ? { bodyProfile: stations.map((s) => ({ atMm: Math.round(s.atMm), baseMm: Math.round(baseMm), topMm: Math.round(s.z - level.elevationMm) })) } : {}),
     ...(Math.abs(offsetMm) >= ON_DATUM_MM
       ? { placement: { kind: "line" as const, levelId: level.id, start, end, startOffsetMm: offsetMm, endOffsetMm: offsetMm, lateral: "center" as const, vertical: "bottom" as const } }
       : {}),
@@ -427,7 +452,9 @@ const beam: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const sweep = straightSweep(p.geometry);
+    // Pushed straight up, a beam is its plan footprint (a flat strip) when that is longer than the push: it lies along it.
+    const along = straightSweep(p.geometry);
+    const sweep = along && Math.abs(along.end.z - along.start.z) > 1 ? (lyingSweep(p.geometry) ?? along) : along;
     if (!sweep) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
     if (Math.abs(sweep.end.z - sweep.start.z) > 1) return fail("it slopes");
     if (!sweep.upright) return fail("its section is turned about its own length");
