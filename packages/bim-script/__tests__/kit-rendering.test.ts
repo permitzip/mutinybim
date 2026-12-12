@@ -921,5 +921,60 @@ describe("bim-script rendering kit", () => {
         });
       }
     });
+
+    it("builds validated 4K/EXR still specs and Catmull-Rom camera paths", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          const still = rendering.stillSpec(ctx, {
+            preset: "uhd_4k",
+            format: "exr",
+            samples: 64,
+            backendId: "viewer.pathtracer",
+            filename: "campus-4k.exr",
+          });
+          const path = rendering.cameraPath(ctx, {
+            name: "Golden Hour Tour",
+            fps: 30,
+            keyframes: [
+              {
+                timeSec: 0,
+                eye: [units.m(24), units.m(-14), units.m(7)],
+                target: [units.m(10), units.m(6), units.m(2.5)],
+                atmosphere: { localTimeHours: 14, useSolarTime: true },
+              },
+              {
+                timeSec: 6,
+                eye: [units.m(18), units.m(-18), units.m(5)],
+                target: [units.m(10), units.m(6), units.m(2.5)],
+                atmosphere: { localTimeHours: 17.5, useSolarTime: true },
+              },
+            ],
+          });
+          ctx.report("w2", { still, path });
+        },
+      });
+
+      const base = emptyModel("w2-still-path");
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:w2-still-path",
+      });
+      const r = (out.report ?? []).find((x) => x.label === "w2")?.value as {
+        still: { width: number; height: number; format: string; samples: number; backendId: string };
+        path: { name: string; fps: number; keyframes: { timeSec: number; eyeMm: { x: number } }[] };
+      };
+      expect(r.still.width).toBe(3840);
+      expect(r.still.height).toBe(2160);
+      expect(r.still.format).toBe("exr");
+      expect(r.still.samples).toBe(64);
+      expect(r.still.backendId).toBe("viewer.pathtracer");
+      expect(r.path.name).toBe("Golden Hour Tour");
+      expect(r.path.keyframes).toHaveLength(2);
+      expect(r.path.keyframes[0]!.eyeMm.x).toBe(24000);
+    });
   });
 });

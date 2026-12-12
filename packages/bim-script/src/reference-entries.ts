@@ -3520,6 +3520,20 @@ export default defineScript({
     example: layout(`    const viewId = rendering.realisticView(ctx, {\n      name: "3D — Dusk Hero",\n      eye: [units.m(24), units.m(-14), units.m(7)],\n      target: [units.m(10), units.m(6), units.m(2.5)],\n    });\n    rendering.setViewAtmosphere(ctx, viewId, {\n      lightingPreset: "dusk",\n      useSolarTime: true,\n      localTimeHours: 19.5,\n      dayOfYear: 172,\n      exposureOffset: 0.25,\n      emitterDimmer: 1.4,\n      emitterColorTempK: 3000,\n    });`, "{}"),
     topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still"],
   },
+  {
+    name: "rendering.stillSpec",
+    summary: "Validates and builds a deterministic high-resolution still render specification (1080p/1440p/4K UHD, PNG/JPEG/WebP or 16-bit HDR EXR, realtime or progressive studio/path-traced samples).",
+    signature: "stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec",
+    example: layout(`    const still = rendering.stillSpec(ctx, {\n      preset: "uhd_4k",\n      format: "exr",\n      samples: 64,\n      backendId: "viewer.pathtracer",\n      filename: "campus-hero-4k.exr",\n    });\n    ctx.report("Still spec", still);`, "{}"),
+    topics: ["rendering", "still", "pathtracer", "path tracing", "4k", "exr", "hdr", "png", "capture", "screenshot"],
+  },
+  {
+    name: "rendering.cameraPath",
+    summary: "Validates and builds a smooth multi-keyframe Catmull-Rom `CameraPath` with typed eye/target coordinates, FOV, easing, and optional solar/atmosphere transitions for flythrough previews and video export.",
+    signature: "cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath",
+    example: layout(`    const path = rendering.cameraPath(ctx, {\n      name: "Campus Golden Hour Orbit",\n      fps: 30,\n      keyframes: [\n        { timeSec: 0, eye: [units.m(24), units.m(-14), units.m(7)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 14, useSolarTime: true } },\n        { timeSec: 6, eye: [units.m(18), units.m(-18), units.m(5)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 17.5, useSolarTime: true } },\n      ],\n    });\n    ctx.report("Camera path", path);`, "{}"),
+    topics: ["rendering", "flythrough", "cameraPath", "video", "animation", "keyframe", "walkthrough", "orbit"],
+  },
 ];
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;

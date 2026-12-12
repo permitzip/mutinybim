@@ -42,6 +42,16 @@ import {
   type SolarPosition,
   type Space,
   type Vec2,
+  STILL_RESOLUTION_PRESETS,
+  cameraPathSchema,
+  stillRenderSpecSchema,
+  type CameraKeyframe,
+  type CameraPath,
+  type CameraPathEasing,
+  type StillRenderBackendId,
+  type StillRenderFormat,
+  type StillRenderSpec,
+  type StillResolutionPreset,
   type View3dCamera,
   type ViewAtmosphere,
   type ViewLightingPreset,
@@ -424,6 +434,44 @@ export interface RenderingKit {
   setSiteContext(spec: SiteContextSpec): SiteVisualContext;
   /** Persist or clear saved 3D lighting, solar time, HDRI environment, exposure, and site-context atmosphere on an existing 3D view. */
   setViewAtmosphere(viewId: string, atmosphere: ViewAtmosphere | null): void;
+  /** Validate and build a deterministic high-resolution still render specification (1080p/1440p/4K, PNG/JPEG/WebP/EXR, progressive samples). */
+  stillSpec(spec?: StillSpecInput): StillRenderSpec;
+  /** Validate and build a smooth multi-keyframe Catmull-Rom `CameraPath` for flythrough previews and video/frame recording. */
+  cameraPath(spec: CameraPathSpecInput): CameraPath;
+}
+
+export interface StillSpecInput {
+  readonly viewId?: string;
+  readonly preset?: StillResolutionPreset;
+  readonly width?: number;
+  readonly height?: number;
+  readonly format?: StillRenderFormat;
+  readonly samples?: number;
+  readonly backendId?: StillRenderBackendId;
+  readonly quality?: number;
+  readonly eye?: readonly [Measure, Measure, Measure];
+  readonly target?: readonly [Measure, Measure, Measure];
+  readonly fovDeg?: number;
+  readonly atmosphere?: ViewAtmosphere;
+  readonly filename?: string;
+}
+
+export interface CameraPathKeyframeInput {
+  readonly timeSec: number;
+  readonly eye: readonly [Measure, Measure, Measure];
+  readonly target: readonly [Measure, Measure, Measure];
+  readonly fovDeg?: number;
+  readonly easing?: CameraPathEasing;
+  readonly label?: string;
+  readonly atmosphere?: ViewAtmosphere;
+}
+
+export interface CameraPathSpecInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly fps?: number;
+  readonly loop?: boolean;
+  readonly keyframes: readonly CameraPathKeyframeInput[];
 }
 
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
@@ -1405,6 +1453,55 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     });
   }
 
+  function stillSpec(spec: StillSpecInput = {}): StillRenderSpec {
+    const presetDims = spec.preset ? STILL_RESOLUTION_PRESETS[spec.preset] : undefined;
+    const raw = {
+      ...(spec.viewId !== undefined ? { viewId: spec.viewId } : {}),
+      width: spec.width ?? presetDims?.width ?? 1920,
+      height: spec.height ?? presetDims?.height ?? 1080,
+      ...(spec.format !== undefined ? { format: spec.format } : {}),
+      ...(spec.samples !== undefined ? { samples: spec.samples } : {}),
+      ...(spec.backendId !== undefined ? { backendId: spec.backendId } : {}),
+      ...(spec.quality !== undefined ? { quality: spec.quality } : {}),
+      ...(spec.eye !== undefined ? { eyeMm: tuple3Mm(spec.eye, "rendering.stillSpec eye") } : {}),
+      ...(spec.target !== undefined ? { targetMm: tuple3Mm(spec.target, "rendering.stillSpec target") } : {}),
+      ...(spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}),
+      ...(spec.atmosphere !== undefined ? { atmosphere: spec.atmosphere } : {}),
+      ...(spec.filename !== undefined ? { filename: spec.filename } : {}),
+    };
+    const parsed = stillRenderSpecSchema.safeParse(raw);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "stillSpec"}: ${i.message}`).join("; ");
+      throw new ScriptRunError(`rendering.stillSpec: invalid still spec (${msg}).`);
+    }
+    return parsed.data;
+  }
+
+  function cameraPath(spec: CameraPathSpecInput): CameraPath {
+    const keyframes: CameraKeyframe[] = (spec.keyframes ?? []).map((kf, idx) => ({
+      timeSec: kf.timeSec,
+      eyeMm: tuple3Mm(kf.eye, `rendering.cameraPath keyframes[${idx}].eye`),
+      targetMm: tuple3Mm(kf.target, `rendering.cameraPath keyframes[${idx}].target`),
+      fovDeg: kf.fovDeg ?? DEFAULT_REALISTIC_FOV_DEG,
+      ...(kf.easing !== undefined ? { easing: kf.easing } : {}),
+      ...(kf.label !== undefined ? { label: kf.label } : {}),
+      ...(kf.atmosphere !== undefined ? { atmosphere: kf.atmosphere } : {}),
+    }));
+    const raw = {
+      id: spec.id?.trim() || ctx.id("camera_path"),
+      name: spec.name,
+      fps: spec.fps ?? 30,
+      loop: spec.loop ?? false,
+      keyframes,
+    };
+    const parsed = cameraPathSchema.safeParse(raw);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "cameraPath"}: ${i.message}`).join("; ");
+      throw new ScriptRunError(`rendering.cameraPath: invalid camera path (${msg}).`);
+    }
+    return parsed.data;
+  }
+
   return {
     materials,
     material,
@@ -1422,6 +1519,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     solarPosition,
     setSiteContext,
     setViewAtmosphere,
+    stillSpec,
+    cameraPath,
   };
 }
 
@@ -1445,6 +1544,8 @@ export interface RenderingNamespace {
   solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition;
   setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext;
   setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void;
+  stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec;
+  cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath;
 }
 
 /**
@@ -1502,5 +1603,11 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   },
   setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void {
     createRenderingKit(ctx).setViewAtmosphere(viewId, atmosphere);
+  },
+  stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec {
+    return createRenderingKit(ctx).stillSpec(spec);
+  },
+  cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath {
+    return createRenderingKit(ctx).cameraPath(spec);
   },
 }) as RenderingNamespace;
