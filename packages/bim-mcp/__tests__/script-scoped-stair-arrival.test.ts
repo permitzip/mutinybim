@@ -6,6 +6,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { HOST_VOID_POINT, type BimElement } from "@permitzip/bim-kernel";
 import { bindModelPacks, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import type { ScriptReads } from "@permitzip/bim-library";
+import { LINT_RULE_POINT } from "@permitzip/bim-lint";
 import { building, checks, defineScript, RUNNER_CONTRACT, runScript, units, type ScriptRunRequest } from "@permitzip/bim-script";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { createBimToolServer, LOCAL_SCHEMAS } from "../src";
@@ -179,7 +180,7 @@ it("rechecks a stair with an implicit top after building.level inserts a new sto
   } finally { await env.close(); }
 });
 
-it("stays inside the area when the stair there names no slab", async () => {
+async function previewUnboundStair(level?: string, packs?: PackSet) {
   const fixture = twoLevels("scoped-stair-unbound");
   fixture.ok({ type: "update_level", levelId: "L2", elevationMm: 3000 });
   fixture.ok({ type: "create_element", kind: "slab", elementId: "floor", levelId: "L2",
@@ -194,20 +195,58 @@ it("stays inside the area when the stair there names no slab", async () => {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { ctx.edit(wall); } });
   const source = `import { defineScript } from "@permitzip/bim-script";
 export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { ctx.edit(${JSON.stringify(wall)}); } });`;
-  const run = async (request: ScriptRunRequest) => ({ ok: true as const, output: await runScript(script, request), ms: 1, bytes: 100 });
+  const run = async (request: ScriptRunRequest) => ({ ok: true as const, output: await runScript(script, { ...request, packs }), ms: 1, bytes: 100 });
   const host = createLocalHost({ server: models, repoRoot: process.cwd(), runner: { id: "capture", limits: RUNNER_CONTRACT, run } });
   const access = jest.spyOn(host, "withModel");
   const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
   const client = new Client({ name: "scoped-stair-unbound", version: "1.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
-  await Promise.all([client.connect(a), server.connect(b)]);
+  if (packs) bindModelPacks(fixture.head.modelId, packs);
   try {
+    await Promise.all([client.connect(a), server.connect(b)]);
     const { content } = await client.callTool({ name: "bim_run_script", arguments: {
-      project_id: "local", model_id: fixture.head.modelId, level: "Level 1", script: { source },
+      project_id: "local", model_id: fixture.head.modelId, level, script: { source },
       clashes: { scope: "all", types: ["junctions"], detail: "full" },
     } });
-    expect(JSON.parse((content as { text: string }[])[0]!.text)).toMatchObject({ status: "previewed", clashes: { total: 0 } });
-    // Neither the script's read nor the preview check opens the model beyond Level 1.
-    expect(access.mock.calls.map(([, args]) => args.level)).toEqual(["Level 1"]);
-  } finally { access.mockRestore(); await client.close(); await models.close(); }
+    const preview = JSON.parse((content as { text: string }[])[0]!.text) as Record<string, unknown>;
+    expect(preview.status).toBe("previewed");
+    return { clashes: preview.clashes, levels: access.mock.calls.map(([, args]) => args.level) };
+  } finally {
+    if (packs) unbindModelPacks(fixture.head.modelId);
+    access.mockRestore();
+    await client.close();
+    host.dispose();
+    await models.close();
+  }
+}
+
+it("stays inside the area when the stair there names no slab", async () => {
+  const scoped = await previewUnboundStair("Level 1");
+  expect(scoped.clashes).toMatchObject({ total: 0 });
+  // A whole-model lookup would add a trailing undefined.
+  expect(scoped.levels).toStrictEqual(["Level 1"]);
+});
+
+it("loads another junction rule's off-area input even when the stair names no arrival slab", async () => {
+  const id = "arrivalfixture.stair_clearance";
+  const pack = definePack({ id: "arrivalfixture", name: "Stair clearance", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+    contribute(LINT_RULE_POINT, [{
+      id, title: "Check overhead slab", pack: "arrivalfixture", version: 1, coordinationGroup: "junctions",
+      severity: "warning", scope: "element", kinds: ["architecture.stair"], reads: ["slab"],
+      dependencyIds: () => ["floor"],
+      run(ctx, stair) {
+        const slab = ctx.model.elements.floor;
+        if (slab?.kind === "slab") ctx.emit({
+          rule: id, severity: "warning", elementIds: [stair.id, slab.id], message: "Review overhead slab clearance.",
+          at: { level: ctx.levelNameOf(stair), x_ft: 0, y_ft: 0, z_ft: 0 },
+        });
+      },
+    }]),
+  ]);
+  const packs = PackSet.create([pack]);
+  const whole = await previewUnboundStair(undefined, packs);
+  expect(whole.clashes).toMatchObject({ total: 1, findings: [{ rule: id, elementIds: ["floor", "stair"] }] });
+  const scoped = await previewUnboundStair("Level 1", packs);
+  expect(scoped.clashes).toEqual(whole.clashes);
+  expect(scoped.levels).toStrictEqual(["Level 1", undefined]);
 });

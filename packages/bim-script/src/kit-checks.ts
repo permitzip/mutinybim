@@ -157,7 +157,7 @@ function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<stri
 export function junctionInputRules() {
   return activeLintRules().flatMap(rule =>
     rule.coordinationGroup === "junctions" && rule.kinds && rule.dependencyIds
-      ? [{ kinds: rule.kinds, dependencyIds: rule.dependencyIds }]
+      ? [{ kinds: rule.kinds, dependencyIds: rule.dependencyIds, requiresArrivalSlab: rule.id === STAIR_ARRIVAL_RULE }]
       : []);
 }
 

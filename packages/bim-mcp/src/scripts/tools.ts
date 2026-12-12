@@ -581,6 +581,8 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
   const cutKinds = withModelStatePacks(base, slabCutKinds);
   const junctions = withModelStatePacks(base, junctionInputRules);
   const junctionKinds = new Set<string>(junctions.flatMap(rule => rule.kinds));
+  // An unbound stair can still have off-area inputs for another pack's junction rule.
+  const otherJunctionKinds = new Set<string>(junctions.flatMap(rule => rule.requiresArrivalSlab ? [] : rule.kinds));
   // The slice and the host preview share one immutable snapshot. Cache the
   // resolved inputs per subject until the preview changes its references.
   let snapshot: ModelState | undefined;
@@ -621,11 +623,10 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
     const reverse = !!(options.touchedIds || options.selectedIds);
     for (const element of subjects) {
       collect(element);
-      // A stair that names no slab has no arrival to read outside this area.
       const stair = String(element.kind) === "architecture.stair";
       const slabId = stair ? (element as { values?: Readonly<Record<string, unknown>> }).values?.["architecture.arrival_slab"] : undefined;
       const bound = typeof slabId === "string" && slabId.length > 0;
-      if (junctionKinds.has(element.kind) && (!stair || bound)) needed.add(element.id);
+      if (bound || otherJunctionKinds.has(element.kind)) needed.add(element.id);
       if (bound || (reverse && (
         element.kind === "slab" || element.kind === "element_type" || cutKinds.includes(element.kind) || (element.kind === "level" && levelIds.has(element.id))
       ))) arrivalSubjects.push(element);
