@@ -12,6 +12,7 @@
  * - a riser from 4 ft to 16 ft through the Level 2 slab: listed as a penetration.
  */
 import { OPENING_SILL_KEY, asElementId, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { openVoidCrossing } from "../src/rules/packs/coordination";
 import { config, engineFor, FT, IN, Model } from "./fixtures";
 
 const CW = { id: "sys-cw", kind: "domestic_cold_water", name: "Cold water" } as const;
@@ -67,6 +68,16 @@ describe("#847 penetrations", () => {
     expect(pen[0]!.message).toMatch(/passes through wall .* at opening SL-1/);
   });
 
+  it("allows endpoint rounding at the wall face only", () => {
+    const m = room([{ id: "edge", x: 5 }]);
+    const wall = m.elements["w"];
+    const run = Object.values(m.elements).find((e) => e.kind === "run_segment");
+    if (wall?.kind !== "wall" || run?.kind !== "run_segment") throw new Error("Missing wall or run");
+    const fit = (short: number) => openVoidCrossing(m, { ...run, end: { ...run.end, y: wall.thickness / 2 - short } }, wall, 0);
+    expect(fit(0.5)).not.toBeNull();
+    expect(fit(0.51)).toBeNull();
+  });
+
   it("a pipe through plain wall stays a hard clash, and the hint says how to mark an intended crossing", () => {
     const got = findings(room([{ id: "through-wall", x: 10 }]), "through-wall");
     const hard = got.filter((f) => f.rule === "clash-hard");
@@ -109,5 +120,56 @@ describe("#847 penetrations", () => {
     const pen = got.filter((f) => f.rule === "penetration");
     expect(pen).toHaveLength(1);
     expect(pen[0]!.message).toMatch(/passes through floor/);
+  });
+});
+
+// No category, name or mark identifies this hollow extrusion as a sleeve.
+function insert(model: ModelState, x: number, vertical = false): ModelState {
+  const m = new Model(false);
+  m.head = model;
+  const circle = (id: string, radius: number) => ({
+    id, name: id, plane: "base", points: [{ id: id + "_center", u: 0, v: 0 }],
+    entities: [{ kind: "circle" as const, id: id + "_loop", center: id + "_center", radius }],
+    constraints: [{ kind: "fix" as const, point: id + "_center", u: 0, v: 0 }],
+  });
+  withUpgradePolicy(() => true, () => m.ok({
+    type: "place_part", partId: "insert", typeId: "insert-type", levelId: "lvl-1", mark: "A",
+    position: { x, y: vertical ? 15 * FT : 0 }, offsetMm: vertical ? 12 * FT - 125 : 3 * FT,
+    ...(vertical ? {} : { mount: "on_side" as const, rotationDeg: 90 }),
+    partType: {
+      familyName: "Tube", typeName: "80", category: "generic", typeParams: [], typeValues: {},
+      instanceParams: [], connectors: [], geometry: [], symbol: [], tagFields: ["mark"],
+      source: { kind: "builtin", libraryVersion: "test" },
+      model: {
+        id: "tube", referencePlanes: [], planDisplay: "model", types: [],
+        sketches: [circle("outer", 40), circle("inner", 28)],
+        features: [
+          { kind: "extrude", id: "stock", name: "Stock", operation: "join", sketch: "outer", start: -150, end: 150 },
+          { kind: "extrude", id: "cut", name: "Cut", operation: "cut", sketch: "inner", start: -151, end: 151 },
+        ],
+      },
+    },
+  }));
+  return m.head;
+}
+
+describe("#953 hollow inserts", () => {
+  const clashes = (model: ModelState) => findings(model, "insert").filter((f) => f.rule.startsWith("clash-"));
+  it("clears the service and open wall when mounted on its side and rotated", () => {
+    expect(clashes(insert(room([{ id: "through", x: 5 }]), 5 * FT))).toEqual([]);
+  });
+  it("keeps actual shell contact with a pipe, a wall jamb or a door hard", () => {
+    for (const model of [
+      insert(room([{ id: "clip", x: 5 + 21 / FT }]), 5 * FT),
+      insert(room([]), 5 * FT + 41),
+      insert(room([]), 20 * FT),
+    ]) expect(clashes(model).some((f) => f.rule === "clash-hard")).toBe(true);
+  });
+  it("keeps the normal clearance for an unrelated run beside the shell", () => {
+    expect(clashes(insert(room([{ id: "near", x: 5 + 65 / FT }]), 5 * FT)).some((f) => f.rule === "clash-soft")).toBe(true);
+  });
+  it("fits a cut slab around a riser and detects a clipped rim", () => {
+    expect(clashes(insert(room([], true, 50), 25 * FT, true))).toEqual([]);
+    expect(clashes(insert(room([], true, 37), 25 * FT, true)).some((f) => f.rule === "clash-hard")).toBe(true);
   });
 });

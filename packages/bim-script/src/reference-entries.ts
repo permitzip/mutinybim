@@ -1263,10 +1263,10 @@ export default defineScript({
   },
   {
     name: "building.wallOpening",
-    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Needs `width` and `height`; returns its id.",
-    signature: "wallOpening(ctx: ScriptContext, spec: OpeningSpec): string",
-    example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(4), height: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
-    topics: ["opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "architecture", "coordination"],
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
+    signature: "wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string",
+    example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), diameter: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
+    topics: ["round wall bore", "core drill wall", "opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "architecture", "coordination"],
   },
   {
     name: "building.window",

@@ -838,13 +838,13 @@ const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
 
 ## building.wallOpening
 
-A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Needs `width` and `height`; returns its id.
+A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.
 
 ```ts
-wallOpening(ctx: ScriptContext, spec: OpeningSpec): string
+wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
 ```
 
-Topics: opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, architecture, coordination
+Topics: round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, architecture, coordination
 
 <details><summary>Example script</summary>
 
@@ -856,7 +856,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
-    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(4), height: units.in(4), sill: units.ft(3), mark: "SL-1" });
+    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), diameter: units.in(4), sill: units.ft(3), mark: "SL-1" });
   },
 });
 ```

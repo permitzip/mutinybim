@@ -7,6 +7,7 @@ import {
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
+  OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   PARTS_PACK_VALUES_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
@@ -759,7 +760,12 @@ const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({
   typeId: true, mark: true, material: true, frameDepth: true, external: true,
   values: true, id: true, partitioning: true,
 });
-const WALL_OPENING_OPTIONS = knownOptionKeys<OpeningSpec>({
+export interface WallOpeningSpec extends OpeningSpec {
+  /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
+  readonly diameter?: Measure;
+}
+const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({
+  diameter: true,
   wall: true, along: true, width: true, height: true, sill: true, side: true,
   typeId: true, mark: true, material: true, frameDepth: true, external: true,
   values: true, id: true,
@@ -1624,10 +1630,15 @@ export const building = {
   },
   /**
    * A plain opening in a wall that nothing fills: a sleeve or framed hole a pipe or duct is meant to pass through.
-   * A straight run through it is listed as a penetration, not a clash. Give `width`, `height` and `sill`; returns its id.
+   * A straight run through it is listed as a penetration, not a clash. Give `diameter` or both `width` and `height`, plus `sill`; returns its id.
    */
-  wallOpening(ctx: ScriptContext, spec: OpeningSpec): string {
+  wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string {
     assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
+    if (spec.diameter !== undefined) {
+      if (spec.width !== undefined || spec.height !== undefined || !(mm(spec.diameter, "Diameter") > 0))
+        throw new Error("Specify a positive diameter alone or both width and height.");
+      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round" });
+    }
     if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
     return opening(ctx, "opening", spec);
   },

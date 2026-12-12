@@ -2,6 +2,8 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   DEFAULT_SETTINGS,
+  hostVoidsOf,
+  planGapsOf,
   ELEMENTS_CORE_FEATURE,
   ELEMENTS_CREATE_FEATURE,
   WALLS_TOP_CONSTRAINT_FEATURE,
@@ -47,6 +49,19 @@ describe("service openings on existing hosts", () => {
         holes: [[point(500, 500), point(1000, 500), point(1000, 1000), point(500, 1000)]],
       });
     });
+  });
+
+  it("slices the chord of a circular wall bore at the plan cut", async () => {
+    const result = await apply(initial, (ctx) => {
+      const cut = { wall, along: units.mm(2500), sill: units.mm(900), diameter: units.mm(200) };
+      expect(() => building.wallOpening(ctx, { ...cut, width: units.mm(50) })).toThrow(/diameter/);
+      building.wallOpening(ctx, cut);
+    });
+    expect(hostVoidsOf(result.elements, wall)[0]?.profile).toHaveLength(64);
+    const gap = (z: number) => planGapsOf(result.elements, wall, z)[0]!;
+    expect(gap(1000).b - gap(1000).a).toBeCloseTo(200, 2);
+    expect(gap(1080).b - gap(1080).a).toBeCloseTo(120, 0);
+    expect(gap(1110)).toBeUndefined();
   });
 
   it("retains the stair void and first sleeve when a second opening is cut in one script", async () => {

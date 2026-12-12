@@ -1,8 +1,8 @@
 import { ductOuterSize, elementsOfKind, fineLengthText, hostVoidsOf, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { growAabb, measurePair, sharedCentre, type PairMeasure } from "../../geometry/convex";
+import { growAabb, measurePair, sharedCentre, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
-import { levelElevation } from "../../shapes";
+import { boreEntries, convexHull2, isHollowBody, levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
@@ -74,6 +74,85 @@ function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, 
   return element?.kind === "slab" ? measureSlabPair(a, b, element, other.box, far) : measurePair(a, b, far);
 }
 
+/** A hollow insert must span the wall and its complete projected solid must
+ * fit a single open profile. Half-plane tests are conservative for concave
+ * profiles and never treat a window or door as an unfilled hole. */
+function shellFitsWall(model: ModelState, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, base: number): boolean {
+  const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
+  const len = Math.hypot(dx, dy);
+  if (!len) return false;
+  let low = Infinity, high = -Infinity;
+  const projection = pieces.flatMap((piece) => piece.points.map((p) => {
+    const x = p.x - wall.start.x, y = p.y - wall.start.y;
+    const depth = (y * dx - x * dy) / len;
+    low = Math.min(low, depth);
+    high = Math.max(high, depth);
+    return { x: (x * dx + y * dy) / len, y: p.z - base };
+  }));
+  if (low > -wall.thickness / 2 + 1e-6 || high < wall.thickness / 2 - 1e-6) return false;
+  const hull = convexHull2(projection);
+  return hostVoidsOf(model.elements, wall.id).some((v) => {
+    if (v.role !== "open" || v.profile.length < 3) return false;
+    let sign = 0;
+    for (const [i, a] of v.profile.entries()) {
+      const b = v.profile[(i + 1) % v.profile.length]!;
+      for (const p of hull) {
+        const side = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if (Math.abs(side) < 1e-6) continue;
+        if (sign && Math.sign(side) !== sign) return false;
+        sign = Math.sign(side);
+      }
+    }
+    return sign !== 0;
+  });
+}
+
+/** Only after SAT proves a clear gap: a run threading the bore does not need
+ * the normal between-services clearance. Nearby runs outside still do. */
+function threadsShell(model: ModelState, run: BimElement | undefined, pieces: readonly Convex[]): boolean {
+  if (run?.kind !== "run_segment" || !isHollowBody(pieces)) return false;
+  const first = pieces[0]!;
+  const a = first.points[0]!, b = first.points[first.points.length / 2]!;
+  const axis = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+  const dot = (p: P3, q: P3) => p.x * q.x + p.y * q.y + p.z * q.z;
+  const length2 = dot(axis, axis);
+  const base = levelElevation(model.elements, run.levelId);
+  const start = { ...run.start, z: run.start.z + base }, end = { ...run.end, z: run.end.z + base };
+  const s = dot(start, axis) - dot(a, axis), t = dot(end, axis) - dot(a, axis);
+  if (!length2 || s === t || Math.min(s, t) >= length2 || Math.max(s, t) <= 0) return false;
+  // Routing splits a straight riser at the level datum, often inside the
+  // sleeve. Only continue across a directly linked, collinear segment.
+  const reaches = (port: "start" | "end", target: number): boolean => {
+    const here = port === "start" ? s : t;
+    if (target === 0 ? here <= 1e-6 : here >= length2 - 1e-6) return true;
+    const link = run.links[port];
+    const next = link && model.elements[link.elementId];
+    if (!link || next?.kind !== "run_segment" || next.systemId !== run.systemId || next.flex) return false;
+    const far = link.port === "start" ? next.end : next.start;
+    const p = { ...far, z: far.z + levelElevation(model.elements, next.levelId) };
+    const station = dot(p, axis) - dot(a, axis);
+    if (target === 0 ? station > 1e-6 : station < length2 - 1e-6) return false;
+    const u = (station - s) / (t - s);
+    return Math.hypot(p.x - start.x - u * (end.x - start.x), p.y - start.y - u * (end.y - start.y), p.z - start.z - u * (end.z - start.z)) < 1e-5;
+  };
+  if (!reaches(s < t ? "start" : "end", 0) || !reaches(s < t ? "end" : "start", length2)) return false;
+  // Project on the cap plane by dropping the largest axis component.
+  const ax = Math.abs(axis.x), ay = Math.abs(axis.y), az = Math.abs(axis.z);
+  const project = (p: P3) => ax >= ay && ax >= az ? { x: p.y, y: p.z } : ay >= az ? { x: p.x, y: p.z } : { x: p.x, y: p.y };
+  const u = -s / (t - s);
+  const point = project({ x: start.x + u * (end.x - start.x), y: start.y + u * (end.y - start.y), z: start.z + u * (end.z - start.z) });
+  // Test the actual inner ring. A concave outside recess is not a bore.
+  return boreEntries(pieces).some((ring) => {
+    let inside = false;
+    for (let i = 0; i < ring.length; i++) {
+      const p = project(ring[i]!), q = project(ring[(i + 1) % ring.length]!);
+      if ((p.y > point.y) !== (q.y > point.y) &&
+          point.x < p.x + (q.x - p.x) * (point.y - p.y) / (q.y - p.y)) inside = !inside;
+    }
+    return inside;
+  });
+}
+
 /** Every body `el` comes within clearance of, measured once per element per run. */
 export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   let byEl = cache.get(ctx);
@@ -103,7 +182,8 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
       if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
     }
     const surface = isSurfaceKind(other, ctx);
-    if (surface && isPart) continue;
+    const obstacle = other.elementId ? ctx.model.elements[other.elementId] : undefined;
+    if (surface && isPart && (obstacle?.kind !== "slab" || !isHollowBody(body.pieces()))) continue;
     const floor = surface && body.plumb && other.elementId ? ctx.model.elements[other.elementId] : undefined;
     if (surface && body.plumb && (floor?.kind !== "slab" || floor.placement?.kind !== "area" || !floor.placement.holes?.length)) continue;
     const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
@@ -115,10 +195,17 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     const measure = known ?? measureNeighbor(ctx, body, other, far);
     if (!known) ctx.remember(body.key, other.key, far, measure);
     if (measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
+    const shell = isPart && isHollowBody(body.pieces());
+    if (shell && obstacle?.kind === "wall" && shellFitsWall(ctx.model, body.pieces(), obstacle, other.box.min.z)) continue;
+    if (measure.kind === "gap") {
+      if (shell && obstacle?.kind === "slab" && intersectsSlabVoid(body.pieces(), other.pieces(), obstacle, other.box)) continue;
+      if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
+      if (el.kind === "run_segment" && obstacle?.kind === "part" && threadsShell(ctx.model, el, other.pieces())) continue;
+    }
     // An ordinary uncut riser retains its penetration review. A riser
     // intersecting both void and solid is an undersized or misplaced cut.
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !intersectsSlabVoid(body.pieces(), other.pieces(), floor, other.box))) continue;
-    out.push({ other, measure, clearanceMm, isStructure, clipsHole: floor?.kind === "slab" });
+    out.push({ other, measure, clearanceMm, isStructure, clipsHole: floor?.kind === "slab" || (shell && (obstacle?.kind === "wall" || obstacle?.kind === "slab")) });
   }
   return out;
 }
@@ -196,7 +283,10 @@ export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimEl
   // The segment must reach both faces. A centre-line-only check can
   // approve an oblique run that breaks through the jamb at either face.
   const half = wall.thickness / 2;
-  if (Math.min(da, db) > -half || Math.max(da, db) < half || da === db) return null;
+  // Route endpoints are stored in whole mm. Allow half a millimetre at
+  // each face only. The projected section must still clear the full wall.
+  const endRoundingMm = 0.5;
+  if (Math.min(da, db) > -half + endRoundingMm || Math.max(da, db) < half - endRoundingMm || da === db) return null;
   const t = da / (da - db);
   const at = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), z: a.z + t * (b.z - a.z) };
   const along = (at.x - wall.start.x) * u.x + (at.y - wall.start.y) * u.y;

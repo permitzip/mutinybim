@@ -1819,6 +1819,15 @@ function buildShowcase(modelId: string): ModelState {
       to: { kind: "part", partId: "lav-201", connectorId: "cw" },
     },
 
+    // Core the wet chase at the four actual cold-water closet takeoffs.
+    ...["w-l1-wet", "w-l2-wet"].flatMap((hostId, floor) =>
+      [4, 7.5].map((x, i) => ({
+        type: "create_hosted" as const, elementId: `wc-core-${floor + 1}-${i + 1}`, hostId,
+        kind: "opening" as const, openingType: "opening", side: 1 as const,
+        s: Math.round(x * FT) - 120, size: { widthMm: 76, heightMm: 76 },
+        values: { "opening.shape": "round", "opening.sill_mm": 520 - 38 },
+      }))),
+
     // ---- DOMESTIC HOT WATER (WH-1 → Straight L1 & L2 Wet Chase Headers at 700 mm, staggered 7" above DCW 520 mm & horizontally offset for clean pipe tags!) ----
     {
       type: "route_run",

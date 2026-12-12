@@ -51,6 +51,18 @@ describe("fb1104: the 3D model draws what Architecture makes", () => {
     expect(Math.max(...pts.map((p) => p.z))).toBe(3000);
   });
 
+  it("cuts the diagonal chords of a round opening through both faces of a wall", () => {
+    const m = twoLevels("round");
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
+    m.ok({ type: "create_hosted", elementId: "bore", kind: "opening", openingType: "opening", hostId: "w", s: 3000, side: 1,
+      size: { widthMm: 200, heightMm: 200 }, values: { "opening.shape": "round", "opening.sill_mm": 900 } });
+    const points = corners(solidsOf(m, "w")[0] as Solid);
+    for (const y of [-100, 100]) {
+      const rim = points.filter(p => p.y === y && Math.abs(Math.hypot(p.x - 3000, p.z - 1000) - 100) < 1);
+      expect(new Set(rim.map(p => [p.x, p.z].join(","))).size).toBe(64);
+    }
+  });
+
   it("keeps a sleeve bore polygon instead of cutting its bounding rectangle", () => {
     const m = twoLevels("bore");
     const hole = Array.from({ length: 64 }, (_, i) => ({
