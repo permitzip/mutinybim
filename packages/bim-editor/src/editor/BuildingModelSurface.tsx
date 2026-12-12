@@ -6,8 +6,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
-import { Check, ChevronDown, Compass, Focus, RefreshCw, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { Check, ChevronDown, Compass, Focus, RefreshCw, Sparkles, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, siteOf, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
 import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
@@ -131,6 +132,8 @@ const CodeStudyModelLinkHost = dynamic(() => import('./code-study/CodeStudyModel
 const SectionCutOverlay = dynamic(() => import('./views-sheets/SectionCutOverlay').then((m) => m.SectionCutOverlay), { ssr: false })
 const SheetBlockFreshnessChip = dynamic(() => import('./blocks/SheetBlockFreshnessChip').then((m) => m.SheetBlockFreshnessChip), { ssr: false, loading: () => <LoadingLine label="Checking the sheet's blocks…" /> })
 const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m) => m.VersionsDialog), { ssr: false })
+const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
+const AssetLibraryDialog = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryDialog), { ssr: false })
 const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay').then((m) => m.CropBox3dOverlay), {
   ssr: false,
   loading: () => (
@@ -370,9 +373,87 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [printing, setPrinting] = useState<{ savedRevision: number; pendingOnSheet: number } | null>(null)
   const [viewer, setViewer] = useState<ModelViewer3D | null>(null)
   const [lightingPreset, setLightingPresetState] = useState<SceneLightingPreset>('noon')
+  const [renderQuality, setRenderQualityState] = useState<'draft' | 'standard' | 'high'>('standard')
+  const [exportingGlb, setExportingGlb] = useState(false)
+  const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  useEffect(() => {
+    const q = viewer?.getRenderQuality?.()
+    if (q) setRenderQualityState(q)
+  }, [viewer])
+  const handleRenderQualityChange = useCallback((next: 'draft' | 'standard' | 'high') => {
+    setRenderQualityState(next)
+    viewer?.setRenderQuality?.(next)
+  }, [viewer])
+  const handleExportGlb = useCallback(() => {
+    if (!viewer?.exportGlb || exportingGlb) return
+    setExportingGlb(true)
+    void viewer
+      .exportGlb()
+      .then((bytes) => {
+        const buf = new ArrayBuffer(bytes.byteLength)
+        new Uint8Array(buf).set(bytes)
+        const blob = new Blob([buf], { type: 'model/gltf-binary' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'mutinybim-scene.glb'
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'GLB export failed.')
+      })
+      .finally(() => setExportingGlb(false))
+  }, [viewer, exportingGlb])
+  const [atmosphereControls, setAtmosphereControls] = useState<AtmosphereControlsValue>({
+    preset: 'noon',
+    useSolarTime: false,
+    localTimeHours: 14.0,
+    dayOfYear: 172,
+    hdriPreset: 'physical_sky',
+    customHdriUrl: '',
+    hdriAsBackground: false,
+    emitterDimmer: 1.0,
+    emitterColorTempK: null,
+    spotShadows: true,
+    siteLayers: { terrain: true, imagery: true, massing: true, scatter: true },
+  })
   const applyLightingPreset = useCallback((next: SceneLightingPreset) => {
     setLightingPresetState(next)
+    setAtmosphereControls((prev) => ({ ...prev, preset: next, useSolarTime: false }))
     viewer?.setLightingPreset(next)
+  }, [viewer])
+  const applyAtmosphereControls = useCallback((next: AtmosphereControlsValue) => {
+    setAtmosphereControls(next)
+    setLightingPresetState(next.preset)
+    const hdriMode =
+      next.hdriPreset === 'physical_sky'
+        ? 'auto'
+        : next.hdriPreset === 'studio-neutral'
+          ? 'studio'
+          : next.hdriPreset === 'overcast-daylight'
+            ? 'overcast'
+            : next.hdriPreset === 'golden-hour'
+              ? 'golden_hour'
+              : 'custom'
+    viewer?.setAtmosphere({
+      useSolarTime: next.useSolarTime,
+      preset: next.preset,
+      localTimeHours: next.localTimeHours,
+      dayOfYear: next.dayOfYear,
+      hdriMode,
+      hdriUri: next.customHdriUrl.trim() ? next.customHdriUrl.trim() : null,
+      hdriAsBackground: next.hdriAsBackground,
+      emitterDimmer: next.emitterDimmer,
+      emitterColorTempK: next.emitterColorTempK,
+      interiorSpotShadows: next.spotShadows,
+      siteContext: {
+        terrain: next.siteLayers.terrain,
+        imagery: next.siteLayers.imagery,
+        massing: next.siteLayers.massing,
+        scatter: next.siteLayers.scatter,
+      },
+    })
   }, [viewer])
   const [activeScalarHeatmap, setActiveScalarHeatmap] = useState<Parameters<ModelViewer3D['setScalarHeatmap']>[0]>(null)
   const setViewerScalarHeatmap = useCallback(
@@ -1008,6 +1089,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const camera = cameraFor(view.id) ?? viewCamera3d(current, view)
         if (camera) await viewer.setCamera3d(camera)
         else await viewer.framePlanRect(view.cropMin, view.cropMax)
+        if (!cancelled && /walkthrough/i.test(view.name)) {
+          viewer.setGameWalk?.(true)
+        }
       }
     }
     const placementToken = cameraPlacing.current.start()
@@ -5358,6 +5442,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   }
                 }}
                 is3d={!showDrawing && !planOpen}
+                hide3dRenderControls={!showDrawing && !planOpen}
                 userId={userId}
                 hasSelection={selectedIds.length > 0}
                 selectionLocked={model !== null && selectedIds.length > 0 && selectedIds.every((id) => isElementPinnedInModel(model, id))}
@@ -5377,10 +5462,144 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   }
                 }}
               />
+              {!showDrawing && !planOpen && (
+                <>
+                  <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+                  <AtmosphereControlsPopover
+                    value={atmosphereControls}
+                    onChange={applyAtmosphereControls}
+                    site={model ? siteOf(model) : undefined}
+                    align="end"
+                    className="bg-background/95 shadow-xs"
+                    realistic={liveStyle === 'realistic'}
+                    onToggleRealistic={() => {
+                      const next = liveStyle === 'realistic' ? 'shaded_edges' : 'realistic'
+                      if (openView && !showDrawing) {
+                        if (canEdit) {
+                          submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { visualStyle: next } }, `set ${openView.name} visual style to ${next}`)
+                        } else {
+                          viewer?.setVisualStyle(next)
+                        }
+                      } else {
+                        setFreeVisualStyle(next)
+                      }
+                    }}
+                    renderQuality={renderQuality}
+                    onRenderQualityChange={handleRenderQualityChange}
+                    onExportGlb={viewer?.exportGlb ? handleExportGlb : undefined}
+                    exportingGlb={exportingGlb}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAssetLibraryOpen(true)}
+                    data-testid="asset-library-trigger"
+                    className="h-7 gap-1 bg-background/95 px-2.5 text-xs shadow-xs"
+                    title="Browse curated Visual Assets, PBR Materials, and Layer Assemblies across all trades"
+                  >
+                    <Sparkles className="size-3.5" />
+                    <span>Library</span>
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </ScrollStrip>
       </div>
+      {assetLibraryOpen && model && (() => {
+        const selectedSingle = selection?.kind === 'authored' ? selection.element : null
+        const selectedPart = selectedSingle?.kind === 'part' ? selectedSingle : null
+        const selectedPartTypeEl = selectedPart ? model.elements[selectedPart.typeId] : null
+        const selectedPartType = selectedPartTypeEl?.kind === 'part_type' ? selectedPartTypeEl : null
+        const layerHostKinds = new Set(['wall', 'slab', 'ceiling', 'roof', 'floor'])
+        const hasLayerHost = selectedIds.some((id) => {
+          const el = model.elements[id]
+          return el !== undefined && layerHostKinds.has(el.kind)
+        })
+        return (
+          <AssetLibraryDialog
+            open={assetLibraryOpen}
+            onOpenChange={setAssetLibraryOpen}
+            hasSelectedPart={selectedPartType !== null}
+            selectedPartLabel={selectedPartType ? selectedPartType.definition.typeName : null}
+            hasSelectedElement={selectedIds.length > 0}
+            selectedElementLabel={selectedSingle ? `${selectedSingle.kind} ${selectedSingle.id}` : selectedIds.length > 0 ? `${selectedIds.length} elements` : null}
+            hasSelectedLayerHost={hasLayerHost}
+            disabledReason={!canEdit ? (blockedReason ?? 'Read-only view') : null}
+            onApplyMaterial={(material) => {
+              if (!canEdit || selectedIds.length === 0) return
+              const label = `Apply material ${material.name}`
+              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.id': material.id } }, label)
+              if (err) toast.error(err)
+              else toast.success(`Applied ${material.name}.`)
+            }}
+            onApplyLayerSet={(layerSet) => {
+              if (!canEdit || selectedIds.length === 0) return
+              const label = `Apply assembly ${layerSet.name}`
+              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set_id': layerSet.id } }, label)
+              if (err) toast.error(err)
+              else toast.success(`Applied ${layerSet.name}.`)
+            }}
+            onAttachVisualAsset={(asset) => {
+              if (!canEdit || !selectedPartType) return
+              const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
+              const err = submitWithUndo(
+                {
+                  type: 'save_part_types',
+                  label,
+                  types: [
+                    {
+                      typeId: selectedPartType.id,
+                      definition: {
+                        ...selectedPartType.definition,
+                        visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
+                      },
+                    },
+                  ],
+                },
+                label,
+              )
+              if (err) toast.error(err)
+              else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+            }}
+            onScatterAsset={(asset) => {
+              if (!canEdit) return
+              const currentSite = siteOf(model)
+              const prevCtx = currentSite.visualContext ?? {}
+              const existingGroups = prevCtx.scatterGroups ?? []
+              const groupId = `scatter-${asset.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`
+              const ringRadiusMm = 18000
+              const count = 8
+              const instances = Array.from({ length: count }, (_, idx) => {
+                const angle = (idx / count) * Math.PI * 2 + 0.35
+                return {
+                  x: Math.round(Math.cos(angle) * ringRadiusMm),
+                  y: Math.round(Math.sin(angle) * ringRadiusMm),
+                  rotationDeg: Math.round((idx * 47) % 360),
+                  scale: Number((0.9 + (idx % 3) * 0.12).toFixed(2)),
+                }
+              })
+              const nextGroups = [
+                ...existingGroups.filter((g) => g.id !== groupId),
+                { id: groupId, assetId: asset.id, label: asset.name, instances },
+              ]
+              const err = submitWithUndo(
+                {
+                  type: 'set_site_visual_context',
+                  scatterGroups: nextGroups.map((g) => ({
+                    ...g,
+                    instances: [...g.instances],
+                  })),
+                },
+                `Scatter ${asset.name} on site`,
+              )
+              if (err) toast.error(err)
+              else toast.success(`Scattered ${count} instances of ${asset.name} on site.`)
+            }}
+          />
+        )
+      })()}
       {membersOpen && host.data.modelMembers && (
         <ManageMembersDialog key={JSON.stringify([membersModelId, userId])} port={host.data.modelMembers} modelId={membersModelId}
           actorId={userId} onClose={() => setMembersOpen(false)} />

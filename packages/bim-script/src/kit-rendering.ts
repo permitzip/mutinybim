@@ -8,16 +8,22 @@ import {
   MATERIAL_TOP_ID_KEY,
   allMaterialLayerSets,
   allMaterials,
+  allVisualAssets,
   asElementId,
   assemblyThermalSummary,
   boxOf,
   containsPoint,
+  dayOfYearFromMonthDay,
   elementsOfKind,
   layerSetThicknessMm,
+  listVisualAssets,
   materialLayerSetOf,
   materialOf,
   partVisualAssetSchema,
+  siteOf,
+  solarPositionForSite,
   spaceOutlines,
+  visualAssetOf,
   type Discipline,
   type MaterialDef,
   type MaterialLayer,
@@ -28,9 +34,18 @@ import {
   type PartTypeDefinition,
   type PartVisualAsset,
   type Room,
+  type SiteContextMassing,
+  type SiteImageryDrape,
+  type SiteScatterGroup,
+  type SiteVisualContext,
+  type SolarPosition,
   type Space,
   type Vec2,
   type View3dCamera,
+  type VisualAssetBoundsMm,
+  type VisualAssetCatalogKind,
+  type VisualAssetDef,
+  type VisualAssetFilter,
 } from "@permitzip/bim-kernel";
 import {
   extractExportScene,
@@ -256,6 +271,102 @@ export interface LayerSetFilter {
   readonly query?: string;
 }
 
+/** Compact JSON-serializable summary of a registered `kernel.visual_asset` entry. */
+export interface RenderingVisualAssetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly domain?: string;
+  readonly category?: string;
+  readonly catalogKind?: VisualAssetCatalogKind;
+  readonly description?: string;
+  readonly tags?: readonly string[];
+  readonly format: "glb" | "gltf";
+  readonly uriKind: "data" | "url";
+  readonly boundsMm?: VisualAssetBoundsMm;
+  readonly previewColor?: string;
+  readonly materialIds?: readonly string[];
+  readonly featured?: boolean;
+  readonly license?: string;
+  readonly author?: string;
+}
+
+/** Full registered `kernel.visual_asset` details returned by `rendering.visualAsset(ctx, id)`. */
+export interface RenderingVisualAssetDetail extends RenderingVisualAssetSummary {
+  readonly uri: string;
+  readonly digest?: string;
+}
+
+/** Optional overrides when binding a registered library asset via `rendering.attachLibraryAsset(...)`. */
+export interface AttachLibraryAssetOptions {
+  readonly scale?: number;
+  readonly offsetMm?: readonly [number, number, number];
+  readonly rotationDeg?: readonly [number, number, number];
+  readonly castShadow?: boolean;
+  readonly receiveShadow?: boolean;
+}
+
+/** Input for `rendering.solarPosition(ctx, spec)`. */
+export interface SolarPositionSpec {
+  /** Local standard time in decimal hours (`0–24`, e.g. `14.5` = 2:30 PM). */
+  readonly localTimeHours: number;
+  /** Day of year (`1–365`, default `172` June 21). Overrides `month`/`day` if supplied. */
+  readonly dayOfYear?: number;
+  /** Calendar month (`1–12`), used with `day` when `dayOfYear` is omitted. */
+  readonly month?: number;
+  /** Day of month (`1–31`), used with `month` when `dayOfYear` is omitted. */
+  readonly day?: number;
+}
+
+/** Typed-unit surrounding context massing block for `rendering.setSiteContext(...)`. */
+export interface SiteContextMassingSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly footprint: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly baseElevation?: Measure;
+  readonly height: Measure;
+  readonly materialId?: string;
+}
+
+/** Typed-unit scatter instance for `rendering.setSiteContext(...)`. */
+export interface SiteContextScatterInstanceSpec {
+  readonly x: Measure;
+  readonly y: Measure;
+  /** Optional explicit Z elevation; omitted snaps to the active grading/site surface. */
+  readonly z?: Measure;
+  readonly rotationDeg?: number;
+  readonly scale?: number;
+}
+
+/** Typed-unit GPU-instanced site scatter group for `rendering.setSiteContext(...)`. */
+export interface SiteContextScatterGroupSpec {
+  readonly id: string;
+  readonly assetId: string;
+  readonly label?: string;
+  readonly instances: readonly SiteContextScatterInstanceSpec[];
+}
+
+/** Typed-unit aerial/satellite imagery drape for `rendering.setSiteContext(...)`. */
+export interface SiteContextImageryDrapeSpec {
+  readonly uri: string;
+  readonly minX: Measure;
+  readonly minY: Measure;
+  readonly maxX: Measure;
+  readonly maxY: Measure;
+  readonly opacity?: number;
+}
+
+/** Input for `rendering.setSiteContext(ctx, spec)`. */
+export interface SiteContextSpec {
+  /** Pass `null` to clear imagery drape, or a spec object to set it; omit to preserve existing. */
+  readonly imageryDrape?: SiteContextImageryDrapeSpec | null;
+  /** Replace surrounding massing blocks (omit to preserve existing). */
+  readonly surroundingMassing?: readonly SiteContextMassingSpec[];
+  /** Replace site scatter groups (omit to preserve existing). */
+  readonly scatterGroups?: readonly SiteContextScatterGroupSpec[];
+  /** When true, clear omitted fields instead of merging with the current site visualContext (default false = merge). */
+  readonly replace?: boolean;
+}
+
 /** Strongly-typed script-first rendering API bound to a `ScriptContext`. */
 export interface RenderingKit {
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
@@ -282,6 +393,16 @@ export interface RenderingKit {
   exportGlbSummary(opts?: ExportGlbSummaryOptions & { readonly includeBase64?: true }): GlbExportSummary;
   /** Builds a kernel `ExportMeshScene` and serializes to GLB. */
   exportGlbSummary(opts?: ExportGlbSummaryOptions): GlbExportSummaryResult;
+  /** List registered cross-trade 3D visual assets (`VISUAL_ASSET_POINT`), optionally filtered by domain, category, catalogKind, featured, or query. */
+  visualAssets(filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[];
+  /** Resolve one registered visual asset by id or name (case-insensitive) including its full GLB/glTF URI. */
+  visualAsset(id: string): RenderingVisualAssetDetail | null;
+  /** Attach a registered visual asset from `VISUAL_ASSET_POINT` directly to an existing `part_type`. */
+  attachLibraryAsset(partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void;
+  /** Compute deterministic solar position (altitude, azimuth, sunrise/sunset) for the model's georeferenced `SiteElement`. */
+  solarPosition(spec: SolarPositionSpec): SolarPosition;
+  /** Author site visual context (terrain-draped imagery, surrounding context massing, GPU-instanced trees/scatter) on the model's `SiteElement`. */
+  setSiteContext(spec: SiteContextSpec): SiteVisualContext;
 }
 
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
@@ -1047,6 +1168,161 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     });
   }
 
+  function toVisualAssetSummary(def: VisualAssetDef): RenderingVisualAssetSummary {
+    return {
+      id: def.id,
+      name: def.name,
+      ...(def.domain !== undefined ? { domain: def.domain } : {}),
+      ...(def.category !== undefined ? { category: def.category } : {}),
+      ...(def.catalogKind !== undefined ? { catalogKind: def.catalogKind } : {}),
+      ...(def.description !== undefined ? { description: def.description } : {}),
+      ...(def.tags !== undefined ? { tags: [...def.tags] } : {}),
+      format: def.format ?? "glb",
+      uriKind: def.uri.startsWith("data:") ? "data" : "url",
+      ...(def.boundsMm !== undefined ? { boundsMm: def.boundsMm } : {}),
+      ...(def.previewColor !== undefined ? { previewColor: def.previewColor } : {}),
+      ...(def.materialIds !== undefined ? { materialIds: [...def.materialIds] } : {}),
+      ...(def.featured !== undefined ? { featured: def.featured } : {}),
+      ...(def.license !== undefined ? { license: def.license } : {}),
+      ...(def.author !== undefined ? { author: def.author } : {}),
+    };
+  }
+
+  function visualAssets(filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[] {
+    const run = () => {
+      const items = filter ? listVisualAssets(filter) : allVisualAssets();
+      return items.map(toVisualAssetSummary);
+    };
+    return onWorkingIfAny(ctx, run) ?? run();
+  }
+
+  function visualAsset(id: string): RenderingVisualAssetDetail | null {
+    if (typeof id !== "string" || id.trim().length === 0) {
+      throw new ScriptRunError("rendering.visualAsset: id must be a non-empty string.");
+    }
+    const trimmed = id.trim();
+    const run = (): RenderingVisualAssetDetail | null => {
+      const found = visualAssetOf(trimmed);
+      if (!found) return null;
+      return {
+        ...toVisualAssetSummary(found),
+        uri: found.uri,
+      };
+    };
+    return onWorkingIfAny(ctx, run) ?? run();
+  }
+
+  function attachLibraryAsset(partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void {
+    const asset = visualAsset(assetId);
+    if (!asset) {
+      throw new ScriptRunError(`rendering.attachLibraryAsset: unknown visual asset "${assetId}". Call rendering.visualAssets(ctx) to browse available assets.`);
+    }
+    attachVisualAsset(partTypeId, {
+      uri: asset.uri,
+      format: asset.format,
+      ...(opts?.scale !== undefined ? { scale: opts.scale } : {}),
+      ...(opts?.offsetMm !== undefined ? { offsetMm: opts.offsetMm } : {}),
+      ...(opts?.rotationDeg !== undefined ? { rotationDeg: opts.rotationDeg } : {}),
+      ...(opts?.castShadow !== undefined ? { castShadow: opts.castShadow } : {}),
+      ...(opts?.receiveShadow !== undefined ? { receiveShadow: opts.receiveShadow } : {}),
+    });
+  }
+
+  function solarPosition(spec: SolarPositionSpec): SolarPosition {
+    if (!spec || typeof spec.localTimeHours !== "number" || !Number.isFinite(spec.localTimeHours)) {
+      throw new ScriptRunError("rendering.solarPosition: localTimeHours must be a finite number in [0, 24].");
+    }
+    const dayOfYear =
+      spec.dayOfYear !== undefined
+        ? spec.dayOfYear
+        : spec.month !== undefined
+          ? dayOfYearFromMonthDay(spec.month, spec.day ?? 1)
+          : 172;
+    return onWorking(ctx, "rendering.solarPosition", (model) =>
+      solarPositionForSite(siteOf(model), { localTimeHours: spec.localTimeHours, dayOfYear }),
+    );
+  }
+
+  function setSiteContext(spec: SiteContextSpec): SiteVisualContext {
+    if (!spec || typeof spec !== "object") {
+      throw new ScriptRunError("rendering.setSiteContext: spec must be an object.");
+    }
+    const existing: SiteVisualContext = onWorking(
+      ctx,
+      "rendering.setSiteContext",
+      (model) => siteOf(model).visualContext ?? {},
+    );
+    const base: SiteVisualContext = spec.replace ? {} : existing;
+
+    let imageryDrape: SiteImageryDrape | undefined = base.imageryDrape;
+    if (spec.imageryDrape === null) {
+      imageryDrape = undefined;
+    } else if (spec.imageryDrape !== undefined) {
+      imageryDrape = {
+        uri: spec.imageryDrape.uri,
+        boundsMm: {
+          minX: measureIn(spec.imageryDrape.minX, "mm"),
+          minY: measureIn(spec.imageryDrape.minY, "mm"),
+          maxX: measureIn(spec.imageryDrape.maxX, "mm"),
+          maxY: measureIn(spec.imageryDrape.maxY, "mm"),
+        },
+        ...(spec.imageryDrape.opacity !== undefined ? { opacity: spec.imageryDrape.opacity } : {}),
+      };
+    }
+
+    let surroundingMassing: SiteContextMassing[] | undefined = base.surroundingMassing
+      ? base.surroundingMassing.map((m) => ({ ...m, outline: [...m.outline] }))
+      : undefined;
+    if (spec.surroundingMassing !== undefined) {
+      surroundingMassing = spec.surroundingMassing.map((b) => ({
+        id: b.id,
+        ...(b.label !== undefined ? { label: b.label } : {}),
+        outline: b.footprint.map((pt) => ({
+          x: measureIn(pt.x, "mm"),
+          y: measureIn(pt.y, "mm"),
+        })),
+        baseElevationMm: b.baseElevation !== undefined ? measureIn(b.baseElevation, "mm") : 0,
+        heightMm: measureIn(b.height, "mm"),
+        ...(b.materialId !== undefined ? { materialId: b.materialId } : {}),
+      }));
+    }
+
+    let scatterGroups: SiteScatterGroup[] | undefined = base.scatterGroups
+      ? base.scatterGroups.map((g) => ({ ...g, instances: [...g.instances] }))
+      : undefined;
+    if (spec.scatterGroups !== undefined) {
+      scatterGroups = spec.scatterGroups.map((g) => ({
+        id: g.id,
+        assetId: g.assetId,
+        ...(g.label !== undefined ? { label: g.label } : {}),
+        instances: g.instances.map((inst) => ({
+          x: measureIn(inst.x, "mm"),
+          y: measureIn(inst.y, "mm"),
+          ...(inst.z !== undefined ? { z: measureIn(inst.z, "mm") } : {}),
+          ...(inst.rotationDeg !== undefined ? { rotationDeg: inst.rotationDeg } : {}),
+          ...(inst.scale !== undefined ? { scale: inst.scale } : {}),
+        })),
+      }));
+    }
+
+    const visualContext: SiteVisualContext = {
+      ...(imageryDrape !== undefined ? { imageryDrape } : {}),
+      ...(surroundingMassing !== undefined ? { surroundingMassing } : {}),
+      ...(scatterGroups !== undefined ? { scatterGroups } : {}),
+    };
+    ctx.edit({
+      type: "set_site_visual_context",
+      imageryDrape: imageryDrape ?? null,
+      surroundingMassing: surroundingMassing
+        ? surroundingMassing.map((m) => ({ ...m, outline: [...m.outline] }))
+        : null,
+      scatterGroups: scatterGroups
+        ? scatterGroups.map((g) => ({ ...g, instances: [...g.instances] }))
+        : null,
+    });
+    return visualContext;
+  }
+
   return {
     materials,
     material,
@@ -1058,6 +1334,11 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     realisticView,
     walkthroughPreset,
     exportGlbSummary,
+    visualAssets,
+    visualAsset,
+    attachLibraryAsset,
+    solarPosition,
+    setSiteContext,
   };
 }
 
@@ -1075,6 +1356,11 @@ export interface RenderingNamespace {
   exportGlbSummary(ctx: ScriptContext, opts: ExportGlbSummaryOptions & { readonly includeBase64: false }): GlbExportSummaryWithoutBase64;
   exportGlbSummary(ctx: ScriptContext, opts?: ExportGlbSummaryOptions & { readonly includeBase64?: true }): GlbExportSummary;
   exportGlbSummary(ctx: ScriptContext, opts?: ExportGlbSummaryOptions): GlbExportSummaryResult;
+  visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[];
+  visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null;
+  attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void;
+  solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition;
+  setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext;
 }
 
 /**
@@ -1114,5 +1400,20 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   },
   exportGlbSummary(ctx: ScriptContext, opts?: ExportGlbSummaryOptions): GlbExportSummaryResult {
     return createRenderingKit(ctx).exportGlbSummary(opts);
+  },
+  visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[] {
+    return createRenderingKit(ctx).visualAssets(filter);
+  },
+  visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null {
+    return createRenderingKit(ctx).visualAsset(id);
+  },
+  attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void {
+    createRenderingKit(ctx).attachLibraryAsset(partTypeId, assetId, opts);
+  },
+  solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition {
+    return createRenderingKit(ctx).solarPosition(spec);
+  },
+  setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext {
+    return createRenderingKit(ctx).setSiteContext(spec);
   },
 }) as RenderingNamespace;

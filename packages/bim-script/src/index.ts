@@ -13,6 +13,7 @@ export {
   sliceReader,
   type LinkedElementsFilter,
   type LinkedModelElement,
+  type LinkedModelSummary,
   type LinkedOpeningsFilter,
   type LinkedSpacesFilter,
   type LinkedWallSnapScriptOptions,

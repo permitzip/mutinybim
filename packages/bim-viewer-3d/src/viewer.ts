@@ -7,7 +7,20 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, elementEntries, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SITE, elementEntries, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, siteOf, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import {
+  DEFAULT_ATMOSPHERE_STATE,
+  kelvinToHex,
+  synthesizeSolarSceneConfig,
+  type AtmosphereState,
+  type SiteContextVisibility,
+} from "./atmosphere-controller";
+import { SiteContextRenderer } from "./site-context";
+import {
+  applyInteriorEnclosureLighting,
+  detectCameraInteriorEnclosure,
+  type CameraEnclosureState,
+} from "./enclosed-interior";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
@@ -337,6 +350,17 @@ export class ModelViewer3D {
   private visualAssetModulePromise: Promise<typeof import("./visual-assets")> | null = null;
   private readonly visualAssetRoot = new THREE.Group();
   private readonly visualFallbackMeshes = new Map<ElementId, THREE.Object3D[]>();
+  private readonly siteContextRenderer = new SiteContextRenderer({
+    onNeedsRender: () => {
+      this.patchSceneMaterialsForCsm();
+      this.activeBackend?.resetAccumulation();
+      this.renderDirty = true;
+    },
+  });
+  private atmosphere: AtmosphereState = { ...DEFAULT_ATMOSPHERE_STATE };
+  private lastCameraEnclosure: CameraEnclosureState = { enclosed: false, windowless: false, spaceId: null, spaceName: null };
+  private lastEnclosureCheckPos: [number, number, number] = [Number.NaN, Number.NaN, Number.NaN];
+  private readonly atmosphereListeners = new Set<(state: AtmosphereState) => void>();
   private readonly lastRenderedCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
   private readonly lastRenderedCamQuat = new THREE.Quaternion();
   private renderDirty = true;
@@ -631,7 +655,7 @@ export class ModelViewer3D {
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -679,10 +703,12 @@ export class ModelViewer3D {
     };
     controls.addEventListener("update", () => {
       void this.fragments.update();
+      this.syncCameraEnclosureLighting(false);
       for (const listener of this.cameraListeners) listener();
     });
     // "sleep": the first frame with no movement after moving (a zoom or orbit has eased out, or an instant move landed).
     controls.addEventListener("sleep", () => {
+      this.syncCameraEnclosureLighting(true);
       if (this.cameraMode() === "camera-tools") return;
       for (const listener of this.cameraSettledListeners) listener();
     });
@@ -1087,6 +1113,24 @@ export class ModelViewer3D {
       }
     }
     this.visualFallbackMeshes?.clear();
+    if (this.siteContextRenderer) {
+      if (this.visualAssetManager) {
+        this.siteContextRenderer.setAssetManager(this.visualAssetManager);
+      } else if (siteOf(view).visualContext?.scatterGroups?.length) {
+        void this.loadVisualAssetModule().then((mod) => {
+          if (this.disposed) return;
+          if (!this.visualAssetManager) {
+            this.visualAssetManager = new mod.VisualAssetManager();
+            this.visualAssetManager.configureDecoders(this.renderer);
+          }
+          this.siteContextRenderer?.setAssetManager(this.visualAssetManager);
+        }).catch(() => {
+          // Fallback instanced scatter remains visible if visual asset module fails to load.
+        });
+      }
+      this.siteContextRenderer.sync(view);
+      this.siteContextRenderer.group.visible = this.mode === "3d";
+    }
     this.gameWalk?.invalidateColliders();
     this.renderDirty = true;
     this.nativeEntries = [];
@@ -1166,6 +1210,7 @@ export class ModelViewer3D {
     }
     this.drawPlanSymbols();
     this.drawCadUnderlays();
+    this.applyTerrainVisibility();
     this.invalidateShadows();
     if (travelGhostSelection) {
       const travelPart = view.elements[travelGhostSelection.partId];
@@ -1850,10 +1895,52 @@ export class ModelViewer3D {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
+    this.siteContextRenderer?.group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) csm.setupMaterial(m);
+    });
+  }
+
+  private resolveEffectiveRealisticStyle(base: RenderStyleDef): RenderStyleDef {
+    const atm = this.atmosphere;
+    let environment = base.environment;
+    let environmentMapUri = base.environmentMapUri;
+    if (atm.hdriMode === "auto") {
+      environment = "sky";
+      environmentMapUri = undefined;
+    } else if (atm.hdriMode === "studio") {
+      environment = "hdri";
+      environmentMapUri = "preset:studio";
+    } else if (atm.hdriMode === "overcast") {
+      environment = "hdri";
+      environmentMapUri = "preset:overcast";
+    } else if (atm.hdriMode === "golden_hour") {
+      environment = "hdri";
+      environmentMapUri = "preset:golden_hour";
+    } else if (atm.hdriMode === "custom" && atm.hdriUri) {
+      environment = "hdri";
+      environmentMapUri = atm.hdriUri;
+    }
+    return {
+      ...base,
+      environment,
+      environmentMapUri,
+      ...(atm.hdriMode !== "auto" || atm.hdriIntensity !== 1 ? { environmentIntensity: atm.hdriIntensity } : {}),
+      ...(atm.hdriRotationDeg !== 0 ? { environmentRotationDeg: atm.hdriRotationDeg } : {}),
+      environmentAsBackground: atm.hdriAsBackground,
+      shadows: {
+        ...base.shadows,
+        maxSpotShadows: atm.interiorSpotShadows === false ? 0 : (base.shadows?.maxSpotShadows ?? (this.renderQuality === "high" ? 3 : 2)),
+      },
+    };
   }
 
   private syncRealisticPipeline(): void {
     const active = this.mode === "3d" && this.visualStyle === "realistic" && !this.disposed;
+    if (this.siteContextRenderer) {
+      this.siteContextRenderer.group.visible = this.mode === "3d";
+    }
     if (!active) {
       const hadCsm = this.sunCsm?.isActive() ?? false;
       if (this.sunCsm) {
@@ -1862,11 +1949,7 @@ export class ModelViewer3D {
       }
       if (this.physicalSky || hadCsm) {
         this.physicalSky?.setVisible(false);
-        this.lightingController?.apply(this.lightingController.getPreset(), {
-          is3d: this.mode === "3d",
-          shadowsEnabled: this.shadowsEnabled,
-          renderQuality: this.renderQuality,
-        });
+        this.applyCurrentAtmosphereLighting();
       }
       this.lightingController?.setRealisticOptions({ maxSpotShadows: 0, iesProjection: false, directionalShadowCount: 1 });
       this.activeBackend?.resetAccumulation();
@@ -1877,7 +1960,7 @@ export class ModelViewer3D {
       if (!this.realisticStyle) {
         this.realisticStyle = mod.DEFAULT_REALISTIC_RENDER_STYLE;
       }
-      const style = this.realisticStyle;
+      const style = this.resolveEffectiveRealisticStyle(this.realisticStyle);
       const desiredId = this.customRenderBackendId ?? (this.progressiveStudioOn || style.progressiveStudio ? "viewer.studio" : "viewer.realistic");
       if (this.activeBackendId !== desiredId || !this.activeBackend) {
         this.activeBackend?.dispose();
@@ -1894,9 +1977,12 @@ export class ModelViewer3D {
       if (!this.physicalSky) {
         this.physicalSky = new mod.PhysicalSkyController();
       }
-      const preset = this.lightingController?.getPreset() ?? "noon";
-      const cfg = SCENE_LIGHTING_PRESETS[preset];
-      this.physicalSky.sync(this.renderer, this.scene, cfg, style);
+      const cfg = this.lightingController?.getConfig() ?? SCENE_LIGHTING_PRESETS.noon;
+      this.physicalSky.sync(this.renderer, this.scene, cfg, style, () => {
+        if (this.disposed) return;
+        this.activeBackend?.resetAccumulation();
+        this.renderDirty = true;
+      });
 
       const maxTextures = this.renderer.capabilities?.maxTextures ?? 16;
       const csmCfg = mod.resolveCsmConfig({
@@ -2017,6 +2103,7 @@ export class ModelViewer3D {
         if (!this.visualAssetManager) {
           this.visualAssetManager = new mod.VisualAssetManager();
           this.visualAssetManager.configureDecoders(this.renderer);
+          this.siteContextRenderer?.setAssetManager(this.visualAssetManager);
         }
         this.visualAssetManager.mount(
           this.visualAssetRoot,
@@ -2111,6 +2198,7 @@ export class ModelViewer3D {
         mesh.setMatrixAt(i, dummy.matrix);
       });
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
       const owners = list.map((s) => s.elementId);
       this.instanceLookup.set(mesh, owners);
@@ -2538,20 +2626,143 @@ export class ModelViewer3D {
 
   /** Switch 3D time-of-day & atmosphere (`morning`, `noon`, `afternoon`, `evening`, `night`, `night_blackout`, `no_shadows`). */
   setLightingPreset(preset: SceneLightingPreset) {
+    this.atmosphere = { ...this.atmosphere, useSolarTime: false, preset };
     if (!this.lightingController) return;
-    const cfg = this.lightingController.apply(preset, {
-      is3d: this.mode === "3d",
-      shadowsEnabled: preset !== "no_shadows",
-      renderQuality: this.renderQuality,
-    });
+    const cfg = this.applyCurrentAtmosphereLighting();
+    if (!cfg) return;
     this.shadowsEnabled = cfg.sunShadows;
     if (this.groundShadowPlane) this.groundShadowPlane.visible = this.mode === "3d" && cfg.sunShadows;
     this.syncRealisticPipeline();
     this.invalidateShadows();
+    for (const fn of this.atmosphereListeners) fn(this.atmosphere);
   }
 
   getLightingPreset(): SceneLightingPreset {
     return this.lightingController?.getPreset() ?? "noon";
+  }
+
+  /** Apply continuous solar time-of-day, HDRI environment, luminaire dimmer/CCT, hero shadows, and site context visibility. */
+  setAtmosphere(patch: Partial<AtmosphereState>): AtmosphereState {
+    const next: AtmosphereState = {
+      ...this.atmosphere,
+      ...patch,
+      siteContext: patch.siteContext
+        ? { ...this.atmosphere.siteContext, ...patch.siteContext }
+        : this.atmosphere.siteContext,
+    };
+    this.atmosphere = next;
+    this.siteContextRenderer?.setVisibility(next.siteContext);
+    this.applyTerrainVisibility();
+    this.lightingController?.setEmitterOverrides(
+      {
+        dimmer: next.emitterDimmer,
+        colorHex: next.emitterColorTempK != null ? kelvinToHex(next.emitterColorTempK) : null,
+      },
+      this.mode === "3d",
+      this.renderQuality,
+    );
+    const cfg = this.applyCurrentAtmosphereLighting();
+    if (cfg) {
+      this.shadowsEnabled = cfg.sunShadows;
+      if (this.groundShadowPlane) this.groundShadowPlane.visible = this.mode === "3d" && cfg.sunShadows && next.siteContext.terrain;
+    }
+    this.syncRealisticPipeline();
+    this.invalidateShadows();
+    this.renderDirty = true;
+    for (const fn of this.atmosphereListeners) fn(this.atmosphere);
+    return this.atmosphere;
+  }
+
+  /** Toggle 3D visibility of graded terrain (`civil.grading_surface`) meshes via indexed kind lookup. */
+  private applyTerrainVisibility(): void {
+    const view = this.lastAuthored?.view;
+    if (!view) return;
+    const showTerrain = this.atmosphere?.siteContext.terrain ?? true;
+    for (const surf of recordsOfKinds(view.elements, ["civil.grading_surface"])) {
+      const entries = this.nativeEntriesByElement.get(surf.id);
+      if (!entries) continue;
+      for (const entry of entries) {
+        entry.object.visible = showTerrain;
+      }
+    }
+    if (this.groundShadowPlane) {
+      this.groundShadowPlane.visible = this.mode === "3d" && this.shadowsEnabled && showTerrain;
+    }
+  }
+
+  getAtmosphere(): AtmosphereState {
+    return this.atmosphere;
+  }
+
+  onAtmosphereChange(listener: (state: AtmosphereState) => void): () => void {
+    this.atmosphereListeners.add(listener);
+    return () => {
+      this.atmosphereListeners.delete(listener);
+    };
+  }
+
+  setSiteContextVisibility(visibility: Partial<SiteContextVisibility>): void {
+    this.setAtmosphere({
+      siteContext: { ...this.atmosphere.siteContext, ...visibility },
+    });
+  }
+
+  /** Current camera enclosure state (used to stabilize lighting inside windowless rooms). */
+  getCameraEnclosure(): CameraEnclosureState {
+    return this.lastCameraEnclosure;
+  }
+
+  private syncCameraEnclosureLighting(force: boolean): void {
+    if (this.mode !== "3d" || !this.lastAuthored?.view || !this.lightingController) return;
+    const pos = this.perspective.position;
+    if (!force && Number.isFinite(this.lastEnclosureCheckPos[0])) {
+      const dx = pos.x - this.lastEnclosureCheckPos[0];
+      const dy = pos.y - this.lastEnclosureCheckPos[1];
+      const dz = pos.z - this.lastEnclosureCheckPos[2];
+      if (dx * dx + dy * dy + dz * dz < 0.0625) return; // < 0.25 m
+    }
+    this.lastEnclosureCheckPos = [pos.x, pos.y, pos.z];
+    const next = detectCameraInteriorEnclosure(this.lastAuthored.view, [pos.x, pos.y, pos.z]);
+    const prev = this.lastCameraEnclosure;
+    if (next.enclosed === prev.enclosed && next.windowless === prev.windowless && next.spaceId === prev.spaceId) {
+      return;
+    }
+    this.lastCameraEnclosure = next;
+    this.applyCurrentAtmosphereLighting();
+    this.syncRealisticPipeline();
+    this.renderDirty = true;
+  }
+
+  private applyCurrentAtmosphereLighting() {
+    if (!this.lightingController) return null;
+    const view = this.lastAuthored?.view;
+    const pos = this.perspective.position;
+    this.lastEnclosureCheckPos = [pos.x, pos.y, pos.z];
+    this.lastCameraEnclosure = this.mode === "3d" && view
+      ? detectCameraInteriorEnclosure(view, [pos.x, pos.y, pos.z])
+      : { enclosed: false, windowless: false, spaceId: null, spaceName: null };
+
+    const baseCfg = this.atmosphere.useSolarTime
+      ? synthesizeSolarSceneConfig(
+          view ? siteOf(view) : DEFAULT_SITE,
+          this.atmosphere.localTimeHours,
+          this.atmosphere.dayOfYear,
+          {
+            emitterDimmer: this.atmosphere.emitterDimmer,
+            emitterColorTempK: this.atmosphere.emitterColorTempK,
+          },
+        ).config
+      : SCENE_LIGHTING_PRESETS[this.atmosphere.preset];
+
+    const effectiveCfg = applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure);
+    const shadowsEnabled = this.atmosphere.useSolarTime
+      ? effectiveCfg.sunShadows
+      : this.atmosphere.preset !== "no_shadows";
+    return this.lightingController.applyCustomConfig(effectiveCfg, {
+      is3d: this.mode === "3d",
+      shadowsEnabled,
+      renderQuality: this.renderQuality,
+    });
   }
 
   /** Set physical 3D light emitters rendered when the lighting preset illuminates active fixtures (evening/night/blackout). */
@@ -2818,7 +3029,7 @@ export class ModelViewer3D {
       this.gameWalk.start(
         this.perspective,
         this.renderer.domElement,
-        () => [this.nativeRoot, this.referenceRoot],
+        () => [this.nativeRoot, this.referenceRoot, this.siteContextRenderer.massingGroup],
         () => {
           const rel = this.releaseGameWalkMode;
           this.finishGameWalk();
@@ -2870,7 +3081,7 @@ export class ModelViewer3D {
       this.gameWalk.start(
         this.perspective,
         this.renderer.domElement,
-        () => [this.nativeRoot, this.referenceRoot],
+        () => [this.nativeRoot, this.referenceRoot, this.siteContextRenderer.massingGroup],
         () => {
           const rel = this.releaseGameWalkMode;
           this.finishGameWalk();
@@ -4033,6 +4244,8 @@ export class ModelViewer3D {
     this.visualAssetManager?.dispose();
     this.visualAssetManager = null;
     this.visualFallbackMeshes.clear();
+    this.siteContextRenderer?.dispose();
+    this.atmosphereListeners.clear();
     for (const entry of this.materials.values()) entry.material.dispose();
     this.materials.clear();
     for (const entry of this.toneMaterials.values()) entry.material.dispose();
@@ -4079,6 +4292,9 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
   if (s.shape === "mesh" && s.mesh) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(s.mesh.positions, 3));
+    if (s.mesh.uvs && s.mesh.uvs.length === (s.mesh.positions.length / 3) * 2) {
+      g.setAttribute("uv", new THREE.BufferAttribute(s.mesh.uvs, 2));
+    }
     g.setIndex(new THREE.BufferAttribute(s.mesh.indices, 1));
     g.computeVertexNormals();
     return g;

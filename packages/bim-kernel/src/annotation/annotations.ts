@@ -892,6 +892,7 @@ export const TAG_FIELDS = [
   { name: "size", label: "Size" },
   { name: "size_with_insulation", label: "Size with insulation" },
   { name: "material", label: "Material" },
+  { name: "material_code", label: "Material code" },
   { name: "insulation", label: "Insulation" },
   { name: "cfm", label: "Airflow (CFM)" },
   { name: "mark", label: "Mark" },
@@ -1022,6 +1023,8 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
     const port = el.ports[0];
     if (name === "size" && port) return sizeLabel(port.size);
     if (name === "size_with_insulation" && port) return insulatedSizeLabel(port.size, el.insulation);
+    if (name === "material" && port?.size.shape === "pipe") return pipeMaterialOf(port.size).label;
+    if (name === "material_code" && port?.size.shape === "pipe") return pipeMaterialShortCode(port.size);
     if (name === "insulation") return el.insulation ? insulationLabel(el.insulation) : "";
   }
   if (name === "size" || name === "size_with_insulation") {
@@ -1104,9 +1107,32 @@ export function defaultTagStyleFor(model: Pick<ModelState, "elements" | "connect
   return organizationOf(model).tagStyles.find((s) => s.entry.defaultFor.includes(kind))?.id ?? null;
 }
 
+/**
+ * True when a tag with no `styleId` takes the model's `defaultFor` tag style for its host: an `auto`
+ * tag on any element, or a run's size tag (the placed form of the run's automatic inline label,
+ * which already prints in that style). Field lists and other templates keep their own words.
+ */
+export function tagInheritsDefaultStyle(model: Pick<ModelState, "elements">, spec: TagSpec): boolean {
+  if (spec.styleId !== undefined) return false;
+  const el = model.elements[spec.elementId];
+  if (!el || ("deleted" in el && el.deleted)) return false;
+  if (spec.template === "auto") return true;
+  return (el.kind === "run_segment" || el.kind === "run_fitting") && spec.template === autoTemplate(model, el);
+}
+
+/** Effective style id for a tag: its explicit `styleId`, else the model's `defaultFor` style when the tag uses a default/auto template. */
+export function resolvedTagStyleId(model: Pick<ModelState, "elements">, spec: TagSpec): string | null {
+  if (spec.styleId) return spec.styleId;
+  if (!tagInheritsDefaultStyle(model, spec)) return null;
+  const el = model.elements[spec.elementId];
+  if (!el || ("deleted" in el && el.deleted)) return null;
+  return defaultTagStyleFor({ elements: model.elements, connections: [] }, el);
+}
+
 function styleOfTag(model: Pick<ModelState, "elements">, spec: TagSpec) {
-  if (!spec.styleId) return null;
-  return organizationOf({ elements: model.elements, connections: [] }).tagStyleById.get(spec.styleId)?.entry ?? null;
+  const styleId = resolvedTagStyleId(model, spec);
+  if (!styleId) return null;
+  return organizationOf({ elements: model.elements, connections: [] }).tagStyleById.get(styleId)?.entry ?? null;
 }
 
 /** The tag's cap height on paper: its style's Text Type (when named), else its style's size, else its own, else the model's assigned tag Text Type, else 2.4 mm. */

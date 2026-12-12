@@ -47,6 +47,7 @@ import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { chooseFitting } from "./follow-core";
 import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
 import { anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor } from "./route-angles";
+import { workingAngleOf } from "../work-frame";
 import { isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { floorForPiece, floorsBetween, frameShiftMm, heightFrameOf, leavesStorey, levelsByHeight, partitionOnFloor, portInfoIn } from "./levels-across";
 
@@ -453,7 +454,7 @@ interface LegIssue {
   readonly message: string;
 }
 
-function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[], units: UnitSystem = DEFAULT_UNIT_SYSTEM): LegIssue | null {
+function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[], units: UnitSystem = DEFAULT_UNIT_SYSTEM, workFrameDeg = 0): LegIssue | null {
   const geometry = (message: string): LegIssue => ({ code: "unsupported_geometry", message });
   // Pipe may be pitched off level up to MAX_PITCH_IN_PER_FT (a sloped drain).
   const flat = Math.abs(v.z) < 0.01 || (pipe && Math.abs(v.z) <= (Math.hypot(v.x, v.y) * MAX_PITCH_IN_PER_FT) / 12 + 0.01);
@@ -465,7 +466,7 @@ function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pip
     return geometry(`Leg ${i + 1} climbs at an angle; legs run level, straight up and down, or ${at}`);
   }
   if (!plumb) {
-    const planWhy = ductLegPlanIssue(i, v, pipe, pipeAngles);
+    const planWhy = ductLegPlanIssue(i, v, pipe, pipeAngles, workFrameDeg);
     if (planWhy) return geometry(planWhy);
   }
   const length = len3(v);
@@ -576,13 +577,14 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     if (a && m && angleBetween(sub3(m, a), sub3(n, m)) < 0.5) pts[pts.length - 1] = n;
     else pts.push(n);
   }
+  const workDeg = workingAngleOf(model);
   const legs: RunPoint[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
     const from = pts[i];
     const to = pts[i + 1];
     if (!from || !to) continue;
     const v = sub3(to, from);
-    const issue = legIssue(i, v, minStraight, pipe, pipeAngles, riseSlopes, unitSystemOf(model));
+    const issue = legIssue(i, v, minStraight, pipe, pipeAngles, riseSlopes, unitSystemOf(model), workDeg);
     if (issue) {
       // A leg turning out of an up- or down-facing connector: say how deep the turn needs, not just this leg.
       const at = i === 0 ? start : i + 2 === pts.length ? end : null;

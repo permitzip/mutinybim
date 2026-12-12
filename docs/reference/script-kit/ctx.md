@@ -7,6 +7,7 @@ What a script's `run(ctx)` gets: reading the model slice it declared, sending ed
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`ctx.model`](#ctxmodel): The model as far as the script's reads go.
+- [`ctx.model.linkedModels`](#ctxmodellinkedmodels): Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`).
 - [`ctx.model.linkedWalls`](#ctxmodellinkedwalls): Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run.
 - [`ctx.model.linkedOpenings`](#ctxmodellinkedopenings): Lists doors, windows, and wall openings extracted from linked IFC/architectural models attached to the run.
 - [`ctx.model.linkedSpaces`](#ctxmodellinkedspaces): Lists rooms/spaces (bounding box, plan polygon, elevation span, and area in m²) extracted from linked IFC/architectural models attached to the run.
@@ -37,7 +38,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.decisions.record`](#ctxdecisionsrecord): Records an engineering determination in the model's Provenance Storybook and returns its deterministic id.
 - [`ctx.decisions.supersede`](#ctxdecisionssupersede): Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
 - [`ctx.decisions.query`](#ctxdecisionsquery): Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`).
-- [`ctx.analyze`](#ctxanalyze): Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 4 analyses per script.
+- [`ctx.analyze`](#ctxanalyze): Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 8 analyses per script.
 
 ## ctx.model
 
@@ -61,6 +62,33 @@ export default defineScript({
     const parts = ctx.model.ofKind("part");
     const panel = parts.find((p) => p.mark === "LP-1");
     ctx.report("Parts the script read", { count: parts.length, panel: panel?.id ?? null, levels: ctx.model.levels().map((l) => l.id) });
+  },
+});
+```
+
+</details>
+
+## ctx.model.linkedModels
+
+Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources.
+
+```ts
+model.linkedModels(): readonly LinkedModelSummary[]
+```
+
+Topics: linked, linked models, ifc, architecture, reference model, background, linkedModels
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    const linked = ctx.model.linkedModels();
+    ctx.report("Linked models", linked);
   },
 });
 ```
@@ -902,7 +930,7 @@ export default defineScript({
 
 ## ctx.analyze
 
-Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 4 analyses per script.
+Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 8 analyses per script.
 
 ```ts
 analyze(request: ScriptAnalysisRequest): void

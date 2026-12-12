@@ -7,6 +7,7 @@ import { peerReads } from "../elements/feature";
 import type { ConnectFace, SourceCandidate, SourceEndRef, SourcesForFace } from "../connections/faces";
 import type { SystemKind } from "../parts";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
+import { workAxes, workingAngleOf } from "../work-frame";
 import { Chain } from "./connect-commands";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
 import { connectorSize, isVertical, partConnector, portInfo } from "./geometry";
@@ -244,12 +245,38 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
   const upDown = isVertical(d);
   const L = planLength(trunk);
 
+  const workDeg = workingAngleOf(model);
+  const axes = workDeg === 0 ? { x: { x: 1, y: 0 }, y: { x: 0, y: 1 } } : workAxes({ angleDeg: workDeg, origin: { x: 0, y: 0 } });
+  const orthoCorners = (fromPt: Vec2, toPt: Vec2): readonly [Vec2, Vec2] => {
+    const dx = toPt.x - fromPt.x;
+    const dy = toPt.y - fromPt.y;
+    const uComp = dx * axes.x.x + dy * axes.x.y;
+    const vComp = dx * axes.y.x + dy * axes.y.y;
+    return [
+      { x: r3(fromPt.x + axes.x.x * uComp), y: r3(fromPt.y + axes.x.y * uComp) },
+      { x: r3(fromPt.x + axes.y.x * vComp), y: r3(fromPt.y + axes.y.y * vComp) },
+    ];
+  };
+
   // An upright run (a stack): the branch leaves it level, towards the end.
   if (L < 1) {
     const H = { x: r3(trunk.start.x), y: r3(trunk.start.y) };
-    if (upDown) return d.z < 0 ? [1, 1.5, 2, 3].map((k) => route([H], P.z - k * FT)) : [1, 1.5, 2, 3].map((k) => route([H], P.z + k * FT));
+    if (upDown) {
+      const sign = d.z < 0 ? -1 : 1;
+      const [c1, c2] = orthoCorners(P, H);
+      const distinct = (c: Vec2) => Math.hypot(c.x - P.x, c.y - P.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
+      const bends = [c1, c2].filter(distinct);
+      const out: Attempt[] = [];
+      for (const k of [1, 1.5, 2, 3]) {
+        const z = P.z + sign * k * FT;
+        out.push(route([H], z));
+        for (const c of bends) out.push(route([c, H], z));
+      }
+      return out;
+    }
     const P1 = { x: r3(P.x + d.x * minStraight * 2), y: r3(P.y + d.y * minStraight * 2) };
-    return [route([H]), route([P1, { x: H.x, y: P1.y }, H]), route([P1, { x: P1.x, y: H.y }, H])];
+    const [c1, c2] = orthoCorners(P1, H);
+    return [route([H]), route([P1, c1, H]), route([P1, c2, H])];
   }
 
   const u = { x: (trunk.end.x - trunk.start.x) / L, y: (trunk.end.y - trunk.start.y) / L };
