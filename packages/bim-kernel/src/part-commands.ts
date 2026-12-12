@@ -65,6 +65,7 @@ import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
 import { PACK_PARAMETER_KEY, resolveConnectors, type ResolvedConnector } from "./parts";
+import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 
 const idSchema = z.string().min(1).max(200);
@@ -650,7 +651,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
 interface DeletePlan {
   readonly removed: Set<ElementId>;
   readonly connections: Connection[];
-  /** Dependents outside the deleted set (refuse / disconnect). */
+  /** Dependents outside the deleted set, including top ties on a surviving floor. */
   readonly blocking: ElementId[];
 }
 
@@ -708,8 +709,14 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
       if (newHolders.size > 0) {
         for (const member of membersOf(model, newHolders)) {
           if (!removed.has(member)) {
+            // A top tie references a level but belongs to its base. Require an explicit
+            // choice before removing an element whose base floor will survive.
+            const tie = topTieOf(reader.get(member));
+            if (tie?.topLevelId && removed.has(tie.topLevelId) && !removed.has(tie.levelId)) {
+              blocking.add(member);
+              continue;
+            }
             removed.add(member);
-            reader.get(member);
             next.push(member);
           }
         }

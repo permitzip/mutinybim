@@ -320,4 +320,26 @@ describe("Wave 4 (D) Issue #826: deleting a level tracks walls, slabs, top-tied 
       expect(res.error.elementIds).toContain("wall-tied");
     }
   });
+
+  it("keeps walls and columns based downstairs unless the cascade explicitly removes them or both floors", () => {
+    const withWall = ok(modelWithTwoLevelsAndArchitecture(), {
+      type: "create_element", elementId: "tie", kind: "wall", levelId: "lvl-1", topLevelId: "lvl-2",
+      size: { thicknessMm: 200 }, placement: { kind: "line", start: { x: 0, y: 4000 }, end: { x: 6000, y: 4000 } },
+    });
+    const m = ok(withWall, {
+      type: "create_element", elementId: "column-tie", kind: "column", levelId: "lvl-1", topLevelId: "lvl-2",
+      size: { widthMm: 300, depthMm: 400 }, placement: { kind: "point", position: { x: 1500, y: 1500 } },
+    });
+    const denied = submit(m, { type: "delete_elements", ids: ["lvl-2"], policy: "cascade" });
+    expect(denied).toMatchObject({ ok: false, error: { code: "has_dependents", elementIds: expect.arrayContaining(["tie", "column-tie"]) } });
+    const explicit = ok(m, { type: "delete_elements", ids: ["lvl-2", "tie", "column-tie"], policy: "cascade" });
+    expect(explicit.elements["tie"]).toBeUndefined();
+    expect(explicit.elements["column-tie"]).toBeUndefined();
+    expect(explicit.elements["wall-1"]).toEqual(m.elements["wall-1"]);
+    expect(explicit.elements["slab-1"]).toEqual(m.elements["slab-1"]);
+    const both = ok(m, { type: "delete_elements", ids: ["lvl-1", "lvl-2"], policy: "cascade" });
+    expect(both.elements["tie"]).toBeUndefined();
+    expect(both.elements["column-tie"]).toBeUndefined();
+    expect(validateModel(both)).toHaveLength(0);
+  });
 });
