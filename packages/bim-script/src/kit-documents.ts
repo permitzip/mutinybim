@@ -71,6 +71,7 @@ import {
   projectIssueVariant,
   resolveUnderlayFrame,
   resolveViewProps,
+  type HideDrafting,
   reviewAudienceDates,
   scheduleColumnDisplayUnit,
   scheduleColumnDisplayValue,
@@ -832,8 +833,11 @@ export interface PlanViewSpec {
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
    * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
+   * Granular toggles: `run_labels` (alias `pipe_labels`) hides automatic inline run labels only; `run_insulation`
+   * hides run insulation graphics (insulation stays in the model and schedules); `part_marks` hides automatic marks;
+   * `space_labels` (alias `room_labels`) hides automatic room/space labels; `explicit_tags` hides placed tags except room/space name tags.
    */
-  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
+  readonly hideDrafting?: readonly HideDrafting[];
   /** Per-category or per-service overrides (`pipe`, `service:sanitary`, `duct`…): detailLevel, singleLineBelow, lineWeights, pattern, halftone, visible. */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Optional crop box corners on plan (model coordinates). */
@@ -888,9 +892,10 @@ export interface ViewChanges {
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
    * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
-   * Replaces the view's hidden drafting list.
+   * Granular toggles: `run_labels` (alias `pipe_labels`), `run_insulation`, `part_marks`, `space_labels` (alias `room_labels`), `explicit_tags`.
+   * Replaces the view's hidden drafting list (classic categories and granular toggles).
    */
-  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
+  readonly hideDrafting?: readonly HideDrafting[];
   /** Replaces the view's per-category and per-service (`"service:<id>"`) graphics overrides map. Pass `{}` to clear all overrides. */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Optional custom closed polygon crop boundary (model coordinates, >= 3 corners); `null` resets to rectangular crop. */
@@ -1110,8 +1115,8 @@ export interface ViewTemplateSpec {
   readonly hide?: ViewProps["hiddenCategories"];
   readonly showClearanceLabels?: boolean;
   readonly hideDeviceMarks?: boolean;
-  /** Drafting categories this template hides. tags hides equipment labels and automatic marks; callouts stay until callouts is listed. Applied when category_overrides is locked. */
-  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
+  /** Drafting categories this template hides. tags hides equipment labels and automatic marks; callouts stay until callouts is listed. Granular toggles (`run_labels`, `run_insulation`, `part_marks`, `space_labels`, `explicit_tags`) apply too. Applied when category_overrides is locked. */
+  readonly hideDrafting?: readonly HideDrafting[];
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Add-on view graphics hints stored on the template (e.g. `{ circuitGraphics: ... }`), applied when `"pack_props"` is locked. */
   readonly packProps?: Readonly<Record<string, unknown>>;
@@ -1151,7 +1156,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.hide !== undefined ? { hiddenCategories: spec.hide } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),
-    ...(spec.hideDrafting !== undefined ? { hiddenDraftingCategories: [...spec.hideDrafting] } : {}),
+    ...(spec.hideDrafting !== undefined ? { hideDrafting: [...spec.hideDrafting] } : {}),
     ...(spec.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(spec.categoryOverrides) } : {}),
   };
 }
@@ -1181,7 +1186,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.showReferenceDisciplines ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide ? { hiddenCategories: spec.hide } : {}),
-    ...(spec.hideDrafting ? { hiddenDraftingCategories: [...spec.hideDrafting] } : {}),
+    ...(spec.hideDrafting ? { hideDrafting: [...spec.hideDrafting] } : {}),
     ...(spec.hideElements ? { hiddenElementIds: [...spec.hideElements] } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),
@@ -2209,7 +2214,7 @@ export const documents = {
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.showClearanceLabels !== undefined ? { showClearanceLabels: changes.showClearanceLabels } : {}),
         ...(changes.hideDeviceMarks !== undefined ? { hideDeviceMarks: changes.hideDeviceMarks } : {}),
-        ...(changes.hideDrafting !== undefined ? { hiddenDraftingCategories: [...changes.hideDrafting] } : {}),
+        ...(changes.hideDrafting !== undefined ? { hideDrafting: [...changes.hideDrafting] } : {}),
         ...(changes.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(changes.categoryOverrides) } : {}),
         ...(cropPolygon !== undefined ? { cropPolygon } : {}),
         ...(changes.diagramHints !== undefined ? { diagramHints: changes.diagramHints } : {}),

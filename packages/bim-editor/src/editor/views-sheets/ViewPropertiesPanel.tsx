@@ -678,7 +678,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                 </Field>
               ))}
             </FieldGroup>
-            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here. Hiding Tags turns off placed tags and automatic labels together; to hide only Run labels, Equipment &amp; device marks, or Room &amp; space labels, use Visibility / Graphics. Enlarged-plan callouts stay visible until Callouts is hidden.</FieldDescription>
+            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here. Hiding Tags turns off placed tags and automatic labels together; to hide only Placed tags, Run labels, Equipment &amp; device marks, or Room &amp; space labels, use Visibility / Graphics. Enlarged-plan callouts stay visible until Callouts is hidden.</FieldDescription>
           </LayoutSection>
         </>
       )}

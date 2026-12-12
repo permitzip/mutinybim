@@ -2017,6 +2017,8 @@ export interface SliceReader {
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
   libraryPart(typeId: string): object | undefined;
+  /** Compact summaries of linked IFC/architectural reference models attached to this run or referenced by the model. */
+  linkedModels(): readonly LinkedModelSummary[];
   /** Wall segments extracted from linked IFC/architectural models attached to this run. */
   linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[];
   /** Doors, windows, and openings extracted from linked IFC/architectural models attached to this run. */
@@ -2130,7 +2132,7 @@ export interface PlanViewSpec {
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
   /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
@@ -2156,7 +2158,7 @@ export interface ViewChanges {
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
   /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   /** Replaces the view's category override map; pass {} to clear all overrides. */
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   cropPolygon?: readonly PlanPoint[] | null;
@@ -2200,7 +2202,7 @@ export interface ViewTemplateSpec {
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
-  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   packProps?: Readonly<Record<string, unknown>>;
   sourceLibraryId?: string;
@@ -2800,11 +2802,27 @@ export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;
   /** Elbow turns to allow instead (degrees), e.g. [45, 90]. */
   readonly discreteTurnAngles?: readonly number[];
+  /** Optional working-angle frame in degrees (rotates legal plan headings into the building's rotated axes). */
+  readonly workFrameDeg?: number;
 }
 /** The plan headings and elbow turns a run may take, in degrees. The step and turn lists are empty when any angle goes. */
 export interface LegalRunAngles {
   readonly allowsAnyAngle: boolean; readonly arbitraryHeadings?: true; readonly turnAnglesDeg: readonly number[]; readonly planStepsDeg: readonly number[];
   readonly headingsDeg: readonly number[]; readonly maxTurnDeg: number;
+  readonly workFrameDeg?: number;
+}
+/** Compact summary of one linked IFC/architectural reference model available on this slice. */
+export interface LinkedModelSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly format: "ifc" | "linked";
+  readonly source: "host" | "model_reference";
+  readonly revision?: string;
+  readonly elementCount: number;
+  readonly wallCount: number;
+  readonly openingCount: number;
+  readonly spaceCount: number;
+  readonly levelCount: number;
 }
 export type ViewKind = Extract<EditCommand, { type: "create_view" }>["viewType"];
 export type ViewCategory = NonNullable<Extract<EditCommand, { type: "set_view_properties" }>["props"]["hiddenCategories"]>[number];

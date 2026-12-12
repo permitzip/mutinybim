@@ -24,6 +24,11 @@ import {
   VIEW_PROJECTIONS,
   PLAN_ORIENTATIONS,
   DEFAULT_PLAN_SCALE,
+  GRANULAR_HIDE_DRAFTING,
+  GRANULAR_HIDE_DRAFTING_CATEGORIES,
+  GRANULAR_HIDE_DRAFTING_CATEGORY,
+  HIDE_DRAFTING,
+  partitionHideDrafting,
   sheetPaperSize,
   SCHEDULE_CATEGORIES,
   SCHEDULE_FILTER_OPS,
@@ -381,6 +386,8 @@ const viewPropsPatchObject = z
     showClearanceLabels: z.boolean(),
     hideDeviceMarks: z.boolean(),
     hiddenDraftingCategories: z.array(z.enum(DRAFTING_CATEGORIES)).max(DRAFTING_CATEGORIES.length),
+    hiddenDrafting: z.array(z.enum(GRANULAR_HIDE_DRAFTING)).max(GRANULAR_HIDE_DRAFTING.length),
+    hideDrafting: z.array(z.enum(HIDE_DRAFTING)).max(HIDE_DRAFTING.length),
     references: z.record(id, referenceDisplaySchema),
     linkedHiddenLines: z.boolean(),
     linkedMinObjectMm: z.number().finite().min(0).max(3000),
@@ -999,7 +1006,7 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, linkedElementIds, linkedSystemIds, lastReviewedRevision, diagramHints, ...rest } = patch;
+  const { discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, linkedElementIds, linkedSystemIds, lastReviewedRevision, diagramHints, hiddenDrafting, hideDrafting, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (diagramHints !== undefined && merged.diagram) {
     merged = {
@@ -1012,6 +1019,29 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
         },
       },
     };
+  }
+  if (hideDrafting !== undefined) {
+    const { drafting, categories } = partitionHideDrafting(hideDrafting);
+    const { hiddenDraftingCategories: _oldCat, hiddenCategories: currentHidden, ...withoutDrafting } = merged;
+    const baseHidden = (currentHidden ?? []).filter((c) => !GRANULAR_HIDE_DRAFTING_CATEGORIES.has(c));
+    const nextHidden = [...baseHidden];
+    for (const c of categories) {
+      if (!nextHidden.includes(c)) nextHidden.push(c);
+    }
+    merged = {
+      ...withoutDrafting,
+      ...(drafting.length > 0 ? { hiddenDraftingCategories: drafting } : {}),
+      ...(nextHidden.length > 0 ? { hiddenCategories: nextHidden } : {}),
+    };
+  } else if (hiddenDrafting !== undefined) {
+    const { hiddenCategories: currentHidden, ...withoutHidden } = merged;
+    const baseHidden = (currentHidden ?? []).filter((c) => !GRANULAR_HIDE_DRAFTING_CATEGORIES.has(c));
+    const nextHidden = [...baseHidden];
+    for (const token of hiddenDrafting) {
+      const cat = GRANULAR_HIDE_DRAFTING_CATEGORY[token];
+      if (!nextHidden.includes(cat)) nextHidden.push(cat);
+    }
+    merged = nextHidden.length > 0 ? { ...withoutHidden, hiddenCategories: nextHidden } : withoutHidden;
   }
   if (lastReviewedRevision !== undefined) {
     const { lastReviewedRevision: _oldRev, ...withoutRev } = merged;
@@ -1550,6 +1580,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         mustBeNew(model, command.viewTemplateId);
         checkCategoryOverridesPatch(command.props, command.viewTemplateId);
         refuseUngatedCallouts(command.viewTemplateId, command.props.hiddenDraftingCategories);
+        refuseUngatedCallouts(command.viewTemplateId, command.props.hideDrafting);
         for (const vt of command.viewTypes?.length ? command.viewTypes : (["floor_plan"] as const)) {
           checkViewGraphicsPatch(vt, command.props, command.viewTemplateId);
         }
@@ -1578,6 +1609,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.props) {
           checkCategoryOverridesPatch(command.props, tpl.id);
           refuseUngatedCallouts(tpl.id, command.props.hiddenDraftingCategories);
+          refuseUngatedCallouts(tpl.id, command.props.hideDrafting);
           const vts = command.viewTypes === null ? (["floor_plan"] as const) : (command.viewTypes ?? tpl.viewTypes ?? (["floor_plan"] as const));
           for (const vt of vts.length ? vts : (["floor_plan"] as const)) {
             checkViewGraphicsPatch(vt, command.props, tpl.id);
