@@ -1006,7 +1006,7 @@ function seedPartLabelObstacles(
         }
       }
       if (!outline || outline.length < 3) continue;
-      const c = centroidOf(outline);
+      const c = spaceLabelAnchor(outline);
       if (!inside(p, c)) continue;
       const label = [el.name.toUpperCase(), el.number].filter((x) => x.trim() !== "").join(" ");
       const halfW = (label.length * 2.5 * 0.34 + 1.0) * frame.scale;
@@ -2050,7 +2050,7 @@ function centroidOf(points: readonly Vec2[]): Vec2 {
 }
 
 /** Default label anchor: centroid when it falls inside the outline, else the centroid of the largest convex piece. */
-function spaceLabelAnchor(outline: readonly Vec2[]): Vec2 {
+export function spaceLabelAnchor(outline: readonly Vec2[]): Vec2 {
   const c = centroidOf(outline);
   if (pointInPolygon(c, outline)) return c;
   let best: readonly Vec2[] | null = null;

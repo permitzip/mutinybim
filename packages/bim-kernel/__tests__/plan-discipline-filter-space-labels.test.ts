@@ -16,6 +16,7 @@ import {
   exampleRooftopUnit,
   leftOutOfDisciplineView,
   listDisciplines,
+  paperToModel,
   planCommit,
   withUpgradePolicy,
   type Command,
@@ -96,32 +97,32 @@ describe("plans drawn for a discipline", () => {
     ] });
     m = ok(m, { type: "create_view", viewId: "plan", name: "Level 1", viewType: "floor_plan", props: { level: "Level 1", scale: 48 }, crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 6500 } } });
 
-    const labels = Object.fromEntries(
-      buildViewScene(m, "plan").scene.primitives
-        .filter((p) => p.kind === "text" && ["HALL", "CLOSET", "101", "102"].includes(p.text))
-        .map((p) => [p.text, p.at]),
-    );
+    const { scene, frame } = buildViewScene(m, "plan");
+    const labels = Object.fromEntries(scene.primitives.flatMap((p) =>
+      p.kind === "text" && ["HALL", "CLOSET", "101", "102"].includes(p.text) ? [[p.text, p.at] as const] : [],
+    ));
     expect(Object.keys(labels).sort()).toEqual(["101", "102", "CLOSET", "HALL"]);
     expect(labels.HALL).not.toEqual(labels.CLOSET);
 
-    const hallAnchor = { x: labels.HALL.x, y: (labels.HALL.y + labels["101"].y) / 2 };
+    const hallAnchor = paperToModel(frame, { x: labels.HALL!.x, y: (labels.HALL!.y + labels["101"]!.y) / 2 });
     expect(pointInPolygon(hallAnchor, hallOutline)).toBe(true);
     expect(pointInPolygon(hallAnchor, closetOutline)).toBe(false);
 
-    const closetAnchor = { x: labels.CLOSET.x, y: (labels.CLOSET.y + labels["102"].y) / 2 };
-    expect(closetAnchor).toEqual({ x: 2500, y: 2500 });
+    const closetAnchor = paperToModel(frame, { x: labels.CLOSET!.x, y: (labels.CLOSET!.y + labels["102"]!.y) / 2 });
+    expect(closetAnchor.x).toBeCloseTo(2500, 6);
+    expect(closetAnchor.y).toBeCloseTo(2500, 6);
 
     // Rectangle control keeps its existing (centroid) anchor.
     let r: ModelState = { modelId: "r", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     r = ok(r, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
     r = ok(r, { type: "create_space", spaces: [{ spaceId: "hall", levelId: "L1", name: "Hall", number: "101", outline: rectHallOutline }] });
     r = ok(r, { type: "create_view", viewId: "plan", name: "Level 1", viewType: "floor_plan", props: { level: "Level 1", scale: 48 }, crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 6500 } } });
-    const rect = Object.fromEntries(
-      buildViewScene(r, "plan").scene.primitives
-        .filter((p) => p.kind === "text" && ["HALL", "101"].includes(p.text))
-        .map((p) => [p.text, p.at]),
-    );
-    const rectAnchor = { x: rect.HALL.x, y: (rect.HALL.y + rect["101"].y) / 2 };
-    expect(rectAnchor).toEqual({ x: 1500, y: 750 });
+    const rectPlan = buildViewScene(r, "plan");
+    const rect = Object.fromEntries(rectPlan.scene.primitives.flatMap((p) =>
+      p.kind === "text" && ["HALL", "101"].includes(p.text) ? [[p.text, p.at] as const] : [],
+    ));
+    const rectAnchor = paperToModel(rectPlan.frame, { x: rect.HALL!.x, y: (rect.HALL!.y + rect["101"]!.y) / 2 });
+    expect(rectAnchor.x).toBeCloseTo(3000, 6);
+    expect(rectAnchor.y).toBeCloseTo(750, 6);
   });
 });
