@@ -4358,6 +4358,74 @@ export interface RenderingGlbExportSummary {
   readonly bytes: number; readonly nodeCount: number; readonly materialCount: number;
   readonly triangleCount: number; readonly vertexCount: number; readonly glbBase64?: string; readonly truncated: boolean;
 }
+export interface VisualAssetFilter {
+  readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly tag?: string; readonly featured?: boolean; readonly query?: string;
+}
+export interface RenderingVisualAssetSummary {
+  readonly id: string; readonly name: string; readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly description?: string; readonly tags?: readonly string[];
+  readonly format: "glb" | "gltf"; readonly uriKind: "data" | "url";
+  readonly boundsMm?: { readonly widthMm: number; readonly depthMm: number; readonly heightMm: number };
+  readonly previewColor?: string; readonly materialIds?: readonly string[];
+  readonly featured?: boolean; readonly license?: string; readonly author?: string;
+}
+export interface RenderingVisualAssetDetail extends RenderingVisualAssetSummary {
+  readonly uri: string; readonly digest?: string;
+}
+export interface AttachLibraryAssetOptions {
+  readonly scale?: number; readonly offsetMm?: readonly [number, number, number];
+  readonly rotationDeg?: readonly [number, number, number]; readonly castShadow?: boolean; readonly receiveShadow?: boolean;
+}
+export interface SolarPositionSpec {
+  readonly localTimeHours: number; readonly dayOfYear?: number; readonly month?: number; readonly day?: number;
+}
+export interface SolarPosition {
+  readonly altitudeDeg: number; readonly azimuthTrueDeg: number; readonly azimuthModelDeg: number;
+  readonly directionModel: readonly [number, number, number];
+  readonly declinationDeg: number; readonly isDaylight: boolean;
+  readonly solarNoonHour: number; readonly sunriseHour: number | null; readonly sunsetHour: number | null;
+}
+export interface SiteContextSpec {
+  readonly imageryDrape?: {
+    readonly uri: string; readonly minX: Measure; readonly minY: Measure;
+    readonly maxX: Measure; readonly maxY: Measure; readonly opacity?: number;
+  } | null;
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly footprint: readonly { readonly x: Measure; readonly y: Measure }[];
+    readonly baseElevation?: Measure; readonly height: Measure; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: Measure; readonly y: Measure; readonly z?: Measure;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
+  readonly replace?: boolean;
+}
+export interface SiteVisualContext {
+  readonly imageryDrape?: {
+    readonly uri: string;
+    readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+    readonly opacity?: number;
+  };
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly outline: readonly { readonly x: number; readonly y: number }[];
+    readonly baseElevationMm?: number; readonly heightMm: number; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: number; readonly y: number; readonly z?: number;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
+}
 `;
 
 function member(e: KitEntry): string {

@@ -16,6 +16,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"` (physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, GTAO ambient occlusion, and calibrated PBR), fine detail, and exact eye/target camera coordinates.
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
+- [`rendering.visualAssets`](#renderingvisualassets): Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+- [`rendering.visualAsset`](#renderingvisualasset): Resolves one registered `kernel.visual_asset` entry by id or case-insensitive name, including its full `.glb`/`.gltf` URI and dimensions.
+- [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+- [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
+- [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
 
 ## rendering.materials
 
@@ -306,6 +311,162 @@ export default defineScript({
     building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });
     const summary = rendering.exportGlbSummary(ctx, { detail: "medium", includeBase64: false });
     ctx.report("GLB export summary", summary);
+  },
+});
+```
+
+</details>
+
+## rendering.visualAssets
+
+Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+
+```ts
+visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]
+```
+
+Topics: rendering, visual asset, library, glb, mep, cable tray, conduit, trees, vegetation, catalog
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const mep = rendering.visualAssets(ctx, { domain: "electrical" });
+    ctx.report("Electrical visual assets", { count: mep.length, ids: mep.map((a) => a.id) });
+  },
+});
+```
+
+</details>
+
+## rendering.visualAsset
+
+Resolves one registered `kernel.visual_asset` entry by id or case-insensitive name, including its full `.glb`/`.gltf` URI and dimensions.
+
+```ts
+visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null
+```
+
+Topics: rendering, visual asset, library, glb, lookup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const asset = rendering.visualAsset(ctx, "electrical.cable_tray_ladder");
+    ctx.report("Asset lookup", asset ? { id: asset.id, name: asset.name, boundsMm: asset.boundsMm } : null);
+  },
+});
+```
+
+</details>
+
+## rendering.attachLibraryAsset
+
+Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+
+```ts
+attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void
+```
+
+Topics: rendering, visual asset, library, part_type, glb, mep, switchgear
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const b = parts.part("Switchgear", { type: "480V Main", category: "electrical_equipment" });
+    b.box({ length: units.mm(1800), width: units.mm(960), height: units.mm(2280) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "studio:switchgear@1", definition: b.build() }] });
+    rendering.attachLibraryAsset(ctx, "studio:switchgear@1", "electrical.switchgear_cabinet");
+  },
+});
+```
+
+</details>
+
+## rendering.solarPosition
+
+Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
+
+```ts
+solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition
+```
+
+Topics: rendering, solar, sun, atmosphere, time of day, ephemeris, shadows, golden hour
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sun = rendering.solarPosition(ctx, { localTimeHours: 16.5, month: 6, day: 21 });
+    ctx.report("sun", { alt: sun.altitudeDeg, az: sun.azimuthTrueDeg, sunset: sun.sunsetHour });
+  },
+});
+```
+
+</details>
+
+## rendering.setSiteContext
+
+Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
+
+```ts
+setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext
+```
+
+Topics: rendering, site, context, massing, trees, vegetation, scatter, imagery, landscape, surrounding
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    rendering.setSiteContext(ctx, {
+      surroundingMassing: [{
+        id: "neighbor-west",
+        label: "West Office Building",
+        footprint: [
+          { x: units.m(-30), y: units.m(-10) },
+          { x: units.m(-16), y: units.m(-10) },
+          { x: units.m(-16), y: units.m(14) },
+          { x: units.m(-30), y: units.m(14) },
+        ],
+        height: units.m(14),
+      }],
+      scatterGroups: [{
+        id: "street-trees",
+        assetId: "civil.deciduous_tree",
+        instances: [
+          { x: units.m(-6), y: units.m(-8), scale: 1.0 },
+          { x: units.m(12), y: units.m(-8), scale: 1.15 },
+        ],
+      }],
+    });
   },
 });
 ```

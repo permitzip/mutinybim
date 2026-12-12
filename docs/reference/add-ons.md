@@ -39,6 +39,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Link-type catalogs | 1 |
 | Lint rules | 11 |
 | Load sections | 1 |
+| Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 12 |
@@ -129,6 +130,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Linked model elements as reference geometry | 4 |
 | Lint rules | 6 |
 | Load sections | 1 |
+| Materials | 7 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 3 |
@@ -202,6 +204,7 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 1 |
+| Materials | 5 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
 | Plan graphics by class | 5 |
