@@ -3,7 +3,7 @@ import { round } from "./geometry";
 import { partBaseMm } from "./spatial";
 import { FormulaError } from "./part-model/formula";
 import { partDatumFramesSchema, partDatumNameSchema, partToWorld, paramNamed, paramValue, resolveDim, type Vec3 } from "./parts";
-import { elementsOfKind } from "./store";
+import { elementsOfKind, isFrozenElements } from "./store";
 import type { ModelState, PartInstance } from "./types";
 
 const target = z.object({ partId: z.string().min(1).max(200), frame: partDatumNameSchema }).strict();
@@ -167,10 +167,30 @@ export function storedSliderParentRef(record: PartInstance): { partId?: unknown;
     frame:"frame" in parent ? parent.frame : undefined } : null;
 }
 
+type SliderOwners = ReadonlyMap<string, readonly PartInstance[]>;
+const ownersBySnapshot = new WeakMap<object, SliderOwners>();
+
+/** A guide's dependents, including partially readable historic references.
+ * Cache only immutable snapshots. A draft can change between commands. */
+export function sliderOwners(elements: ModelState["elements"]): SliderOwners {
+  const cached = ownersBySnapshot.get(elements);
+  if (cached) return cached;
+  const index = new Map<string, PartInstance[]>();
+  for (const part of elementsOfKind(elements, "part")) {
+    const id = storedSliderParentRef(part)?.partId;
+    if (typeof id !== "string") continue;
+    const children = index.get(id);
+    if (children) children.push(part);
+    else index.set(id, [part]);
+  }
+  if (isFrozenElements(elements)) ownersBySnapshot.set(elements, index);
+  return index;
+}
+
 /** Narrow topology. No edge can park a parent that is itself a relation child,
  * and no other child may claim the same guide frame. Both sides are checked
  * even for externally restored data, never just during authoring. */
-function savedSliderProblem(model: ModelState, childId: string, attachment: StraightSliderAttachment): SavedSliderProblem | null {
+export function savedSliderProblem(model: Pick<ModelState, "elements">, childId: string, attachment: StraightSliderAttachment, owners = sliderOwners(model.elements)): SavedSliderProblem | null {
   const {partId,frame} = attachment.parent;
   if (childId === partId) return {reason:"cyclic-relation",partId};
   const visited = new Set([childId]);
@@ -188,11 +208,12 @@ function savedSliderProblem(model: ModelState, childId: string, attachment: Stra
     if (parent?.kind === "part" && visited.has(parent.id)) return {reason:"cyclic-relation",partId:parent.id};
     return {reason:"nested-relation",partId};
   }
-  for (const other of elementsOfKind(model.elements, "part")) {
-    if(other.id === childId) continue;
-    const parent = storedSliderParentRef(other);
-    if (parent?.partId === childId) return {reason:"nested-relation",partId:other.id};
-    if (parent?.partId === partId && parent.frame === frame) return {reason:"occupied-parent-frame",partId:other.id};
+  const dependent = owners.get(childId)?.[0];
+  if (dependent) return { reason: "nested-relation", partId: dependent.id };
+  for (const other of owners.get(partId) ?? []) {
+    if (other.id !== childId && storedSliderParentRef(other)?.frame === frame) {
+      return { reason: "occupied-parent-frame", partId: other.id };
+    }
   }
   return null;
 }

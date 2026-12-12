@@ -1,4 +1,4 @@
-import { PARTS_SAVED_SLIDER_FEATURE, storedSliderParentRef } from "../straight-slider";
+import { PARTS_SAVED_SLIDER_FEATURE, savedSliderProblem, sliderOwners, storedSliderParentRef } from "../straight-slider";
 import { refuse, registerEditHook } from "../command-core";
 import { stepAllowed, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
@@ -7,7 +7,6 @@ import type { BimElement, ElementId, PartTypeElement } from "../types";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "../part-model/formula";
 import { activeServiceRegistry, connectorDomainIds, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
 import { peerReads } from "../elements/feature";
-import { elementsOfKind } from "../store";
 import { CONNECTOR_END_TYPES_FEATURE, CONNECTOR_ROLE_FEATURE, LINKS_DESIGN_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE } from "./types";
 import { BUILTIN_CONNECTOR_IDS, BUILTIN_SERVICES, BUILTIN_SYSTEM_KIND_IDS } from "./builtin";
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
@@ -271,24 +270,36 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
   // Check the edited draft: paired removal and explicit detach are allowed.
   // A newer child may reference a part an earlier undo would remove.
   const removedParts = new Set(touchedIds.filter(id => base[id]?.kind === "part" && working[id]?.kind !== "part"));
-  if (removedParts.size > 0) for (const child of elementsOfKind(working, "part")) {
-    const ref = storedSliderParentRef(child)?.partId;
-    if (typeof ref === "string" && removedParts.has(ref as ElementId)) {
-      refuse(undo ? "undo_refused" : "has_dependents", `Detach "${child.id}"'s saved slider before deleting its parent "${ref}".`, [ref as ElementId, child.id]);
+  let owners: ReturnType<typeof sliderOwners> | undefined;
+  for (const ref of removedParts) {
+    owners ??= sliderOwners(working);
+    const child = owners.get(ref)?.[0];
+    if (child) {
+      refuse(undo ? "undo_refused" : "has_dependents", `Detach "${child.id}"'s saved slider before deleting its parent "${ref}".`, [ref, child.id]);
     }
   }
   if (undo) {
-    // An inverse can restore a child's attachment without removing any guide.
-    // Refuse a new reference to an absent guide, but leave unchanged historic
-    // references alone and restore records exactly when the guide is present.
+    // An inverse can reclaim a frame now in use or turn a later edge into
+    // a cycle. Check changed edges against the complete restored draft,
+    // leaving unrelated edits to historic unresolved records undoable.
     for (const id of touchedIds) {
       const restored = working[id];
-      if (restored?.kind !== "part") continue;
-      const ref = storedSliderParentRef(restored)?.partId;
-      if (typeof ref !== "string" || working[ref]?.kind === "part") continue;
+      if (restored?.kind !== "part" || !restored.straightSlider) continue;
+      const ref = storedSliderParentRef(restored);
+      if (typeof ref?.partId !== "string") continue;
       const prior = base[id];
-      if (prior?.kind === "part" && storedSliderParentRef(prior)?.partId === ref) continue;
-      refuse("undo_refused", `Can't restore "${id}"'s saved slider because its guide "${ref}" is missing. Restore the guide first.`, [ref as ElementId, id]);
+      const old = prior?.kind === "part" ? storedSliderParentRef(prior) : null;
+      if (old && old.partId === ref.partId && old.frame === ref.frame) continue;
+      const guide = ref.partId as ElementId;
+      if (working[guide]?.kind !== "part") {
+        refuse("undo_refused", `Can't restore "${id}"'s saved slider because its guide "${guide}" is missing. Restore the guide first.`, [guide, id]);
+      }
+      owners ??= sliderOwners(working);
+      const issue = savedSliderProblem({ elements: working }, id, restored.straightSlider, owners);
+      if (issue) {
+        const conflict = "partId" in issue ? issue.partId as ElementId : guide;
+        refuse("undo_refused", `Can't restore "${id}"'s saved slider: ${issue.reason}. Undo the conflicting attachment first.`, [...new Set([guide, id, conflict])]);
+      }
     }
     return;
   }

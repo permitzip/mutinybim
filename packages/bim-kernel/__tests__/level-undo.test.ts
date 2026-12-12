@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { asRevision, canonicalJson, commandSchema, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Changeset, type ModelState } from "../src";
+import { twoLevels } from "./a13a-fixtures";
 
 const level = { type: "create_level", levelId: "L", name: "Ground", elevationMm: 0 };
 const wall = {
@@ -19,7 +20,23 @@ function decide(head: ModelState, history: Changeset[], input: unknown, session 
   }, () => "2026-12-12T00:00:00Z", history));
 }
 
-describe("undo of a level used by a wall", () => {
+describe("undo of a level used by another element", () => {
+  it("protects an add-on's explicit upper level during undo and cascade deletion", () => {
+    const m = twoLevels();
+    const upper = m.head.revision;
+    const stair = m.ok({
+      type: "create_element", elementId: "s", kind: "architecture.stair", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } },
+      size: { widthMm: 1200 }, values: { "architecture.top_level": "L2" },
+    });
+    expect(m.head.elements.s).toMatchObject({ levelId: "L1", topLevelId: "L2" });
+    expect(m.refused({ type: "undo", revision: upper })).toContain("1 other element");
+    expect(m.refused({ type: "delete_elements", ids: ["L2"], policy: "cascade" })).toContain("Nothing deleted");
+    m.ok({ type: "undo", revision: stair.revision });
+    m.ok({ type: "undo", revision: upper });
+    expect(Object.keys(m.head.elements)).toEqual(["L1"]);
+  });
+
   it("refuses to remove a level under a wall added in a later session", () => {
     const a = decide(empty(), [], level);
     if (!a.ok) throw new Error(a.error.message);

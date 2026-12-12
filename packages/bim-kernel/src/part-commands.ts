@@ -331,10 +331,18 @@ function partsReferencing(model: ModelState, ids: ReadonlySet<string>): PartInst
   return out;
 }
 
+/** Add-on records may store the upper level directly, outside a core placement. */
+function directTopLevelId(el: BimElement): ElementId | undefined {
+  const top = storedField(el, "topLevelId");
+  return typeof top === "string" ? asElementId(top) : undefined;
+}
+
 /** Whether a live element references one of `levelIds` directly, via placement, or via anchor. */
 function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): boolean {
   if (levelIds.size === 0 || el.kind === "level" || el.kind === "view" || el.kind === "sheet") return false;
   if ("levelId" in el && typeof el.levelId === "string" && levelIds.has(el.levelId)) return true;
+  const top = directTopLevelId(el);
+  if (top !== undefined && levelIds.has(top)) return true;
   if ("placement" in el && el.placement && typeof el.placement === "object") {
     const p = el.placement as { readonly levelId?: unknown; readonly topLevelId?: unknown };
     if (typeof p.levelId === "string" && levelIds.has(p.levelId)) return true;
@@ -722,8 +730,11 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
           if (!removed.has(member)) {
             // A top tie references a level but belongs to its base. Require an explicit
             // choice before removing an element whose base floor will survive.
-            const tie = topTieOf(reader.get(member));
-            if (tie?.topLevelId && removed.has(tie.topLevelId) && !removed.has(tie.levelId)) {
+            const element = reader.get(member);
+            const tie = topTieOf(element);
+            const top = tie?.topLevelId ?? directTopLevelId(element);
+            const base = tie?.levelId ?? storedField(element, "levelId");
+            if (top && removed.has(top) && !(typeof base === "string" && removed.has(asElementId(base)))) {
               blocking.add(member);
               continue;
             }
