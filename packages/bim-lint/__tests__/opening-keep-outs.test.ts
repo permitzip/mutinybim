@@ -94,6 +94,20 @@ it("reports a newly intruding slab when only its supporting level moves", () => 
   expect(result.new).toEqual(expect.arrayContaining([expect.objectContaining({ rule: "clearance-intrusion", ids: ["door", "slab"] })]));
 }));
 
+it("moves the door keep-out when its host wall level alone rises toward a fixed canopy", () => withUpgradePolicy(() => true, () => {
+  const m = garage();
+  m.ok({ type: "create_level", levelId: "fixed-roof", name: "Fixed roof", elevationMm: 5000 });
+  m.ok({ type: "create_element", kind: "architecture.roof", elementId: "canopy", levelId: "fixed-roof",
+    size: { thicknessMm: 120 }, placement: { kind: "area", outline: rectangle(4000, 3000, 2000, 1000) } });
+  expect(findings(m)).toEqual([]);
+  const engine = engineFor(m.head);
+  const before = m.head;
+  const changedIds = m.ok({ type: "update_level", levelId: "lvl-1", elevationMm: 1000 });
+  expect(findings(m).map(f => f.subject)).toEqual(["headroom"]);
+  const delta = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 5000 });
+  expect(delta.new).toEqual(expect.arrayContaining([expect.objectContaining({ rule: "clearance-intrusion", ids: ["canopy", "door"] })]));
+}));
+
 it("tests a sloping roof at the zone's position, including the empty space beneath its high edge", () => withUpgradePolicy(() => true, () => {
   const m = new Model();
   m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "lvl-1",

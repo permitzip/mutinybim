@@ -506,7 +506,7 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
   return out;
 }
 
-/** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
+/** Build the material between the roof's underside and top at each planar facet. */
 function roofShape(elements: Elements, el: BimElement): ElementShape | null {
   const row = surfaceFaceRow(el.kind);
   if (row?.role !== "roof") return null;
@@ -536,6 +536,7 @@ function roofShape(elements: Elements, el: BimElement): ElementShape | null {
   return pieces.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
 }
 
+/** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
   switch (el.kind) {
     case "run_segment": {
