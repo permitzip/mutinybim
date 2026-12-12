@@ -27,6 +27,13 @@ export const REPO_ROOT = path.resolve(PACKAGES_DIR, '..')
 const ENTRY = path.join(DEMO_DIR, 'entry.tsx')
 const STYLES = path.join(DEMO_DIR, 'styles.css')
 const OPT_IN_MODULE = path.join(DEMO_DIR, 'opt-in-addons.ts')
+/**
+ * How the editor bundle is minified. `keepNames` keeps each class's `name`:
+ * the CAD reader (@node-projects/acad-ts) looks up how to read a DXF entity by
+ * its class name, so without it a linked DXF loses its lines, arcs and text.
+ */
+export const EDITOR_MINIFY = { minify: true, keepNames: true } as const
+
 /** Files that change the build without being esbuild inputs. */
 const BUILD_FILES = [STYLES, path.join(DEMO_DIR, 'tokens.css'), fileURLToPath(import.meta.url)]
 
@@ -149,9 +156,13 @@ export async function freshBuild(outDir: string = defaultOutDir(), expectedOptIn
   if (!sameList(report.optInAddOns, expectedOptIn)) return null
   const builtAt = Date.parse(report.builtAt)
   for (const out of ['app.js', 'styles.css']) if ((await mtimeMs(path.join(outDir, out))) === null) return null
-  for (const file of [...BUILD_FILES, ...report.inputs]) {
-    const changed = await mtimeMs(file)
-    if (changed === null || changed > builtAt) return null
+  // A large editor has thousands of inputs. Check a bounded batch per turn
+  // instead of serialising every stat or queuing the entire tree at once.
+  const files = [...BUILD_FILES, ...report.inputs]
+  const batchSize = 64
+  for (let start = 0; start < files.length; start += batchSize) {
+    const times = await Promise.all(files.slice(start, start + batchSize).map(mtimeMs))
+    if (times.some((changed) => changed === null || changed > builtAt)) return null
   }
   return report
 }
@@ -177,7 +188,7 @@ export async function buildEditorDemo(options: BuildOptions = {}): Promise<Build
     entryNames: '[name]',
     chunkNames: 'chunks/[name]-[hash]',
     assetNames: 'assets/[name]-[hash]',
-    minify: true,
+    ...EDITOR_MINIFY,
     sourcemap: 'linked',
     metafile: true,
     jsx: 'automatic',

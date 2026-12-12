@@ -33,9 +33,11 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Tags": { stage: "document" },
   "Dimensions": { stage: "document" },
   "Checks and lint": { stage: "check" },
+  "Open ends and connector dispositions": { stage: "check" },
   "Imports": { stage: "exchange" },
   "PDF reference measurements and quantity handoff": { stage: "exchange", access: "app_and_script" },
-  "IFC export and import (app steps)": { stage: "exchange", access: "app" },
+  "IFC export": { stage: "exchange" },
+  "IFC import (app step)": { stage: "exchange", access: "app" },
   "Calculations": { stage: "check" },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },
@@ -63,6 +65,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Export 3D/DWG": { stage: "exchange" },
   "CAD link": { stage: "exchange" },
   "Hosted model branching": { stage: "setup" },
+  "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
 };
 
 /** Leave unclassified recipes available through exact topic search. Coverage is enforced by a catalogue test. */

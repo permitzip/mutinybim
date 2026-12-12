@@ -502,7 +502,7 @@ export interface QuantityDelta {
   /**
    * The classification code behind a code group, kept apart from any size
    * (the group key joins the size on with `|`). Absent on rows stored before
-   * this field existed: pricing then reads the code out of `group`.
+   * this field existed: pricing then matches the whole `group` exactly.
    */
   readonly classification?: { readonly system: string; readonly code: string };
   readonly delta: number;

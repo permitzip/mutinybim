@@ -1,4 +1,5 @@
-import { elementsOfKind, elementValues, modelLevels, normalizeLevelName, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, elementValues, modelLevels, normalizeLevelName, type BimElement, type Component, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
 import { convexHull2, elementName, elementShape, levelElevation, placedFloor, type BodyRole } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
@@ -17,6 +18,8 @@ import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./t
  */
 
 type Elements = ModelState["elements"];
+
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 export type BodyKind = BodyRole | "linked_obstacle" | "linked_other";
 
@@ -159,6 +162,15 @@ export function pointInPolygon(x: number, y: number, poly: ReadonlyArray<{ reado
 export class IndexState {
   readonly grid = new UniformGrid();
   readonly surfaceGrid = new UniformGrid(3048);
+  /** Lazy, plan-only: these records have no clash bodies and must not enter that grid. */
+  private componentPlan: { grid: UniformGrid; slots: Map<string, number>; ids: string[]; free: number[] } | null = null;
+  /** Where each part's clearance zones reach in plan (clearance-reach.ts), apart from its body: owners an edit far away can touch. */
+  private readonly reachGrid = new UniformGrid();
+  private readonly reachSlotOf = new Map<string, number>();
+  private readonly reachKeyOf: Array<string | null> = [];
+  private readonly reachFree: number[] = [];
+  /** Owners with a travel of no proven reach: every obstacle edit reruns them. */
+  private readonly unboundedOwners = new Set<string>();
   // Per slot.
   private keyOf: Array<string | null> = [];
   private kindOf = new Uint8Array(1024);
@@ -183,10 +195,14 @@ export class IndexState {
   private surfaceLinkedIdxOf = new Int32Array(1024);
   private readonly surfaceSlotOf = new Map<string, number>();
   private readonly surfaceFree: number[] = [];
-  // Systems and ceilings.
+  // Systems, types, and ceilings.
   private readonly systems = new Map<string, Set<string>>();
   private readonly systemOf = new Map<string, string>();
+  /** Type ID (`part_type` or `element_type`) -> active element IDs referencing it via `typeId`. */
+  private readonly byTypeId = new Map<string, Set<string>>();
+  private readonly typeOf = new Map<string, string>();
   private readonly ceilings = new Set<string>();
+  private readonly wallsByEndTarget = new Map<string, Set<string>>();
   private levelElevations = new Map<string, number>();
   // Clash measurements, by pair and the far distance they were measured to.
   private readonly pairs = new Map<string, PairMeasure>();
@@ -322,6 +338,46 @@ export class IndexState {
     return slots;
   }
 
+  componentsNear(min: Vec2, max: Vec2): Component[] {
+    if (!this.componentPlan) {
+      const grid = new UniformGrid();
+      this.componentPlan = { grid, slots: new Map(), ids: [], free: [] };
+      grid.beginBulk();
+      for (const component of elementsOfKind(this.elements, "component")) this.updateComponent(component.id, component);
+      grid.endBulk();
+    }
+    const { grid, ids } = this.componentPlan;
+    const out: Component[] = [];
+    for (const slot of grid.query({ min: p3(min.x, min.y, 0), max: p3(max.x, max.y, 0) })) {
+      const c = this.elements[ids[slot]!];
+      if (c?.kind === "component") out.push(c);
+    }
+    return out;
+  }
+
+  private updateComponent(id: string, next: BimElement | undefined): void {
+    if (!this.componentPlan) return;
+    const { grid, slots, ids, free } = this.componentPlan;
+    let slot = slots.get(id);
+    if (next?.kind !== "component") {
+      if (slot !== undefined) {
+        grid.remove(slot);
+        slots.delete(id);
+        free.push(slot);
+      }
+      return;
+    }
+    if (slot === undefined) {
+      slot = free.pop() ?? ids.length;
+      slots.set(id, slot);
+      ids[slot] = id;
+    }
+    // Half the diagonal covers the outline under any rotation.
+    const r = Math.hypot(next.size.x, next.size.y) / 2;
+    const { x, y } = next.position;
+    grid.insert(slot, { min: p3(x - r, y - r, 0), max: p3(x + r, y + r, 0) });
+  }
+
   /** The narrow-phase solids of the body at a slot (cached). */
   piecesAt(slot: number): readonly Convex[] {
     const known = this.pieceCache.get(slot);
@@ -426,7 +482,10 @@ export class IndexState {
   buildAll(): void {
     this.bulkLoad(() => {
       this.refreshLevels();
-      for (const el of elementValues(this.elements)) this.put(el);
+      for (const el of elementValues(this.elements)) {
+        this.indexEndAttachments(el, true);
+        this.put(el);
+      }
     });
   }
 
@@ -445,18 +504,30 @@ export class IndexState {
         this.put(el);
       }
     }
-    if (kindChanged("part_type")) {
-      const types = new Set(ids.filter((id) => prev[id]?.kind === "part_type" || next[id]?.kind === "part_type"));
-      for (const el of elementsOfKind(next, "part")) {
-        if (types.has(el.typeId)) {
-          this.forgetPairs(el.id);
-          this.put(el);
+    if (kindChanged("part_type") || kindChanged("element_type")) {
+      // A body or clearance can read its type's values (a part type's geometry/sweep or an element type's size/section):
+      // re-read only the indexed instances of each changed type (O(instances of type), never a full-model scan).
+      const changed = new Set(ids);
+      for (const id of ids) {
+        const kind = prev[id]?.kind ?? next[id]?.kind;
+        if (kind !== "part_type" && kind !== "element_type") continue;
+        const dependents = this.byTypeId.get(id);
+        if (!dependents) continue;
+        for (const instId of [...dependents]) {
+          if (changed.has(instId)) continue;
+          this.forgetPairs(instId);
+          const el = next[instId];
+          if (el) this.put(el);
+          else this.drop(instId);
         }
       }
     }
     for (const id of ids) {
       this.forgetPairs(id);
       const el = next[id];
+      this.indexEndAttachments(prev[id], false);
+      this.indexEndAttachments(el, true);
+      if (prev[id]?.kind === "component" || el?.kind === "component") this.updateComponent(id, el);
       if (el) this.put(el);
       else this.drop(id);
     }
@@ -504,9 +575,16 @@ export class IndexState {
     return out;
   }
 
+  /** Active element IDs referencing `typeId` (`part_type` or `element_type`), in O(1) lookup. */
+  instancesOfType(typeId: string): ReadonlySet<string> {
+    return this.byTypeId.get(typeId) ?? EMPTY_ID_SET;
+  }
+
   private put(el: BimElement): void {
     const id = el.id as string;
+    this.putReach(el);
     this.trackSystem(el);
+    this.trackType(el);
     this.putSurface(el);
     if (el.kind === "component" && el.category === "ceiling") this.ceilings.add(id);
     else this.ceilings.delete(id);
@@ -532,12 +610,75 @@ export class IndexState {
   }
 
   private drop(id: string): void {
+    this.dropReach(id);
     this.dropBody(id);
     this.dropSurface(id);
     this.ceilings.delete(id);
     const sys = this.systemOf.get(id);
     if (sys) this.systems.get(sys)?.delete(id);
     this.systemOf.delete(id);
+    const prevType = this.typeOf.get(id);
+    if (prevType) {
+      const set = this.byTypeId.get(prevType);
+      set?.delete(id);
+      if (set?.size === 0) this.byTypeId.delete(prevType);
+    }
+    this.typeOf.delete(id);
+  }
+
+  private trackType(el: BimElement): void {
+    const id = el.id as string;
+    const before = this.typeOf.get(id);
+    const raw = "typeId" in el ? (el as { readonly typeId?: unknown }).typeId : undefined;
+    const now = typeof raw === "string" && raw.length > 0 ? raw : undefined;
+    if (before === now) return;
+    if (before) {
+      const set = this.byTypeId.get(before);
+      set?.delete(id);
+      if (set?.size === 0) this.byTypeId.delete(before);
+    }
+    if (now) {
+      let set = this.byTypeId.get(now);
+      if (!set) {
+        set = new Set();
+        this.byTypeId.set(now, set);
+      }
+      set.add(id);
+      this.typeOf.set(id, now);
+    } else {
+      this.typeOf.delete(id);
+    }
+  }
+
+  /** Owners can be arbitrarily far from the intended wall after it moves or disappears. */
+  *wallsAttachedTo(targetIds: readonly string[]): Iterable<BimElement> {
+    const seen = new Set<string>();
+    for (const id of targetIds) {
+      const owners = this.wallsByEndTarget.get(id);
+      if (!owners) continue;
+      for (const ownerId of owners) {
+        const owner = this.elements[ownerId];
+        if (!owner || seen.has(ownerId)) continue;
+        seen.add(ownerId);
+        yield owner;
+      }
+    }
+  }
+
+  private indexEndAttachments(el: BimElement | undefined, add: boolean): void {
+    if (el?.kind !== "wall" || !el.endAttachments) return;
+    for (const end of ["start", "end"] as const) {
+      const target = el.endAttachments[end]?.wallId;
+      if (!target) continue;
+      const owners = this.wallsByEndTarget.get(target);
+      if (add) {
+        if (owners) owners.add(el.id);
+        else this.wallsByEndTarget.set(target, new Set([el.id]));
+      } else if (owners) {
+        owners.delete(el.id);
+        if (!owners.size) this.wallsByEndTarget.delete(target);
+      }
+    }
   }
 
   private trackSystem(el: BimElement): void {
@@ -554,6 +695,49 @@ export class IndexState {
     } else {
       this.systemOf.delete(id);
     }
+  }
+
+  /**
+   * Clearance owners an edit can reach: those whose zones' plan box meets one
+   * of these boxes, and those with a travel of no proven reach. Sorted.
+   */
+  clearanceOwnersReaching(boxes: readonly Aabb[]): string[] {
+    const out = new Set<string>(this.unboundedOwners);
+    const slots: number[] = [];
+    for (const box of boxes) this.reachGrid.query(box, slots);
+    for (const slot of slots) {
+      const id = this.reachKeyOf[slot];
+      if (id) out.add(id);
+    }
+    return [...out].sort();
+  }
+
+  private putReach(el: BimElement): void {
+    const reach = el.kind === "part" ? clearanceReach(this.elements, el) : null;
+    const id = el.id as string;
+    if (reach?.unbounded) this.unboundedOwners.add(id);
+    else this.unboundedOwners.delete(id);
+    if (!reach?.box) {
+      this.dropReach(id, false);
+      return;
+    }
+    let slot = this.reachSlotOf.get(id);
+    if (slot === undefined) {
+      slot = this.reachFree.pop() ?? this.reachKeyOf.length;
+      this.reachSlotOf.set(id, slot);
+    }
+    this.reachKeyOf[slot] = id;
+    this.reachGrid.insert(slot, reach.box);
+  }
+
+  private dropReach(id: string, unbounded = true): void {
+    if (unbounded) this.unboundedOwners.delete(id);
+    const slot = this.reachSlotOf.get(id);
+    if (slot === undefined) return;
+    this.reachGrid.remove(slot);
+    this.reachKeyOf[slot] = null;
+    this.reachSlotOf.delete(id);
+    this.reachFree.push(slot);
   }
 
   private dropBody(key: string): void {
@@ -691,6 +875,7 @@ export class IndexState {
     if (this.bulkDepth === 1) {
       this.grid.beginBulk();
       this.surfaceGrid.beginBulk();
+      this.reachGrid.beginBulk();
     }
     try {
       load();
@@ -699,6 +884,7 @@ export class IndexState {
       if (this.bulkDepth === 0) {
         this.grid.endBulk();
         this.surfaceGrid.endBulk();
+        this.reachGrid.endBulk();
       }
     }
   }

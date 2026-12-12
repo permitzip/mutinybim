@@ -8,7 +8,6 @@ import { activePackSet } from "../packs/scope";
 import { priceQuantityDeltas } from "../qto/delta-price";
 import { qtoGroupOf } from "../qto/group";
 import { measureElement } from "../qto/measure";
-import { parseCodeGroup } from "../qto/size-group";
 import { elementEntries, elementValues } from "../store";
 import type { BimElement, ModelState } from "../types";
 import { currentStageOf } from "./current";
@@ -108,11 +107,9 @@ export interface GatePricing {
 export function gateCostByBasis(lines: readonly GateQuantityLine[], pricing: GatePricing, set: PackSet = activePackSet()): Record<string, GateMoney> {
   const byBasis = new Map<string, QuantityDelta[]>();
   for (const line of lines) {
-    // A gate line is never sized, so its whole key is the code: a code holding `|` doesn't borrow a prefix's rate.
-    const classification = parseCodeGroup(line.group);
     for (const [basis, value] of Object.entries(line.byBasis)) {
       const list = byBasis.get(basis) ?? [];
-      list.push({ measure: line.measure, group: line.group, ...(classification ? { classification } : {}), delta: value, unit: line.unit, label: line.label });
+      list.push({ measure: line.measure, group: line.group, delta: value, unit: line.unit, label: line.label });
       byBasis.set(basis, list);
     }
   }

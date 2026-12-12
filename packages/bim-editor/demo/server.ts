@@ -13,6 +13,7 @@ import path from 'node:path'
 import { defaultOutDir, ensureEditorDemoBuilt, REPO_ROOT, PACKAGES_DIR, type BuildOptions, type BuildReport } from './build'
 import { MODEL_PATH } from './paths'
 import { SAMPLE_REFERENCE_FILE, SAMPLE_REFERENCE_HEIGHT, SAMPLE_REFERENCE_LINES, SAMPLE_REFERENCE_ROOT, SAMPLE_REFERENCE_WIDTH } from './quantity-reference'
+import { SAMPLE_DXF_NAME, sampleFloorPlanDxf } from './sample-dxf'
 
 async function buildQuantitySamplePdf() {
   const doc = await PDFDocument.create({ updateMetadata: false })
@@ -178,6 +179,7 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
   const outDir = options.outDir ?? defaultOutDir()
   const buildOptions: BuildOptions = { ...options, outDir }
   let lastError: string | null = null
+  let hasBuild = false
   /** Every /api request the editor made, in order of first call, with a count. */
   const apiCalls = new Map<string, number>()
   let quantityPdf: ReturnType<typeof buildQuantitySamplePdf> | null = null
@@ -185,6 +187,7 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
   const built = async (): Promise<BuildReport | null> => {
     try {
       const report = await ensureEditorDemoBuilt(buildOptions)
+      hasBuild = true
       lastError = null
       return report
     } catch (err) {
@@ -230,6 +233,7 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
         imageUrl: `${SAMPLE_REFERENCE_ROOT}/preview.svg`, lineworkUrl: `${SAMPLE_REFERENCE_ROOT}/linework.json`,
       })
       else if (pathname === `${SAMPLE_REFERENCE_ROOT}/linework.json`) json(res, 200, { segments: SAMPLE_REFERENCE_LINES })
+      else if (pathname === `${SAMPLE_REFERENCE_ROOT}/${SAMPLE_DXF_NAME}`) send(res, 200, 'image/vnd.dxf', sampleFloorPlanDxf(), { 'content-disposition': `attachment; filename="${SAMPLE_DXF_NAME}"` })
       else return false
       return true
     }
@@ -263,8 +267,11 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
       return true
     }
     if (pathname.startsWith('/dist/')) {
-      const report = await built()
-      if (!report) {
+      // The web host supplies its own HTML. Revalidate both entry files for
+      // it, but serve hashed imports from that build without statting every
+      // source again (or swapping chunks under an already open page).
+      const entry = pathname === '/dist/app.js' || pathname === '/dist/styles.css'
+      if ((entry || !hasBuild) && !(await built())) {
         send(res, 503, 'text/plain; charset=utf-8', `The editor didn't build: ${lastError ?? 'unknown error'}`)
         return true
       }

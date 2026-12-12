@@ -50,6 +50,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "print-proof",
+    title: "Proof a printed sheet against the model",
+    builds: "A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.",
+    topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
+  },
+  {
     name: "reviewed-title-block",
     title: "Bind reviewed project and contract identifiers",
     builds: "A synthetic native cover and index title block, with separate identifiers and an explicit administrative signature-field exception that never names a signer.",
@@ -188,6 +194,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "terrain-wall-contact",
+    title: "Check terrain against an exterior wall",
+    builds: "Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.",
+    topics: ["civil", "terrain", "grading", "tin", "exterior wall", "junctions"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
@@ -226,14 +238,26 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
-    builds: "Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: [\"junctions\"] }), then verifies both repairs.",
+    builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",
     topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
+  },
+  {
+    name: "wall-end-attachments",
+    title: "Check an intended wall-to-wall junction",
+    builds: "Binds a partition end to a wall face, checks the gap that opens when the wall becomes thinner, and clears the attachment to record a deliberate gap.",
+    topics: ["wall", "tee", "wall end", "attachment", "junctions", "coordination"],
   },
   {
     name: "wall-floor-junctions",
     title: "Wall-to-slab junction",
     builds: "Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.",
     topics: ["wall", "floor", "slab", "wall base", "junctions", "surface binding", "coordination", "clearance", "offset"],
+  },
+  {
+    name: "wall-top-slab-clearance",
+    title: "Wall head below a named slab",
+    builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
+    topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
     name: "drawing-evidence",

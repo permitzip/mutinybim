@@ -1,4 +1,4 @@
-import { formatter, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, type Formatter } from "@permitzip/bim-units";
+import { formatter, parseToSI, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, qty, UnitError, type DisplayProfile, type Formatter, type Kind, type UnitCode } from "@permitzip/bim-units";
 import type { ModelSettings } from "./types";
 
 /**
@@ -94,4 +94,57 @@ const METRIC_NUMBER = formatter("length", PROFILE_METRIC_MM, { label: "none" });
 export function paperSizeText(xMm: number, yMm: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   if (units === "metric") return `${METRIC_NUMBER(xMm * SI_PER_MM)} x ${paperLengthText(yMm, units)}`;
   return `${paperLengthText(xMm, units)} x ${paperLengthText(yMm, units)}`;
+}
+
+/** The display profile matching a model's `settings.unitSystem` (`PROFILE_US_FEET_INCHES` or `PROFILE_METRIC_MM`). */
+export function displayProfileOf(
+  source: { readonly settings?: Partial<ModelSettings> } | Partial<ModelSettings> | UnitSystem | null | undefined,
+): DisplayProfile {
+  const units = source === "imperial" || source === "metric" ? source : unitSystemOf(source);
+  return units === "metric" ? PROFILE_METRIC_MM : PROFILE_US_FEET_INCHES;
+}
+
+/**
+ * Format any physical quantity (`kind`) in the model's `settings.unitSystem`
+ * (imperial US engineering units or metric mm / SI units across all trades).
+ * When `rawUnit` is provided, converts `raw` from that unit to SI first; on
+ * imperial models, inch-native fields (`rawUnit === "in"`) stay in decimal inches.
+ */
+export function quantityText(
+  source: { readonly settings?: Partial<ModelSettings> } | Partial<ModelSettings> | UnitSystem | null | undefined,
+  kind: Kind,
+  raw: number,
+  rawUnit?: UnitCode,
+): string {
+  const units = source === "imperial" || source === "metric" ? source : unitSystemOf(source);
+  const si = rawUnit ? qty(kind, raw, rawUnit) : raw;
+  const profile = displayProfileOf(units);
+  const override = units === "imperial" && rawUnit === "in" ? { unit: rawUnit, precision: { kind: "decimals" as const, digits: 2 } } : undefined;
+  return formatter(kind, profile, override)(si);
+}
+
+const MM2_PER_FT2 = 304.8 * 304.8;
+const METRIC_AREA = formatter("area", PROFILE_METRIC_MM, { precision: { kind: "decimals", digits: 2 } });
+
+/** An area in mm² as a property field prints it: `1,250 sq ft` (whole square feet) or `116.13 m²`. */
+export function areaText(mm2: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
+  if (units === "metric") return METRIC_AREA(mm2 * SI_PER_MM * SI_PER_MM);
+  return `${Math.round(mm2 / MM2_PER_FT2).toLocaleString("en-US")} sq ft`;
+}
+
+/**
+ * A length as a person types it, in mm; null when it doesn't read as one.
+ * A bare number is in the model's units: millimetres in a metric model, feet
+ * otherwise. A written unit always wins (`2.4 m`, `60 cm`, `600 mm`,
+ * `2'6"`, `30"`), so either reader takes the other's lengths. Reads what
+ * `lengthText` prints, digit-group spaces included (`1 829 mm`).
+ */
+export function parseLengthText(text: string, units: UnitSystem = DEFAULT_UNIT_SYSTEM): number | null {
+  const typed = units === "metric" ? text.replace(/(\d)[ \u00a0\u2009\u202f](?=\d{3}(?![\d/]))/g, "$1") : text;
+  try {
+    return parseToSI(typed, "length", displayProfileOf(units)) / SI_PER_MM;
+  } catch (err) {
+    if (err instanceof UnitError) return null;
+    throw err;
+  }
 }

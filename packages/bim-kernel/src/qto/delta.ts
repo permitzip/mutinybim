@@ -4,7 +4,6 @@ import type { BimElement } from "../types";
 import { carryHostedIndex, hostIdOf } from "./hosted";
 import { measureElement } from "./measure";
 import { qtoGroupOf, type QtoGroup } from "./group";
-import { SIZE_GROUP_SEPARATOR } from "./size-group";
 import type { MeasureDef } from "./types";
 
 /**
@@ -113,7 +112,7 @@ function addMeasured(acc: Map<string, Acc>, elements: Elements, el: BimElement, 
     let row = acc.get(key);
     if (row) row.delta += sign * v;
     else {
-      row = { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}${SIZE_GROUP_SEPARATOR}${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v };
+      row = { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}|${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v };
       if (opts.explain) row.byElement = new Map();
       acc.set(key, row);
     }

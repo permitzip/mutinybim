@@ -44,7 +44,8 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
 
 function sanitizeFileName(raw: string, fallbackStem: string, mime: string): string {
   const ext = MIME_EXTENSIONS[mime] ?? "";
-  const cleaned = raw
+  const source = typeof raw === "string" ? raw : "";
+  const cleaned = source
     .normalize("NFKD")
     .replace(/[^A-Za-z0-9._ -]/g, "")
     .trim()
@@ -57,7 +58,7 @@ function sanitizeFileName(raw: string, fallbackStem: string, mime: string): stri
 }
 
 function defaultFileStem(model: ModelState, req: ScriptExportRequest): string {
-  const modelPart = (model.modelId || "model").replace(/[^A-Za-z0-9._-]/g, "-");
+  const modelPart = (typeof model.modelId === "string" && model.modelId ? model.modelId : "model").replace(/[^A-Za-z0-9._-]/g, "-");
   if (req.scope.kind === "elements") {
     if (req.scope.ids.length === 1) {
       const id = req.scope.ids[0]!;
@@ -120,6 +121,10 @@ async function ensureTargetLoaded(target: string): Promise<void> {
  * Runs each queued export through `EXPORT_TARGET_POINT` (`glb`, `obj`, `stl`, `ifc`,
  * or any registered add-on export target), hashes the output, and invokes `opts.persist`
  * when supplied so the host can return a download link or local file path.
+ *
+ * Every request is built before any is persisted, so a request the target refuses
+ * (an unknown target, a scope it can't write) stops the batch with no file written,
+ * and the refusal's "Nothing was written" stays true (#800).
  */
 export async function exportScriptRequests(
   model: ModelState,
@@ -132,6 +137,7 @@ export async function exportScriptRequests(
   const out: ScriptExportedFile[] = [];
   // Exported files leave the model's audience: export the outside-reader projection (no private notes).
   const shared = projectModelForAudience(model);
+  const built: { readonly req: ScriptExportRequest; readonly artifact: ExportedArtifact }[] = [];
   for (const req of requests) {
     await ensureTargetLoaded(req.target);
     const artifact = exportTo(req.target, {
@@ -149,6 +155,9 @@ export async function exportScriptRequests(
         ...(req.mode !== undefined ? { mode: req.mode } : {}),
       },
     });
+    built.push({ req, artifact });
+  }
+  for (const { req, artifact } of built) {
     const bytes = artifact.bytes;
     const mime = artifact.row.mediaType;
     const sha256 = createHash("sha256").update(bytes).digest("hex");
