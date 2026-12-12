@@ -736,11 +736,10 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const slabMid = slabTop - topLayerThick;
       const holes = el.placement?.kind === "area" && el.placement.holes ? el.placement.holes.filter((h) => h.length >= 3) : [];
       if (holes.length > 0) {
-        const pieces = splitOutlineAroundHoles(el.outline, holes);
         if (splitSlabFaces && faces?.top && faces?.bottom) {
           const out: Solid[] = [];
-          const topSolid = prismsSolid(el.id, el.version, "slab", pieces.map((outline) => ({ outline, z0: slabMid, z1: slabTop })));
-          const botSolid = prismsSolid(el.id, el.version, "slab", pieces.map((outline) => ({ outline, z0: slabBot, z1: slabMid })));
+          const topSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, holes, z0: slabMid, z1: slabTop }]);
+          const botSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, holes, z0: slabBot, z1: slabMid }]);
           if (topSolid) out.push({ ...topSolid, materialId: faces.top.id });
           if (botSolid) out.push({ ...botSolid, materialId: faces.bottom.id });
           return out;
@@ -749,7 +748,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           el.id,
           el.version,
           "slab",
-          pieces.map((outline) => ({ outline, z0: slabBot, z1: slabTop })),
+          [{ outline: el.outline, holes, z0: slabBot, z1: slabTop }],
         );
         return solid ? [solid] : [];
       }
@@ -911,8 +910,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (!c) return [];
       const baseZ = level?.kind === "level" ? level.elevationMm : floor;
       const z = baseZ + c.heightMm;
-      const pieces = c.holes && c.holes.length > 0 ? splitOutlineAroundHoles(c.outline, c.holes) : [c.outline];
-      const blocks: PrismBlock[] = pieces.map((outline) => ({ outline, z0: z, z1: z + CEILING_THICKNESS_MM }));
+      const blocks: PrismBlock[] = [{ outline: c.outline, holes: c.holes ?? [], z0: z, z1: z + CEILING_THICKNESS_MM }];
       // Architectural soffit ceiling (`form: "soffit"`): close the drop edge vertically up to the underside of structure above.
       if (c.form === "soffit" && c.outline.length >= 3) {
         const nextLevelZ = nextLevelAboveMm(model, baseZ) ?? baseZ + rules.floorToFloorMm;
@@ -1187,26 +1185,6 @@ function wallExteriorSideSign(
   return -1;
 }
 
-/** Clip a convex/simple polygon to `axis` between `lo` and `hi` (for 3D slab & ceiling stairwell cutouts). */
-function clipAxis(poly: readonly Vec2[], axis: "x" | "y", lo: number, hi: number): Vec2[] {
-  const half = (pts: readonly Vec2[], keep: (p: Vec2) => number): Vec2[] => {
-    const out: Vec2[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i]!;
-      const b = pts[(i + 1) % pts.length]!;
-      const da = keep(a);
-      const db = keep(b);
-      if (da >= 0) out.push(a);
-      if ((da >= 0) !== (db >= 0) && Math.abs(da - db) > 1e-9) {
-        const t = da / (da - db);
-        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-      }
-    }
-    return out;
-  };
-  return half(half(poly, (p) => p[axis] - lo), (p) => hi - p[axis]);
-}
-
 function polyArea2(poly: readonly Vec2[]): number {
   let s = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -1215,39 +1193,6 @@ function polyArea2(poly: readonly Vec2[]): number {
     s += a.x * b.y - b.x * a.y;
   }
   return Math.abs(s) / 2;
-}
-
-/** Split an area polygon into non-overlapping blocks around interior rectangular/polygonal holes (stairwells, atriums). */
-function splitOutlineAroundHoles(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2[][] {
-  if (holes.length === 0) return [[...outline]];
-  const boxes = holes
-    .map((h) => ({
-      x0: Math.min(...h.map((p) => p.x)),
-      x1: Math.max(...h.map((p) => p.x)),
-      y0: Math.min(...h.map((p) => p.y)),
-      y1: Math.max(...h.map((p) => p.y)),
-    }))
-    .sort((a, b) => a.x0 - b.x0);
-  const cuts = [...new Set(boxes.flatMap((b) => [b.x0, b.x1]))].sort((a, b) => a - b);
-  const xs = [-Infinity, ...cuts, Infinity];
-  const out: Vec2[][] = [];
-  for (let i = 0; i < xs.length - 1; i++) {
-    const lo = xs[i]!;
-    const hi = xs[i + 1]!;
-    const strip = clipAxis(outline, "x", lo, hi);
-    if (polyArea2(strip) < 10) continue;
-    const mid = Number.isFinite(lo) && Number.isFinite(hi) ? (lo + hi) / 2 : Number.isFinite(lo) ? lo + 1 : hi - 1;
-    const inside = boxes.filter((b) => b.x0 < mid && b.x1 > mid).sort((a, b) => a.y0 - b.y0);
-    let y = -Infinity;
-    for (const b of inside) {
-      const piece = clipAxis(strip, "y", y, b.y0);
-      if (polyArea2(piece) > 10) out.push(piece);
-      y = Math.max(y, b.y1);
-    }
-    const last = clipAxis(strip, "y", y, Infinity);
-    if (polyArea2(last) > 10) out.push(last);
-  }
-  return out.length > 0 ? out : [[...outline]];
 }
 
 /** Architectural 3D guardrails & newel posts along all flights and open landing edges of straight, L-shape, and U-shape stairs. */

@@ -51,6 +51,19 @@ describe("fb1104: the 3D model draws what Architecture makes", () => {
     expect(Math.max(...pts.map((p) => p.z))).toBe(3000);
   });
 
+  it("keeps a sleeve bore polygon instead of cutting its bounding rectangle", () => {
+    const m = twoLevels("bore");
+    const hole = Array.from({ length: 64 }, (_, i) => ({
+      x: 1500 + 100 * Math.cos(i * Math.PI / 32), y: 1500 + 100 * Math.sin(i * Math.PI / 32),
+    }));
+    m.ok({ type: "create_element", elementId: "f", kind: "slab", levelId: "L1", size: { thicknessMm: 150 },
+      placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }], holes: [hole] } });
+    const points = corners(solidsOf(m, "f")[0] as Solid);
+    const rim = new Set(points.filter((p) => Math.abs(Math.hypot(p.x - 1500, p.y - 1500) - 100) < 1).map((p) => [p.x, p.y].join(",")));
+    expect(rim.size).toBe(64);
+    expect(points.some((p) => p.x === 1400 && p.y === 1400)).toBe(false);
+  });
+
   it("an L-shaped floor is drawn as drawn, not as its bounding box", () => {
     const m = twoLevels("fb1104");
     const L: Vec2[] = [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 6000 }, { x: 0, y: 6000 }];
