@@ -180,3 +180,15 @@ it("Stay delivery: the south route has a 200 mm vertical overlap and a missing e
   expect(gap.contacts).toEqual([]);
   expect(gap.unresolvedEvidence).toMatchObject([{ obstacleId: "B-2", possibleSpanMm: null, earliestPossibleMm: 0 }]);
 });
+
+it("a slider whose two poses have the same travel is refused, so Check travel never reads Clear for no travel", () => {
+  const m = twoLevels("moves-zero-stroke");
+  place(m, "guide", [0, -78, 100], [40, 20, 40], { name: "Rail", originMm: [0, 0, 200], yawDeg: 0 });
+  place(m, "shuttle", [0, -78, 300], [60, 40, 40], { name: "Shoe", originMm: [0, 0, 0], yawDeg: 0 });
+  const attachment = (toMm: number) => ({
+    format: "mutiny.straight-slider.v1", parent: { partId: "guide", frame: "Rail" }, childFrame: "Shoe",
+    from: { name: "A", travelMm: 500 }, to: { name: "B", travelMm: toMm }, parked: "A",
+  });
+  expect(m.refused({ type: "set_straight_slider", childId: "shuttle", attachment: attachment(500) })).toMatch(/different travel/);
+  m.ok({ type: "set_straight_slider", childId: "shuttle", attachment: attachment(800) });
+});

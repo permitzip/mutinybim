@@ -16,7 +16,8 @@ export const straightSliderSchema = z.object({
   child: target,
   from: sliderPose,
   to: sliderPose,
-}).strict().refine(s => s.parent.partId !== s.child.partId && s.from.name !== s.to.name, "Use distinct parts and two distinct pose names");
+}).strict().refine(s => s.parent.partId !== s.child.partId && s.from.name !== s.to.name && s.from.travelMm !== s.to.travelMm,
+  "Use distinct parts and two distinct poses, with different travel");
 export type StraightSlider = z.infer<typeof straightSliderSchema>;
 
 /** Additive part-instance shape. No implicit follow or movement authority. */
@@ -28,8 +29,8 @@ export const straightSliderAttachmentSchema = z.object({
   from: sliderPose,
   to: sliderPose,
   parked: partDatumNameSchema,
-}).strict().refine(s => s.from.name !== s.to.name && (s.parked === s.from.name || s.parked === s.to.name),
-  "Use two distinct named poses and set parked to one of them");
+}).strict().refine(s => s.from.name !== s.to.name && s.from.travelMm !== s.to.travelMm && (s.parked === s.from.name || s.parked === s.to.name),
+  "Use two distinct named poses with different travel, and set parked to one of them");
 export type StraightSliderAttachment = z.infer<typeof straightSliderAttachmentSchema>;
 
 type Endpoint = "parent" | "child";
