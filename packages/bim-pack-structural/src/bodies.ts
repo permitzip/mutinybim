@@ -48,10 +48,11 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     const len = Math.hypot(dx, dy);
     if (len < 1e-3) return null;
     const sec = sectionOf(ctx.elements, el);
-    const depth = sec ? to(sec.depth, "mm") : 400;
-    const bf = sec ? to(sec.flangeWidth, "mm") : 150;
-    const tf = sec ? Math.max(10, to(sec.flangeThickness, "mm")) : 14;
-    const tw = sec ? Math.max(8, to(sec.webThickness, "mm")) : 10;
+    if (!sec) return null;
+    const depth = to(sec.depth, "mm");
+    const bf = to(sec.flangeWidth, "mm");
+    const tf = Math.max(10, to(sec.flangeThickness, "mm"));
+    const tw = Math.max(8, to(sec.webThickness, "mm"));
     const p = el.placement?.kind === "line" ? el.placement : null;
     const startOff = p?.startOffsetMm ?? 0;
     const endOff = p?.endOffsetMm ?? 0;

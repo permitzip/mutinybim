@@ -30,7 +30,7 @@ import { STRUCTURAL_PLAN_GRAPHICS } from "./graphics";
 import { STRUCT_LIBRARY_ROWS } from "./library-rows";
 import { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 import { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
-import { FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, footingUnsupported } from "./lint";
+import { BEAM_SECTION_UNRESOLVED_RULE_ID, BEAM_SECTION_UNRESOLVED_RULE_VERSION, FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, beamSectionUnresolved, footingUnsupported } from "./lint";
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
 import { STRUCTURAL_SCHEDULE_TEMPLATES } from "./schedules";
@@ -55,6 +55,21 @@ export const FOOTING_UNSUPPORTED_RULE: RuleDef = {
   },
 };
 
+export const BEAM_SECTION_UNRESOLVED_RULE: RuleDef = {
+  id: BEAM_SECTION_UNRESOLVED_RULE_ID,
+  version: BEAM_SECTION_UNRESOLVED_RULE_VERSION,
+  pack: STRUCT_PACK_ID,
+  severity: "warning",
+  title: "Beam section isn't in the steel catalogue",
+  scope: "element",
+  kinds: ["beam"],
+  reads: ["element_type"],
+  run(ctx, el) {
+    const f = beamSectionUnresolved(ctx.model, el);
+    if (f) ctx.emit({ rule: f.rule, severity: f.severity, elementIds: f.elementIds, at: f.at, message: f.message, ...(f.fix ? { fix: f.fix } : {}) });
+  },
+};
+
 /**
  * The Structural add-on, first-party since round 14: installed in every host
  * and on in every model (it was a Preview add-on a model switched on). Its
@@ -72,7 +87,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(SPACE_USE_RATE_POINT, [LIVE_LOAD_RATE_TARGET]),
   contribute(SPACE_USE_POINT, STRUCT_SPACE_USES),
   contribute(SPACE_USE_RATE_VALUE_POINT, STRUCT_RATE_VALUES),
-  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE]),
+  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, BEAM_SECTION_UNRESOLVED_RULE]),
   contribute(CALC_POINT, [SIMPLE_BEAM_CALC]),
   contribute(LIBRARY_ROWS_POINT, [...STRUCT_LIBRARY_ROWS, ...STRUCTURAL_SCHEDULE_TEMPLATES]),
   contribute(CLASS_PLAN_GRAPHICS_POINT, STRUCTURAL_PLAN_GRAPHICS),

@@ -201,7 +201,7 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Field providers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 1 |
+| Lint rules | 2 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
 | Plan graphics by class | 5 |

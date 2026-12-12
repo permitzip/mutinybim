@@ -4,7 +4,7 @@
  * `@permitzip/bim-pack`, `@permitzip/bim-units`, zod and the kernel's
  * published subpaths.
  */
-export { STRUCTURAL_PACK, STRUCT_PACK_ID, STRUCT_PACK_VERSION, FOOTING_UNSUPPORTED_RULE } from "./pack";
+export { STRUCTURAL_PACK, STRUCT_PACK_ID, STRUCT_PACK_VERSION, BEAM_SECTION_UNRESOLVED_RULE, FOOTING_UNSUPPORTED_RULE } from "./pack";
 export { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 export { STRUCT_LIBRARY_ROWS } from "./library-rows";
@@ -37,4 +37,4 @@ export {
   type LoadCase,
   type LoadPathResult,
 } from "./load-path";
-export { footingUnsupported, footingUnsupportedAll, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
+export { beamSectionUnresolved, footingUnsupported, footingUnsupportedAll, BEAM_SECTION_UNRESOLVED_RULE_ID, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
