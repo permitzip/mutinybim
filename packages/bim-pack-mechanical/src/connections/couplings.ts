@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   componentBeyond,
+  declaredConnectorDemand,
   elementsOfKind,
   linkDesign,
   loadPointLoad,
@@ -286,6 +287,26 @@ export function isAirHydronicOutlet(elements: Elements, part: PartInstance, conn
   return c.flowDirection === "out";
 }
 
+/**
+ * A sectionless legacy water-reheat coil with exactly one directed supply
+ * inlet and one directed supply outlet is a single air path. Do not infer a
+ * path where the part carries authored internal topology, roles, or air demand.
+ */
+function isLegacySingleStreamReheat(elements: Elements, part: PartInstance, def: PartTypeDefinition): boolean {
+  if (def.sections?.length || def.sectionLinks !== undefined) return false;
+  const hasWaterInlet = def.connectors.some((c) =>
+    c.domain === "pipe" && c.systemKind === "heating_water_supply" &&
+    c.flowDirection === "in" && c.role !== "source",
+  );
+  if (!hasWaterInlet) return false;
+  const air = def.connectors.filter((c) => c.domain === "duct");
+  return air.length === 2 &&
+    air.every((c) => c.systemKind === "supply_air" && c.role === undefined && c.flow === undefined) &&
+    air.some((c) => c.flowDirection === "in") &&
+    air.some((c) => c.flowDirection === "out") &&
+    air.every((c) => declaredConnectorDemand(elements, part, c.id) === null);
+}
+
 export function airHydronicRoleFor(
   elements: Elements,
   part: PartInstance,
@@ -298,6 +319,7 @@ export function airHydronicRoleFor(
   if (!c) return null;
   if (c.domain === "pipe" && THERMAL_PIPE_KINDS.has(c.systemKind)) return "load";
   if (c.domain === "duct" && c.systemKind === "supply_air") {
+    if (isLegacySingleStreamReheat(elements, part, def)) return "passthrough";
     if (hasIncomingSupplyAir(def)) return null;
     if (c.flowDirection === "out" || (c.flowDirection === undefined && !looksLikeInputPort(c))) {
       return "source";

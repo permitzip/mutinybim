@@ -9,7 +9,17 @@
  */
 import {
   asElementId,
+  asRevision,
+  connectorLoadOf,
   connectorRoleOf,
+  DEFAULT_SETTINGS,
+  executeCommand,
+  isSourceNode,
+  runNeighbours,
+  validateModel,
+  withUpgradePolicy,
+  SERVICE_POINT,
+  type ModelState,
   DIAGRAM_GRAPH_POINT,
   NETWORK_COUPLING_POINT,
   SCHEMATIC_ROLE_GLYPH_POINT,
@@ -27,11 +37,13 @@ import { AIR_HYDRONIC_COUPLING, MECHANICAL_NETWORK_COUPLINGS } from "../src/conn
 import { HYDRONIC_SCHEMATIC_GRAPH_ROW, hydronicSchematicGraph } from "../src/diagrams/hydronic-schematic";
 import { HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW, hvacSystemSchematicGraph } from "../src/diagrams/hvac-system-schematic";
 import { MECHANICAL_SCHEMATIC_GLYPHS } from "../src/diagrams/schematic-glyphs";
+import { MECHANICAL_SERVICE_ROWS } from "../src/services/rows";
 
 const L1 = asElementId("lvl-1");
 
 function mechPackSet(): PackSet {
   const pack = definePack(MECHANICAL_MANIFEST, [
+    contribute(SERVICE_POINT, MECHANICAL_SERVICE_ROWS),
     contribute(SCHEMATIC_ROLE_GLYPH_POINT, MECHANICAL_SCHEMATIC_GLYPHS),
     contribute(NETWORK_COUPLING_POINT, MECHANICAL_NETWORK_COUPLINGS),
     contribute(DIAGRAM_GRAPH_POINT, [HYDRONIC_SCHEMATIC_GRAPH_ROW, HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW]),
@@ -135,6 +147,102 @@ describe("mechanical couplings (#911) and multi-source schematics", () => {
       expect(connectorRoleOf(elements, vav, "hw_in")).toBe("load");
       // DX with condensate drain only must NOT match air-hydronic coupling
       expect(AIR_HYDRONIC_COUPLING.couples(elements, dx)).toBe(false);
+    });
+  });
+
+  it.each(["a-ahu", "z-ahu"])("routes terminal demand through a sectionless legacy reheat box to %s", (ahuId) => {
+    const duct = (id: string, x: number, dir: "in" | "out", flow?: number) => ({
+      id, label: id, domain: "duct" as const, systemKind: "supply_air",
+      flowDirection: dir, position: [x, 0, 200] as [number, number, number],
+      direction: [dir === "in" ? -1 : 1, 0, 0] as [number, number, number],
+      shape: "round" as const, diameter: 250, ...(flow === undefined ? {} : { flow }),
+    });
+    const airIn = duct("inlet", -300, "in");
+    const airOut = duct("outlet", 300, "out");
+    const reheat = baseDef("Reheat", [
+      airIn, airOut,
+      { id: "hw_in", label: "HWS", domain: "pipe", systemKind: "heating_water_supply", flowDirection: "in", position: [0, 300, 200], direction: [0, 1, 0], shape: "round", diameter: 20 },
+    ]);
+    withPackSet(mechPackSet(), () => {
+      let model: ModelState = { modelId: "vav-flow", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+      const commit = (cmd: Parameters<typeof executeCommand>[1]) => {
+        const result = withUpgradePolicy(() => true, () => executeCommand(model, cmd));
+        if (!result.ok) throw new Error(JSON.stringify(result.error));
+        model = result.model;
+      };
+      const levelId = L1;
+      commit({ type: "create_level", levelId, name: "Level 1", elevationMm: 0 });
+      const place = (partId: string, x: number, partType: PartTypeDefinition) =>
+        commit({ type: "place_part", partId: asElementId(partId), typeId: asElementId("test:" + partId + "@1"), partType, levelId, position: { x, y: 0 }, offsetMm: 2300 });
+      place(ahuId, 0, baseDef("Air handler", [duct("supply", 300, "out")]));
+      place("vav", 4000, reheat);
+      place("terminal", 8000, { ...baseDef("Diffuser", [duct("in", -300, "in", 500)]), category: "air_terminal" });
+      const end = (partId: string, connectorId: string) => ({ kind: "part" as const, partId: asElementId(partId), connectorId });
+      const route = (idPrefix: string, x: number, from: ReturnType<typeof end>, to: ReturnType<typeof end>) =>
+        commit({
+          type: "route_run", idPrefix, levelId, domain: "duct", size: { shape: "round", diameter: 250 },
+          elevationMm: 2500, system: { id: asElementId("sa"), kind: "supply_air", name: "SA" }, from, to,
+          points: [{ x: x + 300, y: 0 }, { x: x + 3700, y: 0 }],
+        });
+      route("up", 0, end(ahuId, "supply"), end("vav", "inlet"));
+      route("down", 4000, end("vav", "outlet"), end("terminal", "in"));
+      expect(validateModel(model)).toEqual([]);
+      const { elements } = model;
+      const vav = elements.vav as PartInstance;
+      const type = elements[vav.typeId] as PartTypeElement;
+      expect((elements["up-s1"] as RunSegment).flow).toBe(500);
+      expect((elements["down-s1"] as RunSegment).flow).toBe(500);
+      expect(isSourceNode(elements, `${ahuId}#supply`)).toBe(true);
+      expect(isSourceNode(elements, "vav#outlet")).toBe(false);
+      expect(connectorRoleOf(elements, vav, "hw_in")).toBe("load");
+      expect(runNeighbours(elements, "vav#outlet")).toContain("vav#inlet");
+      expect(runNeighbours(elements, "vav#hw_in")).toEqual([]);
+
+      // Do not guess an air path if the type author declared another role, an
+      // additional air port (another stream), or authored internal topology.
+      const authoredBoundary: Partial<PartTypeDefinition> = {
+        connectors: reheat.connectors.map((c) =>
+          c.id === "inlet" ? { ...c, role: "load" } :
+            c.id === "outlet" ? { ...c, role: "source" } : c),
+      };
+      const variants: Partial<PartTypeDefinition>[] = [
+        authoredBoundary,
+        { connectors: [...reheat.connectors, duct("secondary", -350, "in")] },
+        { sections: [{ id: "coil", name: "Coil", role: "reheat", order: 0 }] },
+      ];
+      for (const delta of variants) {
+        const changed = { ...elements, [vav.typeId]: { ...type, definition: { ...type.definition, ...delta } } };
+        expect(runNeighbours(changed, "vav#outlet")).not.toContain("vav#inlet");
+        if (delta === authoredBoundary) {
+          expect(connectorRoleOf(changed, vav, "inlet")).toBe("load");
+          expect(connectorRoleOf(changed, vav, "outlet")).toBe("source");
+        }
+      }
+    });
+  });
+
+  it.each([
+    { name: "literal connector flow", flow: 250, typeValues: {}, waterDirection: "in", demand: 250 },
+    { name: "parameterized connector flow", flow: { param: "design_airflow" }, typeValues: { design_airflow: 250 }, waterDirection: "in", demand: 250 },
+    { name: "part flow parameter", flow: undefined, typeValues: { flow: 250 }, waterDirection: "in", demand: 250 },
+    { name: "heating-water supply outlet", flow: undefined, typeValues: {}, waterDirection: "out", demand: 0 },
+  ] as const)("does not infer a reheat air path for $name", ({ flow, typeValues, waterDirection, demand }) => {
+    const definition = baseDef("Two-port terminal", [
+      { id: "inlet", label: "Inlet", domain: "duct", systemKind: "supply_air", flowDirection: "in",
+        position: [-300, 0, 200], direction: [-1, 0, 0], shape: "round", diameter: 250, flow },
+      { id: "outlet", label: "Outlet", domain: "duct", systemKind: "supply_air", flowDirection: "out",
+        position: [300, 0, 200], direction: [1, 0, 0], shape: "round", diameter: 250 },
+      { id: "water", label: "HWS", domain: "pipe", systemKind: "heating_water_supply", flowDirection: waterDirection,
+        position: [0, 300, 200], direction: [0, 1, 0], shape: "round", diameter: 20 },
+    ]);
+    const type = makePartType("test:terminal@1", { ...definition, category: "air_terminal", typeValues });
+    const part = makePart("terminal", type.id, "VAV");
+    const elements = { [type.id]: type, [part.id]: part };
+
+    withPackSet(mechPackSet(), () => {
+      expect(connectorLoadOf(elements, part, "inlet")).toEqual({ value: demand, known: demand > 0, role: "load" });
+      expect(runNeighbours(elements, "terminal#inlet")).toEqual([]);
+      expect(runNeighbours(elements, "terminal#outlet")).toEqual([]);
     });
   });
 
