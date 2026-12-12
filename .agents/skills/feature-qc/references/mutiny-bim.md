@@ -11,10 +11,16 @@ the [tool budget](../../../../packages/bim-mcp/__tests__/core-tool-budget.test.t
 
 Use two terminals in the repo root. Pick free ports and update both commands
 together. Start with a clean environment without external authority, sign-in
-or persistent store overrides. The demo uses memory. Use a fresh temporary
-directory for each session if several builds share a machine.
+or persistent store overrides. The demo model lives in memory. Drawing sets,
+local library files and issued files can survive a restart. In the first
+terminal, give each session a fresh directory for these files and the build
+cache. Keep the directory path with your notes for cleanup.
 
 ```sh
+qc_dir=$(mktemp -d "${TMPDIR:-/tmp}/mutiny-qc.XXXXXXXX") &&
+printf 'Demo files in %s\n' "$qc_dir" &&
+TMPDIR="$qc_dir" BIM_DEV_DRAWING_SETS_DIR="$qc_dir/drawing-sets" \
+BIM_DEV_LIBRARY_DIR="$qc_dir/library" BIM_ISSUE_DIR="$qc_dir/issued" \
 BIM_DEV_BIND_HOST=127.0.0.1 BIM_DEV_PORT=3197 node scripts/devserver.mjs showcase
 ```
 
