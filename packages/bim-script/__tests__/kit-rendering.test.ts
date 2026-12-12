@@ -874,5 +874,52 @@ describe("bim-script rendering kit", () => {
         expect(site.visualContext?.scatterGroups?.[0]?.instances).toHaveLength(2);
       }
     });
+
+    it("persists lightingPreset, solar time, and exposureOffset on realisticView & setViewAtmosphere (#902)", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          const viewId = rendering.realisticView(ctx, {
+            id: "view-dusk-test",
+            name: "3D — Dusk Still",
+            eye: [units.m(24), units.m(-14), units.m(7)],
+            target: [units.m(10), units.m(6), units.m(2.5)],
+            lightingPreset: "dusk",
+            localTimeHours: 19.5,
+            dayOfYear: 172,
+            exposureOffset: 0.25,
+          });
+          rendering.setViewAtmosphere(ctx, viewId, {
+            lightingPreset: "night",
+            useSolarTime: false,
+            exposureOffset: -0.15,
+            emitterDimmer: 1.5,
+            emitterColorTempK: 2700,
+          });
+          ctx.report("view", { viewId });
+        },
+      });
+
+      const base = emptyModel("view-atmosphere-test");
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:view-atmosphere",
+      });
+      const applied = applyOutput(base, out);
+      const view = applied.elements["view-dusk-test"];
+      expect(view?.kind).toBe("view");
+      if (view?.kind === "view") {
+        expect(view.props?.atmosphere).toEqual({
+          lightingPreset: "night",
+          useSolarTime: false,
+          exposureOffset: -0.15,
+          emitterDimmer: 1.5,
+          emitterColorTempK: 2700,
+        });
+      }
+    });
   });
 });

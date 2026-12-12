@@ -2807,7 +2807,23 @@ function buildShowcase(modelId: string): ModelState {
         orthoHeightMm: Math.round(110 * FT),
       },
     },
-    { type: "set_view_properties", viewId: "view-3d-hero", props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+    {
+      type: "set_view_properties",
+      viewId: "view-3d-hero",
+      props: {
+        discipline: "architecture",
+        visualStyle: "realistic",
+        detailLevel: "fine",
+        atmosphere: {
+          lightingPreset: "noon",
+          useSolarTime: true,
+          localTimeHours: 13.5,
+          dayOfYear: 172,
+          hdriMode: "auto",
+          exposureOffset: 0,
+        },
+      },
+    },
     {
       type: "create_3d_view",
       viewId: "view-3d-realistic-exterior",
@@ -2821,7 +2837,24 @@ function buildShowcase(modelId: string): ModelState {
         orthoHeightMm: Math.round(44 * FT),
       },
     },
-    { type: "set_view_properties", viewId: "view-3d-realistic-exterior", props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+    {
+      type: "set_view_properties",
+      viewId: "view-3d-realistic-exterior",
+      props: {
+        discipline: "architecture",
+        visualStyle: "realistic",
+        detailLevel: "fine",
+        atmosphere: {
+          lightingPreset: "afternoon",
+          useSolarTime: true,
+          localTimeHours: 16.5,
+          dayOfYear: 172,
+          hdriMode: "golden_hour",
+          hdriAsBackground: true,
+          exposureOffset: 0.1,
+        },
+      },
+    },
     {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-reception",
@@ -2835,7 +2868,23 @@ function buildShowcase(modelId: string): ModelState {
         orthoHeightMm: Math.round(18 * FT),
       },
     },
-    { type: "set_view_properties", viewId: "view-3d-walkthrough-reception", props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+    {
+      type: "set_view_properties",
+      viewId: "view-3d-walkthrough-reception",
+      props: {
+        discipline: "architecture",
+        visualStyle: "realistic",
+        detailLevel: "fine",
+        atmosphere: {
+          lightingPreset: "evening",
+          useSolarTime: false,
+          emitterDimmer: 1.25,
+          emitterColorTempK: 3000,
+          interiorSpotShadows: true,
+          exposureOffset: 0.15,
+        },
+      },
+    },
     {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-studio",
@@ -2849,7 +2898,23 @@ function buildShowcase(modelId: string): ModelState {
         orthoHeightMm: Math.round(20 * FT),
       },
     },
-    { type: "set_view_properties", viewId: "view-3d-walkthrough-studio", props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+    {
+      type: "set_view_properties",
+      viewId: "view-3d-walkthrough-studio",
+      props: {
+        discipline: "architecture",
+        visualStyle: "realistic",
+        detailLevel: "fine",
+        atmosphere: {
+          lightingPreset: "noon",
+          hdriMode: "studio",
+          hdriAsBackground: false,
+          emitterDimmer: 1.0,
+          emitterColorTempK: 4000,
+          interiorSpotShadows: true,
+        },
+      },
+    },
     {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-conference",
