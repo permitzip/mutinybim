@@ -10,15 +10,20 @@
  * it, is a question for the maintainer (see the README).
  */
 import type { BimElement } from "@permitzip/bim-kernel";
-import { doorOf, doorOperation } from "./door-facts";
+import { type DoorOperation, doorOf, doorOperation } from "./door-facts";
 import { EGRESS_DOOR_KEY, HARDWARE_SET_KEY } from "./ids";
 import { fireResistanceRow, ratingState } from "./ratings";
 import { hoursText, quoted } from "./text";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-/** How a closure moves, read from the door's operation. "other" covers revolving, lifting, folding and blanks it can't tell. */
-export const CLOSURE_KINDS = ["hinged", "rolling", "sliding", "other"] as const;
+/**
+ * How a closure moves, read from the door's operation. A door with no operation draws as a single swing, so it is
+ * "hinged". "other" covers revolving, lifting, folding and text it can't tell. Review (#994): "unreadable" is an
+ * operation stored as something other than text (a number, a flag); the operation and exit checks leave it unchecked,
+ * so it is never taken for a swing.
+ */
+export const CLOSURE_KINDS = ["hinged", "rolling", "sliding", "other", "unreadable"] as const;
 export type ClosureKind = (typeof CLOSURE_KINDS)[number];
 
 /** The closure's rating label, as the rating rule reads it. */
@@ -37,7 +42,7 @@ export type ClosureScheduleColumn = (typeof CLOSURE_SCHEDULE_COLUMNS)[number];
 export interface ClosureRatingLabel {
   readonly elementId: string;
   readonly closure: ClosureKind;
-  /** The stored operation, upper case; null when the door has none. */
+  /** The stored operation, upper case; null when the door has none or it isn't text (closure "unreadable"). */
   readonly operation: string | null;
   /** The wall it sits in, whose rating the rating rule reads against the table. */
   readonly hostId: string;
@@ -46,10 +51,11 @@ export interface ClosureRatingLabel {
   readonly schedule: Readonly<Record<ClosureScheduleColumn, string>>;
 }
 
-function closureOf(op: string | null): ClosureKind {
-  if (op === null || /SWING/.test(op)) return "hinged";
-  if (op === "ROLLINGUP") return "rolling";
-  if (/SLIDING/.test(op)) return "sliding";
+function closureOf(op: DoorOperation): ClosureKind {
+  if (op.leaves === "unreadable") return "unreadable";
+  if (op.op === null || /SWING/.test(op.op)) return "hinged";
+  if (op.op === "ROLLINGUP") return "rolling";
+  if (/SLIDING/.test(op.op)) return "sliding";
   return "other";
 }
 
@@ -59,7 +65,8 @@ const text = (v: unknown): string => (typeof v === "string" ? v : v === undefine
 export function closureLabelOf(elements: Elements, el: BimElement): ClosureRatingLabel | null {
   const door = doorOf(el);
   if (!door) return null;
-  const op = doorOperation(elements, door).op;
+  const operation = doorOperation(elements, door);
+  const op = operation.op;
   const row = fireResistanceRow();
   const rs = ratingState(elements, door);
   // A rated state always comes with its rating kind row; with no row there is nothing to read the rating against.
@@ -70,10 +77,10 @@ export function closureLabelOf(elements: Elements, el: BimElement): ClosureRatin
   const ratingCell = rating.s === "rated" ? rating.text : rating.s === "unrated" ? (rating.marked ?? "") : rating.s === "unreadable" ? `unreadable (${rating.raw})` : "";
   return {
     elementId: door.id,
-    closure: closureOf(op),
+    closure: closureOf(operation),
     operation: op,
     hostId: door.hostId,
     rating,
-    schedule: { mark: door.mark, fire_rating: ratingCell, swing: op ?? "", [HARDWARE_SET_KEY]: text(door.values?.[HARDWARE_SET_KEY]), [EGRESS_DOOR_KEY]: text(door.values?.[EGRESS_DOOR_KEY]) },
+    schedule: { mark: door.mark, fire_rating: ratingCell, swing: operation.leaves === "unreadable" ? `unreadable (${quoted(operation.raw ?? "")})` : (op ?? ""), [HARDWARE_SET_KEY]: text(door.values?.[HARDWARE_SET_KEY]), [EGRESS_DOOR_KEY]: text(door.values?.[EGRESS_DOOR_KEY]) },
   };
 }

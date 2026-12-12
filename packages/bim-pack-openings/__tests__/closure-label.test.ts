@@ -42,6 +42,23 @@ describe("a closure's kind comes from the door's operation", () => {
     const label = labelOf(oneDoor(op === undefined ? {} : { "architecture.door_operation": op }));
     expect(label).toMatchObject({ elementId: "D-1", closure, operation, hostId: "W-1" });
   });
+
+  // Review (#994): an operation stored as a number or a flag isn't one. The operation and exit checks leave it
+  // unchecked, so the label says it can't be read instead of taking it for a default swing.
+  it.each([
+    [7, "7"],
+    [true, "true"],
+  ])("an operation stored as %j can't be read, so the closure isn't called hinged", (op, raw) => {
+    const label = labelOf(oneDoor({ "architecture.door_operation": op }));
+    expect(label).toMatchObject({ elementId: "D-1", closure: "unreadable", operation: null, hostId: "W-1" });
+    expect(label?.schedule.swing).toBe(`unreadable (${raw})`);
+  });
+
+  it("a door with no operation stored is still a hinged door with a blank operation cell", () => {
+    const label = labelOf(oneDoor({}));
+    expect(label).toMatchObject({ closure: "hinged", operation: null });
+    expect(label?.schedule.swing).toBe("");
+  });
 });
 
 describe("the rating label is the rating rule's own reading", () => {

@@ -87,7 +87,9 @@ rule reads, so no existing rule's `version` moves.
   cleared exactly as before.
 - `openings.closure_label` (idea 358; entry point `openings.closureLabel`): a door's rating label and its door
   hardware schedule cells in one shape, whatever way it opens (hinged, rolling, sliding or other). The rating is the
-  rating rule's own reading. The Showcase adds OP-5, a 45 min rolling door in the 1-hour wall. The shape lives in this
+  rating rule's own reading. An operation stored as something other than text (a number or a flag) gives the closure
+  `unreadable` and an `unreadable (...)` operation cell, never `hinged`; a door with no operation is still hinged, as
+  it draws. The Showcase adds OP-5, a 45 min rolling door in the 1-hour wall. The shape lives in this
   add-on for now; whether it belongs in the add-on contract, so another door add-on can fill it, is an open question.
 
 The read checks supplied level-to-door labels, not live access control. Give it non-personal, non-secret labels, not
