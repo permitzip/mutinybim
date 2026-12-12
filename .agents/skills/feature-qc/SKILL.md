@@ -17,14 +17,24 @@ Follow the [MutinyBIM runbook](references/mutiny-bim.md) for commands and
 visual checks. Run this workflow before opening a feature PR or handing
 off for review.
 
-## Define the check
+## Choose evidence before testing
 
-Record the branch, base, exact commit, local diff, served build and fixture.
-Choose a workflow with independent expected values, a refusal and synthetic
-IDs you can follow across the script, editor and export. Use a disposable
-local model on free loopback ports. Leave hosted models, credentials, shared
-dependencies and other sessions untouched. Follow the repository's checks
-for types, lint, docs, tests, boundaries and performance at existing thresholds.
+Use the [scope checklist](references/evidence.md) first. Trace the changed
+rule to its callers. Choose a real action that could disprove each claim,
+a synthetic fixture, an independent expected value and a refusal or control.
+Pin the reviewed head, target SHA and tested tree or bundle. Split backends,
+actors and revisions if one can fail independently.
+
+Keep the [repository requirements](../../../AGENTS.md) for features and
+user-facing fixes, including Showcase, scripting and live MCP. Supplement
+them with the path that owns the defect. For example, a CLI export guard
+needs the real CLI, file read-back and a refusal that preserves existing
+bytes. A window in Showcase cannot establish that guarantee. For a
+documentation-only change, check the links and replay changed instructions.
+
+Use disposable local data and free loopback ports. Leave hosted models,
+credentials, shared dependencies and other sessions untouched. Keep existing
+type, lint, docs, test, boundary and performance thresholds.
 
 ## Prove the script path
 
@@ -32,10 +42,13 @@ for types, lint, docs, tests, boundaries and performance at existing thresholds.
    Use a separate MCP client through the product transport. Initialize and
    enumerate every `tools/list` page. Record names, serialized size and latency.
    Fail the default budget above **10 advertised tools** including pack controls.
-2. Search `bim_script_reference` with **8–12 natural queries** before using
-   exact API names. Record the first relevant rank and misses. Open the
-   signature and example. Verify that advertised operations have working
-   handlers. Recheck earlier search cases.
+2. Write **8–12 natural queries**. Before searching, mark must-find queries,
+   the acceptable API or example for each and how far a user should have to
+   look. Call `bim_script_reference` without coaching the query. Record the
+   first result, expected rank or absence, and misses over required queries.
+   A missing or too-low result fails that row even if a direct lookup works.
+   Inspect the signature and example, exercise the handler and rerun prior
+   search cases. See the [worked example](references/discovery.md).
 3. Check and run a script exercising the change **through MCP**. Inspect
    protocol errors, tool errors and application results even on HTTP 200.
    Match IDs, values, operation counts and units. Measure calls, bytes and
@@ -65,7 +78,8 @@ for types, lint, docs, tests, boundaries and performance at existing thresholds.
 
 ## Hand off the evidence
 
-Use the [evidence template](references/evidence.md). Separate PR readiness
+Refresh the target and identify affected rows to rerun. Use the
+[evidence template](references/evidence.md). Separate PR readiness
 from whole-feature readiness. Link the actual artifacts and label earlier
 runs by commit. Inspect and sanitize before sharing. Stop only processes
 you launched, verify their ports closed and record what persisted.

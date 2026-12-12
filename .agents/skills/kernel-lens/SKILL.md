@@ -14,7 +14,10 @@ metadata:
 
 Read the [contribution rules](../../../CONTRIBUTING.md) and the
 [MutinyBIM layer guide](references/mutiny-os.md). Before editing, explain
-where the rule belongs. Before approval, replace plans with evidence.
+where the rule belongs. List the callers that could disagree and the
+smallest real check that would expose each disagreement. Carry those
+checks into the [QC scope](../feature-qc/references/evidence.md).
+Before approval, refresh the target and identify which results still apply.
 
 **Refactor down early.** Changing a shared primitive is cheap while it has
 few callers. Each workaround adds another caller to migrate later. If a
