@@ -34,7 +34,7 @@ export default defineScript({
 });
 ```
 
-## Recover an off-angle pipe leg
+## Pipe plan offset
 
 Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
 
@@ -81,7 +81,7 @@ export default defineScript({
 });
 ```
 
-## Choose the door schedule class
+## Door schedule category
 
 Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.
 
