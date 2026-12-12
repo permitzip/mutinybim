@@ -167,9 +167,7 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       if(prim.kind!=="box") exact=false;
       pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
     }
-    // The grade is about the swept primitives. A detailed render mesh is never swept, so say so.
-    const reason=(exact?"placed-boxes":"circumscribed-or-hulled-primitive")+(def.visualAsset?"; render-asset-not-swept":"");
-    return parts(pieces,exact?"exact":"outer",reason);
+    return parts(pieces,exact?"exact":"outer",exact?"placed-boxes":"circumscribed-or-hulled-primitive");
   }
   if (e.kind==="beam") {
     const z=placedFloor(els,e,byName); if(z.layer!==null) return unknown("beam-level-missing");
@@ -278,10 +276,6 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
   for (const e of native) {
-    if (e.kind === "site" && e.visualContext?.surroundingMassing?.length) {
-      // Context massing is drawn, not modeled. Name it in the receipt instead of skipping it silently.
-      obstacleBodies.push([e.id + "/context-massing", {pieces:[],grade:"reference",reason:"site-context-massing-not-swept"}]);
-    }
     if (nonphysical.has(e.kind)) continue;
     const typical = typicalOf(model.elements, e);
     if (e.id === spec.partId && !typical?.spec.copies.length) continue;
@@ -302,7 +296,15 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const hash=(v:unknown)=>sha256HexOf(canonicalJson(v));
   const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:hash(spec),
     geometryKey:hash([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
-  const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:moving.reason}];
+  // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
+  // they stay out of geometryKey (a render asset must not expire a travel answer).
+  const note=(id:string,reason:string)=>{
+    const e=model.elements[id], t=e?.kind==="part" ? model.elements[e.typeId] : undefined;
+    return t?.kind==="part_type" && t.definition.visualAsset ? reason+"; render-asset-not-swept" : reason;
+  };
+  const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
+    .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
+  const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
@@ -319,7 +321,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
-    coverage.push({id,grade:o.grade,reason:o.reason});
+    coverage.push({id,grade:o.grade,reason:note(id,o.reason)});
     if (o.grade === "reference") continue;
     if (o.grade === "unknown") {
       unresolved.push(id);
@@ -364,7 +366,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   ];
   return {state:first!==undefined?"blocked":unresolved.length?"not-proven":"clear",contacts,unresolved,unresolvedEvidence,
     prefix:{distanceMm,includesLimit:limits.length===0,limits},
-    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage,basis};
+    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...massing],basis};
 }
 
 

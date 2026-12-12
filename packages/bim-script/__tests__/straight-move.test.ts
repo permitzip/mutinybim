@@ -297,4 +297,6 @@ it("the receipt names a render mesh and site context massing it does not sweep",
   expect(a.contacts).toEqual(plain.contacts);
   expect(a.coverage.find(c => c.id === "carriage")?.reason).toBe("placed-boxes; render-asset-not-swept");
   expect(a.coverage).toContainEqual({ id: "site/context-massing", grade: "reference", reason: "site-context-massing-not-swept" });
+  // Receipt notes only: neither is geometry, so the travel basis is unchanged.
+  expect(a.basis.geometryKey).toBe(plain.basis.geometryKey);
 });

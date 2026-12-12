@@ -16,8 +16,7 @@ export const straightSliderSchema = z.object({
   child: target,
   from: sliderPose,
   to: sliderPose,
-}).strict().refine(s => s.parent.partId !== s.child.partId && s.from.name !== s.to.name && s.from.travelMm !== s.to.travelMm,
-  "Use distinct parts and two distinct poses, with different travel");
+}).strict().refine(s => s.parent.partId !== s.child.partId && s.from.name !== s.to.name, "Use distinct parts and two distinct pose names");
 export type StraightSlider = z.infer<typeof straightSliderSchema>;
 
 /** Additive part-instance shape. No implicit follow or movement authority. */
