@@ -8,6 +8,7 @@
  */
 import {
   beamDimensions,
+  rectangularBeamPrism,
   colourNumber,
   columnVerticalSpan,
   flatSlabTopOffsetMm,
@@ -924,15 +925,18 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       ];
     }
     case "beam": {
+      const p = el.placement?.kind === "line" ? el.placement : null;
+      if (p && Math.abs(p.endOffsetMm - p.startOffsetMm) > 1e-6) {
+        // Pitching a box would rotate the end faces and change the vertical depth.
+        const block = rectangularBeamPrism(el, { elements: model?.elements ?? {}, floorMm: floor });
+        const solid = block && prismsSolid(el.id, el.version, "structure", [block]);
+        return solid ? [solid] : [];
+      }
       const dx = el.end.x - el.start.x;
       const dy = el.end.y - el.start.y;
       const planLen = Math.hypot(dx, dy);
       if (planLen === 0) return [];
       const { widthMm: width, depthMm: depth } = beamDimensions(model?.elements ?? {}, el);
-      const p = el.placement?.kind === "line" ? el.placement : null;
-      const dz = p ? p.endOffsetMm - p.startOffsetMm : 0;
-      const len3D = Math.hypot(planLen, dz);
-      const pitch = Math.abs(dz) > 1e-6 ? Math.atan2(dz, planLen) : 0;
       const hasExplicitSize = el.widthMm !== undefined || el.depthMm !== undefined;
       const h = p || hasExplicitSize ? depth : 600;
       const w = p || hasExplicitSize ? width : 300;
@@ -945,9 +949,8 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           group: "structure",
           shape: "box",
           center: kernelToScene((el.start.x + el.end.x) / 2, (el.start.y + el.end.y) / 2, centerZ),
-          size: [len3D * MM, h * MM, w * MM],
+          size: [planLen * MM, h * MM, w * MM],
           yaw: planAngleToSceneYaw(dx, dy),
-          ...(pitch !== 0 ? { pitch } : {}),
         },
       ];
     }
