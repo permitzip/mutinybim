@@ -472,8 +472,8 @@ export function PerformanceLibraryPanel({
   onDispatch,
 }: PerformanceLibraryPanelProps) {
   const org = useMemo(() => (model ? organizationOf(model) : null), [model])
-  const schedules = org?.operatingSchedules ?? []
-  const curves = org?.performanceCurves ?? []
+  const schedules = useMemo(() => org?.operatingSchedules ?? [], [org])
+  const curves = useMemo(() => org?.performanceCurves ?? [], [org])
   const partTypes = useMemo(() => {
     if (!model) return []
     const all = elementsOfKind(model.elements, 'part_type')

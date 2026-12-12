@@ -784,4 +784,95 @@ describe("bim-script rendering kit", () => {
       expect(faces.interior?.id).toBe("architecture.plaster_warm");
     });
   });
+
+  describe("Phase 3: visual asset library, solar ephemeris, and site visual context", () => {
+    it("browses curated cross-trade visual assets, attaches by id, computes solar position, and authors site context", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          const all = rendering.visualAssets(ctx);
+          const electrical = rendering.visualAssets(ctx, { domain: "electrical" });
+          const ladder = rendering.visualAsset(ctx, "electrical.cable_tray_ladder");
+          if (!ladder) throw new Error("missing electrical.cable_tray_ladder");
+
+          const b = parts.part("Switchgear", { type: "Main 480V", category: "electrical_equipment" });
+          b.box({ length: units.mm(1800), width: units.mm(960), height: units.mm(2280) });
+          ctx.edit({ type: "save_part_types", types: [{ typeId: "test:switchgear@1", definition: b.build() }] });
+          rendering.attachLibraryAsset(ctx, "test:switchgear@1", "electrical.switchgear_cabinet");
+
+          const sun = rendering.solarPosition(ctx, { localTimeHours: 14.5, month: 6, day: 21 });
+          const siteCtx = rendering.setSiteContext(ctx, {
+            surroundingMassing: [
+              {
+                id: "neighbor-1",
+                label: "West Neighbor",
+                footprint: [
+                  { x: units.m(-30), y: units.m(-10) },
+                  { x: units.m(-15), y: units.m(-10) },
+                  { x: units.m(-15), y: units.m(10) },
+                  { x: units.m(-30), y: units.m(10) },
+                ],
+                height: units.m(12),
+              },
+            ],
+            scatterGroups: [
+              {
+                id: "trees",
+                assetId: "civil.deciduous_tree",
+                instances: [
+                  { x: units.m(-5), y: units.m(-6), scale: 1.1 },
+                  { x: units.m(10), y: units.m(-6), scale: 0.95 },
+                ],
+              },
+            ],
+          });
+
+          ctx.report("phase3", {
+            totalAssets: all.length,
+            electricalCount: electrical.length,
+            ladderUriKind: ladder.uriKind,
+            sunAlt: sun.altitudeDeg,
+            massingCount: siteCtx.surroundingMassing?.length ?? 0,
+            scatterCount: siteCtx.scatterGroups?.length ?? 0,
+          });
+        },
+      });
+
+      const base = emptyModel("phase3-rendering");
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:rendering-phase3",
+      });
+      const r = (out.report ?? []).find((x) => x.label === "phase3")?.value as {
+        totalAssets: number;
+        electricalCount: number;
+        ladderUriKind: string;
+        sunAlt: number;
+        massingCount: number;
+        scatterCount: number;
+      };
+      expect(r.totalAssets).toBeGreaterThanOrEqual(17);
+      expect(r.electricalCount).toBeGreaterThanOrEqual(5);
+      expect(r.ladderUriKind).toBe("data");
+      expect(r.sunAlt).toBeGreaterThan(40);
+      expect(r.massingCount).toBe(1);
+      expect(r.scatterCount).toBe(1);
+
+      const applied = applyOutput(base, out);
+      const swg = applied.elements["test:switchgear@1"];
+      expect(swg?.kind).toBe("part_type");
+      if (swg?.kind === "part_type") {
+        expect(swg.definition.visualAsset?.uri.startsWith("data:model/gltf-binary;base64,")).toBe(true);
+      }
+      const site = applied.elements["site"];
+      expect(site?.kind).toBe("site");
+      if (site?.kind === "site") {
+        expect(site.visualContext?.surroundingMassing).toHaveLength(1);
+        expect(site.visualContext?.scatterGroups?.[0]?.instances).toHaveLength(2);
+      }
+    });
+  });
 });
