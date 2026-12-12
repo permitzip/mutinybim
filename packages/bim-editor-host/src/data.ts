@@ -419,9 +419,35 @@ export interface EditorModelMembersPort {
   change(modelId: string, input: { personId: string; expectedRole: EditorMemberRole | null; role: EditorMemberRole | null }): Promise<EditorDataAnswer>
 }
 
+export type EditorSiteContextLayer = 'buildings' | 'terrain' | 'imagery'
+
+/**
+ * Host-owned georeferenced site-context provider port (OSM / Overture
+ * footprints, DEM terrain grids, and ortho aerial tiles). Hosts proxy live GIS
+ * providers or serve deterministic local context without leaking network calls
+ * into the kernel.
+ */
+export interface EditorSiteContextPort {
+  /**
+   * Fetch georeferenced site context centered on `(latitudeDeg, longitudeDeg)`
+   * within `radiusM`. Body: `{ buildingsGeoJson?, demGrid?, imagery?, attribution?, provider? }`.
+   */
+  fetchContext(
+    input: {
+      readonly latitudeDeg: number
+      readonly longitudeDeg: number
+      readonly radiusM: number
+      readonly layers: readonly EditorSiteContextLayer[]
+      readonly elevationMm?: number
+    },
+    options?: EditorRequestOptions,
+  ): Promise<EditorDataAnswer>
+}
+
 /** Everything the editor asks of a host's server. Every port is optional. */
 export interface EditorDataHost {
   readonly modelMembers?: EditorModelMembersPort
+  readonly siteContext?: EditorSiteContextPort
   readonly blocks?: EditorBlocksPort
   readonly threadBranch?: EditorThreadBranchPort
   readonly codeStudy?: EditorCodeStudyPort

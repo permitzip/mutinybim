@@ -47,6 +47,7 @@ import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore } from "./model-file-store";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore } from "./library-asset-store";
+import { createSiteContextHandler } from "./site-context-handler";
 import type { StoredObject } from "@permitzip/bim-object-store";
 import type { ObjectStoreError } from "@permitzip/bim-object-store/errors";
 import { valueOrThrow, type Result } from "@permitzip/bim-object-store/result";
@@ -337,6 +338,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     store: diskObjectStore(path.join(config.dataDir, "library-blobs")),
     repo: createJsonFileLibraryAssetRepository(path.join(config.dataDir, "library-index.json")),
   });
+  const siteContextHandler = createSiteContextHandler();
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -1132,6 +1134,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
 
     if (user && pathname.startsWith("/api/library/")) {
       if (await libraryAssetStore.handleNodeRequest(req, res, { actorUserId: user.id })) return;
+    }
+
+    if (user && pathname === "/api/site-context") {
+      if (await siteContextHandler(req, res, url)) return;
     }
 
     if (user && pathname === "/models") {

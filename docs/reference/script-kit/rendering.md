@@ -25,6 +25,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.stillSpec`](#renderingstillspec): Validates and builds a deterministic high-resolution still render specification (1080p/1440p/4K UHD, PNG/JPEG/WebP or 16-bit HDR EXR, realtime or progressive studio/path-traced samples).
 - [`rendering.cameraPath`](#renderingcamerapath): Validates and builds a smooth multi-keyframe Catmull-Rom `CameraPath` with typed eye/target coordinates, FOV, easing, and optional solar/atmosphere transitions for flythrough previews and video export.
 - [`rendering.setMaterialUv`](#renderingsetmaterialuv): Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.
+- [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
+- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Converts a WGS84 gridded DEM elevation raster into a native `civil.grading_surface` TIN anchored to `site.location`.
+- [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Maps a georeferenced ortho/aerial image URI and WGS84 bounding box into `site.visualContext.imageryDrape`.
 
 ## rendering.materials
 
@@ -609,6 +612,88 @@ export default defineScript({
     const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
     const wallId = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });
     rendering.setMaterialUv(ctx, [wallId], { scaleU: 1.5, scaleV: 1.5, offsetU: 0.25, rotationDeg: 0 });
+  },
+});
+```
+
+</details>
+
+## rendering.importSiteBuildingsGeoJson
+
+Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
+
+```ts
+importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] }
+```
+
+Topics: rendering, site, context, geojson, osm, buildings, massing, georeference
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const geojson = { type: "FeatureCollection", features: [{ type: "Feature", id: "b1", properties: { name: "West Office", height: "12" }, geometry: { type: "Polygon", coordinates: [[[-77.4366, 37.5409], [-77.4363, 37.5409], [-77.4363, 37.5411], [-77.4366, 37.5411], [-77.4366, 37.5409]]] } }] };
+    const res = rendering.importSiteBuildingsGeoJson(ctx, geojson, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, defaultHeight: units.m(10), excludeRadius: units.m(10) });
+    ctx.report("Imported context buildings", res.count);
+  },
+});
+```
+
+</details>
+
+## rendering.importSiteDemGrid
+
+Converts a WGS84 gridded DEM elevation raster into a native `civil.grading_surface` TIN anchored to `site.location`.
+
+```ts
+importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
+```
+
+Topics: rendering, site, context, dem, terrain, elevation, tin, grading
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const demGrid = { cols: 2, rows: 2, boundsWgs84: { south: 37.5404, west: -77.4364, north: 37.541, east: -77.4356 }, elevationsM: [0, 0.5, 0.2, 0.8] };
+    const res = rendering.importSiteDemGrid(ctx, demGrid, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, name: "Existing Ground (DEM)", role: "existing" });
+    ctx.report("DEM TIN points", res.pointCount);
+  },
+});
+```
+
+</details>
+
+## rendering.setSiteImageryGeoBounds
+
+Maps a georeferenced ortho/aerial image URI and WGS84 bounding box into `site.visualContext.imageryDrape`.
+
+```ts
+setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape
+```
+
+Topics: rendering, site, context, imagery, ortho, aerial, satellite, wgs84
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    rendering.setSiteImageryGeoBounds(ctx, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, uri: "https://example.com/site-ortho.jpg", boundsWgs84: { south: 37.539, west: -77.438, north: 37.542, east: -77.434 }, opacity: 0.9 });
   },
 });
 ```

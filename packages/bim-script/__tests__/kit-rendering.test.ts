@@ -20,8 +20,10 @@ import {
   WALLS_TOP_CONSTRAINT_FEATURE,
   asRevision,
   executeCommand,
+  generateSyntheticSiteContextBundle,
   resolveElementFaceMaterials,
   resolveElementMaterialUvTransform,
+  siteOf,
   withUpgradePolicy,
   type ModelState,
   type PartTypeElement,
@@ -38,6 +40,7 @@ import {
   type Pack,
 } from "@permitzip/bim-kernel/packs";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import {
   ScriptRunError,
   building,
@@ -1008,6 +1011,44 @@ describe("bim-script rendering kit", () => {
       expect(wall).toBeDefined();
       const uv = resolveElementMaterialUvTransform(updated, wall!);
       expect(uv).toEqual({ scaleU: 2, scaleV: 1.5, offsetU: 0.25, offsetV: -0.1, rotationDeg: 90 });
+    });
+
+    it("ingests GeoJSON footprints, DEM grids, and georeferenced imagery via rendering site-context helpers", async () => {
+      const origin = { latitudeDeg: 37.5407, longitudeDeg: -77.436, elevationMm: 45_000, trueNorthDeg: 15 };
+      const bundle = generateSyntheticSiteContextBundle(origin, 100);
+      const base = emptyModel("w4-site-context");
+      const script = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          const bldgs = rendering.importSiteBuildingsGeoJson(ctx, bundle.buildingsGeoJson, { origin });
+          const drape = rendering.setSiteImageryGeoBounds(ctx, {
+            uri: bundle.imagery!.uri,
+            boundsWgs84: bundle.imagery!.boundsWgs84,
+            opacity: 0.85,
+            origin,
+          });
+          const dem = rendering.importSiteDemGrid(ctx, bundle.demGrid!, { origin, maxGridDim: 8 });
+          ctx.report("imported", { bldgs, drape, dem });
+        },
+      });
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES, ...Object.values(PROTOCOL_FEATURES)]),
+        values: {},
+        scriptHash: "sha256:w4-site",
+      });
+      const updated = applyOutput(base, out);
+      const site = siteOf(updated);
+      expect(site.visualContext?.surroundingMassing?.length).toBeGreaterThanOrEqual(4);
+      expect(site.visualContext?.imageryDrape?.uri).toBe(bundle.imagery!.uri);
+      const summary = (out.report ?? []).find((x) => x.label === "imported")?.value as {
+        bldgs: { count: number };
+        dem: { surfaceId: string; pointCount: number };
+      };
+      expect(summary.bldgs.count).toBeGreaterThanOrEqual(4);
+      expect(summary.dem.surfaceId).toBe("dem-existing-ground");
+      expect(summary.dem.pointCount).toBe(64);
     });
   });
 });

@@ -4411,6 +4411,33 @@ export interface MaterialUvInput {
   readonly scaleU?: number; readonly scaleV?: number;
   readonly offsetU?: number; readonly offsetV?: number; readonly rotationDeg?: number;
 }
+export interface SiteGeoOrigin {
+  readonly latitudeDeg: number; readonly longitudeDeg: number;
+  readonly elevationMm?: number; readonly trueNorthDeg?: number;
+  readonly basePointMm?: { readonly x: number; readonly y: number };
+}
+export interface GeoBoundingBoxWgs84 {
+  readonly south: number; readonly west: number; readonly north: number; readonly east: number;
+}
+export interface DemElevationGrid {
+  readonly cols: number; readonly rows: number;
+  readonly boundsWgs84: GeoBoundingBoxWgs84;
+  readonly elevationsM: readonly number[];
+  readonly datumOffsetM?: number; readonly nodataValue?: number;
+}
+export interface ImportSiteBuildingsGeoJsonOptions {
+  readonly origin?: SiteGeoOrigin; readonly defaultHeight?: Measure; readonly floorHeight?: Measure;
+  readonly excludeRadius?: Measure; readonly maxFootprints?: number;
+  readonly defaultMaterialId?: string; readonly replace?: boolean;
+}
+export interface ImportSiteDemGridOptions {
+  readonly origin?: SiteGeoOrigin; readonly id?: string; readonly name?: string;
+  readonly role?: "existing" | "proposed"; readonly maxGridDim?: number;
+}
+export interface SiteImageryGeoBoundsSpec {
+  readonly uri: string; readonly boundsWgs84: GeoBoundingBoxWgs84;
+  readonly opacity?: number; readonly origin?: SiteGeoOrigin;
+}
 export interface CameraPath {
   readonly id: string; readonly name: string; readonly fps: number; readonly loop: boolean;
   readonly keyframes: readonly {
@@ -4478,12 +4505,13 @@ export interface SiteContextSpec {
   }[];
   readonly replace?: boolean;
 }
+export interface SiteImageryDrape {
+  readonly uri: string;
+  readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  readonly opacity?: number;
+}
 export interface SiteVisualContext {
-  readonly imageryDrape?: {
-    readonly uri: string;
-    readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
-    readonly opacity?: number;
-  };
+  readonly imageryDrape?: SiteImageryDrape;
   readonly surroundingMassing?: readonly {
     readonly id: string; readonly label?: string;
     readonly outline: readonly { readonly x: number; readonly y: number }[];
