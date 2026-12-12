@@ -1061,12 +1061,13 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       // An add-on kind with a body (a stair, a roof, another firm's kind) draws the body its row gives.
       const face = model ? kindRowOf(el.kind)?.solid : undefined;
       const shape = face && model ? face(el, { elements: model.elements, floorMm: floor }) : null;
-      const solids = shape ? kindShapeSolids(el, shape) : [];
-      // Add architectural 3D handrails & posts for stairs purely in the viewer (keeps kernel 1:1 step count for IFC round-trips).
-      if (String(el.kind) === "architecture.stair" && model && solids.length > 0) {
-        const rails = stairHandrailSolid(el, floor, model);
-        if (rails) solids.push(rails);
-      }
+      if (!shape) return [];
+      if (String(el.kind) !== "architecture.stair" || !model || shape.form !== "prisms") return kindShapeSolids(el, shape);
+
+      const details = stairDetails(el, floor, model);
+      if (!details) return kindShapeSolids(el, shape);
+      const solids = kindShapeSolids(el, { ...shape, blocks: [...shape.blocks, ...details.topRisers] });
+      if (solids.length && details.rails) solids.push(details.rails);
       return solids;
     }
   }
@@ -1292,8 +1293,8 @@ function polyArea2(poly: readonly Vec2[]): number {
   return Math.abs(s) / 2;
 }
 
-/** Architectural 3D guardrails & newel posts along all flights and open landing edges of straight, L-shape, and U-shape stairs. */
-function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): Solid | null {
+/** Viewer-only details. Each flight's top riser shares the stair finish, while the rails and posts share a separate mesh. */
+function stairDetails(el: BimElement, floor: number, model: ModelState): { topRisers: PrismBlock[]; rails: Solid | null } | null {
   const r = el as unknown as {
     readonly start?: Vec2;
     readonly end?: Vec2;
@@ -1398,6 +1399,7 @@ function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): S
 
   const railH = 915; // 36" code handrail height
   const barHalf = 18;
+  const topRisers: PrismBlock[] = [];
   const blocks: PrismBlock[] = [];
 
   for (const f of flights) {
@@ -1413,7 +1415,7 @@ function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): S
     // without adding an extra block to the kernel/IFC body so IFC round-trip preserves exact step counts.
     const capMm = Math.min(60, f.run * 0.05);
     if (capMm > 1) {
-      blocks.push({
+      topRisers.push({
         outline: [at(f.run - capMm, 1), at(f.run, 1), at(f.run, -1), at(f.run - capMm, -1)],
         z0: Math.max(f.z0, f.z1 - 215),
         z1: f.z1,
@@ -1463,7 +1465,7 @@ function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): S
   }
 
   const solid = prismsSolid(el.id, el.version, "filler", blocks);
-  return solid ? { ...solid, materialId: "architecture.bronze_mullion" } : null;
+  return { topRisers, rails: solid ? { ...solid, materialId: "architecture.bronze_mullion" } : null };
 }
 
 /** A ceiling's board, drawn up from its height. */
