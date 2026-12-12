@@ -271,7 +271,7 @@ it("geometryKey does not depend on the host's collation", () => {
   const base = bay(400);
   const post = base.elements.post!;
   // Ids that a Danish collation orders differently from code points (E11).
-  const m = { ...base, elements: { ...base.elements, ...Object.fromEntries(["aa-post", "ab-post", "z-post"].map(id => [id, { ...post, id }])) } };
+  const m: ModelState = { ...base, elements: { ...base.elements, ...Object.fromEntries(["aa-post", "ab-post", "z-post"].map(id => [id, { ...post, id } as BimElement])) } };
   const plain = checkStraightMove(m, request, NATIVE_ONLY);
   const original = String.prototype.localeCompare;
   try {
@@ -281,4 +281,20 @@ it("geometryKey does not depend on the host's collation", () => {
   } finally {
     String.prototype.localeCompare = original;
   }
+});
+
+it("the receipt names a render mesh and site context massing it does not sweep", () => {
+  const base = bay(400);
+  const jaw = base.elements.jaw as Extract<BimElement, { kind: "part_type" }>;
+  const withAsset: ModelState = { ...base, elements: { ...base.elements,
+    jaw: { ...jaw, definition: { ...jaw.definition, visualAsset: { uri: "/assets/jaw.glb" } } } as BimElement,
+    site: rec("site", "site", { basePoint: { x: 0, y: 0 }, visualContext: { surroundingMassing: [{ id: "block" }] } }),
+  } };
+  const plain = checkStraightMove(base, request, NATIVE_ONLY);
+  const a = checkStraightMove(withAsset, request, NATIVE_ONLY);
+  // The answer is unchanged; only the receipt says what was skipped.
+  expect(a.state).toBe(plain.state);
+  expect(a.contacts).toEqual(plain.contacts);
+  expect(a.coverage.find(c => c.id === "carriage")?.reason).toBe("placed-boxes; render-asset-not-swept");
+  expect(a.coverage).toContainEqual({ id: "site/context-massing", grade: "reference", reason: "site-context-massing-not-swept" });
 });

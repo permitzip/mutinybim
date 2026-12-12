@@ -167,7 +167,9 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       if(prim.kind!=="box") exact=false;
       pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
     }
-    return parts(pieces,exact?"exact":"outer",exact?"placed-boxes":"circumscribed-or-hulled-primitive");
+    // The grade is about the swept primitives. A detailed render mesh is never swept, so say so.
+    const reason=(exact?"placed-boxes":"circumscribed-or-hulled-primitive")+(def.visualAsset?"; render-asset-not-swept":"");
+    return parts(pieces,exact?"exact":"outer",reason);
   }
   if (e.kind==="beam") {
     const z=placedFloor(els,e,byName); if(z.layer!==null) return unknown("beam-level-missing");
@@ -276,6 +278,10 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
   for (const e of native) {
+    if (e.kind === "site" && e.visualContext?.surroundingMassing?.length) {
+      // Context massing is drawn, not modeled. Name it in the receipt instead of skipping it silently.
+      obstacleBodies.push([e.id + "/context-massing", {pieces:[],grade:"reference",reason:"site-context-massing-not-swept"}]);
+    }
     if (nonphysical.has(e.kind)) continue;
     const typical = typicalOf(model.elements, e);
     if (e.id === spec.partId && !typical?.spec.copies.length) continue;
