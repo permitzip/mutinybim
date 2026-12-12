@@ -156,7 +156,7 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
       title: "Summarize a MutinyBIM model",
       annotations: READ_ONLY_TOOL,
       description:
-        "Counts by kind, areas, systems, serviceLinks, linked_models, open issues, not-placed list, provenance/decisions, questions, revision, and branches. Start here, then read one area at a time.",
+        "Counts by kind, areas, systems, serviceLinks, linked_models, issues, not-placed, decisions, questions, revision, and branches. Start here, then read one area.",
       inputSchema: {
         ...target,
         ...BRANCH_ARG,

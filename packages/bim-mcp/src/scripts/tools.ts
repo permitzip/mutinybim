@@ -2714,7 +2714,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           analysesAfterSave(helpers, server, extra, normArgs, run.head, analyses),
         ));
         const finalResult = receipt ? withActionResult(result, receipt) : withRebasedField(result, rebasedFrom);
-        if (!strictRevision) landedPreviews.record(landingKey, finalResult);
+        if (!strictRevision && exports.length === 0) landedPreviews.record(landingKey, finalResult);
         return finalResult;
       } catch (err) {
         if (!sendingReviewedAction && (err instanceof ScriptToolRefusal || err instanceof ScriptOutputError)) {
@@ -3029,7 +3029,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       analysesAfterSave(helpers, server, extra, args, verdict.head, analyses),
     ));
   const finalResult = withRebasedField(saved, rebasedFrom);
-  if (!helpers.approvals.pinBaseRevision) landedPreviews?.record(outsideLandingKey, finalResult);
+  if (!helpers.approvals.pinBaseRevision && exports.length === 0) landedPreviews?.record(outsideLandingKey, finalResult);
   return finalResult;
 }
 
