@@ -607,7 +607,7 @@ export function DataGrid(props: DataGridProps) {
       <div
         ref={scrollerRef}
         className="mutiny-grid-scroller"
-        style={{ height: viewport.height }}
+        style={{ height }}
         onScroll={(e) => {
           const t = e.currentTarget;
           setScroll((s) => (s.top === t.scrollTop && s.left === t.scrollLeft ? s : { top: t.scrollTop, left: t.scrollLeft }));
