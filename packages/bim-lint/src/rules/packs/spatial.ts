@@ -1,5 +1,6 @@
 import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partBaseMm, partClearances, partSweep, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { sweepHasReach, sweptEnclosure } from "../../clearance-reach";
+import { openingKeepOutZones, type Opening } from "@permitzip/bim-kernel";
 import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { convexHull2, sweepWitnessPieces } from "../../shapes";
@@ -24,7 +25,7 @@ export const INCOMPLETE_TRAVEL_COVERAGE = "Incomplete clearance coverage";
 const NOT_SOLID: ReadonlySet<LinkedKind> = new Set(["space", "opening", "covering"]);
 
 /** The zone as a solid, pulled in by the tolerance on every side so touching its floor or the part's face doesn't count. */
-function zoneSolid(z: PlacedClearance, tolMm: number): { convex: Convex; box: Aabb } | null {
+function zoneSolid(z: Pick<PlacedClearance, "corners" | "bottomMm" | "topMm">, tolMm: number): { convex: Convex; box: Aabb } | null {
   const [c0, c1, , c3] = z.corners;
   const len = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(b.x - a.x, b.y - a.y);
   const lu = len(c0, c1);
@@ -47,7 +48,7 @@ function depthOf(z: PlacedClearance): number {
 
 function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[] {
   return ctx.bodiesNear(box).filter((b) => {
-    if (b.elementId === part.id) return false;
+    if (b.elementId === part.id || b.kind === "roof") return false;
     if (b.linked) return ctx.config.include_linked && !(b.linkedKind && NOT_SOLID.has(b.linkedKind));
     if (b.elementId === null) return false;
     const el = ctx.model.elements[b.elementId];
@@ -215,22 +216,48 @@ function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartType
   }
 }
 
+function checkOpeningZones(ctx: RuleContext, opening: Opening): void {
+  for (const zone of openingKeepOutZones(ctx.model, opening)) {
+    const solid = zoneSolid(zone, 0);
+    if (!solid) continue;
+    for (const body of ctx.bodiesNear(solid.box)) {
+      if (body.elementId === opening.id || body.elementId === opening.hostId) continue;
+      if (body.linked && (!ctx.config.include_linked || (body.linkedKind && NOT_SOLID.has(body.linkedKind)))) continue;
+      const hit = measurePair([solid.convex], body.pieces(), 0);
+      if (hit.kind !== "overlap" || hit.depthMm <= ctx.config.tolerance_in * MM_PER_IN) continue;
+      const [a, , c] = zone.corners;
+      const obstacle = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId!);
+      ctx.emit({
+        rule: "clearance-intrusion", severity: "warning", subject: zone.id,
+        elementIds: body.elementId ? [opening.id, body.elementId] : [opening.id],
+        ...(body.linked ? { linked: [body.linked] } : {}),
+        at: { level: ctx.levelNameOf(opening), x_ft: feet((a.x + c.x) / 2), y_ft: feet((a.y + c.y) / 2), z_ft: feet(zone.bottomMm) },
+        message: clip(`${obstacle} is ${lengthText(hit.depthMm, unitSystemOf(ctx.model))} into ${ctx.name(opening.id)}'s ${zone.name.toLowerCase()}.`),
+      });
+    }
+  }
+}
+
 export const clearanceRules: readonly RuleDef[] = [
   {
     id: "clearance-intrusion",
     version: 1,
     pack: "clearance",
     severity: "error",
-    title: "Something inside a part's service, combustible, economizer or NEC 110.26 working clearance",
+    title: "Something inside a part's clearance or an opening's fixed keep-out zone",
     scope: "element",
-    kinds: ["part"],
+    kinds: ["part", "opening"],
     available: (ctx) => {
       for (const el of elementsOfKind(ctx.model.elements, "part_type", "part")) {
         if ((el.kind === "part_type" && (el.definition.clearances?.length || el.definition.positions?.length)) || (el.kind === "part" && el.clearances)) return null;
       }
-      return "No part in this model has clearance zones yet (part editor › Clearances, Properties › Clearances, or bim_set_clearances)";
+      for (const opening of elementsOfKind(ctx.model.elements, "opening")) {
+        if (openingKeepOutZones(ctx.model, opening).length) return null;
+      }
+      return "No part or opening in this model has clearance zones yet";
     },
     run: (ctx, el) => {
+      if (el.kind === "opening") return checkOpeningZones(ctx, el);
       if (el.kind !== "part" || el.planned !== undefined) return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const owner = ctx.name(el.id);
