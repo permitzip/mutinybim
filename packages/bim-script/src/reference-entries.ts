@@ -3766,9 +3766,9 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     name: "Pipe routing",
     task: "pipe routing",
     summary: "A drain sized by the plumbing code, then routed with its slope.",
-    steps: ["ctx.calc plumbing.size_drain (name the edition); routes.along with routes.pipe at that size and the slope; routes.connectInto for many fixtures at once."],
-    uses: ["ctx.calc", "routes.along", "routes.pipe", "routes.connectInto"],
-    topics: ["route pipe", "pipe", "drain", "sanitary", "pipe routing", "size a drain"],
+    steps: ["ctx.calc plumbing.size_drain (name the edition); routes.along with routes.pipe at that size and the slope; routes.connectInto for many fixtures at once.", 'Use documents.tag with fields: ["pipe.flow"] to show the load carried towards the lowest open end of a sanitary drain. See the plumbing-riser example.'],
+    uses: ["ctx.calc", "routes.along", "routes.pipe", "routes.connectInto", "documents.tag"],
+    topics: ["route pipe", "pipe", "drain", "sanitary", "pipe routing", "size a drain", "pipe.flow", "sanitary tag", "drainage fixture units", "DFU", "outfall"],
     example: route(DRAIN),
   },
   {
