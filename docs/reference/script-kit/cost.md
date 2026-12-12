@@ -14,7 +14,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native amount beside a pinned currency view.
 - [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
-- [`cost.priceDelta`](#costpricedelta): Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.
+- [`cost.priceDelta`](#costpricedelta): Price changes privately.
 - [`cost.takeoff`](#costtakeoff): Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC).
 - [`cost.reconcile`](#costreconcile): Compare exact approved budget and detailed estimate snapshots with the same scope and currency.
 - [`cost.reportDigest`](#costreportdigest): Pin a retained structured cost report's canonical JSON on the source side.
@@ -354,24 +354,46 @@ export default defineScript({
 
 ## cost.priceDelta
 
-Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.
+Price changes privately. Supply classification separately from size. Rows without it need an exact group match or appear in noRate. Pass undefined for the pack set to use only the supplied books.
 
 ```ts
-priceDelta(deltas: readonly QuantityDelta[], set: PackSet, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta
+priceDelta(deltas: readonly QuantityDelta[], set: PackSet | undefined, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta
 ```
 
-Topics: cost, change order, delta, quantity delta, 5d
+Topics: cost, change order, delta, quantity delta, 5d, classification, size
 
 <details><summary>Example script</summary>
 
 ```ts
-import { cost, defineScript } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- sized-delta-pricing
+import { cost, defineScript, type CostSourceDef } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
   reads: {},
   parameters: {},
   run(ctx) {
-    ctx.report("Delta pricing helper ready", typeof cost.priceDelta);
+    const classification = { system: "firm:cost_codes", code: "PL" };
+    const book: CostSourceDef = {
+      id: "estimate",
+      party: { kind: "gc", id: "gc-1", label: "Sample GC" },
+      basis: "estimate",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" },
+      rates: () => [{
+        classification, measure: "qto.length", per: "ft", unitRate: { minor: 1500, currency: "USD" },
+        provenance: { ownedBy: { party: "gc-1" }, source: "Sample rates", date: "2026-12-01" },
+      }],
+    };
+    // The group alone cannot distinguish a literal PL|2210 from PL sized 2210.
+    const row = { group: "code:firm:cost_codes:PL|2210", measure: "qto.length", delta: 40, unit: "ft" };
+    const priced = cost.priceDelta([
+      { ...row, classification, label: "PL size 2210" },
+      { ...row, label: "Legacy PL|2210" },
+    ], undefined, book.id, book.party.id, [book]);
+    ctx.report("Change order", { coverage: priced.coverage, total: priced.total, unpriced: priced.noRate });
   },
 });
 ```

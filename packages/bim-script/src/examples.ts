@@ -116,6 +116,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
   },
   {
+    name: "sized-delta-pricing",
+    title: "Price a sized change order line",
+    builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",
+    topics: ["cost", "change order", "quantity delta", "classification", "size"],
+  },
+  {
     name: "budget-reconciliation",
     title: "Budget and estimate reconciliation",
     builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",

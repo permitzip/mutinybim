@@ -267,19 +267,10 @@ export default defineScript({
   },
   {
     name: "cost.priceDelta",
-    summary: "Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.",
-    signature: "priceDelta(deltas: readonly QuantityDelta[], set: PackSet, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta",
-    topics: ["cost", "change order", "delta", "quantity delta", "5d"],
-    example: `import { cost, defineScript } from "@permitzip/bim-script";
-export default defineScript({
-  kind: "layout",
-  reads: {},
-  parameters: {},
-  run(ctx) {
-    ctx.report("Delta pricing helper ready", typeof cost.priceDelta);
-  },
-});
-`,
+    summary: "Price changes privately. Supply classification separately from size. Rows without it need an exact group match or appear in noRate. Pass undefined for the pack set to use only the supplied books.",
+    signature: "priceDelta(deltas: readonly QuantityDelta[], set: PackSet | undefined, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta",
+    topics: ["cost", "change order", "delta", "quantity delta", "5d", "classification", "size"],
+    example: KIT_EXAMPLE_SOURCES["sized-delta-pricing"]!,
   },
   {
     name: "cost.takeoff",

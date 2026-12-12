@@ -647,6 +647,8 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("Open data cable tray");
         expect(plainSvg).toContain("Liquid cooling supply");
+        expect(plainSvg).toContain("Remove chilled-water header");
+        expect(plainSvg).toContain("-$4,800.00");
       }
       if (sh.number === "G-902") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
