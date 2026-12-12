@@ -4407,6 +4407,10 @@ export interface CameraPathSpecInput {
   readonly id?: string; readonly name: string; readonly fps?: number; readonly loop?: boolean;
   readonly keyframes: readonly CameraPathKeyframeInput[];
 }
+export interface MaterialUvInput {
+  readonly scaleU?: number; readonly scaleV?: number;
+  readonly offsetU?: number; readonly offsetV?: number; readonly rotationDeg?: number;
+}
 export interface CameraPath {
   readonly id: string; readonly name: string; readonly fps: number; readonly loop: boolean;
   readonly keyframes: readonly {

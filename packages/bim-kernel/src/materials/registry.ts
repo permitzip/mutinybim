@@ -4,6 +4,7 @@ import type { BimElement, MaterialLayerSet, ModelState } from "../types";
 import { isCoreElement } from "../elements/feature";
 import { elementTypeValue } from "../elements/types";
 import {
+  DEFAULT_MATERIAL_UV_TRANSFORM,
   MATERIAL_BOTTOM_ID_KEY,
   MATERIAL_EXTERIOR_ID_KEY,
   MATERIAL_ID_KEY,
@@ -11,7 +12,13 @@ import {
   MATERIAL_LAYER_SET_POINT,
   MATERIAL_POINT,
   MATERIAL_TOP_ID_KEY,
+  MATERIAL_UV_OFFSET_U_KEY,
+  MATERIAL_UV_OFFSET_V_KEY,
+  MATERIAL_UV_ROTATION_DEG_KEY,
+  MATERIAL_UV_SCALE_U_KEY,
+  MATERIAL_UV_SCALE_V_KEY,
   type MaterialDef,
+  type MaterialUvTransform,
 } from "./contract";
 
 interface MaterialLookupIndex {
@@ -258,5 +265,62 @@ export function resolveElementFaceMaterials(
     interior: interior ?? primary,
     top: top ?? primary,
     bottom: bottom ?? primary,
+  };
+}
+
+function resolveNumericKey(
+  model: Pick<ModelState, "elements">,
+  el: BimElement,
+  key: string,
+): number | undefined {
+  const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
+  const direct = directValues?.[key];
+  if (typeof direct === "number" && Number.isFinite(direct)) return direct;
+  if (isCoreElement(el) && el.typeId !== undefined) {
+    let ref = elementTypeValue(model.elements, el, key);
+    if (ref === undefined) {
+      const type = model.elements[el.typeId];
+      if (isCoreElement(type)) ref = type.values?.[key];
+    }
+    if (typeof ref === "number" && Number.isFinite(ref)) return ref;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve per-element (falling back to element-type) UV texture transform overrides.
+ * Scales are clamped to `[0.05, 100]` to avoid degenerate texture matrices.
+ */
+export function resolveElementMaterialUvTransform(
+  model: Pick<ModelState, "elements">,
+  el: BimElement,
+): MaterialUvTransform {
+  const rawScaleU = resolveNumericKey(model, el, MATERIAL_UV_SCALE_U_KEY);
+  const rawScaleV = resolveNumericKey(model, el, MATERIAL_UV_SCALE_V_KEY);
+  const rawOffsetU = resolveNumericKey(model, el, MATERIAL_UV_OFFSET_U_KEY);
+  const rawOffsetV = resolveNumericKey(model, el, MATERIAL_UV_OFFSET_V_KEY);
+  const rawRot = resolveNumericKey(model, el, MATERIAL_UV_ROTATION_DEG_KEY);
+  if (
+    rawScaleU === undefined &&
+    rawScaleV === undefined &&
+    rawOffsetU === undefined &&
+    rawOffsetV === undefined &&
+    rawRot === undefined
+  ) {
+    return DEFAULT_MATERIAL_UV_TRANSFORM;
+  }
+  const clampScale = (v: number | undefined): number =>
+    v === undefined ? 1 : Math.min(100, Math.max(0.05, v));
+  const wrapRot = (v: number | undefined): number => {
+    if (v === undefined) return 0;
+    const mod = ((v % 360) + 360) % 360;
+    return mod > 180 ? mod - 360 : mod;
+  };
+  return {
+    scaleU: clampScale(rawScaleU),
+    scaleV: clampScale(rawScaleV),
+    offsetU: rawOffsetU ?? 0,
+    offsetV: rawOffsetV ?? 0,
+    rotationDeg: wrapRot(rawRot),
   };
 }

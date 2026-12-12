@@ -3534,6 +3534,13 @@ export default defineScript({
     example: layout(`    const path = rendering.cameraPath(ctx, {\n      name: "Campus Golden Hour Orbit",\n      fps: 30,\n      keyframes: [\n        { timeSec: 0, eye: [units.m(24), units.m(-14), units.m(7)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 14, useSolarTime: true } },\n        { timeSec: 6, eye: [units.m(18), units.m(-18), units.m(5)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 17.5, useSolarTime: true } },\n      ],\n    });\n    ctx.report("Camera path", path);`, "{}"),
     topics: ["rendering", "flythrough", "cameraPath", "video", "animation", "keyframe", "walkthrough", "orbit"],
   },
+  {
+    name: "rendering.setMaterialUv",
+    summary: "Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.",
+    signature: "setMaterialUv(ctx: ScriptContext, elementIds: string | readonly string[], uv: MaterialUvInput | null): void",
+    example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const wallId = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setMaterialUv(ctx, [wallId], { scaleU: 1.5, scaleV: 1.5, offsetU: 0.25, rotationDeg: 0 });`, "{ levels: true }"),
+    topics: ["rendering", "uv", "texture", "scale", "offset", "rotation", "tile", "brick", "material"],
+  },
 ];
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
