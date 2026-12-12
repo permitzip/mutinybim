@@ -15,13 +15,17 @@ import {
   type AuditPricingIntegrityOptions,
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
+  type PricedDelta,
   type PricedTakeoff,
   type PriceTakeoffOptions,
   type PricingBaseline,
   type PricingIntegrityAudit,
+  type QuantityDelta,
+  type ReaderCostSources,
   type ReaderParty,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
+import { PackSet } from "@permitzip/bim-kernel/packs";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onWorking } from "./working";
 
@@ -84,8 +88,10 @@ export const cost = {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
     }
   },
-  /** Price revision-to-revision quantity deltas privately per party for change orders. */
-  priceDelta: priceQuantityDeltas,
+  /** Scripts can pass undefined for the pack set to price with only their supplied books. */
+  priceDelta(deltas: readonly QuantityDelta[], set: PackSet | undefined, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta {
+    return priceQuantityDeltas(deltas, set ?? PackSet.create([]), sourceId, reader, extra);
+  },
   /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {
     try {
