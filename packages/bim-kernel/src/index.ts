@@ -131,6 +131,7 @@ export * from "./organization/commands";
 export * from "./organization/setup";
 export * from "./organization/interop";
 export * from "./site";
+export * from "./site-context-ingestion";
 export * from "./solar";
 export * from "./work-frame";
 export * from "./commands/site";

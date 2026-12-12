@@ -7,7 +7,7 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import { Check, ChevronDown, Compass, Focus, RefreshCw, Sparkles, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, ingestDemGridToLocalPoints, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type Command, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
 import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
 import { useRenderExportController } from './lighting/useRenderExportController'
@@ -136,6 +136,7 @@ const SheetBlockFreshnessChip = dynamic(() => import('./blocks/SheetBlockFreshne
 const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m) => m.VersionsDialog), { ssr: false })
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
 const RenderExportDialog = dynamic(() => import('./lighting/RenderExportDialog').then((m) => m.RenderExportDialog), { ssr: false })
+const SiteContextImportDialog = dynamic(() => import('./lighting/SiteContextImportDialog').then((m) => m.SiteContextImportDialog), { ssr: false })
 const AssetLibraryDialog = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryDialog), { ssr: false })
 const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay').then((m) => m.CropBox3dOverlay), {
   ssr: false,
@@ -5531,6 +5532,80 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     {...renderExport}
                     disabled={!viewer}
                     className="bg-background/95 shadow-xs"
+                  />
+                  <SiteContextImportDialog
+                    disabled={!canEdit || !model}
+                    initialOrigin={model ? siteOriginFromElement(siteOf(model)) : null}
+                    siteContextPort={host.data.siteContext}
+                    className="bg-background/95 shadow-xs"
+                    onApply={(payload) => {
+                      if (!canEdit || !model) return
+                      const currentSite = siteOf(model)
+                      const prevCtx = currentSite.visualContext ?? {}
+                      const nextOrigin = {
+                        latitudeDeg: payload.latitudeDeg,
+                        longitudeDeg: payload.longitudeDeg,
+                        trueNorthDeg: payload.trueNorthDeg,
+                        elevationMm: payload.elevationMm ?? currentSite.location?.elevationMm ?? 0,
+                        basePointMm: { x: currentSite.basePoint.x, y: currentSite.basePoint.y },
+                      }
+                      const cmds: Command[] = [
+                        {
+                          type: 'set_site_location',
+                          location: {
+                            ...currentSite.location,
+                            latitudeDeg: payload.latitudeDeg,
+                            longitudeDeg: payload.longitudeDeg,
+                            ...(payload.elevationMm !== undefined ? { elevationMm: payload.elevationMm } : {}),
+                          },
+                        },
+                        {
+                          type: 'set_true_north',
+                          angleDeg: payload.trueNorthDeg,
+                        },
+                        {
+                          type: 'set_site_visual_context',
+                          imageryDrape: payload.visualContextPatch.imageryDrape ?? prevCtx.imageryDrape ?? null,
+                          surroundingMassing: (payload.visualContextPatch.surroundingMassing ?? prevCtx.surroundingMassing ?? []).map((m) => ({
+                            ...m,
+                            outline: [...m.outline],
+                          })),
+                          scatterGroups: (prevCtx.scatterGroups ?? []).map((g) => ({
+                            ...g,
+                            instances: [...g.instances],
+                          })),
+                        },
+                      ]
+                      if (payload.demGrid) {
+                        const sampled = ingestDemGridToLocalPoints(payload.demGrid, nextOrigin, { maxGridDim: 20 })
+                        if (sampled.points.length >= 3) {
+                          cmds.push({
+                            type: 'civil.build_grading_surface',
+                            id: 'dem-existing-ground',
+                            name: 'Existing Ground (DEM)',
+                            role: 'existing',
+                            spotPoints: sampled.points.map((p) => ({
+                              id: p.id,
+                              xMm: p.xMm,
+                              yMm: p.yMm,
+                              elevationMm: p.elevationMm,
+                            })),
+                          } as unknown as Command)
+                        }
+                      }
+                      const err = submitWithUndo(
+                        { type: 'batch_edits', label: 'Import georeferenced site context', commands: cmds } as unknown as SubmittalCommand,
+                        'Import georeferenced site context',
+                      )
+                      if (err) {
+                        toast.error(err)
+                      } else {
+                        const bldgCount = payload.visualContextPatch.surroundingMassing?.length ?? 0
+                        toast.success(
+                          `Applied georeferenced site context (${bldgCount} buildings${payload.demGrid ? ' + DEM terrain' : ''}).`,
+                        )
+                      }
+                    }}
                   />
                   <Button
                     type="button"
