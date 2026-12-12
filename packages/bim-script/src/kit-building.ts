@@ -1343,6 +1343,53 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
+  /** A round pile (`struct.pile`) of `diameter`, its top at `level` (plus optional `baseOffset`), running down by `length`; returns its id. */
+  pile(
+    ctx: ScriptContext,
+    spec: {
+      readonly level: string;
+      readonly at: PlanPoint;
+      readonly diameter: Measure;
+      readonly length?: Measure;
+      readonly baseOffset?: Measure;
+      readonly mark?: string;
+      readonly label?: string;
+      readonly typeId?: string;
+      readonly material?: string;
+      readonly values?: Readonly<Record<string, number | string | boolean>>;
+      readonly id?: string;
+    },
+  ): string {
+    const diameterMm = mm(spec.diameter, "Pile diameter");
+    if (!(diameterMm > 0)) throw new Error("Pile diameter must be more than zero. Give the pile's width across, for example units.in(16).");
+    const lengthMm = spec.length !== undefined ? mm(spec.length, "Pile length") : undefined;
+    if (lengthMm !== undefined && !(lengthMm > 0)) throw new Error("Pile length must be more than zero. Give the length from its top to its tip, for example units.ft(30).");
+    const mergedValues =
+      spec.material || spec.values || lengthMm !== undefined || spec.mark
+        ? {
+            ...(spec.values ?? {}),
+            ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
+            ...(lengthMm !== undefined ? { "struct.pile_length_mm": lengthMm } : {}),
+            ...(spec.mark ? { mark: spec.mark } : {}),
+          }
+        : undefined;
+    const command: CreateElement = {
+      type: "create_element",
+      elementId: spec.id ?? ctx.id("pile"),
+      levelId: levelOf(ctx, spec.level),
+      kind: "component",
+      category: "pile",
+      classId: "struct.pile",
+      placement: { kind: "point", position: planMm(spec.at, "Pile point") },
+      ...(spec.typeId ? { typeId: spec.typeId } : {}),
+      ...(spec.label ? { label: spec.label } : {}),
+      ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Pile offset") } : {}),
+      size: { widthMm: diameterMm, depthMm: diameterMm },
+      ...(mergedValues ? { values: mergedValues } : {}),
+    };
+    ctx.edit(command);
+    return command.elementId;
+  },
   /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. */
   curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string {
     const { from, to, values, material, mullionMaterial, ...rest } = spec;

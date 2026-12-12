@@ -322,6 +322,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     ]));
   }, 120_000);
 
+  it("piles-and-pile-caps: a column on a pile cap over four piles, written as IfcFooting PILE_CAP and IfcPile", async () => {
+    const { model: m, label } = await run("piles-and-pile-caps");
+    const components = ofKind(m, "component");
+    expect(components.filter((c) => field<string>(c, "classId") === "struct.pile_cap")).toHaveLength(1);
+    expect(components.filter((c) => field<string>(c, "category") === "pile")).toHaveLength(4);
+    expect(ofKind(m, "column")).toHaveLength(1);
+    expect(label).toBe("Put a column on a pile cap over four piles");
+    const file = readStep(exportIfc({ model: m, project: { id: "piles-and-pile-caps", name: "Piles" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file)).toMatchObject({ IFCPILE: 4, IFCFOOTING: 1, IFCCOLUMN: 1 });
+    const footing = [...file.entities.values()].find((e) => e.type === "IFCFOOTING");
+    expect(footing?.args[8]).toEqual({ kind: "enum", value: "PILE_CAP" });
+  }, 120_000);
+
   it("rooftop-unit: the unit on the roof, ducts sized from airflow down into the rooms, tagged, and scheduled", async () => {
     const { model: m, label } = await run("rooftop-unit");
     const unit = ofKind(m, "part").find((p) => field<string>(p, "mark") === "RTU-1");

@@ -1142,10 +1142,17 @@ export default defineScript({
   },
   {
     name: "building.footing",
-    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; returns its id.",
+    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles. Returns its id.",
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
-    topics: ["footing", "foundation", "pad footing", "concrete", "structure"],
+    topics: ["footing", "foundation", "pad footing", "pile cap", "concrete", "structure"],
+  },
+  {
+    name: "building.pile",
+    summary: "A round pile (`struct.pile`, IfcPile) of `diameter` at `at`, its top at `level` plus `baseOffset`, running down by `length` (20 ft when not given), with `mark`. Make its cap with `building.footing` and `classId: \"struct.pile_cap\"`. Returns its id.",
+    signature: "pile(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly diameter: Measure; readonly length?: Measure; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
+    example: layout(`    building.pile(ctx, { level: "L1", at: { x: units.ft(15), y: units.ft(11) }, diameter: units.in(16), length: units.ft(40), baseOffset: units.in(-41), mark: "P1" });`),
+    topics: ["pile", "piles", "pile cap", "deep foundation", "foundation", "drilled shaft", "concrete", "structure"],
   },
   {
     name: "building.curtainWall",

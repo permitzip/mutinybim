@@ -1449,6 +1449,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const rawThick = elementTypeValue(els, el, "struct.footing_thickness_mm");
         const thickMm = typeof rawThick === "number" && Number.isFinite(rawThick) && rawThick > 0 ? rawThick : 18 * 25.4;
         body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: -thickMm }, { x: el.size.x / 2, y: el.size.y / 2, z: 0 });
+      } else if (el.kind === "component" && el.category === "pile" && el.size.x > 0) {
+        // A round shaft, its width as its diameter, from its top down by its length (20 ft when none is given).
+        const rawLength = elementTypeValue(els, el, "struct.pile_length_mm");
+        const lengthMm = typeof rawLength === "number" && Number.isFinite(rawLength) && rawLength > 0 ? rawLength : 20 * 304.8;
+        body = geo.sweep({ x: 0, y: 0, z: -lengthMm }, { x: 0, y: 0, z: 0 }, { diameter: el.size.x });
       }
       const mark = stringField(el, "mark") ?? (el.kind !== "load_point" && "values" in el && el.values && typeof el.values.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       // A record's own name (a grading surface's "Existing Grade") after its mark and label.
@@ -1478,7 +1483,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const material = pipeMaterialOf(el.size);
       const spec = specOfSize(el.size);
       materialName = spec?.materialId === material.id ? spec.name : material.label;
-    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && el.category === "footing")) {
+    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && (el.category === "footing" || el.category === "pile"))) {
       const materialId = elementTypeValue(els, el, MATERIAL_ID_KEY);
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
       else if (typeof materialId === "string" && materialId.trim()) materialName = materialOf(materialId)?.name ?? materialId;

@@ -196,10 +196,10 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
-| Bodies by class | 3 |
+| Bodies by class | 5 |
 | Calculations | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 9 |
+| Element classes | 11 |
 | Field providers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |

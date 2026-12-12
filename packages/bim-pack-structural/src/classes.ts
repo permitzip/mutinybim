@@ -14,4 +14,6 @@ export const STRUCTURAL_CLASSES: readonly PackClass[] = [
   { id: "struct.beam", label: "Beams", discipline: "structure", ifc: { entity: "IfcBeam" }, recognize: { elementKinds: ["beam"] }, drawsUnder: "structure" },
   // The AEC library's row of the same id (Structural's library rows) replaces it with the same content.
   { id: "struct.footing", label: "Footings", discipline: "structure", ifc: { entity: "IfcFooting" }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "footing" }] }, drawsUnder: "structure" },
+  // Piles are new: they go last, so the rows above keep their order.
+  { id: "struct.pile", label: "Piles", discipline: "structure", ifc: { entity: "IfcPile", predefinedType: "NOTDEFINED", typeEntity: "IfcPileType" }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "pile" }] }, drawsUnder: "structure" },
 ];

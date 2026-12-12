@@ -187,6 +187,8 @@ export function showcaseDataHall(): readonly Command[] {
       const colId = `col-dh-${gx.key}-${gy.key}`;
       const ftgId = `ftg-dh-${gx.key}-${gy.key}`;
       const isCornerOrEdge = gx.key === "D1" || gx.key === "D6" || gy.key === "DA" || gy.key === "DD";
+      // Column D3-DC stands on a pile cap over four 16" piles, 40'-0" long (idea bank #78); the rest on pad footings.
+      const onPiles = gx.key === "D3" && gy.key === "DC";
       shellStageIds.push(colId, ftgId);
       structCmds.push(
         {
@@ -210,15 +212,35 @@ export function showcaseDataHall(): readonly Command[] {
           levelId: "L1",
           kind: "component",
           category: "footing",
-          classId: "struct.footing_pad",
+          classId: onPiles ? "struct.pile_cap" : "struct.footing_pad",
           typeId: isCornerOrEdge ? "type-ftg-5x5" : "type-ftg-6x6",
-          label: isCornerOrEdge ? "5'-0\" x 5'-0\" x 1'-6\" Footing" : "6'-0\" x 6'-0\" x 1'-6\" Footing",
+          label: onPiles ? "6'-0\" x 6'-0\" Pile Cap" : isCornerOrEdge ? "5'-0\" x 5'-0\" x 1'-6\" Footing" : "6'-0\" x 6'-0\" x 1'-6\" Footing",
           placement: { kind: "point", position: pt(gx.x, gy.y) },
           size: { widthMm: Math.round((isCornerOrEdge ? 5 : 6) * FT), depthMm: Math.round((isCornerOrEdge ? 5 : 6) * FT), heightMm: Math.round(1.5 * FT) },
           baseOffsetMm: -Math.round(1.5 * FT),
           values: { mark: `FD-${gx.key}${gy.key}` },
         },
       );
+      if (onPiles) {
+        // Each pile's top 6" into the cap: the cap's top is 1'-6" down and its type makes it 20" deep.
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], i) => {
+          const pileId = `pile-dh-${gx.key}-${gy.key}-${i + 1}`;
+          shellStageIds.push(pileId);
+          structCmds.push({
+            type: "create_element",
+            elementId: pileId,
+            levelId: "L1",
+            kind: "component",
+            category: "pile",
+            classId: "struct.pile",
+            label: "16\" Pile",
+            placement: { kind: "point", position: pt(gx.x + (sx ?? 0) * 21 * IN, gy.y + (sy ?? 0) * 21 * IN) },
+            size: { widthMm: Math.round(16 * IN), depthMm: Math.round(16 * IN) },
+            baseOffsetMm: -Math.round(32 * IN),
+            values: { mark: `PD-${gx.key}${gy.key}-${i + 1}`, "struct.pile_length_mm": Math.round(40 * FT) },
+          });
+        });
+      }
     }
   }
 

@@ -240,6 +240,7 @@ function findSeg(
 const STRUCT_HIDE_OTHER = {
   "struct.beam": { visible: false },
   "struct.footing": { visible: false },
+  "struct.pile": { visible: false },
   "struct.roof_deck": { visible: false },
 } as const;
 
@@ -472,6 +473,7 @@ const STRUCT_FND_HIDE = {
 const STRUCT_FRAMING_HIDE = {
   ...STRUCT_FND_HIDE,
   "struct.footing": { visible: false },
+  "struct.pile": { visible: false },
   "mep.mechanical_equipment": { visible: true, halftone: true },
 } as const;
 

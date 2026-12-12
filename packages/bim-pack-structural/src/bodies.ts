@@ -14,6 +14,9 @@ import { sectionById } from "./sections";
  * - Pad footings (`struct.footing_pad`): concrete pad footing prism extending
  *   below its top-of-footing elevation by `struct.footing_thickness_mm`
  *   (default 18" = 457.2 mm).
+ * - Pile caps (`struct.pile_cap`): drawn as a pad footing is.
+ * - Piles (`struct.pile`): a 16-sided round shaft from its top down by
+ *   `struct.pile_length_mm` (default 20 ft = 6096 mm).
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -158,4 +161,36 @@ export const PAD_FOOTING_BODY: ClassSolidsRow = {
   },
 };
 
-export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PAD_FOOTING_BODY];
+/** A pile cap is drawn as a pad footing is: a concrete block below its top by `struct.footing_thickness_mm`. */
+export const PILE_CAP_BODY: ClassSolidsRow = { ...PAD_FOOTING_BODY, classId: "struct.pile_cap", label: "Concrete pile cap" };
+
+/** Length of a pile with no `struct.pile_length_mm`, mm (20 ft). */
+export const DEFAULT_PILE_LENGTH_MM = 20 * 304.8;
+const PILE_SIDES = 16;
+
+/**
+ * Piles (`struct.pile`): a round shaft of the element's width as its diameter, from its top (the level plus its
+ * offset) down by `struct.pile_length_mm`.
+ */
+export const PILE_BODY: ClassSolidsRow = {
+  classId: "struct.pile",
+  label: "Pile",
+  solids(el, ctx) {
+    if (el.kind !== "component") return null;
+    const r = el.size.x / 2;
+    if (!(r > 0)) return null;
+    const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
+    const topZ = ctx.floorMm + offMm;
+    const raw = elementTypeValue(ctx.elements, el, "struct.pile_length_mm");
+    const lengthMm = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PILE_LENGTH_MM;
+    const c = el.position;
+    const outline: Vec2[] = [];
+    for (let i = 0; i < PILE_SIDES; i++) {
+      const a = (2 * Math.PI * i) / PILE_SIDES;
+      outline.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
+    }
+    return [{ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: topZ - lengthMm, z1: topZ } }];
+  },
+};
+
+export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PAD_FOOTING_BODY, PILE_CAP_BODY, PILE_BODY];
