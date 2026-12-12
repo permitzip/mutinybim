@@ -516,7 +516,8 @@ Write valid `documents.schedule` columns and formula expressions on the first tr
 1. Inspect exact class IDs and field paths first with `documents.scheduleFields(ctx)` (lists all classes) and `documents.scheduleFields(ctx, ["mep.plumbing_fixture"])` (lists that class's fields and relationships).
 2. For `classes` schedules, each entry in `columns` is either a plain field-path string (`"mark"`, `"type_name"`, `"own.dfu"`) OR a full `ScheduleColumn` object `{ id, kind, ... }` — never `{ field: "..." }`.
 3. Formula columns (`kind: "formula"`) MUST wrap field paths in curly braces inside `expression` (e.g. `expression: "{own.mbh} * 1000"` or `expression: "{area} * 2"`) and respect dimensional units; bare unbraced names fail formula compilation.
-4. For simple single-category lists (`plumbing_fixture`, `mechanical_equipment`, `pipe`, `duct`), pass `{ name, category, columns: ["mark", "type_name", "level"] }` with plain string column names.
+4. For Fahrenheit rounding, use `degF` for a standalone absolute temperature and `delta_degF` for a difference. In `round(72.5 degF, 1 °F)` the step is a difference and the result is 73 °F. Use explicit differences in conditional steps, such as `if(true, 1 delta_degF, 2 delta_degF)`.
+5. For simple single-category lists (`plumbing_fixture`, `mechanical_equipment`, `pipe`, `duct`), pass `{ name, category, columns: ["mark", "type_name", "level"] }` with plain string column names.
 
 Uses: `documents.scheduleFields`, `documents.schedule`, `documents.scheduleRows`
 
