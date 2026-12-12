@@ -53,6 +53,8 @@ export function linkedMoveBounds(
   }
   return rows;
 }
+/** Host-independent order: the basis hash must not depend on the runtime's locale collation. */
+const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export interface MoveUncertainty {
   readonly obstacleId: string;
   readonly reason: string;
@@ -265,7 +267,7 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
  * continue to use the saved model, including when parked at the other end. */
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
   const obstacleBodies: [string, Body][]=[];
-  const native = elementValues(model.elements).sort((a,b)=>a.id.localeCompare(b.id));
+  const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
   const levels = native.filter(e => e.kind === "level");
   const elevations = new Map<string, number | null>();
@@ -343,9 +345,9 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     }
     for(const [enterMm,exitMm] of merged) contacts.push({obstacleId:id,enterMm,exitMm});
   }
-  contacts.sort((a,b)=>a.enterMm-b.enterMm || a.obstacleId.localeCompare(b.obstacleId));
+  contacts.sort((a,b)=>a.enterMm-b.enterMm || byCodePoint(a.obstacleId,b.obstacleId));
   const first=contacts[0]?.enterMm;
-  unresolvedEvidence.sort((a,b)=>a.earliestPossibleMm-b.earliestPossibleMm || a.obstacleId.localeCompare(b.obstacleId));
+  unresolvedEvidence.sort((a,b)=>a.earliestPossibleMm-b.earliestPossibleMm || byCodePoint(a.obstacleId,b.obstacleId));
   const uncertainty=unresolvedEvidence[0]?.earliestPossibleMm ?? Infinity;
   const distanceMm=Math.min(first??length,uncertainty);
   const witnessIds=[...new Set(contacts.filter(c=>c.enterMm===distanceMm).map(c=>c.obstacleId))];

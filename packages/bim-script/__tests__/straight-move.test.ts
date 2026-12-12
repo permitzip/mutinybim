@@ -266,3 +266,19 @@ describe("link inventory never defaults to Clear", () => {
     expect(checkStraightMove(m, request, verified).basis).not.toEqual(a.basis);
   });
 });
+
+it("geometryKey does not depend on the host's collation", () => {
+  const base = bay(400);
+  const post = base.elements.post!;
+  // Ids that a Danish collation orders differently from code points (E11).
+  const m = { ...base, elements: { ...base.elements, ...Object.fromEntries(["aa-post", "ab-post", "z-post"].map(id => [id, { ...post, id }])) } };
+  const plain = checkStraightMove(m, request, NATIVE_ONLY);
+  const original = String.prototype.localeCompare;
+  try {
+    // Stand in for a Danish-locale host, where "aa" sorts after "z".
+    String.prototype.localeCompare = function (this: string, that: string) { return original.call(this, that, "da"); };
+    expect(checkStraightMove(m, request, NATIVE_ONLY).basis).toEqual(plain.basis);
+  } finally {
+    String.prototype.localeCompare = original;
+  }
+});
