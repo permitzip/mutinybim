@@ -22,7 +22,7 @@ import {
 } from "@permitzip/bim-library";
 import { bimFormulaEngine, bimUnitsCatalog } from "@permitzip/bim-library/bim-formula";
 import type { AgentSession } from "@permitzip/bim-sync";
-import { formatter, parseToSI, type DisplayOverride, type Measure } from "@permitzip/bim-units";
+import { formatter, parseToSI, type DisplayOverride, type DisplayProfile, type Measure } from "@permitzip/bim-units";
 import { ensureFirstPartyAddOns, withPinnedPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { BUILTIN_LIST_IDS, BUILTIN_LIST_LABELS, builtinListDefinition, builtinListRegistry, type BuiltinListId } from "@permitzip/bim-editor/editor/schedules/builtin-lists";
 import { baseRevision, editIdempotencyKey, editResultBody, explain, failure, notSent, target, text, withSession, type Extra, type ResolveBimCaller } from "../runtime";
@@ -216,17 +216,26 @@ function cellAt(values: ColumnValues | undefined, i: number): CellValue {
 }
 
 /**
- * A column's cell as text: the definition's unit and precision, else the profile's (the same rule the sheet prints by).
- * `units` is the model's unit system, for a schedule that names no display profile.
+ * How a quantity column shows its numbers: the definition's unit and precision, else the profile's, else the
+ * field's own unit when the profile leaves the kind out (the same rule the sheet prints by). `units` is the
+ * model's unit system, for a schedule that names no display profile. A field's own unit ("cfm" on a nameplate
+ * airflow) is where it reads from, not how the schedule shows it: a metric profile still shows that column in L/s.
  */
+function columnDisplay(column: RowSetColumn, def: ScheduleColumnDef | undefined, schedule: ScheduleDefinitionV2, units: UnitSystem): { profile: DisplayProfile; override: DisplayOverride | undefined } {
+  const profile = scheduleProfile(schedule, units);
+  const kind = column.quantityKind;
+  const unit = def?.unit ?? (kind && profile.kinds[kind] ? undefined : column.unit);
+  const precision = def?.precision ?? column.precision;
+  const override: DisplayOverride | undefined = unit || precision ? { ...(unit ? { unit } : {}), ...(precision ? { precision } : {}) } : undefined;
+  return { profile, override };
+}
+
+/** A column's cell as text, as `columnDisplay` says. */
 function cellText(column: RowSetColumn, def: ScheduleColumnDef | undefined, schedule: ScheduleDefinitionV2, units: UnitSystem): (v: CellValue) => string | null {
   const kind = column.quantityKind;
   let format: ((si: number) => string) | null = null;
   if (kind) {
-    const profile = scheduleProfile(schedule, units);
-    const unit = def?.unit ?? (profile.kinds[kind] ? undefined : column.unit);
-    const precision = def?.precision ?? column.precision;
-    const override: DisplayOverride | undefined = unit || precision ? { ...(unit ? { unit } : {}), ...(precision ? { precision } : {}) } : undefined;
+    const { profile, override } = columnDisplay(column, def, schedule, units);
     format = formatter(kind, profile, override);
   }
   return (v) => {
@@ -279,8 +288,12 @@ function windowReport(rows: RowSet, def: ScheduleDefinitionV2, only: readonly st
   };
 }
 
-/** A cell value the agent typed, in the canonical SI the engine plans with: quantities parse with their unit ("199 MBH"), a bare number reads in the unit the schedule shows. */
-function cellInput(column: RowSetColumn, def: ScheduleDefinitionV2, value: string | number | boolean | null, units: UnitSystem): { ok: true; value: CellValue } | { ok: false; reason: string } {
+/**
+ * A cell value the agent typed, in the canonical SI the engine plans with: quantities parse with their unit
+ * ("199 MBH"), and a bare number, typed as a JSON number or as text, reads in the unit bim_schedule_read shows
+ * for that column (`columnDisplay`): "10" in a column shown in feet is 10 ft, also on a metric model.
+ */
+export function cellInput(column: RowSetColumn, def: ScheduleDefinitionV2, value: string | number | boolean | null, units: UnitSystem): { ok: true; value: CellValue } | { ok: false; reason: string } {
   if (value === null || value === "") return { ok: true, value: null };
   const kind = column.quantityKind;
   if (column.valueType === "boolean" && typeof value !== "boolean") {
@@ -293,9 +306,10 @@ function cellInput(column: RowSetColumn, def: ScheduleDefinitionV2, value: strin
   }
   if (!kind) return { ok: true, value };
   try {
-    const own = def.columns.find((c) => c.id === column.id)?.unit ?? column.unit;
-    const text = typeof value === "number" && own ? `${value} ${own}` : String(value);
-    return { ok: true, value: parseToSI(text, kind, scheduleProfile(def, units)) };
+    const { profile, override } = columnDisplay(column, def.columns.find((c) => c.id === column.id), def, units);
+    const shown = override?.unit;
+    const scoped: DisplayProfile = shown ? { ...profile, kinds: { ...profile.kinds, [kind]: { ...(profile.kinds[kind] ?? { precision: { kind: "decimals", digits: 2 } }), unit: shown } } } : profile;
+    return { ok: true, value: parseToSI(String(value), kind, scoped) };
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
