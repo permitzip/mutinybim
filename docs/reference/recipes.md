@@ -651,7 +651,7 @@ Inspect wall/roof/slab/window assembly layers, thermal mass (`thermalMassMode`, 
 4. Inspect the EnergyPlus-synced envelope schedule with `mechanical.envelopeSchedule(ctx)`: review `assemblies` (`thermalMassMode`: `layered_mass | material_mass | composite_mass | no_mass | default`, `heatCapacityJPerM2K`, U/R/SHGC, ASHRAE 90.1 compliance), per-surface `surfaces` and `byOrientation` (separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal` / `orientationDisplayLabel`), and `simulationBasis` (`trueNorthDeg`, `planNorthLabel`, `epJsonDigest`).
 5. Run EnergyPlus 26.1 script-first via the `thermal` kit: compile deterministic epJSON (`thermal.compileEpJson`), export `.epJSON` artifacts (`thermal.exportEpJson`), or queue a host-executed native EnergyPlus run (`thermal.runEnergyPlus(ctx, { writeback: true })` backed by `ctx.analyze`) so verified cooling/heating loads write back cleanly as `calculationMethod: "energyplus_native"` with provenance.
 
-Uses: `building.inspectAssembly`, `building.assemblyThermal`, `building.materials`, `building.spaceBoundaries`, `building.envelopeAudit`, `building.siteLocation`, `mechanical.envelopeSchedule`, `mechanical.setSpaceThermalLoads`
+Uses: `building.inspectAssembly`, `building.assemblyThermal`, `building.materials`, `building.spaceBoundaries`, `building.envelopeAudit`, `building.siteLocation`, `mechanical.envelopeSchedule`, `mechanical.setSpaceThermalLoads`, `thermal.compileEpJson`, `thermal.exportEpJson`, `thermal.runEnergyPlus`
 
 ## Performance curves, operating schedules & composable part sections
 

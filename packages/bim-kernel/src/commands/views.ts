@@ -12,7 +12,7 @@ import { peerReads } from "../elements/feature";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE } from "../diagrams/definition";
+import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { normalizeScheduleDefinitionV2 } from "../schedules/definition";
 import {
@@ -1169,6 +1169,14 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
     !peerReads(DIAGRAM_FILTERS_FEATURE)
   ) {
     fail("Diagram filters can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated.", [viewId]);
+  }
+  if (
+    (props.diagram?.hints?.showInternalSections !== undefined ||
+      props.diagram?.hints?.showControls !== undefined ||
+      props.diagram?.hints?.systemScope !== undefined) &&
+    !peerReads(DIAGRAM_SCHEMATIC_HINTS_FEATURE)
+  ) {
+    fail("Diagram schematic hints can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated.", [viewId]);
   }
   if (props.showLineCodes !== undefined && !peerReads(VIEW_SCHEMATIC_DETAIL_FEATURE)) fail("Inline service code settings can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.symbolScale !== undefined && !peerReads(VIEW_SYMBOL_SCALE_FEATURE)) fail("View symbol scale can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);

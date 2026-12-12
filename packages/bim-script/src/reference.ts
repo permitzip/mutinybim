@@ -106,7 +106,7 @@ const UPDATED_ENTRY_OVERRIDES: ReadonlyMap<string, KitEntry> = new Map<string, K
 const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "ctx.analyze",
-    summary: "Queue an external host-executed simulation or analysis run (e.g. `engine: \"energyplus_native\"`) with optional model writeback; up to 4 analyses per script.",
+    summary: "Queue an external host-executed simulation or analysis run (e.g. `engine: \"energyplus_native\"`) with optional model writeback; up to 8 analyses per script.",
     topics: ["analyze", "analysis", "simulation", "energyplus", "thermal", "external", "worker", "writeback"],
     signature: "analyze(request: ScriptAnalysisRequest): void",
     example: `import { defineScript } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    ctx.analyze({ engine: "energyplus_native", label: "Design-day load check", options: { designDayOnly: true }, writeback: false });\n  },\n});\n`,
@@ -666,6 +666,10 @@ const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   turn: ["rotate_elements"],
   spin: ["rotate_elements"],
   orient: ["rotate_elements"],
+  occupancy: ["upsert_operating_schedule"],
+  curve: ["upsert_performance_curve"],
+  north: ["set_true_north"],
+  coupling: ["create_service_link"],
 };
 
 function aliasesOf(type: string): readonly string[] {
@@ -1025,6 +1029,9 @@ const ENVELOPE_AND_ENERGYPLUS_RECIPE: KitRecipe = {
       "building.siteLocation",
       "mechanical.envelopeSchedule",
       "mechanical.setSpaceThermalLoads",
+      "thermal.compileEpJson",
+      "thermal.exportEpJson",
+      "thermal.runEnergyPlus",
     ],
     topics: [
       "energyplus",

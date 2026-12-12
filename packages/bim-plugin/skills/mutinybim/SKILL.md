@@ -146,7 +146,7 @@ single calls. Use a family's single tools for one or two edits.
   separated Plan North vs True North (`planNorthLabel`, `trueNorthDeg`,
   `trueAzimuthDeg`). Run EnergyPlus 26.1 script-first via
   `thermal.compileEpJson`, `thermal.exportEpJson`, and
-  `thermal.runEnergyPlus(ctx, { writeback: true, calculationMethod: "energyplus_native" })`
+  `thermal.runEnergyPlus(ctx, { writeback: true })`
   (stay in the core pack — never invent static load tables).
 - **Equipment curves, schedules & composable part sections (`parts:sections_1`):**
   Attach trade-neutral `PerformanceCurve` maps (`table_lookup`,

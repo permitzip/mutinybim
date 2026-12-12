@@ -6161,19 +6161,19 @@ function buildShowcase(modelId: string): ModelState {
         scheduleKey: "occ_showcase_office",
         sections: [
           { id: "intake", name: "OA / Return Mixing", role: "intake", order: 0, connectorIds: ["return"] },
-          { id: "heat_recovery", name: "Enthalpy Recovery Wheel", role: "heat_recovery", order: 1, params: { sensibleEffectiveness: 0.72, latentEffectiveness: 0.65 } },
+          { id: "heat_recovery", name: "Enthalpy Recovery Wheel", role: "heat_recovery", order: 1, params: { recovery_type: "wheel", sensible_effectiveness: 0.72, latent_effectiveness: 0.65 } },
           { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 2, params: { merv: 13, cleanPdInWc: 0.35 } },
-          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { cooling_tons: 5 } },
-          { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { heating_mbh: 72 } },
+          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 5 } },
+          { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { medium: "gas", heating_mbh: 72 } },
           {
             id: "supply_fan",
             name: "Supply Fan",
             role: "fan",
             order: 5,
             connectorIds: ["supply"],
-            params: { supply_cfm: 2000, esp_in_wc: 1.0 },
+            params: { supply_cfm: 2000, esp_in_wc: 1.0, fan_pressure_rise_pa: 249.1 },
             curves: {
-              fan_power_fplr: {
+              power_fraction: {
                 kind: "cubic",
                 independentVar: "flow_fraction",
                 dependentVar: "power_fraction",
@@ -6205,7 +6205,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "showcase:dc-chiller-air@1",
       definition: {
         ...chillerTypeEl.definition,
-        scheduleKey: "occ_showcase_office",
+        scheduleKey: "occ_showcase_datacenter_24x7",
         curves: { eir_fplr: "chiller_eir_fplr_showcase" },
         sections: [
           { id: "evap", name: "Evaporator Barrel", role: "evaporator", order: 0, params: { cooling_tons: 250, flow_gpm: 600 } },
@@ -6226,11 +6226,11 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "showcase:dc-crah-unit@1",
       definition: {
         ...crahTypeEl.definition,
-        scheduleKey: "occ_showcase_office",
+        scheduleKey: "occ_showcase_datacenter_24x7",
         sections: [
           { id: "intake", name: "Return Air Plenum", role: "intake", order: 0 },
           { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 1, params: { merv: 13 } },
-          { id: "cooling_coil", name: "Chilled Water Coil", role: "cooling_coil", order: 2, params: { sensible_kw: 150 } },
+          { id: "cooling_coil", name: "Chilled Water Coil", role: "cooling_coil", order: 2, params: { medium: "chw", sensible_kw: 150 } },
           { id: "supply_fan", name: "EC Plug Fan Array", role: "fan", order: 3, params: { supply_cfm: 24000 } },
         ],
         sectionLinks: [
@@ -6244,6 +6244,23 @@ function buildShowcase(modelId: string): ModelState {
   }
 
   m = runCmds(m, [
+    {
+      type: "upsert_operating_schedule",
+      schedule: {
+        id: "occ_showcase_datacenter_24x7",
+        name: "Showcase Data Center 24/7 Continuous",
+        valueType: "fraction",
+        description: "Continuous 24/7 mission-critical cooling plant and CRAH availability schedule.",
+        minValue: 0,
+        maxValue: 1,
+        rules: [
+          {
+            dayTypes: ["all_days"],
+            periods: [{ untilHour: 24, value: 1 }],
+          },
+        ],
+      },
+    },
     {
       type: "upsert_operating_schedule",
       schedule: {
@@ -6384,6 +6401,30 @@ function buildShowcase(modelId: string): ModelState {
                 label: "Primary",
               },
             },
+          },
+        ]
+      : []),
+    ...(m.elements["dc-crah-1"] && m.elements["sp-214"]
+      ? [
+          {
+            type: "create_zone" as const,
+            zoneId: "zone-thermal-dc-hall1",
+            name: "Data Hall 01 CHW Cooling Zone",
+            purpose: "thermal" as const,
+            spaceIds: ["sp-214"],
+            servedBy: "dc-crah-1",
+          },
+        ]
+      : []),
+    ...(m.elements["dc-crah-3"] && m.elements["sp-217"]
+      ? [
+          {
+            type: "create_zone" as const,
+            zoneId: "zone-thermal-dc-hall2",
+            name: "Data Hall 02 CHW Cooling Zone",
+            purpose: "thermal" as const,
+            spaceIds: ["sp-217"],
+            servedBy: "dc-crah-3",
           },
         ]
       : []),
