@@ -113,7 +113,13 @@ export interface Solid {
   /** Boxes and lying cylinders: rise along local X, radians (a drain's fall is negative). */
   readonly pitch?: number;
   /** Shape "mesh": triangles in scene metres, relative to `center` (sheet-metal fittings, terrain TINs). */
-  readonly mesh?: { readonly positions: Float32Array; readonly indices: Uint32Array; readonly uvs?: Float32Array };
+  readonly mesh?: {
+    readonly positions: Float32Array;
+    readonly indices: Uint32Array;
+    readonly uvs?: Float32Array;
+    /** Exclusive index limits of closed prisms. Arbitrary meshes (terrain, sheet metal) may be open. */
+    readonly prismEnds?: readonly number[];
+  };
   /** 0xRRGGBB: the run's system colour, over the group's (pipe and duct runs on a system). */
   readonly tint?: number;
   /** Registered `kernel.material` id for PBR color, roughness, metalness and procedural texture. */

@@ -88,6 +88,15 @@ parallel 3D view.
 Model tools work in plans, sections and the 3D model. On a sheet,
 double-click a plan or section to edit it there.
 
+In a shaded 3D view, the crop box fills the cut faces of opaque native
+solids such as walls and beams. Openings stay clear. Turn off **Crop to the
+box** to see the full members again. The crop only changes the view.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/crop-box-timber-dark.png">
+  <img alt="Three solid timber members cut by a 3D crop box" src="images/crop-box-timber-light.png" width="420">
+</picture>
+
 ## Levels
 
 Parts and runs sit on a level. A blank model starts with one.
