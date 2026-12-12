@@ -154,6 +154,7 @@ import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
+import { showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -3109,6 +3110,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 420 } },
     { type: "place_viewport", viewportId: "vp-type-swap", sheetId: "sheet-a103", viewId: "view-type-swap", center: { x: 431, y: 205 } },
     {
+      type: "create_text_note", itemId: "note-a103-door-class", ownerId: "sheet-a103", at: { x: 376, y: 307 }, width: 110, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE EXERCISE: DOOR SCHEDULE CLASS", bold: true }] },
+        { runs: [{ text: "Try the door-schedule-category script. A door is a class (arch.door), and the column for the door rating is fire_rating." }] },
+      ],
+    },
+    {
       type: "create_text_note",
       itemId: "note-a103-type-swap",
       ownerId: "sheet-a103",
@@ -4031,6 +4039,19 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-p001", number: "P-001", name: "PLUMBING GENERAL NOTES, SYMBOLS & LEGEND", discipline: "plumbing", group: "Plumbing", sortOrder: 600 },
     {
       type: "create_text_note",
+      itemId: "note-p001-short-takeoff",
+      ownerId: "sheet-p001",
+      at: { x: 420, y: 440 },
+      width: 350,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE: SHORT PIPE TAKEOFF (VIEW BELOW)", bold: true }] },
+        { runs: [{ text: "The 1\" branch below stopped 30 mm short of its 2\" main, less than the shortest straight piece. Its end was continued into the main's side (routes.continueToSide): it was pulled back and one shortest piece runs into the takeoff, in one edit, with no short stub." }] },
+        { runs: [{ text: "The short-pipe-takeoff script does the same in a demo copy." }] },
+        { runs: [{ text: "A skewed pipe is refused. The message names both the angle and the sideways miss." }] },
+      ],
+    },
+    {
+      type: "create_text_note",
       itemId: "note-p001-general",
       ownerId: "sheet-p001",
       at: { x: 45, y: 55 },
@@ -4240,6 +4261,18 @@ function buildShowcase(modelId: string): ModelState {
         title: "GRAVITY OUTFALL & BACKWATER AUDIT",
         calc: { template: OUTFALL_AUDIT_TEMPLATE_ID },
       },
+    },
+
+    {
+      type: "create_text_note",
+      itemId: "note-p102-slope-units",
+      ownerId: "sheet-p102",
+      at: { x: 276, y: 344 },
+      width: 185,
+      paragraphs: [
+        { runs: [{ text: "DRAINAGE COORDINATION", bold: true }] },
+        { runs: [{ text: "Metric routing messages show the drain grade as a percentage. Changing message units does not change the pipe slope." }] },
+      ],
     },
 
     // ---- Sheet P-103: Level 1 & Roof Fuel Gas Plans (cleanly split so zero L2 furniture bleeds!), ASPE Fuel Gas Riser, Gas Schedules, and Live IFGC Gas Sizing Calc Sheet ----
@@ -6129,6 +6162,13 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-g025-script-reads", ownerId: "sheet-g025-title", at: { x: 28, y: 120 }, width: 290, textSize: 3.9,
+    paragraphs: [
+      { runs: [{ text: "SHOWCASE EXERCISE: CHECK A REPEATED SCRIPT", bold: true }] },
+      { runs: [{ text: "If code tries to create an ID already in the model, the check leaves the model unchanged. Read that ID before deciding whether to reuse, edit or replace it." }] },
+    ],
+  }]);
   const reviewedAtRev = m.revision;
   m = runCmds(m, [
     {
@@ -6665,6 +6705,8 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
+  m = runCmds(m, showcaseShortTakeoffRuns());
+  m = runCmds(m, showcaseShortTakeoffSheet(m));
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
   m = runCmds(m, [

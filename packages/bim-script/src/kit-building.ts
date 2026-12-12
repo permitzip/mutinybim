@@ -451,7 +451,7 @@ export interface DoorSpec extends OpeningSpec {
   readonly swing?: DoorSwing;
   /** Standard US hardware handing (`"LH"`, `"RH"`, `"LHR"`, `"RHR"`): sets `architecture.door_handing` and defaults hinge + swing side when `operation` / `side` are omitted. */
   readonly handing?: DoorHanding;
-  /** Optional fire-protection rating (e.g. `"20 min"`, `"45 min"`, `"90 min"`), stored as `arch.fire_rating`. */
+  /** Optional fire-protection rating (e.g. `"20 min"`, `"45 min"`, `"90 min"`), stored as `arch.fire_rating`; a door schedule shows it as the `fire_rating` column. */
   readonly fireRating?: string;
 }
 
