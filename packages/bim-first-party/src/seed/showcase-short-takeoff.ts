@@ -50,7 +50,7 @@ export function showcaseShortTakeoffRuns(): readonly Command[] {
 export function showcaseShortTakeoffSheet(model: ModelState): readonly Command[] {
   const groupId = "group-p001-short-takeoff";
   const ids = Object.values(model.elements)
-    .filter((el) => !el.deleted && (el.kind === "run_segment" || el.kind === "run_fitting") && /^p001-takeoff-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p001-takeoff-/.test(el.id))
     .map((el) => el.id);
   return [
     { type: "create_group", groupId, name: "P-001 Short Takeoff", description: "The short branch joined to its main, shown only on P-001.", defaultVisibility: "hide" },
