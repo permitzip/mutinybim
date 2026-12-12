@@ -6,7 +6,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const p = (x: number, y: number) => ({ x: units.ft(300 + x), y: units.ft(y) });
-    const level = building.level(ctx, { name: "Sleeve demo", elevation: units.ft(0) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const wall = building.wall(ctx, { level, from: p(0,0), to: p(10,0), thickness: units.in(8), height: units.ft(10) });
     const floor = building.floor(ctx, { level, points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
     building.wallOpening(ctx, { wall, along: units.ft(4), sill: units.ft(3), diameter: units.in(6), mark: "SL-01" });

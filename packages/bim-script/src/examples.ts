@@ -236,6 +236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
   },
   {
+    name: "sleeve-openings",
+    title: "Wall sleeve and floor openings",
+    builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
+    topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
+  },
+  {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",

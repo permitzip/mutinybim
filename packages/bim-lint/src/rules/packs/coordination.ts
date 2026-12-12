@@ -1,4 +1,4 @@
-import { ductOuterSize, elementsOfKind, fineLengthText, hostVoidsOf, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { runOuterSize, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, sharedCentre, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
@@ -74,6 +74,17 @@ function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, 
   return element?.kind === "slab" ? measureSlabPair(a, b, element, other.box, far) : measurePair(a, b, far);
 }
 
+/** The indexed wall box starts at its midpoint base. Preserve its world
+ * level and use the same station as the kernel for each hosted cut. */
+function voidBase(wall: Extract<BimElement, { kind: "wall" }>, boxBase: number, length: number, profile: readonly { x: number }[]): number {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of profile) {
+    lo = Math.min(lo, p.x);
+    hi = Math.max(hi, p.x);
+  }
+  return boxBase - wallBaseAtMm(wall, length / 2) + wallBaseAtMm(wall, (lo + hi) / 2);
+}
+
 /** A hollow insert must span the wall and its complete projected solid must
  * fit a single open profile. Half-plane tests are conservative for concave
  * profiles and never treat a window or door as an unfilled hole. */
@@ -87,17 +98,18 @@ function shellFitsWall(model: ModelState, pieces: readonly Convex[], wall: Extra
     const depth = (y * dx - x * dy) / len;
     low = Math.min(low, depth);
     high = Math.max(high, depth);
-    return { x: (x * dx + y * dy) / len, y: p.z - base };
+    return { x: (x * dx + y * dy) / len, y: p.z };
   }));
   if (low > -wall.thickness / 2 + 1e-6 || high < wall.thickness / 2 - 1e-6) return false;
   const hull = convexHull2(projection);
   return hostVoidsOf(model.elements, wall.id).some((v) => {
     if (v.role !== "open" || v.profile.length < 3) return false;
+    const z = voidBase(wall, base, len, v.profile);
     let sign = 0;
     for (const [i, a] of v.profile.entries()) {
       const b = v.profile[(i + 1) % v.profile.length]!;
       for (const p of hull) {
-        const side = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        const side = (b.x - a.x) * (p.y - z - a.y) - (b.y - a.y) * (p.x - a.x);
         if (Math.abs(side) < 1e-6) continue;
         if (sign && Math.sign(side) !== sign) return false;
         sign = Math.sign(side);
@@ -290,10 +302,9 @@ export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimEl
   const t = da / (da - db);
   const at = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), z: a.z + t * (b.z - a.z) };
   const along = (at.x - wall.start.x) * u.x + (at.y - wall.start.y) * u.y;
-  const up = at.z - wallBaseZ;
   const du = ((b.x - a.x) * u.x + (b.y - a.y) * u.y) / (db - da);
   const dz = (b.z - a.z) / (db - da);
-  const size = run.domain === "duct" ? ductOuterSize(run.size, run.insulation) : run.size;
+  const size = runOuterSize(run.size, run.insulation);
   const hw = sizeWidth(size) / 2;
   const hh = sizeHeight(size) / 2;
   // Test each edge of the convex opening in host coordinates. Project
@@ -301,6 +312,7 @@ export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimEl
   // the projected support is exact, even at grazing angles.
   for (const v of hostVoidsOf(model.elements, wall.id)) {
     if (v.role !== "open" || v.profile.length < 3) continue;
+    const up = at.z - voidBase(wall, wallBaseZ, len, v.profile);
     let winding = 0;
     const fits = v.profile.every((p, i) => {
       const q = v.profile[(i + 1) % v.profile.length]!;

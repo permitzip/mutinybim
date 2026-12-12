@@ -27,7 +27,7 @@ function slab(): BimElement {
   } as unknown as BimElement;
 }
 
-function room(pipes: Array<{ id: string; x: number; size?: object; skew?: number }>, riser = false, holeHalfMm?: number): ModelState {
+function room(pipes: Array<{ id: string; x: number; size?: object; skew?: number }>, riser = false, holeHalfMm?: number, wrapMm = 0): ModelState {
   return withUpgradePolicy(() => true, () => {
     const m = new Model();
     m.ok({ type: "create_level", levelId: "lvl-2", name: "Level 2", elevationMm: 12 * FT });
@@ -35,7 +35,7 @@ function room(pipes: Array<{ id: string; x: number; size?: object; skew?: number
     m.ok({ type: "create_hosted", elementId: "d1", kind: "opening", openingType: "door", mark: "D1", hostId: "w", s: 20 * FT, side: 1, size: { widthMm: 3 * FT, heightMm: 7 * FT } });
     m.ok({ type: "create_hosted", elementId: "sl1", kind: "opening", openingType: "opening", mark: "SL-1", hostId: "w", s: 5 * FT, side: 1, size: { widthMm: 6 * IN, heightMm: 6 * IN }, values: { [OPENING_SILL_KEY]: 33 * IN } });
     for (const p of pipes) {
-      m.ok({ type: "route_run", idPrefix: p.id, levelId: "lvl-1", domain: "pipe", size: (p.size ?? PIPE_1) as never, elevationMm: 3 * FT, system: CW, points: [{ x: (p.x - (p.skew ?? 0)) * FT, y: -3 * FT }, { x: (p.x + (p.skew ?? 0)) * FT, y: 3 * FT }] });
+      m.ok({ type: "route_run", idPrefix: p.id, levelId: "lvl-1", domain: "pipe", ...(wrapMm ? { insulation: { kind: "wrap" as const, thicknessMm: wrapMm } } : {}), size: (p.size ?? PIPE_1) as never, elevationMm: 3 * FT, system: CW, points: [{ x: (p.x - (p.skew ?? 0)) * FT, y: -3 * FT }, { x: (p.x + (p.skew ?? 0)) * FT, y: 3 * FT }] });
     }
     if (riser) {
       if (holeHalfMm === undefined) m.put(slab());
@@ -45,7 +45,7 @@ function room(pipes: Array<{ id: string; x: number; size?: object; skew?: number
         m.ok({ type: "create_element", elementId: "slab-2", kind: "slab", levelId: "lvl-2", size: { thicknessMm: 250 },
           placement: { kind: "area", outline: ring(0, 0, 30 * FT, 20 * FT), holes: [hole] } });
       }
-      m.ok({ type: "route_run", idPrefix: "riser", levelId: "lvl-1", domain: "pipe", size: PIPE_1, elevationMm: 4 * FT, system: CW, points: [{ x: 25 * FT, y: 15 * FT, elevationMm: 4 * FT }, { x: 25 * FT, y: 15 * FT, elevationMm: 16 * FT }] });
+      m.ok({ type: "route_run", idPrefix: "riser", levelId: "lvl-1", domain: "pipe", ...(wrapMm ? { insulation: { kind: "wrap" as const, thicknessMm: wrapMm } } : {}), size: PIPE_1, elevationMm: 4 * FT, system: CW, points: [{ x: 25 * FT, y: 15 * FT, elevationMm: 4 * FT }, { x: 25 * FT, y: 15 * FT, elevationMm: 16 * FT }] });
     }
     return m.head;
   });
@@ -155,6 +155,36 @@ function insert(model: ModelState, x: number, vertical = false): ModelState {
 
 describe("#953 hollow inserts", () => {
   const clashes = (model: ModelState) => findings(model, "insert").filter((f) => f.rule.startsWith("clash-"));
+  it("uses the opening station for the pipe and sleeve on a sloping wall", () => {
+    const m = insert(room([{ id: "through", x: 5 }]), 5 * FT);
+    const wall = m.elements["w"];
+    if (wall?.kind !== "wall") throw new Error("Missing wall");
+    // At 5 ft the base is zero. At the wall midpoint it is 200 mm higher.
+    const sloping: ModelState = { ...m, elements: { ...m.elements, w: { ...wall, bodyProfile: [
+      { atMm: 0, baseMm: -100, topMm: 3500 }, { atMm: 30 * FT, baseMm: 500, topMm: 4100 },
+    ] } } };
+    expect(clashes(sloping)).toEqual([]);
+    expect(findings(sloping, "through").some(f => f.rule === "penetration")).toBe(true);
+    const run = Object.values(sloping.elements).find(e => e.kind === "run_segment");
+    const host = sloping.elements["w"]!;
+    if (run?.kind !== "run_segment") throw new Error("Missing pipe");
+    const shifted = (z: number) => ({ ...run, start: { ...run.start, z }, end: { ...run.end, z } });
+    expect(openVoidCrossing(sloping, shifted(3 * FT + 200), host, 200)).toBeNull();
+    expect(openVoidCrossing(sloping, shifted(3 * FT + 3000), host, 3200)).not.toBeNull();
+  });
+
+  it("includes product OD and insulation at wall, sleeve and floor rims", () => {
+    const pipe = [{ id: "wrap", x: 5 }];
+    // A one-inch copper pipe is 1.125 in OD. A nominal-only check would pass.
+    expect(findings(room([], true, 13.5), "riser").some(f => f.rule === "clash-hard")).toBe(true);
+    const offset = [{ id: "wrapped", x: 5 + 50 / FT }];
+    expect(findings(room(offset), "wrapped").some(f => f.rule === "penetration")).toBe(true);
+    expect(findings(room(offset, false, undefined, IN), "wrapped").some(f => f.rule === "clash-hard")).toBe(true);
+    expect(clashes(insert(room(pipe, false, undefined, IN), 5 * FT)).some(f => f.rule === "clash-hard")).toBe(true);
+    expect(findings(room([], true, 32, IN), "riser").some(f => f.rule === "clash-hard")).toBe(true);
+    expect(findings(room([], true, 50, IN), "riser").some(f => f.rule === "clash-hard")).toBe(false);
+  });
+
   it("clears the service and open wall when mounted on its side and rotated", () => {
     expect(clashes(insert(room([{ id: "through", x: 5 }]), 5 * FT))).toEqual([]);
   });

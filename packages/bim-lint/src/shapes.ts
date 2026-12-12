@@ -5,7 +5,7 @@ import {
   columnVerticalSpan,
   flatSlabTopOffsetMm,
   wallBaseAtMm,
-  ductOuterSize,
+  runOuterSize,
   mountedGeometry,
   mountedPositions,
   mountPoint,
@@ -44,7 +44,7 @@ type Elements = ModelState["elements"];
  * narrow phase (built only for candidate pairs).
  *
  * Runs use their outside envelope: the sheet-metal size plus an external
- * wrap (`ductOuterSize`), the face other work has to clear. A modeled part is
+ * wrap (`runOuterSize`), the face other work has to clear. A modeled part is
  * tested by its real solid: the convex pieces of the same mesh the screen and
  * sheets draw (`partConvexPieces`), so a pipe through an air handler's hollow
  * is clear. Its feature boxes are only the broad-phase box. Simple parts, and
@@ -511,7 +511,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const b = { x: el.end.x, y: el.end.y, z: el.end.z + z };
       const along = sub3(b, a);
       if (len3(along) < 1e-6) return null;
-      const outer = el.domain === "duct" ? ductOuterSize(el.size, el.insulation) : el.size;
+      const outer = runOuterSize(el.size, el.insulation);
       return {
         role: "mep",
         box: lineBox(a, b, halfExtent(outer)),
@@ -521,7 +521,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
     case "run_fitting": {
       const z = levelElevation(elements, el.levelId);
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
-      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: el.domain === "duct" ? ductOuterSize(port.size, el.insulation) : port.size }));
+      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: runOuterSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
