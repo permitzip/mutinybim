@@ -1006,7 +1006,7 @@ function seedPartLabelObstacles(
         }
       }
       if (!outline || outline.length < 3) continue;
-      const c = centroidOf(outline);
+      const c = spaceLabelAnchor(outline);
       if (!inside(p, c)) continue;
       const label = [el.name.toUpperCase(), el.number].filter((x) => x.trim() !== "").join(" ");
       const halfW = (label.length * 2.5 * 0.34 + 1.0) * frame.scale;
@@ -2032,7 +2032,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     }
     if (!outline || outline.length < 3) continue;
     const rs = resolveTextStyle(model, "space_label");
-    const positioned = spaceLabelLines(model, space, centroidOf(outline), p.scale);
+    const positioned = spaceLabelLines(model, space, spaceLabelAnchor(outline), p.scale);
     if (positioned.length === 0) continue;
     const spaceTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, space));
     const styleObj = rs
@@ -2047,6 +2047,22 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
 function centroidOf(points: readonly Vec2[]): Vec2 {
   if (points.length === 0) return { x: 0, y: 0 };
   return scale(points.reduce((acc, q) => add(acc, q), { x: 0, y: 0 }), 1 / points.length);
+}
+
+/** Default label anchor: centroid when it falls inside the outline, else the centroid of the largest convex piece. */
+export function spaceLabelAnchor(outline: readonly Vec2[]): Vec2 {
+  const c = centroidOf(outline);
+  if (pointInPolygon(c, outline)) return c;
+  let best: readonly Vec2[] | null = null;
+  let bestArea = -1;
+  for (const piece of decomposePolygonConvex(outline)) {
+    const a = outlineAreaMm2(piece.vertices);
+    if (a > bestArea) {
+      bestArea = a;
+      best = piece.vertices;
+    }
+  }
+  return best ? centroidOf(best) : c;
 }
 
 /** Aligned dimension between two model points, offset to the left of a→b by `offset` model mm. */
@@ -4055,7 +4071,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       }
       if (!outline || outline.length < 3) continue;
       const text = [space.name.toUpperCase(), space.number].filter((x) => x.trim() !== "").join(" ");
-      pushHit(space.id, text, centroidOf(outline), 2.5, "auto", false);
+      pushHit(space.id, text, spaceLabelAnchor(outline), 2.5, "auto", false);
     }
   }
   for (const el of candidates) {

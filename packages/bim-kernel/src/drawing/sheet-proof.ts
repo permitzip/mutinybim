@@ -45,7 +45,7 @@ import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
 import type { Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
-import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchor, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
 export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak";
 
@@ -458,7 +458,7 @@ function attribute(
           }
         }
         if (!best || best.length < 3) continue;
-        const mid = best.reduce((acc, q) => ({ x: acc.x + q.x / best!.length, y: acc.y + q.y / best!.length }), { x: 0, y: 0 });
+        const mid = spaceLabelAnchor(best);
         const lines = spaceLabelLines(model, space, mid, frame.scale).map((l) => ({ up: l.text.trim().toUpperCase(), at: toPaper(l.at) }));
         if (lines.length > 0) spaceAt.push({ id: space.id, lines });
       }
