@@ -621,8 +621,12 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
     const reverse = !!(options.touchedIds || options.selectedIds);
     for (const element of subjects) {
       collect(element);
-      if (junctionKinds.has(element.kind)) needed.add(element.id);
-      if (String(element.kind) === "architecture.stair" || (reverse && (
+      // A stair that names no slab has no arrival to read outside this area.
+      const stair = String(element.kind) === "architecture.stair";
+      const slabId = stair ? (element as { values?: Readonly<Record<string, unknown>> }).values?.["architecture.arrival_slab"] : undefined;
+      const bound = typeof slabId === "string" && slabId.length > 0;
+      if (junctionKinds.has(element.kind) && (!stair || bound)) needed.add(element.id);
+      if (bound || (reverse && (
         element.kind === "slab" || element.kind === "element_type" || cutKinds.includes(element.kind) || (element.kind === "level" && levelIds.has(element.id))
       ))) arrivalSubjects.push(element);
     }

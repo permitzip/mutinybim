@@ -178,3 +178,36 @@ it("rechecks a stair with an implicit top after building.level inserts a new sto
     expect((await env.call()).clashes).toEqual(scoped.clashes);
   } finally { await env.close(); }
 });
+
+it("stays inside the area when the stair there names no slab", async () => {
+  const fixture = twoLevels("scoped-stair-unbound");
+  fixture.ok({ type: "update_level", levelId: "L2", elevationMm: 3000 });
+  fixture.ok({ type: "create_element", kind: "slab", elementId: "floor", levelId: "L2",
+    placement: { kind: "area", outline, holes: holes(5260) }, size: { thicknessMm: 200 } });
+  fixture.ok({ ...edits.create, values: { "architecture.top_level": "L2", "architecture.risers": 18 } });
+  const models = startInMemoryModelServer();
+  await models.seed({ ...fixture.head, settings: { ...fixture.head.settings, unitSystem: "metric" } });
+
+  // No in-script check: the script reads its level and adds one wall there.
+  const wall = { type: "create_element", kind: "wall", elementId: "wall", levelId: "L1",
+    placement: { kind: "line", start: { x: 0, y: 5000 }, end: { x: 6000, y: 5000 } }, size: { thicknessMm: 200 } } as const;
+  const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { ctx.edit(wall); } });
+  const source = `import { defineScript } from "@permitzip/bim-script";
+export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { ctx.edit(${JSON.stringify(wall)}); } });`;
+  const run = async (request: ScriptRunRequest) => ({ ok: true as const, output: await runScript(script, request), ms: 1, bytes: 100 });
+  const host = createLocalHost({ server: models, repoRoot: process.cwd(), runner: { id: "capture", limits: RUNNER_CONTRACT, run } });
+  const access = jest.spyOn(host, "withModel");
+  const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
+  const client = new Client({ name: "scoped-stair-unbound", version: "1.0.0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(a), server.connect(b)]);
+  try {
+    const { content } = await client.callTool({ name: "bim_run_script", arguments: {
+      project_id: "local", model_id: fixture.head.modelId, level: "Level 1", script: { source },
+      clashes: { scope: "all", types: ["junctions"], detail: "full" },
+    } });
+    expect(JSON.parse((content as { text: string }[])[0]!.text)).toMatchObject({ status: "previewed", clashes: { total: 0 } });
+    // Neither the script's read nor the preview check opens the model beyond Level 1.
+    expect(access.mock.calls.map(([, args]) => args.level)).toEqual(["Level 1"]);
+  } finally { access.mockRestore(); await client.close(); await models.close(); }
+});
