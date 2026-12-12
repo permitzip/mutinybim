@@ -11,6 +11,8 @@ export {
   MATERIAL_UV_ROTATION_DEG_KEY,
   MATERIAL_PLANAR_REFLECTION_KEY,
   MATERIAL_PLANAR_REFLECTION_OPACITY_KEY,
+  isKernelMaterialValueKey,
+  validateKernelMaterialValue,
   DEFAULT_MATERIAL_UV_TRANSFORM,
   isIdentityMaterialUvTransform,
   MATERIAL_PATTERNS,

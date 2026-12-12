@@ -30,6 +30,12 @@ import {
 import { Separator } from '../../ui/separator'
 
 export interface DecalPlacementDialogProps {
+  /** Controlled open state (optional; defaults to uncontrolled internal state). */
+  readonly open?: boolean
+  /** Callback when the dialog open state changes. */
+  readonly onOpenChange?: (open: boolean) => void
+  /** Hide the inline status-bar trigger button when opened from an external menu/popover. */
+  readonly hideTrigger?: boolean
   readonly decals: readonly SurfaceDecal[]
   readonly disabled?: boolean
   readonly className?: string
@@ -137,12 +143,16 @@ function makeUniqueDecalId(label: string, existing: readonly SurfaceDecal[]): st
  * projected 3D surface decals (signage, artwork, markings, pavement graphics).
  */
 export function DecalPlacementDialog({
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
   decals,
   disabled = false,
   className,
   onSaveDecals,
 }: DecalPlacementDialogProps) {
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
   const [draftDecals, setDraftDecals] = useState<readonly SurfaceDecal[]>(() => [...decals])
 
   // New decal form state
@@ -158,18 +168,21 @@ export function DecalPlacementDialog({
   const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) {
+    if (!isOpen) {
       setDraftDecals([...decals])
       setFormError(null)
     }
-  }, [open, decals])
+  }, [isOpen, decals])
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       setDraftDecals([...decals])
       setFormError(null)
     }
-    setOpen(next)
+    if (controlledOpen === undefined) {
+      setUncontrolledOpen(next)
+    }
+    onOpenChange?.(next)
   }
 
   const handleAddDecal = () => {
@@ -229,25 +242,27 @@ export function DecalPlacementDialog({
 
   const handleSave = () => {
     onSaveDecals(draftDecals)
-    setOpen(false)
+    handleOpenChange(false)
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
-          data-testid="decal-placement-trigger"
-          title="Place and manage projected 3D surface decals"
-        >
-          <Stamp data-icon="inline-start" />
-          Decals
-        </Button>
-      </DialogTrigger>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
+            data-testid="decal-placement-trigger"
+            title="Place and manage projected 3D surface decals"
+          >
+            <Stamp data-icon="inline-start" />
+            Decals
+          </Button>
+        </DialogTrigger>
+      )}
 
       <DialogContent
         className="border-border bg-popover text-foreground sm:max-w-xl"

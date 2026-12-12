@@ -52,6 +52,8 @@ export interface SiteContextImportDialogProps {
   readonly onOpenChange?: (open: boolean) => void
   /** Disable opening the site context dialog (e.g. outside 3D views). */
   readonly disabled?: boolean
+  /** Hide the inline status-bar trigger button when opened from an external menu/popover. */
+  readonly hideTrigger?: boolean
   /** Optional extra classes for the trigger button. */
   readonly className?: string
   /** Optional initial georeferenced origin used to pre-populate the form. */
@@ -230,6 +232,7 @@ export function SiteContextImportDialog({
   open: controlledOpen,
   onOpenChange,
   disabled = false,
+  hideTrigger = false,
   className,
   initialOrigin,
   initialLatitudeDeg,
@@ -589,20 +592,22 @@ export function SiteContextImportDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
-          data-testid="site-context-trigger"
-          title="Fetch or import georeferenced site context (buildings, terrain DEM, aerial imagery)"
-        >
-          <Globe data-icon="inline-start" />
-          Site Context
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
+            data-testid="site-context-trigger"
+            title="Fetch or import georeferenced site context (buildings, terrain DEM, aerial imagery)"
+          >
+            <Globe data-icon="inline-start" />
+            Site Context
+          </Button>
+        </DialogTrigger>
+      )}
 
       <DialogContent
         className="border-border bg-popover text-foreground sm:max-w-xl"

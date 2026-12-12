@@ -732,7 +732,7 @@ export function AssetLibraryPanel({
         >
           <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
             <span className="text-[11px] text-muted-foreground">
-              Browse built-in and firm/community 3D `.glb` assets.
+              Browse built-in and firm/community 3D .glb assets.
             </span>
             <Button
               type="button"

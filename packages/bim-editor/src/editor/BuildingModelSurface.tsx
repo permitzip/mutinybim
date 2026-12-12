@@ -381,6 +381,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [renderQuality, setRenderQualityState] = useState<'draft' | 'standard' | 'high'>('standard')
   const [exportingGlb, setExportingGlb] = useState(false)
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  const [renderExportOpen, setRenderExportOpen] = useState(false)
+  const [siteContextOpen, setSiteContextOpen] = useState(false)
+  const [decalPlacementOpen, setDecalPlacementOpen] = useState(false)
   useEffect(() => {
     const q = viewer?.getRenderQuality?.()
     if (q) setRenderQualityState(q)
@@ -5528,13 +5531,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                           }
                         : undefined
                     }
+                    onOpenRenderExport={viewer ? () => setRenderExportOpen(true) : undefined}
+                    onOpenSiteContext={canEdit && model ? () => setSiteContextOpen(true) : undefined}
+                    onOpenDecals={canEdit && model ? () => setDecalPlacementOpen(true) : undefined}
+                    decalCount={model ? (siteOf(model).visualContext?.decals?.length ?? 0) : 0}
                   />
                   <RenderExportDialog
                     {...renderExport}
+                    open={renderExportOpen}
+                    onOpenChange={setRenderExportOpen}
+                    hideTrigger
                     disabled={!viewer}
                     className="bg-background/95 shadow-xs"
                   />
                   <SiteContextImportDialog
+                    open={siteContextOpen}
+                    onOpenChange={setSiteContextOpen}
+                    hideTrigger
                     disabled={!canEdit || !model}
                     initialOrigin={model ? siteOriginFromElement(siteOf(model)) : null}
                     siteContextPort={host.data.siteContext}
@@ -5609,6 +5622,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     }}
                   />
                   <DecalPlacementDialog
+                    open={decalPlacementOpen}
+                    onOpenChange={setDecalPlacementOpen}
+                    hideTrigger
                     disabled={!canEdit || !model}
                     decals={model ? (siteOf(model).visualContext?.decals ?? []) : []}
                     className="bg-background/95 shadow-xs"
@@ -5678,7 +5694,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onApplyLayerSet={(layerSet) => {
               if (!canEdit || selectedIds.length === 0) return
               const label = `Apply assembly ${layerSet.name}`
-              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set_id': layerSet.id } }, label)
+              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set': layerSet.id } }, label)
               if (err) toast.error(err)
               else toast.success(`Applied ${layerSet.name}.`)
             }}

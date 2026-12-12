@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { BookmarkCheck, Download, Eye, Layers, Lightbulb, RotateCcw, Sparkles, Sun, Sunset } from 'lucide-react'
+import { BookmarkCheck, Camera, Download, Eye, Globe, Layers, Lightbulb, RotateCcw, Sparkles, Stamp, Sun, Sunset } from 'lucide-react'
 import {
   DEFAULT_SITE,
   dayOfYearFromMonthDay,
@@ -126,6 +126,14 @@ export interface AtmosphereControlsPopoverProps {
   readonly onSaveToView?: () => void
   /** True when the current user may edit and save the active 3D view. */
   readonly canSaveToView?: boolean
+  /** Open the high-resolution Still Render & Camera Flythrough dialog. */
+  readonly onOpenRenderExport?: () => void
+  /** Open the georeferenced Site Context Import dialog. */
+  readonly onOpenSiteContext?: () => void
+  /** Open the 3D Surface Decals placement dialog. */
+  readonly onOpenDecals?: () => void
+  /** Current number of placed 3D surface decals (shown as a compact count badge). */
+  readonly decalCount?: number
 }
 
 interface PresetChip {
@@ -271,6 +279,10 @@ export function AtmosphereControlsPopover({
   savedViewName,
   onSaveToView,
   canSaveToView = true,
+  onOpenRenderExport,
+  onOpenSiteContext,
+  onOpenDecals,
+  decalCount = 0,
 }: AtmosphereControlsPopoverProps) {
   const [open, setOpen] = useState(false)
   const [draftHdriUrl, setDraftHdriUrl] = useState(value.customHdriUrl)
@@ -309,7 +321,7 @@ export function AtmosphereControlsPopover({
   const statusBadgeText = value.useSolarTime
     ? `${solarTimeLabel} · ${solar.altitudeDeg.toFixed(0)}°`
     : presetLabel(value.preset)
-  const hasRenderSection = Boolean(onToggleRealistic || onRenderQualityChange || onExportGlb)
+  const hasRenderSection = Boolean(onToggleRealistic || onRenderQualityChange || onExportGlb || onOpenRenderExport)
   const triggerLabel = hasRenderSection
     ? `${value.useSolarTime ? solarTimeLabel : presetLabel(value.preset)} · ${realistic ? 'Realistic' : 'Shaded'}`
     : 'Atmosphere'
@@ -451,6 +463,22 @@ export function AtmosphereControlsPopover({
                         <ToggleGroupItem value="high" className="h-6 px-1 text-[11px]">High</ToggleGroupItem>
                       </ToggleGroup>
                     </div>
+                  )}
+                  {onOpenRenderExport && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-full justify-start gap-1.5 px-2.5 text-xs"
+                      data-testid="render-export-trigger"
+                      onClick={() => {
+                        setOpen(false)
+                        onOpenRenderExport()
+                      }}
+                    >
+                      <Camera className="size-3.5 text-muted-foreground" />
+                      <span>Render Stills &amp; Flythrough…</span>
+                    </Button>
                   )}
                 </section>
                 <Separator />
@@ -900,6 +928,50 @@ export function AtmosphereControlsPopover({
                   )
                 })}
               </div>
+
+              {(onOpenSiteContext || onOpenDecals) && (
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {onOpenSiteContext && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 justify-start gap-1.5 px-2 text-xs"
+                      data-testid="site-context-trigger"
+                      onClick={() => {
+                        setOpen(false)
+                        onOpenSiteContext()
+                      }}
+                    >
+                      <Globe className="size-3.5 text-muted-foreground" />
+                      <span>Import Site…</span>
+                    </Button>
+                  )}
+                  {onOpenDecals && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 justify-between gap-1 px-2 text-xs"
+                      data-testid="decal-placement-trigger"
+                      onClick={() => {
+                        setOpen(false)
+                        onOpenDecals()
+                      }}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Stamp className="size-3.5 text-muted-foreground" />
+                        <span>Decals</span>
+                      </span>
+                      {decalCount > 0 && (
+                        <Badge variant="secondary" className="h-4 px-1 text-[10px] tabular-nums">
+                          {decalCount}
+                        </Badge>
+                      )}
+                    </Button>
+                  )}
+                </div>
+              )}
             </section>
           </div>
         </div>

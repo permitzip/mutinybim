@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughProgress, type FlythroughResult } from "./camera-path";
@@ -1147,8 +1147,10 @@ export class ModelViewer3D {
       this.siteContextRenderer.sync(view);
       this.siteContextRenderer.group.visible = this.mode === "3d";
     }
-    this.surfaceDecalRenderer.sync(siteOf(view).visualContext?.decals);
-    this.surfaceDecalRenderer.group.visible = this.mode === "3d";
+    if (this.surfaceDecalRenderer) {
+      this.surfaceDecalRenderer.sync(siteOf(view).visualContext?.decals);
+      this.surfaceDecalRenderer.group.visible = this.mode === "3d";
+    }
     this.gameWalk?.invalidateColliders();
     this.renderDirty = true;
     this.nativeEntries = [];
@@ -1156,11 +1158,6 @@ export class ModelViewer3D {
     this.instanceLookup.clear();
     this.instanceSlotsByElement.clear();
     this.batchedIds = new Set();
-    // The selected element is drawn alone below (never batched), so its batch overlay goes.
-    if (this.selectedOverlayShown) {
-      this.drawOverlay(this.selectedRoot, null, this.palette.selected);
-      this.selectedOverlayShown = false;
-    }
 
     const solids = modelSolids(view, this.elevations, levels ?? undefined);
     this.lastSolids = solids;
@@ -1191,27 +1188,32 @@ export class ModelViewer3D {
       return tone ? this.toneMaterial(s.group, tone, s.tint) : this.material(s.group, s.tint, s.materialId);
     };
 
-    // Joined walls draw as one mesh per level, category and material; a selected, provisional, toned, or UV-overridden wall draws alone.
+    // Joined walls draw as one mesh per level, category and material; a provisional, toned, UV-overridden, or planar-reflective wall draws alone.
     const selectedId = this.selected?.source === "native" ? this.selected.elementId : null;
+    const drawOverlaySelected = selectedId !== null && !provisional.has(selectedId);
+    this.drawOverlay(this.selectedRoot, drawOverlaySelected ? new Set([selectedId]) : null, this.palette.selected);
+    this.selectedOverlayShown = drawOverlaySelected;
+    const needsIndividualSolid = (s: Solid) => {
+      const el = view.elements[s.elementId];
+      if (!el) return false;
+      return !isIdentityMaterialUvTransform(resolveElementMaterialUvTransform(view, el)) || resolveElementPlanarReflection(view, el).enabled;
+    };
     const { batches, rest } = batchMeshSolids(solids, (s) => {
       const el = view.elements[s.elementId];
-      const hasCustomUv = el !== undefined && !isIdentityMaterialUvTransform(resolveElementMaterialUvTransform(view, el));
-      const hasPlanarRefl = el !== undefined && resolveElementPlanarReflection(view, el).enabled;
-      return s.group === "wall" && s.tint === undefined && s.elementId !== selectedId && !provisional.has(s.elementId) && !tones.has(s.elementId) && !hasCustomUv && !hasPlanarRefl && !skip(s)
+      return s.group === "wall" && s.tint === undefined && !provisional.has(s.elementId) && !tones.has(s.elementId) && !needsIndividualSolid(s) && !skip(s)
         ? `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`
         : null;
     });
     for (const b of batches) this.drawBatch(b);
 
     if (rest.length > INSTANCE_THRESHOLD) {
-      this.drawInstanced(rest.filter((s) => !provisional.has(s.elementId) && !skip(s) && s.shape !== "mesh"), (s) => tones.get(s.elementId) ?? "normal", materialFor);
-      for (const s of rest) if (s.shape === "mesh" && !provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, materialFor(s), true, tones.get(s.elementId) === "dashed");
+      this.drawInstanced(rest.filter((s) => !provisional.has(s.elementId) && !skip(s) && s.shape !== "mesh" && !needsIndividualSolid(s)), (s) => tones.get(s.elementId) ?? "normal", materialFor);
+      for (const s of rest) if ((s.shape === "mesh" || needsIndividualSolid(s)) && !provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, materialFor(s), true, tones.get(s.elementId) === "dashed");
       for (const s of rest) if (provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, this.palette.provisional, false);
     } else {
       for (const s of rest) {
         if (skip(s)) continue;
-        const selected = this.selected?.source === "native" && this.selected.elementId === s.elementId;
-        this.drawSolid(s, selected ? this.palette.selected : provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
+        this.drawSolid(s, provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
     }
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
@@ -1236,8 +1238,10 @@ export class ModelViewer3D {
     this.drawPlanSymbols();
     this.drawCadUnderlays();
     this.applyTerrainVisibility();
-    this.planarReflectionController.syncFromRoot(this.nativeRoot);
-    this.planarReflectionController.group.visible = this.mode === "3d";
+    if (this.planarReflectionController) {
+      this.planarReflectionController.syncFromRoot(this.nativeRoot);
+      this.planarReflectionController.group.visible = this.mode === "3d";
+    }
     this.invalidateShadows();
     if (travelGhostSelection) {
       const travelPart = view.elements[travelGhostSelection.partId];
@@ -2191,8 +2195,8 @@ export class ModelViewer3D {
     if (this.siteContextRenderer) {
       this.siteContextRenderer.group.visible = this.mode === "3d";
     }
-    this.surfaceDecalRenderer.group.visible = this.mode === "3d";
-    this.planarReflectionController.group.visible = this.mode === "3d";
+    if (this.surfaceDecalRenderer) this.surfaceDecalRenderer.group.visible = this.mode === "3d";
+    if (this.planarReflectionController) this.planarReflectionController.group.visible = this.mode === "3d";
     if (!active) {
       const hadCsm = this.sunCsm?.isActive() ?? false;
       if (this.sunCsm) {
@@ -2344,6 +2348,7 @@ export class ModelViewer3D {
     mesh.receiveShadow = true;
     placeSolid(mesh, s);
     mesh.userData.elementId = s.elementId;
+    if (s.materialId !== undefined) mesh.userData.materialId = s.materialId;
     if (modelEl && this.lastAuthored?.view) {
       const refl = resolveElementPlanarReflection(this.lastAuthored.view, modelEl);
       if (refl.enabled) {
@@ -2374,6 +2379,8 @@ export class ModelViewer3D {
           this.visualAssetManager.configureDecoders(this.renderer);
           this.siteContextRenderer?.setAssetManager(this.visualAssetManager);
         }
+        const directVals = modelEl && "values" in modelEl ? (modelEl.values as Readonly<Record<string, unknown>> | undefined) : undefined;
+        const hasInstanceMatOverride = typeof directVals?.[MATERIAL_ID_KEY] === "string" || typeof directVals?.material_id === "string";
         this.visualAssetManager.mount(
           this.visualAssetRoot,
           s.elementId,
@@ -2397,6 +2404,7 @@ export class ModelViewer3D {
             }
             this.renderDirty = true;
           },
+          hasInstanceMatOverride ? material : undefined,
         );
       }).catch((err: unknown) => {
         console.error("[ModelViewer3D] failed to load visual asset", asset.uri, err);
@@ -2449,7 +2457,7 @@ export class ModelViewer3D {
   private drawInstanced(solids: Solid[], toneOf: (s: Solid) => string, materialFor: (s: Solid) => THREE.Material) {
     const byKey = new Map<string, Solid[]>();
     for (const s of solids) {
-      const key = `${s.group}:${s.shape}:${toneOf(s)}:${s.tint ?? ""}`;
+      const key = `${s.group}:${s.shape}:${toneOf(s)}:${s.tint ?? ""}:${s.materialId ?? ""}`;
       const list = byKey.get(key) ?? [];
       list.push(s);
       byKey.set(key, list);
@@ -4366,22 +4374,16 @@ export class ModelViewer3D {
         }
       }
     }
-    for (const entry of this.nativeEntries) {
-      if (!(entry.object instanceof THREE.Mesh) || entry.batch) continue;
-      if (pick?.source === "native" && entry.elementId === pick.elementId) entry.object.material = this.palette.selected;
-      else if (entry.object.material === this.palette.selected) entry.object.material = this.material(groupOf(entry.object), tintOf(entry.object));
-      const edges = entry.object.material === this.palette.selected ? this.palette.selectedEdge : this.palette.edge;
-      for (const child of entry.object.children) {
-        if (child instanceof THREE.LineSegments && (child.material === this.palette.edge || child.material === this.palette.selectedEdge)) child.material = edges;
-      }
-    }
-    // A wall drawn in its level's batch shows selected as an overlay of its own body.
-    if (pick?.source === "native" || this.selectedOverlayShown) {
-      const inBatch = pick?.source === "native" && this.batchedIds.has(pick.elementId) ? pick.elementId : null;
-      this.drawOverlay(this.selectedRoot, inBatch ? new Set([inBatch]) : null, this.palette.selected);
-      this.selectedOverlayShown = inBatch !== null;
+    // Draw selection uniformly as a translucent tint + opaque selection outline on `selectedRoot`
+    // so every element (individual, batched wall, or instanced) keeps its real PBR material
+    // visible live while editing materials/UVs, and deselection never strips `materialId`.
+    const nextSelectedId = pick?.source === "native" ? pick.elementId : null;
+    if (nextSelectedId !== null || this.selectedOverlayShown) {
+      this.drawOverlay(this.selectedRoot, nextSelectedId ? new Set([nextSelectedId]) : null, this.palette.selected);
+      this.selectedOverlayShown = nextSelectedId !== null;
     }
     if (this.highlightIds) this.drawHighlight();
+    this.renderDirty = true;
     // Selecting does not move the orbit point: a completed click (setOrbitPoint) or a wheel zoom sets it.
     await this.fragments.update(true);
   }
@@ -4514,8 +4516,8 @@ export class ModelViewer3D {
     this.visualAssetManager = null;
     this.visualFallbackMeshes.clear();
     this.siteContextRenderer?.dispose();
-    this.surfaceDecalRenderer.dispose();
-    this.planarReflectionController.dispose();
+    this.surfaceDecalRenderer?.dispose();
+    this.planarReflectionController?.dispose();
     this.atmosphereListeners.clear();
     for (const entry of this.materials.values()) entry.material.dispose();
     this.materials.clear();
@@ -4542,20 +4544,6 @@ export class ModelViewer3D {
     canvasEl.height = 0;
     canvasEl.remove();
   }
-}
-
-function groupOf(mesh: THREE.Mesh): RenderGroup {
-  const g = mesh.userData.group;
-  return isRenderGroup(g) ? g : "duct";
-}
-
-function tintOf(mesh: THREE.Mesh): number | undefined {
-  const t: unknown = mesh.userData.tint;
-  return typeof t === "number" ? t : undefined;
-}
-
-function isRenderGroup(value: unknown): value is RenderGroup {
-  return typeof value === "string" && Object.prototype.hasOwnProperty.call(GROUP_STYLE, value);
 }
 
 /** Box and cylinder solids are unit primitives; fittings carry their own sheet-metal triangles. */
