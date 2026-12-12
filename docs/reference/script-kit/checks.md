@@ -33,11 +33,13 @@ Topics: move, translation, stroke, service pull-out
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});
-    ctx.report("pull-out", { basis: answer.basis, prefix: answer.prefix, contacts: answer.contacts });
+    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
+      firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
+      unresolvedCount: answer.unresolved.length });
   },
 });
 ```

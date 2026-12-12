@@ -2487,7 +2487,10 @@ export default defineScript({
     name: "workcells.checkSlide",
     summary: "Proves one hypothetical straight transfer between named poses using the Moves checker and the host's linked inventory. Does not park or commit any part. Missing frames return unresolved, not a checked path.",
     signature: "checkSlide(ctx: ScriptContext, relation: StraightSlider): SliderCheck",
-    example: workcellLayout(`${SLIDER}\n    ctx.report("transfer", workcells.checkSlide(ctx, slide));`),
+    example: workcellLayout(`${SLIDER}\n    const result = workcells.checkSlide(ctx, slide);
+    if (result.state === "unresolved") return ctx.report("transfer", result.problem);
+    const a = result.answer;
+    ctx.report("transfer", { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length });`),
     topics: ["move", "workcell", "transfer", "service pull-out", "slider"],
   },
   {
@@ -2508,14 +2511,20 @@ export default defineScript({
     name: "workcells.checkSavedSlide",
     summary: "Check the named motion of an aligned saved slider using its child ID only. An unresolved or misaligned relation produces no path. Unknown obstacle inventory still prevents a Clear result. No edits or physical motion are performed.",
     signature: "checkSavedSlide(ctx: ScriptContext, childId: string): SavedSliderRead",
-    example: workcellLayout(`    ctx.report("saved slider", workcells.checkSavedSlide(ctx, "shuttle"));`),
-    topics: ["saved slider", "check", "workcell", "motion", "reopen"],
+    example: workcellLayout(`    const r = workcells.checkSavedSlide(ctx, "shuttle");
+    const a = r.check?.state === "checked" ? r.check.answer : null;
+    ctx.report("saved slider", { placement: r.status.state, revision: r.basis.revision,
+      travel: a && { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8),
+        contactCount: a.contacts.length, unresolvedCount: a.unresolved.length, unresolved: a.unresolvedEvidence.slice(0, 3) } });`),
+    topics: ["saved slider", "check travel", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
     name: "checks.move",
     summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching. Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
     signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): MoveAnswer",
-    example: layout(`    const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { basis: answer.basis, prefix: answer.prefix, contacts: answer.contacts });`),
+    example: layout(`    const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
+      firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
+      unresolvedCount: answer.unresolved.length });`, "{ all: true }"),
     topics: ["move", "translation", "stroke", "service pull-out"],
   },
   {

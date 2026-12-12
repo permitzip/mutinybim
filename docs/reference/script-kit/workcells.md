@@ -59,7 +59,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const slide = { format: "mutiny.straight-slider.v1", parent: { partId:"guide", frame:"Rail" }, child: { partId:"shuttle", frame:"Shoe" }, from: { name:"Home", travelMm:0 }, to: { name:"Transfer", travelMm:2000 } } as const;
-    ctx.report("transfer", workcells.checkSlide(ctx, slide));
+    const result = workcells.checkSlide(ctx, slide);
+    if (result.state === "unresolved") return ctx.report("transfer", result.problem);
+    const a = result.answer;
+    ctx.report("transfer", { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length });
   },
 });
 ```
@@ -127,7 +130,7 @@ Check the named motion of an aligned saved slider using its child ID only. An un
 checkSavedSlide(ctx: ScriptContext, childId: string): SavedSliderRead
 ```
 
-Topics: saved slider, check, workcell, motion, reopen
+Topics: saved slider, check travel, workcell, motion, reopen, rail and shoe, part collision
 
 <details><summary>Example script</summary>
 
@@ -138,7 +141,11 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.report("saved slider", workcells.checkSavedSlide(ctx, "shuttle"));
+    const r = workcells.checkSavedSlide(ctx, "shuttle");
+    const a = r.check?.state === "checked" ? r.check.answer : null;
+    ctx.report("saved slider", { placement: r.status.state, revision: r.basis.revision,
+      travel: a && { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8),
+        contactCount: a.contacts.length, unresolvedCount: a.unresolved.length, unresolved: a.unresolvedEvidence.slice(0, 3) } });
   },
 });
 ```

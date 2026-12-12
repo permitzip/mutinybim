@@ -2,7 +2,7 @@
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
-import { checks, defineScript, runScript, sliceModel, units } from "../src";
+import { checks, defineScript, parts, runScript, searchReference, sliceModel, units } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
 const rec=(id:string,kind:string,data:Record<string,unknown>)=>({id,kind,version:1,authoredRev:{},...data} as unknown as BimElement);
@@ -188,4 +188,51 @@ it("keeps an unreadable linked box unknown even when the inventory is complete",
   const a = check(outside);
   expect(a.state).toBe("clear");
   expect(isMoveAnswerCurrent(a, check(outside, "v2"))).toBe(false);
+});
+
+it("counts side contact throughout a quarter turn slide while preserving a 0.001 mm gap", () => {
+  const cube = partType("cube", box([0,0,0], [100,100,100]));
+  for (const deg of [90, -270, 450]) {
+    const check = (x: number) => {
+      const elements = [level("floor", 0), cube, part("carriage","cube",0,0,150,deg), part("post","cube",x,1000,150)];
+      return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request);
+    };
+    expect(check(-100).contacts).toEqual([{ obstacleId:"post", enterMm:900, exitMm:1100 }]);
+    expect(check(-100.001).state).toBe("clear");
+  }
+});
+
+it("never certifies clearance using a default column height", () => {
+  const check = (height?: number) => {
+    const elements = [level("floor",0),partType("cube",box([0,0,0],[100,100,100])),
+      part("carriage","cube",0,0,3500),rec("col","column",{partition:{level:"floor"},material:"concrete",
+        position:{x:1000,y:0},size:{x:250,y:250},height})];
+    return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request);
+  };
+  expect(check()).toMatchObject({state:"not-proven",unresolved:["col"]});
+  expect(check(4200).state).toBe("blocked");
+  expect(check(3000).state).toBe("clear");
+});
+
+it("records changes to complete empty linked sources without inventing obstacles", () => {
+  const check = (version: string) => checkStraightMove(bay(400), request,
+    linkedMoveBounds([{modelId:"empty",version,elements:[]}], true));
+  expect(check("v1").state).toBe("clear");
+  expect(isMoveAnswerCurrent(check("v1"), check("v2"))).toBe(false);
+});
+
+it("certifies resolved PartBuilder boxes and refuses a curved feature on the same body", () => {
+  const builder = parts.part("Cell", { type:"Carriage", category:"generic" });
+  const width = builder.param("width", {label:"Width",value:units.mm(400)});
+  builder.box({length:width,width:units.mm(100),height:units.mm(100)}, {x:units.mm(200),base:units.mm(-50)});
+  const m = bay(0);
+  const check = () => checkStraightMove({...m,elements:{...m.elements,
+    jaw:rec("jaw","part_type",{definition:builder.build()})}},request);
+  expect(check().contacts).toEqual([{obstacleId:"post",enterMm:1140,exitMm:1660}]);
+  builder.cylinder({diameter:units.mm(100),height:units.mm(100)});
+  expect(check()).toMatchObject({state:"not-proven",contacts:[]});
+});
+
+it.each(["rail and shoe", "part collision", "check travel"])("finds the saved slider for %s", query => {
+  expect(searchReference(query).slice(0, 10).map(hit => hit.name)).toContain("workcells.checkSavedSlide");
 });

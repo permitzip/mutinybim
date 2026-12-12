@@ -2404,7 +2404,7 @@ export interface MoveAnswer {
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
-  coverage: {id:string;grade:"exact"|"outer"|"unknown";reason:string}[];
+  coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
 export interface ClashReport {
