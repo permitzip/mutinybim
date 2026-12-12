@@ -1,8 +1,12 @@
 /** @jest-environment jsdom */
-import { renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
+import { EditorHostProvider } from '../src/host'
+import { createLocalEditorHost } from '../src/host/local'
+import { useSpacesTool } from '../src/editor/spaces/use-spaces-tool'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { asElementId, asRevision, DEFAULT_SETTINGS, type DrawingUnderlay, type ModelState } from '@permitzip/bim-kernel'
 import { drawingLineworkFrom, useUnderlayPageFrom } from '../src/editor/spaces/use-underlays'
-import { lineworkSnapSegments, traceableUnderlays } from '../src/editor/spaces/trace-geometry'
+import { lineworkSnapSegments, traceHitRect, traceSourceCorners, traceableUnderlays } from '../src/editor/spaces/trace-geometry'
 import { proposeRooms } from '../src/editor/spaces/propose-rooms'
 
 const levelId = asElementId('L1')
@@ -25,6 +29,7 @@ test.each(['dwg', 'dxf', 'pdf'] as const)('embedded %s supplies visible lines fo
   const port = { candidates: jest.fn(), pageInfo: jest.fn(), linework: jest.fn() }
   const { result } = renderHook(() => useUnderlayPageFrom(port, 'test', drawing))
   expect(result.current.page).toBeNull()
+  expect(traceSourceCorners(drawing)).toEqual([{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }])
   const lines = result.current.linework
   expect(lines).toHaveLength(4)
   expect(lineworkSnapSegments(plan.calibration!, lines)[0]?.b).toEqual({ x: 4000, y: 0 })
@@ -32,6 +37,29 @@ test.each(['dwg', 'dxf', 'pdf'] as const)('embedded %s supplies visible lines fo
   expect(proposeRooms(model, levelId, drawing, lines)).toMatchObject({ kind: 'review', proposals: [expect.anything()] })
   expect(port.pageInfo).not.toHaveBeenCalled()
   expect(port.linework).not.toHaveBeenCalled()
+})
+
+test('Draw space reaches signed, rotated vector bounds past the print crop without a host page', () => {
+  const drawing: DrawingUnderlay = {
+    ...plan,
+    calibration: { ...plan.calibration!, sourceOrigin: { x: 1, y: 0 }, modelOrigin: { x: 1500, y: 500 }, rotationDeg: 45 },
+    vectors: { ...plan.vectors!, bounds: { minX: -3, minY: -2, maxX: 5, maxY: 4 } },
+  }
+  const crop = { min: { x: -1, y: -1 }, max: { x: 1, y: 1 } }
+  const corners = traceSourceCorners(drawing).map(p => ({ x: p.x / 100, y: p.y / 100 }))
+  const hit = traceHitRect(crop, corners, 10)
+  expect(hit.min.x).toBeCloseTo(15 - 80 / Math.SQRT2 - 10)
+  expect(hit.max.x).toBeCloseTo(15 + 60 / Math.SQRT2 + 10)
+  expect(hit.min.y).toBeCloseTo(5 - 60 / Math.SQRT2 - 10)
+  expect(hit.max.y).toBeCloseTo(5 + 80 / Math.SQRT2 + 10)
+  expect(crop).toEqual({ min: { x: -1, y: -1 }, max: { x: 1, y: 1 } })
+})
+
+test('an explicit level placement overrides the original underlay level for tracing', () => {
+  const otherLevel = asElementId('L2')
+  const placed: ModelState = { ...model, elements: { plan: { ...plan, placement: { kind: 'level', levelId: otherLevel } } } }
+  expect(traceableUnderlays(placed, levelId)).toHaveLength(0)
+  expect(traceableUnderlays(placed, otherLevel).map(u => u.id)).toEqual(['plan'])
 })
 
 test('a vertical section and view-specific plan cannot become the trace source on another floor plan', () => {
@@ -52,8 +80,33 @@ test.each(['image', 'pdf'] as const)('host-backed %s retains its image and optio
   const port = { candidates: jest.fn(), pageInfo: jest.fn(async () => reply(info)), linework: jest.fn(async () => reply({ segments: [[1, 2, 3, 4]] })) }
   const drawing = { ...plan, vectors: undefined, source }
   const { result } = renderHook(() => useUnderlayPageFrom(port, 'test', drawing))
+  expect(traceSourceCorners(drawing)).toEqual([])
   await waitFor(() => expect(result.current.page).toEqual({ state: 'ready', value: info }))
+  expect(traceSourceCorners(drawing, info)).toEqual([{ x: 0, y: 0 }, { x: 100000, y: 0 }, { x: 100000, y: 90000 }, { x: 0, y: 90000 }])
   expect(port.pageInfo).toHaveBeenCalledWith({ projectId: 'test', fileId: format, page })
   expect(await drawingLineworkFrom(port, 'test', drawing)).toEqual(format === 'pdf' ? [[1, 2, 3, 4]] : null)
   expect(port.linework).toHaveBeenCalledTimes(format === 'pdf' ? 1 : 0)
+})
+
+test('a room review belongs to the active plan viewport, even on the same level', async () => {
+  const viewId = asElementId('active-plan')
+  const scoped: ModelState = { ...model, elements: { plan: { ...plan, viewOnlyId: viewId } } }
+  const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+  const { result, rerender } = renderHook((active: typeof viewId) => useSpacesTool({
+    projectId: 'test', model: scoped, levelId, levelName: 'Level 1', viewId: active,
+    submit: jest.fn(() => null), planCentre: { x: 0, y: 0 },
+  }).panel.propose, {
+    initialProps: viewId,
+    wrapper: ({ children }: { children: ReactNode }) => createElement(EditorHostProvider, { host }, children),
+  })
+  expect(result.current.reason).toBeNull()
+  await act(async () => { result.current.start() })
+  expect(result.current.state).toMatchObject({ kind: 'review', underlayId: plan.id })
+  rerender(asElementId('other-plan'))
+  expect(result.current.state.kind).toBe('idle')
+  expect(result.current.reason).not.toBeNull()
+  rerender(viewId)
+  expect(result.current.state.kind).toBe('idle')
+  await act(async () => { result.current.start(); result.current.cancel() })
+  expect(result.current.state.kind).toBe('idle')
 })

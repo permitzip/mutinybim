@@ -40,9 +40,15 @@ export class CameraPlacement {
    * camera is still at its construction defaults on the first switch to 3D.
    * Only fit that first unsaved visit. Keep orbit and zoom on every return. */
   openFree3d(viewer: object, previousKey: string | null, hasCamera: boolean): boolean {
-    const first = !this.opened3d.has(viewer)
+    if (previousKey === null || hasCamera) this.opened3d.add(viewer)
+    // The same view's effect can restart before the first fit finishes (e.g.
+    // camera preferences arrive). A previous key alone doesn't prove it ran.
+    return !this.opened3d.has(viewer)
+  }
+
+  /** Commit only an applied fit. A cancelled attempt leaves the next visit eligible. */
+  didFitFree3d(viewer: object): void {
     this.opened3d.add(viewer)
-    return first && previousKey !== null && previousKey !== 'model:3d' && !hasCamera
   }
 
   start(): number {

@@ -25,7 +25,7 @@ import { WallsRoomTool } from './walls-room-tool'
 import { formatFt2, nextSpaceNumber } from './space-rows'
 import { linkedReferenceWords, linkedSnapNear } from '../linked-reference/linked-reference-store'
 import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
-import { lineworkSnapSegments, orthogonal, polygonAreaFt2, rectangleOutline, roomSnapSegments, snapPoint, traceHitRect, tracePointAt, traceableUnderlays, underlayCorners, type SnapKind, type SnapSegment } from './trace-geometry'
+import { lineworkSnapSegments, orthogonal, polygonAreaFt2, rectangleOutline, roomSnapSegments, snapPoint, traceHitRect, tracePointAt, traceSourceCorners, traceableUnderlays, underlayCorners, type SnapKind, type SnapSegment } from './trace-geometry'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { useUnderlayPageFrom } from './use-underlays'
 
@@ -268,7 +268,7 @@ export function SpacesPlanLayer({ projectId, model, view, paperOf, paperPerPixel
   }, [model.elements, view.view.id])
 
   // Clicks land anywhere over the drawing being traced, not just inside the crop.
-  const tracedCorners = traceOver && isCalibrated(traceOver) && tracePage?.state === 'ready' ? underlayCorners(traceOver.calibration, tracePage.value.width, tracePage.value.height).map(toPaper) : []
+  const tracedCorners = draw && traceOver ? traceSourceCorners(traceOver, tracePage?.state === 'ready' ? tracePage.value : undefined).map(toPaper) : []
   const r = traceHitRect(view.paperRect, tracedCorners, TRACE_HIT_MARGIN_MM)
   const liveArea = outline.length >= 3 ? polygonAreaFt2(outline) : null
   const crop = view.paperRect

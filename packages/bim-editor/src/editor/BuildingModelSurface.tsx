@@ -966,7 +966,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const left = cameraFor(FREE_3D_KEY)
         const fit = cameraPlacing.current.openFree3d(viewer, previousKey, Boolean(left))
         if (left) await viewer.setCamera3d(left)
-        else if (fit) await sessionRef.current?.frameWork()
+        else if (fit) {
+          const session = sessionRef.current
+          if (session?.viewer !== viewer) return
+          const applied = await session.frameWork(() => !cancelled && sessionRef.current === session && shownRef.current.kind === 'model' && shownRef.current.mode === '3d')
+          if (applied) cameraPlacing.current.didFitFree3d(viewer)
+        }
         return
       }
       if (!view || !current) return
@@ -2321,7 +2326,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const spacesLevelEl = viewLevelId && model ? model.elements[viewLevelId] : undefined
   const spacesLevelName = spacesLevelEl?.kind === 'level' ? spacesLevelEl.name : null
   const spacesLevelId = spacesLevelEl?.kind === 'level' ? spacesLevelEl.id : null
-  const spacesTool = useSpacesTool({ projectId, model, viewId: openView?.id, levelId: spacesLevelId, levelName: spacesLevelName, submit: submitWithUndo, planCentre: { x: 0, y: 0 }, currentModel })
+  const spacesTool = useSpacesTool({ projectId, model, viewId: levelView?.id, levelId: spacesLevelId, levelName: spacesLevelName, submit: submitWithUndo, planCentre: { x: 0, y: 0 }, currentModel })
   const spaceLoads = useCallback(
     (spaceId: ElementId) => {
       const now = currentModel()

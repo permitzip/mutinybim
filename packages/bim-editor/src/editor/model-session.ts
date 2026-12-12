@@ -1422,13 +1422,17 @@ export class ModelSession {
     }
   }
 
-  /** A standalone model opens at Fit. Only linked sites need the extra context around the work. */
-  async frameWork(): Promise<void> {
+  /** Fit standalone work, including its surroundings on linked sites. False if the view closed while measuring. */
+  async frameWork(stillCurrent: () => boolean = () => true): Promise<boolean> {
     const viewer = this.viewer
-    if (!viewer) return
-    const box = this.referenceInfo.size > 0 ? await viewer.workBox() : undefined
+    if (!viewer || this.disposed || !stillCurrent()) return false
+    // Resolve even the standalone bounds here. Passing undefined to frame would
+    // look them up after the guard, potentially fitting a newly opened plan.
+    const box = await (this.referenceInfo.size > 0 ? viewer.workBox() : viewer.sceneBox())
+    if (this.disposed || this.viewer !== viewer || !stillCurrent()) return false
     // Start in place so a pending zoom cannot compete with a restored camera.
     await viewer.frame(box, false)
+    return true
   }
 
   currentView(): ModelState | null {
