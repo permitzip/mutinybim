@@ -114,7 +114,7 @@ export default defineScript({
 
 ## checks.clashReport
 
-Structured clash and clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script edit previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'). The clashes: true shortcut omits junctions. Unbound stairs emit no warning. Use checks.stairArrival for positive evidence.
+Structured clash and clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script edit previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence.
 
 ```ts
 clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport

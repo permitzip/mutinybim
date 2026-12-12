@@ -581,16 +581,11 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
   const cutKinds = withModelStatePacks(base, slabCutKinds);
   const junctions = withModelStatePacks(base, junctionInputRules);
   const junctionKinds = new Set<string>(junctions.flatMap(rule => rule.kinds));
-  // The runner and host preview use the same immutable read snapshot. Only
-  // explicit dependencies cross into a script slice, never the full model.
+  // The slice and the host preview share one immutable snapshot. Cache the
+  // resolved inputs per subject until the preview changes its references.
   let snapshot: ModelState | undefined;
-  const fullSnapshot = () => helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id, branch: args.branch }, async (session) => {
-    const full = session.model();
-    if (full.modelId !== base.modelId || full.revision !== base.revision) {
-      throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
-    }
-    return full;
-  });
+  const read = new Map<string, readonly BimElement[] | null>();
+  const resolvedJunctions = new Map<string, BimElement>();
   return async (model, subjects, options) => {
     const needed = new Set<string>();
     const candidates = new Set<string>();
@@ -657,59 +652,89 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
         }
       }
     });
-    if (needed.size === 0 && !arrivalSubjects.length) return model;
+    if (!needed.size && !arrivalSubjects.length) return model;
     const dependencies: Record<string, BimElement> = {};
     const add = (dep: BimElement) => {
       if (!model.elements[dep.id] && !base.elements[dep.id]) dependencies[dep.id] = dep;
     };
-    if (arrivalSubjects.length) {
-      // Overlay just the preview writes on the revision-checked model. Never
-      // replace the scoped edit head with this read snapshot.
-      const full = snapshot ??= await fullSnapshot();
-      const elements = draftElements(full.elements);
-      for (const id of touched) {
-        const edited = model.elements[id];
-        if (edited) elements[id] = edited;
-        else delete elements[id];
-      }
-      for (const dep of stairArrivalDependencies({ ...full, elements }, arrivalSubjects)) {
-        add(dep);
-        if (junctionKinds.has(dep.kind)) needed.add(dep.id);
-      }
-    }
+    // A level or slab can require a reverse lookup even without a visible stair.
+    for (const subject of arrivalSubjects) needed.add(subject.id);
     // A chain of attachments may cross the area boundary in either direction.
     // Always use the preview's version of a wall that is already here.
     for (const id of needed) {
-      const known = model.elements[id] ?? dependencies[id];
-      if (known?.kind === "wall") {
-        collect(known);
-        continue;
-      }
-      const full = snapshot ??= await fullSnapshot();
-      // Resolve the preview subject's current references, including hosted
-      // elements outside this area. A shared type can affect just one junction.
-      if (known && junctionKinds.has(known.kind)) {
-        const ids = withModelStatePacks(model, () => new Set(junctions.flatMap(rule =>
-          rule.kinds.includes(known.kind) ? rule.dependencyIds(full, known) : [])));
-        if (candidates.has(id) && ![...ids].some(key => touched.has(key))) continue;
-        for (const key of ids) {
-          const input = full.elements[key];
-          if (input) add(input);
+      const target = model.elements[id] ?? read.get(id)?.[0];
+      // The script may have changed a contact since its input slice was read.
+      if (resolvedJunctions.has(id) && resolvedJunctions.get(id) !== target) read.delete(id);
+      if (target?.kind === "wall") collect(target);
+    }
+    const resolveInputs = (full: ModelState) => {
+      if (arrivalSubjects.length) {
+        // Overlay only preview writes. Deleted elements stay deleted even when
+        // a stair on a different storey still names them.
+        const elements = draftElements(full.elements);
+        for (const id of touched) {
+          const edited = model.elements[id];
+          if (edited) elements[id] = edited;
+          else delete elements[id];
         }
-        continue;
-      }
-      const target = full.elements[id];
-      if (!target) continue;
-      if (target.kind === "wall") collect(target);
-      add(target);
-      const level = elementLevel(full.elements, target);
-      if (level) add(level);
-      if (target.kind === "slab" && cutKinds.length > 0) {
-        for (const hostedId of hostedIds(full.elements, id)) {
-          const hosted = full.elements[hostedId];
-          if (hosted && cutKinds.includes(hosted.kind)) add(hosted);
+        for (const dep of stairArrivalDependencies({ ...full, elements }, arrivalSubjects)) {
+          add(dep);
+          if (junctionKinds.has(dep.kind)) needed.add(dep.id);
         }
       }
+      for (const id of needed) {
+        const known = model.elements[id] ?? dependencies[id];
+        if (known?.kind === "wall") {
+          collect(known);
+          continue;
+        }
+        if (read.has(id)) continue;
+        // Resolve the preview's references at the same revision, including hosted
+        // openings outside the area. Only missing records are added below.
+        if (known && junctionKinds.has(known.kind)) {
+          const ids = withModelStatePacks(model, () => new Set(junctions.flatMap(rule =>
+            rule.kinds.includes(known.kind) ? rule.dependencyIds(full, known) : [])));
+          const related: BimElement[] = [];
+          for (const key of ids) {
+            const input = full.elements[key];
+            if (input) related.push(input);
+          }
+          read.set(id, related);
+          resolvedJunctions.set(id, known);
+          continue;
+        }
+        const target = full.elements[id];
+        if (!target) { read.set(id, null); continue; }
+        if (target.kind === "wall") collect(target);
+        const related = [target];
+        const level = elementLevel(full.elements, target);
+        if (level) related.push(level);
+        if (target.kind === "slab" && cutKinds.length > 0) {
+          for (const hostedId of hostedIds(full.elements, id)) {
+            const hosted = full.elements[hostedId];
+            if (hosted && cutKinds.includes(hosted.kind)) related.push(hosted);
+          }
+        }
+        read.set(id, related);
+      }
+    };
+    if (snapshot) resolveInputs(snapshot);
+    if ([...needed].some(id => model.elements[id]?.kind !== "wall" && !read.has(id))) {
+      // Name the branch this run is on. Without it the host opens the thread's active branch.
+      const whole = { project_id: args.project_id, model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) };
+      await helpers.withModel(extra, whole, async (session) => {
+        const full = session.model();
+        if (full.modelId !== base.modelId || full.revision !== base.revision) {
+          throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
+        }
+        snapshot = full;
+        resolveInputs(full);
+      });
+    }
+    for (const id of needed) {
+      const related = read.get(id) ?? [];
+      if (candidates.has(id) && !related.some(input => touched?.has(input.id))) continue;
+      for (const element of related) add(element);
     }
     return Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
   };

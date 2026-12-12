@@ -43,7 +43,7 @@ async function open(edit?: keyof typeof edits | "insert", requestReads?: ScriptR
   if (edit === "insert") fixture.ok({ ...edits.create, values: { "architecture.risers": 18, "architecture.arrival_slab": "floor" } });
   else if (edit !== "create") fixture.ok(edits.create);
 
-  const models = startInMemoryModelServer();
+  const models = startInMemoryModelServer({ branches: true });
   const packs = edit === "create" ? PackSet.create([cutPack]) : undefined;
   if (packs) bindModelPacks(fixture.head.modelId, packs);
   const elements = !packs ? fixture.head.elements : { ...fixture.head.elements, shaft: {
@@ -70,19 +70,24 @@ export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, p
     ok: true as const, output: await runScript(script, { ...request, packs }), ms: 1, bytes: 100,
   }));
   const host = createLocalHost({ server: models, repoRoot: process.cwd(), runner: { id: "capture", limits: RUNNER_CONTRACT, run } });
+  const access = jest.spyOn(host, "withModel");
   const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
   const client = new Client({ name: "scoped-stair-arrival", version: "1.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([client.connect(a), server.connect(b)]);
   return {
-    run,
-    async call(level?: string, clashes: unknown = { scope: "touched", types: ["junctions"], detail: "full" }) {
+    run, access,
+    async startBranch(name: string) {
+      const actions = await host.branches!({}, "local");
+      return host.withModel({}, { project_id: "local", model_id: fixture.head.modelId }, session => actions.start({ session, name }));
+    },
+    async call(level?: string, clashes: unknown = { scope: "touched", types: ["junctions"], detail: "full" }, branch?: string) {
       const { content } = await client.callTool({ name: "bim_run_script", arguments: {
-        project_id: "local", model_id: fixture.head.modelId, level, script: { source }, clashes,
+        project_id: "local", model_id: fixture.head.modelId, level, branch, script: { source }, clashes,
       } });
       return JSON.parse((content as { text: string }[])[0]!.text) as Record<string, unknown>;
     },
-    async close() { if (packs) unbindModelPacks(fixture.head.modelId); await client.close(); await models.close(); },
+    async close() { if (packs) unbindModelPacks(fixture.head.modelId); access.mockRestore(); await client.close(); await models.close(); },
   };
 }
 
@@ -98,6 +103,23 @@ it("loads only the named upper slab and levels when the script reads the lower s
     ] });
     expect(Object.keys(env.run.mock.calls[0]![0].slice.elements).sort()).toEqual(["L1", "L2", "floor", "stair"]);
     expect((await env.call()).report).toEqual(scoped.report);
+  } finally { await env.close(); }
+});
+
+it("reads the off-area stair on Main when the thread is on another branch", async () => {
+  const env = await open("gap");
+  try {
+    expect(await env.startBranch("Option B")).toMatchObject({ status: "started", thread: "switched" });
+    expect(await env.call("Level 2")).toMatchObject({ status: "previewed", clashes: issue });
+    expect(env.run.mock.calls[0]![0].slice.branch?.name).toBe("Option B");
+
+    env.access.mockClear();
+    const main = await env.call("Level 2", undefined, "main");
+    expect(main).toMatchObject({ status: "previewed", clashes: issue, report: [{ label: "Junctions", value: issue }] });
+    expect(main.clashes).toMatchObject({ findings: [{ message: expect.stringContaining("500 mm") }] });
+    expect(env.run.mock.calls[1]![0].slice.branch).toBeNull();
+    // The script and preview share the same off-area lookup.
+    expect(env.access.mock.calls.map(([, args]) => [args.level, args.branch])).toEqual([["Level 2", "main"], [undefined, "main"]]);
   } finally { await env.close(); }
 });
 
