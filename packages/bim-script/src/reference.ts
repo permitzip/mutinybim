@@ -4382,6 +4382,40 @@ export interface RenderingWalkthroughPresetSpec {
   readonly atmosphere?: ViewAtmosphere;
   readonly fovDeg?: number; readonly discipline?: string;
 }
+export type StillRenderFormat = "png" | "jpeg" | "webp" | "exr";
+export type StillResolutionPreset = "hd_1080p" | "qhd_1440p" | "uhd_4k" | "square_2k";
+export type StillRenderBackendId = "viewer.realistic" | "viewer.studio" | "viewer.pathtracer";
+export type CameraPathEasing = "linear" | "smoothstep" | "ease_in_out";
+export interface StillSpecInput {
+  readonly viewId?: string; readonly preset?: StillResolutionPreset;
+  readonly width?: number; readonly height?: number; readonly format?: StillRenderFormat;
+  readonly samples?: number; readonly backendId?: StillRenderBackendId; readonly quality?: number;
+  readonly eye?: readonly [Measure, Measure, Measure]; readonly target?: readonly [Measure, Measure, Measure];
+  readonly fovDeg?: number; readonly atmosphere?: ViewAtmosphere; readonly filename?: string;
+}
+export interface StillRenderSpec {
+  readonly viewId?: string; readonly width: number; readonly height: number;
+  readonly format: StillRenderFormat; readonly samples: number; readonly backendId: StillRenderBackendId;
+  readonly quality: number; readonly fovDeg?: number; readonly atmosphere?: ViewAtmosphere; readonly filename?: string;
+}
+export interface CameraPathKeyframeInput {
+  readonly timeSec: number; readonly eye: readonly [Measure, Measure, Measure];
+  readonly target: readonly [Measure, Measure, Measure]; readonly fovDeg?: number;
+  readonly easing?: CameraPathEasing; readonly label?: string; readonly atmosphere?: ViewAtmosphere;
+}
+export interface CameraPathSpecInput {
+  readonly id?: string; readonly name: string; readonly fps?: number; readonly loop?: boolean;
+  readonly keyframes: readonly CameraPathKeyframeInput[];
+}
+export interface CameraPath {
+  readonly id: string; readonly name: string; readonly fps: number; readonly loop: boolean;
+  readonly keyframes: readonly {
+    readonly timeSec: number;
+    readonly eyeMm: { readonly x: number; readonly y: number; readonly z: number };
+    readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
+    readonly fovDeg: number; readonly easing?: CameraPathEasing; readonly label?: string; readonly atmosphere?: ViewAtmosphere;
+  }[];
+}
 export interface RenderingExportGlbSummaryOptions {
   readonly detail?: "coarse" | "medium" | "fine"; readonly includeBase64?: boolean;
   readonly maxBase64Chars?: number; readonly elementIds?: readonly string[];

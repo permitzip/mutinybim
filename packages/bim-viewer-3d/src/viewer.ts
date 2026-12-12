@@ -7,7 +7,10 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, DEFAULT_SITE, elementEntries, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, siteOf, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SITE, elementEntries, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
+import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
+import { recordCameraFlythrough, type FlythroughProgress, type FlythroughResult } from "./camera-path";
 import {
   DEFAULT_ATMOSPHERE_STATE,
   kelvinToHex,
@@ -346,6 +349,7 @@ export class ModelViewer3D {
   private sunCsm: SunCsmController | null = null;
   private readonly csmSunDirScratch = new THREE.Vector3();
   private realisticModulePromise: Promise<typeof import("./realistic-pipeline")> | null = null;
+  private pathTracerModulePromise: Promise<typeof import("./pathtracer-backend")> | null = null;
   private visualAssetManager: VisualAssetManager | null = null;
   private visualAssetModulePromise: Promise<typeof import("./visual-assets")> | null = null;
   private readonly visualAssetRoot = new THREE.Group();
@@ -1872,11 +1876,234 @@ export class ModelViewer3D {
     return mod.exportThreeSceneToGlb(this.scene);
   }
 
+  /** Apply an interpolated camera pose (eyeMm, targetMm, fovDeg, and optional atmosphere) immediately for flythrough preview. */
+  async previewCameraPose(pose: SampledCameraPose): Promise<void> {
+    if (this.disposed) return;
+    if (this.mode !== "3d") this.setMode("3d");
+    const cam: View3dCamera = {
+      eye: pose.eyeMm,
+      target: pose.targetMm,
+      up: { x: 0, y: 0, z: 1 },
+      fovDeg: pose.fovDeg,
+      orthoHeightMm: this.camera3dState()?.orthoHeightMm ?? 12_000,
+    };
+    await this.setCamera3d(cam, false);
+    if (pose.atmosphere) {
+      this.setAtmosphere(atmosphereStateFromView(pose.atmosphere));
+    }
+    this.renderDirty = true;
+  }
+
+  /**
+   * Render and encode a deterministic high-resolution still image (PNG, JPEG, WebP, or 16-bit HDR EXR)
+   * using either realtime PBR or progressive studio/path-traced multi-sample accumulation.
+   */
+  async captureStill(
+    spec: Partial<StillRenderSpec>,
+    opts?: { readonly onProgress?: (p: StillCaptureProgress) => void; readonly signal?: AbortSignal },
+  ): Promise<StillCaptureResult> {
+    const mod = await this.loadRealisticModule();
+    if (!this.realisticStyle) {
+      this.realisticStyle = mod.DEFAULT_REALISTIC_RENDER_STYLE;
+    }
+    const prevStyle = this.visualStyle;
+    const prevMode = this.mode;
+    const prevAtmosphere = this.atmosphere;
+    if (this.mode !== "3d") this.setMode("3d");
+    if (this.visualStyle !== "realistic") this.setVisualStyle("realistic");
+
+    const applyBackendAsync = async (backendId: string | null) => {
+      const targetId = backendId ?? "viewer.realistic";
+      if (targetId === "viewer.pathtracer") {
+        await this.loadPathTracerModule();
+      }
+      this.customRenderBackendId = backendId;
+      this.activeBackend?.dispose();
+      const factory = renderBackendFactory(targetId);
+      this.activeBackend = factory
+        ? factory(this.renderer, this.scene)
+        : targetId === "viewer.studio"
+          ? new mod.StudioAccumulationBackend(this.renderer, this.scene)
+          : new mod.RealisticPostProcessBackend(this.renderer, this.scene);
+      this.activeBackendId = targetId;
+      const { width, height } = this.size();
+      this.activeBackend.resize(width, height, this.renderer.getPixelRatio());
+    };
+
+    try {
+      return await captureViewerStill(
+        {
+          renderer: this.renderer,
+          scene: this.scene,
+          camera: this.camera(),
+          getSize: () => {
+            const { width, height } = this.size();
+            return { width, height, pixelRatio: this.renderer.getPixelRatio() };
+          },
+          setSize: (width, height, pixelRatio = 1) => {
+            this.renderer.setPixelRatio(pixelRatio);
+            this.renderer.setSize(width, height, false);
+            const cam = this.camera();
+            if (cam instanceof THREE.PerspectiveCamera) {
+              cam.aspect = width / Math.max(1, height);
+              cam.updateProjectionMatrix();
+            }
+            this.activeBackend?.resize(width, height, pixelRatio);
+          },
+          renderSingleFrame: (frameOpts) => {
+            const cam = this.camera();
+            const sz = this.renderer.getSize(new THREE.Vector2());
+            const style = this.resolveEffectiveRealisticStyle(this.realisticStyle ?? mod.DEFAULT_REALISTIC_RENDER_STYLE);
+            if (this.sunCsm?.isActive()) this.sunCsm.update();
+            const handled = this.activeBackend?.render({
+              renderer: this.renderer,
+              scene: this.scene,
+              camera: cam,
+              width: sz.x,
+              height: sz.y,
+              pixelRatio: this.renderer.getPixelRatio(),
+              style,
+              quality: "high",
+              dirty: frameOpts?.dirty ?? false,
+            });
+            if (!handled) {
+              this.renderer.render(this.scene, cam);
+            }
+          },
+          getBackendId: () => this.customRenderBackendId,
+          applyBackend: applyBackendAsync,
+          setBackendTargetSamples: (samples) => {
+            const b = this.activeBackend as { setTargetSamples?: (n: number) => void } | null;
+            b?.setTargetSamples?.(samples);
+          },
+          resetAccumulation: () => {
+            this.activeBackend?.resetAccumulation();
+          },
+          getCameraPose: () => {
+            const c = this.camera3dState();
+            return c ? { eyeMm: c.eye, targetMm: c.target, fovDeg: c.fovDeg } : null;
+          },
+          applyCameraPose: async (pose) => {
+            const cur = this.camera3dState();
+            await this.setCamera3d(
+              {
+                eye: pose.eyeMm,
+                target: pose.targetMm,
+                up: { x: 0, y: 0, z: 1 },
+                fovDeg: pose.fovDeg ?? cur?.fovDeg ?? 45,
+                orthoHeightMm: cur?.orthoHeightMm ?? 12_000,
+              },
+              false,
+            );
+          },
+          getAtmosphere: () => viewAtmosphereFromState(this.atmosphere),
+          applyAtmosphere: (atm: ViewAtmosphere | undefined) => {
+            if (atm) this.setAtmosphere(atmosphereStateFromView(atm));
+          },
+        },
+        spec,
+        opts,
+      );
+    } finally {
+      this.setAtmosphere(prevAtmosphere);
+      if (prevStyle !== this.visualStyle) this.setVisualStyle(prevStyle);
+      if (prevMode !== this.mode) this.setMode(prevMode);
+      const { width, height } = this.size();
+      this.renderer.setSize(width, height, false);
+      this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+      this.renderDirty = true;
+    }
+  }
+
+  /** Record a smooth multi-keyframe camera flythrough as WebM video or PNG frame sequence. */
+  async recordFlythrough(
+    path: CameraPath,
+    opts?: {
+      readonly mode?: "auto" | "video" | "frames";
+      readonly width?: number;
+      readonly height?: number;
+      readonly onProgress?: (p: FlythroughProgress) => void;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<FlythroughResult> {
+    const prevAtmosphere = this.atmosphere;
+    const prevMode = this.mode;
+    if (this.mode !== "3d") this.setMode("3d");
+    try {
+      return await recordCameraFlythrough(
+        {
+          getCanvas: () => this.renderer.domElement,
+          getSize: () => {
+            const { width, height } = this.size();
+            return { width, height, pixelRatio: this.renderer.getPixelRatio() };
+          },
+          setSize: (width, height, pixelRatio) => {
+            if (pixelRatio !== undefined) this.renderer.setPixelRatio(pixelRatio);
+            this.renderer.setSize(width, height, false);
+            const cam = this.camera();
+            if (cam instanceof THREE.PerspectiveCamera) {
+              cam.aspect = width / Math.max(1, height);
+              cam.updateProjectionMatrix();
+            }
+            this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+          },
+          getCameraPose: () => {
+            const c = this.camera3dState();
+            return c ? { eyeMm: c.eye, targetMm: c.target, fovDeg: c.fovDeg } : null;
+          },
+          applyCameraPose: async (pose) => {
+            await this.previewCameraPose(pose);
+          },
+          getAtmosphere: () => viewAtmosphereFromState(this.atmosphere),
+          applyAtmosphere: (atm) => {
+            if (atm) this.setAtmosphere(atmosphereStateFromView(atm));
+          },
+          renderFrame: () => {
+            const cam = this.camera();
+            const sz = this.renderer.getSize(new THREE.Vector2());
+            if (this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle) {
+              if (this.sunCsm?.isActive()) this.sunCsm.update();
+              const handled = this.activeBackend.render({
+                renderer: this.renderer,
+                scene: this.scene,
+                camera: cam,
+                width: sz.x,
+                height: sz.y,
+                pixelRatio: this.renderer.getPixelRatio(),
+                style: this.resolveEffectiveRealisticStyle(this.realisticStyle),
+                quality: this.renderQuality,
+                dirty: true,
+              });
+              if (handled) return;
+            }
+            this.renderer.render(this.scene, cam);
+          },
+        },
+        path,
+        opts,
+      );
+    } finally {
+      this.setAtmosphere(prevAtmosphere);
+      if (prevMode !== this.mode) this.setMode(prevMode);
+      const { width, height } = this.size();
+      this.renderer.setSize(width, height, false);
+      this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+      this.renderDirty = true;
+    }
+  }
+
   private loadRealisticModule(): Promise<typeof import("./realistic-pipeline")> {
     if (!this.realisticModulePromise) {
       this.realisticModulePromise = import("./realistic-pipeline");
     }
     return this.realisticModulePromise;
+  }
+
+  private loadPathTracerModule(): Promise<typeof import("./pathtracer-backend")> {
+    if (!this.pathTracerModulePromise) {
+      this.pathTracerModulePromise = import("./pathtracer-backend");
+    }
+    return this.pathTracerModulePromise;
   }
 
   private loadVisualAssetModule(): Promise<typeof import("./visual-assets")> {
@@ -1955,13 +2182,17 @@ export class ModelViewer3D {
       this.activeBackend?.resetAccumulation();
       return;
     }
-    void this.loadRealisticModule().then((mod) => {
+    void this.loadRealisticModule().then(async (mod) => {
       if (this.disposed || this.mode !== "3d" || this.visualStyle !== "realistic") return;
       if (!this.realisticStyle) {
         this.realisticStyle = mod.DEFAULT_REALISTIC_RENDER_STYLE;
       }
       const style = this.resolveEffectiveRealisticStyle(this.realisticStyle);
       const desiredId = this.customRenderBackendId ?? (this.progressiveStudioOn || style.progressiveStudio ? "viewer.studio" : "viewer.realistic");
+      if (desiredId === "viewer.pathtracer" && !renderBackendFactory(desiredId)) {
+        await this.loadPathTracerModule();
+        if (this.disposed || this.mode !== "3d" || this.visualStyle !== "realistic") return;
+      }
       if (this.activeBackendId !== desiredId || !this.activeBackend) {
         this.activeBackend?.dispose();
         const factory = renderBackendFactory(desiredId);

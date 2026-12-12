@@ -35,3 +35,6 @@ export * from "./asset-thumbnail";
 export * from "./enclosed-interior";
 export * from "./cable-tray-geometry";
 export * from "./view-atmosphere-sync";
+export * from "./pathtracer-backend";
+export * from "./still-capture";
+export * from "./camera-path";

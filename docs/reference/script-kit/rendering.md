@@ -22,6 +22,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
 - [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
 - [`rendering.setViewAtmosphere`](#renderingsetviewatmosphere): Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
+- [`rendering.stillSpec`](#renderingstillspec): Validates and builds a deterministic high-resolution still render specification (1080p/1440p/4K UHD, PNG/JPEG/WebP or 16-bit HDR EXR, realtime or progressive studio/path-traced samples).
+- [`rendering.cameraPath`](#renderingcamerapath): Validates and builds a smooth multi-keyframe Catmull-Rom `CameraPath` with typed eye/target coordinates, FOV, easing, and optional solar/atmosphere transitions for flythrough previews and video export.
 
 ## rendering.materials
 
@@ -511,6 +513,73 @@ export default defineScript({
       emitterDimmer: 1.4,
       emitterColorTempK: 3000,
     });
+  },
+});
+```
+
+</details>
+
+## rendering.stillSpec
+
+Validates and builds a deterministic high-resolution still render specification (1080p/1440p/4K UHD, PNG/JPEG/WebP or 16-bit HDR EXR, realtime or progressive studio/path-traced samples).
+
+```ts
+stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec
+```
+
+Topics: rendering, still, pathtracer, path tracing, 4k, exr, hdr, png, capture, screenshot
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const still = rendering.stillSpec(ctx, {
+      preset: "uhd_4k",
+      format: "exr",
+      samples: 64,
+      backendId: "viewer.pathtracer",
+      filename: "campus-hero-4k.exr",
+    });
+    ctx.report("Still spec", still);
+  },
+});
+```
+
+</details>
+
+## rendering.cameraPath
+
+Validates and builds a smooth multi-keyframe Catmull-Rom `CameraPath` with typed eye/target coordinates, FOV, easing, and optional solar/atmosphere transitions for flythrough previews and video export.
+
+```ts
+cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath
+```
+
+Topics: rendering, flythrough, cameraPath, video, animation, keyframe, walkthrough, orbit
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const path = rendering.cameraPath(ctx, {
+      name: "Campus Golden Hour Orbit",
+      fps: 30,
+      keyframes: [
+        { timeSec: 0, eye: [units.m(24), units.m(-14), units.m(7)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 14, useSolarTime: true } },
+        { timeSec: 6, eye: [units.m(18), units.m(-18), units.m(5)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 17.5, useSolarTime: true } },
+      ],
+    });
+    ctx.report("Camera path", path);
   },
 });
 ```
