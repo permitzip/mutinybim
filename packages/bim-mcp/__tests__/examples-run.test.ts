@@ -385,7 +385,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const tag = ofKind(m, "drawing_item").find((i) => field<string>(i, "shape") === "tag");
     const drainTag = tag?.kind === "drawing_item" ? tag.tag : undefined;
     if (!drainTag) throw new Error("Expected a tag on the building drain");
-    expect(drainTag.fields).toEqual(["pipe.size", "pipe.slope", "pipe.flow"]);
+    expect(drainTag.fields).toEqual(["pipe.size", "pipe.slope", "pipe.carries.dfu"]);
+    expect(fieldText(m.elements, drainTag.elementId, "pipe.carries.dfu")).toBe("20");
     expect(fieldText(m.elements, drainTag.elementId, "pipe.flow")).toBe("20 DFU");
     expect(label).toBe("Riser: 20 DFU, 3 in branches, 3 in stack, 3 in building drain at 1/4 in per ft, 9 gpm water demand");
   }, 120_000);

@@ -1676,7 +1676,7 @@ export default defineScript({
 
     // A plumbing plan of Level 1, the building drain tagged with its size, slope and fixture units.
     const plan = documents.planView(ctx, { level: ground, name: "Level 1 - Plumbing", scale: 48, discipline: "plumbing" });
-    documents.tag(ctx, { view: plan, element: lastPiece(drain), at: at(40, -3), fields: ["pipe.size", "pipe.slope", "pipe.flow"] });
+    documents.tag(ctx, { view: plan, element: lastPiece(drain), at: at(40, -3), fields: ["pipe.size", "pipe.slope", "pipe.carries.dfu"] });
     const sheet = documents.sheet(ctx, { number: "P-101", name: "Level 1 plumbing plan" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
 
