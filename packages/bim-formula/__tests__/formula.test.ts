@@ -198,6 +198,31 @@ describe("formula language", () => {
     expect(refuse("round({length})")[0]?.message).toBe("Rounding a length (ft) needs a step, like round({length}, 1 in)");
   });
 
+  it.each([6, 42, -6, -42])("rounds %i inches to the nearest foot away from zero at a tie", (inches) => {
+    const row = rowFromRecord({ length: qty("length", inches, "in") });
+    const feet = Math.sign(inches) * Math.ceil(Math.abs(inches) / 12);
+    expect(quantityOf(formulaEngine.evaluateRow(compile("round({length}, 1 ft)"), row))).toBeCloseTo(qty("length", feet, "ft"), 12);
+  });
+
+  it("rounds each half step in a metric column, leaving nearby values on their own side", () => {
+    const f = compile("round({length}, 10 mm)");
+    const rows = Array.from({ length: 1000 }, (_, i) => rowFromRecord({ length: qty("length", 10 * i + 5, "mm") }));
+    const result = formulaEngine.evaluateColumn(f, inputsFromRows(f, rows));
+    for (let i = 0; i < rows.length; i++) expect(result.values[i]).toBeCloseTo(qty("length", 10 * (i + 1), "mm"), 12);
+    for (const mm of [144.99999999, -144.99999999]) {
+      expect(quantityOf(formulaEngine.evaluateRow(f, rowFromRecord({ length: qty("length", mm, "mm") })))).toBeCloseTo(qty("length", Math.sign(mm) * 140, "mm"), 12);
+    }
+  });
+
+  it("keeps large negative ties away from zero even when the whole-step tolerance exceeds a half", () => {
+    expect(quantityOf(formulaEngine.evaluateRow(compile("round(-500000000.5)"), rowFromRecord({})))).toBe(-500000001);
+  });
+
+  it.each([1, -1])("rounds decimal ties away from zero for sign %i", (sign) => {
+    const row = rowFromRecord({ "own.mbh_raw": sign * 1.005 as Quantity<Kind> });
+    expect(quantityOf(formulaEngine.evaluateRow(compile("round({own.mbh_raw}, 2)"), row))).toBeCloseTo(sign * 1.01, 12);
+  });
+
   it("calls named library calculations and refuses calculations that use themselves", () => {
     const f = compile("PZ.GasDemandBtuh({own.mbh}, 0.8)");
     expect(f.type).toEqual(T.btuh);

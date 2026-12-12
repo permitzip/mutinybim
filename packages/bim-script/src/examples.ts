@@ -152,10 +152,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "grouped-lengths",
+    title: "Grouped lengths",
+    builds: "Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.",
+    topics: ["units", "length", "metric", "parse", "schedule"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
+  },
+  {
+    name: "door-trim",
+    title: "Door trim",
+    builds: "A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.",
+    topics: ["door schedule", "round", "formula", "trim"],
   },
   {
     name: "door-schedule-handing",
@@ -186,6 +198,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change equipment type",
     builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
+  },
+  {
+    name: "undo-delete-keeps-phase",
+    title: "Undo a deletion in a different group and phase",
+    builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
+    fixture: "showcase",
+    topics: ["undo", "delete", "restore", "active group", "active phase", "wall", "showcase"],
   },
   {
     name: "mechanical-details",
@@ -236,6 +255,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
   },
   {
+    name: "sleeve-openings",
+    title: "Wall sleeve and floor openings",
+    builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
+    topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
+  },
+  {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",
@@ -258,6 +283,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "stair-arrival",
+    title: "Check a stair at its upper slab",
+    builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
+    topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
   },
   {
     name: "drawing-evidence",

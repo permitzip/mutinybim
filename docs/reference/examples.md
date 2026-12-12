@@ -1185,6 +1185,41 @@ export default defineScript({
 });
 ```
 
+## Grouped lengths
+
+Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.
+
+Run it: `npm run example -- grouped-lengths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/grouped-lengths.ts`](../../packages/bim-script/examples/grouped-lengths.ts).
+
+```ts
+// Set showcase to read W101 on A-103 with BIM_DEV_UNITS=metric.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the metric Showcase Window Schedule", default: false } },
+  run(ctx, { showcase }) {
+    let text = "1 524 mm";
+    if (showcase) {
+      const window = documents.scheduleRows(ctx, "Window Schedule").rows.find((row) => row.cells.mark === "W101");
+      if (!window?.display.width) throw new Error("Open the metric Showcase to read W101.");
+      text = window.display.width;
+    }
+    const width = units.parse(text, "length", "metric");
+    const distance = units.parse(`1,250'-6"`, "length", "imperial");
+    ctx.report("Grouped lengths", { text, widthMm: units.in_(width, "mm"), distanceFt: units.in_(distance, "ft") });
+    if (!showcase) {
+      ctx.note({ publicNote: "Use a grouped metric width for a sample window." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(14), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(10) });
+      building.window(ctx, { wall, along: units.ft(6), width, height: units.ft(3), sill: units.ft(3), mark: "GROUP-1" });
+    }
+  },
+});
+```
+
 ## Small office
 
 Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.
@@ -1266,6 +1301,40 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Door trim
+
+A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.
+
+Run it: `npm run example -- door-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-trim.ts`](../../packages/bim-script/examples/door-trim.ts).
+
+```ts
+// Estimate trim for one face using nominal inches. Set showcase to read A-103.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    const mark = showcase ? "D104" : "TRIM-1";
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      ctx.note({ publicNote: "Estimate one face of door trim from nominal jamb and head lengths." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(14), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(10) });
+      building.door(ctx, { wall, along: units.ft(6), width: units.in(42), height: units.in(96), mark });
+      schedule = documents.schedule(ctx, { name: "Door Trim Estimate", classes: ["arch.door"], columns: ["mark", "width", "height",
+        { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", unit: "ft" }] });
+    }
+    const door = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
+    // Two 96 in jambs and a 42 in head give 19.5 ft, halfway between 19 and 20.
+    if (door?.cells.trim !== units.ft(20).value) throw new Error("Expected 20 ft of trim for this door.");
+    ctx.report("Door trim", { mark, trim: door.display.trim });
   },
 });
 ```
@@ -1614,6 +1683,99 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Undo a deletion in a different group and phase
+
+On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.
+
+Run it: `npm run example -- undo-delete-keeps-phase --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/undo-delete-keeps-phase.ts`](../../packages/bim-script/examples/undo-delete-keeps-phase.ts).
+
+```ts
+/**
+ * Delete and undo with a different group and phase active.
+ *
+ * Use a disposable Showcase. Run "prepare-defaults" to give the isolated
+ * wall on E-001 implicit General / New construction membership while making
+ * Undo exercise / Existing active. Optional named control: "prepare-authored"
+ * puts the wall in Review target / Site E&SC 2 under the same active context.
+ *
+ * Preview and approve the preparation separately. In E-001's Undo exercise
+ * wall view, delete the wall and Undo your own delete without switching the
+ * active context. Run "inspect" again to check the restored membership.
+ * "delete" also previews the deletion from a disposable copy. Like any saved
+ * edit, only its author can undo it; the editor cannot undo an agent's save.
+ *
+ * Read-only start: npm run example -- undo-delete-keeps-phase --showcase
+ */
+import { defineScript } from "@permitzip/bim-script";
+
+const wall = "group-review-already";
+const authoredGroup = "bulk-review-target";
+const authoredPhase = "phase-esc-2";
+const activeGroup = "showcase-undo-exercise";
+const activePhase = "phase-existing";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "Exercise deleting and restoring synthetic Showcase wall under a different active group and phase." },
+  parameters: {
+    step: {
+      type: "choice", label: "Undo exercise step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Read the saved membership" },
+        { value: "prepare-defaults", label: "Prepare the implicit General / New construction case" },
+        { value: "prepare-authored", label: "Prepare the named Review target / Site E&SC 2 case" },
+        { value: "delete", label: "Preview deleting the wall" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    if (ctx.model.find("sheet-e001")?.kind !== "sheet") {
+      if (step !== "inspect") throw new Error("Use a disposable copy of the Showcase model.");
+      ctx.report("Exercise needs Showcase", "Open a disposable Showcase copy and start with sheet E-001.");
+      return;
+    }
+    const target = () => {
+      const el = ctx.model.find(wall);
+      return el?.kind === "wall" ? el : undefined;
+    };
+    const settings = () => {
+      const record = ctx.model.find("organization-settings");
+      return record?.kind === "organization" && record.entry.type === "settings" ? record.entry : undefined;
+    };
+    if (step === "prepare-authored" || step === "prepare-defaults") {
+      if (!target()) throw new Error("The Showcase undo exercise wall is not present.");
+      ctx.edit({ type: "assign_elements_to_group", ids: [wall], groupId: step === "prepare-authored" ? authoredGroup : "grp-general" });
+      ctx.edit({ type: "set_element_phases", ids: [wall], phaseCreated: step === "prepare-authored" ? authoredPhase : "phase-new", phaseDemolished: null });
+      if (!ctx.model.find(activeGroup)) ctx.edit({ type: "create_group", groupId: activeGroup, name: "Undo exercise" });
+      ctx.edit({ type: "set_active_group", groupId: activeGroup });
+      ctx.edit({ type: "set_active_phase", phaseId: activePhase });
+      ctx.label("Prepare the Showcase delete-and-undo exercise");
+    } else if (step === "delete") {
+      if (!target()) throw new Error("The Showcase undo exercise wall is not present.");
+      const active = settings();
+      if (active?.activeGroupId !== activeGroup || active.activePhaseId !== activePhase) throw new Error("Save one of the prepare steps first.");
+      ctx.edit({ type: "delete_elements", ids: [wall], policy: "refuse" });
+      ctx.label("Delete the isolated Showcase exercise wall");
+    } else if (step !== "inspect") {
+      throw new Error("Choose inspect, prepare-authored, prepare-defaults, or delete.");
+    }
+    const el = target();
+    const active = settings();
+    ctx.report("Undo exercise wall membership", {
+      revision: ctx.model.revision,
+      present: el !== undefined,
+      storedGroup: el?.groupId ?? null,
+      storedPhase: el?.phaseCreated ?? null,
+      effectiveGroup: el ? el.groupId ?? "grp-general" : null,
+      effectivePhase: el ? el.phaseCreated ?? "phase-new" : null,
+      activeGroup: active?.activeGroupId ?? "grp-general",
+      activePhase: active?.activePhaseId ?? "phase-new",
+    });
   },
 });
 ```
@@ -3517,6 +3679,46 @@ export default defineScript({
 });
 ```
 
+## Wall sleeve and floor openings
+
+Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.
+
+Run it: `npm run example -- sleeve-openings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sleeve-openings.ts`](../../packages/bim-script/examples/sleeve-openings.ts).
+
+```ts
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "part_type", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: units.ft(300 + x), y: units.ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0,0), to: p(10,0), thickness: units.in(8), height: units.ft(10) });
+    const floor = building.floor(ctx, { level, points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
+    building.wallOpening(ctx, { wall, along: units.ft(4), sill: units.ft(3), diameter: units.in(6), mark: "SL-01" });
+    building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });
+    building.floorOpening(ctx, { floor, center: p(7,4), width: units.in(8), depth: units.in(6) });
+    const sleeve = parts.part("Through-wall sleeve", { type: "5 inch OD", category: "generic" });
+    sleeve.cylinder({ axis: "y", diameter: units.in(5), length: units.in(10) }, { z: units.mm(0) });
+    sleeve.cylinder({ axis: "y", diameter: units.in(4.5), length: units.in(11) }, { z: units.mm(0), cut: true });
+    const type = "example.wall_sleeve";
+    ctx.edit({ type: "save_part_types", label: "Define hollow wall sleeve", types: [{ typeId: type, definition: sleeve.build() }] });
+    equipment.place(ctx, { level, type, at: p(4, 0), height: units.in(39), mark: "SL-01A" });
+    ctx.edit({
+      type: "route_run", idPrefix: ctx.id("crossing"), levelId: level, domain: "pipe",
+      size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, elevationMm: 991,
+      system: { id: ctx.id("water"), kind: "domestic_cold_water", name: "Sleeve demo water" },
+      points: [{ x: 92659, y: -450 }, { x: 92659, y: 450 }],
+    });
+    ctx.report("Sleeve hosts", { wall, floor });
+    ctx.note({ publicNote: "Coordinate the service openings in the demonstration wall and slab." });
+    ctx.label("Cut a wall opening and two floor openings");
+  },
+});
+```
+
 ## Wall-to-roof junctions
 
 Checks an uncovered span in plan with checks.clashReport({ types: ["junctions"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.
@@ -3806,6 +4008,64 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Check a stair at its upper slab
+
+Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.
+
+Run it: `npm run example -- stair-arrival`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stair-arrival.ts`](../../packages/bim-script/examples/stair-arrival.ts).
+
+```ts
+/** Run locally with `npm run example -- stair-arrival`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.stair", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const base = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const upper = building.level(ctx, { name: "Stair arrival", elevation: mm(3000), buildingStory: false });
+
+    // Dimensions in millimetres. Only the far edge of the opening moves.
+    const outline = [{ x: -1000, y: -2000 }, { x: 8000, y: -2000 }, { x: 8000, y: 2000 }, { x: -1000, y: 2000 }];
+    const opening = (x: number) => [{ x: -500, y: -1500 }, { x, y: -1500 }, { x, y: 1500 }, { x: -500, y: 1500 }];
+    const slabId = "arrival-slab";
+    ctx.edit({
+      type: "create_element", kind: "slab", elementId: slabId, levelId: upper, size: { thicknessMm: 200 },
+      placement: { kind: "area", outline, holes: [opening(4760)] },
+    });
+    const moveEdge = (x: number) => ctx.edit({
+      type: "set_element_placement", elementId: slabId,
+      placement: { kind: "area", levelId: upper, outline, holes: [opening(x)], offsetMm: 0, vertical: "top" },
+    });
+
+    // 17 treads at 280 mm. The final rise is onto the slab.
+    const stairId = building.stair(ctx, {
+      id: "arrival-stair", level: base, topLevel: upper, risers: 18, width: mm(1000),
+      from: { x: mm(0), y: mm(0) }, to: { x: mm(4760), y: mm(0) },
+    });
+    building.setStairArrival(ctx, stairId, slabId);
+    const report = (label: string) => ctx.report(label, {
+      arrival: checks.stairArrival(ctx, stairId),
+      junctions: checks.clashReport(ctx, { ids: [stairId], types: ["junctions"], detail: "full" }),
+    });
+
+    report("Flush arrival");
+    moveEdge(5260);
+    report("Opening extended by 500 mm");
+    moveEdge(4760);
+    report("Opening restored");
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
+    }
+    ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
   },
 });
 ```
