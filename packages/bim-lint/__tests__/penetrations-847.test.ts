@@ -1,0 +1,113 @@
+/**
+ * #847: a pipe meant to pass through a wall, and every riser through a floor.
+ *
+ * One room's south wall (30 ft along x, 8 in thick) on Level 1 with a 3 ft door
+ * 20 ft along it and a 6 in square wall opening 5 ft along it, its bottom at
+ * 2'-9"; a floor slab at Level 2 (12 ft). Pipes cross the wall at 3 ft:
+ *
+ * - through the wall opening: a penetration, not a hard clash;
+ * - through plain wall: still a hard clash, and the hint says how to mark it;
+ * - through the door: still a hard clash (a door is filled; a pipe there hits the leaf);
+ * - too big for the opening: still a hard clash;
+ * - a riser from 4 ft to 16 ft through the Level 2 slab: listed as a penetration.
+ */
+import { OPENING_SILL_KEY, asElementId, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { config, engineFor, FT, IN, Model } from "./fixtures";
+
+const CW = { id: "sys-cw", kind: "domestic_cold_water", name: "Cold water" } as const;
+const PIPE_1 = { shape: "pipe", nominalMm: 1 * IN, material: "copper" } as const;
+
+function slab(): BimElement {
+  // The store's slab record; the fixture has no slab authoring command (Model.put).
+  return {
+    id: asElementId("slab-2"), kind: "slab", version: 1, authoredRev: {}, name: "Level 2 floor",
+    partition: { level: "Level 2", zone: "Z1", discipline: "structure" },
+    outline: [{ x: 0, y: 0 }, { x: 30 * FT, y: 0 }, { x: 30 * FT, y: 20 * FT }, { x: 0, y: 20 * FT }], thickness: 250,
+  } as unknown as BimElement;
+}
+
+function room(pipes: Array<{ id: string; x: number; size?: object; skew?: number }>, riser = false, holeHalfMm?: number): ModelState {
+  return withUpgradePolicy(() => true, () => {
+    const m = new Model();
+    m.ok({ type: "create_level", levelId: "lvl-2", name: "Level 2", elevationMm: 12 * FT });
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "lvl-1", size: { thicknessMm: 8 * IN, heightMm: 12 * FT }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 30 * FT, y: 0 } } });
+    m.ok({ type: "create_hosted", elementId: "d1", kind: "opening", openingType: "door", mark: "D1", hostId: "w", s: 20 * FT, side: 1, size: { widthMm: 3 * FT, heightMm: 7 * FT } });
+    m.ok({ type: "create_hosted", elementId: "sl1", kind: "opening", openingType: "opening", mark: "SL-1", hostId: "w", s: 5 * FT, side: 1, size: { widthMm: 6 * IN, heightMm: 6 * IN }, values: { [OPENING_SILL_KEY]: 33 * IN } });
+    for (const p of pipes) {
+      m.ok({ type: "route_run", idPrefix: p.id, levelId: "lvl-1", domain: "pipe", size: (p.size ?? PIPE_1) as never, elevationMm: 3 * FT, system: CW, points: [{ x: (p.x - (p.skew ?? 0)) * FT, y: -3 * FT }, { x: (p.x + (p.skew ?? 0)) * FT, y: 3 * FT }] });
+    }
+    if (riser) {
+      if (holeHalfMm === undefined) m.put(slab());
+      else {
+        const ring = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+        const hole = ring(25 * FT - holeHalfMm, 15 * FT - holeHalfMm, 2 * holeHalfMm, 2 * holeHalfMm);
+        m.ok({ type: "create_element", elementId: "slab-2", kind: "slab", levelId: "lvl-2", size: { thicknessMm: 250 },
+          placement: { kind: "area", outline: ring(0, 0, 30 * FT, 20 * FT), holes: [hole] } });
+      }
+      m.ok({ type: "route_run", idPrefix: "riser", levelId: "lvl-1", domain: "pipe", size: PIPE_1, elevationMm: 4 * FT, system: CW, points: [{ x: 25 * FT, y: 15 * FT, elevationMm: 4 * FT }, { x: 25 * FT, y: 15 * FT, elevationMm: 16 * FT }] });
+    }
+    return m.head;
+  });
+}
+
+function findings(model: ModelState, prefix: string) {
+  return engineFor(model)
+    .check({ config: config({ ruleset: "issue" }) })
+    .filter((f) => f.elementIds.some((id) => id.startsWith(prefix)))
+    .map((f) => ({ rule: f.rule, severity: f.severity, message: f.message, hint: f.fix?.hint ?? "" }));
+}
+
+describe("#847 penetrations", () => {
+  it("a pipe through a wall opening is a penetration, not a hard clash", () => {
+    const got = findings(room([{ id: "through-opening", x: 5 }]), "through-opening");
+    expect(got.filter((f) => f.rule === "clash-hard")).toEqual([]);
+    const pen = got.filter((f) => f.rule === "penetration");
+    expect(pen).toHaveLength(1);
+    expect(pen[0]).toMatchObject({ severity: "info" });
+    expect(pen[0]!.message).toMatch(/passes through wall .* at opening SL-1/);
+  });
+
+  it("a pipe through plain wall stays a hard clash, and the hint says how to mark an intended crossing", () => {
+    const got = findings(room([{ id: "through-wall", x: 10 }]), "through-wall");
+    const hard = got.filter((f) => f.rule === "clash-hard");
+    expect(hard).toHaveLength(1);
+    expect(hard[0]!.hint).toMatch(/wallOpening/);
+    expect(got.filter((f) => f.rule === "penetration")).toEqual([]);
+  });
+
+  it("a pipe through a door stays a hard clash: a door is filled", () => {
+    const got = findings(room([{ id: "through-door", x: 20 }]), "through-door");
+    expect(got.filter((f) => f.rule === "clash-hard")).toHaveLength(1);
+    expect(got.filter((f) => f.rule === "penetration")).toEqual([]);
+  });
+
+  it("a run too big for the opening stays a hard clash", () => {
+    const got = findings(room([{ id: "too-big", x: 5, size: { shape: "pipe", nominalMm: 8 * IN, material: "copper" } }]), "too-big");
+    expect(got.filter((f) => f.rule === "clash-hard")).toHaveLength(1);
+    expect(got.filter((f) => f.rule === "penetration")).toEqual([]);
+  });
+
+  it("checks both wall faces when the pipe passes at 45 degrees", () => {
+    const got = findings(room([{ id: "skew", x: 5, skew: 3 }]), "skew");
+    expect(got.filter((f) => f.rule === "clash-hard")).toHaveLength(1);
+    expect(got.filter((f) => f.rule === "penetration")).toEqual([]);
+  });
+
+  it("a clean slab cut has no residual concrete or uncut floor warning", () => {
+    const got = findings(room([], true, 50), "riser");
+    expect(got.filter((f) => f.rule.startsWith("clash-") || f.rule === "penetration")).toEqual([]);
+  });
+
+  it("a riser clipping the cut rim by less than the architectural tolerance is a hard clash", () => {
+    const got = findings(room([], true, 10), "riser");
+    expect(got.filter((f) => f.rule === "clash-hard")).toHaveLength(1);
+    expect(got.filter((f) => f.rule === "penetration")).toEqual([]);
+  });
+
+  it("a riser through a floor slab is listed; before #847 nothing reported it", () => {
+    const got = findings(room([], true), "riser");
+    const pen = got.filter((f) => f.rule === "penetration");
+    expect(pen).toHaveLength(1);
+    expect(pen[0]!.message).toMatch(/passes through floor/);
+  });
+});

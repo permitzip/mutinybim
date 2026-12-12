@@ -1253,6 +1253,22 @@ export default defineScript({
     topics: ["door", "flip", "swing", "hinge", "handing", "architecture"],
   },
   {
+    name: "building.floorOpening",
+    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
+    signature: "floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string",
+    example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
+    building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });`),
+    topics: ["opening", "sleeve", "penetration", "floor opening", "slab hole", "core drill", "riser", "pipe through floor", "floor penetration", "cut slab"],
+  },
+  {
+    name: "building.wallOpening",
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Needs `width` and `height`; returns its id.",
+    signature: "wallOpening(ctx: ScriptContext, spec: OpeningSpec): string",
+    example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(4), height: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
+    topics: ["opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "architecture", "coordination"],
+  },
+  {
     name: "building.window",
     summary: "A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`\"double_hung\"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.",
     signature: "window(ctx: ScriptContext, spec: WindowSpec): string",

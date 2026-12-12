@@ -319,3 +319,4 @@ export * from "./coordination/federation-scene";
 export * from "./spatial-occlusion";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
+export { roundBore } from "./placement/area-holes";
