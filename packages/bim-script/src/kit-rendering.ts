@@ -9,6 +9,8 @@ import {
   MATERIAL_UV_OFFSET_U_KEY,
   MATERIAL_UV_OFFSET_V_KEY,
   MATERIAL_UV_ROTATION_DEG_KEY,
+  MATERIAL_PLANAR_REFLECTION_KEY,
+  MATERIAL_PLANAR_REFLECTION_OPACITY_KEY,
   MATERIAL_UV_SCALE_U_KEY,
   MATERIAL_UV_SCALE_V_KEY,
   allMaterialLayerSets,
@@ -52,6 +54,8 @@ import {
   type SiteImageryDrape,
   type SiteScatterGroup,
   type SiteVisualContext,
+  type SurfaceDecal,
+  type SurfaceDecalKind,
   type SolarPosition,
   type Space,
   type Vec2,
@@ -459,6 +463,12 @@ export interface RenderingKit {
   importSiteDemGrid(demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
   /** Anchor a georeferenced aerial/ortho image URI + WGS84 bounding box to `site.visualContext.imageryDrape`. */
   setSiteImageryGeoBounds(spec: SiteImageryGeoBoundsSpec): SiteImageryDrape;
+  /** Place or update a projected 3D surface decal (signage, artwork, striping, pavement marking) on `site.visualContext.decals`. */
+  addSurfaceDecal(spec: SurfaceDecalInput): SurfaceDecal;
+  /** Remove a projected 3D surface decal by id from `site.visualContext.decals` (returns `true` if removed). */
+  removeSurfaceDecal(decalId: string): boolean;
+  /** Enable or disable real-time planar reflections (`material.planar_reflection` + opacity) on one or more elements (mirrors, water basins, polished floors). */
+  setMaterialPlanarReflection(elementIds: string | readonly string[], spec: MaterialPlanarReflectionInput | null): void;
 }
 
 export interface MaterialUvInput {
@@ -505,6 +515,29 @@ export interface SiteImageryGeoBoundsSpec {
   readonly opacity?: number;
   /** Override site georeference origin (defaults to `site.location` + `site.trueNorthDeg`). */
   readonly origin?: SiteGeoOrigin;
+}
+
+export interface SurfaceDecalInput {
+  readonly id?: string;
+  readonly label?: string;
+  /** Image URI (`preset:<slug>`, `https://`, `/...`, or `data:image/...;base64,...`). */
+  readonly imageUri: string;
+  /** Decal center `[x, y, z]` using `units.*` (or `{ x, y, z }`). */
+  readonly position: readonly [Measure, Measure, Measure];
+  /** Outward surface normal `[nx, ny, nz]` (normalized automatically). */
+  readonly normal: readonly [number, number, number];
+  readonly width: Measure;
+  readonly height: Measure;
+  readonly rotationDeg?: number;
+  readonly opacity?: number;
+  readonly roughness?: number;
+  readonly kind?: SurfaceDecalKind;
+}
+
+export interface MaterialPlanarReflectionInput {
+  readonly enabled: boolean;
+  /** Reflection blend opacity in `[0, 1]` (default `0.45`). */
+  readonly opacity?: number;
 }
 
 export interface StillSpecInput {
@@ -1713,6 +1746,88 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return drape;
   }
 
+  function addSurfaceDecal(spec: SurfaceDecalInput): SurfaceDecal {
+    const id = spec.id?.trim() || ctx.id("decal");
+    const pos = tuple3Mm(spec.position, "rendering.addSurfaceDecal position");
+    const widthMm = measureIn(spec.width, "mm");
+    const heightMm = measureIn(spec.height, "mm");
+    if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm) || widthMm <= 0 || heightMm <= 0) {
+      throw new ScriptRunError("rendering.addSurfaceDecal: width and height must be positive.");
+    }
+    const nx = spec.normal[0];
+    const ny = spec.normal[1];
+    const nz = spec.normal[2];
+    const nLen = Math.hypot(nx, ny, nz);
+    if (!Number.isFinite(nLen) || nLen < 1e-6) {
+      throw new ScriptRunError("rendering.addSurfaceDecal: normal must be a non-zero vector.");
+    }
+    const decal: SurfaceDecal = {
+      id,
+      ...(spec.label !== undefined && spec.label.trim() !== "" ? { label: spec.label.trim() } : {}),
+      imageUri: spec.imageUri.trim(),
+      positionMm: { x: pos.x, y: pos.y, z: pos.z },
+      normal: { x: nx / nLen, y: ny / nLen, z: nz / nLen },
+      widthMm,
+      heightMm,
+      ...(spec.rotationDeg !== undefined ? { rotationDeg: spec.rotationDeg } : {}),
+      ...(spec.opacity !== undefined ? { opacity: spec.opacity } : {}),
+      ...(spec.roughness !== undefined ? { roughness: spec.roughness } : {}),
+      ...(spec.kind !== undefined ? { kind: spec.kind } : {}),
+    };
+    const existing = onWorking(ctx, "rendering.addSurfaceDecal", (m) => siteOf(m).visualContext?.decals ?? []);
+    const merged = [...existing.filter((d) => d.id !== id), decal];
+    ctx.edit({
+      type: "set_site_visual_context",
+      decals: merged.map((d) => ({ ...d, positionMm: { ...d.positionMm }, normal: { ...d.normal } })),
+    });
+    return decal;
+  }
+
+  function removeSurfaceDecal(decalId: string): boolean {
+    const target = decalId.trim();
+    if (!target) throw new ScriptRunError("rendering.removeSurfaceDecal: decalId must be non-empty.");
+    const existing = onWorking(ctx, "rendering.removeSurfaceDecal", (m) => siteOf(m).visualContext?.decals ?? []);
+    const next = existing.filter((d) => d.id !== target);
+    if (next.length === existing.length) return false;
+    ctx.edit({
+      type: "set_site_visual_context",
+      decals: next.length > 0 ? next.map((d) => ({ ...d, positionMm: { ...d.positionMm }, normal: { ...d.normal } })) : null,
+    });
+    return true;
+  }
+
+  function setMaterialPlanarReflection(
+    elementIds: string | readonly string[],
+    spec: MaterialPlanarReflectionInput | null,
+  ): void {
+    const ids = normalizeElementIds(elementIds, "rendering.setMaterialPlanarReflection");
+    if (spec === null) {
+      ctx.edit({
+        type: "set_element_values",
+        elementIds: ids,
+        values: {
+          [MATERIAL_PLANAR_REFLECTION_KEY]: null,
+          [MATERIAL_PLANAR_REFLECTION_OPACITY_KEY]: null,
+        },
+      });
+      return;
+    }
+    const values: Record<string, boolean | number> = {
+      [MATERIAL_PLANAR_REFLECTION_KEY]: Boolean(spec.enabled),
+    };
+    if (spec.opacity !== undefined) {
+      if (!Number.isFinite(spec.opacity) || spec.opacity < 0 || spec.opacity > 1) {
+        throw new ScriptRunError("rendering.setMaterialPlanarReflection: opacity must be in [0, 1].");
+      }
+      values[MATERIAL_PLANAR_REFLECTION_OPACITY_KEY] = spec.opacity;
+    }
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: ids,
+      values,
+    });
+  }
+
   return {
     materials,
     material,
@@ -1736,6 +1851,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     importSiteBuildingsGeoJson,
     importSiteDemGrid,
     setSiteImageryGeoBounds,
+    addSurfaceDecal,
+    removeSurfaceDecal,
+    setMaterialPlanarReflection,
   };
 }
 
@@ -1765,6 +1883,9 @@ export interface RenderingNamespace {
   importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] };
   importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
   setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape;
+  addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal;
+  removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean;
+  setMaterialPlanarReflection(ctx: ScriptContext, elementIds: string | readonly string[], spec: MaterialPlanarReflectionInput | null): void;
 }
 
 /**
@@ -1848,5 +1969,18 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   },
   setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape {
     return createRenderingKit(ctx).setSiteImageryGeoBounds(spec);
+  },
+  addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal {
+    return createRenderingKit(ctx).addSurfaceDecal(spec);
+  },
+  removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean {
+    return createRenderingKit(ctx).removeSurfaceDecal(decalId);
+  },
+  setMaterialPlanarReflection(
+    ctx: ScriptContext,
+    elementIds: string | readonly string[],
+    spec: MaterialPlanarReflectionInput | null,
+  ): void {
+    createRenderingKit(ctx).setMaterialPlanarReflection(elementIds, spec);
   },
 }) as RenderingNamespace;

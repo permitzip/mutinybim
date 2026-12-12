@@ -28,6 +28,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
 - [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Converts a WGS84 gridded DEM elevation raster into a native `civil.grading_surface` TIN anchored to `site.location`.
 - [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Maps a georeferenced ortho/aerial image URI and WGS84 bounding box into `site.visualContext.imageryDrape`.
+- [`rendering.addSurfaceDecal`](#renderingaddsurfacedecal): Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
+- [`rendering.removeSurfaceDecal`](#renderingremovesurfacedecal): Removes a projected 3D surface decal by id from `site.visualContext.decals`.
+- [`rendering.setMaterialPlanarReflection`](#renderingsetmaterialplanarreflection): Enables, tunes, or clears real-time planar reflections (`material.planar_reflection` + opacity) on one or more elements (mirrors, water basins, polished floors).
 
 ## rendering.materials
 
@@ -694,6 +697,87 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     rendering.setSiteImageryGeoBounds(ctx, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, uri: "https://example.com/site-ortho.jpg", boundsWgs84: { south: 37.539, west: -77.438, north: 37.542, east: -77.434 }, opacity: 0.9 });
+  },
+});
+```
+
+</details>
+
+## rendering.addSurfaceDecal
+
+Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
+
+```ts
+addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal
+```
+
+Topics: rendering, decal, signage, artwork, marking, pavement, surface
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    rendering.addSurfaceDecal(ctx, { id: "lobby-sign", label: "Lobby Sign", kind: "signage", imageUri: "preset:signage", position: [units.m(4), units.m(0.02), units.m(2.1)], normal: [0, -1, 0], width: units.m(1.8), height: units.m(0.6) });
+  },
+});
+```
+
+</details>
+
+## rendering.removeSurfaceDecal
+
+Removes a projected 3D surface decal by id from `site.visualContext.decals`.
+
+```ts
+removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean
+```
+
+Topics: rendering, decal, signage, remove
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const removed = rendering.removeSurfaceDecal(ctx, "lobby-sign");
+    ctx.report("Removed decal", removed);
+  },
+});
+```
+
+</details>
+
+## rendering.setMaterialPlanarReflection
+
+Enables, tunes, or clears real-time planar reflections (`material.planar_reflection` + opacity) on one or more elements (mirrors, water basins, polished floors).
+
+```ts
+setMaterialPlanarReflection(ctx: ScriptContext, elementIds: string | readonly string[], spec: MaterialPlanarReflectionInput | null): void
+```
+
+Topics: rendering, material, reflection, mirror, water, planar
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const mirrorWallId = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(4), y: units.m(0) }, height: units.m(3), thickness: units.mm(150) });
+    rendering.setMaterialPlanarReflection(ctx, mirrorWallId, { enabled: true, opacity: 0.85 });
   },
 });
 ```

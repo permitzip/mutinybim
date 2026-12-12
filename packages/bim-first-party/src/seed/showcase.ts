@@ -6837,6 +6837,32 @@ function buildShowcase(modelId: string): ModelState {
           ],
         },
       ],
+      decals: [
+        {
+          id: "showcase-lobby-signage",
+          label: "Main Entry Signage",
+          kind: "signage",
+          imageUri: "preset:signage",
+          positionMm: { x: Math.round(32 * FT), y: Math.round(-0.15 * FT), z: Math.round(10.5 * FT) },
+          normal: { x: 0, y: -1, z: 0 },
+          widthMm: Math.round(8 * FT),
+          heightMm: Math.round(1.6 * FT),
+          opacity: 0.95,
+          roughness: 0.35,
+        },
+        {
+          id: "showcase-entry-crosswalk",
+          label: "Entry Plaza Crosswalk Striping",
+          kind: "pavement",
+          imageUri: "preset:crosswalk",
+          positionMm: { x: Math.round(32 * FT), y: Math.round(-16 * FT), z: 0 },
+          normal: { x: 0, y: 0, z: 1 },
+          widthMm: Math.round(14 * FT),
+          heightMm: Math.round(6 * FT),
+          opacity: 0.9,
+          roughness: 0.8,
+        },
+      ],
     },
   ]);
 

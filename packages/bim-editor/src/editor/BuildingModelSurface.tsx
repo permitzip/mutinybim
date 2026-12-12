@@ -137,6 +137,7 @@ const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
 const RenderExportDialog = dynamic(() => import('./lighting/RenderExportDialog').then((m) => m.RenderExportDialog), { ssr: false })
 const SiteContextImportDialog = dynamic(() => import('./lighting/SiteContextImportDialog').then((m) => m.SiteContextImportDialog), { ssr: false })
+const DecalPlacementDialog = dynamic(() => import('./lighting/DecalPlacementDialog').then((m) => m.DecalPlacementDialog), { ssr: false })
 const AssetLibraryDialog = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryDialog), { ssr: false })
 const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay').then((m) => m.CropBox3dOverlay), {
   ssr: false,
@@ -5604,6 +5605,28 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                         toast.success(
                           `Applied georeferenced site context (${bldgCount} buildings${payload.demGrid ? ' + DEM terrain' : ''}).`,
                         )
+                      }
+                    }}
+                  />
+                  <DecalPlacementDialog
+                    disabled={!canEdit || !model}
+                    decals={model ? (siteOf(model).visualContext?.decals ?? []) : []}
+                    className="bg-background/95 shadow-xs"
+                    onSaveDecals={(nextDecals) => {
+                      if (!canEdit || !model) return
+                      const err = submitWithUndo(
+                        {
+                          type: 'set_site_visual_context',
+                          decals: nextDecals.length > 0
+                            ? nextDecals.map((d) => ({ ...d, positionMm: { ...d.positionMm }, normal: { ...d.normal } }))
+                            : null,
+                        },
+                        'Update surface decals',
+                      )
+                      if (err) {
+                        toast.error(err)
+                      } else {
+                        toast.success(`Saved ${nextDecals.length} surface decal${nextDecals.length === 1 ? '' : 's'}.`)
                       }
                     }}
                   />

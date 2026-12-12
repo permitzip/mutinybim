@@ -20,6 +20,10 @@ export const MATERIAL_UV_OFFSET_U_KEY = "material.uv_offset_u";
 export const MATERIAL_UV_OFFSET_V_KEY = "material.uv_offset_v";
 export const MATERIAL_UV_ROTATION_DEG_KEY = "material.uv_rotation_deg";
 
+/** Per-element/type planar reflection override keys (mirrors, polished floors, water basins). */
+export const MATERIAL_PLANAR_REFLECTION_KEY = "material.planar_reflection";
+export const MATERIAL_PLANAR_REFLECTION_OPACITY_KEY = "material.planar_reflection_opacity";
+
 /** Per-element/type UV texture transform override for aligning brick courses, tile joints, and wood grain. */
 export interface MaterialUvTransform {
   readonly scaleU: number;
@@ -158,6 +162,10 @@ export interface MaterialDef {
   readonly emissive?: string;
   /** Emissive intensity multiplier (>= 0). */
   readonly emissiveIntensity?: number;
+  /** Enable real-time mirrored planar reflection pass on flat surfaces using this material (mirrors, water, polished stone). */
+  readonly planarReflection?: boolean;
+  /** Blend opacity of the planar reflection overlay in [0, 1] (default 0.45). */
+  readonly planarReflectionOpacity?: number;
   /** Optional PBR texture map set (albedo, normal, roughness, AO, metalness, emissive, tiling). */
   readonly textures?: MaterialTextureMaps;
 }

@@ -38,3 +38,5 @@ export * from "./view-atmosphere-sync";
 export * from "./pathtracer-backend";
 export * from "./still-capture";
 export * from "./camera-path";
+export * from "./planar-reflections";
+export * from "./surface-decals";

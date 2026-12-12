@@ -10,6 +10,8 @@ import {
   MATERIAL_ID_KEY,
   MATERIAL_INTERIOR_ID_KEY,
   MATERIAL_LAYER_SET_POINT,
+  MATERIAL_PLANAR_REFLECTION_KEY,
+  MATERIAL_PLANAR_REFLECTION_OPACITY_KEY,
   MATERIAL_POINT,
   MATERIAL_TOP_ID_KEY,
   MATERIAL_UV_OFFSET_U_KEY,
@@ -323,4 +325,35 @@ export function resolveElementMaterialUvTransform(
     offsetV: rawOffsetV ?? 0,
     rotationDeg: wrapRot(rawRot),
   };
+}
+
+export interface ElementPlanarReflection {
+  readonly enabled: boolean;
+  readonly opacity: number;
+}
+
+/**
+ * Resolve whether an element uses real-time planar reflections (from its
+ * per-element/type `material.planar_reflection` override, or its resolved
+ * `MaterialDef.planarReflection` hint) plus clamped blend opacity in `[0, 1]`.
+ */
+export function resolveElementPlanarReflection(
+  model: Pick<ModelState, "elements">,
+  el: BimElement,
+  packSet: PackSet = activePackSet(),
+): ElementPlanarReflection {
+  const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
+  let explicitFlag: unknown = directValues?.[MATERIAL_PLANAR_REFLECTION_KEY];
+  if (explicitFlag === undefined && isCoreElement(el) && el.typeId !== undefined) {
+    explicitFlag = elementTypeValue(model.elements, el, MATERIAL_PLANAR_REFLECTION_KEY);
+    if (explicitFlag === undefined) {
+      const type = model.elements[el.typeId];
+      if (isCoreElement(type)) explicitFlag = type.values?.[MATERIAL_PLANAR_REFLECTION_KEY];
+    }
+  }
+  const mat = resolveElementMaterial(model, el, packSet);
+  const enabled = typeof explicitFlag === "boolean" ? explicitFlag : mat?.planarReflection === true;
+  const rawOpacity = resolveNumericKey(model, el, MATERIAL_PLANAR_REFLECTION_OPACITY_KEY) ?? mat?.planarReflectionOpacity ?? 0.45;
+  const opacity = Math.min(1, Math.max(0, Number.isFinite(rawOpacity) ? rawOpacity : 0.45));
+  return { enabled, opacity };
 }

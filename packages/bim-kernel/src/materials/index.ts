@@ -9,6 +9,8 @@ export {
   MATERIAL_UV_OFFSET_U_KEY,
   MATERIAL_UV_OFFSET_V_KEY,
   MATERIAL_UV_ROTATION_DEG_KEY,
+  MATERIAL_PLANAR_REFLECTION_KEY,
+  MATERIAL_PLANAR_REFLECTION_OPACITY_KEY,
   DEFAULT_MATERIAL_UV_TRANSFORM,
   isIdentityMaterialUvTransform,
   MATERIAL_PATTERNS,
@@ -36,7 +38,9 @@ export {
   resolveElementMaterial,
   resolveElementFaceMaterials,
   resolveElementMaterialUvTransform,
+  resolveElementPlanarReflection,
   type ElementFaceMaterials,
+  type ElementPlanarReflection,
 } from "./registry";
 export {
   VISUAL_ASSET_CATALOG_KINDS,
