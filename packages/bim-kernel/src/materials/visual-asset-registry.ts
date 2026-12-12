@@ -19,7 +19,7 @@ let firstPartyVisualAssetsEpoch = 0;
 
 /**
  * Register curated visual assets scoped to specific first-party pack IDs
- * (e.g. `"electrical"`, `"plumbing_gas"`, `"mechanical"`, `"architecture"`, `"civil"`).
+ * (keyed by pack manifest id).
  * Assets for a pack ID are surfaced in a `PackSet` ONLY when that pack ID is
  * active as a `firstParty: true` pack (never leaking into isolated/synthetic sets
  * or disabled packs), while preserving exact `Pack` reference equality.
