@@ -2,7 +2,8 @@ import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevati
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
-import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
+import type { LinkedEdit } from "./linked-edit";
+import { findingId, rulesFor, type LinkedReaders, type RuleContext, type RuleDef } from "./rules/registry";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape } from "./shapes";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
@@ -54,6 +55,8 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** Readers with their own dependency ranges receive the same change on both passes. */
+  readonly linkedEdit?: LinkedEdit;
   /** Native pair speakers reached by linked bodies, not native edits. */
   readonly linkedNeighbours?: readonly string[];
   /** Native or linked obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
@@ -383,7 +386,27 @@ export class LintEngine {
       }
     }
 
-        // Recheck readers outside the edit scope: all subjects for a changed kind, or just those referencing a changed id.
+    // A changed linked surface can affect placement well outside clash distance.
+    // Only run the rules that read it, leaving unrelated systems and pairs alone.
+    if (!scope.all && scope.linkedEdit) {
+      const groups = new Map<LinkedReaders, RuleDef[]>();
+      for (const r of elementRules) {
+        if (!r.linkedReaders) continue;
+        const group = groups.get(r.linkedReaders);
+        if (group) group.push(r);
+        else groups.set(r.linkedReaders, [r]);
+      }
+      for (const [read, group] of groups) {
+        for (const id of read(state, scope.linkedEdit)) {
+          if (inScope.has(id)) continue;
+          const el = model.elements[id];
+          if (el) for (const r of group) if (rulesHere(id, el.kind).includes(r)) r.run(ctx, el);
+          tick();
+        }
+      }
+    }
+
+    // Recheck readers outside the edit scope: all subjects for a changed kind, or just those referencing a changed id.
     const readers = scope.all ? [] : elementRules.filter((r) => r.readersOf || (r.reads?.length ?? 0) > 0);
     if (readers.length > 0 && scope.changed.length > 0) {
       const changedKinds = scope.changedKinds ?? kindsChangedIn(scope.changed, model, opts.previous);
@@ -575,6 +598,11 @@ export class LintEngine {
     if (scope.all) {
       for (const el of elementValues(model.elements)) if ((el.kind === "view" || el.kind === "sheet") && !el.deleted) targets.add(el.id);
       return [...targets].sort();
+    }
+    if (scope.linkedEdit?.storeysChanged) {
+      for (const el of recordsOfKinds(model.elements, ["view"])) {
+        if (el.kind === "view" && !el.deleted && (el.viewType === "floor_plan" || el.viewType === "ceiling_plan")) targets.add(el.id);
+      }
     }
     let index: ReturnType<typeof documentIndex> | null = null;
     for (const id of scope.documents) {

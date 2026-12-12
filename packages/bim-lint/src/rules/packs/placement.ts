@@ -1,9 +1,9 @@
 import { elementsOfKind, lengthText, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
-import { growAabb } from "../../geometry/convex";
+import { growAabb, unionAabb, type Aabb } from "../../geometry/convex";
 import type { Surface } from "../../index-state";
 import { clip, feet } from "../format";
 import { hostFinding } from "./spatial";
-import type { RuleContext, RuleDef } from "../registry";
+import type { LinkedReaders, RuleContext, RuleDef } from "../registry";
 
 /**
  * Where equipment sits against the building: inside it, on something, not
@@ -17,6 +17,8 @@ const MM_PER_FT = 304.8;
 /** Surfaces this far below a part's base still count as "its level" (a diffuser hung 9 ft above its floor). */
 const BAND_BELOW_MM = 6000;
 const BAND_ABOVE_MM = 300;
+const SURFACE_REACH_MM = 200 * MM_PER_FT;
+const CEILING_REACH_MM = 150;
 /** A base sunk deeper than this is not "buried"; it is on the level below. */
 const BURIED_MAX_MM = 1000;
 
@@ -107,7 +109,7 @@ function isSiteSurface(s: Surface): boolean {
 
 function bandSurfacesNear(ctx: RuleContext, p: Placed): Surface[] {
   // Surfaces whose box is within reach of this part (the band's height, 200 ft in plan).
-  const reach = 60_960;
+  const reach = SURFACE_REACH_MM;
   const q = growAabb({ min: { x: p.cx, y: p.cy, z: p.bottom - BAND_BELOW_MM }, max: { x: p.cx, y: p.cy, z: p.bottom + BAND_ABOVE_MM } }, 0);
   return ctx.surfacesNear({ min: { x: q.min.x - reach, y: q.min.y - reach, z: q.min.z }, max: { x: q.max.x + reach, y: q.max.y + reach, z: q.max.z } }).filter((s) => inBand(s, p.bottom) && !isSiteSurface(s));
 }
@@ -162,9 +164,42 @@ function hostUnder(ctx: RuleContext, p: Placed): Surface | "lower" | null {
   return best ?? (lower ? "lower" : null);
 }
 
+/** Query a group of overlapping surfaces once, even when the link has many floor tiles.
+ * A broad replacement spanning the project never needs more than the indexed parts. */
+function partsNear(index: Parameters<LinkedReaders>[0], boxes: readonly Aabb[], reach: number, planOnly: boolean): Set<string> {
+  const ids = new Set<string>();
+  if (!boxes.length) return ids;
+  const bounds = growAabb(boxes.reduce(unionAabb), reach);
+  // hostUnder and buried-equipment inspect the entire column under the part.
+  const area = planOnly ? { min: { ...bounds.min, z: -Infinity }, max: { ...bounds.max, z: Infinity } } : bounds;
+  for (const slot of index.grid.query(area)) {
+    if (index.elementKindAt(slot) !== "part") continue;
+    const id = index.elementIdAt(slot);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+const surfaceReaders: LinkedReaders = (index, edit) => partsNear(index, edit.surfaces, SURFACE_REACH_MM, true);
+
+const standingReaders: LinkedReaders = (index, edit) => {
+  // A storey can change the interpretation of an unchanged slab anywhere in the model.
+  if (edit.storeysChanged) return elementsOfKind(index.model, "part").map(p => p.id);
+  const ids = partsNear(index, edit.surfaces, SURFACE_REACH_MM, true);
+  for (const modelId of edit.changedModels) for (const id of index.partsHostedByLink(modelId)) ids.add(id);
+  return ids;
+};
+
+const ceilingReaders: LinkedReaders = (index, edit) => {
+  // The first or last ceiling changes rule availability even for remote terminals.
+  if (edit.ceilingAvailabilityChanged && !index.hasNativeCeilings()) return elementsOfKind(index.model, "part").map(p => p.id);
+  return partsNear(index, edit.coverings, CEILING_REACH_MM, false);
+};
+
 export const placementRules: readonly RuleDef[] = [
   {
     id: "outside-building",
+    linkedReaders: surfaceReaders,
     version: 1,
     pack: "placement",
     severity: "error",
@@ -206,6 +241,7 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "floating-equipment",
+    linkedReaders: standingReaders,
     version: 2,
     pack: "placement",
     severity: "warning",
@@ -246,6 +282,7 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "buried-equipment",
+    linkedReaders: surfaceReaders,
     version: 1,
     pack: "placement",
     severity: "warning",
@@ -278,6 +315,7 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "no-host",
+    linkedReaders: ceilingReaders,
     version: 1,
     pack: "placement",
     severity: "warning",
@@ -290,7 +328,7 @@ export const placementRules: readonly RuleDef[] = [
       if (!p || p.type.definition.category !== "air_terminal") return;
       const body = ctx.body(el.id);
       if (!body) return;
-      const reach = 150;
+      const reach = CEILING_REACH_MM;
       const linkedCeiling = ctx.bodiesNear(growAabb(body.box, reach)).some((b) => b.linkedKind === "covering");
       const level = p.part.partition?.level;
       const nativeCeiling = ctx.nativeCeilings().some((id) => {

@@ -2,6 +2,7 @@ import type { BimElement, Component, ElementKind, ModelState, Vec2 } from "@perm
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { Aabb, PairMeasure } from "../geometry/convex";
 import { isKnownRulePack, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
+import type { LinkedEdit } from "../linked-edit";
 import type { BodyRecord, IndexState, Surface } from "../index-state";
 
 /**
@@ -75,6 +76,9 @@ export interface AvailabilityContext {
 /** Built-in kernel element kind or add-on-owned kind (`pack.kind`). */
 export type LintElementKind = ElementKind | `${string}.${string}`;
 
+/** Element rules can share an indexed reader when their reach differs from pair clearance. */
+export type LinkedReaders = (index: Pick<IndexState, "model" | "grid" | "elementIdAt" | "elementKindAt" | "partsHostedByLink" | "hasNativeCeilings">, edit: LinkedEdit) => Iterable<string>;
+
 export interface RuleDef {
   readonly id: string;
   readonly version: number;
@@ -97,6 +101,7 @@ export interface RuleDef {
   dependencyIds?(model: ModelState, subject: BimElement): readonly string[];
   /** Check a partial script slice against a subject's named dependencies, when bringing every record of a kind is unnecessary. */
   partialReadIssue?(model: ModelState, subject: BimElement, scope: PackReadScope): string | null;
+  readonly linkedReaders?: LinkedReaders;
   /** Specific owners to recheck when their named targets change, including deleted target ids. */
   readersOf?(index: Pick<IndexState, "wallsAttachedTo">, changedIds: readonly string[]): Iterable<BimElement>;
   /**

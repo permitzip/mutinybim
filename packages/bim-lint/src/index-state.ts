@@ -202,6 +202,7 @@ export class IndexState {
   private readonly byTypeId = new Map<string, Set<string>>();
   private readonly typeOf = new Map<string, string>();
   private readonly ceilings = new Set<string>();
+  private readonly partsByLinkedHost = new Map<string, Set<string>>();
   private readonly wallsByEndTarget = new Map<string, Set<string>>();
   private levelElevations = new Map<string, number>();
   // Clash measurements, by pair and the far distance they were measured to.
@@ -483,7 +484,7 @@ export class IndexState {
     this.bulkLoad(() => {
       this.refreshLevels();
       for (const el of elementValues(this.elements)) {
-        this.indexEndAttachments(el, true);
+        this.indexReferences(el, true);
         this.put(el);
       }
     });
@@ -525,8 +526,8 @@ export class IndexState {
     for (const id of ids) {
       this.forgetPairs(id);
       const el = next[id];
-      this.indexEndAttachments(prev[id], false);
-      this.indexEndAttachments(el, true);
+      this.indexReferences(prev[id], false);
+      this.indexReferences(el, true);
       if (prev[id]?.kind === "component" || el?.kind === "component") this.updateComponent(id, el);
       if (el) this.put(el);
       else this.drop(id);
@@ -665,7 +666,22 @@ export class IndexState {
     }
   }
 
-  private indexEndAttachments(el: BimElement | undefined, add: boolean): void {
+  partsHostedByLink(modelId: string): ReadonlySet<string> {
+    return this.partsByLinkedHost.get(modelId) ?? EMPTY_ID_SET;
+  }
+
+  private indexReferences(el: BimElement | undefined, add: boolean): void {
+    if (el?.kind === "part" && el.host?.kind === "linked") {
+      const id = el.host.referenceId;
+      const owners = this.partsByLinkedHost.get(id);
+      if (add) {
+        if (owners) owners.add(el.id);
+        else this.partsByLinkedHost.set(id, new Set([el.id]));
+      } else if (owners) {
+        owners.delete(el.id);
+        if (!owners.size) this.partsByLinkedHost.delete(id);
+      }
+    }
     if (el?.kind !== "wall" || !el.endAttachments) return;
     for (const end of ["start", "end"] as const) {
       const target = el.endAttachments[end]?.wallId;

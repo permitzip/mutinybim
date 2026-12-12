@@ -1,5 +1,5 @@
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
-import { linkedEditBoxes } from "./linked-edit";
+import { linkedEdit } from "./linked-edit";
 import type { Aabb } from "./geometry/convex";
 import { INCOMPLETE_TRAVEL_COVERAGE } from "./rules/packs/spatial";
 import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
@@ -97,7 +97,8 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   // A changed part_type or element_type moves/resizes its indexed instances as both clearance owners and obstacles.
   const moved = engine.withTypedInstances(changedIds, before, after);
   const prior = config.include_linked ? engine.previousLinked : engine.linked;
-  const linkedBoxes = prior && linkedEditBoxes(prior, engine.linked);
+  const links = prior && linkedEdit(prior, engine.linked);
+  const linkedBoxes = links?.boxes;
   const obstacleEditBoxes: Aabb[] = linkedBoxes ? [...linkedBoxes] : [];
   const beforeBoxes = engine.boxesIn(before, moved, obstacleEditBoxes);
   const afterBoxes = engine.boxesIn(after, moved, obstacleEditBoxes);
@@ -135,7 +136,7 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     !docKinds.has(before.elements[id]?.kind ?? after.elements[id]?.kind ?? "")));
   if (!config.include_linked) deferLinks();
   // Both comparisons must schedule the same readers, even if a changed record exists on only one side.
-  const scope = { ...base, documents, pairsFrom, changedKinds, obstacleEditBoxes, linkedNeighbours };
+  const scope = { ...base, documents, pairsFrom, changedKinds, obstacleEditBoxes, linkedNeighbours, ...(links && prior !== engine.linked ? { linkedEdit: links } : {}) };
   const deferred = (reason: string): LintBlock => {
     deferLinks();
     return {
