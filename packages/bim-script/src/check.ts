@@ -120,9 +120,9 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
       batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: applied.error.message, ...kernelRefusalFields(applied.error), reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
       return { kind: "edits", ok: false, steps: output.steps, batches, ...warningsPart };
     }
-    for (const id of applied.changedIds) touched.add(id);
-    for (const id of applied.removedIds) touched.add(id);
-    const lint = options.lint ? options.lint(head, applied.model, applied.changedIds) : [];
+    const affected = [...applied.changedIds, ...applied.removedIds];
+    for (const id of affected) touched.add(id);
+    const lint = options.lint ? options.lint(head, applied.model, affected) : [];
     batches.push({ label: batch.label, steps: batch.commands.length, status: "checked", reopens: preview.reopens, quantityChanges: preview.quantityChanges, lint, fingerprint: preview.fingerprint });
     head = applied.model;
   }
