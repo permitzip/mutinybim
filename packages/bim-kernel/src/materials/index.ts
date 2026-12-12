@@ -29,3 +29,18 @@ export {
   resolveElementFaceMaterials,
   type ElementFaceMaterials,
 } from "./registry";
+export {
+  VISUAL_ASSET_CATALOG_KINDS,
+  VISUAL_ASSET_POINT,
+  visualAssetRowProblems,
+  type VisualAssetCatalogKind,
+  type VisualAssetBoundsMm,
+  type VisualAssetDef,
+} from "./visual-asset-contract";
+export {
+  registerFirstPartyVisualAssets,
+  allVisualAssets,
+  visualAssetOf,
+  listVisualAssets,
+  type VisualAssetFilter,
+} from "./visual-asset-registry";
