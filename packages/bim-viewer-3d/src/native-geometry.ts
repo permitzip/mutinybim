@@ -8,6 +8,7 @@
  */
 import {
   beamDimensions,
+  rectangularBeamPrism,
   colourNumber,
   columnVerticalSpan,
   flatSlabTopOffsetMm,
@@ -112,6 +113,8 @@ export interface Solid {
   readonly vertical?: boolean;
   /** Boxes and lying cylinders: rise along local X, radians (a drain's fall is negative). */
   readonly pitch?: number;
+  /** Shape "mesh": the plan rectangle of a thin body (a sloped beam), about `center`, so the plan pick finds it between pick rays. Half sizes in scene metres; `yaw` as on a box. */
+  readonly planFootprint?: { readonly halfLength: number; readonly halfWidth: number; readonly yaw: number };
   /** Shape "mesh": triangles in scene metres, relative to `center` (sheet-metal fittings, terrain TINs). */
   readonly mesh?: { readonly positions: Float32Array; readonly indices: Uint32Array; readonly uvs?: Float32Array };
   /** 0xRRGGBB: the run's system colour, over the group's (pipe and duct runs on a system). */
@@ -931,9 +934,14 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (planLen === 0) return [];
       const { widthMm: width, depthMm: depth } = beamDimensions(model?.elements ?? {}, el);
       const p = el.placement?.kind === "line" ? el.placement : null;
-      const dz = p ? p.endOffsetMm - p.startOffsetMm : 0;
-      const len3D = Math.hypot(planLen, dz);
-      const pitch = Math.abs(dz) > 1e-6 ? Math.atan2(dz, planLen) : 0;
+      const yaw = planAngleToSceneYaw(dx, dy);
+      if (p && Math.abs(p.endOffsetMm - p.startOffsetMm) > 1e-6) {
+        // Pitching a box would rotate the end faces and change the vertical depth.
+        const block = rectangularBeamPrism(el, { elements: model?.elements ?? {}, floorMm: floor });
+        const solid = block && prismsSolid(el.id, el.version, "structure", [block]);
+        // A mesh has no footprint in the plan pick. State the beam's, so it is found like a level beam's box.
+        return solid ? [{ ...solid, planFootprint: { halfLength: (planLen / 2) * MM, halfWidth: (width / 2) * MM, yaw } }] : [];
+      }
       const hasExplicitSize = el.widthMm !== undefined || el.depthMm !== undefined;
       const h = p || hasExplicitSize ? depth : 600;
       const w = p || hasExplicitSize ? width : 300;
@@ -946,9 +954,8 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           group: "structure",
           shape: "box",
           center: kernelToScene((el.start.x + el.end.x) / 2, (el.start.y + el.end.y) / 2, centerZ),
-          size: [len3D * MM, h * MM, w * MM],
-          yaw: planAngleToSceneYaw(dx, dy),
-          ...(pitch !== 0 ? { pitch } : {}),
+          size: [planLen * MM, h * MM, w * MM],
+          yaw,
         },
       ];
     }
