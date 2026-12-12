@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 235 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 236 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -197,6 +197,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_sheet_properties`](#set_sheet_properties) | kernel |
 | [`set_site_crs`](#set_site_crs) | kernel |
 | [`set_site_location`](#set_site_location) | kernel |
+| [`set_site_visual_context`](#set_site_visual_context) | kernel |
 | [`set_slope`](#set_slope) | kernel |
 | [`set_stack_checks`](#set_stack_checks) | add-on |
 | [`set_stage_plan`](#set_stage_plan) | kernel |
@@ -1449,6 +1450,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## save_part_types
 
 - label?: string
+- preserveInstanceParams?: boolean
+- allowDropInstanceParams?: boolean
 - types: { typeId: string; definition: { familyName: string; typeName: string; typeMark?: string; category: "mechanical_equipment"|"air_terminal"|"duct_accessory"|"pipe_accessory"|"plumbing_fixture"|"electrical_equipment"|"electrical_device"|"lighting_fixture"|"generic"; description?: string; hosting?: "free"|"wall_face"|"ceiling"|"floor"; typeParams: {…}[]; typeValues: object; instanceParams: {…}[]; connectors: {…}[]; geometry: {…} | {…} | {…}[]; symbol: {…} | {…} | {…} | {…} | {…} | {…}[]; tagFields: string[]; source: {…} | {…} | {…} | {…} | {…}; model?: {…} | {…} | {…}; visualAsset?: {…}; clearances?: {…}[]; positions?: {…}[]; sections?: {…}[]; sectionLinks?: {…}[]; schematic?: {…}; curves?: object; scheduleKey?: string } }[]
 
 ## set_3d_crop_box
@@ -1706,6 +1709,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - location?: { latitudeDeg: number; longitudeDeg: number; elevationMm?: number; timeZoneOffsetHours?: number; label?: string } | null
 - climate?: { climateZone?: string; weatherAssetRef?: string; stationId?: string; stationName?: string; source?: string } | null
 - designConditions?: { id: string; label: string; season: string; basis?: string; dryBulbC: number; wetBulbC?: number; dewPointC?: number; enthalpyKJPerKg?: number; relativeHumidity?: number; dailyRangeC?: number; month?: number; day?: number; windSpeedMPerS?: number; windDirectionDeg?: number; skyClearness?: number }[] | null
+
+## set_site_visual_context
+
+- imageryDrape?: { uri: string; boundsMm: { minX: number; minY: number; maxX: number; maxY: number }; opacity?: number } | null
+- surroundingMassing?: { id: string; label?: string; outline: { x: number; y: number }[]; baseElevationMm?: number; heightMm: number; materialId?: string }[] | null
+- scatterGroups?: { id: string; assetId: string; label?: string; instances: { x: number; y: number; z?: number; scale?: number; rotationDeg?: number }[] }[] | null
 
 ## set_slope
 

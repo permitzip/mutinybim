@@ -1943,6 +1943,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A coordination finding: the rule, the elements, where, and what to do. */
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
+export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean }
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
@@ -2019,7 +2020,7 @@ export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
   ofKind(kind: string): BimElement[];
-  levels(): BimElement[];
+  levels(): Level[];
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
@@ -2103,7 +2104,9 @@ export type DoorOperation = "SINGLE_SWING_LEFT" | "SINGLE_SWING_RIGHT" | "DOUBLE
 export type DoorSwing = "inward" | "outward" | "INWARD" | "OUTWARD";
 export type DoorHanding = "LH" | "RH" | "LHR" | "RHR";
 export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOUBLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_VERTICAL" | "TRIPLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_BOTTOM" | "TRIPLE_PANEL_TOP" | "TRIPLE_PANEL_LEFT" | "TRIPLE_PANEL_RIGHT" | "USERDEFINED" | "NOTDEFINED" | "single" | "double_vertical" | "double_hung" | "double_horizontal" | "triple_vertical" | "triple_horizontal" | "triple_bottom" | "triple_top" | "triple_left" | "triple_right";
+export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; values?: Record<string, string | number | boolean>; id?: string }
+export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
 export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
@@ -2328,6 +2331,18 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
+export interface StairArrivalCheck {
+  readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
+  readonly stairId: string;
+  readonly slabId?: string;
+  readonly reason?: string;
+  readonly point?: { readonly x: number; readonly y: number };
+  readonly toleranceMm: number;
+  readonly arrivalMm?: number;
+  readonly slabTopMm?: number;
+  readonly uncoveredWidthMm?: number;
+  readonly gapMm?: number;
+}
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
@@ -4355,6 +4370,74 @@ export interface RenderingExportGlbSummaryOptions {
 export interface RenderingGlbExportSummary {
   readonly bytes: number; readonly nodeCount: number; readonly materialCount: number;
   readonly triangleCount: number; readonly vertexCount: number; readonly glbBase64?: string; readonly truncated: boolean;
+}
+export interface VisualAssetFilter {
+  readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly tag?: string; readonly featured?: boolean; readonly query?: string;
+}
+export interface RenderingVisualAssetSummary {
+  readonly id: string; readonly name: string; readonly domain?: string; readonly category?: string;
+  readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly description?: string; readonly tags?: readonly string[];
+  readonly format: "glb" | "gltf"; readonly uriKind: "data" | "url";
+  readonly boundsMm?: { readonly widthMm: number; readonly depthMm: number; readonly heightMm: number };
+  readonly previewColor?: string; readonly materialIds?: readonly string[];
+  readonly featured?: boolean; readonly license?: string; readonly author?: string;
+}
+export interface RenderingVisualAssetDetail extends RenderingVisualAssetSummary {
+  readonly uri: string; readonly digest?: string;
+}
+export interface AttachLibraryAssetOptions {
+  readonly scale?: number; readonly offsetMm?: readonly [number, number, number];
+  readonly rotationDeg?: readonly [number, number, number]; readonly castShadow?: boolean; readonly receiveShadow?: boolean;
+}
+export interface SolarPositionSpec {
+  readonly localTimeHours: number; readonly dayOfYear?: number; readonly month?: number; readonly day?: number;
+}
+export interface SolarPosition {
+  readonly altitudeDeg: number; readonly azimuthTrueDeg: number; readonly azimuthModelDeg: number;
+  readonly directionModel: readonly [number, number, number];
+  readonly declinationDeg: number; readonly isDaylight: boolean;
+  readonly solarNoonHour: number; readonly sunriseHour: number | null; readonly sunsetHour: number | null;
+}
+export interface SiteContextSpec {
+  readonly imageryDrape?: {
+    readonly uri: string; readonly minX: Measure; readonly minY: Measure;
+    readonly maxX: Measure; readonly maxY: Measure; readonly opacity?: number;
+  } | null;
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly footprint: readonly { readonly x: Measure; readonly y: Measure }[];
+    readonly baseElevation?: Measure; readonly height: Measure; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: Measure; readonly y: Measure; readonly z?: Measure;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
+  readonly replace?: boolean;
+}
+export interface SiteVisualContext {
+  readonly imageryDrape?: {
+    readonly uri: string;
+    readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+    readonly opacity?: number;
+  };
+  readonly surroundingMassing?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly outline: readonly { readonly x: number; readonly y: number }[];
+    readonly baseElevationMm?: number; readonly heightMm: number; readonly materialId?: string;
+  }[];
+  readonly scatterGroups?: readonly {
+    readonly id: string; readonly assetId: string; readonly label?: string;
+    readonly instances: readonly {
+      readonly x: number; readonly y: number; readonly z?: number;
+      readonly rotationDeg?: number; readonly scale?: number;
+    }[];
+  }[];
 }
 `;
 

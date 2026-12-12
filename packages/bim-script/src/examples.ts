@@ -236,6 +236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
   },
   {
+    name: "sleeve-openings",
+    title: "Wall sleeve and floor openings",
+    builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
+    topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
+  },
+  {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",
@@ -258,6 +264,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "stair-arrival",
+    title: "Check a stair at its upper slab",
+    builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
+    topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
   },
   {
     name: "drawing-evidence",

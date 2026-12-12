@@ -20,11 +20,15 @@ import {
   type SiteBenchmark,
   type SiteCrs,
   type SiteClimateRef,
+  type SiteContextMassing,
   type SiteDesignCondition,
   type SiteElement,
   type SiteFrame,
+  type SiteImageryDrape,
   type SiteLocation,
   type SitePoint,
+  type SiteScatterGroup,
+  type SiteVisualContext,
 } from "../site";
 import { asElementId, type ModelState } from "../types";
 import { normalizeWorkingAngleDeg, workingAngleFromEdge } from "../work-frame";
@@ -168,6 +172,61 @@ export const siteCommandSchemas = [
     climate: siteClimateSchema.nullable().optional(),
     /** Design-day weather conditions (max 12). Pass `null` or `[]` to clear. */
     designConditions: z.array(siteDesignConditionSchema).max(12).nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("set_site_visual_context"),
+    /** Georeferenced imagery drape (`null` to clear). */
+    imageryDrape: z
+      .object({
+        uri: z.string().min(1).max(200_000),
+        boundsMm: z.object({
+          minX: z.number().finite(),
+          minY: z.number().finite(),
+          maxX: z.number().finite(),
+          maxY: z.number().finite(),
+        }),
+        opacity: z.number().finite().gt(0).lte(1).optional(),
+      })
+      .nullable()
+      .optional(),
+    /** Surrounding context massing footprints (`null` or `[]` to clear). */
+    surroundingMassing: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(120),
+          label: z.string().max(120).optional(),
+          outline: z.array(z.object({ x: z.number().finite(), y: z.number().finite() })).min(3).max(256),
+          baseElevationMm: z.number().finite().optional(),
+          heightMm: z.number().finite().gt(0).lte(2_000_000),
+          materialId: z.string().min(1).max(120).optional(),
+        }),
+      )
+      .max(256)
+      .nullable()
+      .optional(),
+    /** GPU-instanced site visual scatter groups (`null` or `[]` to clear). */
+    scatterGroups: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(120),
+          assetId: z.string().min(1).max(160),
+          label: z.string().max(120).optional(),
+          instances: z
+            .array(
+              z.object({
+                x: z.number().finite(),
+                y: z.number().finite(),
+                z: z.number().finite().optional(),
+                scale: z.number().finite().gt(0).lte(100).optional(),
+                rotationDeg: z.number().finite().optional(),
+              }),
+            )
+            .max(2000),
+        }),
+      )
+      .max(64)
+      .nullable()
+      .optional(),
   }),
 ] as const;
 
@@ -442,8 +501,84 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
           ...(nextLocation !== undefined ? { location: nextLocation } : {}),
           ...(nextClimate !== undefined ? { climate: nextClimate } : {}),
           ...(nextConditions !== undefined ? { designConditions: nextConditions } : {}),
+          ...(before.visualContext !== undefined ? { visualContext: before.visualContext } : {}),
         };
         next = base;
+        break;
+      }
+      case "set_site_visual_context": {
+        if (
+          command.imageryDrape === undefined &&
+          command.surroundingMassing === undefined &&
+          command.scatterGroups === undefined
+        ) {
+          refuse("invalid_value", "Give an imagery drape, surrounding massing, or scatter groups to set (or null to clear)");
+        }
+        const safeDrapeRe = /^(?:https:\/\/[^\s]+|\/(?!\/)[^\s]+|data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/;
+        let nextDrape: SiteImageryDrape | undefined = before.visualContext?.imageryDrape;
+        if (command.imageryDrape === null) {
+          nextDrape = undefined;
+        } else if (command.imageryDrape !== undefined) {
+          if (!safeDrapeRe.test(command.imageryDrape.uri)) {
+            refuse("invalid_value", "Site imagery drape URI must be an https://, /-relative, or base64 image data URI", [id]);
+          }
+          const b = command.imageryDrape.boundsMm;
+          if (b.maxX <= b.minX || b.maxY <= b.minY) {
+            refuse("invalid_value", "Site imagery drape bounds must have maxX > minX and maxY > minY", [id]);
+          }
+          nextDrape = {
+            uri: command.imageryDrape.uri,
+            boundsMm: { minX: round(b.minX), minY: round(b.minY), maxX: round(b.maxX), maxY: round(b.maxY) },
+            ...(command.imageryDrape.opacity !== undefined ? { opacity: Math.round(command.imageryDrape.opacity * 1000) / 1000 } : {}),
+          };
+        }
+        let nextMassing: readonly SiteContextMassing[] | undefined = before.visualContext?.surroundingMassing;
+        if (command.surroundingMassing === null || (command.surroundingMassing !== undefined && command.surroundingMassing.length === 0)) {
+          nextMassing = undefined;
+        } else if (command.surroundingMassing !== undefined) {
+          const seen = new Set<string>();
+          nextMassing = command.surroundingMassing.map((m) => {
+            if (seen.has(m.id)) refuse("invalid_value", `Duplicate context massing id "${m.id}"`, [id]);
+            seen.add(m.id);
+            return {
+              id: m.id,
+              ...(m.label !== undefined && m.label.trim() !== "" ? { label: m.label.trim() } : {}),
+              outline: m.outline.map((p) => ({ x: round(p.x), y: round(p.y) })),
+              ...(m.baseElevationMm !== undefined ? { baseElevationMm: round(m.baseElevationMm) } : {}),
+              heightMm: round(m.heightMm),
+              ...(m.materialId !== undefined ? { materialId: m.materialId } : {}),
+            };
+          });
+        }
+        let nextScatter: readonly SiteScatterGroup[] | undefined = before.visualContext?.scatterGroups;
+        if (command.scatterGroups === null || (command.scatterGroups !== undefined && command.scatterGroups.length === 0)) {
+          nextScatter = undefined;
+        } else if (command.scatterGroups !== undefined) {
+          const seen = new Set<string>();
+          nextScatter = command.scatterGroups.map((g) => {
+            if (seen.has(g.id)) refuse("invalid_value", `Duplicate site scatter group id "${g.id}"`, [id]);
+            seen.add(g.id);
+            return {
+              id: g.id,
+              assetId: g.assetId,
+              ...(g.label !== undefined && g.label.trim() !== "" ? { label: g.label.trim() } : {}),
+              instances: g.instances.map((inst) => ({
+                x: round(inst.x),
+                y: round(inst.y),
+                ...(inst.z !== undefined ? { z: round(inst.z) } : {}),
+                ...(inst.scale !== undefined ? { scale: Math.round(inst.scale * 1000) / 1000 } : {}),
+                ...(inst.rotationDeg !== undefined ? { rotationDeg: Math.round(inst.rotationDeg * 100) / 100 } : {}),
+              })),
+            };
+          });
+        }
+        const mergedContext: SiteVisualContext = {
+          ...(nextDrape !== undefined ? { imageryDrape: nextDrape } : {}),
+          ...(nextMassing !== undefined ? { surroundingMassing: nextMassing } : {}),
+          ...(nextScatter !== undefined ? { scatterGroups: nextScatter } : {}),
+        };
+        const { visualContext: _oldCtx, ...restBefore } = before;
+        next = Object.keys(mergedContext).length > 0 ? { ...restBefore, visualContext: mergedContext } : restBefore;
         break;
       }
     }
@@ -465,6 +600,9 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
     if (canonicalJson(next.designConditions ?? null) !== canonicalJson(before.designConditions ?? null)) {
       authored.push({ elementId: id, field: "designConditions", value: canonicalJson(next.designConditions ?? null) });
     }
+    if (canonicalJson(next.visualContext ?? null) !== canonicalJson(before.visualContext ?? null)) {
+      authored.push({ elementId: id, field: "visualContext", value: canonicalJson(next.visualContext ?? null) });
+    }
     if (authored.length === 0) {
       const msg =
         command.type === "set_working_angle"
@@ -473,7 +611,9 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
             ? "Nothing would change: the site coordinate reference system is already that"
             : command.type === "set_site_location"
               ? "Nothing would change: the site location and climate are already that"
-              : "Nothing would change: the coordinates are already that";
+              : command.type === "set_site_visual_context"
+                ? "Nothing would change: the site visual context is already that"
+                : "Nothing would change: the coordinates are already that";
       refuse("invalid_value", msg);
     }
     const working = draftElements(model.elements);
@@ -481,7 +621,7 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
       existing?.kind === "site"
         ? { ...existing, basePoint: next.basePoint, basePointShared: next.basePointShared, trueNorthDeg: next.trueNorthDeg, surveyPoint: next.surveyPoint }
         : { ...DEFAULT_SITE, basePoint: next.basePoint, basePointShared: next.basePointShared, trueNorthDeg: next.trueNorthDeg, surveyPoint: next.surveyPoint, id, version: 0, authoredRev: {}, partition: GLOBAL_PARTITION };
-    const { planNorthLabel: _pnl, workingAngleDeg: _w, crs: _crs, location: _l, climate: _c, designConditions: _d, ...restSite } = siteBase;
+    const { planNorthLabel: _pnl, workingAngleDeg: _w, crs: _crs, location: _l, climate: _c, designConditions: _d, visualContext: _vc, ...restSite } = siteBase;
     const site: SiteElement = {
       ...restSite,
       ...(next.planNorthLabel !== undefined ? { planNorthLabel: next.planNorthLabel } : {}),
@@ -490,6 +630,7 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
       ...(next.location !== undefined ? { location: next.location } : {}),
       ...(next.climate !== undefined ? { climate: next.climate } : {}),
       ...(next.designConditions !== undefined ? { designConditions: next.designConditions } : {}),
+      ...(next.visualContext !== undefined ? { visualContext: next.visualContext } : {}),
     };
     working[id] = site;
     return finish(reader, working, [id], authored, () => authored.map((a) => ({ kind: "field_equals" as const, elementId: a.elementId, field: a.field, value: a.value })));
