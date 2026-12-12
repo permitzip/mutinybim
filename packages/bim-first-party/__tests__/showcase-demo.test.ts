@@ -699,11 +699,11 @@ describe("createShowcaseDemoModel", () => {
     expect(clashes).toEqual([]);
   });
 
-  it("seeds the A-109 duct 70 mm above the actual track and 200 mm into the headroom zone", () => {
+  it("seeds the A-109 duct 70 mm above the specified track and 200 mm into the headroom zone", () => {
     const door = model.elements["showcase-ohdoor-door"];
     const duct = model.elements["showcase-ohdoor-duct-s1"];
     const doorType = model.elements["showcase-ohdoor-high-lift"];
-    if (door?.kind !== "opening" || duct?.kind !== "run_segment" || doorType?.kind !== "element_type") {
+    if (door?.kind !== "opening" || duct?.kind !== "run_segment" || duct.size.shape !== "rect" || doorType?.kind !== "element_type") {
       throw new Error("A-109 door, supply duct, or type is missing");
     }
     const zones = openingKeepOutZones(model, door);
