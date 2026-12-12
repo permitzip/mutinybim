@@ -355,6 +355,9 @@ function readColumn(inputs: ColumnarInputs, path: string, want: FormulaType, n: 
 }
 
 function compileUnary(node: Extract<Node, { k: "unary" }>, scope: Scope, src: string): CNode | null {
+  if (node.op === "-" && node.arg.k === "num") {
+    return compileNumber({ ...node.arg, value: -node.arg.value, span: node.span }, scope, src);
+  }
   const arg = compileNode(node.arg, scope, src);
   if (!arg) return null;
   if (node.op === "not") {
@@ -377,6 +380,7 @@ function compileUnary(node: Extract<Node, { k: "unary" }>, scope: Scope, src: st
 function negate(node: Node, arg: CNode): CNode {
   const rebind = arg.rebind;
   const out = traced({ node, type: arg.type, children: [arg], display: { as: "unary", op: "-" }, ...(rebind ? { rebind: (kind: Kind) => {
+    if (AFFINE_DELTA.has(kind)) return null;
     const a = rebind(kind);
     return a ? negate(node, a) : null;
   } } : {}) }, (ctx) => {
@@ -786,6 +790,20 @@ function compileRounding(node: Extract<Node, { k: "call" }>, scope: Scope, args:
   if (isScalar(xt) && isScalar(st)) {
     return traced({ ...base, type: xt }, (ctx) => roundToDecimals(x.run(ctx) as Float64Array, step.run(ctx) as Float64Array, mode, ctx.n));
   }
+  const deltaKind = xt.kind !== null ? AFFINE_DELTA.get(xt.kind) : undefined;
+  if (deltaKind !== undefined) {
+    const preferred = preferDelta(step);
+    const pt = preferred.type as QType;
+    const su = unify(fixed(deltaKind, defaultUnitOf(deltaKind)), pt, "same");
+    if (!su.ok || pt.plain) {
+      return report(scope, "unit_mismatch", `Round ${describeType(xt)} to a temperature difference step, like ${name}({temp}, 1 °F)`, (node.args[1] as Node).span);
+    }
+    const stepNode = (args[1] = bind(preferred, su.right));
+    const stepUnit = (stepNode.type as QType).unit;
+    const scaleUnit = (stepUnit !== null ? unitForKind(unitSymbol(stepUnit), xt.kind!) : null) ?? xt.unit ?? defaultUnitOf(xt.kind!);
+    const zeroSI = toSI(0, scaleUnit);
+    return traced({ ...base, type: xt }, (ctx) => roundToStep(x.run(ctx) as Float64Array, stepNode.run(ctx) as Float64Array, mode, ctx.n, zeroSI));
+  }
   const u = unify(xt, st, "same");
   if (!u.ok || st.plain) {
     return report(scope, "unit_mismatch", `Round ${describeType(xt)} to a step of the same kind, like ${name}({length}, 1 in)`, (node.args[1] as Node).span);
@@ -804,12 +822,12 @@ function roundHalfAway(v: number): number {
   return v < 0 ? -Math.floor(-v + 0.5) : Math.floor(v + 0.5);
 }
 
-function roundToStep(x: Float64Array, step: Float64Array | null, mode: (v: number) => number, n: number): Float64Array {
+function roundToStep(x: Float64Array, step: Float64Array | null, mode: (v: number) => number, n: number, zeroSI = 0): Float64Array {
   const out = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = step ? (step[i] as number) : 1;
-    const v = x[i] as number;
-    out[i] = s > 0 && Number.isFinite(s) ? mode(snap(v / s)) * s : NaN;
+    const v = (x[i] as number) - zeroSI;
+    out[i] = s > 0 && Number.isFinite(s) ? mode(snap(v / s)) * s + zeroSI : NaN;
   }
   return out;
 }

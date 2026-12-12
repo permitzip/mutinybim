@@ -1,4 +1,4 @@
-import { qty, type Kind, type Quantity } from "@permitzip/bim-units";
+import { fromSI, qty, type Kind, type Quantity } from "@permitzip/bim-units";
 import { findCycles, formulaEngine, inputsFromRows, rowFromRecord, type CompiledFormula, type FormulaSchema, type FormulaType, type NamedCalculationSignature, type RowValues } from "../src";
 
 const T = {
@@ -291,5 +291,57 @@ describe("formula language", () => {
       if (col.type !== "quantity") throw new Error("expected quantities");
       expect(Buffer.from(col.values.buffer).toString("base64")).toBe(bytes);
     }
+  });
+
+  it("evaluates negative temperature literals on their stated scale and rounds temperatures from scale zero (#960)", () => {
+    const degC: FormulaType = { type: "quantity", kind: "temperature", unit: "degC" };
+    const tempSchema: FormulaSchema = {
+      field: (path) =>
+        ({
+          outdoor: { type: T.degF },
+          outdoor_c: { type: degC },
+          supply: { type: T.degF },
+          room_c: { type: degC },
+        })[path],
+      relationship: () => undefined,
+    };
+    const row = rowFromRecord({
+      outdoor: qty("temperature", -20.6, "degF"),
+      outdoor_c: qty("temperature", -20, "degC"),
+      supply: qty("temperature", 72.4, "degF"),
+      room_c: qty("temperature", 21.6, "degC"),
+    });
+    const evalTemp = (src: string, unit: "degF" | "degC") => {
+      const r = formulaEngine.compile(src, tempSchema);
+      if (!r.ok) throw new Error(`${src}: ${r.errors[0]?.message}`);
+      const v = formulaEngine.evaluateRow(r.formula, row);
+      if (v.type !== "quantity") throw new Error(`${src}: got ${v.type}`);
+      return fromSI(v.value, unit);
+    };
+    const evalBool = (src: string) => {
+      const r = formulaEngine.compile(src, tempSchema);
+      if (!r.ok) throw new Error(`${src}: ${r.errors[0]?.message}`);
+      const v = formulaEngine.evaluateRow(r.formula, row);
+      if (v.type !== "boolean") throw new Error(`${src}: got ${v.type}`);
+      return v.value;
+    };
+
+    expect(evalBool("{outdoor} < -10 °F")).toBe(true);
+    expect(evalBool("{outdoor_c} < -5 °C")).toBe(true);
+    expect(evalTemp("if({outdoor} < 0 °F, -10 °F, {outdoor})", "degF")).toBeCloseTo(-10, 9);
+    expect(evalTemp("{supply} + -10 °F", "degF")).toBeCloseTo(62.4, 9);
+    expect(formulaEngine.compile("-{outdoor}", tempSchema)).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "unit_mismatch" })] });
+
+    expect(evalTemp("round({supply}, 1 °F)", "degF")).toBeCloseTo(72, 9);
+    expect(evalTemp("ceil({supply}, 1 °F)", "degF")).toBeCloseTo(73, 9);
+    expect(evalTemp("round({supply}, 5 °F)", "degF")).toBeCloseTo(70, 9);
+    expect(evalTemp("round({supply}, 1 delta_degF)", "degF")).toBeCloseTo(72, 9);
+    expect(evalTemp("floor({room_c}, 1 °C)", "degC")).toBeCloseTo(21, 9);
+    expect(evalTemp("round({room_c}, 0.5 °C)", "degC")).toBeCloseTo(21.5, 9);
+    expect(evalTemp("round({outdoor}, 1 °F)", "degF")).toBeCloseTo(-21, 9);
+    expect(evalTemp("ceil({outdoor}, 1 °F)", "degF")).toBeCloseTo(-20, 9);
+    expect(formulaEngine.compile("round({supply}, 1 degF)", tempSchema)).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "unit_mismatch" })] });
+    expect(formulaEngine.compile("round({supply}, 1)", tempSchema)).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "unit_mismatch" })] });
+    expect(formulaEngine.compile("round({supply}, 1 in)", tempSchema)).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "unit_mismatch" })] });
   });
 });
