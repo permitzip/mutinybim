@@ -137,6 +137,7 @@ const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
 const RenderExportDialog = dynamic(() => import('./lighting/RenderExportDialog').then((m) => m.RenderExportDialog), { ssr: false })
 const SiteContextImportDialog = dynamic(() => import('./lighting/SiteContextImportDialog').then((m) => m.SiteContextImportDialog), { ssr: false })
+const DecalPlacementDialog = dynamic(() => import('./lighting/DecalPlacementDialog').then((m) => m.DecalPlacementDialog), { ssr: false })
 const AssetLibraryDialog = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryDialog), { ssr: false })
 const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay').then((m) => m.CropBox3dOverlay), {
   ssr: false,
@@ -380,6 +381,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [renderQuality, setRenderQualityState] = useState<'draft' | 'standard' | 'high'>('standard')
   const [exportingGlb, setExportingGlb] = useState(false)
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  const [renderExportOpen, setRenderExportOpen] = useState(false)
+  const [siteContextOpen, setSiteContextOpen] = useState(false)
+  const [decalPlacementOpen, setDecalPlacementOpen] = useState(false)
   useEffect(() => {
     const q = viewer?.getRenderQuality?.()
     if (q) setRenderQualityState(q)
@@ -5527,13 +5531,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                           }
                         : undefined
                     }
+                    onOpenRenderExport={viewer ? () => setRenderExportOpen(true) : undefined}
+                    onOpenSiteContext={canEdit && model ? () => setSiteContextOpen(true) : undefined}
+                    onOpenDecals={canEdit && model ? () => setDecalPlacementOpen(true) : undefined}
+                    decalCount={model ? (siteOf(model).visualContext?.decals?.length ?? 0) : 0}
                   />
                   <RenderExportDialog
                     {...renderExport}
+                    open={renderExportOpen}
+                    onOpenChange={setRenderExportOpen}
+                    hideTrigger
                     disabled={!viewer}
                     className="bg-background/95 shadow-xs"
                   />
                   <SiteContextImportDialog
+                    open={siteContextOpen}
+                    onOpenChange={setSiteContextOpen}
+                    hideTrigger
                     disabled={!canEdit || !model}
                     initialOrigin={model ? siteOriginFromElement(siteOf(model)) : null}
                     siteContextPort={host.data.siteContext}
@@ -5607,6 +5621,31 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       }
                     }}
                   />
+                  <DecalPlacementDialog
+                    open={decalPlacementOpen}
+                    onOpenChange={setDecalPlacementOpen}
+                    hideTrigger
+                    disabled={!canEdit || !model}
+                    decals={model ? (siteOf(model).visualContext?.decals ?? []) : []}
+                    className="bg-background/95 shadow-xs"
+                    onSaveDecals={(nextDecals) => {
+                      if (!canEdit || !model) return
+                      const err = submitWithUndo(
+                        {
+                          type: 'set_site_visual_context',
+                          decals: nextDecals.length > 0
+                            ? nextDecals.map((d) => ({ ...d, positionMm: { ...d.positionMm }, normal: { ...d.normal } }))
+                            : null,
+                        },
+                        'Update surface decals',
+                      )
+                      if (err) {
+                        toast.error(err)
+                      } else {
+                        toast.success(`Saved ${nextDecals.length} surface decal${nextDecals.length === 1 ? '' : 's'}.`)
+                      }
+                    }}
+                  />
                   <Button
                     type="button"
                     size="sm"
@@ -5655,7 +5694,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onApplyLayerSet={(layerSet) => {
               if (!canEdit || selectedIds.length === 0) return
               const label = `Apply assembly ${layerSet.name}`
-              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set_id': layerSet.id } }, label)
+              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set': layerSet.id } }, label)
               if (err) toast.error(err)
               else toast.success(`Applied ${layerSet.name}.`)
             }}

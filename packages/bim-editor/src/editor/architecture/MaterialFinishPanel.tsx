@@ -317,7 +317,10 @@ export function MaterialFinishPanel({
   const layerSetTotalMm = activeLayerSet ? layerSetThicknessMm(activeLayerSet) : 0
 
   const faceMaterials = resolveElementFaceMaterials(model, el)
-  const hasAssemblyFaces = activeLayerSet !== null && activeLayerSet.layers.length > 0
+  const hasAssemblyFaces =
+    activeLayerSet !== null &&
+    activeLayerSet.layers.length > 0 &&
+    !(ownPrimaryId !== null && ownLayerSetId === null)
   const faceSpecs: readonly FaceSpec[] =
     materials.length === 0
       ? []

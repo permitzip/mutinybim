@@ -20,6 +20,62 @@ export const MATERIAL_UV_OFFSET_U_KEY = "material.uv_offset_u";
 export const MATERIAL_UV_OFFSET_V_KEY = "material.uv_offset_v";
 export const MATERIAL_UV_ROTATION_DEG_KEY = "material.uv_rotation_deg";
 
+/** Per-element/type planar reflection override keys (mirrors, polished floors, water basins). */
+export const MATERIAL_PLANAR_REFLECTION_KEY = "material.planar_reflection";
+export const MATERIAL_PLANAR_REFLECTION_OPACITY_KEY = "material.planar_reflection_opacity";
+
+/** Layered assembly reference key and vertical-host exterior-face orientation key. */
+export const MATERIAL_LAYER_SET_KEY = "material.layer_set";
+export const MATERIAL_EXTERIOR_SIDE_KEY = "material.exterior_side";
+
+const KERNEL_MATERIAL_STRING_KEYS: ReadonlySet<string> = new Set([
+  MATERIAL_ID_KEY,
+  MATERIAL_LAYER_SET_KEY,
+  MATERIAL_EXTERIOR_ID_KEY,
+  MATERIAL_INTERIOR_ID_KEY,
+  MATERIAL_TOP_ID_KEY,
+  MATERIAL_BOTTOM_ID_KEY,
+  MATERIAL_EXTERIOR_SIDE_KEY,
+]);
+
+const KERNEL_MATERIAL_NUMBER_KEYS: ReadonlySet<string> = new Set([
+  MATERIAL_UV_SCALE_U_KEY,
+  MATERIAL_UV_SCALE_V_KEY,
+  MATERIAL_UV_OFFSET_U_KEY,
+  MATERIAL_UV_OFFSET_V_KEY,
+  MATERIAL_UV_ROTATION_DEG_KEY,
+  MATERIAL_PLANAR_REFLECTION_OPACITY_KEY,
+]);
+
+/** True when `key` is a universal kernel surface/material key valid on any physical element (including placed parts). */
+export function isKernelMaterialValueKey(key: string): boolean {
+  return (
+    KERNEL_MATERIAL_STRING_KEYS.has(key) ||
+    KERNEL_MATERIAL_NUMBER_KEYS.has(key) ||
+    key === MATERIAL_PLANAR_REFLECTION_KEY
+  );
+}
+
+/** Validate a universal kernel `material.*` value write; returns null when valid or a plain refusal message. */
+export function validateKernelMaterialValue(key: string, value: unknown): string | null {
+  if (value === null) return null;
+  if (KERNEL_MATERIAL_STRING_KEYS.has(key)) {
+    if (typeof value !== "string") return `${key} must be text`;
+    return value.length <= 160 ? null : `${key} must be at most 160 characters`;
+  }
+  if (KERNEL_MATERIAL_NUMBER_KEYS.has(key)) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return `${key} must be a finite number`;
+    if (key === MATERIAL_PLANAR_REFLECTION_OPACITY_KEY && (value < 0 || value > 1)) {
+      return `${key} must be between 0 and 1`;
+    }
+    return null;
+  }
+  if (key === MATERIAL_PLANAR_REFLECTION_KEY) {
+    return typeof value === "boolean" ? null : `${key} must be yes or no`;
+  }
+  return null;
+}
+
 /** Per-element/type UV texture transform override for aligning brick courses, tile joints, and wood grain. */
 export interface MaterialUvTransform {
   readonly scaleU: number;
@@ -158,6 +214,10 @@ export interface MaterialDef {
   readonly emissive?: string;
   /** Emissive intensity multiplier (>= 0). */
   readonly emissiveIntensity?: number;
+  /** Enable real-time mirrored planar reflection pass on flat surfaces using this material (mirrors, water, polished stone). */
+  readonly planarReflection?: boolean;
+  /** Blend opacity of the planar reflection overlay in [0, 1] (default 0.45). */
+  readonly planarReflectionOpacity?: number;
   /** Optional PBR texture map set (albedo, normal, roughness, AO, metalness, emissive, tiling). */
   readonly textures?: MaterialTextureMaps;
 }

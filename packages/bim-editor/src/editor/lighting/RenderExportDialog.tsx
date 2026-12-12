@@ -77,6 +77,8 @@ export interface RenderExportDialogProps {
   readonly onOpenChange?: (open: boolean) => void
   /** Disable opening the render export dialog (e.g. outside 3D views). */
   readonly disabled?: boolean
+  /** Hide the inline status-bar trigger button when opened from an external menu/popover. */
+  readonly hideTrigger?: boolean
   /** Optional extra classes for the trigger button. */
   readonly className?: string
   /** Saved 3D views available for creating a flythrough path. */
@@ -250,6 +252,7 @@ export function RenderExportDialog({
   open: controlledOpen,
   onOpenChange,
   disabled = false,
+  hideTrigger = false,
   className,
   savedViews = EMPTY_VIEWS,
   cameraPaths = EMPTY_PATHS,
@@ -385,20 +388,22 @@ export function RenderExportDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
-          data-testid="render-export-trigger"
-          title="Render high-resolution still images or export camera flythroughs"
-        >
-          <Camera data-icon="inline-start" />
-          Render
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            className={cn('h-7 gap-1.5 px-2.5 text-xs', className)}
+            data-testid="render-export-trigger"
+            title="Render high-resolution still images or export camera flythroughs"
+          >
+            <Camera data-icon="inline-start" />
+            Render
+          </Button>
+        </DialogTrigger>
+      )}
 
       <DialogContent
         className="border-border bg-popover text-foreground sm:max-w-lg"

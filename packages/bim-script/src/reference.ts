@@ -4438,6 +4438,24 @@ export interface SiteImageryGeoBoundsSpec {
   readonly uri: string; readonly boundsWgs84: GeoBoundingBoxWgs84;
   readonly opacity?: number; readonly origin?: SiteGeoOrigin;
 }
+export type SurfaceDecalKind = "signage" | "artwork" | "marking" | "pavement" | "custom";
+export interface SurfaceDecal {
+  readonly id: string; readonly label?: string; readonly imageUri: string;
+  readonly positionMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly normal: { readonly x: number; readonly y: number; readonly z: number };
+  readonly widthMm: number; readonly heightMm: number; readonly rotationDeg?: number;
+  readonly opacity?: number; readonly roughness?: number; readonly kind?: SurfaceDecalKind;
+}
+export interface SurfaceDecalInput {
+  readonly id?: string; readonly label?: string; readonly imageUri: string;
+  readonly position: readonly [Measure, Measure, Measure];
+  readonly normal: readonly [number, number, number];
+  readonly width: Measure; readonly height: Measure; readonly rotationDeg?: number;
+  readonly opacity?: number; readonly roughness?: number; readonly kind?: SurfaceDecalKind;
+}
+export interface MaterialPlanarReflectionInput {
+  readonly enabled: boolean; readonly opacity?: number;
+}
 export interface CameraPath {
   readonly id: string; readonly name: string; readonly fps: number; readonly loop: boolean;
   readonly keyframes: readonly {

@@ -1715,6 +1715,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - imageryDrape?: { uri: string; boundsMm: { minX: number; minY: number; maxX: number; maxY: number }; opacity?: number } | null
 - surroundingMassing?: { id: string; label?: string; outline: { x: number; y: number }[]; baseElevationMm?: number; heightMm: number; materialId?: string }[] | null
 - scatterGroups?: { id: string; assetId: string; label?: string; instances: { x: number; y: number; z?: number; scale?: number; rotationDeg?: number }[] }[] | null
+- decals?: { id: string; label?: string; imageUri: string; positionMm: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number }; widthMm: number; heightMm: number; rotationDeg?: number; opacity?: number; roughness?: number; kind?: "signage"|"artwork"|"marking"|"pavement"|"custom" }[] | null
 
 ## set_slope
 

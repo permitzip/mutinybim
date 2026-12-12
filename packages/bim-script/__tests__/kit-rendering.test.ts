@@ -23,6 +23,7 @@ import {
   generateSyntheticSiteContextBundle,
   resolveElementFaceMaterials,
   resolveElementMaterialUvTransform,
+  resolveElementPlanarReflection,
   siteOf,
   withUpgradePolicy,
   type ModelState,
@@ -1049,6 +1050,67 @@ describe("bim-script rendering kit", () => {
       expect(summary.bldgs.count).toBeGreaterThanOrEqual(4);
       expect(summary.dem.surfaceId).toBe("dem-existing-ground");
       expect(summary.dem.pointCount).toBe(64);
+    });
+
+    it("places/removes surface decals and toggles per-element planar reflections via rendering helpers", async () => {
+      const base = emptyModel("w5-decals-reflections");
+      const script = defineScript({
+        kind: "layout",
+        reads: { levels: true, kinds: ["wall"] },
+        parameters: {},
+        run(ctx) {
+          building.level(ctx, { name: "L1", elevation: units.m(0) });
+          const wallId = building.wall(ctx, {
+            level: "L1",
+            from: { x: units.m(0), y: units.m(0) },
+            to: { x: units.m(4), y: units.m(0) },
+            height: units.m(3),
+            thickness: units.mm(200),
+          });
+          rendering.setMaterialPlanarReflection(ctx, wallId, { enabled: true, opacity: 0.85 });
+          rendering.addSurfaceDecal(ctx, {
+            id: "lobby-sign",
+            label: "Lobby Signage",
+            kind: "signage",
+            imageUri: "preset:signage",
+            position: [units.m(2), units.m(0.1), units.m(2)],
+            normal: [0, -1, 0],
+            width: units.m(1.6),
+            height: units.m(0.5),
+          });
+          rendering.addSurfaceDecal(ctx, {
+            id: "temp-marking",
+            label: "Temporary",
+            kind: "marking",
+            imageUri: "preset:wayfinding",
+            position: [units.m(1), units.m(1), units.m(0)],
+            normal: [0, 0, 1],
+            width: units.m(1),
+            height: units.m(1),
+          });
+          const removed = rendering.removeSurfaceDecal(ctx, "temp-marking");
+          ctx.report("result", { wallId, removed });
+        },
+      });
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]),
+        values: {},
+        scriptHash: "sha256:w5-decals",
+      });
+      const updated = applyOutput(base, out);
+      const summary = (out.report ?? []).find((x) => x.label === "result")?.value as {
+        wallId: string;
+        removed: boolean;
+      };
+      expect(summary.removed).toBe(true);
+      const wall = updated.elements[summary.wallId];
+      expect(wall).toBeDefined();
+      expect(resolveElementPlanarReflection(updated, wall!)).toEqual({ enabled: true, opacity: 0.85 });
+      const decals = siteOf(updated).visualContext?.decals ?? [];
+      expect(decals).toHaveLength(1);
+      expect(decals[0]?.id).toBe("lobby-sign");
+      expect(decals[0]?.widthMm).toBe(1600);
+      expect(decals[0]?.normal).toEqual({ x: 0, y: -1, z: 0 });
     });
   });
 });

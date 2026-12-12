@@ -3562,6 +3562,27 @@ export default defineScript({
     example: layout(`    rendering.setSiteImageryGeoBounds(ctx, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, uri: "https://example.com/site-ortho.jpg", boundsWgs84: { south: 37.539, west: -77.438, north: 37.542, east: -77.434 }, opacity: 0.9 });`, "{}"),
     topics: ["rendering", "site", "context", "imagery", "ortho", "aerial", "satellite", "wgs84"],
   },
+  {
+    name: "rendering.addSurfaceDecal",
+    summary: "Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.",
+    signature: "addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal",
+    example: layout(`    rendering.addSurfaceDecal(ctx, { id: "lobby-sign", label: "Lobby Sign", kind: "signage", imageUri: "preset:signage", position: [units.m(4), units.m(0.02), units.m(2.1)], normal: [0, -1, 0], width: units.m(1.8), height: units.m(0.6) });`, "{}"),
+    topics: ["rendering", "decal", "signage", "artwork", "marking", "pavement", "surface"],
+  },
+  {
+    name: "rendering.removeSurfaceDecal",
+    summary: "Removes a projected 3D surface decal by id from `site.visualContext.decals`.",
+    signature: "removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean",
+    example: layout(`    const removed = rendering.removeSurfaceDecal(ctx, "lobby-sign");\n    ctx.report("Removed decal", removed);`, "{}"),
+    topics: ["rendering", "decal", "signage", "remove"],
+  },
+  {
+    name: "rendering.setMaterialPlanarReflection",
+    summary: "Enables, tunes, or clears real-time planar reflections (`material.planar_reflection` + opacity) on one or more elements (mirrors, water basins, polished floors).",
+    signature: "setMaterialPlanarReflection(ctx: ScriptContext, elementIds: string | readonly string[], spec: MaterialPlanarReflectionInput | null): void",
+    example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const mirrorWallId = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(4), y: units.m(0) }, height: units.m(3), thickness: units.mm(150) });\n    rendering.setMaterialPlanarReflection(ctx, mirrorWallId, { enabled: true, opacity: 0.85 });`, "{ levels: true }"),
+    topics: ["rendering", "material", "reflection", "mirror", "water", "planar"],
+  },
 ];
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
