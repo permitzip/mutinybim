@@ -1191,7 +1191,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       return
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault()
         setWalkDropMode(false)
       }
@@ -1639,7 +1639,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       void v.frameElements(focusIsolation.ids, true).catch(() => {})
     }, 60)
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFocusIsolation(null)
+      if (e.key === 'Escape' && !e.defaultPrevented) setFocusIsolation(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
@@ -2775,7 +2775,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       // Walking the 3D view with W A S D, E and Q (`walk-keys.ts`): the camera has those keys, and Esc leaves the walk before anything else.
       const walker = session?.viewer
       if (walker?.gameWalking?.()) {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault()
           walker.setGameWalk(false)
         }
@@ -2905,7 +2905,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         return
       }
       // Sheets and detail drawings handle their own Escape; the section tool cancels itself.
-      if (e.key !== 'Escape' || showDrawing || drawingSection) return
+      // Ignore Escape already consumed by an open menu, popover, or dialog (e.g. Radix DismissableLayer)
+      // so closing a ribbon menu does not also clear selection or reset the active ribbon tab.
+      if (e.key !== 'Escape' || e.defaultPrevented || showDrawing || drawingSection) return
       arbiter.cancel()
       if (plannedPlacingRef.current) {
         stopPlannedPlacing(`Stopped placing ${plannedPlacingRef.current.label}; nothing changed.`)
