@@ -76,7 +76,8 @@ function sanitizeEpName(raw: string, fallback = "Annual"): string {
 const DAYS_PER_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 function computeSha256(text: string): string {
-  return `sha256:${payloadDigest(utf8Bytes(text))}`;
+  const digest = payloadDigest(utf8Bytes(text));
+  return digest.startsWith("sha256:") ? digest : `sha256:${digest}`;
 }
 
 /**

@@ -1274,7 +1274,7 @@ export function compileHvacTopologyToEpJson(
     const loopCurves: string[] = [];
 
     // 3a. Outdoor Air System (+ optional Energy Recovery Wheel/Core)
-    const ervSec = findSectionByRole(rp.sections, /heat_recovery|energy_recovery|erv|hrv|enthalpy_wheel/);
+    const ervSec = findSectionByRole(rp.sections, /heat_recovery|energy_recovery|\berv\b|\bhrv\b|enthalpy_wheel/);
     const hasEnergyRecovery = Boolean(ervSec) || (isDoas && /\berv\b|\bhrv\b|\bwheel\b/.test(rp.textKey));
     const oaEquipListName = `${loopName}_OAEquipList`;
     const oaControllerName = `${loopName}_OAController`;

@@ -26,13 +26,16 @@ describe("kernel-lens P0 thermal regressions", () => {
     expect(epText).not.toMatch(/rp-1/i);
     expect(epText).not.toMatch(/plumbing-recirc-pump/i);
 
-    // Showcase CRAH-1/3 serve Data Hall 01/02 (sp-214/sp-217) and NEVER cycle through CH-1 onto sp-211 (Mechanical Room)
+    // Showcase CRAH-1/3 serve Data Hall 01/02 (sp-214/sp-217), NEVER cycle through CH-1 onto sp-211, and do NOT mistake MERV-13 filter for ERV
     const airLoopSummaries = compiled.hvacTopology?.airLoops ?? [];
     const crahLoops = airLoopSummaries.filter((l) => /crah/i.test(l.name) || /crah/i.test(l.equipmentMark));
     expect(crahLoops.length).toBeGreaterThanOrEqual(2);
     for (const loop of crahLoops) {
       expect(loop.servedZoneNames.some((z) => z.includes("sp-211"))).toBe(false);
+      expect(loop.hasEnergyRecovery).toBe(false);
     }
+    const rtuLoop = airLoopSummaries.find((l) => l.equipmentMark === "RTU-1");
+    expect(rtuLoop?.hasEnergyRecovery).toBe(true);
 
     // Showcase CHW PlantLoop compiles BOTH chillers + 24/7 data center schedule + custom chiller curve
     const plantLoops = (compiled.epJson as Record<string, Record<string, unknown>>).PlantLoop ?? {};
@@ -63,6 +66,7 @@ describe("kernel-lens P0 thermal regressions", () => {
     expect(rp?.begin_day_of_month).toBe(28);
     expect(rp?.end_month).toBe(4);
     expect(rp?.end_day_of_month).toBe(30);
+    expect(annual.epJsonDigest).toMatch(/^sha256:[a-f0-9]{64}$/);
   });
 
   it("parseAnnualEnergyResults does not double-count meterCsv over summaryJson, skips DesignDay rows, and preserves gas monthly", () => {
