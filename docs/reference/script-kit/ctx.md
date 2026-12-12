@@ -37,7 +37,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.decisions.record`](#ctxdecisionsrecord): Records an engineering determination in the model's Provenance Storybook and returns its deterministic id.
 - [`ctx.decisions.supersede`](#ctxdecisionssupersede): Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
 - [`ctx.decisions.query`](#ctxdecisionsquery): Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`).
-- [`ctx.analyze`](#ctxanalyze): Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 4 analyses per script.
+- [`ctx.analyze`](#ctxanalyze): Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 8 analyses per script.
 
 ## ctx.model
 
@@ -902,7 +902,7 @@ export default defineScript({
 
 ## ctx.analyze
 
-Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 4 analyses per script.
+Queue an external host-executed simulation or analysis run (e.g. `engine: "energyplus_native"`) with optional model writeback; up to 8 analyses per script.
 
 ```ts
 analyze(request: ScriptAnalysisRequest): void

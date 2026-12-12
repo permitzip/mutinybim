@@ -248,7 +248,7 @@ export interface ScriptContext {
    * Queues a host-executed external simulation / analysis run (e.g. `engine: "energyplus_native"`).
    * Pure declarative request inside the sealed script — the host executes the external solver after
    * the script finishes (and after any edits in the same script are saved or previewed) and optionally
-   * writes verified results back to the model (up to 4 analyses per run). Use `thermal.runEnergyPlus`
+   * writes verified results back to the model (up to 8 analyses per run). Use `thermal.runEnergyPlus`
    * for high-level thermal simulation ergonomics.
    */
   analyze(request: ScriptAnalysisRequest): void;

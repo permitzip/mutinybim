@@ -408,10 +408,11 @@ export function planAzimuthFromNormal(nx: number, ny: number): number | null {
 
 /**
  * Convert a Plan azimuth (clockwise from model +Y) to True geographic azimuth
- * (clockwise from True North) using the site's building north axis rotation.
+ * (clockwise from True North) using the site's true-north rotation (clockwise
+ * from Plan +Y to True North).
  */
 export function planAzimuthToTrueAzimuthDeg(planAzimuthDeg: number, trueNorthDeg: number): number {
-  return normalizeAzimuthDeg(planAzimuthDeg + trueNorthDeg);
+  return normalizeAzimuthDeg(planAzimuthDeg - trueNorthDeg);
 }
 
 /** Four-point cardinal label for an azimuth in [0, 360) (0° = N, 90° = E, 180° = S, 270° = W). */

@@ -3,7 +3,7 @@ import { sectionFlowConnectedConnectors } from "../part-model/sections";
 import type { BimElement, ElementId, PartInstance } from "../types";
 import { partConnectionTypeLoad } from "../load-points/model";
 import { runEndOf } from "../requirements/anchor";
-import { endHasLoadPoint, isCouplerPart, isCouplingOutlet, loadPointLoads, loadPointNeighbours } from "../load-points/walk-loads";
+import { couplingRoleFor, endHasLoadPoint, isCouplerPart, loadPointLoads, loadPointNeighbours } from "../load-points/walk-loads";
 import { loadPointLoad } from "../load-points/model";
 import { captureTree, flowForestOf, forestWith, setFlowForest, withOwn, type FlowTree } from "./flow-trees";
 import { hostedPoints, linksOf, samePoint } from "./geometry";
@@ -84,9 +84,9 @@ export function connectorRoleOf(elements: Readonly<Elements>, part: PartInstance
   if (!c) return "load";
   // 1. Explicit declaration always wins.
   if (c.role !== undefined) return c.role;
-  // 2. Network coupling: outlet roots its served side; non-outlet ports are loads.
-  if (isCouplingOutlet(elements, part, connectorId)) return "source";
-  if (isCouplerPart(elements, part)) return "load";
+  // 2. Network coupling: connector-scoped role (v2) or legacy outlet/load rule (v1).
+  const couplingRole = couplingRoleFor(elements, part, connectorId);
+  if (couplingRole !== null) return couplingRole;
   // 3. Inline pass-through accessories and explicitly paired inline parts.
   if (inlineThrough(elements, part, connectorId).length > 0) return "passthrough";
   // 4. Category-based inference for legacy and unannotated part definitions.
