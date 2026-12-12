@@ -158,6 +158,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
   },
   {
+    name: "door-trim",
+    title: "Door trim",
+    builds: "A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.",
+    topics: ["door schedule", "round", "formula", "trim"],
+  },
+  {
     name: "door-schedule-handing",
     title: "Door schedule handing",
     builds: "A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.",

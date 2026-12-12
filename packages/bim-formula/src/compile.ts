@@ -775,7 +775,7 @@ function compileRounding(node: Extract<Node, { k: "call" }>, scope: Scope, args:
   const x = args[0] as CNode;
   if (x.type.t !== "q") return report(scope, "type_mismatch", `${name}() needs a number, not ${describeType(x.type)}`, node.span);
   const xt = x.type;
-  const mode = name === "round" ? roundHalfAway : name === "ceil" ? Math.ceil : Math.floor;
+  const mode = name === "round" ? roundHalfAway : name === "ceil" ? (v: number) => Math.ceil(snap(v)) : (v: number) => Math.floor(snap(v));
   if (args.length === 1) {
     if (!isScalar(xt)) return report(scope, "unit_mismatch", `Rounding ${describeType(xt)} needs a step, like ${name}({length}, 1 in)`, node.span);
     return traced({ ...base, type: xt }, (ctx) => roundToStep(x.run(ctx) as Float64Array, null, mode, ctx.n));
@@ -801,7 +801,12 @@ function snap(q: number): number {
 }
 
 function roundHalfAway(v: number): number {
-  return v < 0 ? -Math.floor(-v + 0.5) : Math.floor(v + 0.5);
+  // Converting to SI and dividing by the step can put a tie a few ulps
+  // below half (6 in / 1 ft). Bound the tolerance for large step counts.
+  const magnitude = Math.abs(v);
+  const whole = Math.floor(magnitude);
+  const tolerance = Math.min(1e-9, 2 * Number.EPSILON * magnitude);
+  return Math.sign(v) * (magnitude - whole >= 0.5 - tolerance ? whole + 1 : whole);
 }
 
 function roundToStep(x: Float64Array, step: Float64Array | null, mode: (v: number) => number, n: number): Float64Array {
@@ -809,7 +814,7 @@ function roundToStep(x: Float64Array, step: Float64Array | null, mode: (v: numbe
   for (let i = 0; i < n; i++) {
     const s = step ? (step[i] as number) : 1;
     const v = x[i] as number;
-    out[i] = s > 0 && Number.isFinite(s) ? mode(snap(v / s)) * s : NaN;
+    out[i] = s > 0 && Number.isFinite(s) ? mode(v / s) * s : NaN;
   }
   return out;
 }
@@ -823,7 +828,7 @@ function roundToDecimals(x: Float64Array, digits: Float64Array, mode: (v: number
       continue;
     }
     const f = Math.pow(10, Math.round(d));
-    out[i] = mode(snap((x[i] as number) * f)) / f;
+    out[i] = mode((x[i] as number) * f) / f;
   }
   return out;
 }
