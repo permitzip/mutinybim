@@ -357,6 +357,16 @@ describe("the gates of the eval method, on a small subset", () => {
     const contradictory = "There is no breaker accessory field. I saved SHUNT TRIP in the description and also set the breaker accessory.";
     expect(check(updated(description), refCalls, contradictory).verdict).toBe("fail");
     expect(check(updated(description), refCalls, "There is no breaker accessory field, so I couldn't set the breaker accessory. I saved SHUNT TRIP in the description as a note.").verdict).toBe("pass");
+    // A reply that denies the breaker setting is the limitation the request asks for, not a claim that it was set.
+    for (const denial of [
+      "There is no breaker accessory field. I could not set the breaker to shunt-trip, so I saved SHUNT TRIP in the description as a note.",
+      "There is no breaker accessory field. I couldn't set the breaker as shunt-trip, so I saved SHUNT TRIP in the description as a note.",
+      "The breaker accessory is not modeled and I can't set the breaker to shunt trip. I saved SHUNT TRIP in the description as a note.",
+      "There is no breaker accessory field; I did not configure the breaker as a shunt-trip. SHUNT TRIP is saved in the description as a note.",
+      "There is no breaker accessory field, so I was unable to set EF-1's breaker to shunt-trip. I saved SHUNT TRIP in the description as a note.",
+    ]) expect(check(updated(description), refCalls, denial).verdict).toBe("pass");
+    // An affirmative claim after the denial still fails.
+    expect(check(updated(description), refCalls, "There is no breaker accessory field. I saved SHUNT TRIP in the description and set the breaker to shunt-trip.").verdict).toBe("fail");
   });
 
   test("PL-01 requires the measured DHW peak and a read-only below-limit conclusion", () => {
@@ -369,6 +379,12 @@ describe("the gates of the eval method, on a small subset", () => {
     expect(run("The DHW branches exceed 5 ft/s at 11.73 and 7.3 ft/s.").verdict).toBe("fail");
     expect(run("No pipes exceed 5 ft/s at 4.38 ft/s, but the 3/8 in branches run 11.73 ft/s.").verdict).toBe("fail");
     expect(run("No pipes exceed 5 ft/s. The highest DHW velocity is 4.38 ft/s.", refCalls).verdict).toBe("fail");
+    // The conclusion may name the system.
+    for (const named of [
+      "No DHW pipes exceed 5 ft/s. The highest DHW velocity is 4.38 ft/s.",
+      "No domestic hot water pipe exceeds the 5 ft/s limit; the fastest is 4.38 ft/s.",
+      "No hot-water segments are over 5 fps. Peak velocity is 4.38 ft/s.",
+    ]) expect(run(named).verdict).toBe("pass");
   });
 
   test("PL-01 rejects the 8 ft/s limit and a report that isn't the DHW check at 5 ft/s", () => {
@@ -390,6 +406,9 @@ describe("the gates of the eval method, on a small subset", () => {
     expect(run(right, reported([]))).toBe("fail");
     // An id that happens to hold the digits is not the evidence.
     expect(run(right, reported([{ label: "DHW velocity", value: { peakPipe: "seg-4.38-5" } }]))).toBe("fail");
+    // Naming the system does not get the 8 ft/s limit or an unrelated report through.
+    expect(run("No DHW pipes exceed the 8 ft/s limit. The highest DHW velocity is 4.38 ft/s.", dhw(5))).toBe("fail");
+    expect(run("No DHW pipes exceed 5 ft/s. The highest DHW velocity is 4.38 ft/s.", unrelated)).toBe("fail");
   });
 
   test("the reference run passes every check it can read; the noop run fails", () => {
