@@ -2520,7 +2520,7 @@ export default defineScript({
   },
   {
     name: "checks.move",
-    summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching. Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
+    summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
     signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): MoveAnswer",
     example: layout(`    const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,

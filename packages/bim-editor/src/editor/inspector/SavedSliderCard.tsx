@@ -45,6 +45,7 @@ export function SavedSliderProof({ answer, name }: { answer: MoveAnswer; name: (
       {answer.unresolvedEvidence.filter(item => item.reason === 'host-world-outer-bound' && item.possibleSpanMm).slice(0, 3).map(item => (
         <p key={item.obstacleId}>Possible overlap with linked bound {item.obstacleId}: {mm(item.possibleSpanMm![0])} to {mm(item.possibleSpanMm![1])}. Contact not proven.</p>
       ))}
+      {answer.state === 'clear' && <p>Touching counts as contact. No clearance margin is applied.</p>}
       {unknownLinks && <p>Linked model inventory is not verified.</p>}
       {unresolved.length > 0 && <p>Not resolved: {unresolved.slice(0, 3).map(name).join(', ')}{unresolved.length > 3 ? ` (+${unresolved.length - 3} more)` : ''}.</p>}
     </div>

@@ -139,6 +139,7 @@ it('the display accepts a native-only fixture proof and draws an exclusive conta
   const h=render(<SavedSliderProof answer={ask()} name={id=>id} />)
   expect(screen.getByRole('status')).toHaveTextContent('Clear')
   expect(screen.getByText('Clear through 2,000 mm.')).toBeVisible()
+  expect(screen.getByText('Touching counts as contact. No clearance margin is applied.')).toBeVisible()
   log.ok({type:'move_elements',ids:['post'],delta:{x:0,y:-450}})
   h.rerender(<SavedSliderProof answer={ask()} name={id=>id} />)
   expect(screen.getByRole('status')).toHaveTextContent('Blocked')
