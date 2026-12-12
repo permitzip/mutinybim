@@ -2331,6 +2331,18 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
+export interface StairArrivalCheck {
+  readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
+  readonly stairId: string;
+  readonly slabId?: string;
+  readonly reason?: string;
+  readonly point?: { readonly x: number; readonly y: number };
+  readonly toleranceMm: number;
+  readonly arrivalMm?: number;
+  readonly slabTopMm?: number;
+  readonly uncoveredWidthMm?: number;
+  readonly gapMm?: number;
+}
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
