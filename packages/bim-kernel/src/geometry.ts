@@ -9,6 +9,20 @@ export const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
 export const length = (a: Vec2): number => Math.hypot(a.x, a.y);
 export const distance = (a: Vec2, b: Vec2): number => length(sub(a, b));
 
+/** A rigid plan rotation. Preserve exact quarter turns so parallel faces
+ * remain parallel even when a closed contact is tested far along a rail. */
+export function rotatePlanVector(v: Vec2, degrees: number): Vec2 {
+  switch (degrees % 360) {
+    case 0: return { x: v.x, y: v.y };
+    case 90: case -270: return { x: -v.y, y: v.x };
+    case 180: case -180: return { x: -v.x, y: -v.y };
+    case 270: case -90: return { x: v.y, y: -v.x };
+  }
+  const angle = degrees * Math.PI / 180;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+}
+
 export function unit(a: Vec2): Vec2 {
   const len = length(a);
   if (len === 0) return { x: 0, y: 0 };

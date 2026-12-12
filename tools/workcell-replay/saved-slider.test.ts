@@ -308,6 +308,32 @@ it("slider restoration: undo cannot restore a detached relation after the guide 
   expect(savedPart(await store.head()).straightSlider).toEqual(attached);
 });
 
+it.each(["occupied-parent-frame", "cyclic-relation", "nested-relation"] as const)(
+  "slider restoration: undo rejects a new %s in the restored draft", async reason => {
+    const { store, submit, commit } = await sliderAuthority((await author()).head);
+    await commit({type:"copy_elements",ids:["shuttle"],newIds:["copy"],delta:{x:0,y:600}});
+    await commit({type:"set_straight_slider",childId:"shuttle",attachment});
+    const detach = await commit({type:"set_straight_slider",childId:"shuttle",attachment:null});
+    // The later change only writes a different part, so normal undo overlap
+    // checks cannot detect its interaction with the original attachment.
+    const conflict = await commit(reason === "occupied-parent-frame"
+      ? {type:"set_straight_slider",childId:"copy",attachment}
+      : {type:"set_straight_slider",childId:"guide",attachment:{
+        ...attachment,childFrame:"Rail",parent:{partId:reason === "cyclic-relation" ? "shuttle" : "copy",frame:"Shoe"},
+      }});
+    const before = await store.head();
+    expect(await submit({type:"undo",revision:detach})).toMatchObject({
+      status:"rejected",error:{code:"undo_refused",message:expect.stringContaining(reason)},
+    });
+    expect(await store.head()).toBe(before);
+    expect(await store.changesSince(before.revision)).toEqual([]);
+
+    await commit({type:"undo",revision:conflict});
+    await commit({type:"undo",revision:detach});
+    expect(savedPart(await store.head()).straightSlider).toEqual(attachment);
+  },
+);
+
 it("slider restoration: undo restores the exact attachment if the guide is still present", async () => {
   const { authority, store, commit } = await sliderAuthority((await author()).head);
   await commit({type:"set_straight_slider",childId:"shuttle",attachment});
@@ -337,4 +363,22 @@ it("slider restoration: undo of an unrelated pose edit leaves an unchanged histo
   expect(restored.elements.guide).toBeUndefined();
   expect(savedPart(restored).straightSlider).toEqual(original.straightSlider);
   expect(savedPart(restored).position).toEqual(original.position);
+});
+
+it("checks the repeated post at its virtual placement even when the original misses", async () => {
+  const m = await author();
+  direct(m);
+  m.ok({ type:"create_group", groupId:"g-unit", name:"Unit 001" });
+  m.ok({ type:"assign_elements_to_group", ids:["post"], groupId:"g-unit" });
+  expect(proof(await read(m)).answer.state).toBe("clear");
+  m.ok({ type:"set_group_typical", groupId:"g-unit", mark:"001", basePoint:{x:0,y:0},
+    copies:[{mark:"002",offset:{x:0,y:-450}}] });
+  expect(proof(await read(m)).answer.contacts).toEqual([{obstacleId:"g-unit#002/post",enterMm:1140,exitMm:1660}]);
+});
+
+it("counts closed grazing contact after composing the guide and shoe rotations", async () => {
+  const m = await author();
+  direct(m);
+  m.ok({type:"move_elements",ids:["post"],delta:{x:0,y:-360}});
+  incident(await read(m),1140,1660);
 });

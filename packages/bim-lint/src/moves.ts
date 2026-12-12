@@ -1,8 +1,9 @@
 import {
+  copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelBoxes, type TypicalCopy, type TypicalSpec,
   activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type LinkedReferenceModel, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
-import { boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, aabbOverlap, boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
@@ -14,7 +15,7 @@ export interface StraightMove {
 }
 /** Trusted host evidence only. A world-mm outer bound can exclude, never witness a contact.
  * Every known attachment must have a row, including an unloaded one with no bound. */
-export interface MoveLink { id: string; revision?: string; geometryKey?: string; bound?: Aabb }
+export interface MoveLink { id: string; emptySource?: true; revision?: string; geometryKey?: string; bound?: Aabb }
 /** Use the full host-frame inventory, not the categories eligible for snapping.
  * A file generation belongs in revision even when its bytes match a previous one.
  * Only an authoritative reader may attest that no bodies were omitted. */
@@ -30,7 +31,12 @@ export function linkedMoveBounds(
       ? { ...row, bound: { min: p3(b[0], b[1], b[2]), max: p3(b[3], b[4], b[5]) } }
       : row);
   }
-  if (!complete) {
+  if (complete) {
+    // An attested empty source contributes provenance, but no obstacle.
+    for (const s of sources) if (!s.elements.length) {
+      rows.push({ id: s.modelId, revision: s.revision ?? s.version, emptySource: true });
+    }
+  } else {
     // Empty indexes (unloaded/unreadable) have no object row to carry their
     // generation. Do not let two different unknown states share one basis.
     const empty = sources.filter(s => s.elements.length === 0).map(s => [s.modelId, s.revision ?? s.version ?? null]);
@@ -126,7 +132,10 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     if (e.planned || t?.kind !== "part_type" || els[e.levelId]?.kind !== "level") return unknown("part-placement-or-type-missing");
     const def=t.definition;
     if (e.curbMm !== undefined && e.curbMm !== 0) return unknown("part-curb-not-bounded");
-    if (def.model || e.intakes || def.connectors?.some(c=>c.intake)) {
+    if (e.mount !== undefined && !PART_MOUNTS.includes(e.mount)) return unknown("unknown-part-mount");
+    const intake = e.intakes || def.connectors?.some(c=>c.intake);
+    const boxes = def.model && !intake ? resolvedModelBoxes(def, e.values) : null;
+    if ((def.model && !boxes) || intake) {
       const imports = def.model?.features.filter(f=>f.kind==="imported").map(f=>{
         return [f.body.contentHash, importedBodyGeometryKey(f.body,"fine")];
       });
@@ -136,7 +145,7 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       }
       return unknown(imports?.some(x=>!x[1]) ? "unloaded-imported-body" : "unsupported-modeled-or-intake-body", imports);
     }
-    const r=partPrimitives(t,e);
+    const r=boxes ? { prims: boxes } : partPrimitives(t,e);
     if ("error" in r || !r.prims.length) return unknown("unresolved-primitives");
     let exact=true;
     const pieces:Convex[]=[];
@@ -208,6 +217,11 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     if(e.placement && (e.placement.kind!=="line" || e.placement.lateral!=="center") ||
       !(e.height>0 && e.thickness>0)) return unknown("unsupported-wall-placement");
   }
+  if (e.kind === "column") {
+    const floor = placedFloor(els, e, byName);
+    const span = floor.layer === null && resolvedColumnSpan(els, e, floor.floorMm);
+    if (!span || (span.topLevelId && span.heightMm < 300)) return unknown("column-span-not-bounded");
+  }
   if (e.kind==="column" && (e.material!=="concrete" || e.classId) ||
     e.kind!=="wall" && e.kind!=="slab" && e.kind!=="column")
     return outerBox(moveClassEnvelope(m,e),"registered-whole-solid-envelope","unsupported-physical-record:"+e.kind);
@@ -218,11 +232,28 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
   return parts(s.pieces(),cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
 }
 
+/** Transform the resolved body, including off-centre features and reflected
+ * normals. Replacing only the part yaw loses handedness and hosted geometry. */
+function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
+  if (!source.pieces.length) return source;
+  const point = (p: P3) => ({ ...copyPoint(spec, copy, p), z: p.z });
+  const vector = (p: P3) => ({ ...copyVector(copy, p), z: p.z });
+  const pieces = source.pieces.map(c => ({
+    points: c.points.map(point), normals: c.normals.map(vector), edges: c.edges.map(vector),
+  }));
+  return pieces.every(valid) ? { ...source, pieces } : unknown("invalid-typical-transform");
+}
+
 /** Recompute from the current snapshot. Candidate discovery deliberately starts with the record
  * set, not the lint index: that index drops bodiless records, slabs, and some linked kinds. */
 export function checkStraightMove(model: ModelState, spec: StraightMove, links: readonly MoveLink[] = []): MoveAnswer {
+  return checkTravel(model, spec, links, model.elements[spec.partId]);
+}
+
+/** Only the moving instance is projected. All stationary copies and indexes
+ * continue to use the saved model, including when parked at the other end. */
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
   const obstacleBodies: [string, Body][]=[];
-  const movers = model.elements[spec.partId];
   const native = elementValues(model.elements).sort((a,b)=>a.id.localeCompare(b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
   const levels = native.filter(e => e.kind === "level");
@@ -231,8 +262,20 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
   const byName = (name: string) => elevations.get(name) ?? null;
   const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
-  for(const e of native) if(e.id!==spec.partId && !nonphysical.has(e.kind)) obstacleBodies.push([e.id,read(e,true)]);
+  for (const e of native) {
+    if (nonphysical.has(e.kind)) continue;
+    const typical = typicalOf(model.elements, e);
+    if (e.id === spec.partId && !typical?.spec.copies.length) continue;
+    const original = read(e, true);
+    if (e.id !== spec.partId) obstacleBodies.push([e.id, original]);
+    if (!typical) continue;
+    for (const copy of typical.spec.copies) {
+      const id = virtualCopyId(typical.groupId, { mark: copy.mark, copy }, e.id);
+      obstacleBodies.push([id, copiedBody(original, typical.spec, copy)]);
+    }
+  }
   for(const l of links) {
+    if (l.emptySource && !l.bound) continue; // Still included in the basis below.
     const b=l.bound;
     const ok=b && finite(b.min) && finite(b.max) && b.max.x>b.min.x && b.max.y>b.min.y && b.max.z>b.min.z;
     obstacleBodies.push([l.id,ok?parts([boxConvex(b)],"outer","host-world-outer-bound"):unknown("no-trusted-link-bound")]);
@@ -251,6 +294,9 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
   if(!dir || !finite(dir) || !Number.isFinite(length) || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
   const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
   const start=moving.pieces.map(c=>translate(c,dir,spec.fromMm));
+  // A swept AABB only excludes distant convex pairs. It cannot suppress
+  // unknown records or turn an enclosing box into a contact.
+  const swept = aabbOfPoints(start.flatMap(c => [...c.points, ...translate(c, delta, length).points]));
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
@@ -262,8 +308,13 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
       continue;
     }
     const spans:[number,number][]=[];
-    for(const a of start) for(const b of o.pieces) {
-      const span=slideContactInterval(a,b,delta,length); if(span) spans.push(span);
+    for (const b of o.pieces) {
+      const box = aabbOfPoints(b.points);
+      if (!aabbOverlap(box, swept)) continue;
+      for (const a of start) {
+        const span = slideContactInterval(a, b, delta, length);
+        if (span) spans.push(span);
+      }
     }
     if(!spans.length) continue;
     spans.sort((a,b)=>a[0]-b[0]);
@@ -305,11 +356,9 @@ export function checkResolvedSliderTravel(model: ModelState, result: ResolvedSli
   const [x,y,z] = result.from.childOriginMm;
   const { partId } = result.relation.child;
   const child = model.elements[partId];
-  const projected = child?.kind !== "part" ? model : {
-    ...model,
-    elements: { ...model.elements, [child.id]: { ...child, position:{x,y},
-      offsetMm:z-result.childLevelElevationMm, rotationDeg:result.from.yawDeg } },
+  const projected = child?.kind !== "part" ? child : {
+    ...child, position: { x, y }, offsetMm: z - result.childLevelElevationMm, rotationDeg: result.from.yawDeg,
   };
-  return checkStraightMove(projected,{partId,kind:"slide",localAxis:result.childAxis,
-    fromMm:0,toMm:result.to.travelMm-result.from.travelMm},links);
+  return checkTravel(model, { partId, kind: "slide", localAxis: result.childAxis,
+    fromMm: 0, toMm: result.to.travelMm - result.from.travelMm }, links, projected);
 }
