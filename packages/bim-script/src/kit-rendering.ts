@@ -23,6 +23,7 @@ import {
   siteOf,
   solarPositionForSite,
   spaceOutlines,
+  viewAtmosphereSchema,
   visualAssetOf,
   type Discipline,
   type MaterialDef,
@@ -42,6 +43,8 @@ import {
   type Space,
   type Vec2,
   type View3dCamera,
+  type ViewAtmosphere,
+  type ViewLightingPreset,
   type VisualAssetBoundsMm,
   type VisualAssetCatalogKind,
   type VisualAssetDef,
@@ -175,8 +178,16 @@ export interface RealisticViewSpec {
   readonly target: readonly [Measure, Measure, Measure];
   /** Perspective vertical field of view in degrees (`5–120°`, default `50°`). */
   readonly fovDeg?: number;
-  /** Optional atmosphere / time-of-day lighting preset hint (e.g. `"morning"`, `"noon"`, `"evening"`). */
-  readonly lightingPreset?: string;
+  /** Optional saved lighting preset (`"morning"`, `"noon"`, `"afternoon"`, `"evening"`, `"dusk"`, `"night"`, `"night_blackout"`, `"overcast"`). Persisted on `view.props.atmosphere`. */
+  readonly lightingPreset?: ViewLightingPreset;
+  /** Optional solar clock time in decimal hours `[0, 24)`. Persisted on `view.props.atmosphere` with `useSolarTime: true`. */
+  readonly localTimeHours?: number;
+  /** Optional calendar day of year `[1, 366]` (Jan 1 = 1, Jun 21 = 172). Persisted on `view.props.atmosphere`. */
+  readonly dayOfYear?: number;
+  /** Optional additive exposure offset `[-4, 4]`. Persisted on `view.props.atmosphere`. */
+  readonly exposureOffset?: number;
+  /** Optional full saved view atmosphere (lighting, solar date/time, HDRI, exposure, emitter overrides, site context). Overrides individual shorthand options when both are supplied. */
+  readonly atmosphere?: ViewAtmosphere;
   /** Optional associated level name or id. */
   readonly level?: string;
   /** Optional discipline tag stored on the view (e.g. `"architecture"`, `"mechanical"`). */
@@ -197,8 +208,16 @@ export interface WalkthroughPresetSpec {
   readonly eyeHeight?: Measure;
   /** Horizontal look heading in degrees counter-clockwise from `+X` East (default `0°`). */
   readonly lookDirectionDeg?: number;
-  /** Optional atmosphere / time-of-day lighting preset hint. */
-  readonly lightingPreset?: string;
+  /** Optional saved lighting preset persisted on `view.props.atmosphere`. */
+  readonly lightingPreset?: ViewLightingPreset;
+  /** Optional solar clock time in decimal hours `[0, 24)`. */
+  readonly localTimeHours?: number;
+  /** Optional calendar day of year `[1, 366]`. */
+  readonly dayOfYear?: number;
+  /** Optional additive exposure offset `[-4, 4]`. */
+  readonly exposureOffset?: number;
+  /** Optional full saved view atmosphere persisted on `view.props.atmosphere`. */
+  readonly atmosphere?: ViewAtmosphere;
   /** Perspective vertical field of view in degrees (`5–120°`, default `60°`). */
   readonly fovDeg?: number;
   /** Optional discipline tag stored on the view. */
@@ -403,6 +422,8 @@ export interface RenderingKit {
   solarPosition(spec: SolarPositionSpec): SolarPosition;
   /** Author site visual context (terrain-draped imagery, surrounding context massing, GPU-instanced trees/scatter) on the model's `SiteElement`. */
   setSiteContext(spec: SiteContextSpec): SiteVisualContext;
+  /** Persist or clear saved 3D lighting, solar time, HDRI environment, exposure, and site-context atmosphere on an existing 3D view. */
+  setViewAtmosphere(viewId: string, atmosphere: ViewAtmosphere | null): void;
 }
 
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
@@ -441,6 +462,10 @@ const REALISTIC_VIEW_OPTIONS = knownOptionKeys<RealisticViewSpec>({
   target: true,
   fovDeg: true,
   lightingPreset: true,
+  localTimeHours: true,
+  dayOfYear: true,
+  exposureOffset: true,
+  atmosphere: true,
   level: true,
   discipline: true,
 });
@@ -453,6 +478,10 @@ const WALKTHROUGH_PRESET_OPTIONS = knownOptionKeys<WalkthroughPresetSpec>({
   eyeHeight: true,
   lookDirectionDeg: true,
   lightingPreset: true,
+  localTimeHours: true,
+  dayOfYear: true,
+  exposureOffset: true,
+  atmosphere: true,
   fovDeg: true,
   discipline: true,
 });
@@ -1000,15 +1029,38 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     });
   }
 
+  function parseViewAtmosphereInput(
+    spec: Pick<RealisticViewSpec, "lightingPreset" | "localTimeHours" | "dayOfYear" | "exposureOffset" | "atmosphere">,
+    caller: string,
+  ): ViewAtmosphere | undefined {
+    const hasShorthand =
+      spec.lightingPreset !== undefined ||
+      spec.localTimeHours !== undefined ||
+      spec.dayOfYear !== undefined ||
+      spec.exposureOffset !== undefined;
+    if (!hasShorthand && spec.atmosphere === undefined) return undefined;
+    const raw: ViewAtmosphere = {
+      ...(spec.lightingPreset !== undefined ? { lightingPreset: spec.lightingPreset } : {}),
+      ...(spec.localTimeHours !== undefined ? { localTimeHours: spec.localTimeHours, useSolarTime: true } : {}),
+      ...(spec.dayOfYear !== undefined ? { dayOfYear: spec.dayOfYear, useSolarTime: true } : {}),
+      ...(spec.exposureOffset !== undefined ? { exposureOffset: spec.exposureOffset } : {}),
+      ...(spec.atmosphere ?? {}),
+    };
+    const parsed = viewAtmosphereSchema.safeParse(raw);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "atmosphere"}: ${i.message}`).join("; ");
+      throw new ScriptRunError(`${caller}: invalid atmosphere settings (${msg}).`);
+    }
+    return parsed.data;
+  }
+
   function realisticView(spec: RealisticViewSpec): string {
     assertKnownOptions(spec, REALISTIC_VIEW_OPTIONS, "rendering.realisticView");
     const cleanName = typeof spec.name === "string" ? spec.name.trim() : "";
     if (!cleanName) {
       throw new ScriptRunError("rendering.realisticView requires a non-empty view name.");
     }
-    if (spec.lightingPreset !== undefined && (typeof spec.lightingPreset !== "string" || spec.lightingPreset.trim().length === 0)) {
-      throw new ScriptRunError("rendering.realisticView: lightingPreset must be a non-empty string when provided.");
-    }
+    const atmosphere = parseViewAtmosphereInput(spec, "rendering.realisticView");
     const eye = tuple3Mm(spec.eye, "rendering.realisticView eye");
     const target = tuple3Mm(spec.target, "rendering.realisticView target");
     const dx = target.x - eye.x;
@@ -1042,6 +1094,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         showCropBox: false,
         ...(resolvedLevel ? { level: resolvedLevel } : {}),
         ...(spec.discipline ? { discipline: spec.discipline as Discipline } : {}),
+        ...(atmosphere ? { atmosphere } : {}),
       },
     });
     ctx.edit({
@@ -1104,6 +1157,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       target: [measure("length", targetXMm, "mm"), measure("length", targetYMm, "mm"), measure("length", eyeZMm, "mm")],
       fovDeg: spec.fovDeg ?? DEFAULT_WALKTHROUGH_FOV_DEG,
       ...(spec.lightingPreset !== undefined ? { lightingPreset: spec.lightingPreset } : {}),
+      ...(spec.localTimeHours !== undefined ? { localTimeHours: spec.localTimeHours } : {}),
+      ...(spec.dayOfYear !== undefined ? { dayOfYear: spec.dayOfYear } : {}),
+      ...(spec.exposureOffset !== undefined ? { exposureOffset: spec.exposureOffset } : {}),
+      ...(spec.atmosphere !== undefined ? { atmosphere: spec.atmosphere } : {}),
       ...(plan.levelName !== undefined ? { level: plan.levelName } : {}),
       ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
     });
@@ -1323,6 +1380,31 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return visualContext;
   }
 
+  function setViewAtmosphere(viewId: string, atmosphere: ViewAtmosphere | null): void {
+    const cleanId = typeof viewId === "string" ? viewId.trim() : "";
+    if (!cleanId) {
+      throw new ScriptRunError("rendering.setViewAtmosphere requires a non-empty viewId.");
+    }
+    if (atmosphere === null) {
+      ctx.edit({
+        type: "set_view_properties",
+        viewId: cleanId,
+        props: { atmosphere: null },
+      });
+      return;
+    }
+    const parsed = viewAtmosphereSchema.safeParse(atmosphere);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "atmosphere"}: ${i.message}`).join("; ");
+      throw new ScriptRunError(`rendering.setViewAtmosphere: invalid atmosphere (${msg}).`);
+    }
+    ctx.edit({
+      type: "set_view_properties",
+      viewId: cleanId,
+      props: { atmosphere: parsed.data },
+    });
+  }
+
   return {
     materials,
     material,
@@ -1339,6 +1421,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     attachLibraryAsset,
     solarPosition,
     setSiteContext,
+    setViewAtmosphere,
   };
 }
 
@@ -1361,6 +1444,7 @@ export interface RenderingNamespace {
   attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void;
   solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition;
   setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext;
+  setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void;
 }
 
 /**
@@ -1415,5 +1499,8 @@ export const rendering: RenderingNamespace = Object.assign(createRenderingKit, {
   },
   setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext {
     return createRenderingKit(ctx).setSiteContext(spec);
+  },
+  setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void {
+    createRenderingKit(ctx).setViewAtmosphere(viewId, atmosphere);
   },
 }) as RenderingNamespace;

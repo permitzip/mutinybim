@@ -13,7 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.setLayerSet`](#renderingsetlayerset): Validates a registered `kernel.material_layer_set` id and assigns (or clears with null) `values["material.layer_set"]` on one or more elements, driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.
 - [`rendering.setFaceMaterials`](#renderingsetfacematerials): Assigns per-face PBR materials (exterior/interior wall faces, top/bottom slab faces, primary finish, and exteriorSide) on one or more elements.
 - [`rendering.attachVisualAsset`](#renderingattachvisualasset): Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
-- [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"` (physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, GTAO ambient occlusion, and calibrated PBR), fine detail, and exact eye/target camera coordinates.
+- [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
 - [`rendering.visualAssets`](#renderingvisualassets): Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
@@ -21,6 +21,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
 - [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
 - [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
+- [`rendering.setViewAtmosphere`](#renderingsetviewatmosphere): Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
 
 ## rendering.materials
 
@@ -225,13 +226,13 @@ export default defineScript({
 
 ## rendering.realisticView
 
-Creates a saved perspective 3D view with `visualStyle: "realistic"` (physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, GTAO ambient occlusion, and calibrated PBR), fine detail, and exact eye/target camera coordinates.
+Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 
 ```ts
 realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 ```
 
-Topics: rendering, realistic, photorealistic, hdri, exr, csm, shadow, shadows, cascaded shadows, sky, sun, 3d view, camera, perspective, presentation
+Topics: rendering, realistic, photorealistic, hdri, exr, csm, shadow, shadows, cascaded shadows, sky, sun, 3d view, camera, perspective, presentation, atmosphere, lighting, exposure
 
 <details><summary>Example script</summary>
 
@@ -247,6 +248,10 @@ export default defineScript({
       eye: [units.m(24), units.m(-14), units.m(7)],
       target: [units.m(10), units.m(6), units.m(2.5)],
       fovDeg: 45,
+      lightingPreset: "afternoon",
+      localTimeHours: 16.5,
+      dayOfYear: 172,
+      exposureOffset: 0.1,
     });
     ctx.report("Created realistic view", { viewId });
   },
@@ -466,6 +471,45 @@ export default defineScript({
           { x: units.m(12), y: units.m(-8), scale: 1.15 },
         ],
       }],
+    });
+  },
+});
+```
+
+</details>
+
+## rendering.setViewAtmosphere
+
+Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
+
+```ts
+setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void
+```
+
+Topics: rendering, atmosphere, lighting, lightingPreset, exposure, hdri, solar, time of day, view, still
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const viewId = rendering.realisticView(ctx, {
+      name: "3D — Dusk Hero",
+      eye: [units.m(24), units.m(-14), units.m(7)],
+      target: [units.m(10), units.m(6), units.m(2.5)],
+    });
+    rendering.setViewAtmosphere(ctx, viewId, {
+      lightingPreset: "dusk",
+      useSolarTime: true,
+      localTimeHours: 19.5,
+      dayOfYear: 172,
+      exposureOffset: 0.25,
+      emitterDimmer: 1.4,
+      emitterColorTempK: 3000,
     });
   },
 });

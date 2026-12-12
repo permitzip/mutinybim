@@ -7,8 +7,9 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import { Check, ChevronDown, Compass, Focus, RefreshCw, Sparkles, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, siteOf, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
+import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
 import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
@@ -444,6 +445,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       hdriMode,
       hdriUri: next.customHdriUrl.trim() ? next.customHdriUrl.trim() : null,
       hdriAsBackground: next.hdriAsBackground,
+      exposureOffset: next.exposureOffset ?? 0,
       emitterDimmer: next.emitterDimmer,
       emitterColorTempK: next.emitterColorTempK,
       interiorSpotShadows: next.spotShadows,
@@ -851,6 +853,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   shownRef.current = open
   const openView = vanished ? null : requestedView
   const openSheet = vanished ? null : requestedSheet
+  const openViewAtmosphere = useMemo(() => {
+    if (!model || !openView || openView.viewType !== 'three_d') return undefined
+    return resolveViewProps(model.elements, openView).props.atmosphere
+  }, [model, openView])
+  const openViewAtmosphereKey = useMemo(
+    () => (openView && openViewAtmosphere ? `${openView.id}:${JSON.stringify(openViewAtmosphere)}` : null),
+    [openView, openViewAtmosphere],
+  )
+  const lastAppliedViewAtmKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openViewAtmosphereKey || !openViewAtmosphere) return
+    if (lastAppliedViewAtmKeyRef.current === openViewAtmosphereKey) return
+    lastAppliedViewAtmKeyRef.current = openViewAtmosphereKey
+    applyAtmosphereControls(atmosphereControlsFromView(openViewAtmosphere))
+  }, [openViewAtmosphereKey, openViewAtmosphere, applyAtmosphereControls])
   const sheetImages = useSheetImagesFrom(host.data.sheetImages, projectId, documentsModel)
   const [figureDialog, setFigureDialog] = useState<'chart' | 'picture' | null>(null)
   const [calcDialog, setCalcDialog] = useState(false)
@@ -5488,6 +5505,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onRenderQualityChange={handleRenderQualityChange}
                     onExportGlb={viewer?.exportGlb ? handleExportGlb : undefined}
                     exportingGlb={exportingGlb}
+                    savedViewName={openView?.viewType === 'three_d' ? openView.name : undefined}
+                    canSaveToView={canEdit}
+                    onSaveToView={
+                      openView?.viewType === 'three_d'
+                        ? () => {
+                            const nextAtmosphere = viewAtmosphereFromControls(atmosphereControls)
+                            submitWithUndo(
+                              {
+                                type: 'set_view_properties',
+                                viewId: openView.id,
+                                props: { atmosphere: nextAtmosphere },
+                              },
+                              `save atmosphere onto ${openView.name}`,
+                            )
+                            toast.success(`Saved atmosphere to "${openView.name}"`)
+                          }
+                        : undefined
+                    }
                   />
                   <Button
                     type="button"

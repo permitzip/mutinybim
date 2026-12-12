@@ -34,3 +34,4 @@ export * from "./site-context";
 export * from "./asset-thumbnail";
 export * from "./enclosed-interior";
 export * from "./cable-tray-geometry";
+export * from "./view-atmosphere-sync";

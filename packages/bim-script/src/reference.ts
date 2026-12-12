@@ -4352,14 +4352,34 @@ export interface RenderingVisualAssetSpec {
   readonly offsetMm?: readonly [number, number, number]; readonly rotationDeg?: readonly [number, number, number];
   readonly castShadow?: boolean; readonly receiveShadow?: boolean;
 }
+export type ViewLightingPreset = "morning" | "noon" | "afternoon" | "evening" | "dusk" | "night" | "night_blackout" | "overcast";
+export type ViewHdriMode = "auto" | "overcast" | "golden_hour" | "studio" | "custom";
+export interface ViewSiteContextVisibility {
+  readonly terrain?: boolean; readonly imagery?: boolean; readonly massing?: boolean; readonly scatter?: boolean;
+}
+export interface ViewAtmosphere {
+  readonly lightingPreset?: ViewLightingPreset;
+  readonly useSolarTime?: boolean; readonly localTimeHours?: number; readonly dayOfYear?: number;
+  readonly hdriMode?: ViewHdriMode; readonly hdriUri?: string | null;
+  readonly hdriIntensity?: number; readonly hdriRotationDeg?: number; readonly hdriAsBackground?: boolean;
+  readonly exposureOffset?: number;
+  readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
+  readonly interiorSpotShadows?: boolean;
+  readonly siteContext?: ViewSiteContextVisibility;
+}
 export interface RenderingRealisticViewSpec {
   readonly id?: string; readonly name: string;
   readonly eye: readonly [Measure, Measure, Measure]; readonly target: readonly [Measure, Measure, Measure];
-  readonly fovDeg?: number; readonly lightingPreset?: string; readonly level?: string; readonly discipline?: string;
+  readonly fovDeg?: number; readonly lightingPreset?: ViewLightingPreset;
+  readonly localTimeHours?: number; readonly dayOfYear?: number; readonly exposureOffset?: number;
+  readonly atmosphere?: ViewAtmosphere;
+  readonly level?: string; readonly discipline?: string;
 }
 export interface RenderingWalkthroughPresetSpec {
   readonly id?: string; readonly roomId?: string; readonly roomName?: string; readonly name?: string;
-  readonly eyeHeight?: Measure; readonly lookDirectionDeg?: number; readonly lightingPreset?: string;
+  readonly eyeHeight?: Measure; readonly lookDirectionDeg?: number; readonly lightingPreset?: ViewLightingPreset;
+  readonly localTimeHours?: number; readonly dayOfYear?: number; readonly exposureOffset?: number;
+  readonly atmosphere?: ViewAtmosphere;
   readonly fovDeg?: number; readonly discipline?: string;
 }
 export interface RenderingExportGlbSummaryOptions {
