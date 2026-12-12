@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.14.0
+# MutinyBIM pack contract, version 1.15.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1059,6 +1059,16 @@ own words. Every name is trade-neutral.
   If it is not one of the model's choices, or has a user-defined label the model can't store,
   the value is left out and the import report says why. Door operations and window partitioning
   use this path. No stored model shape or protocol change.
+- 1.15.0 (Dec 12 2026), additive: three faces the travel check (Moves) reads.
+  `ElementKindItem.displaySupplement` returns physical parts drawn in 3D but not part of the
+  interchange body, such as built-in stair guards and posts. The viewer draws them through this
+  face, and clearance reads it with `whole: true`; a null supplement is not empty.
+  `ElementKindItem.moveObstacle` gives per-record move evidence for a kind that mixes physical
+  bodies and analysis inputs: `unresolved` keeps the record unknown, and `reference` records it
+  in the coverage without sweeping it. `ClassSolidPart.resolvedSection` marks prismatic pieces
+  built from a resolved engineering section rather than a drawing fallback; it is derived
+  provider evidence, never stored. A pack that supplies a stair kind's guards needs a 1.15
+  kernel, so declare `kernel: "^1.15.0"`. Packs that use none of these faces keep their range.
 
 ## Version plan
 
@@ -1070,4 +1080,5 @@ own words. Every name is trade-neutral.
 - 1.11.0: round 13.
 - 1.12.0: round 14.
 - 1.13.0: round 15.
-- 1.14.0: IFC occurrence subtypes and synthetic-object placement (this file).
+- 1.14.0: IFC occurrence subtypes and synthetic-object placement.
+- 1.15.0: travel-check faces for element kinds and class solids (this file).
