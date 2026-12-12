@@ -1,6 +1,5 @@
 /** @jest-environment node */
-import { CLASS_POINT, CLASS_SOLIDS_POINT, withUpgradePolicy } from "@permitzip/bim-kernel";
-import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { withUpgradePolicy } from "@permitzip/bim-kernel";
 import { elementShape, lintEdit } from "../src";
 import { measurePair, prismConvex } from "../src/geometry/convex";
 import { config, engineFor, FT, Model, SUPPLY } from "./fixtures";
@@ -27,18 +26,10 @@ const cfg = config({ ruleset: "issue", tolerance_in: 0, scope_radius_ft: 0 });
 const findings = (m: Model) => engineFor(m.head).check({ config: cfg })
   .filter(f => f.rule === "clearance-intrusion" && f.elementIds.includes("door"));
 
-// A static track above the jamb exercises the same class body that the clash engine reads.
-const tracks = definePack({ id: "zzfixed", name: "Fixed test track", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
-  contribute(CLASS_POINT, [{ id: "zzfixed.track", label: "Tracked door", parent: "arch.door", discipline: "architecture" }]),
-  contribute(CLASS_SOLIDS_POINT, [{ classId: "zzfixed.track", label: "Horizontal track", solids: () => [
-    { shape: { form: "prism", category: "equipment", role: "equipment", outline: rectangle(3500, 100, 60, 4400), z0: 3970, z1: 4030 } },
-  ] }]),
-]);
-
 it("flags a 200 mm high-lift headroom intrusion when the real duct and track solids clear by 70 mm", () =>
-  withPackSet(PackSet.create([tracks]), () => withUpgradePolicy(() => true, () => {
+  withUpgradePolicy(() => true, () => {
     const m = garage();
-    m.ok({ type: "set_element_class", elementIds: ["door"], classId: "zzfixed.track" });
+    m.ok({ type: "set_element_class", elementIds: ["door"], classId: "ohdoor.sectional" });
     m.duct("air", SUPPLY, [[2500 / FT, 1500 / FT], [7500 / FT, 1500 / FT]], 4250 / FT, { shape: "rect", width: 400, height: 300 });
     const pieces = (id: string) => elementShape(m.head.elements, m.head.elements[id]!, () => 0)!.pieces();
     const gap = measurePair(pieces("door"), pieces("air-s1"), 100);
@@ -46,7 +37,7 @@ it("flags a 200 mm high-lift headroom intrusion when the real duct and track sol
     const ductBottom = Math.min(...pieces("air-s1").flatMap(p => p.points.map(q => q.z)));
     expect(3400 + 900 - ductBottom).toBeCloseTo(200);
     expect(findings(m)).toEqual([expect.objectContaining({ subject: "headroom", elementIds: ["air-s1", "door"] })]);
-  })));
+  }));
 
 it("keeps two findings for one obstacle in the operator and right jamb zones", () => withUpgradePolicy(() => true, () => {
   const m = garage();
