@@ -135,7 +135,7 @@ Read a kernel refusal from bim_run_script or catch it inside the script.
 1. An uncaught kernel refusal stops the run. bim_run_script returns { status: "stopped", code: "step_refused", message, kernel_code, element_ids, nothing_changed: true }. Syntax, runtime and kit helper errors use script_error.
 2. Branch on kernel_code. With already_exists, choose a fresh ID with ctx.id(). With element_not_found, check the ID and the script's reads. For wrong_kind, invalid_value or unsupported_geometry, read the message to see what the request needs.
 3. element_ids names the elements the kernel reported. Use bim_query_elements({ ids }) to inspect those that exist on the model. A stopped script may name an ID it generated during the run, since the edits have yet to be applied.
-4. A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids.
+4. A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids. For a creation ID left out of the reads, already_exists suggests reads.ids or the read for the kind the script requested. It does not print the existing element's kind.
 5. Inside a script, call scriptRefusalOf(err) in a catch. A refused edit leaves the script's model unchanged, so the script can recover and continue.
 
 Uses: `scriptRefusalOf`, `ctx.edit`, `ctx.id`
