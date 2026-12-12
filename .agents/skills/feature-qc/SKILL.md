@@ -12,6 +12,11 @@ metadata:
 
 # Feature QC
 
+When invoked through the review plugin, resolve `permitzip/mutinybim` main
+once per review. Use [this workflow](https://github.com/permitzip/mutinybim/blob/main/.agents/skills/feature-qc/SKILL.md)
+and its references at that commit. Record the SHA separately from the code
+under test. If offline, disclose the bundled fallback. Run each check once.
+
 Use [Kernel Lens](../kernel-lens/SKILL.md) to identify the rule and callers.
 Follow the [MutinyBIM runbook](references/mutiny-bim.md) for commands and
 visual checks. Run this workflow before opening a feature PR or handing
@@ -25,7 +30,7 @@ a synthetic fixture, an independent expected value and a refusal or control.
 Pin the reviewed head, target SHA and tested tree or bundle. Split backends,
 actors and revisions if one can fail independently.
 
-Keep the [repository requirements](../../../AGENTS.md) for features and
+Keep the [repository requirements](https://github.com/permitzip/mutinybim/blob/main/AGENTS.md) for features and
 user-facing fixes, including Showcase, scripting and live MCP. Supplement
 them with the path that owns the defect. For example, a CLI export guard
 needs the real CLI, file read-back and a refusal that preserves existing

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mutinybim-review",
+  "version": "1.2.0",
+  "description": "Review MutinyBIM designs and verify features using the full Kernel Lens and Feature QC workflows, the live MCP runbook, discovery replay and visual evidence checklist.",
+  "repository": "https://github.com/permitzip/mutinybim",
+  "author": {
+    "name": "PermitZIP"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MutinyBIM Review",
+        "shortDescription": "Architecture and feature QC",
+        "longDescription": "Review MutinyBIM designs and verify features using the full Kernel Lens and Feature QC workflows, the live MCP runbook, discovery replay and visual evidence checklist.",
+        "developerName": "PermitZIP",
+        "category": "Productivity",
+        "capabilities": [],
+        "defaultPrompt": [
+          "Run Kernel Lens on this MutinyBIM change.",
+          "Run Feature QC for this MutinyBIM branch."
+        ],
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/icon.svg"
+      }
+    }
+  },
+  "license": "Apache-2.0"
+}
