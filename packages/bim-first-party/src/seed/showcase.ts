@@ -3071,7 +3071,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-doors", name: "Door Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...DOOR_SCHEDULE,
       // The Architecture add-on's editable value, next to the read-only swing evidence.
-      columns: [...DOOR_SCHEDULE.columns, { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }],
+      columns: [
+        ...DOOR_SCHEDULE.columns,
+        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" },
+        // One face, nominal inches. D104 has two 96 in jambs and a 42 in head, or 19.5 ft.
+        { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", unit: "ft" },
+      ],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: WINDOW_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: WALL_TYPES_SCHEDULE } },
