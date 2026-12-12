@@ -5,7 +5,7 @@ import { necEdition } from "@permitzip/bim-calc";
 import { dedicatedSpaceZone } from "@permitzip/bim-pack-electrical";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { rect, resolved } from "../../bim-kernel/__tests__/part-mechanism-fixtures";
-import { blockFinding, LintEngine, lintEdit, type LintConfig } from "../src";
+import { blockFinding, LintEngine, lintEdit, type LintConfig, type LinkedElement, type LinkedModelIndex } from "../src";
 import { clearanceRules } from "../src/rules/packs/spatial";
 import { config, FT, Model, rulesFired, SUPPLY } from "./fixtures";
 
@@ -956,27 +956,137 @@ it.skip("invalidates cached obstacle solids when the mesh provider changes", asy
   }
 });
 
-// Known limit: M2, API level. Replacing the linked models is not an edit and has no changeset to report.
-it.skip("needs an explicit delta or reason for linked-obstacle refresh", () => {
-  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
-  const engine = new LintEngine();
-  engine.build(m.head, []);
-  const beforeFull = fullClearances(engine);
-  expect(beforeFull).toEqual([]);
-  engine.setLinked([{
-    modelId: "link-model", label: "Linked duct", discipline: "mep", storeys: [],
-    elements: [{ globalId: "duct", name: "Linked duct", ifcClass: "IfcDuctSegment",
-      kind: "mep", storey: null, box: [-100, 4005, 35, 200, 4035, 65] }],
-  }]);
-  const afterFull = fullClearances(engine);
-  expect(afterFull).toHaveLength(1); // possible contact; linked boxes aren't witnesses
-  const edit = lintEdit(engine, {
-    before: m.head, after: m.head, changedIds: [],
-    options: { config: config() }, budgetMs: 10_000,
+// M2: a link refresh is not a native edit. Even a check between setLinked and lintEdit must not
+// consume the previous snapshot; the parked body is four metres away from the changed obstacle.
+describe("linked-only clearance refresh", () => {
+  const linked = (elements: readonly LinkedElement[], modelId = "version-A"): LinkedModelIndex => ({
+    modelId, linkId: "bay-source", label: "Linked duct", discipline: "mep", storeys: [], elements,
   });
-  // Desired API-level outcome: external invalidation is explicitly represented.
-  expect(edit.reason).toBeDefined();
-  // Today: new and resolved are empty with no reason; no changed body of ours schedules the owner.
+  const duct = (globalId: string, dx = 0): LinkedElement => ({
+    globalId, name: globalId, ifcClass: "IfcDuctSegment", kind: "mep", storey: null,
+    box: [-100 + dx, 4005, 35, 200 + dx, 4035, 65],
+  });
+  const head = () => placed(moving(distantSlide({ param: "q", scale: 4000 })), 0).head;
+  const edit = (engine: LintEngine, model: ReturnType<typeof head>) => lintEdit(engine, {
+    before: model, after: model, changedIds: [], options: { config: config() }, budgetMs: 10_000,
+  });
+
+  it("matches cold deltas for add, placement out and back, identity change and delete", () => {
+    const model = head();
+    const engine = new LintEngine();
+    engine.build(model);
+    let previous = fullClearances(engine);
+    expect(previous).toEqual([]);
+    for (const [next, hits] of [
+      [linked([duct("a")]), 1], [linked([duct("a", 5000)]), 0],
+      [linked([duct("a")]), 1], [linked([duct("replacement")], "version-B"), 1],
+      [linked([]), 0],
+    ] as const) {
+      const cold = new LintEngine();
+      cold.build(model, [next]);
+      const current = fullClearances(cold);
+      expect(current).toHaveLength(hits);
+      engine.setLinked([next]);
+      expect(fullClearances(engine)).toEqual(current);
+      const result = edit(engine, model);
+      expect(result.status).toBe("ok");
+      expect(result.new).toEqual(current.filter(f => !previous.some(p => p.id === f.id)).map(blockFinding));
+      expect(result.resolved).toEqual(previous.filter(p => !current.some(f => f.id === p.id)).map(f => f.id));
+      previous = current;
+      expect(edit(engine, model)).toMatchObject({ new: [], resolved: [] });
+    }
+  });
+
+  it("coalesces successive replacements and keeps the last complete inventory through missing geometry", () => {
+    const model = head();
+    const engine = new LintEngine();
+    engine.build(model, [linked([duct("old")])]);
+    const [old] = fullClearances(engine);
+    expect(old).toBeDefined();
+    engine.setLinked([linked([])], { coverage: "incomplete" });
+    expect(edit(engine, model)).toMatchObject({ status: "deferred", new: [], resolved: [], reason: expect.stringContaining("Incomplete") });
+    engine.setLinked([linked([duct("intermediate")])]);
+    engine.setLinked([linked([duct("new")])]);
+    expect(edit(engine, model)).toMatchObject({ status: "ok", new: [{ rule: "clearance-intrusion" }], resolved: [old!.id] });
+  });
+
+  it("defers an ambiguous source change, including duplicate GlobalIds, without retiring the old hit", () => {
+    const model = head();
+    const engine = new LintEngine();
+    const one = linked([duct("same")]);
+    const another = { ...linked([duct("same", 5000)], "version-B"), linkId: "another-source" };
+    engine.build(model, [one]);
+    const [old] = fullClearances(engine);
+    expect(old).toBeDefined();
+    for (const links of [[one, another], [another]]) {
+      engine.setLinked(links);
+      expect(edit(engine, model)).toMatchObject({ status: "deferred", new: [], resolved: [] });
+    }
+    engine.setLinked([]);
+    expect(edit(engine, model)).toMatchObject({ status: "ok", resolved: [old!.id] });
+  });
+
+  it.each(["source switch", "duplicate source"])("keeps the pre-gap finding when a %s coincides with a saved note", mode => {
+    const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+    m.ok({ type: "create_sheet", sheetId: "coord", number: "CO-1", name: "Coordination" });
+    const before = m.head;
+    const engine = new LintEngine();
+    const one = linked([duct("same")]);
+    const other = { ...linked([duct("same", 5000)], "version-B"), linkId: "other" };
+    engine.build(before, [one]);
+    const [hit] = fullClearances(engine);
+    expect(hit).toBeDefined();
+
+    const changedIds = m.ok({ type: "create_text_note", itemId: "n", ownerId: "coord",
+      at: { x: 40, y: 50 }, width: 80, paragraphs: [{ runs: [{ text: "Check in field" }] }] });
+    engine.setLinked(mode === "source switch" ? [other] : [one, other]);
+    const gap = lintEdit(engine, { before, after: m.head, changedIds, options: { config: config() }, budgetMs: 10_000 });
+    expect(gap).toMatchObject({ status: "deferred", new: [], resolved: [] });
+    expect(engine.revision).toBe(m.head.revision);
+
+    engine.setLinked([], { coverage: "complete" });
+    const cold = new LintEngine();
+    cold.build(m.head, []);
+    expect(fullClearances(cold)).toEqual([]);
+    expect(edit(engine, m.head)).toMatchObject({ status: "ok", new: [], resolved: [hit!.id] });
+    expect(edit(engine, m.head)).toMatchObject({ status: "ok", new: [], resolved: [] });
+  });
+
+  it("keeps a linked change pending if the comparison times out or links are excluded", () => {
+    const model = head();
+    const engine = new LintEngine();
+    engine.build(model, [linked([duct("old")])]);
+    const [hit] = fullClearances(engine);
+    expect(hit).toBeDefined();
+    engine.setLinked([]);
+    const input = { before: model, after: model, changedIds: [] };
+    expect(lintEdit(engine, { ...input, options: { config: config() }, budgetMs: -1 }).status).toBe("deferred");
+    expect(lintEdit(engine, { ...input, options: { config: config({ include_linked: false }) }, budgetMs: 10_000 }))
+      .toMatchObject({ status: "ok", new: [], resolved: [] });
+    expect(edit(engine, model)).toMatchObject({ status: "ok", resolved: [hit!.id] });
+    expect(edit(engine, model)).toMatchObject({ status: "ok", resolved: [] });
+  });
+
+  it("does not schedule distant service owners on a no-op or unrelated link edit", () => {
+    const model = head();
+    const clearance = clearanceRules[0]!;
+    const inspect = jest.fn(clearance.run);
+    const engine = new LintEngine([{ ...clearance, run: inspect }]);
+    engine.build(model, [linked([duct("far", 50_000)])]);
+    const run = jest.spyOn(engine, "run");
+    for (const [dx, count] of [[50_000, 0], [51_000, 2]] as const) {
+      engine.setLinked([linked([duct("far", dx)], "version-B")]);
+      expect(edit(engine, model)).toMatchObject({ status: "ok", new: [], resolved: [] });
+      expect(inspect).not.toHaveBeenCalled();
+      expect(run).toHaveBeenCalledTimes(2);
+      for (const [scope] of run.mock.calls) {
+        expect(scope.changed).toEqual([]);
+        expect(scope.box).toBeNull();
+        expect(scope.obstacleEditBoxes).toHaveLength(count);
+      }
+      run.mockClear();
+    }
+  });
 });
 
 // Known limit: M3, API level. A lint setting change has no before-configuration to compare against.

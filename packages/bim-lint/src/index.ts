@@ -28,3 +28,5 @@ export { UniformGrid } from "./spatial/grid";
 export { elementShape, elementName, convexHull2 } from "./shapes";
 export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 export { compareSharedSiteClashes } from "./shared-site-clashes";
+
+export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove } from "./moves";

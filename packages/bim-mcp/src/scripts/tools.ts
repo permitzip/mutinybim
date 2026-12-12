@@ -829,6 +829,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
+    let completeMoveLinks = false;
     const wantsLinked = script.reads.linked === true || script.reads.all === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
     if (wantsLinked) {
       if (!helpers.linkedSurfaces) {
@@ -841,6 +842,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
           }
+          // A display/snap subset cannot exclude geometry. Only pass through an explicit
+          // provider attestation when bounding the slice has kept EVERY source and row.
+          completeMoveLinks = fetched.moveLinkInventoryComplete === true && !fetched.note &&
+            (linkedSources?.length ?? 0) === fetched.sources.length &&
+            fetched.sources.every((source,index) => linkedSources?.[index]?.elements.length === source.elements.length);
           if (fetched.note && (script.reads.linked === true || fetched.sources.length === 0)) {
             linkedNote = fetched.note;
           }
@@ -866,6 +872,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? { branch: branchRef ? toSliceBranchInfo(branchRef) : null, branches: liveBranches.map(toSliceBranchInfo) } : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(completeMoveLinks ? {moveLinkInventoryComplete: true as const} : {}),
       }), readSurfaces, script);
     return {
       slice,
@@ -1524,7 +1531,8 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   start_here: 'bim_script_reference({example:"<name>"})',
   // Keep the lookup name and omit the title only when it repeats the name.
-  examples: KIT_EXAMPLES.map(({ name, title }) => (name.replaceAll("-", " ").toLowerCase() === title.toLowerCase() ? name : `${name}: ${title}`)),
+  // Names only: the index grows with namespaces, not examples. Each title comes back with bim_script_reference({ example }).
+  examples: KIT_EXAMPLES.map(({ name }) => name),
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command|example",

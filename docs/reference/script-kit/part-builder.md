@@ -7,6 +7,7 @@ The builder `parts.part()` returns: boxes, extrusions, sweeps, connectors and pa
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`PartBuilder.mechanism`](#partbuildermechanism): Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints.
+- [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
 - [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, `orientation: "upright" | "with_part"` on `text` (so glyphs like wall-switch symbols can rotate with the element), and `upright` / `uprightOffset` wall-safe subscripts/superscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.
 - [`PartBuilder.param`](#partbuilderparam): A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.
@@ -87,6 +88,35 @@ export default defineScript({
       closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
     });
     ctx.parts.define("example.folding-door", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.datumFrame
+
+Adds a unique part-owned point and upright yaw in local axes. This named datum is stored with the part type; it never refers to a mesh face.
+
+```ts
+datumFrame(spec: { name: string; at: readonly [Length, Length, Length]; yawDeg: number }): PartBuilder
+```
+
+Topics: named datum, frame, mate, workcell, slider
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+    const b = parts.part("Box", { type: "24", category: "generic" });
+    b.box({ length: v.width, width: units.in(12), height: units.in(12) });
+    b.datumFrame({ name: "Shoe", at: [units.mm(0), units.mm(0), units.mm(50)], yawDeg: 0 });
+    ctx.parts.define("acme.box.24", b.build());
   },
 });
 ```

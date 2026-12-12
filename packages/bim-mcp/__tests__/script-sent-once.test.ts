@@ -256,13 +256,9 @@ describe("script-sent-once", () => {
     expect(index).not.toHaveProperty("recipes");
     expect(JSON.stringify(index)).not.toContain("export default defineScript({\\n");
     const examples = index.examples as string[];
-    expect(examples.map((row) => row.split(": ", 1)[0])).toEqual(KIT_EXAMPLES.map(({ name }) => name));
+    // Names only, so adding an example costs its name and never its title.
+    expect(examples).toEqual(KIT_EXAMPLES.map(({ name }) => name));
     expect(examples).toContain("rooftop-unit");
-    for (const [i, { name, title }] of KIT_EXAMPLES.entries()) {
-      const row = examples[i];
-      if (row === name) expect(title.toLowerCase()).toBe(name.split("-").join(" "));
-      else expect(row).toBe(`${name}: ${title}`);
-    }
     const featured = KIT_EXAMPLES.find((x) => x.name === "rooftop-unit");
     if (!featured) throw new Error("Missing named sample.");
     const fullExample = await c.call("bim_script_reference", { example: featured.name });

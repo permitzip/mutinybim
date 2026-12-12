@@ -2,7 +2,8 @@ import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevati
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
-import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
+import type { LinkedEdit } from "./linked-edit";
+import { findingId, rulesFor, type LinkedReaders, type RuleContext, type RuleDef } from "./rules/registry";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape } from "./shapes";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
@@ -54,7 +55,11 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
-  /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
+  /** Readers with their own dependency ranges receive the same change on both passes. */
+  readonly linkedEdit?: LinkedEdit;
+  /** Native pair speakers reached by linked bodies, not native edits. */
+  readonly linkedNeighbours?: readonly string[];
+  /** Native or linked obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
   readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
@@ -116,6 +121,10 @@ export class LintEngine {
   private state: IndexState | null = null;
   private current: ModelState | null = null;
   private linkedModels: readonly LinkedModelIndex[] = [];
+  private linkBaseline = this.linkedModels;
+  private incompleteLinks = false;
+  // Keep one immutable native snapshot and only the edited ids across a coverage gap.
+  private deferredEdit: { before: ModelState; ids: Set<string> } | null = null;
 
   /** `rules`: a fixed list (tests, a panel). Absent: the built-in rules plus the pack set in force's, read on every run. */
   constructor(private readonly fixedRules: readonly RuleDef[] | null = null) {}
@@ -137,22 +146,52 @@ export class LintEngine {
     return this.linkedModels;
   }
 
+  /** Last complete snapshot to compare on the next lintEdit. Reads do not consume a refresh. */
+  get previousLinked(): readonly LinkedModelIndex[] | null {
+    return this.incompleteLinks ? null : this.linkBaseline;
+  }
+
   /** Index every element (cold). */
   build(model: ModelState, linked: readonly LinkedModelIndex[] = this.linkedModels): void {
+    if (linked !== this.linkedModels) this.incompleteLinks = false;
+    this.linkedModels = this.linkBaseline = linked;
+    this.deferredEdit = null;
+    this.indexNative(model);
+  }
+
+  private indexNative(model: ModelState): void {
     this.current = model;
     const state = new IndexState(model.elements);
     this.state = state;
-    this.linkedModels = linked;
     state.bulkLoad(() => {
       state.buildAll();
-      state.setLinked(linked);
+      state.setLinked(this.linkedModels);
     });
   }
 
-  /** Replace the linked models' read-only elements. */
-  setLinked(linked: readonly LinkedModelIndex[]): void {
+  /** Catch up the native index without accepting an outstanding link replacement.
+   * On recovery, replay the edits missed during the gap as one before/after pair. */
+  prepareEdit(before: ModelState, changedIds: readonly string[], compareLinks: boolean) {
+    if (this.current?.modelId !== before.modelId) this.build(before);
+    else if (this.revision !== before.revision) this.indexNative(before);
+    const pending = this.deferredEdit;
+    if (!pending || !compareLinks || this.incompleteLinks) return { before, changedIds };
+    this.advance(pending.before, pending.ids);
+    return { before: pending.before, changedIds: [...new Set([...pending.ids, ...changedIds])] };
+  }
+
+  deferLinkedEdit(before: ModelState, ids: readonly string[]): void {
+    if (!ids.length || (!this.deferredEdit && this.previousLinked === this.linkedModels)) return;
+    this.deferredEdit ??= { before, ids: new Set() };
+    for (const id of ids) this.deferredEdit.ids.add(id);
+  }
+
+  /** Replace the immutable link inventory. Readers omitting unreadable bodies must flag incomplete
+   * coverage: a missing representation is not evidence that an obstacle was removed. Install the
+   * grid lazily so lintEdit can run the old side first without rebuilding the links three times. */
+  setLinked(linked: readonly LinkedModelIndex[], options?: { readonly coverage: "complete" | "incomplete" }): void {
     this.linkedModels = linked;
-    this.state?.setLinked(linked);
+    this.incompleteLinks = options?.coverage === "incomplete";
   }
 
   /**
@@ -166,6 +205,15 @@ export class LintEngine {
     }
     this.state.apply(model.elements, changedIds);
     this.current = model;
+  }
+
+  /** The native head can advance during a deferral. Only consume a link
+   * replacement after lintEdit successfully compared both inventories. */
+  finishLinkedComparison(): void {
+    if (!this.incompleteLinks) {
+      this.linkBaseline = this.linkedModels;
+      this.deferredEdit = null;
+    }
   }
 
   /**
@@ -255,14 +303,15 @@ export class LintEngine {
   }
 
   /** Findings for one scope, at the revision the engine holds. Sorted: errors first, then by id. */
-  run(scope: LintScope, opts: LintRunOptions): Finding[] {
+  run(scope: LintScope, opts: LintRunOptions, linked = this.linkedModels): Finding[] {
     const state = this.state;
     const model = this.current;
     if (!state || !model) throw new Error("The lint engine has not read a model yet");
-    const avail = { model, linked: this.linkedModels, hasNativeCeilings: state.hasNativeCeilings() };
+    state.setLinked(linked);
+    const avail = { model, linked, hasNativeCeilings: state.hasNativeCeilings() };
     const rules = rulesFor(this.rules, opts.config).filter((r) => !r.available || r.available(avail) === null);
     const found = new Map<string, Finding>();
-    const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
+    const ctx = this.context(model, state, linked, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {
       if (opts.deadline !== undefined && performance.now() > opts.deadline) throw new LintDeadline();
     };
@@ -301,6 +350,10 @@ export class LintEngine {
           inScope.set(id, model.elements[id] as BimElement);
         }
       }
+      for (const id of scope.linkedNeighbours ?? []) {
+        const el = model.elements[id];
+        if (el) inScope.set(id, el);
+      }
       for (const id of scope.changed) {
         const el = model.elements[id];
         if (el && !inScope.has(id) && !DOC_KINDS.has(el.kind)) inScope.set(id, el);
@@ -333,7 +386,27 @@ export class LintEngine {
       }
     }
 
-        // Recheck readers outside the edit scope: all subjects for a changed kind, or just those referencing a changed id.
+    // A changed linked surface can affect placement well outside clash distance.
+    // Only run the rules that read it, leaving unrelated systems and pairs alone.
+    if (!scope.all && scope.linkedEdit) {
+      const groups = new Map<LinkedReaders, RuleDef[]>();
+      for (const r of elementRules) {
+        if (!r.linkedReaders) continue;
+        const group = groups.get(r.linkedReaders);
+        if (group) group.push(r);
+        else groups.set(r.linkedReaders, [r]);
+      }
+      for (const [read, group] of groups) {
+        for (const id of read(state, scope.linkedEdit)) {
+          if (inScope.has(id)) continue;
+          const el = model.elements[id];
+          if (el) for (const r of group) if (rulesHere(id, el.kind).includes(r)) r.run(ctx, el);
+          tick();
+        }
+      }
+    }
+
+    // Recheck readers outside the edit scope: all subjects for a changed kind, or just those referencing a changed id.
     const readers = scope.all ? [] : elementRules.filter((r) => r.readersOf || (r.reads?.length ?? 0) > 0);
     if (readers.length > 0 && scope.changed.length > 0) {
       const changedKinds = scope.changedKinds ?? kindsChangedIn(scope.changed, model, opts.previous);
@@ -422,6 +495,7 @@ export class LintEngine {
     const state = this.state;
     const model = this.current;
     if (!state || !model) return { level: null, room: null, host: null, within: [] };
+    state.setLinked(this.linkedModels);
     const ordered = [...ids].sort((a, b) => rank(model.elements[a]) - rank(model.elements[b]));
     const primaryId = ordered.find((id) => state.hasBody(id));
     if (!primaryId) {
@@ -525,6 +599,11 @@ export class LintEngine {
       for (const el of elementValues(model.elements)) if ((el.kind === "view" || el.kind === "sheet") && !el.deleted) targets.add(el.id);
       return [...targets].sort();
     }
+    if (scope.linkedEdit?.storeysChanged) {
+      for (const el of recordsOfKinds(model.elements, ["view"])) {
+        if (el.kind === "view" && !el.deleted && (el.viewType === "floor_plan" || el.viewType === "ceiling_plan")) targets.add(el.id);
+      }
+    }
     let index: ReturnType<typeof documentIndex> | null = null;
     for (const id of scope.documents) {
       const el = model.elements[id];
@@ -560,7 +639,7 @@ export class LintEngine {
     return [...targets].sort();
   }
 
-  private context(model: ModelState, state: IndexState, opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
+  private context(model: ModelState, state: IndexState, linked: readonly LinkedModelIndex[], opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
     const elements: Elements = model.elements;
     const neighbourCache = new Map<string, Set<string>>();
     const near = (id: string): Set<string> => {
@@ -591,8 +670,8 @@ export class LintEngine {
     return {
       model,
       config: opts.config,
+      linked,
       readIssue: opts.readIssue,
-      linked: this.linkedModels,
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),

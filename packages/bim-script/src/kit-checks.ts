@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkStraightMove, type StraightMove, type MoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -32,6 +32,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { moveLinks } from "./move-input";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
 /**
@@ -425,6 +426,7 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
   return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
 }
 
+export type MoveCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 export const checks = {
   /**
    * Segments and fittings that reach no equipment: by default no part joined
@@ -435,6 +437,14 @@ export const checks = {
    */
   orphanRuns(ctx: ScriptContext, options: OrphanRunsOptions = {}): OrphanRunsReport {
     return onWorking(ctx, "checks.orphanRuns", (model) => orphanRuns(model, options));
+  },
+  /** Inclusive contact check over modeled solids. A 3D-only render asset is
+   * not a physical body. The check neither edits nor certifies its pixels. */
+  move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer {
+    return onCompleteWorking(ctx, "checks.move", model => {
+      return checkStraightMove(model,{partId:spec.partId, kind:spec.kind,localAxis:spec.localAxis,
+        fromMm:measureIn(spec.from,"mm"),toMm:measureIn(spec.to,"mm")},moveLinks(ctx,"checks.move"));
+    });
   },
   /** Check one upper stair connection, including unbound and unmeasurable cases that a finding count cannot distinguish. */
   stairArrival(ctx: ScriptContext, stairId: string, spec: { readonly tolerance?: Measure } = {}): StairArrivalCheck {

@@ -9,6 +9,8 @@ import { InMemoryBranchHost, InMemoryCommitStore, Sequencer, SyncHub, builtinWeb
  * MutinyBIM dev server's `/sync`).
  */
 export interface LocalModelServer {
+  /** Explicitly native-only seed set; this authority owns the inventory and has no external sidecar links. */
+  readonly nativeOnlySeedSet?: true;
   /** The sync address sessions connect to. */
   readonly url: string;
   readonly socketFactory: AgentSocketFactory;
@@ -36,6 +38,8 @@ function emptyModel(modelId: string): ModelState {
 }
 
 export interface InMemoryModelServerOptions extends Pick<HubOptions, "protocol"> {
+  /** Caller owns these native-only seeds. Never infer this for a file or remote authority. */
+  readonly nativeOnlySeedSet?: true;
   /** Only sessions on seeded models can open. File-backed servers use this to hold one model. */
   readonly seededModelsOnly?: boolean;
   /** Enable hosted branches (`branch_list`, `branch_create`, `branch_close`, branch sessions) via `InMemoryBranchHost`. */
@@ -106,6 +110,7 @@ export function startInMemoryModelServer(options: InMemoryModelServerOptions = {
   };
   return {
     url: IN_MEMORY_URL,
+    ...(options.nativeOnlySeedSet ? {nativeOnlySeedSet: true as const} : {}),
     socketFactory,
     models: () => [...hosted.keys()],
     ...(options.seededModelsOnly ? { assertModel } : {}),

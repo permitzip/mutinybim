@@ -273,7 +273,7 @@ export interface ScriptToolHost {
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly moveLinkInventoryComplete?: true }>;
   now?(): Date;
 }
 
@@ -307,11 +307,9 @@ export interface ReadExtensions {
 }
 
 /** What the read tools need from a host. */
-export interface ReadToolHost {
+export interface ReadToolHost extends Pick<ScriptToolHost, "linkedSurfaces"> {
   readonly withArea: ModelAccess["withArea"];
   readonly reads?: ReadExtensions;
-  /** Optional host-side provider of linked IFC/architectural surface sources (identical to `ScriptToolHost.linkedSurfaces`). */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
 }
 
 /** Everything the core pack needs: one object a host builds once. */

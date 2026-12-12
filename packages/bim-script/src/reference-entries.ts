@@ -42,6 +42,9 @@ const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport def
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
+const workcellLayout = (body: string) => layout(body, "{ all: true }").replace("branches }", "branches, workcells }");
+const SLIDER = `    const slide = { format: "mutiny.straight-slider.v1", parent: { partId:"guide", frame:"Rail" }, child: { partId:"shuttle", frame:"Shoe" }, from: { name:"Home", travelMm:0 }, to: { name:"Transfer", travelMm:2000 } } as const;`;
+
 const exactCurrencyExample = layout(`    const source = { id: "approved", revision: "a1", sha256: "sha256:" + "a".repeat(64) };
     const quote = { id: "sample-quote", revision: "q1", sha256: "sha256:" + "b".repeat(64) };
     const receipt = cost.prepareCurrencyEvidence({
@@ -854,6 +857,13 @@ export default defineScript({
     signature: "mechanism(spec: Mechanism): PartBuilder",
     example: part(`${FOLDING_DOOR}\n    ctx.parts.define("example.folding-door", b.build());`),
     topics: ["folding door", "rigid body", "joint", "closure", "slider", "mechanism"],
+  },
+  {
+    name: "PartBuilder.datumFrame",
+    summary: "Adds a unique part-owned point and upright yaw in local axes. This named datum is stored with the part type; it never refers to a mesh face.",
+    signature: "datumFrame(spec: { name: string; at: readonly [Length, Length, Length]; yawDeg: number }): PartBuilder",
+    example: part(`${BOX}\n    b.datumFrame({ name: "Shoe", at: [units.mm(0), units.mm(0), units.mm(50)], yawDeg: 0 });\n    ctx.parts.define("acme.box.24", b.build());`),
+    topics: ["named datum", "frame", "mate", "workcell", "slider"],
   },
   {
     name: "PartBuilder.position",
@@ -2465,6 +2475,57 @@ export default defineScript({
     signature: "setConnectorDisposition(ctx: ScriptContext, partId: string, connectorId: string, disposition: ConnectorDisposition | null): void",
     example: layout(`    const rtuType = parts.starterTypes(ctx, "rooftop")[0];\n    if (!rtuType) throw new Error("No starter rooftop unit");\n    const unit = equipment.place(ctx, { level: "L1", type: rtuType.id, at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    parts.setConnectorDisposition(ctx, unit.id, "return", { status: "open_as_designed", reason: "plenum return" });`),
     topics: ["connector disposition", "connectorDispositions", "open_as_designed", "future port", "free connector", "unconnected port"],
+  },
+  {
+    name: "workcells.resolveSlide",
+    summary: "Resolves two named poses of one freely placed upright part against another part's named datum. The portable straight-slider v1 declaration uses explicit millimetres; it is not persisted in the model.",
+    signature: "resolveSlide(ctx: ScriptContext, relation: StraightSlider): SliderResolution",
+    example: workcellLayout(`${SLIDER}\n    ctx.report("poses", workcells.resolveSlide(ctx, slide));`),
+    topics: ["named frame", "mate", "slider", "workcell"],
+  },
+  {
+    name: "workcells.checkSlide",
+    summary: "Proves one hypothetical straight transfer between named poses using the Moves checker and the host's linked inventory. Does not park or commit any part. Missing frames return unresolved, not a checked path.",
+    signature: "checkSlide(ctx: ScriptContext, relation: StraightSlider): SliderCheck",
+    example: workcellLayout(`${SLIDER}\n    const result = workcells.checkSlide(ctx, slide);
+    if (result.state === "unresolved") return ctx.report("transfer", result.problem);
+    const a = result.answer;
+    ctx.report("transfer", { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length });`),
+    topics: ["move", "workcell", "transfer", "service pull-out", "slider"],
+  },
+  {
+    name: "workcells.placeSlide",
+    summary: "Stages ordinary layout edits to park a freely placed upright child at a named pose, as authored layout. Does not check the intermediate path or perform physical motion.",
+    signature: "placeSlide(ctx: ScriptContext, relation: StraightSlider, at: string): SliderResolution",
+    example: workcellLayout(`${SLIDER}\n    ctx.report("park", workcells.placeSlide(ctx, slide, "Home"));`),
+    topics: ["park", "slider", "mate", "workcell"],
+  },
+  {
+    name: "workcells.inspectSavedSlide",
+    summary: "Resolve a saved named slider by its child element ID. Distinguishes absent, unresolved, aligned, and needs-realignment. This is placement status, not evidence of a clear physical path.",
+    signature: "inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus",
+    example: workcellLayout(`    ctx.report("parked slider", workcells.inspectSavedSlide(ctx, "shuttle"));`),
+    topics: ["saved slider", "named pose", "workcell", "realignment", "reopen"],
+  },
+  {
+    name: "workcells.checkSavedSlide",
+    summary: "Check the named motion of an aligned saved slider using its child ID only. An unresolved or misaligned relation produces no path. Unknown obstacle inventory still prevents a Clear result. No edits or physical motion are performed.",
+    signature: "checkSavedSlide(ctx: ScriptContext, childId: string): SavedSliderRead",
+    example: workcellLayout(`    const r = workcells.checkSavedSlide(ctx, "shuttle");
+    const a = r.check?.state === "checked" ? r.check.answer : null;
+    ctx.report("saved slider", { placement: r.status.state, revision: r.basis.revision,
+      travel: a && { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8),
+        contactCount: a.contacts.length, unresolvedCount: a.unresolved.length, unresolved: a.unresolvedEvidence.slice(0, 3) } });`),
+    topics: ["saved slider", "check travel", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
+  },
+  {
+    name: "checks.move",
+    summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
+    signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): MoveAnswer",
+    example: layout(`    const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
+      firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
+      unresolvedCount: answer.unresolved.length });`, "{ all: true }"),
+    topics: ["move", "translation", "stroke", "service pull-out"],
   },
   {
     name: "checks.stairArrival",

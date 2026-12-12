@@ -2,6 +2,7 @@ import { ALLOCATION_POLICY_LABELS, QUANTITY_KEYS, allocate, allQuestions, answer
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, activePackSet } from "@permitzip/bim-kernel/packs";
 import { serviceLinkFacts } from "@permitzip/bim-sync";
+import { moveReadback } from "./move-readback";
 
 /**
  * What the agent reads about things that exist before they are drawn (planned
@@ -21,6 +22,7 @@ interface Row {
   readonly kind: string;
   readonly area: string;
   readonly facts: Readonly<Facts>;
+  readonly moves?: ReturnType<typeof moveReadback>;
 }
 
 /**
@@ -337,7 +339,9 @@ export function withDesignFacts<T extends { readonly rows: readonly Row[] }>(res
     if (el.kind === "drawing_underlay") return { ...row, facts: { ...row.facts, ...underlayFacts(model.elements, el) } };
     const own = el.kind === "part" || el.kind === "service_link" ? rowFactsOf(model.elements, el.id, ELEMENT_ROW_FACTS_SUFFIX).facts : {};
     const core = isCoreElement(el) || isClassifiedElement(el) ? elementCoreFacts(model.elements, el) : {};
-    return Object.keys(own).length + Object.keys(core).length > 0 ? { ...row, facts: { ...row.facts, ...own, ...core } } : row;
+    const moves = el.kind === "part" ? moveReadback(model.elements, el) : undefined;
+    if (!moves && !Object.keys(own).length && !Object.keys(core).length) return row;
+    return { ...row, facts: { ...row.facts, ...own, ...core }, ...(moves ? { moves } : {}) };
   });
   return { ...result, rows };
 }

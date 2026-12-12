@@ -51,6 +51,12 @@ export interface LinkedSurfaceSource {
    * the same content) is gridded once; absent, per source object.
    */
   readonly revision?: string;
+  /**
+   * The host read this source and it has no bodies. Only meaningful when the host also
+   * attests a complete move inventory: without it, a source with no elements is unloaded,
+   * and a travel check stays Not proven.
+   */
+  readonly verifiedEmpty?: true;
 }
 
 export type SurfaceRole = "floor" | "ceiling" | "roof" | "structure";

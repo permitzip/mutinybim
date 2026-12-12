@@ -147,6 +147,63 @@ describe("coordination", () => {
   });
 });
 
+describe("linked-only placement changes", () => {
+  function refresh(m: Model, initial: ReturnType<typeof linkedBuilding>[] = []) {
+    const engine = engineFor(m.head, initial);
+    const options = { config: config() };
+    return (links: ReturnType<typeof linkedBuilding>[]) => {
+      engine.setLinked(links);
+      const block = lintEdit(engine, { before: m.head, after: m.head, changedIds: [], options });
+      expect(block.status).toBe("ok");
+      return block;
+    };
+  }
+
+  it("adds and resolves placement findings 10 ft beyond a linked roof, outside clash range", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 70 * FT, y: 20 * FT });
+    const update = refresh(m);
+    const building = linkedBuilding();
+    const added = update([building]);
+    expect(added.new.map(f => f.rule)).toEqual(["outside-building", "floating-equipment"]);
+    const existing = new Set(engineFor(m.head).check({ config: config() }).map(f => f.id));
+    const full = engineFor(m.head, [building]).check({ config: config() }).filter(f => !existing.has(f.id));
+    expect(update([{ ...building }])).toMatchObject({ new: [], resolved: [] });
+    expect(update([]).resolved).toEqual(full.map(f => f.id).sort());
+  });
+
+  it("rechecks a named host even if the linked inventory has no boxes", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT });
+    const building = linkedBuilding({ storeys: [] });
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host: {
+      kind: "linked", referenceId: building.modelId, globalId: "2Fq-roof-slab", name: "ROOF", surface: "roof", topMm: ROOF_ELEVATION,
+    } });
+    const update = refresh(m);
+    expect(update([{ ...building, elements: [] }]).new).toContainEqual(expect.objectContaining({ rule: "floating-equipment" }));
+    expect(update([]).resolved).toContain("floating-equipment:rtu-1");
+  });
+
+  it("activates no-host for distant terminals when the first linked ceiling arrives", () => {
+    const m = new Model();
+    m.placeDiffuser("sd-1", { x: 80 * FT, y: 20 * FT });
+    const update = refresh(m);
+    const building = linkedBuilding({ storeys: [] });
+    const covering = { ...building.elements[0]!, kind: "covering" as const, ifcClass: "IFCCOVERING" };
+    expect(update([{ ...building, elements: [covering] }]).new.map(f => f.rule)).toEqual(["no-host"]);
+    expect(update([]).resolved).toEqual(["no-host:sd-1"]);
+  });
+
+  it("rechecks linked storey names on a plan even when the linked boxes do not change", () => {
+    const m = new Model();
+    m.put(view("v-l1"));
+    const update = refresh(m, [linkedBuilding()]);
+    const odd = linkedBuilding({ storeys: [{ name: "01 - Ground", elevationMm: 100 }] });
+    expect(update([odd]).new.map(f => f.rule)).toEqual(["level-name-mismatch"]);
+    expect(update([linkedBuilding()]).resolved).toEqual(["level-name-mismatch:v-l1|linked:storeys:linked-arch-v3"]);
+  });
+});
+
 describe("placement (bug log #27)", () => {
   it("outside-building and floating-equipment: an RTU off the roof edge", () => {
     const m = new Model();

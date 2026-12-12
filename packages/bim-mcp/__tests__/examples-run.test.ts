@@ -97,6 +97,16 @@ describe("examples: every showcase script runs through the core tools", () => {
       .toContainEqual(expect.objectContaining({ kind: "line", to: [{ formula: "100*cos(atan2_angle)" }, { formula: "100*sin(atan2_angle)" }] }));
   }, 120_000);
 
+  it("saves a named straight slider and reports the contact inside its travel", async () => {
+    const result = await run("saved-straight-slider");
+    expect(result.model.elements["slider-shuttle"]).toMatchObject({
+      straightSlider: { parent: { partId: "slider-guide", frame: "Rail" }, childFrame: "Shoe", parked: "Home" },
+    });
+    expect(result.report?.[0]?.value).toMatchObject({
+      check: { answer: { state: "blocked", contacts: [{ obstacleId: "slider-post", enterMm: 1140, exitMm: 1660 }] } },
+    });
+  }, 120_000);
+
   it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
     const result = await run("deliverable-matrix");
     expect(result.steps).toBe(3);

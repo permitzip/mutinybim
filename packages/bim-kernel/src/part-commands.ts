@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
 import { canonicalJson } from "./canonical";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
@@ -74,6 +75,16 @@ const PARAM_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
 /** Commands that work on any part, in any discipline. */
 export const partCommandSchemas = [
+  z.object({
+    type:z.literal("set_straight_slider"),
+    childId:idSchema,
+    attachment:straightSliderAttachmentSchema.nullable().describe("The child's saved named slider or null to detach. Does not reposition it."),
+  }),
+  z.object({
+    type:z.literal("park_straight_slider"),
+    childId:idSchema,
+    at:z.string().min(1).max(48).optional().describe("A named pose; omit to realign the already selected pose."),
+  }),
   z.object({
     type: z.literal("place_part"),
     /** Chosen by the sender so a retried request places the same part, not a second one. */
@@ -320,10 +331,18 @@ function partsReferencing(model: ModelState, ids: ReadonlySet<string>): PartInst
   return out;
 }
 
+/** Add-on records may store the upper level directly, outside a core placement. */
+function directTopLevelId(el: BimElement): ElementId | undefined {
+  const top = storedField(el, "topLevelId");
+  return typeof top === "string" ? asElementId(top) : undefined;
+}
+
 /** Whether a live element references one of `levelIds` directly, via placement, or via anchor. */
 function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): boolean {
   if (levelIds.size === 0 || el.kind === "level" || el.kind === "view" || el.kind === "sheet") return false;
   if ("levelId" in el && typeof el.levelId === "string" && levelIds.has(el.levelId)) return true;
+  const top = directTopLevelId(el);
+  if (top !== undefined && levelIds.has(top)) return true;
   if ("placement" in el && el.placement && typeof el.placement === "object") {
     const p = el.placement as { readonly levelId?: unknown; readonly topLevelId?: unknown };
     if (typeof p.levelId === "string" && levelIds.has(p.levelId)) return true;
@@ -337,11 +356,11 @@ function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): 
 }
 
 /** Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model. */
-function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
+function membersOf(model: ModelState, ids: ReadonlySet<string>, owners = model.elements): ElementId[] {
   const all = elementValues(model.elements);
   const levelIds = new Set<string>();
   for (const id of ids) {
-    if (model.elements[id]?.kind === "level") levelIds.add(id);
+    if (owners[id]?.kind === "level") levelIds.add(id);
   }
   const seen = new Set<ElementId>();
   for (const p of partsReferencing(model, ids)) seen.add(p.id);
@@ -632,7 +651,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
     // A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links.
-    const { links: _connected, served: _served, feeds: _feeds, ...unconnected } = src;
+    const { links: _connected, served: _served, feeds: _feeds, straightSlider: _slider, ...unconnected } = src;
     const { circuit: _circuit, fed_from: _fedFrom, ...values } = src.values;
     working[newId] = {
       ...unconnected,
@@ -711,8 +730,11 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
           if (!removed.has(member)) {
             // A top tie references a level but belongs to its base. Require an explicit
             // choice before removing an element whose base floor will survive.
-            const tie = topTieOf(reader.get(member));
-            if (tie?.topLevelId && removed.has(tie.topLevelId) && !removed.has(tie.levelId)) {
+            const element = reader.get(member);
+            const tie = topTieOf(element);
+            const top = tie?.topLevelId ?? directTopLevelId(element);
+            const base = tie?.levelId ?? storedField(element, "levelId");
+            if (top && removed.has(top) && !(typeof base === "string" && removed.has(asElementId(base)))) {
               blocking.add(member);
               continue;
             }
@@ -1299,11 +1321,13 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   }));
   if (holders.size > 0) {
     // Test the restored model: a part may stop using the type as part of this undo.
-    const users = membersOf({ ...model, elements: working }, holders);
+    // Read holder kinds before removal, but count only users left after restoration.
+    const users = membersOf({ ...model, elements: working }, holders, model.elements);
     if (users.length > 0) {
-      const parts = users.filter((id) => model.elements[id]?.kind === "part").length;
-      const runs = users.length - parts;
-      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : ""].filter(Boolean).join(" and ");
+      const parts = users.filter((id) => working[id]?.kind === "part").length;
+      const runs = users.filter((id) => working[id]?.kind === "run_segment" || working[id]?.kind === "run_fitting").length;
+      const others = users.length - parts - runs;
+      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : "", others > 0 ? plural(others, "other element") : ""].filter(Boolean).join(" and ");
       refuse("undo_refused", `${who} now ${users.length === 1 ? "uses" : "use"} what this change added; undo would leave them without it`, users);
     }
   }
@@ -1506,8 +1530,63 @@ function setPartType(model: ModelState, command: Extract<PartCommand, { type: "s
   return finish(reader, working, touched, [], NO_INTENTS, { summary: [`Changed ${who} to ${type.definition.familyName}, ${type.definition.typeName}`] });
 }
 
+/** Track the placement dependencies used to name/resolve an explicit authored layout operation. */
+function trackSliderOwners(reader: TrackedReader, child: PartInstance, parentId: string): void {
+  const parent = reader.find(asElementId(parentId));
+  reader.find(child.typeId);
+  reader.find(child.levelId);
+  if (parent?.kind === "part") {
+    reader.find(parent.typeId);
+    reader.find(parent.levelId);
+  }
+}
+
+function setStraightSlider(model: ModelState, command: Extract<PartCommand,{type:"set_straight_slider"}>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const child = requireKind(reader.get(asElementId(command.childId)),"part");
+  if (!peerReads(PARTS_SAVED_SLIDER_FEATURE)) refuse("invalid_value","This model version cannot store named slider relations. Update the server and connected peers.",[child.id]);
+  const { straightSlider: prior, ...rest } = child;
+  const working = draftElements(model.elements);
+  const next = command.attachment;
+  if (canonicalJson(prior ?? null) === canonicalJson(next)) return finish(reader,working,[],[],NO_INTENTS);
+  working[child.id] = next ? {...rest,straightSlider:next} : rest;
+  if (next) {
+    trackSliderOwners(reader,child,next.parent.partId);
+    const result = savedSliderStatus({...model,elements:working},child.id);
+    if (result.state === "unresolved") refuse("invalid_value",`Can't save this slider: ${result.problem.reason}`,[child.id,asElementId(next.parent.partId)]);
+  }
+  const authored = [{elementId:child.id,field:"straightSlider",value:canonicalJson(next)}];
+  return finish(reader,working,[child.id],authored,fieldIntents(authored));
+}
+
+function parkStraightSlider(model: ModelState, command: Extract<PartCommand,{type:"park_straight_slider"}>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const child = requireKind(reader.get(asElementId(command.childId)),"part");
+  if (!peerReads(PARTS_SAVED_SLIDER_FEATURE)) refuse("invalid_value","This model version cannot park a saved named slider. Update the server and connected peers.",[child.id]);
+  const status = savedSliderStatus(model,child.id);
+  if (status.state === "absent") refuse("invalid_value","This part has no saved slider.",[child.id]);
+  if (status.state === "unresolved") refuse("invalid_value",`Can't park this slider: ${status.problem.reason}`,[child.id]);
+  trackSliderOwners(reader,child,status.attachment.parent.partId);
+  const at = command.at ?? status.attachment.parked;
+  const pose = sliderPlacementAt(status.resolution,at);
+  if (!pose || Math.abs(pose.offsetMm - child.offsetMm) > 100_000) refuse("invalid_value","Choose an available named pose within the usual layout move limits.",[child.id]);
+  const next = {...status.attachment,parked:at};
+  const changes: [string,AuthoredWrite["value"]][] = [];
+  if (pose.position.x !== child.position.x || pose.position.y !== child.position.y) changes.push(["position",pose.position]);
+  if (pose.offsetMm !== child.offsetMm) changes.push(["offsetMm",pose.offsetMm]);
+  if (pose.rotationDeg !== status.actual.rotationDeg) changes.push(["rotationDeg",pose.rotationDeg]);
+  if (at !== status.attachment.parked) changes.push(["straightSlider",canonicalJson(next)]);
+  const working = draftElements(model.elements);
+  if (changes.length === 0) return finish(reader,working,[],[],NO_INTENTS);
+  working[child.id] = {...child, ...pose, straightSlider:next};
+  const authored = changes.map(([field,value])=>({elementId:child.id,field,value}));
+  return finish(reader,working,[child.id],authored,fieldIntents(authored));
+}
+
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {
   switch (command.type) {
+    case "set_straight_slider": return setStraightSlider(model,command);
+    case "park_straight_slider": return parkStraightSlider(model,command);
     case "place_part":
       return placePart(model, command);
     case "set_part_type":

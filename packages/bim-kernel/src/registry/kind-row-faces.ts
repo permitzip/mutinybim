@@ -239,10 +239,19 @@ export interface KindCreateFace {
   make(input: KindCreateInput, elements: Elements): BimElement | { readonly refused: string };
 }
 
+/** A record-level statement for read-only move checks, not drawing or export.
+ * Absent/null is no evidence. A reference is an analysis input, not a body;
+ * an unresolved result supplies a specific refusal without inventing a bound.
+ * A provider must return null or unresolved for future or malformed records. */
+export type KindMoveObstacleFace = (el: BimElement, elements: Elements) =>
+  | { readonly mode: "reference"; readonly reason: string }
+  | { readonly mode: "unresolved"; readonly reason: string }
+  | null;
+
 /** Problems with the faces on one row (pack conformance), in words. */
-export function kindRowFaceProblems(kind: string, row: { readonly symbol?: unknown; readonly tagText?: unknown; readonly pickShape?: unknown; readonly planGraphics?: unknown; readonly sectionGraphics?: unknown; readonly solid?: unknown; readonly surfaceQuery?: unknown; readonly ifcPredefinedType?: unknown; readonly create?: unknown }): string[] {
+export function kindRowFaceProblems(kind: string, row: { readonly symbol?: unknown; readonly tagText?: unknown; readonly pickShape?: unknown; readonly planGraphics?: unknown; readonly sectionGraphics?: unknown; readonly solid?: unknown; readonly displaySupplement?: unknown; readonly surfaceQuery?: unknown; readonly moveObstacle?: unknown; readonly ifcPredefinedType?: unknown; readonly create?: unknown }): string[] {
   const out: string[] = [];
-  for (const face of ["symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid", "surfaceQuery", "ifcPredefinedType"] as const) {
+  for (const face of ["symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid", "displaySupplement", "surfaceQuery", "moveObstacle", "ifcPredefinedType"] as const) {
     if (row[face] !== undefined && typeof row[face] !== "function") out.push(`element kind ${kind}: ${face} must be a function`);
   }
   if (row.create !== undefined) out.push(...createFaceProblems(kind, row.create));
