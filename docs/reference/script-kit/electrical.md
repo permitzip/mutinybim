@@ -6,7 +6,7 @@ IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress chec
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`electrical.setLuminaireIes`](#electricalsetluminaireies): Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata, to one or more placed luminaires or all instances of a luminaire part type.
+- [`electrical.setLuminaireIes`](#electricalsetluminaireies): Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type.
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
 - [`electrical.exportRadiance`](#electricalexportradiance): Exports the live working model into standard LBNL Radiance scene text files (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs — zero runtime Radiance dependency.
@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## electrical.setLuminaireIes
 
-Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata, to one or more placed luminaires or all instances of a luminaire part type.
+Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type.
 
 ```ts
 setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
@@ -37,7 +37,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const lt = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(8), y: units.ft(8) }, height: units.ft(9), mark: "F1" });
-    electrical.setLuminaireIes(ctx, lt, { profile: "troffer_2x4_led", emergencyMode: "battery_pack", emergencyLumens: 1400, egressFixture: true, lld: 0.9, ldd: 0.92 });
+    electrical.setLuminaireIes(ctx, lt, { profile: "troffer_2x4_led", emergencyMode: "battery_pack", emergencyLumens: 1400, egressFixture: true, emergencyRole: "luminaire", lld: 0.9, ldd: 0.92 });
   },
 });
 ```

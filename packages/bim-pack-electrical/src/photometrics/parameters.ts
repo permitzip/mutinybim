@@ -26,6 +26,15 @@ export const PHOTOMETRIC_PROFILE_CATALOG_TYPE = "photometric_profile" as const;
 export const EMERGENCY_MODES = ["none", "battery_pack", "generator_circuit", "inverter"] as const;
 export type EmergencyMode = (typeof EMERGENCY_MODES)[number];
 
+/**
+ * What a fixture does in an emergency, stated rather than guessed from its
+ * name: a luminaire that stays on (`luminaire`), emergency heads that light
+ * the floor only on power failure (`emergency_heads`), or an exit sign that
+ * lights no floor (`exit_sign`). Unset, the role is read from the name.
+ */
+export const EMERGENCY_ROLES = ["luminaire", "emergency_heads", "exit_sign"] as const;
+export type EmergencyRole = (typeof EMERGENCY_ROLES)[number];
+
 export const PHOTOMETRIC_PARAM_KEYS = {
   iesFile: "electrical.ies_file",
   photometricProfile: "electrical.photometric_profile",
@@ -33,6 +42,7 @@ export const PHOTOMETRIC_PARAM_KEYS = {
   emergencyLumens: "electrical.emergency_lumens",
   emergencyBallastFactor: "electrical.emergency_ballast_factor",
   egressFixture: "electrical.egress_fixture",
+  emergencyRole: "electrical.emergency_role",
   lld: "electrical.lld",
   ldd: "electrical.ldd",
   llf: "electrical.llf",
@@ -106,6 +116,15 @@ export const ELECTRICAL_PHOTOMETRICS_PARAMETER_SET: PackParameterSet = {
       valueType: "boolean",
       group: "Emergency Egress",
       description: "Marks this luminaire as part of the NFPA 101 / IBC emergency egress lighting system.",
+    },
+    {
+      key: PHOTOMETRIC_PARAM_KEYS.emergencyRole,
+      label: "Emergency role",
+      classes: ["mep.lighting_fixture"],
+      valueType: "choice",
+      choices: [...EMERGENCY_ROLES],
+      group: "Emergency Egress",
+      description: "What the fixture does in an emergency: luminaire, emergency heads (light the floor on power failure only) or exit sign (lights no floor). Unset, it is read from the fixture's name.",
     },
     {
       key: PHOTOMETRIC_PARAM_KEYS.lld,
@@ -256,6 +275,30 @@ export function indexPhotometricCatalog(model: ModelState): ReadonlyMap<string, 
   return map;
 }
 
+/** An inverter's mark or name: "INV-1", "INV01", "Central lighting inverter". */
+const INVERTER_RE = /\binverter\b|\binv\b|\binv[-_ ]?\d+\b/i;
+
+/**
+ * Element IDs of parts fed from an emergency lighting inverter: a circuit
+ * whose source is electrical equipment named as an inverter, or a circuit
+ * described as one. A fixture flagged emergency on such a circuit runs on the
+ * inverter, not on a battery pack of its own.
+ */
+export function findInverterFedParts(model: ModelState): ReadonlySet<string> {
+  const inverters = new Set<string>();
+  for (const part of elementsOfKind(model.elements, "part")) {
+    const pt = model.elements[part.typeId];
+    if (pt?.kind !== "part_type" || pt.definition.category !== "electrical_equipment") continue;
+    if (INVERTER_RE.test(`${part.mark} ${pt.definition.familyName} ${pt.definition.typeName}`)) inverters.add(part.id);
+  }
+  const fed = new Set<string>();
+  for (const link of elementsOfKind(model.elements, "service_link")) {
+    if (!inverters.has(link.source.elementId) && !INVERTER_RE.test(link.description ?? "")) continue;
+    for (const m of link.members) fed.add(m.elementId);
+  }
+  return fed;
+}
+
 /** Find element IDs of parts connected to an emergency or life-safety electrical circuit/panel. */
 export function findEmergencyCircuitParts(model: ModelState): ReadonlySet<string> {
   const emergencyPanels = new Set<string>();
@@ -355,9 +398,11 @@ export function resolveLuminairePhotometrics(
   catalog?: ReadonlyMap<string, PhotometricProfileEntry>,
   emergencyCircuitParts?: ReadonlySet<string>,
   battery90MinDerate = DEFAULT_BATTERY_90MIN_DERATE,
+  inverterFedParts?: ReadonlySet<string>,
 ): ResolvedLuminairePhotometrics {
   const cat = catalog ?? indexPhotometricCatalog(model);
   const emParts = emergencyCircuitParts ?? findEmergencyCircuitParts(model);
+  const invParts = inverterFedParts ?? findInverterFedParts(model);
 
   const iesField = readStr(part, def, PHOTOMETRIC_PARAM_KEYS.iesFile, "ies_file");
   const profileField = readStr(part, def, PHOTOMETRIC_PARAM_KEYS.photometricProfile, "photometric_profile");
@@ -385,20 +430,24 @@ export function resolveLuminairePhotometrics(
   //    `emergency: true`, or `electrical.egress_fixture: true` — so toggling emergency in PartInspector or Controls
   //    ALWAYS activates emergency lighting even if `electrical.emergency_mode` still held a prior `"none"` default.
   // 3. Connected to an emergency / life-safety circuit or panel (unless explicitly forced off on the instance).
+  // In 2 and 3 a fixture fed from an inverter runs on the inverter, not on a battery pack or a generator.
   const instancePackEm = part.values?.[PHOTOMETRIC_PARAM_KEYS.emergencyMode];
   const packEmModeRaw = readStr(part, def, PHOTOMETRIC_PARAM_KEYS.emergencyMode);
   const ctrlEmModeRaw = readStr(part, def, ELECTRICAL_CONTROL_ZONE_PARAM_KEYS.emergencyMode) ?? readStr(part, def, "emergency_mode");
   const legacyEmFlag = readBool(part, def, "emergency");
   const egressFlag = readBool(part, def, PHOTOMETRIC_PARAM_KEYS.egressFixture);
   const onEmCircuit = emParts.has(part.id);
+  const onInverter = invParts.has(part.id);
 
   let emergencyMode: EmergencyMode = "none";
   if (packEmModeRaw === "battery_pack" || packEmModeRaw === "generator_circuit" || packEmModeRaw === "inverter") {
     emergencyMode = packEmModeRaw;
   } else if (ctrlEmModeRaw === "unswitched" || ctrlEmModeRaw === "switched" || legacyEmFlag === true || egressFlag === true) {
-    emergencyMode = onEmCircuit ? "generator_circuit" : "battery_pack";
+    emergencyMode = onInverter ? "inverter" : onEmCircuit ? "generator_circuit" : "battery_pack";
   } else if (instancePackEm === "none" || packEmModeRaw === "none") {
     emergencyMode = "none";
+  } else if (onInverter) {
+    emergencyMode = "inverter";
   } else if (onEmCircuit) {
     emergencyMode = "generator_circuit";
   }
@@ -437,8 +486,11 @@ export function resolveLuminairePhotometrics(
     /\bexit\s*sign\b/i.test(fullLabel) &&
     !looksLikeCombo &&
     !(explicitEmLumens !== undefined && explicitEmLumens > 0);
-  const isExitSignOnly = looksLikePureExitSign;
-  const isEmergencyOnly = !isExitSignOnly && looksLikeCombo;
+  // A stated role wins over the name: a sign named "EX1" or given the combo profile is still only a sign.
+  const roleRaw = readStr(part, def, PHOTOMETRIC_PARAM_KEYS.emergencyRole);
+  const role = (EMERGENCY_ROLES as readonly string[]).includes(roleRaw ?? "") ? (roleRaw as EmergencyRole) : null;
+  const isExitSignOnly = role ? role === "exit_sign" : looksLikePureExitSign;
+  const isEmergencyOnly = role ? role === "emergency_heads" : !isExitSignOnly && looksLikeCombo;
 
   return {
     partId: part.id,
