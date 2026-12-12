@@ -982,6 +982,7 @@ function buildShowcase(modelId: string): ModelState {
       placement: { kind: "line", start: pt(31.8 * FT, 15.2 * FT), end: pt(31.8 * FT, 24.386 * FT) },
       size: { widthMm: Math.round(3.0 * FT) },
       values: {
+        "architecture.arrival_slab": "slab-l2-main",
         "architecture.stair_form": "u_shape",
         "architecture.stair_turn": "left",
         "architecture.risers": 22,
@@ -3091,6 +3092,16 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-a102", number: "A-102", name: "LEVEL 2 PLAN & ENLARGED RESTROOM", discipline: "architecture", group: "Architectural", sortOrder: 102 },
     { type: "place_viewport", viewportId: "vp-plan-l2", sheetId: "sheet-a102", viewId: "view-plan-l2", center: { x: 235, y: 305 } },
     { type: "place_viewport", viewportId: "vp-enlarged-rr", sheetId: "sheet-a102", viewId: "view-enlarged-rr", center: { x: 615, y: 305 } },
+
+    {
+      type: "create_text_note", itemId: "note-a102-stair-arrival", ownerId: "view-plan-l2",
+      at: pt(39 * FT, 10.1 * FT), width: 65, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "STAIR 1 • LEVEL 2", bold: true }] },
+        { runs: [{ text: "Keep the south edge of the opening flush across the full exit width." }] },
+      ],
+      leaders: [{ to: pt(28.3 * FT, 15.2 * FT) }],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a103", number: "A-103", name: "ARCHITECTURAL SCHEDULES", discipline: "architecture", group: "Architectural", sortOrder: 103 },
     { type: "place_viewport", viewportId: "vp-sched-rooms", sheetId: "sheet-a103", viewId: "view-sched-rooms", center: { x: 225, y: 175 } },
