@@ -90,7 +90,7 @@ function* statements(text: string): Generator<string> {
 
 class Cursor {
   i = 0;
-  constructor(readonly s: string) {}
+  constructor(readonly s: string, private readonly strictData = false) {}
 
   ws(): void {
     while (this.i < this.s.length && /\s/.test(this.s.charAt(this.i))) this.i++;
@@ -138,6 +138,7 @@ class Cursor {
       this.i++;
       const inner = this.value();
       this.ws();
+      if (this.strictData && this.s.charAt(this.i) !== ")") throw new Error(`STEP: ${type[0]} has no closing parenthesis`);
       this.i++;
       return { kind: "typed", type: type[0].toUpperCase(), value: inner };
     }
@@ -162,13 +163,19 @@ class Cursor {
   }
 }
 
-/** Parse a Part 21 file's schema line and DATA section. Throws on text it cannot read. */
-export function readStep(text: string): StepFile {
+/** Parse a Part 21 file's schema line and DATA section. Strict mode refuses skipped or duplicate data statements. */
+export function readStep(text: string, strictData = false): StepFile {
   let schemas: string[] = [];
   const entities = new Map<number, ReadEntity>();
   const head = /^\s*#(\d+)\s*=\s*([A-Z][A-Z0-9_]*)\s*/i;
   let inData = false;
+  let endedData = false;
   for (const statement of statements(text)) {
+    if (endedData) {
+      if (statement.trim() === "END-ISO-10303-21") return { schemas, entities };
+      if (statement.trim()) throw new Error("STEP: extra sections after DATA");
+      continue;
+    }
     if (!inData) {
       if (statement.trim() === "DATA") inData = true;
       const schema = /^\s*FILE_SCHEMA\s*\(\s*\(([^)]*)\)\s*\)/.exec(statement);
@@ -177,18 +184,25 @@ export function readStep(text: string): StepFile {
     }
     const match = head.exec(statement);
     if (!match) {
-      if (statement.trim() === "ENDSEC") return { schemas, entities };
+      if (statement.trim() === "ENDSEC") {
+        if (!strictData) return { schemas, entities };
+        endedData = true;
+      } else if (strictData && statement.trim()) throw new Error("STEP: unreadable statement in DATA");
       continue;
     }
-    const cursor = new Cursor(statement);
+    const cursor = new Cursor(statement, strictData);
     cursor.i = match[0].length;
     const id = Number(match[1]);
+    if (strictData && (statement.charAt(cursor.i) !== "(" || !Number.isSafeInteger(id) || id < 1 || entities.has(id))) {
+      throw new Error(`STEP: invalid or repeated record #${id}`);
+    }
     const args = cursor.items();
     cursor.ws();
     if (statement.charAt(cursor.i) === "#") throw new Error(`STEP: expected ; after #${id}`);
+    if (strictData && cursor.i !== statement.length) throw new Error(`STEP: unexpected data after #${id}`);
     entities.set(id, { id, type: (match[2] ?? "").toUpperCase(), args });
   }
-  throw new Error(inData ? "STEP: DATA section is missing its closing ENDSEC;" : "STEP: no DATA section");
+  throw new Error(endedData ? "STEP: missing END-ISO-10303-21;" : inData ? "STEP: DATA section is missing its closing ENDSEC;" : "STEP: no DATA section");
 }
 
 /** Rooted entities (they carry a GlobalId first): their GlobalId and Name. */
