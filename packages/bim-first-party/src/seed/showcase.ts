@@ -7960,5 +7960,34 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // Synthetic high-lift door example: its headroom zone catches the duct while
+  // the duct clears each fixed horizontal track by 70 mm vertically.
+  m = runCmds(m, [
+    { type: "create_level", levelId: "OH-DOOR", name: "Garage Coordination Level", elevationMm: 5000, buildingStory: false },
+    { type: "create_element_type", typeId: "showcase-ohdoor-high-lift", name: "Synthetic 15 in high-lift sectional door", classId: "ohdoor.sectional", forKinds: ["opening"], size: { widthMm: 3000, heightMm: 2400 }, values: {
+      "ohdoor.track_radius_mm": 381,
+      "ohdoor.lift_type": "high_lift",
+      "ohdoor.section_count": 6,
+      "ohdoor.operator": "jackshaft",
+      "opening.keep_out.headroom_mm": 900,
+      "opening.keep_out.backroom_mm": 2400 - 381,
+      "opening.keep_out.sideroom_left_mm": 381,
+      "opening.keep_out.sideroom_right_mm": 381,
+      "opening.keep_out.operator_service_mm": 700,
+      "opening.keep_out.operator_side": "right",
+    } },
+    { type: "create_element", elementId: "showcase-ohdoor-wall", kind: "wall", levelId: "OH-DOOR", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: pt(100000, 50000), end: pt(112000, 50000) } },
+    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "ohdoor.sectional" },
+    { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "OH-DOOR", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: "showcase-ohdoor-supply", kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
+    { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Sectional Door Headroom Coordination", viewType: "floor_plan", crop: { min: pt(99000, 48000), max: pt(113000, 54000) }, props: { level: "Garage Coordination Level", scale: 48, viewTemplateId: "vt-arch-plan" } },
+    { type: "create_sheet", sheetId: "sheet-a109", number: "A-109", name: "HIGH-LIFT GARAGE DOOR CLEARANCES", discipline: "architecture", group: "Architectural", sortOrder: 109 },
+    { type: "place_viewport", viewportId: "vp-ohdoor-high-lift", sheetId: "sheet-a109", viewId: "view-ohdoor-high-lift", center: { x: 410, y: 305 } },
+    { type: "create_text_note", itemId: "note-ohdoor-high-lift", ownerId: "sheet-a109", at: { x: 575, y: 180 }, width: 135, textSize: 2.5, paragraphs: [
+      { runs: [{ text: "HIGH-LIFT SECTIONAL DOOR", bold: true }] },
+      { runs: [{ text: "Synthetic generic clearances show the 400 mm supply duct 70 mm above the modeled track and 200 mm into headroom. Verify final dimensions with the selected manufacturer." }] },
+    ] },
+  ]);
+
   return m;
 }

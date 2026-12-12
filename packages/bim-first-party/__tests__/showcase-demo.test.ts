@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, openingKeepOutZones, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -558,7 +558,7 @@ describe("createShowcaseDemoModel", () => {
     expect(validateModel(model)).toEqual([]);
 
     const count = (kind: string) => active.filter((el) => el.kind === kind).length;
-    expect(count("level")).toBe(4);
+    expect(count("level")).toBe(5);
     expect(count("wall")).toBeGreaterThanOrEqual(25);
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(19);
@@ -643,6 +643,7 @@ describe("createShowcaseDemoModel", () => {
     // The campus building's plenum: synthetic demos far outside the lot (-48'..264' x -40'..108'), such as M-204's riser, keep their own heights.
     const onCampus = (d: { start: { x: number; y: number } }) => d.start.x > -48 * 304.8 && d.start.x < 264 * 304.8 && d.start.y > -40 * 304.8 && d.start.y < 108 * 304.8;
     for (const d of ducts) {
+      if (d.id === "showcase-ohdoor-duct-s1") continue;
       const isHoriz = Math.abs(d.start.z - d.end.z) < 20;
       if (isHoriz && d.start.z < 3658 && onCampus(d)) {
         const halfH = d.size.shape === "rect" ? d.size.height / 2 : d.size.shape === "round" ? d.size.diameter / 2 : 0;
@@ -696,6 +697,27 @@ describe("createShowcaseDemoModel", () => {
       }
     }
     expect(clashes).toEqual([]);
+  });
+
+  it("seeds the A-109 duct 70 mm above the actual track and 200 mm into the headroom zone", () => {
+    const door = model.elements["showcase-ohdoor-door"];
+    const duct = model.elements["showcase-ohdoor-duct-s1"];
+    const doorType = model.elements["showcase-ohdoor-high-lift"];
+    if (door?.kind !== "opening" || duct?.kind !== "run_segment" || doorType?.kind !== "element_type") {
+      throw new Error("A-109 door, supply duct, or type is missing");
+    }
+    const zones = openingKeepOutZones(model, door);
+    const headroom = zones.find((zone) => zone.id === "headroom");
+    if (!headroom) throw new Error("A-109 sectional door has no headroom zone");
+    const headroomMm = doorType.values?.["opening.keep_out.headroom_mm"];
+    if (typeof headroomMm !== "number") throw new Error("A-109 has no headroom dimension");
+    const trackTopMm = headroom.bottomMm + Math.max(0, headroomMm - 270);
+    const level = model.elements[duct.levelId];
+    if (level?.kind !== "level") throw new Error("A-109 duct level is missing");
+    const ductBottomMm = level.elevationMm + duct.start.z - duct.size.height / 2;
+    expect(trackTopMm).toBe(8030);
+    expect(ductBottomMm - trackTopMm).toBe(70);
+    expect(headroom.topMm - ductBottomMm).toBe(200);
   });
 
   it("circuits RTU-1, WH-1, EF-1, and interior + exterior luminaires and populates all 6 live diagrams", () => {
@@ -841,6 +863,7 @@ describe("createShowcaseDemoModel", () => {
       "A-107",
       "A-1076",
       "A-1080",
+      "A-109",
       "A-151",
       "A-201",
       "A-301",
@@ -995,6 +1018,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "A-109") {
+        expect(scene.primitives.length).toBeGreaterThan(20);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-ohdoor-high-lift")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
