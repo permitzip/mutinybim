@@ -899,10 +899,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.cylinder",
-    summary: "A cylinder along x, y or z (default \"z\", standing on the base): a tank, a water heater, a fan. Accepts `length` or `height`.",
-    signature: "cylinder(spec: { diameter: Length; length?: Length; height?: Length; axis?: \"x\" | \"y\" | \"z\" }, at?: { x?: Length; y?: Length; z?: Length } & BodyOptions): PartBuilder",
-    example: part(`    const b = parts.part("Water heater", { type: "50 gal", category: "plumbing_fixture" });\n    b.cylinder({ diameter: units.in(22), length: units.in(60), axis: "z" });\n    b.connector("top", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), offset: [units.in(-4), units.in(0)], endType: "plumbing_gas.sweat" });\n    ctx.parts.define("acme.wh.50", b.build());`),
-    topics: ["cylinder", "tank", "water heater", "fan", "round body"],
+    summary: "A cylinder along x, y or z (default \"z\", standing on the base): a tank, a water heater, a fan. Accepts `length` or `height`, and either `base` (bottom elevation) or `z` (center elevation).",
+    signature: "cylinder(spec: { diameter: Length; length?: Length; height?: Length; axis?: \"x\" | \"y\" | \"z\" }, at?: { x?: Length; y?: Length; z?: Length; base?: Length } & BodyOptions): PartBuilder",
+    example: part(`    const b = parts.part("Water heater", { type: "50 gal", category: "plumbing_fixture" });\n    b.cylinder({ diameter: units.in(22), length: units.in(60), axis: "z" }, { base: units.in(0) });\n    b.connector("top", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), offset: [units.in(-4), units.in(0)], endType: "plumbing_gas.sweat" });\n    ctx.parts.define("acme.wh.50", b.build());`),
+    topics: ["cylinder", "tank", "water heater", "fan", "round body", "base"],
   },
   {
     name: "PartBuilder.transition",
@@ -1052,6 +1052,13 @@ export default defineScript({
     signature: "instanceParam(name: string, spec: { label: string; kind: \"text\" | \"number\" | \"boolean\" | \"choice\" | \"angle\"; default?: string | number | boolean; unit?: string; choices?: readonly string[]; min?: number; max?: number }): PartBuilder",
     example: part(`${BOX}\n    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["instance parameter", "per copy", "panel name", "property"],
+  },
+  {
+    name: "PartBuilder.preserveInstanceParams",
+    summary: "Copies declared `instanceParams` from an existing `PartTypeDefinition` (or `part_type` element) when not already declared on this builder, so editing an existing part type keeps placed instance parameter values intact.",
+    signature: "preserveInstanceParams(existing: Pick<PartTypeDefinition, \"instanceParams\"> | { readonly definition: Pick<PartTypeDefinition, \"instanceParams\"> }): PartBuilder",
+    example: part(`    const prev = parts.part("Box", { type: "24", category: "generic" }).box({ length: v.width, width: units.in(12), height: units.in(12) }).instanceParam("tag_note", { label: "Tag note", kind: "text" }).build();\n    const b = parts.part("Box", { type: "24", category: "generic" }).box({ length: v.width, width: units.in(14), height: units.in(12) }).preserveInstanceParams(prev);\n    ctx.parts.define("acme.box.24", b.build());`),
+    topics: ["instance parameter", "preserveInstanceParams", "update part type", "redefine part"],
   },
   {
     name: "PartBuilder.draft",

@@ -8,6 +8,7 @@ import {
   extractLinkedWalls,
   HOST_VOID_POINT,
   hostedIds,
+  isLiveElement,
   relianceOfRecord,
   slabCutKinds,
   snapToLinkedWallFace,
@@ -16,6 +17,7 @@ import {
   type AudienceWithheld,
   type BimElement,
   type Connection,
+  type Level,
   type LinkedOpening,
   type LinkedOpeningKind,
   type LinkedSpace,
@@ -140,10 +142,12 @@ export const scriptCalcs = builtinCalcRegistry();
 /** At most this many library part types ride in one slice. */
 export const MAX_SLICE_LIBRARY_PARTS = 500;
 
-/** One add-on a slice names: its id and the version the model uses. */
+/** One add-on a slice names: its id, version, and optional pin digest/tier the model uses. */
 export interface ScriptAddOn {
   readonly id: string;
   readonly version: string;
+  readonly digest?: string;
+  readonly tier?: string;
 }
 
 /**
@@ -154,10 +158,24 @@ export interface ScriptAddOn {
 export function modelAddOns(model: ModelState): ScriptAddOn[] {
   const own = (modelStatePackSet(model) ?? modelPackSet(model.modelId))?.packs ?? [];
   const base = installedFirstPartyPacks().filter((p) => !own.some((o) => o.manifest.id === p.manifest.id));
-  return [...base, ...own].map((p) => ({ id: p.manifest.id, version: p.manifest.version }));
+  const pins = model.settings.packs ?? [];
+  return [...base, ...own].map((p) => {
+    const pin = pins.find((x) => x.id === p.manifest.id && x.version === p.manifest.version);
+    return {
+      id: p.manifest.id,
+      version: p.manifest.version,
+      ...(pin?.digest !== undefined ? { digest: pin.digest } : {}),
+      ...(pin?.tier !== undefined ? { tier: pin.tier } : {}),
+    };
+  });
 }
 
-const scriptAddOnSchema = z.object({ id: z.string().min(1).max(200), version: z.string().min(1).max(64) });
+const scriptAddOnSchema = z.object({
+  id: z.string().min(1).max(200),
+  version: z.string().min(1).max(64),
+  digest: z.string().min(1).max(128).optional(),
+  tier: z.string().min(1).max(40).optional(),
+});
 const sliceBranchInfoSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(80),
@@ -308,7 +326,7 @@ export function sliceModel(
   let modelElementCount = 0;
   for (const id in model.elements) {
     const el = model.elements[id];
-    if (!el) continue;
+    if (!isLiveElement(el)) continue;
     modelElementCount++;
     if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids)) elements[id] = el;
   }
@@ -645,7 +663,8 @@ export interface SliceReader {
   find(id: string): BimElement | undefined;
   /** Every element of a kind the reads name. */
   ofKind(kind: string): BimElement[];
-  levels(): BimElement[];
+  /** Every live level in the slice, sorted ascending by `elevationMm`. */
+  levels(): Level[];
   /** The selection's elements (`reads.ids: "selection"`). */
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
@@ -799,32 +818,44 @@ function summarizeLinkedModels(
  */
 export function sliceReader(slice: ModelSlice, current: () => ModelState): SliceReader {
   const reads = slice.reads;
-  const all = () => Object.values(current().elements);
+  const all = () => Object.values(current().elements).filter(isLiveElement);
   const sources = (): readonly LinkedSurfaceSource[] => slice.linkedSources ?? [];
   return {
     revision: slice.revision,
     get(id) {
       const el = current().elements[id];
-      if (el) return el;
+      if (isLiveElement(el)) return el;
       throw new ScriptReadError(`This script read ${id}, which isn't in what it reads. Add "${id}" to reads.ids, or its kind to reads.kinds.`);
     },
     find(id) {
-      return current().elements[id];
+      const el = current().elements[id];
+      return isLiveElement(el) ? el : undefined;
     },
     ofKind(kind) {
       if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
       return all().filter((e) => e.kind === kind);
     },
     levels() {
-      if (!reads.all && !reads.levels) throw new ScriptReadError("This script reads the levels, which its reads don't name. Set reads.levels to true.");
-      return all().filter((e) => e.kind === "level");
+      if (!reads.all && !reads.levels && !reads.kinds?.includes("level")) {
+        throw new ScriptReadError('This script reads the levels, which its reads don\'t name. Set reads.levels to true (or include "level" in reads.kinds).');
+      }
+      return all()
+        .filter((e): e is Level => e.kind === "level")
+        .map((level) => {
+          const rawElevation: unknown = (level as { elevationMm?: unknown }).elevationMm;
+          if (typeof rawElevation !== "number" || !Number.isFinite(rawElevation)) {
+            throw new ScriptReadError(`Level "${level.id}" (${level.name}) has a non-finite elevationMm (${String(rawElevation)}).`);
+          }
+          return Object.is(rawElevation, -0) ? { ...level, elevationMm: 0 } : level;
+        })
+        .sort((a, b) => a.elevationMm - b.elevationMm || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     },
     selection() {
       if (reads.ids !== "selection") throw new ScriptReadError(`This script reads the selection, which its reads don't name. Set reads.ids to "selection".`);
       const els = current().elements;
       return slice.selection.flatMap((id) => {
         const el = els[id];
-        return el ? [el] : [];
+        return isLiveElement(el) ? [el] : [];
       });
     },
     libraryPart(typeId) {

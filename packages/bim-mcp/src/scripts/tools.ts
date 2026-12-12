@@ -29,6 +29,8 @@ import {
   kitNamespaceCatalog,
   kitUseWarnings,
   lintScript,
+  nativeFirstOutputWarnings,
+  nativeFirstSourceWarnings,
   nearCommandNames,
   nearNamespaceNames,
   nearTopicNames,
@@ -894,8 +896,9 @@ function refusedBatch(check: OutputCheck) {
 
 /** The run's output, checked and summarised. */
 async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: RawClashReportOptions | null): Promise<Checked | { readonly stopped: Extract<ScriptRunResult, { ok: false }> } | ScriptChangeRefusal> {
-  if (!run.result.ok) return { stopped: run.result };
-  const output = parseScriptOutput(run.result.output);
+  const result = run.result;
+  if (!result.ok) return { stopped: result };
+  const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
   if (output.kind === "part_types") await drawingEngine(helpers);
   let reportClashes: (() => Promise<ClashReport>) | undefined;
   const check = checkScriptOutput(run.head, output, {
@@ -921,7 +924,7 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   const refused = refusedBatch(check);
   if (refused) return { refused: refused.message, kernel_code: refused.kernel_code, element_ids: refused.element_ids };
   const clashes = await reportClashes?.();
-  const change = editsChange(run.head, output, run.slice);
+  const change = withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice));
   if ("refused" in change) return change;
   // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
   let selfClashes: SelfClashReport | undefined;
@@ -1441,9 +1444,13 @@ function stageAnswer(stage: RecipeStage, search: string | undefined, targetPacks
 }
 
 /** On a server that lists opt-in add-ons, how to see their reads (only a model that pins one runs them). */
-function optInHint(): { readonly opt_in_add_ons?: string } {
-  const listed = (modelSetupHostPacks() ?? []).map((p) => p.manifest.id).filter((id) => !RECIPE_PACKS.some((known) => known === id));
-  return listed.length ? { opt_in_add_ons: `${listed.join(", ")}: target_add_ons:[id] lists its reads; a model must pin it to run them` } : {};
+function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_ons?: readonly { readonly id: string; readonly version: string }[] } {
+  const hostPacks = (modelSetupHostPacks() ?? []).filter((p) => !RECIPE_PACKS.some((known) => known === p.manifest.id));
+  if (hostPacks.length === 0) return {};
+  return {
+    opt_in_add_ons: `${hostPacks.map((p) => p.manifest.id).join(", ")}: target_add_ons:[id] lists its reads; a model must pin it to run them`,
+    carried_add_ons: hostPacks.map((p) => ({ id: p.manifest.id, version: p.manifest.version })),
+  };
 }
 
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
@@ -1462,6 +1469,7 @@ const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
     parts: "Define: parts.part + ctx.parts.define; place: equipment.place",
     reads: "reads: walls for spaces; segments/fittings/systems for routes",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
+    native_first: "Native live views: documents.diagram, documents.schedule/formSchedule, documents.placeLegend, cost.takeoff — not hand-drawn schematics/tables",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
@@ -1979,16 +1987,33 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (excerpt) body.excerpt = excerpt;
           ok = findings.length === 0;
           checkedReads = text.reads;
-          const warnings: { line: number; rule: string; message: string }[] = [...(text.reads ? readsWarnings(text.source, text.reads) : []), ...kitUseWarnings(text.source)];
+          const warnings: { line: number; rule: string; message: string; code?: string }[] = [
+            ...(text.reads ? readsWarnings(text.source, text.reads) : []),
+            ...kitUseWarnings(text.source),
+            ...nativeFirstSourceWarnings(text.source),
+          ];
           const declared = declaredReadsOf(text.source);
           if (text.reads && declared && canonicalJson(declared) !== canonicalJson(text.reads)) {
             warnings.push({ line: text.source.split("\n").findIndex((l) => /\breads\s*:/.test(l)) + 1, rule: "reads", message: `The script declares reads ${canonicalJson(declared)} but this call sends ${canonicalJson(text.reads)}. A run is refused unless they match: send the reads the script declares.` });
           }
-          if (warnings.length > 0) body.warnings = capped(warnings.sort((a, b) => a.line - b.line), MAX_FINDINGS).shown.map((w) => ({ line: w.line, rule: w.rule, message: w.message }));
+          if (warnings.length > 0) body.warnings = capped(warnings.sort((a, b) => a.line - b.line), MAX_FINDINGS).shown.map((w) => ({ line: w.line, rule: w.rule, ...(w.code ? { code: w.code } : {}), message: w.message }));
           const kept = text.reads ? (!text.changed && text.base ? text.base : await keepQuietly(store, ownerId, text.source, text.reads, now)) : null;
           scriptId = kept?.id;
           if (excerpt && scriptId) body.fix_hint = inspectHint(scriptId);
         }
+        const mergeOutputWarnings = (outputWarnings: readonly { line: number; rule: string; code: string; message: string }[]) => {
+          if (outputWarnings.length === 0) return;
+          const existing = Array.isArray(body.warnings) ? (body.warnings as { line: number; rule: string; code?: string; message: string }[]) : [];
+          const seen = new Set(existing.map((w) => (w.code ? `${w.rule}:${w.code}` : `${w.rule}:${w.line}:${w.message}`)));
+          const merged = [...existing];
+          for (const w of outputWarnings) {
+            const key = `${w.rule}:${w.code}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push({ line: w.line, rule: w.rule, code: w.code, message: w.message });
+          }
+          body.warnings = capped(merged.sort((a, b) => a.line - b.line), MAX_FINDINGS).shown;
+        };
         if ((args.script || args.output) && args.model_id && args.project_id) {
           const modelArgs = validateBranchModelArgs({
             project_id: args.project_id,
@@ -2008,10 +2033,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               body.reads = sliceSummary(slice);
             }
             if (args.output) {
-              const output = parseScriptOutput(args.output);
+              const output = withModelStatePacks(head, () => parseScriptOutput(args.output));
               if (output.kind === "part_types") await drawingEngine(helpers);
-              const check = checkScriptOutput(head, output, { features });
-              body.output = { status: check.ok ? "ok" : "has_issues", revision: head.revision, checks: checkLines(check) };
+              const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features }));
+              const outWarnings = check.kind === "edits" && check.warnings ? check.warnings : [];
+              body.output = {
+                status: check.ok ? "ok" : "has_issues",
+                revision: head.revision,
+                checks: checkLines(check),
+                ...(outWarnings.length > 0 ? { warnings: capped(outWarnings, MAX_FINDINGS).shown } : {}),
+              };
+              mergeOutputWarnings(outWarnings);
               const refused = refusedBatch(check);
               if (refused) Object.assign(body, { kernel_code: refused.kernel_code, element_ids: refused.element_ids });
               ok = ok && check.ok;
@@ -2019,7 +2051,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           });
         } else if (args.output) {
           const output = parseScriptOutput(args.output);
-          body.output = { status: "parsed", kind: output.kind, message: "Give project_id and model_id to check it against the model." };
+          const outWarnings = nativeFirstOutputWarnings(output);
+          body.output = {
+            status: "parsed",
+            kind: output.kind,
+            message: "Give project_id and model_id to check it against the model.",
+            ...(outWarnings.length > 0 ? { warnings: capped(outWarnings, MAX_FINDINGS).shown } : {}),
+          };
+          mergeOutputWarnings(outWarnings);
         }
         if (!args.script && !args.output) return failure("Give script (to lint it and see its reads) or output (to check a change set).");
         const next = !args.script ? {} : ok ? { next: `Run it with bim_run_script${scriptId ? ` and script: { id: "${scriptId}" }` : ""} (a preview; nothing is saved).` } : {};
@@ -2175,7 +2214,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
           // so transient rendered previews match the reports/checks.
           const featureSet = new Set(run.slice.features);
-          cachedPreviewModel = withUpgradePolicy((f) => featureSet.has(f), () => {
+          cachedPreviewModel = withModelStatePacks(run.head, () => withUpgradePolicy((f) => featureSet.has(f), () => {
             let m = run.head;
             const at = new Date().toISOString();
             if (got.output.kind === "edits" && got.output.steps > 0) {
@@ -2195,7 +2234,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               if (res.ok) m = res.model;
             }
             return m;
-          });
+          }));
           return cachedPreviewModel;
         };
         if (renderRequests.length > 0 && args.model_id) {
@@ -2456,6 +2495,19 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const status = got.check.ok && one && !exportDestinationIssue && actionSupported ? "previewed" : "has_issues";
           const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
             got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, status === "previewed" ? "staged" : "unattempted") : undefined;
+          const previewNativeWarnings = (() => {
+            const raw = [
+              ...nativeFirstSourceWarnings(resolved.script.source),
+              ...(got.check.kind === "edits" && got.check.warnings ? got.check.warnings : []),
+            ];
+            const seen = new Set<string>();
+            return raw.filter((w) => {
+              const key = `${w.rule}:${w.code}`;
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          })();
           const body = {
             status,
             kind: "edits",
@@ -2464,6 +2516,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             steps: got.output.steps,
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
             checks: checkLines(got.check),
+            ...(previewNativeWarnings.length > 0 ? { warnings: capped(previewNativeWarnings, MAX_FINDINGS).shown } : {}),
             ...(got.clashes ? { clashes: got.clashes } : {}),
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
             ...(got.governance
@@ -3096,12 +3149,6 @@ type ApplyArgs = ModelArgs & { base_revision: number; output?: Record<string, un
 async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer, extra: unknown, args: ApplyArgs, ask: (proposal: ApprovalProposal) => Promise<ToolResult | null>, landedPreviews?: LandedPreviewLedger): Promise<ToolResult> {
   if (!args.provenance) return json({ status: "refused", message: "An output from an outside client needs provenance (script_hash, kit_version, client).", nothing_changed: true });
   if (args.approval !== "ask_every_time") return json({ status: "refused", message: "An outside client's output asks the person every time; call again with approval: ask_every_time.", nothing_changed: true });
-  const output = parseScriptOutput(args.output);
-  if (output.kind !== "edits") return json({ status: "refused", message: "Only edits land here; part types are saved by running their script with bim_run_script and bim_save_part_type.", nothing_changed: true });
-  if (output.reviewActions) return json({ status: "refused", message: "An action review must go through its kept script preview, not outside output.", nothing_changed: true });
-  if (outputHash(output) !== args.output_hash) return json({ status: "refused", message: "output_hash isn't this output's hash.", nothing_changed: true });
-  const [batch] = output.batches;
-  if (!batch || output.batches.length !== 1) return json({ status: "refused", message: "One result lands as one undo step of at most 500 steps; split the work.", nothing_changed: true });
   const scope = helpers.scope(extra, args.project_id);
   const outsideLandingKey = createHash("sha256").update(canonicalJson({
     kind: "outside",
@@ -3119,6 +3166,12 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   if (alreadyLanded) return alreadyLanded;
   const verdict = await helpers.withModel(extra, args, async (session) => {
     const head = session.model();
+    const output = withModelStatePacks(head, () => parseScriptOutput(args.output));
+    if (output.kind !== "edits") return { refuse: "Only edits land here; part types are saved by running their script with bim_run_script and bim_save_part_type." } as const;
+    if (output.reviewActions) return { refuse: "An action review must go through its kept script preview, not outside output." } as const;
+    if (outputHash(output) !== args.output_hash) return { refuse: "output_hash isn't this output's hash." } as const;
+    const [batch] = output.batches;
+    if (!batch || output.batches.length !== 1) return { refuse: "One result lands as one undo step of at most 500 steps; split the work." } as const;
     if (head.revision < args.base_revision) return { stale: `The model is at Rev ${head.revision}; the output was made at Rev ${args.base_revision}.` } as const;
     let interveningChangedIds: readonly string[] | undefined;
     if (head.revision > args.base_revision && typeof session.request === "function") {
@@ -3131,8 +3184,8 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
     }
     const policy = session.upgradePolicy();
     const features = sliceFeatures(policy);
-    const check = checkScriptOutput(head, output, { features });
-    const change = editsChange(head, output, sliceModel(head, {}, [], features));
+    const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features }));
+    const change = withModelStatePacks(head, () => editsChange(head, output, sliceModel(head, {}, [], features)));
     if (head.revision > args.base_revision) {
       if (!check.ok || "refused" in change || differingFields(args, output.label, output.steps, change.summary).length > 0) {
         return { stale: `The model advanced from Rev ${args.base_revision} to Rev ${head.revision} and this output no longer applies cleanly with the same changes.` } as const;
@@ -3145,8 +3198,9 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
         } as const;
       }
     }
-    return { head, check, change } as const;
+    return { head, output, batch, check, change } as const;
   });
+  if ("refuse" in verdict) return json({ status: "refused", message: verdict.refuse, nothing_changed: true });
   if ("stale" in verdict) {
     return json({
       status: "stale_preview",
@@ -3155,6 +3209,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       nothing_changed: true,
     });
   }
+  const { output, batch } = verdict;
   if (!verdict.check.ok) {
     const checks = checkLines(verdict.check);
     const refused = refusedBatch(verdict.check);

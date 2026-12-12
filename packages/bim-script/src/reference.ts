@@ -1943,6 +1943,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A coordination finding: the rule, the elements, where, and what to do. */
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
+export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean }
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
@@ -2019,7 +2020,7 @@ export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
   ofKind(kind: string): BimElement[];
-  levels(): BimElement[];
+  levels(): Level[];
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
