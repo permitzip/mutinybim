@@ -18,9 +18,15 @@ export interface StraightMove {
 export interface MoveLink { id: string; emptySource?: true; revision?: string; geometryKey?: string; bound?: Aabb }
 /** Use the full host-frame inventory, not the categories eligible for snapping.
  * A file generation belongs in revision even when its bytes match a previous one.
- * Only an authoritative reader may attest that no bodies were omitted. */
+ * Only an authoritative reader may attest that no bodies were omitted.
+ * A source with no elements is unloaded unless the reader marks it `verifiedEmpty`:
+ * an attested inventory does not turn an unread file into an empty one. */
 export function linkedMoveBounds(
-  sources: readonly (Pick<LinkedReferenceModel, "modelId" | "elements" | "version"> & { readonly revision?: string })[],
+  sources: readonly (Pick<LinkedReferenceModel, "modelId" | "elements" | "version"> & {
+    readonly revision?: string;
+    /** The reader read this source and it has no bodies. Without it, no elements means not loaded. */
+    readonly verifiedEmpty?: true;
+  })[],
   complete = false,
 ): MoveLink[] {
   const rows: MoveLink[] = [];
@@ -32,9 +38,12 @@ export function linkedMoveBounds(
       : row);
   }
   if (complete) {
-    // An attested empty source contributes provenance, but no obstacle.
     for (const s of sources) if (!s.elements.length) {
-      rows.push({ id: s.modelId, revision: s.revision ?? s.version, emptySource: true });
+      // A verified empty source contributes provenance, but no obstacle. An
+      // unloaded one is an unknown row with no bound, so it can never read Clear.
+      rows.push(s.verifiedEmpty
+        ? { id: s.modelId, revision: s.revision ?? s.version, emptySource: true }
+        : { id: s.modelId + "/$unloaded", revision: s.revision ?? s.version });
     }
   } else {
     // Empty indexes (unloaded/unreadable) have no object row to carry their
@@ -246,7 +255,9 @@ function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
 
 /** Recompute from the current snapshot. Candidate discovery deliberately starts with the record
  * set, not the lint index: that index drops bodiless records, slabs, and some linked kinds. */
-export function checkStraightMove(model: ModelState, spec: StraightMove, links: readonly MoveLink[] = []): MoveAnswer {
+/** `links` is required: pass `linkedMoveBounds(sources, complete)`. `[]` attests a complete
+ * native-only model with no linked models at all; an unknown inventory is `linkedMoveBounds([])`. */
+export function checkStraightMove(model: ModelState, spec: StraightMove, links: readonly MoveLink[]): MoveAnswer {
   return checkTravel(model, spec, links, model.elements[spec.partId]);
 }
 

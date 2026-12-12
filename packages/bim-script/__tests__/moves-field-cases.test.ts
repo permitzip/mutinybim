@@ -7,6 +7,9 @@ import { checkStraightMove, isMoveAnswerCurrent, type MoveAnswer } from "@permit
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, runScript, sliceModel, units, workcells } from "../src";
 
+/** A complete native-only model with no linked models. */
+const NATIVE_ONLY: readonly [] = [];
+
 // Synthetic rectangular test pieces in mm. Each edit goes through planCommit and changeset replay.
 // Their faces are authored solids. Only the explicit proxy case supplies an outer bound.
 type Frame = NonNullable<PartTypeDefinition["datumFrames"]>[number];
@@ -111,7 +114,7 @@ it("Spool Shop: the rectangular lift lug meets BR-01 mid-lift even though both e
   expect(lift.contacts).toEqual([{ obstacleId: "BR-01", enterMm: 190, exitMm: 350 }]);
   // Check all 51 poses as controls for the continuous, closed interval.
   for (let z = 0; z <= 500; z += 10) {
-    const pose = checkStraightMove(m.head, { partId: "lug", kind: "slide", localAxis: axis, fromMm: z, toMm: z });
+    const pose = checkStraightMove(m.head, { partId: "lug", kind: "slide", localAxis: axis, fromMm: z, toMm: z  }, NATIVE_ONLY);
     expect([z, pose.state]).toEqual([z, z >= 190 && z <= 350 ? "blocked" : "clear"]);
   }
   const point: Vec3 = [1600, 1500, 1275];
@@ -172,7 +175,7 @@ it("Stay delivery: the south route has a 200 mm vertical overlap and a missing e
   // Simulate an incomplete restored snapshot. The normal editor must not create this orphan.
   const { L2: omitted, ...elements } = m.head.elements;
   expect(omitted?.kind).toBe("level");
-  const gap = checkStraightMove({ ...m.head, elements }, { kind: "slide", partId: "load", localAxis: east, fromMm: 0, toMm: 3000 });
+  const gap = checkStraightMove({ ...m.head, elements }, { kind: "slide", partId: "load", localAxis: east, fromMm: 0, toMm: 3000  }, NATIVE_ONLY);
   expect(gap.state).toBe("not-proven");
   expect(gap.contacts).toEqual([]);
   expect(gap.unresolvedEvidence).toMatchObject([{ obstacleId: "B-2", possibleSpanMm: null, earliestPossibleMm: 0 }]);

@@ -5,6 +5,8 @@ import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type Straight
 import { checks, defineScript, parts, runScript, searchReference, sliceModel, units } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
+/** A complete native-only model with no linked models: the inventory these tests attest. */
+const NATIVE_ONLY: readonly [] = [];
 const rec=(id:string,kind:string,data:Record<string,unknown>)=>({id,kind,version:1,authoredRev:{},...data} as unknown as BimElement);
 const level=(id:string,elevationMm:number)=>rec(id,"level",{name:id,elevationMm});
 const box=(center:number[],size:number[])=>({kind:"box",center,size});
@@ -49,8 +51,8 @@ it("touch at zero; unknown early obstacle withholds first, never hides witnessed
 it("level edit changes duct evidence, while unsupported two-leaf motion refuses",()=>{
   const m=bay(400);const duct=m.elements.duct!;
   const lowered={...m,elements:{...m.elements,duct:{...duct,levelId:"floor"} as BimElement}};
-  const a=checkStraightMove(lowered,request);expect(a.contacts.map(c=>c.obstacleId)).toEqual(["duct"]);
-  expect(checkStraightMove(m,{...request,kind:"unsupported"}).state).toBe("not-proven");
+  const a=checkStraightMove(lowered,request,NATIVE_ONLY);expect(a.contacts.map(c=>c.obstacleId)).toEqual(["duct"]);
+  expect(checkStraightMove(m,{...request,kind:"unsupported"},NATIVE_ONLY).state).toBe("not-proven");
 });
 it("circumscribed round envelope excludes 40-mm corner block despite overlapping AABBs",()=>{
   const m=bay(400);
@@ -58,7 +60,7 @@ it("circumscribed round envelope excludes 40-mm corner block despite overlapping
     level("floor",0),partType("round",{kind:"cylinder",center:[200,0,0],axis:"x",radius:200,height:400}),
     partType("corner",box([0,0,0],[40,40,40])),part("carriage","round",0,0,300),part("speck","corner",1200,215,515)
   ];const model={...m,elements:Object.fromEntries(native.map(e=>[e.id,e]))};
-  expect(checkStraightMove(model,request).state).toBe("clear");
+  expect(checkStraightMove(model,request,NATIVE_ONLY).state).toBe("clear");
 });
 it("vise: widening the workpiece moves the jaw's stop, including after a JSON snapshot roundtrip",async()=>{
   const blank=bay(500);
@@ -140,7 +142,7 @@ it("prefix names earlier and later uncertainty and never marks a touching endpoi
   expect(tie.prefix.limits).toEqual([{kind:"witness",obstacleId:"post"},{kind:"uncertainty",obstacleId:"tie"}]);
   const unknown=checkStraightMove(m,request,[{id:"unloaded-link"}]);
   expect(unknown.prefix).toEqual({distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:"unloaded-link"}]});
-  expect(checkStraightMove(bay(400),request).prefix).toEqual({distanceMm:2000,includesLimit:true,limits:[]});
+  expect(checkStraightMove(bay(400),request,NATIVE_ONLY).prefix).toEqual({distanceMm:2000,includesLimit:true,limits:[]});
 });
 
 it.each([0,37])("stair at %i degrees: a rail-only probe is not proven; moving away is clear",async degrees=>{
@@ -195,7 +197,7 @@ it("counts side contact throughout a quarter turn slide while preserving a 0.001
   for (const deg of [90, -270, 450]) {
     const check = (x: number) => {
       const elements = [level("floor", 0), cube, part("carriage","cube",0,0,150,deg), part("post","cube",x,1000,150)];
-      return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request);
+      return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request, NATIVE_ONLY);
     };
     expect(check(-100).contacts).toEqual([{ obstacleId:"post", enterMm:900, exitMm:1100 }]);
     expect(check(-100.001).state).toBe("clear");
@@ -207,7 +209,7 @@ it("never certifies clearance using a default column height", () => {
     const elements = [level("floor",0),partType("cube",box([0,0,0],[100,100,100])),
       part("carriage","cube",0,0,3500),rec("col","column",{partition:{level:"floor"},material:"concrete",
         position:{x:1000,y:0},size:{x:250,y:250},height})];
-    return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request);
+    return checkStraightMove({...bay(0), elements:Object.fromEntries(elements.map(e=>[e.id,e]))}, request, NATIVE_ONLY);
   };
   expect(check()).toMatchObject({state:"not-proven",unresolved:["col"]});
   expect(check(4200).state).toBe("blocked");
@@ -216,7 +218,7 @@ it("never certifies clearance using a default column height", () => {
 
 it("records changes to complete empty linked sources without inventing obstacles", () => {
   const check = (version: string) => checkStraightMove(bay(400), request,
-    linkedMoveBounds([{modelId:"empty",version,elements:[]}], true));
+    linkedMoveBounds([{modelId:"empty",version,elements:[],verifiedEmpty:true}], true));
   expect(check("v1").state).toBe("clear");
   expect(isMoveAnswerCurrent(check("v1"), check("v2"))).toBe(false);
 });
@@ -227,7 +229,7 @@ it("certifies resolved PartBuilder boxes and refuses a curved feature on the sam
   builder.box({length:width,width:units.mm(100),height:units.mm(100)}, {x:units.mm(200),base:units.mm(-50)});
   const m = bay(0);
   const check = () => checkStraightMove({...m,elements:{...m.elements,
-    jaw:rec("jaw","part_type",{definition:builder.build()})}},request);
+    jaw:rec("jaw","part_type",{definition:builder.build()})}},request,NATIVE_ONLY);
   expect(check().contacts).toEqual([{obstacleId:"post",enterMm:1140,exitMm:1660}]);
   builder.cylinder({diameter:units.mm(100),height:units.mm(100)});
   expect(check()).toMatchObject({state:"not-proven",contacts:[]});
@@ -235,4 +237,32 @@ it("certifies resolved PartBuilder boxes and refuses a curved feature on the sam
 
 it.each(["rail and shoe", "part collision", "check travel"])("finds the saved slider for %s", query => {
   expect(searchReference(query).slice(0, 10).map(hit => hit.name)).toContain("workcells.checkSavedSlide");
+});
+
+describe("link inventory never defaults to Clear", () => {
+  it("an unknown inventory is Not proven on an otherwise clear path; the argument is required", () => {
+    const m = bay(400);
+    expect(checkStraightMove(m, request, NATIVE_ONLY).state).toBe("clear");
+    const unknown = checkStraightMove(m, request, linkedMoveBounds([]));
+    expect(unknown.state).toBe("not-proven");
+    expect(unknown.unresolved).toContain("$linked-inventory");
+    // Compile-time only: links is required, so there is no implicit "complete and empty" inventory.
+    // @ts-expect-error missing links
+    const requiresLinks = () => checkStraightMove(m, request);
+    expect(typeof requiresLinks).toBe("function");
+  });
+
+  it("an attested inventory with an unloaded source is Not proven; a verified empty one is Clear", () => {
+    const m = bay(400);
+    const unloaded = linkedMoveBounds([{ modelId: "arch", elements: [], version: "v7" }], true);
+    expect(unloaded).toEqual([{ id: "arch/$unloaded", revision: "v7" }]);
+    const a = checkStraightMove(m, request, unloaded);
+    expect(a.state).toBe("not-proven");
+    expect(a.unresolved).toContain("arch/$unloaded");
+    const verified = linkedMoveBounds([{ modelId: "arch", elements: [], version: "v7", verifiedEmpty: true }], true);
+    expect(verified).toEqual([{ id: "arch", revision: "v7", emptySource: true }]);
+    expect(checkStraightMove(m, request, verified).state).toBe("clear");
+    // The two states never share a basis.
+    expect(checkStraightMove(m, request, verified).basis).not.toEqual(a.basis);
+  });
 });
