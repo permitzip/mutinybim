@@ -4,6 +4,111 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Short pipe takeoff
+
+Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
+
+Run it: `npm run example -- short-pipe-takeoff`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/short-pipe-takeoff.ts`](../../packages/bim-script/examples/short-pipe-takeoff.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Continue a branch that ends 30 mm short of its main without adding a short stub.
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const system = { id: ctx.id("short-takeoff-water"), kind: "domestic_cold_water" as const, name: "Short takeoff exercise" };
+    const base = { level, domain: "pipe" as const, height: units.mm(2700), system };
+    // Outside the building in the Showcase demo, on a separate synthetic system.
+    const main = routes.along(ctx, { ...base, id: "demo-short-takeoff-main", size: routes.pipe(units.in(2), "copper"), points: [pt(200000, 201000), pt(203000, 201000)] });
+    const branch = routes.along(ctx, { ...base, id: "demo-short-takeoff-branch", size: routes.pipe(units.in(1), "copper"), points: [pt(201500, 200000), pt(201500, 200970)] });
+    routes.continueToSide(ctx, { segment: branch.segment(1), end: "end", trunk: main.segment(1), id: "demo-short-takeoff-join" });
+    ctx.note({ publicNote: "Demonstrate the short straight branch connection on a synthetic piping system." });
+    ctx.label("Continue the short branch into its main");
+  },
+});
+```
+
+## Pipe plan offset
+
+Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
+
+Run it: `npm run example -- pipe-plan-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-plan-offset.ts`](../../packages/bim-script/examples/pipe-plan-offset.ts).
+
+```ts
+/** Recover a level pipe leg that was aimed at 41° by drawing a 0°/45° offset. */
+import { building, defineScript, documents, drafting, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: { off_angle: { type: "boolean", label: "Try the invalid direct route", default: false } },
+  run(ctx, { off_angle }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const origin = 60_000;
+    const run = 6096;
+    const heading = 41 * Math.PI / 180;
+    const dx = run * Math.cos(heading);
+    const dy = run * Math.sin(heading);
+    // At 45°, the second leg's X and Y contributions are identical.
+    const k = dx - dy;
+    const first = point(origin, origin);
+    const turn = point(origin + k, origin);
+    const last = point(origin + dx, origin + dy);
+    ctx.note({ publicNote: "Demonstrate the two-leg plan offset for a 41 degree domestic-water run." });
+    routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
+      system: { id: "offset-demo-water", kind: "domestic_cold_water", name: "Offset sample water" },
+      height: units.ft(9), points: off_angle ? [first, last] : [first, turn, last] });
+
+    const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
+    const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
+    drafting.line(ctx, { view: detail, from: a, to: c, lineStyle: "hidden" });
+    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide" });
+    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: point(0, dy + 700),
+      text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
+    drafting.fitCrop(ctx, detail);
+    const sheet = documents.sheet(ctx, { number: "P-904", name: "Pipe plan offset", discipline: "plumbing" });
+    documents.place(ctx, sheet, detail, point(240, 150));
+  },
+});
+```
+
+## Door schedule category
+
+Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.
+
+Run it: `npm run example -- door-schedule-category`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-category.ts`](../../packages/bim-script/examples/door-schedule-category.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A door is a class, not one of the legacy schedule categories.
+import { defineScript, documents, type ScheduleSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["opening", "element_type"] },
+  parameters: { try_unsupported_category: { type: "boolean", label: "Try the unsupported door category", default: false } },
+  run(ctx, input) {
+    const selection = { id: "demo-door-class-schedule", name: "Door class exercise", columns: ["mark", "fire_rating"] };
+    if (input.try_unsupported_category) {
+      documents.schedule(ctx, { ...selection, category: "door" } as unknown as ScheduleSpec);
+      return;
+    }
+    documents.schedule(ctx, { ...selection, classes: ["arch.door"] });
+    ctx.note({ publicNote: "Demonstrate the door schedule class and native fire-rating column." });
+    ctx.label("Create a door class schedule");
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.
@@ -1301,6 +1406,40 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Door trim
+
+A door schedule rounds the length of two jambs and a head to whole feet. Read the same estimate for D104 on Showcase sheet A-103.
+
+Run it: `npm run example -- door-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-trim.ts`](../../packages/bim-script/examples/door-trim.ts).
+
+```ts
+// Estimate trim for one face using nominal inches. Set showcase to read A-103.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    const mark = showcase ? "D104" : "TRIM-1";
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      ctx.note({ publicNote: "Estimate one face of door trim from nominal jamb and head lengths." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(14), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(10) });
+      building.door(ctx, { wall, along: units.ft(6), width: units.in(42), height: units.in(96), mark });
+      schedule = documents.schedule(ctx, { name: "Door Trim Estimate", classes: ["arch.door"], columns: ["mark", "width", "height",
+        { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", unit: "ft" }] });
+    }
+    const door = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
+    // Two 96 in jambs and a 42 in head give 19.5 ft, halfway between 19 and 20.
+    if (door?.cells.trim !== units.ft(20).value) throw new Error("Expected 20 ft of trim for this door.");
+    ctx.report("Door trim", { mark, trim: door.display.trim });
   },
 });
 ```
@@ -3123,6 +3262,10 @@ Run it: `npm run example -- commercial-kitchen-dwv-grease`, or paste it to an as
  *    to both sanitary and grease mains
  *  - Under-slab plumbing plan (`viewBottom: ft(-4), viewDepth: ft(0)` — never
  *    negative `viewDepth`), live DWV riser diagram, and fixture schedule on P-101
+ *
+ * The same route can be drawn with metric source measures. When message units
+ * are metric, drainage routing refusals describe grade as a percentage and
+ * height differences in millimetres. Neither setting changes the route itself.
  *
  * Run with `bim_run_script` or `npm run example -- commercial-kitchen-dwv-grease`.
  */
