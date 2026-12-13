@@ -38,7 +38,6 @@ import { useSpacesTool } from './spaces/use-spaces-tool'
 import { useRoomChords } from './spaces/use-room-chords'
 import { useCeilingTool } from './ceilings/use-ceiling-tool'
 import { LoadsLayer } from './electrical/allocated-actual-engine'
-import { ShowInScheduleButton } from './schedules/ShowInScheduleButton'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
 import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
@@ -132,6 +131,8 @@ const DeleteConfirmDialog = dynamic(() => import('./DeleteConfirmDialog').then((
 const CodeStudyModelLinkHost = dynamic(() => import('./code-study/CodeStudyModelLinkHost').then((m) => m.CodeStudyModelLinkHost), { ssr: false })
 const SectionCutOverlay = dynamic(() => import('./views-sheets/SectionCutOverlay').then((m) => m.SectionCutOverlay), { ssr: false })
 const SheetBlockFreshnessChip = dynamic(() => import('./blocks/SheetBlockFreshnessChip').then((m) => m.SheetBlockFreshnessChip), { ssr: false, loading: () => <LoadingLine label="Checking the sheet's blocks…" /> })
+// The schedule evaluator imports the sync client. Load it only for an authored selection.
+const ShowInScheduleButton = dynamic(() => import('./schedules/ShowInScheduleButton').then((m) => m.ShowInScheduleButton), { ssr: false })
 const SheetLinkedRecords = dynamic(() => import('./views-sheets/SheetLinkedRecords').then((m) => m.SheetLinkedRecords), { ssr: false })
 const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m) => m.VersionsDialog), { ssr: false })
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })

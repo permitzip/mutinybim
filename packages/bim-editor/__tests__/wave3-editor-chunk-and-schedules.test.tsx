@@ -14,7 +14,7 @@ import { componentContribution, RAIL_SECTION, WORKFLOW_HOST } from '../src/edito
 import type { ComponentContribution, RailSectionProps, WorkflowHostProps, WorkflowServices } from '../src/editor/contributions/types'
 import { createLocalScheduleConnection, sanitizeRowSet, wrapGridConnectionWithFallback } from '../src/editor/schedules/local-schedule-connection'
 import { KernelCellPlanner } from '../src/editor/schedules/schedule-planner'
-import { schedulesListing } from '../src/editor/schedules/ShowInScheduleButton'
+import { ShowInScheduleButton, schedulesListing } from '../src/editor/schedules/ShowInScheduleButton'
 
 describe('wave3 stale-deploy chunk error detection & collapsed reload UX (65026e77)', () => {
   afterEach(() => {
@@ -221,6 +221,13 @@ describe('wave3 itemize:false groups:[] scheduleV2 resilience (333b31a8)', () =>
 
     sub.close()
     local.dispose()
+  })
+
+  it('opens the matching schedule for an element in a combined row', () => {
+    const onOpen = jest.fn()
+    render(<ShowInScheduleButton model={summaryModel()} elementId="door-b" onOpen={onOpen} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show in schedule' }))
+    expect(onOpen).toHaveBeenCalledWith(viewId)
   })
 
   it('finds every element behind a combined itemize:false row in schedulesListing and deduplicates duplicate column ids', () => {
