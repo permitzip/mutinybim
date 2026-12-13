@@ -267,16 +267,23 @@ export default defineScript({
   },
   {
     name: "cost.priceDelta",
-    summary: "Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.",
-    signature: "priceDelta(deltas: readonly QuantityDelta[], set: PackSet, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta",
-    topics: ["cost", "change order", "delta", "quantity delta", "5d"],
+    summary: "Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory. A line the book has no general rate for is listed in noRate, never priced at $0; coverage.status says complete, partial or unpriced. The change order itself carries quantities only. Supply classification separately from size; without it, only the full group and measure can match.",
+    signature: "priceDelta(ctx: ScriptContext, deltas: readonly QuantityDelta[], sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedDelta",
+    topics: ["cost", "change order", "delta", "quantity delta", "price book", "no price", "5d", "classification", "size"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: {},
   parameters: {},
   run(ctx) {
-    ctx.report("Delta pricing helper ready", typeof cost.priceDelta);
+    ${SAMPLE_COST_BOOK}
+    // A change order's shared lines: quantities only, never a rate.
+    const deltas = [
+      { group: "code:firm:csi_2018:26 25 00", measure: "qto.length", unit: "ft", delta: 184, label: "+184 ft of 26 25 00" },
+      { group: "code:firm:csi_2018:23 21 13", measure: "qto.length", unit: "ft", delta: 140, label: "+140 ft of 23 21 13" },
+    ];
+    const priced = cost.priceDelta(ctx, deltas, "owner-csi", "owner-1", { sources: [book] });
+    ctx.report("Change order priced", { coverage: priced.coverage.status, total: priced.total, noPrice: priced.noRate.map((l) => l.label) });
   },
 });
 `,
@@ -1268,10 +1275,10 @@ export default defineScript({
   },
   {
     name: "building.door",
-    summary: "A door in a wall, its centre `along` the wall from its start; returns its id. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
+    summary: "A door in a wall with its centre `along` the wall from its start. Returns its id. For a glazed balcony door use `glazedLeaf: true` on a left- or right-hinged single swing door. The moving leaf gets one transparent glass pane and the frame keeps its material. Omit to inherit from the door type or use false for an opaque leaf. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
     signature: "door(ctx: ScriptContext, spec: DoorSpec): string",
-    example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101", operation: "SINGLE_SWING_RIGHT", swing: "inward" });\n    building.door(ctx, { wall: walls.element(3), along: units.ft(10), width: units.ft(6), height: units.ft(7), mark: "102", operation: "DOUBLE_DOOR_SINGLE_SWING", swing: "outward" });`),
-    topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "overhead door"],
+    example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101", operation: "SINGLE_SWING_RIGHT", swing: "inward", glazedLeaf: true });\n    building.door(ctx, { wall: walls.element(3), along: units.ft(10), width: units.ft(6), height: units.ft(7), mark: "102", operation: "DOUBLE_DOOR_SINGLE_SWING", swing: "outward" });`),
+    topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "overhead door", "glass door", "glazed swing door", "door glazing", "balcony door", "glazedLeaf"],
   },
   {
     name: "building.flipDoor",

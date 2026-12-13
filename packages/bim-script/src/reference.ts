@@ -361,12 +361,16 @@ export function scriptAddOnReads(): readonly ScriptReadEntry[] {
   }).sort((a, b) => codePointOrder(a.name, b.name));
 }
 
-/** One opt-in read's topic; the optional Showcase read (`<addOn>.showcase_commands`) comes with its worked script, examples/opt-in/showcase.ts. */
+/**
+ * One opt-in read's topic, with its worked script where the kit has one: examples/opt-in/<the read id with its dots and
+ * underscores as dashes>.ts, or for an add-on's Showcase read (`<addOn>.showcase_commands`) the shared showcase.ts.
+ */
 export function scriptAddOnReadTopic(name: string) {
   const key = name.trim().toLowerCase();
   const read = scriptAddOnReads().find((r) => r.name.toLowerCase() === key);
-  const example = read && read.name === `${read.addOn}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined;
-  return read && example ? { ...read, example } : read;
+  if (!read) return read;
+  const example = OPT_IN_EXAMPLE_SOURCES[read.name.replace(/[._]/g, "-")] ?? (read.name === `${read.addOn}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
+  return example ? { ...read, example } : read;
 }
 
 /** A JSON Schema as a TypeScript type. `$ref` (recursive shapes) read as unknown. */
@@ -2107,7 +2111,7 @@ export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOU
 export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; values?: Record<string, string | number | boolean>; id?: string }
 export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
-export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string }
+export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
@@ -3252,7 +3256,7 @@ export interface ScriptDetailImpact {
 export interface GraphEdge { readonly from: NodeRef; readonly to: NodeRef; readonly kind: string; readonly cause: string }
 export interface RankedItem { readonly node: NodeRef; readonly label: string; readonly cause: string; readonly weight: number; readonly edges?: readonly GraphEdge[] }
 export interface RankedAnswer { readonly items: readonly RankedItem[]; readonly more: number; readonly empty?: string }
-export interface QuantityDelta { readonly measure: string; readonly group: string; readonly delta: number; readonly unit: string; readonly label: string }
+export interface QuantityDelta { readonly measure: string; readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly delta: number; readonly unit: string; readonly label: string }
 export interface DependsOnAnswer extends RankedAnswer { readonly quantityDeltas: readonly QuantityDelta[] }
 export interface RecordDecisionInput {
   readonly determinationId?: string;
@@ -3842,10 +3846,15 @@ export interface PricedTakeoff {
   readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
   readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[]; readonly totalProvenance: Record<string, unknown>;
 }
+export interface PricedDeltaLine {
+  readonly group: string; readonly measure: string; readonly label: string;
+  readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;
+}
 export interface PricedDelta {
-  readonly source: { readonly id: string; readonly currency: string }; readonly total: Money;
-  readonly coverage: PricingCoverage;
-  readonly lines: readonly Record<string, unknown>[]; readonly noRate: readonly Record<string, unknown>[];
+  readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly currency: string; readonly effectiveDate: string };
+  readonly lines: readonly PricedDeltaLine[];
+  readonly noRate: readonly { readonly group: string; readonly label: string }[];
+  readonly total: Money; readonly coverage: PricingCoverage;
 }
 export interface PricedTakeoffReportInput {
   readonly id: string; readonly revision: string;

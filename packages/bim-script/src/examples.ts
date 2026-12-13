@@ -123,10 +123,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
   },
   {
+    name: "sized-delta-pricing",
+    title: "Price a sized change order line",
+    builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",
+    topics: ["cost", "change order", "quantity delta", "classification", "size"],
+  },
+  {
     name: "budget-reconciliation",
     title: "Budget and estimate reconciliation",
     builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",
     topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
+  },
+  {
+    name: "change-order-pricing",
+    title: "Change order priced with each party's own book",
+    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
+    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
   },
   {
     name: "quantity-handoff",
@@ -179,8 +191,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "door-schedule-handing",
     title: "Door schedule handing",
-    builds: "A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.",
-    topics: ["architecture", "door schedule", "handing", "add-on field", "sheets"],
+    builds: "A glazed swing door and its editable handing and glazing fields on A-103. Flips the hinge and checks the pane stays on the door, or verifies D102 on the Showcase Door Schedule.",
+    topics: ["architecture", "door schedule", "handing", "glazed leaf", "glass door", "add-on field", "sheets"],
   },
   {
     name: "rooftop-unit",
