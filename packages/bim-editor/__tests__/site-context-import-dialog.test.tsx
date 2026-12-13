@@ -403,6 +403,26 @@ describe('SiteContextImportDialog', () => {
     expect(props.onApply).toHaveBeenCalledTimes(1)
   })
 
+  it('uses the new site origin if another editor moves the site while GeoJSON is open', () => {
+    const location = { latitudeDeg: 40.7128, longitudeDeg: -74.006 }
+    const moved = { latitudeDeg: 40.713, longitudeDeg: -74.005 }
+    const located = commit(modelOf([]), { type: 'set_site_location', location: moved })
+    const before = commit(located, { type: 'set_true_north', angleDeg: 45 })
+    const onApply = jest.fn<void, [SiteContextApplyPayload]>()
+    const { rerender } = render(<SiteContextImportDialog open initialOrigin={location} onApply={onApply} />)
+    activateTab('site-context-tab-geojson')
+    fireEvent.change(screen.getByTestId('site-context-geojson-input'), { target: { value: SAMPLE_IMPORT_GEOJSON } })
+
+    rerender(<SiteContextImportDialog open initialOrigin={{ ...moved, trueNorthDeg: 45 }} onApply={onApply} />)
+    fireEvent.click(screen.getByTestId('site-context-apply'))
+    const payload = onApply.mock.calls[0]?.[0]
+    if (!payload) throw new Error('Expected pasted footprints to remain available')
+    expect(payload).toMatchObject({ ...moved, trueNorthDeg: 45 })
+    const command = siteContextImportCommand(siteOf(before), payload)
+    expect(command.commands.map((step) => step.type)).toEqual(['set_site_visual_context'])
+    expect(siteOf(commit(before, command)).visualContext?.surroundingMassing).toHaveLength(2)
+  })
+
   it('commits pasted footprints in one revision at an unchanged origin and preserves unrelated layers', () => {
     const location = { latitudeDeg: 40.7128, longitudeDeg: -74.006, elevationMm: 0 }
     const located = commit(modelOf([]), { type: 'set_site_location', location })

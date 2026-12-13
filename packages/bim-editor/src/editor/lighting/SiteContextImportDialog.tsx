@@ -303,16 +303,18 @@ export function SiteContextImportDialog({
     onOpenChange?.(next)
   }
 
-  // Keep coordinate inputs synced with updated initial site props whenever closed.
+  // A collaborator can move or rotate the site while either tab is open.
+  // Project pasted footprints against the new origin before Apply is available.
+  useLayoutEffect(() => {
+    setLatInput(formatNumberInput(resolvedLat))
+    setLonInput(formatNumberInput(resolvedLon))
+    setNorthInput(formatNumberInput(resolvedNorth))
+    setApplyError(null)
+  }, [isOpen, resolvedLat, resolvedLon, resolvedNorth])
+
   useEffect(() => {
-    if (!isOpen) {
-      setLatInput(formatNumberInput(resolvedLat))
-      setLonInput(formatNumberInput(resolvedLon))
-      setNorthInput(formatNumberInput(resolvedNorth))
-      setRadiusInput(formatNumberInput(resolvedRadius))
-      setApplyError(null)
-    }
-  }, [isOpen, resolvedLat, resolvedLon, resolvedNorth, resolvedRadius])
+    if (!isOpen) setRadiusInput(formatNumberInput(resolvedRadius))
+  }, [isOpen, resolvedRadius])
 
   const parsedOrigin = useMemo<SiteGeoOrigin | null>(() => {
     const lat = parseFiniteNumber(latInput)
