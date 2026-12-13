@@ -17,6 +17,7 @@ import {
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { NON_GRADING_FEATURE_LINE_ROLES, readFeatureLines, resolveFeatureLinePoints, type FeatureLine } from "./feature-lines";
 import {
+  GRADING_SURFACE_KIND,
   gradingSurfaceRecord,
   readGradingSurfaces,
   type GradingSurface,
@@ -1505,6 +1506,13 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
     refuse("invalid_value", `Invalid grading surface command: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
   }
   const data = parsed.data;
+  const targetId = data.id ?? slugId(data.name);
+  const id = asElementId(targetId);
+  const reader = new TrackedReader(model);
+  const existing = reader.find(id);
+  if (existing && String(existing.kind) !== GRADING_SURFACE_KIND) {
+    refuse("already_exists", `Element ID ${id} already belongs to a ${existing.kind}. Choose a different grading surface ID.`, [id]);
+  }
   const { featureLines } = readFeatureLines(model.elements);
   let selectedLines: readonly FeatureLine[];
   if (data.featureLineIds !== undefined) {
@@ -1520,7 +1528,6 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
     selectedLines = featureLines.filter((fl) => !NON_GRADING_FEATURE_LINE_ROLES.has(fl.role));
   }
 
-  const targetId = data.id ?? slugId(data.name);
   const role: SurfaceRole = data.role ?? "proposed";
   const linearUnit: UnitFor<"length"> = data.linearUnit ?? "ft";
 
@@ -1550,7 +1557,6 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
     built = compositeSurfaces(base, built, { id: targetId, name: data.name, role, linearUnit });
   }
 
-  const reader = new TrackedReader(model);
   const working = draftElements(model.elements);
   const levelInfo = data.levelId
     ? (() => {
@@ -1559,13 +1565,11 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
       })()
     : undefined;
 
-  const id = asElementId(targetId);
-  const existed = Boolean(working[id]);
   working[id] = gradingSurfaceRecord(id, built, levelInfo);
 
   return finish(reader, working, [id], [], () => [], {
     summary: [
-      `${existed ? "Updated" : "Built"} grading surface ${built.name} (${built.role}): ${built.points.length} vertices, ${built.faces.length} triangles.`,
+      `${existing ? "Updated" : "Built"} grading surface ${built.name} (${built.role}): ${built.points.length} vertices, ${built.faces.length} triangles.`,
     ],
   });
 }
