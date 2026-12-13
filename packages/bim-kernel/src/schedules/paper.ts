@@ -1,3 +1,4 @@
+import { withModelPacks, withModelStatePacks } from "../packs/scope";
 import { pushTo } from "../collections";
 import { displayUnit, formatter, fromSI, type DisplayOverride, type DisplayProfile, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { Primitive } from "../drawing/sheet";
@@ -315,6 +316,17 @@ function buildPaperRows(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: Sc
 
 /** The schedule as it prints, at this model state. */
 export function scheduleV2Paper(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: ScheduleEngineContext = PAPER_CONTEXT, opts?: SchedulePaperOptions): ScheduleV2Paper {
+  // Sizing and direct paper reads also run outside a sheet scene. A model
+  // slice without an identity keeps the caller's active providers.
+  const render = () => scheduleV2PaperInScope(model, def, ctx, opts);
+  const { modelId, settings, connections, elements } = model;
+  if (!modelId) return render();
+  return settings && connections
+    ? withModelStatePacks({ modelId, settings, connections, elements }, render)
+    : withModelPacks(modelId, render);
+}
+
+function scheduleV2PaperInScope(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: ScheduleEngineContext, opts?: SchedulePaperOptions): ScheduleV2Paper {
   if (def.presentation.kind === "form") {
     const form = scheduleV2Form(def);
     if (!form) return { kind: "list", table: problemTable(def, [`There is no form template called "${def.presentation.template}".`]) };
