@@ -127,6 +127,25 @@ describe("r16 walls stay joined when moved", () => {
     expect(cleanups(m.head, "p").map((c) => c.style)).toEqual(["tee", "tee"]);
   });
 
+  it("a cross junction stays closed: moving one stem north keeps the opposite stem on the through wall (#962)", () => {
+    const m = twoLevels("r16-cross");
+    m.ok({ type: "create_element", elementId: "A", kind: "wall", levelId: "L1", size: { thicknessMm: 150 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
+    m.ok({ type: "create_element", elementId: "B", kind: "wall", levelId: "L1", size: { thicknessMm: 150 }, placement: { kind: "line", start: { x: 3000, y: -2000 }, end: { x: 3000, y: 0 } } });
+    m.ok({ type: "create_element", elementId: "C", kind: "wall", levelId: "L1", size: { thicknessMm: 150 }, placement: { kind: "line", start: { x: 3000, y: 0 }, end: { x: 3000, y: 2000 } } });
+    expect(cleanups(m.head, "B").map((c) => c.style)).toEqual(["free", "cross"]);
+    expect(cleanups(m.head, "C").map((c) => c.style)).toEqual(["cross", "free"]);
+    m.ok({ type: "move_elements", ids: ["B"], delta: { x: 0, y: 500 } });
+    // B's end is pinned back onto A; C follows that final end, not the raw move.
+    expect(near(line(m.head, "B").end, { x: 3000, y: 0 })).toBeLessThan(0.01);
+    expect(near(line(m.head, "C").start, line(m.head, "B").end)).toBeLessThan(0.01);
+    expect(cleanups(m.head, "C")[0]?.style).toBe("cross");
+    // Diagonal: B's end pins further east along A and C still tracks it exactly.
+    m.ok({ type: "move_elements", ids: ["B"], delta: { x: 200, y: 500 } });
+    expect(near(line(m.head, "B").end, { x: 3200, y: 0 })).toBeLessThan(0.01);
+    expect(near(line(m.head, "C").start, line(m.head, "B").end)).toBeLessThan(0.01);
+    expect(cleanups(m.head, "C")[0]?.style).toBe("cross");
+  });
+
   it("walls moved together move rigidly; undo restores every wall exactly", () => {
     const m = loop();
     const lines = (): string => JSON.stringify(["w-1", "w-2", "w-3", "w-4"].map((id) => { const l = line(m.head, id); return [l.start, l.end, l.placement]; }));

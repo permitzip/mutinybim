@@ -129,26 +129,31 @@ function carry(before: Elements, working: Record<string, BimElement>, moved: Rea
     const d = moved?.get(id);
     const now: Ends | undefined = d ? { start: add(was.start, d), end: add(was.end, d) } : reshaped?.get(id);
     if (!now) continue;
+    // Pin the moved ends that stopped on a still line's face first, along this
+    // line: a corner at the same end must follow where the end finally went,
+    // not the raw move (issue #962).
+    if (d) {
+      for (const m of meetings.atEnds) {
+        if (m.otherEnd !== null || ids.has(m.otherId)) continue;
+        const host = lineIn(before, m.otherId);
+        if (!host || !writable(id)) continue;
+        const p0 = m.end === "start" ? was.start : was.end;
+        const face = shifted(host, sideOffset(host, p0));
+        const mine = current(id) ?? now;
+        const q = meet(mine.start, dirOf(mine), face.start, dirOf(face));
+        if (q && within(host, q, 0)) setEnd(id, m.end, q);
+      }
+    }
     for (const m of meetings.atEnds) {
-      if (ids.has(m.otherId)) continue;
+      if (m.otherEnd === null || ids.has(m.otherId)) continue;
       const p0 = m.end === "start" ? was.start : was.end;
       const dEnd = d ?? sub(m.end === "start" ? now.start : now.end, p0);
       // Reshaping: an end that stayed put carries nothing.
       if (!d && dEnd.x === 0 && dEnd.y === 0) continue;
-      if (m.otherEnd !== null) {
-        // A corner: the other's end goes where this end went.
-        if (writable(m.otherId)) setEnd(m.otherId, m.otherEnd, add(p0, dEnd));
-        continue;
-      }
-      // A dragged end goes where it was dragged, even off a face it stopped on.
-      if (!d) continue;
-      // This end stopped on a still line's face: keep it there, along this line.
-      const host = lineIn(before, m.otherId);
-      if (!host || !writable(id)) continue;
-      const face = shifted(host, sideOffset(host, p0));
+      if (!writable(m.otherId)) continue;
+      // A corner: the other's end goes where this end finally went.
       const mine = current(id) ?? now;
-      const q = meet(mine.start, dirOf(mine), face.start, dirOf(face));
-      if (q && within(host, q, 0)) setEnd(id, m.end, q);
+      setEnd(m.otherId, m.otherEnd, m.end === "start" ? mine.start : mine.end);
     }
     for (const f of meetings.onFace) {
       if (ids.has(f.otherId) || !writable(f.otherId)) continue;
@@ -157,9 +162,10 @@ function carry(before: Elements, working: Record<string, BimElement>, moved: Rea
       if (!other || !otherWas) continue;
       const p0 = f.otherEnd === "start" ? otherWas.start : otherWas.end;
       // The other's end stays on this line's face, at the same offset from its centre, along its own line.
-      const face = shifted(now, sideOffset(was, p0));
+      const mine = current(id) ?? now;
+      const face = shifted(mine, sideOffset(was, p0));
       const q = meet(other.start, dirOf(other), face.start, dirOf(face));
-      if (q && within(now, q, 0)) setEnd(f.otherId, f.otherEnd, q);
+      if (q && within(mine, q, 0)) setEnd(f.otherId, f.otherEnd, q);
     }
   }
 
