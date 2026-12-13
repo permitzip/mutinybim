@@ -443,7 +443,7 @@ export class ModelViewer3D {
   private readonly groupRoot = new THREE.Group();
   /** A selected element drawn inside a batch, as its own body over the batch; never picked. */
   private readonly selectedRoot = new THREE.Group();
-  /** Elements drawn inside a batch (joined walls per level). */
+  /** Elements drawn inside a batch (joined walls or sloped beams per level). */
   private batchedIds = new Set<string>();
   private selectedOverlayShown = false;
   /** Plan only: the plan symbols the printed drawing draws (a door's swing, a window's lines), over the cut; never picked. */
@@ -1184,7 +1184,6 @@ export class ModelViewer3D {
       return tone ? this.toneMaterial(s.group, tone, s.tint) : this.material(s.group, s.tint, s.materialId);
     };
 
-    // Joined walls draw as one mesh per level, category and material; a provisional, toned, UV-overridden, or planar-reflective wall draws alone.
     const selectedId = this.selected?.source === "native" ? this.selected.elementId : null;
     const drawOverlaySelected = selectedId !== null && !provisional.has(selectedId);
     this.drawOverlay(this.selectedRoot, drawOverlaySelected ? new Set([selectedId]) : null, this.palette.selected);
@@ -1194,15 +1193,21 @@ export class ModelViewer3D {
       if (!el) return false;
       return !isIdentityMaterialUvTransform(resolveElementMaterialUvTransform(view, el)) || resolveElementPlanarReflection(view, el).enabled;
     };
+    // Sloped beams used to instance as boxes. Batch their plumb-ended meshes like
+    // joined walls, keeping the same threshold for the remaining primitives.
+    let batchedBeams = 0;
     const { batches, rest } = batchMeshSolids(solids, (s) => {
       const el = view.elements[s.elementId];
-      return s.group === "wall" && s.tint === undefined && !provisional.has(s.elementId) && !tones.has(s.elementId) && !needsIndividualSolid(s) && !skip(s)
-        ? `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`
-        : null;
+      const beam = s.group === "structure" && el?.kind === "beam" && solids.length > INSTANCE_THRESHOLD;
+      if (!beam && s.group !== "wall") return null;
+      if (s.tint !== undefined || provisional.has(s.elementId) || tones.has(s.elementId) || needsIndividualSolid(s) || skip(s)) return null;
+      if (beam) batchedBeams++;
+      return `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`;
     });
-    for (const b of batches) this.drawBatch(b);
+    const instance = rest.length + batchedBeams > INSTANCE_THRESHOLD;
+    for (const b of batches) this.drawBatch(b, b.group === "wall" || !instance);
 
-    if (rest.length > INSTANCE_THRESHOLD) {
+    if (instance) {
       this.drawInstanced(rest.filter((s) => !provisional.has(s.elementId) && !skip(s) && s.shape !== "mesh" && !needsIndividualSolid(s)), (s) => tones.get(s.elementId) ?? "normal", materialFor);
       for (const s of rest) if ((s.shape === "mesh" || needsIndividualSolid(s)) && !provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, materialFor(s), true, tones.get(s.elementId) === "dashed");
       for (const s of rest) if (provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, this.palette.provisional, false);
@@ -2418,8 +2423,8 @@ export class ModelViewer3D {
     else this.nativeEntriesByElement.set(elementId, [entry]);
   }
 
-  /** Many elements' meshes as one draw (walls on one level), with one outline. */
-  private drawBatch(b: MeshBatch) {
+  /** One draw per level and material. Large beam sets omit edges like the instanced boxes. */
+  private drawBatch(b: MeshBatch, outline = true) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(b.positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(b.indices, 1));
@@ -2429,7 +2434,7 @@ export class ModelViewer3D {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;
-    mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
+    if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
     this.nativeRoot.add(mesh);
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b });
@@ -4407,7 +4412,7 @@ export class ModelViewer3D {
       for (const entry of this.nativeEntries) {
         if (entry.elementId === pick.elementId && !entry.batch && !(entry.object instanceof THREE.InstancedMesh)) box.expandByObject(entry.object);
       }
-      // A batched wall: its own solids (batched solids are built in world axes, so centre plus vertices).
+      // A batched element contributes only its own solids, built in world axes.
       if (this.batchedIds.has(pick.elementId)) {
         const v = new THREE.Vector3();
         for (const s of this.solidsById.get(pick.elementId) ?? []) {
