@@ -1679,7 +1679,7 @@ export default defineScript({
 
 ## Plumbing riser
 
-Toilet rooms on two floors with their fixture units counted, branches, a stack and a building drain sized by the plumbing code and sloped 1/4 in per ft, the fixtures connected, water demand from the Hunter curve, and the drain tagged with size and slope.
+Toilet rooms on two floors with their fixture units counted, branches, a stack and a building drain sized by the plumbing code and sloped 1/4 in per ft, the fixtures connected, water demand from the Hunter curve, and the drain tagged with size, slope and the fixture units it carries.
 
 Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plumbing-riser.ts`](../../packages/bim-script/examples/plumbing-riser.ts).
 
@@ -1693,8 +1693,8 @@ Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connect
  * stack and the building drain with the code's drain sizing calc (2021
  * plumbing code tables), and the water demand with the Hunter curve. Then it
  * routes the piping with its fall, connects the fixtures, vents every fixture
- * into a 2 in. vent stack, and tags the drain and
- * branches with their size and slope.
+ * into a 2 in. vent stack, and tags the building drain with its size,
+ * slope and the fixture units it carries towards the outfall.
  *
  * The routes in this script are made in the same run. A later script tapping
  * an existing branch should include "run_segment" and "run_fitting" in
@@ -1721,6 +1721,7 @@ const SLOPE = { rise: units.in(0.25), per: ft(1) };
 
 export default defineScript({
   kind: "route",
+  notes: { publicNote: "Connect two floors of fixtures and show the load on the building drain." },
   reads: { levels: true },
   parameters: {},
   run(ctx) {

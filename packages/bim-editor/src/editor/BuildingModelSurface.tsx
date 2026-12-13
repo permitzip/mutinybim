@@ -6,7 +6,8 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import { Check, ChevronDown, Compass, Focus, RefreshCw, Sparkles, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, ingestDemGridToLocalPoints, planAutoTags, portInfo, resolveViewProps, runLabel, siteOriginFromElement, type CategoryId, type Command, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { siteContextImportCommand } from './lighting/site-context-import-command'
 import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
 import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
 import { useRenderExportController } from './lighting/useRenderExportController'
@@ -38,7 +39,6 @@ import { useSpacesTool } from './spaces/use-spaces-tool'
 import { useRoomChords } from './spaces/use-room-chords'
 import { useCeilingTool } from './ceilings/use-ceiling-tool'
 import { LoadsLayer } from './electrical/allocated-actual-engine'
-import { ShowInScheduleButton } from './schedules/ShowInScheduleButton'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
 import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
@@ -53,6 +53,7 @@ import { createModelForIdsSelector, createSurfaceChromeSelector } from './surfac
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
 import { ModelFromStore } from './state/model-from-store'
+import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-error'
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
 import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
@@ -132,6 +133,11 @@ const DeleteConfirmDialog = dynamic(() => import('./DeleteConfirmDialog').then((
 const CodeStudyModelLinkHost = dynamic(() => import('./code-study/CodeStudyModelLinkHost').then((m) => m.CodeStudyModelLinkHost), { ssr: false })
 const SectionCutOverlay = dynamic(() => import('./views-sheets/SectionCutOverlay').then((m) => m.SectionCutOverlay), { ssr: false })
 const SheetBlockFreshnessChip = dynamic(() => import('./blocks/SheetBlockFreshnessChip').then((m) => m.SheetBlockFreshnessChip), { ssr: false, loading: () => <LoadingLine label="Checking the sheet's blocks…" /> })
+// The schedule evaluator imports the sync client. Load it only for an authored selection.
+const ShowInScheduleButton = dynamic(
+  () => import('./schedules/ShowInScheduleButton').then((m) => m.ShowInScheduleButton).catch(() => ScheduleActionUnavailable),
+  { ssr: false },
+)
 const SheetLinkedRecords = dynamic(() => import('./views-sheets/SheetLinkedRecords').then((m) => m.SheetLinkedRecords), { ssr: false })
 const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m) => m.VersionsDialog), { ssr: false })
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
@@ -5242,22 +5248,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       {assistantSelectionBlocked ? <p className="text-xs text-muted-foreground">{assistantSelectionBlocked}</p> : null}
                     </>
                   )}
-                  {selection.kind === 'authored' && (
-                    <ModelFromStore store={modelStore}>
-                      {(shown) =>
-                        shown && (
-                          <ShowInScheduleButton
-                            model={shown}
-                            elementId={selection.element.id}
-                            onOpen={(viewId) => {
-                              openItem({ kind: 'view', id: viewId })
-                              setViewDisplay('model')
-                            }}
-                          />
-                        )
-                      }
-                    </ModelFromStore>
-                  )}
+                  <SelectionScheduleAction
+                    store={modelStore}
+                    selection={selection}
+                    onOpen={(viewId) => {
+                      openItem({ kind: 'view', id: viewId })
+                      setViewDisplay('model')
+                    }}
+                  />
                   {selection.kind === 'group' ? (
                     <GroupProperties
                       key={groupSelectionKeys(selection).properties}
@@ -5551,76 +5549,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onOpenChange={setSiteContextOpen}
                     hideTrigger
                     disabled={!canEdit || !model}
-                    initialOrigin={siteOriginFromElement(site)}
+                    initialOrigin={siteOriginFromElement(site) ?? { trueNorthDeg: site.trueNorthDeg, basePointMm: site.basePoint }}
                     siteContextPort={host.data.siteContext}
                     className="bg-background/95 shadow-xs"
                     onApply={(payload) => {
-                      if (!canEdit || !model) return
-                      const currentSite = site
-                      const prevCtx = currentSite.visualContext ?? {}
-                      const nextOrigin = {
-                        latitudeDeg: payload.latitudeDeg,
-                        longitudeDeg: payload.longitudeDeg,
-                        trueNorthDeg: payload.trueNorthDeg,
-                        elevationMm: payload.elevationMm ?? currentSite.location?.elevationMm ?? 0,
-                        basePointMm: { x: currentSite.basePoint.x, y: currentSite.basePoint.y },
-                      }
-                      const cmds: Command[] = [
-                        {
-                          type: 'set_site_location',
-                          location: {
-                            ...currentSite.location,
-                            latitudeDeg: payload.latitudeDeg,
-                            longitudeDeg: payload.longitudeDeg,
-                            ...(payload.elevationMm !== undefined ? { elevationMm: payload.elevationMm } : {}),
-                          },
-                        },
-                        {
-                          type: 'set_true_north',
-                          angleDeg: payload.trueNorthDeg,
-                        },
-                        {
-                          type: 'set_site_visual_context',
-                          imageryDrape: payload.visualContextPatch.imageryDrape ?? prevCtx.imageryDrape ?? null,
-                          surroundingMassing: (payload.visualContextPatch.surroundingMassing ?? prevCtx.surroundingMassing ?? []).map((m) => ({
-                            ...m,
-                            outline: [...m.outline],
-                          })),
-                          scatterGroups: (prevCtx.scatterGroups ?? []).map((g) => ({
-                            ...g,
-                            instances: [...g.instances],
-                          })),
-                        },
-                      ]
-                      if (payload.demGrid) {
-                        const sampled = ingestDemGridToLocalPoints(payload.demGrid, nextOrigin, { maxGridDim: 20 })
-                        if (sampled.points.length >= 3) {
-                          cmds.push({
-                            type: 'civil.build_grading_surface',
-                            id: 'dem-existing-ground',
-                            name: 'Existing Ground (DEM)',
-                            role: 'existing',
-                            spotPoints: sampled.points.map((p) => ({
-                              id: p.id,
-                              xMm: p.xMm,
-                              yMm: p.yMm,
-                              elevationMm: p.elevationMm,
-                            })),
-                          } as unknown as Command)
-                        }
-                      }
-                      const err = submitWithUndo(
-                        { type: 'batch_edits', label: 'Import georeferenced site context', commands: cmds } as unknown as SubmittalCommand,
-                        'Import georeferenced site context',
-                      )
-                      if (err) {
-                        toast.error(err)
-                      } else {
-                        const bldgCount = payload.visualContextPatch.surroundingMassing?.length ?? 0
-                        toast.success(
-                          `Applied georeferenced site context (${bldgCount} buildings${payload.demGrid ? ' + DEM terrain' : ''}).`,
-                        )
-                      }
+                      const live = currentModel()
+                      if (!canEdit || !live) throw new Error('You need edit access to import site context.')
+                      if (siteOf(live) !== site) throw new Error('The site changed. Preview the import again.')
+                      const command = siteContextImportCommand(live, payload)
+                      const err = submitWithUndo(command, command.label)
+                      if (err) throw new Error(err)
                     }}
                   />
                   <DecalPlacementDialog
@@ -6102,6 +6040,30 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
     </div>
     </LayoutPrefsProviderFrom>
+  )
+}
+
+function ScheduleActionUnavailable() {
+  return (
+    <Alert>
+      <AlertTitle>Show in schedule couldn’t load</AlertTitle>
+      <AlertDescription>
+        <Button type="button" size="sm" variant="outline" onClick={reloadPage}>{STALE_CHUNK_RELOAD_ACTION}</Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+export function SelectionScheduleAction({ store, selection, onOpen }: {
+  store: ModelStore
+  selection: Selection
+  onOpen: (viewId: string) => void
+}) {
+  if (selection.kind !== 'authored') return null
+  return (
+    <ModelFromStore store={store}>
+      {(model) => model && <ShowInScheduleButton model={model} elementId={selection.element.id} onOpen={onOpen} />}
+    </ModelFromStore>
   )
 }
 

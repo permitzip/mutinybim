@@ -180,8 +180,9 @@ Task: pipe routing
 A drain sized by the plumbing code, then routed with its slope.
 
 1. ctx.calc plumbing.size_drain (name the edition); routes.along with routes.pipe at that size and the slope; routes.connectInto for many fixtures at once.
+2. Use documents.tag with fields: ["pipe.carries.dfu"] for the sanitary drain load in fixture units, including repeated bathrooms. The stored pipe.flow counts each modeled fixture once. See the plumbing-riser example.
 
-Uses: `ctx.calc`, `routes.along`, `routes.pipe`, `routes.connectInto`
+Uses: `ctx.calc`, `routes.along`, `routes.pipe`, `routes.connectInto`, `documents.tag`
 
 ## Tags
 

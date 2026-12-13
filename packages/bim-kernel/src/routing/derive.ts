@@ -7,6 +7,8 @@ import { couplingRoleFor, endHasLoadPoint, isCouplerPart, loadPointLoads, loadPo
 import { loadPointLoad } from "../load-points/model";
 import { captureTree, flowForestOf, forestWith, setFlowForest, withOwn, type FlowTree } from "./flow-trees";
 import { hostedPoints, linksOf, samePoint } from "./geometry";
+import { levelElevationOf } from "./levels-across";
+import { isGravity } from "./pipe/design";
 import type { RunFitting, RunPoint } from "./types";
 import { drainSystemKinds, serviceById } from "../services/registry";
 
@@ -311,9 +313,9 @@ export function runNeighbours(elements: Readonly<Elements>, node: Node): Node[] 
  * Re-derive routed runs around `seeds` (run elements or parts) in place:
  * branch fittings follow their hosts, then each touched system's segments
  * carry the sum of the loads beyond them, counted away from the system's
- * source (a unit or panel), else from a run end (cap or loose end), else
- * from the run's first element. Returns the
- * ids it changed, sorted by id so every path reports the same order.
+ * source (a unit or panel). Without a source, use the outfall for gravity
+ * systems. Otherwise prefer a run end over the first element in the run.
+ * Returns the ids it changed, sorted so every path reports the same order.
  */
 export function deriveRuns(elements: Elements, seeds: Iterable<ElementId>): ElementId[] {
   return walkRuns(elements, [...seeds], null);
@@ -460,6 +462,23 @@ export function isSourceNode(elements: Readonly<Elements>, node: Node): boolean 
   return part?.kind === "part" && isSourceConnector(elements, part, node.slice(hash + 1));
 }
 
+/** Prefer the lowest open end in project coordinates, then the lowest segment end. Sorted nodes break ties within 0.5 mm. */
+export function gravityOutfallNode(elements: Readonly<Elements>, nodes: readonly RunGraphNode[]): RunGraphNode | undefined {
+  let best: { n: RunGraphNode; z: number; open: boolean } | undefined;
+  for (const n of nodes) {
+    const el = elements[n];
+    if (el?.kind !== "run_segment") continue;
+    const elevation = levelElevationOf(elements, el.levelId);
+    for (const end of ["start", "end"] as const) {
+      // A load point occupies its end even when there is no link.
+      const open = !el.links[end] && !endHasLoadPoint(elements, el.id, end);
+      const z = elevation + el[end].z;
+      if (!best || (open && !best.open) || (open === best.open && z < best.z - 0.5)) best = { n, z, open };
+    }
+  }
+  return best?.n;
+}
+
 /** One connected system: walk it, pick the root, sum loads below each node, write segment flows. */
 function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capture: FlowTree[] | null): ElementId[] {
   const nodes: Node[] = [];
@@ -477,9 +496,11 @@ function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capt
   }
   nodes.sort();
   const sourceNode = nodes.find((n) => isSourceNode(elements, n));
-  // No unit or panel yet: count from a run end, where one would connect, so a sourceless run already carries the
-  // loads it will carry once fed, and an edit elsewhere cannot move the root by adding ids that sort first.
-  const root = sourceNode ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
+  // Without a unit or panel, a run still carries load. For gravity systems, a high
+  // open stub must not take the outlet's load just because its id sorts first.
+  const kind = sourceNode ? null : systemKindNear(elements, nodes);
+  const outfall = kind && isGravity(kind) ? gravityOutfallNode(elements, nodes) : undefined;
+  const root = sourceNode ?? outfall ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
   if (root === undefined) return [];
 
   // Iterative post-order over the BFS tree from the root.

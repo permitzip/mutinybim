@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample, type ExampleRun } from "../src/examples";
@@ -394,7 +394,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // Every fixture is vented: each one's vent connector has a pipe on it.
     expect(pipes.some((p) => p.systemId === "vent-1")).toBe(true);
     const tag = ofKind(m, "drawing_item").find((i) => field<string>(i, "shape") === "tag");
-    expect(field<{ fields?: string[] }>(tag, "tag")?.fields).toEqual(["pipe.size", "pipe.slope", "pipe.carries.dfu"]);
+    const drainTag = tag?.kind === "drawing_item" ? tag.tag : undefined;
+    if (!drainTag) throw new Error("Expected a tag on the building drain");
+    expect(drainTag.fields).toEqual(["pipe.size", "pipe.slope", "pipe.carries.dfu"]);
+    expect(fieldText(m.elements, drainTag.elementId, "pipe.carries.dfu")).toBe("20");
+    expect(fieldText(m.elements, drainTag.elementId, "pipe.flow")).toBe("20 DFU");
     expect(label).toBe("Riser: 20 DFU, 3 in branches, 3 in stack, 3 in building drain at 1/4 in per ft, 9 gpm water demand");
   }, 120_000);
 
