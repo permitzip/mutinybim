@@ -1513,7 +1513,8 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
   if (existing && String(existing.kind) !== GRADING_SURFACE_KIND) {
     refuse("already_exists", `Element ID ${id} already belongs to a ${existing.kind}. Choose a different grading surface ID.`, [id]);
   }
-  const { featureLines } = readFeatureLines(model.elements);
+  // Explicitly empty for DEM-only imports. Avoid a model-wide scan in that case.
+  const featureLines = data.featureLineIds?.length === 0 ? [] : readFeatureLines(model.elements).featureLines;
   let selectedLines: readonly FeatureLine[];
   if (data.featureLineIds !== undefined) {
     const byId = new Map(featureLines.map((fl) => [fl.id, fl]));
