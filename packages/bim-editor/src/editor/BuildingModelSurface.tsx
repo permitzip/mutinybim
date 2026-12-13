@@ -6,7 +6,7 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import { Check, ChevronDown, Compass, Focus, RefreshCw, Sparkles, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
 import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
 import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
@@ -53,6 +53,7 @@ import { createModelForIdsSelector, createSurfaceChromeSelector } from './surfac
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
 import { ModelFromStore } from './state/model-from-store'
+import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-error'
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
 import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
@@ -133,7 +134,10 @@ const CodeStudyModelLinkHost = dynamic(() => import('./code-study/CodeStudyModel
 const SectionCutOverlay = dynamic(() => import('./views-sheets/SectionCutOverlay').then((m) => m.SectionCutOverlay), { ssr: false })
 const SheetBlockFreshnessChip = dynamic(() => import('./blocks/SheetBlockFreshnessChip').then((m) => m.SheetBlockFreshnessChip), { ssr: false, loading: () => <LoadingLine label="Checking the sheet's blocks…" /> })
 // The schedule evaluator imports the sync client. Load it only for an authored selection.
-const ShowInScheduleButton = dynamic(() => import('./schedules/ShowInScheduleButton').then((m) => m.ShowInScheduleButton), { ssr: false })
+const ShowInScheduleButton = dynamic(
+  () => import('./schedules/ShowInScheduleButton').then((m) => m.ShowInScheduleButton).catch(() => ScheduleActionUnavailable),
+  { ssr: false },
+)
 const SheetLinkedRecords = dynamic(() => import('./views-sheets/SheetLinkedRecords').then((m) => m.SheetLinkedRecords), { ssr: false })
 const VersionsDialog = dynamic(() => import('./versions/VersionsDialog').then((m) => m.VersionsDialog), { ssr: false })
 const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereControlsPopover').then((m) => m.AtmosphereControlsPopover), { ssr: false })
@@ -5244,22 +5248,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       {assistantSelectionBlocked ? <p className="text-xs text-muted-foreground">{assistantSelectionBlocked}</p> : null}
                     </>
                   )}
-                  {selection.kind === 'authored' && (
-                    <ModelFromStore store={modelStore}>
-                      {(shown) =>
-                        shown && (
-                          <ShowInScheduleButton
-                            model={shown}
-                            elementId={selection.element.id}
-                            onOpen={(viewId) => {
-                              openItem({ kind: 'view', id: viewId })
-                              setViewDisplay('model')
-                            }}
-                          />
-                        )
-                      }
-                    </ModelFromStore>
-                  )}
+                  <SelectionScheduleAction
+                    store={modelStore}
+                    selection={selection}
+                    onOpen={(viewId) => {
+                      openItem({ kind: 'view', id: viewId })
+                      setViewDisplay('model')
+                    }}
+                  />
                   {selection.kind === 'group' ? (
                     <GroupProperties
                       key={groupSelectionKeys(selection).properties}
@@ -5557,8 +5553,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     siteContextPort={host.data.siteContext}
                     className="bg-background/95 shadow-xs"
                     onApply={(payload) => {
-                      if (!canEdit || !model) throw new Error('You need edit access to import site context.')
-                      const command = siteContextImportCommand(site, payload)
+                      const live = currentModel()
+                      if (!canEdit || !live) throw new Error('You need edit access to import site context.')
+                      if (siteOf(live) !== site) throw new Error('The site changed. Preview the import again.')
+                      const command = siteContextImportCommand(live, payload)
                       const err = submitWithUndo(command, command.label)
                       if (err) throw new Error(err)
                     }}
@@ -6042,6 +6040,30 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
     </div>
     </LayoutPrefsProviderFrom>
+  )
+}
+
+function ScheduleActionUnavailable() {
+  return (
+    <Alert>
+      <AlertTitle>Show in schedule couldn’t load</AlertTitle>
+      <AlertDescription>
+        <Button type="button" size="sm" variant="outline" onClick={reloadPage}>{STALE_CHUNK_RELOAD_ACTION}</Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+export function SelectionScheduleAction({ store, selection, onOpen }: {
+  store: ModelStore
+  selection: Selection
+  onOpen: (viewId: string) => void
+}) {
+  if (selection.kind !== 'authored') return null
+  return (
+    <ModelFromStore store={store}>
+      {(model) => model && <ShowInScheduleButton model={model} elementId={selection.element.id} onOpen={onOpen} />}
+    </ModelFromStore>
   )
 }
 

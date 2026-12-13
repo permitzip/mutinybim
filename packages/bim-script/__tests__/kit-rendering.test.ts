@@ -1024,6 +1024,10 @@ describe("bim-script rendering kit", () => {
         parameters: {},
         run(ctx) {
           const bldgs = rendering.importSiteBuildingsGeoJson(ctx, bundle.buildingsGeoJson, { origin });
+          // Reimport the nearest footprint without moving it behind the others.
+          // Staging a redundant edit here would abort the subsequent imports.
+          const repeated = rendering.importSiteBuildingsGeoJson(ctx, bundle.buildingsGeoJson, { origin, maxFootprints: 1 });
+          ctx.report("repeated", repeated);
           const drape = rendering.setSiteImageryGeoBounds(ctx, {
             uri: bundle.imagery!.uri,
             boundsWgs84: bundle.imagery!.boundsWgs84,
@@ -1048,6 +1052,16 @@ describe("bim-script rendering kit", () => {
         dem: { surfaceId: string; pointCount: number };
       };
       expect(summary.bldgs.count).toBeGreaterThanOrEqual(4);
+      expect(site.visualContext?.surroundingMassing?.[0]?.id).toMatch(/^ctx-mass:manual:v1:/);
+      expect(out.report?.find((x) => x.label === "repeated")?.value).toEqual({
+        count: 1, ids: [site.visualContext?.surroundingMassing?.[0]?.id],
+      });
+      if (out.kind !== "edits") throw new Error("Expected site edits");
+      const commands = out.batches.flatMap((batch) => batch.commands);
+      expect(commands.map((cmd) => cmd.type)).toEqual([
+        "set_site_visual_context", "set_site_visual_context", "civil.build_grading_surface",
+      ]);
+      expect(commands[2]).toMatchObject({ featureLineIds: [] });
       expect(summary.dem.surfaceId).toBe("dem-existing-ground");
       expect(summary.dem.pointCount).toBe(64);
     });

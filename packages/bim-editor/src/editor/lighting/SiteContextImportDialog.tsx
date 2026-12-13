@@ -5,6 +5,7 @@ import { Check, CircleAlert, Download, Globe, Layers, MapPin } from 'lucide-reac
 import {
   buildSiteImageryDrapeFromGeoBounds,
   generateSyntheticSiteContextBundle,
+  isSiteContextPreviewOnly,
   prepareSiteMassingImport,
   type SiteMassingSource,
   normalizeAngleDeg,
@@ -39,6 +40,8 @@ import { Textarea } from '../../ui/textarea'
 
 /** Payload emitted when the user applies fetched or imported site context to the model. */
 export interface SiteContextApplyPayload {
+  /** Only live fetches replace the previously fetched buildings. */
+  readonly importMode?: 'fetch' | 'geojson'
   readonly massingSources?: readonly SiteMassingSource[]
   readonly latitudeDeg: number
   readonly longitudeDeg: number
@@ -83,6 +86,7 @@ export interface SiteContextImportDialogProps {
 type SiteContextTabId = 'fetch' | 'geojson'
 
 interface FetchedSiteContextPreview {
+  readonly invalidBuildings: boolean
   readonly massingSources?: readonly SiteMassingSource[]
   readonly surroundingMassing?: readonly SiteContextMassing[]
   readonly demGrid?: DemElevationGrid
@@ -188,7 +192,7 @@ function normalizeProviderBundle(raw: unknown): SiteContextProviderBundle | null
   }
   return {
     // Older servers identify mixed live/synthetic bundles only in the provider list.
-    previewOnly: raw.previewOnly === true || provider?.split('+').includes('local-synthetic') === true,
+    previewOnly: isSiteContextPreviewOnly(raw),
     ...(buildingsGeoJson !== undefined ? { buildingsGeoJson } : {}),
     ...(demGrid !== undefined ? { demGrid } : {}),
     ...(imagery !== undefined ? { imagery } : {}),
@@ -368,10 +372,14 @@ export function SiteContextImportDialog({
   const fetchedPreview = useMemo<FetchedSiteContextPreview | null>(() => {
     if (!fetchedRecord || !parsedOrigin) return null
     const bundle = fetchedRecord
-    const buildings =
-      includeBuildings && bundle.buildingsGeoJson !== undefined
-        ? prepareSiteMassingImport(bundle.buildingsGeoJson, parsedOrigin)
-        : undefined
+    const geojson = includeBuildings ? bundle.buildingsGeoJson : undefined
+    const buildings = geojson !== undefined
+      ? prepareSiteMassingImport(geojson, parsedOrigin, { source: 'fetch' })
+      : undefined
+    // A malformed response must never be interpreted as a request to clear buildings.
+    const emptyCollection = Array.isArray(geojson)
+      ? geojson.length === 0
+      : isRecord(geojson) && geojson.type === 'FeatureCollection' && Array.isArray(geojson.features) && geojson.features.length === 0
     const demGrid = includeTerrain && bundle.demGrid ? bundle.demGrid : undefined
     const imageryDrape =
       includeImagery && bundle.imagery
@@ -384,6 +392,7 @@ export function SiteContextImportDialog({
         : undefined
     const attribution = bundle.attribution ?? bundle.provider
     return {
+      invalidBuildings: buildings?.massing.length === 0 && !emptyCollection,
       ...(buildings ? { surroundingMassing: buildings.massing, massingSources: buildings.sources } : {}),
       ...(demGrid !== undefined ? { demGrid } : {}),
       ...(imageryDrape !== undefined ? { imageryDrape } : {}),
@@ -423,6 +432,7 @@ export function SiteContextImportDialog({
       }
     }
     const { massing, sources } = prepareSiteMassingImport(parsed, parsedOrigin, {
+      source: 'manual',
       excludeRadiusMm: parsedExcludeRadiusM * 1000,
     })
     if (massing.length === 0) {
@@ -505,7 +515,7 @@ export function SiteContextImportDialog({
     !fetching &&
     parsedOrigin !== null &&
     (activeTab === 'fetch'
-      ? fetchedPreview !== null && !fetchedPreview.previewOnly
+      ? fetchedPreview !== null && !fetchedPreview.previewOnly && !fetchedPreview.invalidBuildings
       : geojsonParse.status === 'valid' && geojsonParse.massing.length > 0)
 
   const handleApplyClick = () => {
@@ -531,6 +541,7 @@ export function SiteContextImportDialog({
           ? { elevationMm: parsedOrigin.elevationMm }
           : {}),
         visualContextPatch,
+        importMode: 'fetch',
         massingSources: fetchedPreview.massingSources,
         ...(fetchedPreview.demGrid !== undefined ? { demGrid: fetchedPreview.demGrid } : {}),
         ...(fetchedPreview.attribution !== undefined
@@ -546,6 +557,7 @@ export function SiteContextImportDialog({
         ...(parsedOrigin.elevationMm !== undefined
           ? { elevationMm: parsedOrigin.elevationMm }
           : {}),
+        importMode: 'geojson',
         massingSources: geojsonParse.sources,
         visualContextPatch: {
           surroundingMassing: geojsonParse.massing,
@@ -804,6 +816,9 @@ export function SiteContextImportDialog({
                 className="flex flex-col gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-xs"
                 data-testid="site-context-preview"
               >
+                {fetchedPreview.invalidBuildings && (
+                  <p role="alert">The provider returned invalid building footprints. Fetch again or turn off buildings.</p>
+                )}
                 {fetchedPreview.previewOnly && (
                   <p className="font-medium">
                     Preview only. This response includes simulated site data. Fetch live layers or import GeoJSON to apply changes.
@@ -831,6 +846,9 @@ export function SiteContextImportDialog({
                     </Badge>
                   ) : null}
                 </div>
+                {!fetchedPreview.previewOnly && !fetchedPreview.invalidBuildings && fetchedPreview.surroundingMassing && (
+                  <p>Applying replaces previously fetched buildings and keeps manually imported footprints.</p>
+                )}
                 {fetchedPreview.attribution ? (
                   <p
                     className="text-[11px] text-muted-foreground"

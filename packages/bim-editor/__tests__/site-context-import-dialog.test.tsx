@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { siteOf, type DemElevationGrid, type SiteContextProviderBundle } from '@permitzip/bim-kernel'
+import { commandRequestSchema, planCommit, siteOf, type DemElevationGrid, type SiteContextProviderBundle } from '@permitzip/bim-kernel'
 import { commit, modelOf, rect, tryCommit } from '../../bim-kernel/__tests__/q7-fixtures'
 import { siteContextImportCommand } from '../src/editor/lighting/site-context-import-command'
 import type { EditorDataAnswer, EditorSiteContextPort } from '@permitzip/bim-editor-host'
@@ -240,6 +240,10 @@ describe('SiteContextImportDialog', () => {
     expect(payload.elevationMm).toBe(12000)
     expect(payload.attribution).toBe('© OpenStreetMap contributors')
     expect(payload.demGrid).toEqual(MOCK_DEM_GRID)
+    const planned = siteContextImportCommand(modelOf([]), payload)
+    expect(planned.commands).toContainEqual(expect.objectContaining({
+      type: 'civil.build_grading_surface', role: 'existing', featureLineIds: [],
+    }))
 
     const massing = payload.visualContextPatch.surroundingMassing
     expect(massing).toHaveLength(2)
@@ -258,6 +262,60 @@ describe('SiteContextImportDialog', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('site-context-dialog')).toBeNull()
     })
+  })
+
+  it('replaces only fetched buildings on narrower or empty results and preserves omitted buildings', async () => {
+    const location = { latitudeDeg: 40.7128, longitudeDeg: -74.006 }
+    const legacy = { id: 'ctx-mass-1', outline: rect(0, 0, 100, 100), heightMm: 4200 }
+    let model = commit(modelOf([]), { type: 'set_site_location', location })
+    model = commit(model, { type: 'set_site_visual_context', surroundingMassing: [legacy] })
+    const collection = JSON.parse(SAMPLE_IMPORT_GEOJSON)
+    const fetchContext = jest.fn()
+      .mockResolvedValueOnce(makeJsonAnswer({ buildingsGeoJson: collection }))
+      .mockResolvedValueOnce(makeJsonAnswer({ buildingsGeoJson: { ...collection, features: collection.features.slice(0, 1) } }))
+      .mockResolvedValueOnce(makeJsonAnswer({ imagery: MOCK_PROVIDER_BUNDLE.imagery }))
+      .mockResolvedValueOnce(makeJsonAnswer({ buildingsGeoJson: { type: 'FeatureCollection', features: [] } }))
+    render(<SiteContextImportDialog initialOrigin={location} siteContextPort={{ fetchContext }} onApply={(payload) => {
+      model = commit(model, siteContextImportCommand(model, payload))
+    }} />)
+    // Manual imports can have exactly the same source ids as live data.
+    openSiteContextDialog()
+    activateTab('site-context-tab-geojson')
+    fireEvent.change(screen.getByTestId('site-context-geojson-input'), { target: { value: SAMPLE_IMPORT_GEOJSON } })
+    fireEvent.click(screen.getByTestId('site-context-apply'))
+    const saved = () => siteOf(model).visualContext?.surroundingMassing ?? []
+    const manual = saved()
+    expect(manual).toHaveLength(3)
+    const fetchAtRadius = async (radius: number) => {
+      openSiteContextDialog()
+      activateTab('site-context-tab-fetch')
+      fireEvent.change(screen.getByTestId('site-context-radius'), { target: { value: String(radius) } })
+      fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+      await screen.findByTestId('site-context-preview')
+      fireEvent.click(screen.getByTestId('site-context-apply'))
+      expect(screen.queryByTestId('site-context-dialog')).toBeNull()
+    }
+    await fetchAtRadius(150)
+    expect(saved()).toHaveLength(5)
+    await fetchAtRadius(25)
+    expect(saved()).toHaveLength(4)
+    const narrowed = saved()
+    await fetchAtRadius(25)
+    expect(saved()).toEqual(narrowed)
+    expect(siteOf(model).visualContext?.imageryDrape).toBeDefined()
+    await fetchAtRadius(10)
+    expect(saved()).toEqual(manual)
+  })
+
+  it('never treats invalid provider geometry as an empty collection', async () => {
+    const port = { fetchContext: async () => makeJsonAnswer({ buildingsGeoJson: null }) }
+    const onApply = jest.fn()
+    render(<SiteContextImportDialog siteContextPort={port} onApply={onApply} />)
+    openSiteContextDialog()
+    fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+    expect(await screen.findByTestId('site-context-preview')).toHaveTextContent(/invalid building footprints/i)
+    expect(screen.getByTestId('site-context-apply')).toBeDisabled()
+    expect(onApply).not.toHaveBeenCalled()
   })
 
   it('falls back to deterministic offline site context when the provider returns an error', async () => {
@@ -418,9 +476,33 @@ describe('SiteContextImportDialog', () => {
     const payload = onApply.mock.calls[0]?.[0]
     if (!payload) throw new Error('Expected pasted footprints to remain available')
     expect(payload).toMatchObject({ ...moved, trueNorthDeg: 45 })
-    const command = siteContextImportCommand(siteOf(before), payload)
+    const command = siteContextImportCommand(before, payload)
     expect(command.commands.map((step) => step.type)).toEqual(['set_site_visual_context'])
     expect(siteOf(commit(before, command)).visualContext?.surroundingMassing).toHaveLength(2)
+  })
+
+  it.each([
+    { type: 'set_true_north', angleDeg: 45 },
+    { type: 'set_project_origin', mode: 'move_point', position: { x: 5000, y: 1000, z: 0 } },
+  ])('refuses projected footprints if $type lands between submission and commit', (move) => {
+    const location = { latitudeDeg: 40, longitudeDeg: -74 }
+    const before = commit(modelOf([]), { type: 'set_site_location', location })
+    const command = siteContextImportCommand(before, {
+      ...location, trueNorthDeg: 0,
+      visualContextPatch: { surroundingMassing: [{ id: 'block', outline: rect(0, 0, 100, 100), heightMm: 4200 }] },
+    })
+    expect(command.commands.map((step) => step.type)).toEqual(['set_site_visual_context'])
+    const submitted = commandRequestSchema.parse({
+      actor: { id: 'importer', name: 'Importer', kind: 'human' },
+      idempotencyKey: 'site-import', baseRevision: before.revision, command,
+    })
+    expect(planCommit(before, [], submitted).ok).toBe(true)
+    const moved = tryCommit(before, move)
+    if (!moved.ok) throw new Error(moved.message)
+    expect(planCommit(moved.model, [moved.changeset], submitted)).toMatchObject({
+      ok: false, error: { code: 'stale_base', message: expect.stringContaining('Preview it again') },
+    })
+    expect(siteOf(moved.model).visualContext).toBeUndefined()
   })
 
   it('commits pasted footprints in one revision at an unchanged origin and preserves unrelated layers', () => {
@@ -434,7 +516,7 @@ describe('SiteContextImportDialog', () => {
       <SiteContextImportDialog
         initialOrigin={location}
         onApply={(payload) => {
-          const command = siteContextImportCommand(siteOf(before), payload)
+          const command = siteContextImportCommand(before, payload)
           after = commit(before, command)
         }}
       />,
@@ -452,14 +534,14 @@ describe('SiteContextImportDialog', () => {
       existing, expect.objectContaining({ label: 'North Context Tower', heightMm: 24000 }),
     ]))
     // A repeated id updates its own footprint. Equivalent angles must not veto the change.
-    const update = siteContextImportCommand(saved, {
+    const update = siteContextImportCommand(after, {
       ...location, trueNorthDeg: 360,
       visualContextPatch: { surroundingMassing: [{ ...existing, heightMm: 5200 }] },
     })
     const updated = siteOf(commit(after, update))
     expect(updated.visualContext?.surroundingMassing).toHaveLength(3)
     expect(updated.visualContext?.surroundingMassing).toContainEqual({ ...existing, heightMm: 5200 })
-    const northOnly = siteContextImportCommand(saved, {
+    const northOnly = siteContextImportCommand(after, {
       ...location, trueNorthDeg: 12,
       visualContextPatch: { imageryDrape, surroundingMassing: saved.visualContext?.surroundingMassing },
     })
@@ -470,7 +552,7 @@ describe('SiteContextImportDialog', () => {
 
   it('commits changed location and north without clearing unrequested context', () => {
     const before = modelOf([])
-    const command = siteContextImportCommand(siteOf(before), {
+    const command = siteContextImportCommand(before, {
       latitudeDeg: 40, longitudeDeg: -74, trueNorthDeg: 15,
       visualContextPatch: { surroundingMassing: [{ id: 'block', outline: rect(0, 0, 100, 100), heightMm: 4200 }] },
     })
@@ -530,6 +612,7 @@ describe('SiteContextImportDialog', () => {
 
     const imported = payload.visualContextPatch.surroundingMassing?.[0]
     expect(imported).toBeDefined()
+    expect(imported?.id).toBe('ctx-mass:manual:v1:north-tower')
     expect(imported?.label).toBe('North Context Tower')
     expect(imported?.heightMm).toBe(24000)
     expect(imported?.outline).toHaveLength(4)

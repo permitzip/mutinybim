@@ -1,20 +1,23 @@
 import {
   canonicalJson,
   ingestDemGridToLocalPoints,
+  isFetchedSiteMassingId,
   mergeSiteMassing,
   normalizeAngleDeg,
   normalizeSiteDrape,
   normalizeSiteLocation,
   normalizeSiteMassing,
+  siteOf,
   type Command,
-  type SiteFrame,
+  type ModelState,
 } from '@permitzip/bim-kernel'
 import type { SiteContextApplyPayload } from './SiteContextImportDialog'
 
 type SiteImport = Extract<Command, { type: 'batch_edits' }>
 
 /** Build one undoable import. A no-op step would cause the kernel to refuse the whole batch. */
-export function siteContextImportCommand(site: SiteFrame, payload: SiteContextApplyPayload): SiteImport {
+export function siteContextImportCommand(model: ModelState, payload: SiteContextApplyPayload): SiteImport {
+  const site = siteOf(model)
   const commands: SiteImport['commands'] = []
   const location = normalizeSiteLocation({
     ...site.location,
@@ -34,10 +37,14 @@ export function siteContextImportCommand(site: SiteFrame, payload: SiteContextAp
 
   // Omitted layers are preserved by set_site_visual_context, including decals and scatter.
   const { imageryDrape, surroundingMassing } = payload.visualContextPatch
-  const massing = surroundingMassing?.length
-    ? mergeSiteMassing(site.visualContext?.surroundingMassing ?? [], surroundingMassing, payload.massingSources)
-    : undefined
-  const newMassing = massing && canonicalJson(massing.map(normalizeSiteMassing)) !== canonicalJson(site.visualContext?.surroundingMassing ?? [])
+  const saved = site.visualContext?.surroundingMassing ?? []
+  // The provider owns only tagged fetch results. Legacy ids have no reliable provenance.
+  const massing = surroundingMassing === undefined ? undefined : mergeSiteMassing(
+    payload.importMode === 'fetch' ? saved.filter((item) => !isFetchedSiteMassingId(item.id)) : saved,
+    surroundingMassing,
+    payload.massingSources,
+  )
+  const newMassing = massing && canonicalJson(massing.map(normalizeSiteMassing)) !== canonicalJson(saved)
   const newDrape = imageryDrape && canonicalJson(normalizeSiteDrape(imageryDrape)) !== canonicalJson(site.visualContext?.imageryDrape ?? null)
   if (newMassing || newDrape) {
     commands.push({
@@ -55,9 +62,11 @@ export function siteContextImportCommand(site: SiteFrame, payload: SiteContextAp
       id: 'dem-existing-ground',
       name: 'Existing Ground (DEM)',
       role: 'existing',
+      featureLineIds: [],
       spotPoints: points.map(({ id, xMm, yMm, elevationMm }) => ({ id, xMm, yMm, elevationMm })),
     } as unknown as SiteImport['commands'][number])
   }
   if (!commands.length) throw new Error('No site changes to apply.')
-  return { type: 'batch_edits', label: 'Import georeferenced site context', commands }
+  // The coordinates are already projected. A rebase could retain another editor’s new origin.
+  return { type: 'batch_edits', label: 'Import georeferenced site context', expectedHeadRevision: model.revision, commands }
 }
