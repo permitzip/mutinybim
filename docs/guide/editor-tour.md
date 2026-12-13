@@ -106,6 +106,15 @@ everything on it. You can undo adding a level.
 name and height. In the sidebar, **Show** has a **Level (3D model)** choice
 to show one level or **All levels**.
 
+When a wall follows a sloped roof, check the top of each door and window in
+3D. The opening stops at its head. The remaining wall follows the roof,
+even when the low end of the roof is below the top of the door.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/sloped-wall-opening-dark.png">
+  <img alt="Wall above a door following a sloped roof" src="images/sloped-wall-opening-light.png" width="420">
+</picture>
+
 ## Placing parts
 
 Press **Place part** on the **Model** tab (key `P`). The left sidebar shows
@@ -174,6 +183,18 @@ The **Spaces** panel in the sidebar has **Draw space**, **Add drawing** (an
 architect's PDF or picture to trace over; set its scale first),
 **Make from rooms** and a **Rooms from walls** menu. Spaces are drawn on the
 level of the open floor plan.
+
+## Glazed swing doors
+
+Select a single swing door and turn on **Glazed leaf** beside the hinge
+and swing controls. The moving leaf gets one clear pane and an opaque frame.
+**Reset** restores the door type's setting. In the Showcase model, look for
+D102 in the door schedule on sheet A-103.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/glazed-swing-door-dark.png">
+  <img alt="Opaque and glazed single swing doors side by side" src="images/glazed-swing-door-light.png" width="420">
+</picture>
 
 ## Schedules
 

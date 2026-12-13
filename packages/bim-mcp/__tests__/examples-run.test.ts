@@ -58,6 +58,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Undo exercise wall membership", value: expect.objectContaining({
+      present: true, storedGroup: "bulk-review-target", storedPhase: "phase-esc-1",
+    }) }]);
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -71,6 +81,16 @@ describe("examples: every showcase script runs through the core tools", () => {
       ]),
       overall: expect.objectContaining({ netStatus: "incomplete", difference: null }),
     }) }]);
+  }, 120_000);
+
+  it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
+    const result = await run("change-order-pricing");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.report).toEqual([
+      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)"] }) },
+      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_440_000, currency: "USD" }, noPrice: [] }) },
+    ]);
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
@@ -235,6 +255,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["slab-head-slab-level"]).toMatchObject({ elevationMm: 4000 });
   }, 120_000);
 
+  it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
+    const { model, report } = await run("stair-arrival");
+    const flush = { arrival: { status: "valid", arrivalMm: 3000 }, junctions: { total: 0 } };
+    expect(report).toMatchObject([
+      { label: "Flush arrival", value: flush },
+      { label: "Opening extended by 500 mm", value: {
+        arrival: { status: "invalid", gapMm: 500, uncoveredWidthMm: 1000 },
+        junctions: { total: 1, findings: [{
+          rule: "architecture.stair_arrival", elementIds: ["arrival-slab", "arrival-stair"],
+        }] },
+      } },
+      { label: "Opening restored", value: flush },
+    ]);
+    expect(model.elements["arrival-stair"]).toMatchObject({
+      start: { x: 0, y: 0 }, end: { x: 4760, y: 0 }, values: { "architecture.arrival_slab": "arrival-slab" },
+    });
+    const slab = model.elements["arrival-slab"];
+    expect(slab?.kind === "slab" && slab.placement?.kind === "area" && slab.placement.holes?.[0]?.[1]?.x).toBe(4760);
+  }, 120_000);
+
   it("wall-type-swap retypes a partition to the 8 in CMU and the saved wall is 194 mm thick", async () => {
     const { model, report } = await run("wall-type-swap");
     expect(report).toEqual([{ label: "Wall type swap", value: {
@@ -266,9 +306,10 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   it("door-schedule-handing: flips the saved door and puts its editable add-on field on A-103", async () => {
     const { model, label } = await run("door-schedule-handing");
     const door = ofKind(model, "opening").find((e) => field(e, "mark") === "DEMO-1");
-    expect(door).toMatchObject({ values: { "architecture.door_handing": "RHR" } });
+    expect(door).toMatchObject({ values: { "architecture.door_handing": "RHR", "architecture.glazed_leaf": true } });
     expect(ofKind(model, "view").find((e) => field(e, "name") === "Door Schedule")).toMatchObject({ props: { scheduleV2: {
-      columns: expect.arrayContaining([expect.objectContaining({ id: "handing", path: "architecture.door_handing" })]),
+      columns: expect.arrayContaining([expect.objectContaining({ id: "handing", path: "architecture.door_handing" }),
+        expect.objectContaining({ id: "leaf", path: "architecture.glazed_leaf" })]),
     } } });
     expect(ofKind(model, "sheet")).toEqual(expect.arrayContaining([expect.objectContaining({ number: "A-103" })]));
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");

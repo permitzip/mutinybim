@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -105,6 +105,33 @@ describe("createShowcaseDemoModel", () => {
     expect(existingSheetSvg).not.toContain("atan2(1, -1)");
   });
 
+  it("shows on P-001 a short branch continued into its main with one shortest piece and a tee", () => {
+    const branch = model.elements["p001-takeoff-branch-s1"];
+    const piece = model.elements["p001-takeoff-join-s1"];
+    const tee = model.elements["p001-takeoff-join-f1"];
+    if (branch?.kind !== "run_segment" || piece?.kind !== "run_segment" || tee?.kind !== "run_fitting") throw new Error("the P-001 short takeoff was not seeded");
+    // The branch stopped 30 mm short: it was pulled back, and one piece of the shortest length runs on into the tee.
+    expect(branch.links.end).toEqual({ elementId: piece.id, port: "start" });
+    expect(Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y)).toBeCloseTo(model.settings.minStraightMm, 3);
+    expect(tee.fittingType).toBe("tee");
+    expect(tee.host?.segmentId).toBe("p001-takeoff-main-s1");
+    expect(piece.end).toEqual(tee.position);
+
+    const viewport = model.elements["vp-p001-short-takeoff"];
+    expect(viewport?.kind === "viewport" && viewport.sheetId).toBe("sheet-p001");
+    const view = buildViewScene(model, "view-p001-short-takeoff").scene;
+    expect(view.tags.map((t) => t.elementId).sort()).toEqual(["p001-takeoff-branch-s1", "p001-takeoff-main-s1"]);
+    const proof = sheetProof(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+    expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
+    // The P-101 riser selects systems by service, independent of plan group visibility.
+    const riser = model.elements["view-plumb-riser-water"];
+    expect(riser?.kind === "view" && riser.props?.diagram?.hints?.hidden).toContain(branch.systemId);
+    // Kept to that one view: every piece is in a group hidden everywhere else.
+    const group = model.elements["group-p001-short-takeoff"];
+    expect(group?.kind === "organization" && group.entry.type === "group" && group.entry.defaultVisibility).toBe("hide");
+    for (const el of [branch, piece, tee, model.elements["p001-takeoff-main-s1"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-short-takeoff");
+  });
+
   it("prints the A-105 overview labels clear of nearby marks and section cuts", () => {
     const { primitives } = buildSheetSceneFor(model, "sheet-a105", { projectName: "Showcase" });
     const labels = primitives.filter((p) => p.kind === "text");
@@ -186,6 +213,17 @@ describe("createShowcaseDemoModel", () => {
       kind: "wall", endAttachments: { start: { wallId: "w-l1-print-s", part: "start" } },
     });
     const rules = activeLintRules().filter(rule => rule.id === "wall-end-junction");
+    expect(rules).toHaveLength(1);
+    const engine = new LintEngine(rules);
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
+  });
+
+  it("binds the U-stair at the south edge of the Level 2 opening on A-102", () => {
+    const sheet = buildSheetSceneFor(model, "sheet-a102", { projectName: "Showcase" });
+    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("south edge of the opening");
+    expect(asStair(model.elements["stair-main"]!)?.arrivalSlabId).toBe("slab-l2-main");
+    const rules = activeLintRules().filter(rule => rule.id === "architecture.stair_arrival");
     expect(rules).toHaveLength(1);
     const engine = new LintEngine(rules);
     engine.build(model);
@@ -647,6 +685,8 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("Open data cable tray");
         expect(plainSvg).toContain("Liquid cooling supply");
+        expect(plainSvg).toContain("Remove chilled-water header");
+        expect(plainSvg).toContain("-$4,800.00");
       }
       if (sh.number === "G-902") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -909,8 +949,14 @@ describe("createShowcaseDemoModel", () => {
 
     // Verify E-001 renders the Standard General Notes library blocks
     const e001 = buildSheetSceneFor(model, "sheet-e001", { projectName: "MutinyBIM Showcase" });
-    const e001Svg = sceneToSvg(e001);
+    const e001Svg = sceneToSvg(e001).replace(/\u00A0/g, " ");
     expect(e001Svg).toContain("ELECTRICAL");
+    expect(e001Svg).toContain("UNDO AN EQUIPMENT TYPE CHANGE");
+    expect(e001Svg).toContain("DELETE AND UNDO");
+    expect(e001Svg).toContain("prepare-authored");
+    expect(e001Svg).toContain("prepare-defaults");
+    expect(model.elements["vp-undo-phase-review"]).toMatchObject({ kind: "viewport", sheetId: "sheet-e001", viewId: "view-undo-phase-review" });
+    expect(model.elements["group-review-already"]).toMatchObject({ kind: "wall", groupId: "bulk-review-target", phaseCreated: "phase-esc-1" });
 
     // Verify One-Line diagram renders existing-phase SD-1(E) in halftone and demolished SD-2(D) dashed + halftone,
     // AND intelligently shrinks a panel bus bar when child loads are squished closer together via nodeOffsets.

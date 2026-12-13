@@ -1,3 +1,5 @@
+import { asStair, STAIR_KIND } from "@permitzip/bim-pack-architecture";
+import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
@@ -93,6 +95,8 @@ export interface ModelSlice {
   readonly calcs?: readonly string[];
   /** Every element and connection of this snapshot was sent. Older slices omit this proof. */
   readonly complete?: true;
+  /** Stair reads include registered slab cutters. Record confirmed absences and implicit story coverage. */
+  readonly arrivalReads?: { readonly missingSlabs: readonly string[]; readonly stories: boolean };
   /**
    * Host-controlled opt-in: true only when the host verified that the caller
    * (and agent acting on their behalf) is authorized to read org/team-scoped
@@ -120,6 +124,8 @@ export interface ModelSlice {
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
 export interface SliceModelOptions {
+  /** A checks script editing only levels may affect stairs on other storeys. */
+  readonly arrivalLevelReaders?: boolean;
   /**
    * Host-controlled opt-in to keep org/team-scoped `privateNote` fields in the
    * slice for authorized internal users and agents acting on their behalf
@@ -225,6 +231,7 @@ export const modelSliceSchema = z.object({
     .optional(),
   calcs: z.array(z.string().min(1).max(120)).max(50).optional(),
   complete: z.literal(true).optional(),
+  arrivalReads: z.object({ missingSlabs: z.array(z.string()), stories: z.boolean() }).optional(),
   includePrivateNotes: z.boolean().optional(),
   audienceWithheld: z.object({
     outside: z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) }),
@@ -386,6 +393,15 @@ export function sliceModel(
       if (linked?.kind === "run_segment" || linked?.kind === "run_fitting") elements[id] = linked;
     }
   }
+  // Walk explicit references even across storeys. A levels catalogue alone
+  // must not pull in every stair in an unrelated script.
+  if (!whole) {
+    const selected = Object.values(elements).filter(el => el.kind !== "level" || ids.has(el.id) || options.arrivalLevelReaders);
+    for (const dep of stairArrivalDependencies(model, selected)) elements[dep.id] = dep;
+  }
+  const missingArrivalSlabs = new Set<string>();
+  let hasStairs = false;
+  let implicitTop = false;
   // Named surface bindings need the line's own levels as well as each target and its level.
   // Even a missing target's plan marker is located on the line's level (#434).
   let slabCuts: readonly string[] | undefined;
@@ -399,6 +415,12 @@ export function sliceModel(
       ));
       const type = model.elements[el.typeId];
       if (type?.kind === "element_type" && wallVoidKinds.has(el.kind)) elements[type.id] = type;
+    }
+    if (String(el.kind) === STAIR_KIND) {
+      const stair = asStair(el);
+      hasStairs = true;
+      if (!stair?.topLevelId) implicitTop = true;
+      if (stair?.arrivalSlabId && !model.elements[stair.arrivalSlabId]) missingArrivalSlabs.add(stair.arrivalSlabId);
     }
     if (el.kind === "wall" && el.endAttachments) {
       const level = elementLevel(model.elements, el);
@@ -578,6 +600,7 @@ export function sliceModel(
     settings: model.settings,
     features: [...features],
     addOns: modelAddOns(model),
+    ...(!whole && hasStairs ? { arrivalReads: { missingSlabs: [...missingArrivalSlabs], stories: implicitTop } } : {}),
     ...(Object.keys(partLibrary).length > 0 ? { partLibrary } : {}),
     ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),

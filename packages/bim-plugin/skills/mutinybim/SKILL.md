@@ -60,11 +60,12 @@ commands, one undo step) or **part types**. The core tools are:
    function, a command or the reads: it costs far less than a failed
    preview. Fix every finding and read the warnings.
 5. **`bim_run_script`**. A failure names the script's line ("Line 14: Step 3
-   (route_run) was refused: …"). Pass `clashes: true` (touched hard, self,
-   clearance, dedicated-space, and ceiling clashes) or `clashes: { scope:
+   (route_run) was refused: …"). Pass `clashes: true` to check touched elements
+   for hard, self, clearance, dedicated-space, ceiling and junction findings.
+   To choose the checks, pass `clashes: { scope:
    "touched" | "level" | "all", types: ["hard", "self", "soft", "clearance",
-   "dedicated_space", "ceiling", "placement", "connectors"], min_severity:
-   "error" | "warning", detail: "summary" | "compact" | "full",
+   "dedicated_space", "ceiling", "placement", "connectors", "junctions"],
+   min_severity: "error" | "warning", detail: "summary" | "compact" | "full",
    tolerance_in, soft_clearance_in, structure_clearance_in, max_findings }`
    for immediate clash feedback on the previewed edits without saving. Inside
    a script, `checks.clashes(ctx, spec)` and `checks.clashReport(ctx, spec)`
@@ -262,7 +263,9 @@ These hold here and in every family.
   `bim_run_script` ran with `clashes: true` / `checks.clashReport` on the scope
   you describe (or, when host-indexed linked-model coverage is explicitly
   required, the `model` family's `bim_lint_check` with linked models included)
-  and returned zero errors.
+  and returned zero errors and zero warnings. Include warnings in the check
+  and read `by_severity` in the clash report. A wall that misses its slab can
+  produce a junction warning even when the error count is zero.
 - A tool whose arguments are a family of commands advertises a short form.
   `bim_describe_commands` (model family) returns the exact fields of one
   command; a call that doesn't fit is answered with the field and what is
