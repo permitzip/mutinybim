@@ -34,6 +34,8 @@ import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../g
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
+import type { Space } from "../spaces/types";
+import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { levelOf } from "../fields/providers/level-room";
 import { anchorOf } from "../model";
@@ -996,18 +998,8 @@ function seedPartLabelObstacles(
       takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH } });
     } else if (el.kind === "space" && roomsVisible) {
       if (leftOutOfDisciplineView(view, el) || !shownAs(el).visible) continue;
-      let outline: readonly Vec2[] | null = null;
-      let area = -1;
-      for (const o of spaceOutlines(model.elements, el)) {
-        const a = outlineAreaMm2(o);
-        if (a > area) {
-          outline = o;
-          area = a;
-        }
-      }
-      if (!outline || outline.length < 3) continue;
-      const c = centroidOf(outline);
-      if (!inside(p, c)) continue;
+      const c = spaceLabelAnchor(model, el);
+      if (!c || !inside(p, c)) continue;
       const label = [el.name.toUpperCase(), el.number].filter((x) => x.trim() !== "").join(" ");
       const halfW = (label.length * 2.5 * 0.34 + 1.0) * frame.scale;
       const halfH = (2.5 * 0.72 + 0.8) * frame.scale;
@@ -1987,12 +1979,47 @@ function ftInPlan(mm: number): string {
   return `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
 }
 
-/**
- * Each space on the plan's level prints its name and number at the middle of
- * its largest outline, unless this view tags it (the tag says it) or hides it.
- * Spaces sit in the global partition and name their level by id, so they are
- * read by level, not with the level's elements.
- */
+/** Drawing, label obstacles, picking and Print Proof must agree on the same
+ * component of a multi-room space and the same point inside that component. */
+export function spaceLabelAnchor(model: ModelState, space: Space): Vec2 | null {
+  let outline: readonly Vec2[] = [];
+  let largest = 0;
+  for (const ring of spaceOutlines(model.elements, space)) {
+    const area = outlineAreaMm2(ring);
+    if (area > largest) {
+      largest = area;
+      outline = ring;
+    }
+  }
+  if (outline.length < 3) return null;
+  const center = centroidOf(outline);
+  if (pointInPoly2D(center, outline) && distanceToOutline(center, outline) > 1e-6) return center;
+
+  // A concave outline can put the vertex average outside or on an edge.
+  // Cut halfway across the tallest gap between vertex heights, avoiding
+  // vertices and horizontal edges. Each crossing pair encloses an interior
+  // span. Pick the widest one, breaking ties from left to right.
+  const heights = outline.map(({ y }) => y).sort((a, b) => a - b);
+  let gap = 0;
+  let scanY = 0;
+  for (let i = 1; i < heights.length; i++) {
+    const delta = heights[i]! - heights[i - 1]!;
+    if (delta <= gap) continue;
+    gap = delta;
+    scanY = heights[i]! - delta / 2;
+  }
+  const crossings = polyScanIntersections(outline, "y", scanY);
+  let widest = 0;
+  let result: Vec2 | null = null;
+  for (let i = 1; i < crossings.length; i += 2) {
+    const width = crossings[i]! - crossings[i - 1]!;
+    if (width <= widest) continue;
+    widest = width;
+    result = { x: crossings[i]! - width / 2, y: scanY };
+  }
+  return result;
+}
+
 /** Printed lines and model-space anchor points for a space's default label; shared by drawing and Print Proof. */
 export function spaceLabelLines(
   model: ModelState,
@@ -2021,18 +2048,10 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     const look = categoryLook(view, "rooms");
     const shown = shownAs(space);
     if (!look.visible || !shown.visible) continue;
-    let outline: readonly Vec2[] | null = null;
-    let area = -1;
-    for (const o of spaceOutlines(model.elements, space)) {
-      const a = outlineAreaMm2(o);
-      if (a > area) {
-        outline = o;
-        area = a;
-      }
-    }
-    if (!outline || outline.length < 3) continue;
+    const anchor = spaceLabelAnchor(model, space);
+    if (!anchor) continue;
     const rs = resolveTextStyle(model, "space_label");
-    const positioned = spaceLabelLines(model, space, centroidOf(outline), p.scale);
+    const positioned = spaceLabelLines(model, space, anchor, p.scale);
     if (positioned.length === 0) continue;
     const spaceTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, space));
     const styleObj = rs
@@ -3950,11 +3969,14 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
   const runsLabeled = runLabelsShown(view);
   const marksShown = partMarksShown(view);
-  if (!runsLabeled && !marksShown) return [];
+  const spacesShown = spaceLabelsShown(view) && categoryLook(view, "rooms").visible;
+  const needCandidates = runsLabeled || marksShown;
+  if (!needCandidates && !spacesShown) return [];
   const ceilingView = view.viewType === "ceiling_plan";
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
-  const own = levelElements(model, view);
-  const reachedList = otherLevelReach(model, view);
+  // Space-only plans read the level’s space index below.
+  const own = needCandidates ? levelElements(model, view) : [];
+  const reachedList = needCandidates ? otherLevelReach(model, view) : [];
   const reached = new Map<string, number>(reachedList.map((x) => [x.el.id, x.floorMm]));
   const others = reachedList.map((x) => x.el);
   const candidates = others.length === 0 ? own : [...own, ...others];
@@ -4052,22 +4074,29 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
     });
   }
   // 3. Rooms, spaces, and ceilings.
-  if (level && categoryLook(view, "rooms").visible) {
+  if (level && spacesShown) {
     for (const space of spacesOnLevel(model.elements, level.id)) {
-      if (taggedHere.has(space.id) || leftOutOfDisciplineView(view, space)) continue;
-      if (!shownAs(space).visible) continue;
-      let outline: readonly Vec2[] | null = null;
-      let area = -1;
-      for (const o of spaceOutlines(model.elements, space)) {
-        const a = outlineAreaMm2(o);
-        if (a > area) {
-          outline = o;
-          area = a;
+      if (taggedHere.has(space.id) || leftOutOfDisciplineView(view, space) || !shownAs(space).visible) continue;
+      const anchor = spaceLabelAnchor(model, space);
+      if (!anchor) continue;
+      // Project each visible baseline separately, including in a rotated view.
+      const text: string[] = [];
+      let box: ReturnType<typeof baselineBox> | undefined;
+      for (const line of spaceLabelLines(model, space, anchor, p.scale)) {
+        if (!textFits(p, line.at, line.text, line.sizeMm, "middle")) continue;
+        text.push(line.text);
+        const bounds = baselineBox(toPaper(line.at), line.text, line.sizeMm, 0.7, 0.45);
+        if (!box) box = bounds;
+        else {
+          box.min.x = Math.min(box.min.x, bounds.min.x);
+          box.min.y = Math.min(box.min.y, bounds.min.y);
+          box.max.x = Math.max(box.max.x, bounds.max.x);
+          box.max.y = Math.max(box.max.y, bounds.max.y);
         }
       }
-      if (!outline || outline.length < 3) continue;
-      const text = [space.name.toUpperCase(), space.number].filter((x) => x.trim() !== "").join(" ");
-      pushHit(space.id, text, centroidOf(outline), 2.5, "auto", false);
+      if (!box) continue;
+      const at = toPaper(anchor);
+      hits.push({ partId: space.id, text: text.join(" "), at, box, partAt: at, template: "auto", allowLeader: false });
     }
   }
   for (const el of candidates) {
