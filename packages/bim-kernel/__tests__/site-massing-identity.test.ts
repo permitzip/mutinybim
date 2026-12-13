@@ -1,5 +1,11 @@
 /** @jest-environment node */
-import { ingestSiteMassingGeoJson, mergeSiteMassing, prepareSiteMassingImport } from "../src/site-context-ingestion";
+import {
+  ingestSiteMassingGeoJson,
+  isFetchedSiteMassingId,
+  isSiteContextPreviewOnly,
+  mergeSiteMassing,
+  prepareSiteMassingImport,
+} from "../src/site-context-ingestion";
 
 const origin = { latitudeDeg: 40, longitudeDeg: -74 };
 const ring = (x: number) => [[x, 40], [x + 0.0001, 40], [x, 40.0001], [x, 40]];
@@ -26,6 +32,92 @@ describe("site massing identity", () => {
     expect(mergeSiteMassing([a, b], [a])).toEqual([a, b]);
     expect(mergeSiteMassing([a, b], [d, updated, c])).toEqual([updated, b, d, c]);
     expect(mergeSiteMassing([a, b], [a, updated])).toEqual([a, b, updated]);
+  });
+
+  it("keeps only explicit provider imports in the replaceable namespace even for long keys", () => {
+    for (const input of [feature("way/42"), feature(undefined), feature("x".repeat(150)), multi("x".repeat(150), 2)]) {
+      const manual = prepareSiteMassingImport(input, origin);
+      const fetched = prepareSiteMassingImport(input, origin, { source: "fetch" });
+      expect(fetched.massing).toHaveLength(manual.massing.length);
+      expect(fetched.massing.every((m) => isFetchedSiteMassingId(m.id) && m.id.length <= 120)).toBe(true);
+      const combined = mergeSiteMassing(manual.massing, fetched.massing, fetched.sources);
+      expect(combined.filter((m) => !isFetchedSiteMassingId(m.id))).toEqual(manual.massing);
+      expect(combined.filter((m) => isFetchedSiteMassingId(m.id))).toEqual(fetched.massing);
+    }
+    expect(isFetchedSiteMassingId("fetch:foo")).toBe(false);
+    expect(() => prepareSiteMassingImport(feature("a"), origin, { idPrefix: "ctx-mass:fetch:v1:custom" })).toThrow(/reserved/);
+  });
+
+  it("keeps synthetic, mixed and malformed provider metadata preview-only", () => {
+    expect(isSiteContextPreviewOnly({})).toBe(false);
+    expect(isSiteContextPreviewOnly({ previewOnly: false, provider: "osm-overpass" })).toBe(false);
+    expect(isSiteContextPreviewOnly({ previewOnly: true })).toBe(true);
+    expect(isSiteContextPreviewOnly({ previewOnly: false, provider: "osm-overpass+local-synthetic" })).toBe(true);
+    expect(isSiteContextPreviewOnly({ previewOnly: "false" })).toBe(true);
+    expect(isSiteContextPreviewOnly({ provider: 123 })).toBe(true);
+  });
+
+  it("counts new slots after merging, with room for replacements at the 256-building limit", () => {
+    const saved = Array.from({ length: 250 }, (_, i) => one(`existing${i}`));
+    const incoming = Array.from({ length: 7 }, (_, i) => one(`new${i}`));
+    const updated = { ...saved[0]!, heightMm: 17_000 };
+    const full = mergeSiteMassing(saved, [updated, ...incoming.slice(0, 6)]);
+    expect(full).toEqual([updated, ...saved.slice(1), ...incoming.slice(0, 6)]);
+    expect(mergeSiteMassing(full, [saved[0]!])).toEqual([...saved, ...incoming.slice(0, 6)]);
+    expect(() => mergeSiteMassing(saved, [updated, ...incoming])).toThrow(/256.*6 new footprints/);
+    expect(() => mergeSiteMassing(full, [incoming[6]!])).toThrow(/256.*0 new footprints/);
+    expect(saved).toHaveLength(250);
+    expect(saved[0]!.heightMm).toBe(9000);
+  });
+
+  it("keeps the original anonymous key despite duplicate coordinates, including at the seam", () => {
+    const [a, b, c] = ring(-74);
+    const key = one(undefined).id;
+    expect(key).toBe("ctx-mass-ring:cc58b8cd9b1d97c93a2073b8f3eafb5f751a7129317aaf91521c2b5453aae5b0");
+    const input = { type: "Polygon", coordinates: [[b, b, c, c, a, b, b]] };
+    expect(ingestSiteMassingGeoJson(input, origin)[0]!.id).toBe(key);
+  });
+
+  it("uses the full cyclic order to break ties at repeated nonadjacent vertices", () => {
+    const a = [-74, 40];
+    const points = [a, [-74.001, 40], [-74.001, 40.001], a, [-74.002, 40.001], [-74.002, 40]];
+    const keys = new Set<string>();
+    for (const order of [points, [...points].reverse()]) {
+      for (let i = 0; i < order.length; i++) {
+        const rotated = [...order.slice(i), ...order.slice(0, i), order[i]];
+        const input = { type: "Polygon", coordinates: [rotated] };
+        keys.add(ingestSiteMassingGeoJson(input, origin)[0]!.id);
+      }
+    }
+    expect(keys.size).toBe(1);
+  });
+
+  it("accepts changed manual buildings and parts only in slots with unambiguous identity", () => {
+    const manual = (input: unknown) => prepareSiteMassingImport(input, origin, { source: "manual" });
+    expect(manual(feature("annex")).massing[0]!.id).toBe("ctx-mass-annex");
+    expect(manual(feature("example-annex")).massing[0]!.id).toBe("ctx-mass:manual:v1:example-annex");
+    for (const input of [feature("building-a"), feature("way/42"), multi("campus", 2)]) {
+      const { massing, sources } = manual(input);
+      const changed = massing.map((item) => ({ ...item, heightMm: 12_000 }));
+      expect(mergeSiteMassing(massing, changed, sources)).toEqual(changed);
+      const legacy = ingestSiteMassingGeoJson(input, origin);
+      expect(() => mergeSiteMassing(legacy, changed, sources)).toThrow(/ambiguous legacy/i);
+    }
+    const pair = manual(multi("campus", 2));
+    const single = manual(feature("campus"));
+    expect(() => mergeSiteMassing(pair.massing, single.massing, single.sources)).toThrow(/unmatched footprint/);
+    expect(() => mergeSiteMassing(single.massing, pair.massing, pair.sources)).toThrow(/unmatched footprint/);
+  });
+
+  it("refuses changed legacy aliases while permitting identical replays and unambiguous changes", () => {
+    for (const input of [feature("building-a"), multi("campus", 2)]) {
+      const { massing, sources } = prepareSiteMassingImport(input, origin);
+      const saved = [{ ...massing[0]!, heightMm: 12_000 }];
+      expect(() => mergeSiteMassing(saved, massing, sources)).toThrow(/ambiguous legacy/i);
+      expect(mergeSiteMassing(massing, massing, sources)).toEqual(massing);
+    }
+    const original = one("annex");
+    expect(mergeSiteMassing([original], [one("annex", -73.99)])).toEqual([one("annex", -73.99)]);
   });
 
   it("keeps independent anonymous imports and identifies the same WGS84 ring across reordering and reprojection", () => {
