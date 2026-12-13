@@ -1041,6 +1041,46 @@ export default defineScript({
 });
 ```
 
+## Price a sized change order line
+
+Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.
+
+Run it: `npm run example -- sized-delta-pricing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sized-delta-pricing.ts`](../../packages/bim-script/examples/sized-delta-pricing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- sized-delta-pricing
+import { cost, defineScript, type CostSourceDef } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const classification = { system: "firm:cost_codes", code: "PL" };
+    const book: CostSourceDef = {
+      id: "estimate",
+      party: { kind: "gc", id: "gc-1", label: "Sample GC" },
+      basis: "estimate",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" },
+      rates: () => [{
+        classification, measure: "qto.length", per: "ft", unitRate: { minor: 1500, currency: "USD" },
+        provenance: { ownedBy: { party: "gc-1" }, source: "Sample rates", date: "2026-12-01" },
+      }],
+    };
+    // The group alone cannot distinguish a literal PL|2210 from PL sized 2210.
+    const row = { group: "code:firm:cost_codes:PL|2210", measure: "qto.length", delta: 40, unit: "ft" };
+    const priced = cost.priceDelta(ctx, [
+      { ...row, classification, label: "PL size 2210" },
+      { ...row, label: "Legacy PL|2210" },
+    ], book.id, book.party.id, { sources: [book] });
+    ctx.report("Change order", { coverage: priced.coverage, total: priced.total, unpriced: priced.noRate });
+  },
+});
+```
+
 ## Budget and estimate reconciliation
 
 Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.
@@ -1077,6 +1117,76 @@ export default defineScript({
     const report = cost.reconcile({ report: budget, digest: budgetDigest }, { report: estimate, digest: estimateDigest },
       { roundingTolerance: { minor: 1, currency: "USD" } });
     ctx.report("Budget reconciliation", report);
+  },
+});
+```
+
+## Change order priced with each party's own book
+
+Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.
+
+Run it: `npm run example -- change-order-pricing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-order-pricing.ts`](../../packages/bim-script/examples/change-order-pricing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Price one change order's shared quantity lines with two parties' private books, without editing the model.
+// npm run example -- change-order-pricing
+import { cost, defineScript, type CostSourceDef } from "@permitzip/bim-script";
+
+// The change order carries quantities only (the Showcase's PCO-001); each party prices it with its own book.
+const deltas = [
+  { group: "code:firm:csi_2018:26 25 00", measure: "qto.length", unit: "ft", delta: 184, label: "+184 ft of 26 25 00 (2N overhead busway)" },
+  { group: "code:firm:csi_2018:23 64 26", measure: "qto.count", unit: "ea", delta: 2, label: "+2 ea of 23 64 26 (300 kW CRAH units)" },
+  { group: "code:firm:csi_2018:23 21 13", measure: "qto.length", unit: "ft", delta: 140, label: "+140 ft of 23 21 13 (CHW header piping)" },
+];
+
+function book(id: string, party: { kind: "owner" | "gc"; id: string; label: string }, rates: Array<[code: string, measure: string, per: string, minor: number]>): CostSourceDef {
+  return {
+    id,
+    party,
+    basis: party.kind === "gc" ? "contract" : "estimate",
+    currency: "USD",
+    effectiveDate: "2026-12-01",
+    visibility: { kind: "party_only" },
+    rates: () => rates.map(([code, measure, per, minor]) => ({
+      classification: { system: "firm:csi_2018", code },
+      unitRate: { minor, currency: "USD" },
+      measure,
+      per,
+      provenance: { ownedBy: { party: party.id }, source: id, date: "2026-12-01" },
+    })),
+  };
+}
+
+// Synthetic rates. The owner's estimate has no rate for 23 21 13; the GC's bid does.
+const ownerEstimate = book("owner-estimate", { kind: "owner", id: "owner-1", label: "Campus Owner" }, [
+  ["26 25 00", "qto.length", "ft", 42_000],
+  ["23 64 26", "qto.count", "ea", 6_800_000],
+]);
+const gcBid = book("gc-bid", { kind: "gc", id: "gc-1", label: "Apex GC" }, [
+  ["26 25 00", "qto.length", "ft", 40_500],
+  ["23 64 26", "qto.count", "ea", 6_650_000],
+  ["23 21 13", "qto.length", "ft", 19_200],
+]);
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Each party reads only its own book: the owner can't price with the GC's, and the other way round.
+    const owner = cost.priceDelta(ctx, deltas, "owner-estimate", "owner-1", { sources: [ownerEstimate, gcBid] });
+    const gc = cost.priceDelta(ctx, deltas, "gc-bid", "gc-1", { sources: [ownerEstimate, gcBid] });
+    for (const [who, priced] of [["Owner estimate", owner], ["GC bid", gc]] as const) {
+      ctx.report(who, {
+        // "complete", "partial" (some lines have no price) or "unpriced" (none do): read this before the total.
+        coverage: priced.coverage.status,
+        total: priced.total,
+        lines: priced.lines.map((l) => ({ line: l.label, amount: l.amount })),
+        // Never $0: a line the book can't price is named, and left out of the total.
+        noPrice: priced.noRate.map((l) => l.label),
+      });
+    }
   },
 });
 ```
@@ -1446,14 +1556,14 @@ export default defineScript({
 
 ## Door schedule handing
 
-A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.
+A glazed swing door and its editable handing and glazing fields on A-103. Flips the hinge and checks the pane stays on the door, or verifies D102 on the Showcase Door Schedule.
 
 Run it: `npm run example -- door-schedule-handing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-handing.ts`](../../packages/bim-script/examples/door-schedule-handing.ts).
 
 ```ts
 /**
- * Read a door's editable Architecture add-on field from the same schedule the
- * grid opens. Flip the door using the kit, then check the new published value.
+ * Set a glass pane in a single swing door. Flip its hinge and check that
+ * the schedule still shows one glazed door with the same mark.
  * Run on an empty model, or set `showcase` to true for A-103's Door Schedule.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
@@ -1469,9 +1579,10 @@ export default defineScript({
       const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
       const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }],
         thickness: units.in(6), height: units.ft(9) });
-      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR" });
+      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR", glazedLeaf: true });
       schedule = documents.schedule(ctx, { name: "Door Schedule", classes: ["arch.door"], columns: ["mark",
-        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }], sort: ["mark"] });
+        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" },
+        { id: "leaf", kind: "field", path: "architecture.glazed_leaf", heading: "GLAZED LEAF" }], sort: ["mark"] });
       const sheet = documents.sheet(ctx, { number: "A-103", name: "Door schedule demo" });
       documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
     }
@@ -1480,9 +1591,10 @@ export default defineScript({
     building.flipDoor(ctx, before.element, "hinge");
     const after = documents.scheduleRows(ctx, schedule).rows.find((row) => row.key === before.key);
     if (!after || after.cells.handing === before.cells.handing) throw new Error(`The schedule did not show the new handing for ${mark}.`);
+    if (before.cells.leaf !== true || after.cells.leaf !== true) throw new Error(`Check the glazing for ${mark} in the Door Schedule.`);
     if (showcase) ctx.note({ publicNote: "Demonstrate the revised hinge hand on the synthetic A-103 Door Schedule." });
     ctx.label(`Flip ${mark} and verify the Door Schedule handing`);
-    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing });
+    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing, glazedLeaf: after.cells.leaf });
   },
 });
 ```

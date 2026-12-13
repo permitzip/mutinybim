@@ -83,6 +83,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
+    const result = await run("change-order-pricing");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.report).toEqual([
+      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)"] }) },
+      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_440_000, currency: "USD" }, noPrice: [] }) },
+    ]);
+  }, 120_000);
+
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
     const result = await run("inverse-trig-part-formulas");
     expect(result.report).toEqual([{
@@ -296,9 +306,10 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   it("door-schedule-handing: flips the saved door and puts its editable add-on field on A-103", async () => {
     const { model, label } = await run("door-schedule-handing");
     const door = ofKind(model, "opening").find((e) => field(e, "mark") === "DEMO-1");
-    expect(door).toMatchObject({ values: { "architecture.door_handing": "RHR" } });
+    expect(door).toMatchObject({ values: { "architecture.door_handing": "RHR", "architecture.glazed_leaf": true } });
     expect(ofKind(model, "view").find((e) => field(e, "name") === "Door Schedule")).toMatchObject({ props: { scheduleV2: {
-      columns: expect.arrayContaining([expect.objectContaining({ id: "handing", path: "architecture.door_handing" })]),
+      columns: expect.arrayContaining([expect.objectContaining({ id: "handing", path: "architecture.door_handing" }),
+        expect.objectContaining({ id: "leaf", path: "architecture.glazed_leaf" })]),
     } } });
     expect(ofKind(model, "sheet")).toEqual(expect.arrayContaining([expect.objectContaining({ number: "A-103" })]));
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
