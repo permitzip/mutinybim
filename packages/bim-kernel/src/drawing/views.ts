@@ -1,6 +1,6 @@
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
-import { activePackSet } from "../packs/scope";
+import { activePackSet, withModelStatePacks } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { disciplineCovers, disciplineDef } from "../disciplines/registry";
@@ -3478,6 +3478,15 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
  * markup edits so screen SVG and `PrintedPdfLayer` never rebuild on pen strokes.
  */
 export function buildSheetBaseScene(
+  model: ModelState,
+  sheetId: string,
+  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
+): SheetScene {
+  // Resolve model-specific fields before choosing the sheet cache key.
+  return withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
+}
+
+function buildSheetBaseSceneInScope(
   model: ModelState,
   sheetId: string,
   opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
