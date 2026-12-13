@@ -103,6 +103,10 @@ export function mergeSiteMassing(
   // slots. Reject an ambiguous merge before it leaves obsolete parts behind.
   const counts = new Map<string, number>();
   for (const source of sources) {
+    const previous = counts.get(source.partPrefix);
+    if (previous !== undefined && previous !== source.partCount) {
+      throw new Error("A building ID has conflicting part counts. Give each feature its own ID before importing.");
+    }
     counts.set(source.partPrefix, source.partCount);
     if (source.overflowPrefix) counts.set(source.overflowPrefix, source.partCount);
   }

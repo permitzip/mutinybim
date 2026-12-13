@@ -64,6 +64,11 @@ describe("site massing identity", () => {
     expect(mergeSiteMassing(pair.massing, pair.massing, pair.sources)).toEqual(pair.massing);
   });
 
+  it("refuses conflicting geometry counts for the same source before the first merge", () => {
+    const input = prepareSiteMassingImport([feature("campus"), multi("campus", 2)], origin);
+    expect(() => mergeSiteMassing([], input.massing, input.sources)).toThrow(/conflicting part counts/);
+  });
+
   it("keeps long single ids stable and detects even a sparse saved multipart suffix", () => {
     const id = "x".repeat(150);
     const single = prepareSiteMassingImport(feature(id), origin);
