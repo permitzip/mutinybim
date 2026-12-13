@@ -6,6 +6,8 @@ import {
   buildSiteImageryDrapeFromGeoBounds,
   generateSyntheticSiteContextBundle,
   ingestSiteMassingGeoJson,
+  normalizeAngleDeg,
+  normalizeSiteLocation,
   type DemElevationGrid,
   type SiteContextMassing,
   type SiteContextProviderBundle,
@@ -319,10 +321,8 @@ export function SiteContextImportDialog({
     if (lat === null || lon === null || north === null) return null
     if (lat < -85 || lat > 85 || lon < -180 || lon > 180) return null
     return {
-      latitudeDeg: lat,
-      longitudeDeg: lon,
-      trueNorthDeg: north,
-      ...(resolvedElevationMm !== undefined ? { elevationMm: resolvedElevationMm } : {}),
+      ...normalizeSiteLocation({ latitudeDeg: lat, longitudeDeg: lon, elevationMm: resolvedElevationMm }),
+      trueNorthDeg: normalizeAngleDeg(north),
       ...(initialOrigin?.basePointMm ? { basePointMm: initialOrigin.basePointMm } : {}),
     }
   }, [latInput, lonInput, northInput, resolvedElevationMm, initialOrigin?.basePointMm])

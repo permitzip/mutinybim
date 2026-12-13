@@ -84,6 +84,15 @@ export interface SiteContextProviderBundle {
   readonly provider?: string;
 }
 
+/** Re-imported footprints supersede matching ids while unrelated context remains in place. */
+export function mergeSiteMassing(
+  existing: readonly SiteContextMassing[],
+  incoming: readonly SiteContextMassing[],
+): SiteContextMassing[] {
+  const replacing = new Set(incoming.map((item) => item.id));
+  return [...existing.filter((item) => !replacing.has(item.id)), ...incoming];
+}
+
 /** Options controlling GeoJSON footprint ingestion into `SiteContextMassing[]`. */
 export interface IngestMassingGeoJsonOptions {
   /** Fallback extrusion height when neither `height` nor `levels` exists (mm, default 9000). */

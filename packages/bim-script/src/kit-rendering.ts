@@ -32,6 +32,7 @@ import {
   buildSiteImageryDrapeFromGeoBounds,
   ingestDemGridToLocalPoints,
   ingestSiteMassingGeoJson,
+  mergeSiteMassing,
   solarPositionForSite,
   spaceOutlines,
   viewAtmosphereSchema,
@@ -1679,12 +1680,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       "rendering.importSiteBuildingsGeoJson",
       (model) => siteOf(model).visualContext ?? {},
     );
-    const mergedMassing = opts?.replace
-      ? ingested
-      : [
-          ...(existing.surroundingMassing ?? []).filter((m) => !ingested.some((n) => n.id === m.id)),
-          ...ingested,
-        ];
+    const mergedMassing = opts?.replace ? ingested : mergeSiteMassing(existing.surroundingMassing ?? [], ingested);
     ctx.edit({
       type: "set_site_visual_context",
       imageryDrape: existing.imageryDrape ?? null,

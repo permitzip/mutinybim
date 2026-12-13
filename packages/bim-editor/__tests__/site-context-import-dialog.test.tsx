@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { DemElevationGrid, SiteContextProviderBundle } from '@permitzip/bim-kernel'
+import { siteOf, type DemElevationGrid, type SiteContextProviderBundle } from '@permitzip/bim-kernel'
+import { commit, modelOf, rect, tryCommit } from '../../bim-kernel/__tests__/q7-fixtures'
+import { siteContextImportCommand } from '../src/editor/lighting/site-context-import-command'
 import type { EditorDataAnswer, EditorSiteContextPort } from '@permitzip/bim-editor-host'
 import {
   SiteContextImportDialog,
@@ -186,9 +188,9 @@ describe('SiteContextImportDialog', () => {
     render(
       <SiteContextImportDialog
         initialOrigin={{
-          latitudeDeg: 37.7749,
-          longitudeDeg: -122.4194,
-          trueNorthDeg: 10,
+          latitudeDeg: 37.77490049,
+          longitudeDeg: -122.41940049,
+          trueNorthDeg: 370,
           elevationMm: 12000,
         }}
         siteContextPort={siteContextPort}
@@ -399,6 +401,63 @@ describe('SiteContextImportDialog', () => {
     expect(screen.getByTestId('site-context-preview-provider')).toHaveTextContent('osm-overture')
     fireEvent.click(screen.getByTestId('site-context-apply'))
     expect(props.onApply).toHaveBeenCalledTimes(1)
+  })
+
+  it('commits pasted footprints in one revision at an unchanged origin and preserves unrelated layers', () => {
+    const location = { latitudeDeg: 40.7128, longitudeDeg: -74.006, elevationMm: 0 }
+    const located = commit(modelOf([]), { type: 'set_site_location', location })
+    const imageryDrape = { uri: '/ortho.png', boundsMm: { minX: 0, minY: 0, maxX: 200, maxY: 200 } }
+    const existing = { id: 'existing', outline: rect(0, 0, 100, 100), heightMm: 4200 }
+    const before = commit(located, { type: 'set_site_visual_context', imageryDrape, surroundingMassing: [existing] })
+    let after = before
+    render(
+      <SiteContextImportDialog
+        initialOrigin={location}
+        onApply={(payload) => {
+          const command = siteContextImportCommand(siteOf(before), payload)
+          after = commit(before, command)
+        }}
+      />,
+    )
+    openSiteContextDialog()
+    activateTab('site-context-tab-geojson')
+    fireEvent.change(screen.getByTestId('site-context-geojson-input'), { target: { value: SAMPLE_IMPORT_GEOJSON } })
+    fireEvent.click(screen.getByTestId('site-context-apply'))
+    expect(after.revision).toBe(before.revision + 1)
+    const saved = siteOf(after)
+    expect(saved.location).toEqual(location)
+    expect(saved.visualContext?.imageryDrape).toEqual(imageryDrape)
+    expect(saved.visualContext?.surroundingMassing).toHaveLength(3)
+    expect(saved.visualContext?.surroundingMassing).toEqual(expect.arrayContaining([
+      existing, expect.objectContaining({ label: 'North Context Tower', heightMm: 24000 }),
+    ]))
+    // A repeated id updates its own footprint. Equivalent angles must not veto the change.
+    const update = siteContextImportCommand(saved, {
+      ...location, trueNorthDeg: 360,
+      visualContextPatch: { surroundingMassing: [{ ...existing, heightMm: 5200 }] },
+    })
+    const updated = siteOf(commit(after, update))
+    expect(updated.visualContext?.surroundingMassing).toHaveLength(3)
+    expect(updated.visualContext?.surroundingMassing).toContainEqual({ ...existing, heightMm: 5200 })
+    const northOnly = siteContextImportCommand(saved, {
+      ...location, trueNorthDeg: 12,
+      visualContextPatch: { imageryDrape, surroundingMassing: saved.visualContext?.surroundingMassing },
+    })
+    expect(northOnly.commands).toEqual([{ type: 'set_true_north', angleDeg: 12 }])
+    expect(siteOf(commit(after, northOnly)).trueNorthDeg).toBe(12)
+    expect(tryCommit(before, { type: 'set_site_location', location }).ok).toBe(false)
+  })
+
+  it('commits changed location and north without clearing unrequested context', () => {
+    const before = modelOf([])
+    const command = siteContextImportCommand(siteOf(before), {
+      latitudeDeg: 40, longitudeDeg: -74, trueNorthDeg: 15,
+      visualContextPatch: { surroundingMassing: [{ id: 'block', outline: rect(0, 0, 100, 100), heightMm: 4200 }] },
+    })
+    const after = siteOf(commit(before, command))
+    expect(after.trueNorthDeg).toBe(15)
+    expect(after.location?.latitudeDeg).toBe(40)
+    expect(after.visualContext?.surroundingMassing?.[0]?.id).toBe('block')
   })
 
   it('imports pasted GeoJSON building footprints with exclusion radius filtering and applies them', async () => {
