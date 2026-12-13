@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, CircleAlert, Download, Globe, Layers, MapPin } from 'lucide-react'
 import {
   buildSiteImageryDrapeFromGeoBounds,
@@ -84,7 +84,7 @@ interface FetchedSiteContextPreview {
   readonly imageryDrape?: SiteVisualContext['imageryDrape']
   readonly attribution?: string
   readonly provider?: string
-  readonly usedFallback: boolean
+  readonly previewOnly: boolean
 }
 
 type GeoJsonParseState =
@@ -182,6 +182,8 @@ function normalizeProviderBundle(raw: unknown): SiteContextProviderBundle | null
     return null
   }
   return {
+    // Older servers identify mixed live/synthetic bundles only in the provider list.
+    previewOnly: raw.previewOnly === true || provider?.split('+').includes('local-synthetic') === true,
     ...(buildingsGeoJson !== undefined ? { buildingsGeoJson } : {}),
     ...(demGrid !== undefined ? { demGrid } : {}),
     ...(imagery !== undefined ? { imagery } : {}),
@@ -280,15 +282,8 @@ export function SiteContextImportDialog({
   const [includeImagery, setIncludeImagery] = useState<boolean>(true)
   const [fetching, setFetching] = useState<boolean>(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
-  const [fetchedRecord, setFetchedRecord] = useState<{
-    readonly bundle: SiteContextProviderBundle
-    readonly layers: {
-      readonly buildings: boolean
-      readonly terrain: boolean
-      readonly imagery: boolean
-    }
-    readonly usedFallback: boolean
-  } | null>(null)
+  const [fetchedRecord, setFetchedRecord] = useState<SiteContextProviderBundle | null>(null)
+  const pendingFetch = useRef<AbortController | null>(null)
 
   // Tab 2: Manual GeoJSON import
   const [geojsonInput, setGeojsonInput] = useState<string>('')
@@ -351,16 +346,30 @@ export function SiteContextImportDialog({
     return list
   }, [includeBuildings, includeTerrain, includeImagery])
 
+  // Each preview belongs to one dialog session and one exact set of inputs.
+  // Hosts may ignore abort, so check the signal again before publishing a result.
+  useLayoutEffect(() => {
+    setFetchedRecord(null)
+    setFetchError(null)
+    setFetching(false)
+    return () => pendingFetch.current?.abort()
+  }, [
+    isOpen, disabled, activeTab, siteContextPort, endpointUrl,
+    latInput, lonInput, northInput, radiusInput, selectedLayers,
+    resolvedLat, resolvedLon, resolvedNorth, resolvedRadius, resolvedElevationMm,
+    initialOrigin?.basePointMm?.x, initialOrigin?.basePointMm?.y,
+  ])
+
   const fetchedPreview = useMemo<FetchedSiteContextPreview | null>(() => {
     if (!fetchedRecord || !parsedOrigin) return null
-    const { bundle, layers, usedFallback } = fetchedRecord
+    const bundle = fetchedRecord
     const surroundingMassing =
-      layers.buildings && bundle.buildingsGeoJson !== undefined
+      includeBuildings && bundle.buildingsGeoJson !== undefined
         ? ingestSiteMassingGeoJson(bundle.buildingsGeoJson, parsedOrigin)
         : undefined
-    const demGrid = layers.terrain && bundle.demGrid ? bundle.demGrid : undefined
+    const demGrid = includeTerrain && bundle.demGrid ? bundle.demGrid : undefined
     const imageryDrape =
-      layers.imagery && bundle.imagery
+      includeImagery && bundle.imagery
         ? buildSiteImageryDrapeFromGeoBounds(
             bundle.imagery.uri,
             bundle.imagery.boundsWgs84,
@@ -375,9 +384,9 @@ export function SiteContextImportDialog({
       ...(imageryDrape !== undefined ? { imageryDrape } : {}),
       ...(attribution !== undefined ? { attribution } : {}),
       ...(bundle.provider !== undefined ? { provider: bundle.provider } : {}),
-      usedFallback,
+      previewOnly: bundle.previewOnly === true,
     }
-  }, [fetchedRecord, parsedOrigin])
+  }, [fetchedRecord, parsedOrigin, includeBuildings, includeTerrain, includeImagery])
 
   const geojsonParse = useMemo<GeoJsonParseState>(() => {
     const trimmed = geojsonInput.trim()
@@ -438,14 +447,12 @@ export function SiteContextImportDialog({
       return
     }
 
+    const controller = new AbortController()
+    pendingFetch.current = controller
+    const { signal } = controller
     setFetching(true)
     setFetchError(null)
-
-    const layerSnapshot = {
-      buildings: includeBuildings,
-      terrain: includeTerrain,
-      imagery: includeImagery,
-    }
+    setFetchedRecord(null)
 
     const requestInput = {
       latitudeDeg: parsedOrigin.latitudeDeg,
@@ -456,72 +463,44 @@ export function SiteContextImportDialog({
     }
 
     try {
-      let bundle: SiteContextProviderBundle | null = null
-      let fallbackReason: string | null = null
-
-      if (siteContextPort) {
-        try {
-          const answer = await siteContextPort.fetchContext(requestInput)
-          if (answer.ok) {
-            const raw = await answer.json()
-            bundle = normalizeProviderBundle(raw)
-            if (!bundle) {
-              fallbackReason = 'Site context provider returned an empty payload.'
-            }
-          } else {
-            fallbackReason = `Site context provider responded with HTTP ${answer.status}.`
-          }
-        } catch (err: unknown) {
-          fallbackReason = errorMessageOf(err, 'Site context provider request failed.')
-        }
-      } else if (typeof fetch === 'function') {
-        try {
-          const response = await fetch(endpointUrl, {
+      const response = siteContextPort
+        ? await siteContextPort.fetchContext(requestInput, { signal })
+        : await fetch(endpointUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestInput),
+            signal,
           })
-          if (response.ok) {
-            const raw: unknown = await response.json()
-            bundle = normalizeProviderBundle(raw)
-            if (!bundle) {
-              fallbackReason = 'Site context endpoint returned an empty payload.'
-            }
-          } else {
-            fallbackReason = `Site context endpoint responded with HTTP ${response.status}.`
-          }
-        } catch (err: unknown) {
-          fallbackReason = errorMessageOf(err, 'Site context endpoint unreachable.')
-        }
-      } else {
-        fallbackReason = 'Network fetch is unavailable in this environment.'
-      }
-
-      if (bundle) {
-        setFetchedRecord({ bundle, layers: layerSnapshot, usedFallback: false })
-        setFetchError(null)
-      } else {
-        const synthetic = generateSyntheticSiteContextBundle(parsedOrigin, parsedRadiusM, {
-          includeBuildings: layerSnapshot.buildings,
-          includeTerrain: layerSnapshot.terrain,
-          includeImagery: layerSnapshot.imagery,
-        })
-        setFetchedRecord({ bundle: synthetic, layers: layerSnapshot, usedFallback: true })
-        setFetchError(
-          `${fallbackReason ?? 'Live context fetch failed.'} Loaded deterministic offline site context fallback.`,
-        )
-      }
+      if (signal.aborted) return
+      if (!response.ok) throw new Error(`Site context provider responded with HTTP ${response.status}.`)
+      const bundle = normalizeProviderBundle(await response.json())
+      if (signal.aborted) return
+      if (!bundle) throw new Error('Site context provider returned an empty payload.')
+      setFetchedRecord(bundle)
+    } catch (err: unknown) {
+      if (signal.aborted) return
+      setFetchedRecord(generateSyntheticSiteContextBundle(parsedOrigin, parsedRadiusM, {
+        includeBuildings, includeTerrain, includeImagery,
+      }))
+      setFetchError(
+        `${errorMessageOf(err, 'Live context fetch failed.')} Loaded deterministic offline site context fallback.`,
+      )
     } finally {
-      setFetching(false)
+      if (!signal.aborted) {
+        pendingFetch.current = null
+        setFetching(false)
+      }
     }
   }
 
   const canApply =
+    isOpen &&
+    !disabled &&
     !applying &&
     !fetching &&
     parsedOrigin !== null &&
     (activeTab === 'fetch'
-      ? fetchedPreview !== null
+      ? fetchedPreview !== null && !fetchedPreview.previewOnly
       : geojsonParse.status === 'valid' && geojsonParse.massing.length > 0)
 
   const handleApplyClick = () => {
@@ -659,7 +638,7 @@ export function SiteContextImportDialog({
                   min={-85}
                   max={85}
                   value={latInput}
-                  disabled={fetching}
+                  disabled={applying}
                   onChange={(e) => setLatInput(e.target.value)}
                   data-testid="site-context-lat"
                 />
@@ -679,7 +658,7 @@ export function SiteContextImportDialog({
                   min={-180}
                   max={180}
                   value={lonInput}
-                  disabled={fetching}
+                  disabled={applying}
                   onChange={(e) => setLonInput(e.target.value)}
                   data-testid="site-context-lon"
                 />
@@ -699,7 +678,7 @@ export function SiteContextImportDialog({
                   min={10}
                   max={25000}
                   value={radiusInput}
-                  disabled={fetching}
+                  disabled={applying}
                   onChange={(e) => setRadiusInput(e.target.value)}
                   data-testid="site-context-radius"
                 />
@@ -719,7 +698,7 @@ export function SiteContextImportDialog({
                   min={-180}
                   max={180}
                   value={northInput}
-                  disabled={fetching}
+                  disabled={applying}
                   onChange={(e) => setNorthInput(e.target.value)}
                   data-testid="site-context-north"
                 />
@@ -745,7 +724,7 @@ export function SiteContextImportDialog({
                   <Switch
                     id="site-context-layer-buildings"
                     checked={includeBuildings}
-                    disabled={fetching}
+                    disabled={applying}
                     onCheckedChange={setIncludeBuildings}
                     data-testid="site-context-layer-buildings"
                   />
@@ -761,7 +740,7 @@ export function SiteContextImportDialog({
                   <Switch
                     id="site-context-layer-terrain"
                     checked={includeTerrain}
-                    disabled={fetching}
+                    disabled={applying}
                     onCheckedChange={setIncludeTerrain}
                     data-testid="site-context-layer-terrain"
                   />
@@ -777,7 +756,7 @@ export function SiteContextImportDialog({
                   <Switch
                     id="site-context-layer-imagery"
                     checked={includeImagery}
-                    disabled={fetching}
+                    disabled={applying}
                     onCheckedChange={setIncludeImagery}
                     data-testid="site-context-layer-imagery"
                   />
@@ -790,7 +769,7 @@ export function SiteContextImportDialog({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={fetching || !parsedOrigin || parsedRadiusM === null || selectedLayers.length === 0}
+                disabled={disabled || applying || fetching || !parsedOrigin || parsedRadiusM === null || selectedLayers.length === 0}
                 onClick={() => {
                   void handleFetchContext()
                 }}
@@ -818,6 +797,11 @@ export function SiteContextImportDialog({
                 className="flex flex-col gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-xs"
                 data-testid="site-context-preview"
               >
+                {fetchedPreview.previewOnly && (
+                  <p className="font-medium">
+                    Preview only. This response includes simulated site data. Fetch live layers or import GeoJSON to apply changes.
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="secondary" data-testid="site-context-preview-buildings">
                     {fetchedPreview.surroundingMassing

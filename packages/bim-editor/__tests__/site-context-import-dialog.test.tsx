@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DemElevationGrid, SiteContextProviderBundle } from '@permitzip/bim-kernel'
 import type { EditorDataAnswer, EditorSiteContextPort } from '@permitzip/bim-editor-host'
 import {
@@ -207,7 +207,7 @@ describe('SiteContextImportDialog', () => {
       radiusM: 150,
       layers: ['buildings', 'terrain', 'imagery'],
       elevationMm: 12000,
-    })
+    }, { signal: expect.any(AbortSignal) })
 
     expect(within(preview).getByTestId('site-context-preview-buildings')).toHaveTextContent(
       '2 buildings',
@@ -290,6 +290,115 @@ describe('SiteContextImportDialog', () => {
     expect(within(preview).getByTestId('site-context-preview-provider')).toHaveTextContent(
       'local-synthetic',
     )
+    expect(screen.getByTestId('site-context-apply')).toBeDisabled()
+    expect(screen.getByTestId('site-context-preview')).toHaveTextContent(/preview only/i)
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { provider: 'local-synthetic' },
+    { provider: 'osm-overpass+local-synthetic' },
+    { provider: 'demo', previewOnly: true },
+  ])('keeps simulated or mixed HTTP 200 data read-only ($provider)', async (source) => {
+    const onApply = jest.fn()
+    const port = { fetchContext: async () => makeJsonAnswer({ ...MOCK_PROVIDER_BUNDLE, ...source }) }
+    render(<SiteContextImportDialog siteContextPort={port} onApply={onApply} />)
+    openSiteContextDialog()
+    fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+    expect(await screen.findByTestId('site-context-preview')).toHaveTextContent(/preview only/i)
+    const apply = screen.getByTestId('site-context-apply')
+    expect(apply).toBeDisabled()
+    fireEvent.click(apply)
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it.each(['lat', 'lon', 'north', 'radius', 'layer-buildings', 'layer-terrain', 'layer-imagery', 'cancel'])(
+    'drops a fetched preview when changing %s',
+    async (field) => {
+      const onApply = jest.fn()
+      const port = { fetchContext: async () => makeJsonAnswer(MOCK_PROVIDER_BUNDLE) }
+      render(<SiteContextImportDialog siteContextPort={port} onApply={onApply} />)
+      openSiteContextDialog()
+      fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+      await screen.findByTestId('site-context-preview')
+      expect(screen.getByTestId('site-context-apply')).toBeEnabled()
+      const input = screen.getByTestId(`site-context-${field}`)
+      if (field === 'cancel') {
+        fireEvent.click(input)
+        openSiteContextDialog()
+      } else if (field.startsWith('layer-')) {
+        fireEvent.click(input)
+      } else {
+        fireEvent.change(input, { target: { value: '25' } })
+      }
+      expect(screen.queryByTestId('site-context-preview')).toBeNull()
+      expect(screen.getByTestId('site-context-apply')).toBeDisabled()
+      expect(onApply).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps manual GeoJSON usable without carrying over simulated layers after a missing endpoint', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = jest.fn().mockResolvedValue(makeJsonAnswer({}, 404))
+    try {
+      const onApply = jest.fn<void, [SiteContextApplyPayload]>()
+      render(<SiteContextImportDialog onApply={onApply} />)
+      openSiteContextDialog()
+      fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+      expect(await screen.findByTestId('site-context-fetch-error')).toHaveTextContent('HTTP 404')
+      expect(screen.getByTestId('site-context-apply')).toBeDisabled()
+      activateTab('site-context-tab-geojson')
+      fireEvent.change(screen.getByTestId('site-context-geojson-input'), { target: { value: SAMPLE_IMPORT_GEOJSON } })
+      fireEvent.click(screen.getByTestId('site-context-apply'))
+      expect(onApply).toHaveBeenCalledTimes(1)
+      const payload = onApply.mock.calls[0]?.[0]
+      expect(payload?.visualContextPatch.surroundingMassing).toHaveLength(2)
+      expect(payload?.visualContextPatch.imageryDrape).toBeUndefined()
+      expect(payload?.demGrid).toBeUndefined()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('cancels a pending HTTP fetch on layer edits and ignores its late response', async () => {
+    const original = globalThis.fetch
+    let finish!: (answer: EditorDataAnswer) => void
+    const pending = new Promise<EditorDataAnswer>((resolve) => { finish = resolve })
+    const request = jest.fn().mockReturnValue(pending)
+    globalThis.fetch = request
+    try {
+      const onApply = jest.fn()
+      render(<SiteContextImportDialog onApply={onApply} />)
+      openSiteContextDialog()
+      fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+      const signal = request.mock.calls[0]?.[1]?.signal as AbortSignal
+      expect(signal.aborted).toBe(false)
+      fireEvent.click(screen.getByTestId('site-context-layer-terrain'))
+      expect(signal.aborted).toBe(true)
+      await act(async () => finish(makeJsonAnswer(MOCK_PROVIDER_BUNDLE)))
+      expect(screen.queryByTestId('site-context-preview')).toBeNull()
+      expect(screen.getByTestId('site-context-apply')).toBeDisabled()
+      expect(onApply).not.toHaveBeenCalled()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('ignores late results across a controlled close and new fetch even if the host ignores cancellation', async () => {
+    let finish!: (answer: EditorDataAnswer) => void
+    const pending = new Promise<EditorDataAnswer>((resolve) => { finish = resolve })
+    const fetchContext = jest.fn().mockReturnValueOnce(pending).mockResolvedValue(makeJsonAnswer(MOCK_PROVIDER_BUNDLE))
+    const props = { siteContextPort: { fetchContext }, onApply: jest.fn() }
+    const { rerender } = render(<SiteContextImportDialog {...props} open />)
+    fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+    rerender(<SiteContextImportDialog {...props} open={false} />)
+    rerender(<SiteContextImportDialog {...props} open />)
+    fireEvent.click(screen.getByTestId('site-context-fetch-btn'))
+    expect(await screen.findByTestId('site-context-preview-provider')).toHaveTextContent('osm-overture')
+    await act(async () => finish(makeJsonAnswer({ ...MOCK_PROVIDER_BUNDLE, provider: 'stale' })))
+    expect(screen.getByTestId('site-context-preview-provider')).toHaveTextContent('osm-overture')
+    fireEvent.click(screen.getByTestId('site-context-apply'))
+    expect(props.onApply).toHaveBeenCalledTimes(1)
   })
 
   it('imports pasted GeoJSON building footprints with exclusion radius filtering and applies them', async () => {

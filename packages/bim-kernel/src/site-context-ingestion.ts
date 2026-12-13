@@ -75,6 +75,8 @@ export interface SiteContextImageryPayload {
 
 /** Normalized payload returned by an `EditorSiteContextPort` / `/api/site-context` host endpoint. */
 export interface SiteContextProviderBundle {
+  /** True if any layer is simulated. A preview must never become existing site conditions. */
+  readonly previewOnly?: boolean;
   readonly buildingsGeoJson?: unknown;
   readonly demGrid?: DemElevationGrid;
   readonly imagery?: SiteContextImageryPayload;
@@ -629,6 +631,7 @@ export function generateSyntheticSiteContextBundle(
     ...(buildingsGeoJson ? { buildingsGeoJson } : {}),
     ...(demGrid ? { demGrid } : {}),
     ...(imagery ? { imagery } : {}),
+    previewOnly: true,
     provider: "local-synthetic",
     attribution: "Synthetic local georeferenced site context (offline fallback)",
   };

@@ -345,6 +345,7 @@ describe("site-context geodetic transforms and civil TIN ingestion", () => {
 
     const bundle: SiteContextProviderBundle = generateSyntheticSiteContextBundle(origin, 120);
     expect(bundle.provider).toBe("local-synthetic");
+    expect(bundle.previewOnly).toBe(true);
     expect(bundle.attribution).toBeTruthy();
     expect(bundle.buildingsGeoJson).toBeDefined();
     expect(bundle.demGrid).toBeDefined();
