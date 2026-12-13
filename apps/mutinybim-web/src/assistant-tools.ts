@@ -345,11 +345,32 @@ export interface AssistantTools {
   close(): Promise<void>;
 }
 
+/** Run work in order for each key. A failed operation still releases the next one. */
+function keyedQueue() {
+  const pending = new Map<string, Promise<void>>();
+  return function enqueue<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = pending.get(key) ?? Promise.resolve();
+    const next = before.then(work);
+    const settled = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    pending.set(key, settled);
+    void settled.then(() => {
+      if (pending.get(key) === settled) pending.delete(key);
+    });
+    return next;
+  };
+}
+
 export function createAssistantTools(options: AssistantToolsOptions): AssistantTools {
   const { auth, db, approvals } = options;
   const origin = auth.origin;
   const allowedHost = new URL(origin).host;
   const sessions = new Map<string, Session>();
+  const prepareSession = keyedQueue();
+  /** One forwarded script run (or landing) at a time per person, like their runs here. */
+  const inTurn = keyedQueue();
   const registrations = new Map<string, { count: number; until: number }>();
   let closing = false;
 
@@ -738,22 +759,6 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     }
   });
 
-  /** One forwarded script run (or landing) at a time per person, like their runs here. */
-  const forwardQueues = new Map<string, Promise<unknown>>();
-  function inTurn<T>(userId: string, work: () => Promise<T>): Promise<T> {
-    const before = forwardQueues.get(userId) ?? Promise.resolve();
-    const next = before.then(work, work);
-    const settled = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    forwardQueues.set(userId, settled);
-    void settled.then(() => {
-      if (forwardQueues.get(userId) === settled) forwardQueues.delete(userId);
-    });
-    return next;
-  }
-
   /** The words an assistant reads for linked models, or why there are none (never fails the session). */
   async function linkedLine(person: UserRow): Promise<string> {
     if (!options.linked) return "";
@@ -957,23 +962,30 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       }
     }
     const abort = new AbortController();
-    let known = sessionId ? sessions.get(sessionId) : undefined;
-    // Another person's session id is the same as an unknown one.
-    if (known && known.userId !== signedIn.user.id) known = undefined;
-    if (sessionId && !known) known = (await restore(sessionId, signedIn)) ?? undefined;
-    if (sessionId && !known) return rpcError(res, 404, -32001, "That session ended or isn't yours. Start a new one.");
-    if (known) {
-      const nowMs = Date.now();
-      known.lastSeen = nowMs;
-      const turnedOn = familiesTurnedOn(body).filter((f) => known?.row && !known.row.families.includes(f));
-      if (known.row && turnedOn.length > 0) {
-        known.row = { ...known.row, families: [...known.row.families, ...turnedOn], last_seen_at: nowMs };
-        await db.saveAssistantSession(known.row);
-        known.touched = nowMs;
-      } else if (known.row && nowMs - known.touched > SESSION_TOUCH_MS) {
-        await db.touchAssistantSession(known.row.id, nowMs);
-        known.touched = nowMs;
-      }
+    if (sessionId) {
+      // Concurrent first requests must share one restored server. Order whole-row
+      // saves too, so an earlier family list can't overwrite a later one.
+      const known = await prepareSession(sessionId, async () => {
+        const session = sessions.get(sessionId) ?? await restore(sessionId, signedIn);
+        if (!session || session.userId !== signedIn.user.id || session.grantId !== signedIn.grantId) return null;
+        const nowMs = Date.now();
+        session.lastSeen = nowMs;
+        const row = session.row;
+        if (!row) return session;
+        const turnedOn = familiesTurnedOn(body).filter((f) => !row.families.includes(f));
+        if (turnedOn.length > 0) {
+          const updated = { ...row, families: [...row.families, ...turnedOn], last_seen_at: nowMs };
+          await db.saveAssistantSession(updated);
+          session.row = updated;
+          session.touched = nowMs;
+        } else if (nowMs - session.touched > SESSION_TOUCH_MS) {
+          await db.touchAssistantSession(row.id, nowMs);
+          session.touched = nowMs;
+        }
+        return session;
+      });
+      if (!known) return rpcError(res, 404, -32001, "That session ended or isn't yours. Start a new one.");
+      // An approval response must be able to reach a tool call that is still running.
       return sendWeb(res, await known.transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body }), abort);
     }
     if (method !== "POST") return rpcError(res, 400, -32000, "No session: start with an initialize request.");
