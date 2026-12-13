@@ -1298,7 +1298,7 @@ export function DrawingCanvas({ target, model, privatePartPositionPreview, histo
         }
         return
       }
-      if (e.key === 'Escape' && draftInput.cancel()) return
+      if (e.key === 'Escape' && !e.defaultPrevented && draftInput.cancel()) return
       if (e.key === 'F8') {
         e.preventDefault()
         draft.setSettings({ ...draft.settings, ortho: !draft.settings.ortho, ...(draft.settings.ortho ? {} : { polarDeg: null }) })
@@ -1313,7 +1313,7 @@ export function DrawingCanvas({ target, model, privatePartPositionPreview, histo
         }
         return
       }
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (cancelMarkupSession()) return
         if (tabPreview) {
           setTabPreview(null)

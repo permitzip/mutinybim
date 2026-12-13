@@ -56,6 +56,7 @@ import type { CellValue, ColumnId, ColumnValues, RowGroup, RowHighlight, RowKey,
 
 /** What the engine reads: elements (connections and settings are optional; network relationships read connections through their providers, and display units follow settings.units when no explicit profile is set). */
 export type ScheduleModel = Pick<ModelState, "elements"> & {
+  readonly modelId?: ModelState["modelId"];
   readonly connections?: ModelState["connections"];
   readonly settings?: ModelState["settings"];
 };
