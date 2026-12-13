@@ -1,3 +1,4 @@
+import { sha256HexOf } from "./authorship/canonical";
 import type {
   SiteContextMassing,
   SiteElement,
@@ -89,8 +90,17 @@ export function mergeSiteMassing(
   existing: readonly SiteContextMassing[],
   incoming: readonly SiteContextMassing[],
 ): SiteContextMassing[] {
-  const replacing = new Set(incoming.map((item) => item.id));
-  return [...existing.filter((item) => !replacing.has(item.id)), ...incoming];
+  const slots = new Map(existing.map((item, index) => [item.id, index]));
+  const merged = [...existing];
+  for (const item of incoming) {
+    const slot = slots.get(item.id);
+    if (slot === undefined) merged.push(item);
+    else {
+      merged[slot] = item;
+      slots.delete(item.id); // Keep duplicate incoming ids visible to command validation.
+    }
+  }
+  return merged;
 }
 
 /** Options controlling GeoJSON footprint ingestion into `SiteContextMassing[]`. */
@@ -105,7 +115,7 @@ export interface IngestMassingGeoJsonOptions {
   readonly excludeRadiusMm?: number;
   /** Optional default registered material id for ingested massing blocks. */
   readonly defaultMaterialId?: string;
-  /** Optional ID prefix (default `"ctx-bldg"`). */
+  /** Optional ID prefix (default `"ctx-mass"`). */
   readonly idPrefix?: string;
 }
 
@@ -308,7 +318,36 @@ function parseLengthMmFromTag(raw: unknown): number | null {
   return val * 1000;
 }
 
-function extractRingLocalMm(rawRing: unknown, origin: SiteGeoOrigin): Vec2[] | null {
+// Preserve provider keys and ordinary GIS ids, including numbered MultiPolygon parts.
+// Reserve their encodings and old anonymous sequence numbers so a lookalike id
+// cannot silently replace an unrelated building. Colons never occurred in old keys.
+function featureKey(id: string | number, part: number | undefined): string {
+  const suffix = part === undefined ? "" : `-${part}`;
+  if (typeof id === "string") {
+    const osm = /^(way|relation)\/\d+$/.test(id);
+    const key = (osm ? id.replace("/", "-") : id) + suffix;
+    const reserved = /^(way|relation)-\d+(-\d+)?$/.test(key) || /(^|-)[1-9]\d*$/.test(id);
+    if (osm || (/^[a-zA-Z0-9_-]+$/.test(id) && !reserved)) return key;
+  }
+  return `id:${sha256HexOf(JSON.stringify(id))}${suffix}`;
+}
+
+// Anonymous footprints follow their WGS84 exterior, independent of the project
+// transform, file order, ring start or winding. A changed footprint needs an
+// explicit feature id to update the previous geometry.
+function ringKey(vertices: string[]): string {
+  if (vertices[0] === vertices[vertices.length - 1]) vertices.pop();
+  let start = 0;
+  for (let i = 1; i < vertices.length; i++) {
+    if (vertices[i]! < vertices[start]!) start = i;
+  }
+  const ordered = [...vertices.slice(start), ...vertices.slice(0, start)];
+  const forward = ordered.join(",");
+  const reverse = [ordered[0], ...ordered.slice(1).reverse()].join(",");
+  return `ring:${sha256HexOf(forward < reverse ? forward : reverse)}`;
+}
+
+function extractRingLocalMm(rawRing: unknown, origin: SiteGeoOrigin, vertices?: string[]): Vec2[] | null {
   if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
   const pts: Vec2[] = [];
   for (const coord of rawRing) {
@@ -316,6 +355,7 @@ function extractRingLocalMm(rawRing: unknown, origin: SiteGeoOrigin): Vec2[] | n
     const lon = Number(coord[0]);
     const lat = Number(coord[1]);
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    vertices?.push(JSON.stringify([lon, lat]));
     const local = wgs84ToLocalSiteMm(lat, lon, origin);
     const prev = pts[pts.length - 1];
     if (prev && Math.hypot(local.x - prev.x, local.y - prev.y) < 10) continue;
@@ -382,7 +422,6 @@ export function ingestSiteMassingGeoJson(
   const baseOriginX = origin.basePointMm?.x ?? 0;
   const baseOriginY = origin.basePointMm?.y ?? 0;
 
-  let seq = 0;
   for (const item of rawFeatures) {
     if (!item || typeof item !== "object") continue;
     const feature = item as Record<string, unknown>;
@@ -428,17 +467,21 @@ export function ingestSiteMassingGeoJson(
 
     const rawLabel = props.name ?? props.label ?? props["addr:housenumber"];
     const label = typeof rawLabel === "string" && rawLabel.trim().length > 0 ? rawLabel.trim() : undefined;
-    const baseId = feature.id !== undefined && feature.id !== null
-      ? `${idPrefix}-${String(feature.id).replace(/[^a-zA-Z0-9_-]+/g, "-")}`
-      : `${idPrefix}-${++seq}`;
+    const sourceId = typeof feature.id === "string" || (typeof feature.id === "number" && Number.isFinite(feature.id))
+      ? feature.id : undefined;
 
     for (let ri = 0; ri < exteriorRings.length; ri++) {
-      const ring = extractRingLocalMm(exteriorRings[ri], origin);
+      const vertices: string[] | undefined = sourceId === undefined ? [] : undefined;
+      const ring = extractRingLocalMm(exteriorRings[ri], origin, vertices);
       if (!ring) continue;
       const c = polygonCentroid(ring);
       const distMm = Math.hypot(c.x - baseOriginX, c.y - baseOriginY);
       if (excludeRadiusMm > 0 && distMm < excludeRadiusMm) continue;
-      const id = exteriorRings.length > 1 ? `${baseId}-${ri + 1}` : baseId;
+      const key = sourceId === undefined
+        ? ringKey(vertices!)
+        : featureKey(sourceId, exteriorRings.length > 1 ? ri + 1 : undefined);
+      const candidate = `${idPrefix}-${key}`;
+      const id = candidate.length <= 120 ? candidate : `ctx-mass-long:${sha256HexOf(JSON.stringify([idPrefix, key]))}`;
       candidates.push({
         distMm,
         massing: {
