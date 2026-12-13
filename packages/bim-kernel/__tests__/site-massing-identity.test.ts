@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { ingestSiteMassingGeoJson, mergeSiteMassing } from "../src/site-context-ingestion";
+import { ingestSiteMassingGeoJson, mergeSiteMassing, prepareSiteMassingImport } from "../src/site-context-ingestion";
 
 const origin = { latitudeDeg: 40, longitudeDeg: -74 };
 const ring = (x: number) => [[x, 40], [x + 0.0001, 40], [x, 40.0001], [x, 40]];
@@ -9,6 +9,12 @@ const feature = (id: string | number | undefined, x = -74) => ({
   geometry: { type: "Polygon", coordinates: [ring(x)] },
 });
 const one = (id: string | number | undefined, x?: number) => ingestSiteMassingGeoJson(feature(id, x), origin)[0]!;
+
+const multi = (id: string | number, parts: number) => ({
+  type: "Feature",
+  id,
+  geometry: { type: "MultiPolygon", coordinates: Array.from({ length: parts }, (_, i) => [ring(-74 + i * 0.002)]) },
+});
 
 describe("site massing identity", () => {
   it("updates existing slots, appends new footprints in source order and leaves duplicates visible for validation", () => {
@@ -46,6 +52,43 @@ describe("site massing identity", () => {
     expect(mergeSiteMassing([legacy], items)).toEqual([legacy, ...items]);
     const moved = one("building/a", -73.999);
     expect(mergeSiteMassing(items, [moved])).toEqual([moved, ...items.slice(1)]);
+  });
+
+  it.each(["campus", "way/42", "building/a", 12, "x".repeat(150)])("refuses single/multipart ambiguity for %s", (id) => {
+    const single = prepareSiteMassingImport(feature(id), origin);
+    const pair = prepareSiteMassingImport(multi(id, 2), origin);
+    const three = prepareSiteMassingImport(multi(id, 3), origin);
+    expect(() => mergeSiteMassing(three.massing, pair.massing, pair.sources)).toThrow(/unmatched footprint/);
+    expect(() => mergeSiteMassing(pair.massing, single.massing, single.sources)).toThrow(/unmatched footprint/);
+    expect(() => mergeSiteMassing(single.massing, pair.massing, pair.sources)).toThrow(/unmatched footprint/);
+    expect(mergeSiteMassing(pair.massing, pair.massing, pair.sources)).toEqual(pair.massing);
+  });
+
+  it("keeps long single ids stable and detects even a sparse saved multipart suffix", () => {
+    const id = "x".repeat(150);
+    const single = prepareSiteMassingImport(feature(id), origin);
+    expect(single.massing[0]!.id).toBe("ctx-mass-long:d88adf42ba18a9886ed87ce1712f0275883b3e2e5ea7ff873b430bb61617dfac");
+    const partial = prepareSiteMassingImport(multi(id, 3), origin, { excludeRadiusMm: 250_000 });
+    expect(partial.massing.map((m) => m.id)).toEqual([`${single.massing[0]!.id}-3`]);
+    expect(() => mergeSiteMassing(partial.massing, single.massing, single.sources)).toThrow(/unmatched footprint/);
+  });
+
+  it("distinguishes a removed part from radius filtering or truncation", () => {
+    const input = multi("campus", 3);
+    const saved = ingestSiteMassingGeoJson(input, origin);
+    const smaller = prepareSiteMassingImport(multi("campus", 2), origin);
+    expect(() => mergeSiteMassing(saved, smaller.massing, smaller.sources)).toThrow(/campus-3/);
+    for (const options of [{ maxFootprints: 1 }, { excludeRadiusMm: 20_000 }]) {
+      const subset = prepareSiteMassingImport(input, origin, options);
+      expect(subset.massing.length).toBeLessThan(3);
+      expect(mergeSiteMassing(saved, subset.massing, subset.sources)).toEqual(saved);
+    }
+  });
+
+  it("never groups anonymous rings, legacy numbers or provider lookalikes by suffix", () => {
+    const existing = [one(undefined), { ...one("old"), id: "ctx-mass-1" }, one("way/42"), one("campus-1")];
+    const addition = prepareSiteMassingImport([feature("campus"), feature("way"), feature(1)], origin);
+    expect(mergeSiteMassing(existing, addition.massing, addition.sources)).toEqual([...existing, ...addition.massing]);
   });
 
   it("retains established OSM and multipart ids without aliasing single-feature suffixes", () => {

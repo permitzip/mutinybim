@@ -85,11 +85,36 @@ export interface SiteContextProviderBundle {
   readonly provider?: string;
 }
 
+/** Transient GeoJSON identity. Never infer a source from a label or delete a saved footprint. */
+export interface SiteMassingSource {
+  readonly incompatibleIds: readonly string[];
+  readonly partPrefix: string;
+  readonly overflowPrefix?: string;
+  readonly partCount: number;
+}
+
 /** Re-imported footprints supersede matching ids while unrelated context remains in place. */
 export function mergeSiteMassing(
   existing: readonly SiteContextMassing[],
   incoming: readonly SiteContextMassing[],
+  sources: readonly SiteMassingSource[] = [],
 ): SiteContextMassing[] {
+  // A single Polygon and the numbered parts of a MultiPolygon do not share
+  // slots. Reject an ambiguous merge before it leaves obsolete parts behind.
+  const counts = new Map<string, number>();
+  for (const source of sources) {
+    counts.set(source.partPrefix, source.partCount);
+    if (source.overflowPrefix) counts.set(source.overflowPrefix, source.partCount);
+  }
+  const incompatible = new Set(sources.flatMap((source) => source.incompatibleIds));
+  for (const { id } of existing) {
+    const split = id.lastIndexOf("-") + 1;
+    const count = counts.get(id.slice(0, split));
+    const part = id.slice(split);
+    if (incompatible.has(id) || (count && /^[1-9]\d*$/.test(part) && (count === 1 || Number(part) > count))) {
+      throw new Error(`Import would leave an unmatched footprint "${id}". Review the feature's parts before replacing site context.`);
+    }
+  }
   const slots = new Map(existing.map((item, index) => [item.id, index]));
   const merged = [...existing];
   for (const item of incoming) {
@@ -332,6 +357,15 @@ function featureKey(id: string | number, part: number | undefined): string {
   return `id:${sha256HexOf(JSON.stringify(id))}${suffix}`;
 }
 
+function longFootprintId(prefix: string, key: string): string {
+  return `ctx-mass-long:${sha256HexOf(JSON.stringify([prefix, key]))}`;
+}
+
+function footprintId(prefix: string, key: string): string {
+  const candidate = `${prefix}-${key}`;
+  return candidate.length <= 120 ? candidate : longFootprintId(prefix, key);
+}
+
 // Anonymous footprints follow their WGS84 exterior, independent of the project
 // transform, file order, ring start or winding. A changed footprint needs an
 // explicit feature id to update the previous geometry.
@@ -394,6 +428,15 @@ export function ingestSiteMassingGeoJson(
   origin: SiteGeoOrigin,
   opts?: IngestMassingGeoJsonOptions,
 ): readonly SiteContextMassing[] {
+  return prepareSiteMassingImport(geojson, origin, opts).massing;
+}
+
+/** Keep source cardinality separate from the filtered preview and the persisted command. */
+export function prepareSiteMassingImport(
+  geojson: unknown,
+  origin: SiteGeoOrigin,
+  opts?: IngestMassingGeoJsonOptions,
+): { readonly massing: readonly SiteContextMassing[]; readonly sources: readonly SiteMassingSource[] } {
   const defaultHeightMm = opts?.defaultHeightMm ?? 9000;
   const floorHeightMm = opts?.floorHeightMm ?? 3600;
   const maxFootprints = Math.max(1, Math.min(2000, opts?.maxFootprints ?? 250));
@@ -416,6 +459,7 @@ export function ingestSiteMassingGeoJson(
 
   interface Candidate {
     readonly massing: SiteContextMassing;
+    readonly source?: SiteMassingSource;
     readonly distMm: number;
   }
   const candidates: Candidate[] = [];
@@ -470,6 +514,19 @@ export function ingestSiteMassingGeoJson(
     const sourceId = typeof feature.id === "string" || (typeof feature.id === "number" && Number.isFinite(feature.id))
       ? feature.id : undefined;
 
+    // The part count comes from the original geometry, before distance, radius
+    // and count filters. The encoder also distinguishes OSM and reserved ids.
+    let source: SiteMassingSource | undefined;
+    if (sourceId !== undefined) {
+      const partKey = featureKey(sourceId, 1).slice(0, -2);
+      const partPrefix = `${idPrefix}-${partKey}-`;
+      // Only hash an overflowing base. Keep the part number visible, even when
+      // the only saved part was selected by a radius filter. Reserve 10 digits.
+      const overflowPrefix = partPrefix.length + 10 > 120 ? `${longFootprintId(idPrefix, partKey)}-` : undefined;
+      const incompatibleIds = exteriorRings.length > 1 ? [footprintId(idPrefix, featureKey(sourceId, undefined))] : [];
+      if (partPrefix.length + 1 > 120) incompatibleIds.push(footprintId(idPrefix, `${partKey}-1`));
+      source = { partPrefix, overflowPrefix, partCount: exteriorRings.length, incompatibleIds };
+    }
     for (let ri = 0; ri < exteriorRings.length; ri++) {
       const vertices: string[] | undefined = sourceId === undefined ? [] : undefined;
       const ring = extractRingLocalMm(exteriorRings[ri], origin, vertices);
@@ -477,12 +534,11 @@ export function ingestSiteMassingGeoJson(
       const c = polygonCentroid(ring);
       const distMm = Math.hypot(c.x - baseOriginX, c.y - baseOriginY);
       if (excludeRadiusMm > 0 && distMm < excludeRadiusMm) continue;
-      const key = sourceId === undefined
-        ? ringKey(vertices!)
-        : featureKey(sourceId, exteriorRings.length > 1 ? ri + 1 : undefined);
-      const candidate = `${idPrefix}-${key}`;
-      const id = candidate.length <= 120 ? candidate : `ctx-mass-long:${sha256HexOf(JSON.stringify([idPrefix, key]))}`;
+      const id = source && source.partCount > 1
+        ? `${source.partPrefix.length + String(ri + 1).length > 120 ? source.overflowPrefix : source.partPrefix}${ri + 1}`
+        : footprintId(idPrefix, sourceId === undefined ? ringKey(vertices!) : featureKey(sourceId, undefined));
       candidates.push({
+        source,
         distMm,
         massing: {
           id,
@@ -497,7 +553,10 @@ export function ingestSiteMassingGeoJson(
   }
 
   candidates.sort((a, b) => a.distMm - b.distMm || a.massing.id.localeCompare(b.massing.id));
-  return candidates.slice(0, maxFootprints).map((c) => c.massing);
+  const selected = candidates.slice(0, maxFootprints);
+  const sources = new Set<SiteMassingSource>();
+  for (const item of selected) if (item.source) sources.add(item.source);
+  return { massing: selected.map((c) => c.massing), sources: [...sources] };
 }
 
 /**
