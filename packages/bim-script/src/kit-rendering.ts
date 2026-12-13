@@ -1684,7 +1684,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       (model) => siteOf(model).visualContext ?? {},
     );
     const saved = existing.surroundingMassing ?? [];
-    const mergedMassing = opts?.replace ? ingested : mergeSiteMassing(saved, ingested, sources);
+    const mergedMassing = mergeSiteMassing(opts?.replace ? [] : saved, ingested, sources);
     if (canonicalJson(mergedMassing.map(normalizeSiteMassing)) !== canonicalJson(saved)) {
       ctx.edit({
         type: "set_site_visual_context",

@@ -1014,6 +1014,31 @@ describe("bim-script rendering kit", () => {
       expect(uv).toEqual({ scaleU: 2, scaleV: 1.5, offsetU: 0.25, offsetV: -0.1, rotationDeg: 90 });
     });
 
+    it("checks conflicting source part counts even when replacing all existing buildings", async () => {
+      const origin = { latitudeDeg: 37.5407, longitudeDeg: -77.436 };
+      const ring = [[-77.436, 37.541], [-77.435, 37.541], [-77.435, 37.542], [-77.436, 37.541]];
+      const other = ring.map(([x, y]) => [x! + 0.002, y]);
+      const script = defineScript({
+        kind: "layout",
+        reads: { kinds: ["site"] },
+        parameters: {},
+        run(ctx) {
+          rendering.importSiteBuildingsGeoJson(ctx, {
+            type: "FeatureCollection",
+            features: [
+              { type: "Feature", id: "campus", geometry: { type: "Polygon", coordinates: [ring] } },
+              { type: "Feature", id: "campus", geometry: { type: "MultiPolygon", coordinates: [[ring], [other]] } },
+            ],
+          }, { origin, replace: true });
+        },
+      });
+      await expect(runScript(script, {
+        slice: sliceModel(emptyModel(), script.manifest.reads, [], [...FEATURES, ...Object.values(PROTOCOL_FEATURES)]),
+        values: {},
+        scriptHash: "sha256:site-conflicting-parts",
+      })).rejects.toThrow(/conflicting part counts/);
+    });
+
     it("ingests GeoJSON footprints, DEM grids, and georeferenced imagery via rendering site-context helpers", async () => {
       const origin = { latitudeDeg: 37.5407, longitudeDeg: -77.436, elevationMm: 45_000, trueNorthDeg: 15 };
       const bundle = generateSyntheticSiteContextBundle(origin, 100);
