@@ -35,7 +35,7 @@ export function siteContextImportCommand(site: SiteFrame, payload: SiteContextAp
   // Omitted layers are preserved by set_site_visual_context, including decals and scatter.
   const { imageryDrape, surroundingMassing } = payload.visualContextPatch
   const massing = surroundingMassing?.length
-    ? mergeSiteMassing(site.visualContext?.surroundingMassing ?? [], surroundingMassing)
+    ? mergeSiteMassing(site.visualContext?.surroundingMassing ?? [], surroundingMassing, payload.massingSources)
     : undefined
   const newMassing = massing && canonicalJson(massing.map(normalizeSiteMassing)) !== canonicalJson(site.visualContext?.surroundingMassing ?? [])
   const newDrape = imageryDrape && canonicalJson(normalizeSiteDrape(imageryDrape)) !== canonicalJson(site.visualContext?.imageryDrape ?? null)

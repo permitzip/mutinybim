@@ -31,7 +31,7 @@ import {
   siteOriginFromElement,
   buildSiteImageryDrapeFromGeoBounds,
   ingestDemGridToLocalPoints,
-  ingestSiteMassingGeoJson,
+  prepareSiteMassingImport,
   mergeSiteMassing,
   solarPositionForSite,
   spaceOutlines,
@@ -1668,7 +1668,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     opts?: ImportSiteBuildingsGeoJsonOptions,
   ): { readonly count: number; readonly ids: readonly string[] } {
     const origin = resolveGeoOrigin(opts?.origin, "rendering.importSiteBuildingsGeoJson");
-    const ingested = ingestSiteMassingGeoJson(geojson, origin, {
+    const { massing: ingested, sources } = prepareSiteMassingImport(geojson, origin, {
       ...(opts?.defaultHeight ? { defaultHeightMm: measureIn(opts.defaultHeight, "mm") } : {}),
       ...(opts?.floorHeight ? { floorHeightMm: measureIn(opts.floorHeight, "mm") } : {}),
       ...(opts?.excludeRadius ? { excludeRadiusMm: measureIn(opts.excludeRadius, "mm") } : {}),
@@ -1680,7 +1680,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       "rendering.importSiteBuildingsGeoJson",
       (model) => siteOf(model).visualContext ?? {},
     );
-    const mergedMassing = opts?.replace ? ingested : mergeSiteMassing(existing.surroundingMassing ?? [], ingested);
+    const mergedMassing = opts?.replace ? ingested : mergeSiteMassing(existing.surroundingMassing ?? [], ingested, sources);
     ctx.edit({
       type: "set_site_visual_context",
       imageryDrape: existing.imageryDrape ?? null,

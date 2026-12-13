@@ -5,7 +5,8 @@ import { Check, CircleAlert, Download, Globe, Layers, MapPin } from 'lucide-reac
 import {
   buildSiteImageryDrapeFromGeoBounds,
   generateSyntheticSiteContextBundle,
-  ingestSiteMassingGeoJson,
+  prepareSiteMassingImport,
+  type SiteMassingSource,
   normalizeAngleDeg,
   normalizeSiteLocation,
   type DemElevationGrid,
@@ -38,6 +39,7 @@ import { Textarea } from '../../ui/textarea'
 
 /** Payload emitted when the user applies fetched or imported site context to the model. */
 export interface SiteContextApplyPayload {
+  readonly massingSources?: readonly SiteMassingSource[]
   readonly latitudeDeg: number
   readonly longitudeDeg: number
   readonly trueNorthDeg: number
@@ -81,6 +83,7 @@ export interface SiteContextImportDialogProps {
 type SiteContextTabId = 'fetch' | 'geojson'
 
 interface FetchedSiteContextPreview {
+  readonly massingSources?: readonly SiteMassingSource[]
   readonly surroundingMassing?: readonly SiteContextMassing[]
   readonly demGrid?: DemElevationGrid
   readonly imageryDrape?: SiteVisualContext['imageryDrape']
@@ -92,7 +95,7 @@ interface FetchedSiteContextPreview {
 type GeoJsonParseState =
   | { readonly status: 'empty'; readonly massing: readonly SiteContextMassing[]; readonly error: null }
   | { readonly status: 'error'; readonly massing: readonly SiteContextMassing[]; readonly error: string }
-  | { readonly status: 'valid'; readonly massing: readonly SiteContextMassing[]; readonly error: null }
+  | { readonly status: 'valid'; readonly sources: readonly SiteMassingSource[]; readonly massing: readonly SiteContextMassing[]; readonly error: null }
 
 const DEFAULT_LATITUDE_DEG = 40.7128
 const DEFAULT_LONGITUDE_DEG = -74.006
@@ -365,9 +368,9 @@ export function SiteContextImportDialog({
   const fetchedPreview = useMemo<FetchedSiteContextPreview | null>(() => {
     if (!fetchedRecord || !parsedOrigin) return null
     const bundle = fetchedRecord
-    const surroundingMassing =
+    const buildings =
       includeBuildings && bundle.buildingsGeoJson !== undefined
-        ? ingestSiteMassingGeoJson(bundle.buildingsGeoJson, parsedOrigin)
+        ? prepareSiteMassingImport(bundle.buildingsGeoJson, parsedOrigin)
         : undefined
     const demGrid = includeTerrain && bundle.demGrid ? bundle.demGrid : undefined
     const imageryDrape =
@@ -381,7 +384,7 @@ export function SiteContextImportDialog({
         : undefined
     const attribution = bundle.attribution ?? bundle.provider
     return {
-      ...(surroundingMassing !== undefined ? { surroundingMassing } : {}),
+      ...(buildings ? { surroundingMassing: buildings.massing, massingSources: buildings.sources } : {}),
       ...(demGrid !== undefined ? { demGrid } : {}),
       ...(imageryDrape !== undefined ? { imageryDrape } : {}),
       ...(attribution !== undefined ? { attribution } : {}),
@@ -419,7 +422,7 @@ export function SiteContextImportDialog({
         error: 'Expected a GeoJSON FeatureCollection, Feature, Polygon, or MultiPolygon.',
       }
     }
-    const massing = ingestSiteMassingGeoJson(parsed, parsedOrigin, {
+    const { massing, sources } = prepareSiteMassingImport(parsed, parsedOrigin, {
       excludeRadiusMm: parsedExcludeRadiusM * 1000,
     })
     if (massing.length === 0) {
@@ -430,7 +433,7 @@ export function SiteContextImportDialog({
           'No Polygon or MultiPolygon building footprints remained after applying the exclusion radius.',
       }
     }
-    return { status: 'valid', massing, error: null }
+    return { status: 'valid', massing, sources, error: null }
   }, [geojsonInput, parsedOrigin, parsedExcludeRadiusM])
 
   const handleFetchContext = async () => {
@@ -528,6 +531,7 @@ export function SiteContextImportDialog({
           ? { elevationMm: parsedOrigin.elevationMm }
           : {}),
         visualContextPatch,
+        massingSources: fetchedPreview.massingSources,
         ...(fetchedPreview.demGrid !== undefined ? { demGrid: fetchedPreview.demGrid } : {}),
         ...(fetchedPreview.attribution !== undefined
           ? { attribution: fetchedPreview.attribution }
@@ -542,6 +546,7 @@ export function SiteContextImportDialog({
         ...(parsedOrigin.elevationMm !== undefined
           ? { elevationMm: parsedOrigin.elevationMm }
           : {}),
+        massingSources: geojsonParse.sources,
         visualContextPatch: {
           surroundingMassing: geojsonParse.massing,
         },
