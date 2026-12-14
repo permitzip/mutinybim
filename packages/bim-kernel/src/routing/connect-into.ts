@@ -319,6 +319,30 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
         });
       }
     }
+    // A rigid vertical end below or above a level flex-capable trunk: tap the trunk's bottom or top face directly instead of jogging out to its side.
+    const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
+    if (trunk.domain === FLEX_DOMAIN && !sloped) {
+      const bottom = zT - halfHeight(trunk);
+      const top = zT + halfHeight(trunk);
+      const [c1, c2] = orthoCorners(P, H);
+      const distinct = (c: Vec2) => Math.hypot(c.x - P.x, c.y - P.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
+      const bends = [c1, c2].filter(distinct);
+      if (d.z > 0 && P.z < bottom - clear) {
+        const zMid = r3((P.z + bottom) / 2);
+        const faceCmd = (pts: readonly PlanPoint[]): Attempt => ({
+          commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "bottom" }, points: [...pts], elevationMm: zMid }],
+        });
+        out.push(faceCmd([H]));
+        for (const c of bends) out.push(faceCmd([c, H]));
+      } else if (d.z < 0 && P.z > top + clear) {
+        const zMid = r3((P.z + top) / 2);
+        const faceCmd = (pts: readonly PlanPoint[]): Attempt => ({
+          commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "top" }, points: [...pts], elevationMm: zMid }],
+        });
+        out.push(faceCmd([H]));
+        for (const c of bends) out.push(faceCmd([c, H]));
+      }
+    }
     out.push(route([H], zT));
     return out;
   }
@@ -340,10 +364,20 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     return ways;
   };
   if (facing > clear && across < 1) {
-    // Facing the run square on: one straight leg (with a rise or drop on it when the heights differ).
+    // Facing the run square on: one straight leg (with a rise or drop on it when the heights differ), or straight into its top/bottom face when clear above/below.
     const H = straight.at;
     const mid = (k: number) => ({ x: r3(P.x + (H.x - P.x) * k), y: r3(P.y + (H.y - P.y) * k) });
     out.push(...levelWays([H], straight.z, [mid(0.5), mid(0.25), mid(0.75)]));
+    const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
+    if (!sloped) {
+      const top = straight.z + halfHeight(trunk);
+      const bottom = straight.z - halfHeight(trunk);
+      if (P.z > top + minStraight) {
+        out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "top" }, points: [H], elevationMm: r3(P.z) }] });
+      } else if ((!gravity || pumped) && P.z < bottom - minStraight) {
+        out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "bottom" }, points: [H], elevationMm: r3(P.z) }] });
+      }
+    }
     return out;
   }
   if (facing < -1 && across < 1) {
@@ -355,18 +389,29 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
   }
   const { at: H, z } = onTrunk(P1);
   if (off(P1, H) < clear) {
-    // An end over (or lifted under) the run, facing along it: out, then straight vertically into the run's top or bottom.
-    // The last point is where the branch meets the run, so the rise or drop sits on the point before it.
+    // An end over (or below) the run, facing along it: out, then straight vertically into the run's top or bottom.
     const top = z + halfHeight(trunk);
     const bottom = z - halfHeight(trunk);
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
     if (sloped && !(trunkGravity && isPitchedOrLevel(trunk))) return [refused(`the ${runLabel(elements, trunk)} slopes, and an end drops only into the top of a level run or a sloped drain. Move ${end.label} off the run and connect it from the side`)];
+    const [c1, c2] = orthoCorners(P1, H);
+    const distinct = (c: Vec2) => Math.hypot(c.x - P1.x, c.y - P1.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
+    const faceAttempts = (face: "top" | "bottom", faceZ: number): Attempt[] => {
+      const list: Attempt[] = [
+        { commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: r3(P.z) }] },
+        { commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [{ ...P1, elevationMm: r3(faceZ) }, H], elevationMm: r3(P.z) }] },
+      ];
+      for (const c of [c1, c2].filter(distinct)) {
+        list.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [P1, c, H], elevationMm: r3(P.z) }] });
+      }
+      return list;
+    };
     if (P.z > top + minStraight) {
-      out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "top" }, points: [{ ...P1, elevationMm: r3(top) }, H], elevationMm: r3(P.z) }] });
+      out.push(...faceAttempts("top", top));
       return out;
     }
-    if (pumped && P.z < bottom - minStraight) {
-      out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "bottom" }, points: [{ ...P1, elevationMm: r3(bottom) }, H], elevationMm: r3(P.z) }] });
+    if ((!gravity || pumped) && P.z < bottom - minStraight) {
+      out.push(...faceAttempts("bottom", bottom));
       return out;
     }
     return [refused(`${end.label} sits over the ${runLabel(elements, trunk)} at its height, with no room to drop into it. Place it higher, or route the run below it`)];

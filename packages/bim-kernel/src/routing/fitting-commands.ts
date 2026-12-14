@@ -457,6 +457,7 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   const tail: RunSegment = {
     ...base,
     ...(seg.values ? { values: seg.values } : {}),
+    ...(seg.widthAxis ? { widthAxis: seg.widthAxis } : {}),
     id: tailId,
     kind: "run_segment",
     start: Q,

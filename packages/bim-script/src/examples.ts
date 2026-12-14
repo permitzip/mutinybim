@@ -23,7 +23,10 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
-  { name: "linked-wall-receptacle", title: "Mount a duplex on a linked IFC wall",
+  { name: "duct-top-bottom-taps-and-tees", title: "Duct top/bottom face taps and SMACNA tees",
+    builds: "Routes a rectangular supply trunk with a bottom-face drop branch turning horizontally, SMACNA vaned tee, bullhead tee, curved pants wye, and a branch off a rectangular vertical riser.",
+    topics: ["duct", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "rectangular tee", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "branch"] },
+  { name: "linked-wall-receptacle", title: "Linked wall receptacle",
     builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
     topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",

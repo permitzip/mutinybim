@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { refuse, type AuthoredWrite, type CommandError, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "../command-core";
+import { finish, refuse, type AuthoredWrite, type CommandError, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { lengthText, unitSystemOf } from "../display-units";
-import type { KernelErrorCode } from "../model";
+import { TrackedReader, type KernelErrorCode } from "../model";
+import { draftElements } from "../store";
 import type { SystemKind } from "../parts";
 import { asElementId, type Connection, type ElementId, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
 import type { Command } from "../commands";
-import { hostHalfHeight, isVertical, portInfo } from "./geometry";
+import { dir3, hostHalfHeight, isVertical, portInfo } from "./geometry";
+import { riserWidthAxis } from "./fittings/geometry";
 import { ROUTING_TAP_FACES_FEATURE } from "../connections/connector-faces";
 import { peerReads } from "../elements/feature";
 import { serviceOf } from "./pipe/design";
@@ -244,8 +246,31 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   const branchRef = { elementId: other.link.elementId, port: other.link.port };
   const corner = elbow.position;
   const minStraight = model.settings.minStraightMm;
+  // A vertical flat-sided riser gets its width direction from the elbow we are about to remove; preserve it on the riser so routing, 3D/2D geometry, and persisted readback keep the exact rotated section.
+  const preserveWidthAxis =
+    !cmd.face &&
+    isVertical(through.direction) &&
+    (trunk.size.shape === "rect" || trunk.size.shape === "oval")
+      ? riserWidthAxis(model.elements, trunk)
+      : null;
   const chain = new Chain(model, exec);
   chain.run({ type: "delete_elements", ids: [elbow.id], policy: "disconnect" }, `Taking out the ${name}`);
+  if (preserveWidthAxis) {
+    const savedAxis = dir3(preserveWidthAxis);
+    chain.step((m) => {
+      const reader = new TrackedReader(m);
+      const cur = reader.find(trunk.id);
+      if (cur?.kind !== "run_segment") {
+        return { ok: false, error: { code: "element_not_found", message: "The trunk is gone", elementIds: [trunk.id] } };
+      }
+      const next: RunSegment = { ...cur, version: cur.version + 1, widthAxis: savedAxis };
+      const working = draftElements(m.elements);
+      working[trunk.id] = next;
+      return finish(reader, working, [trunk.id], [
+        { elementId: trunk.id, field: "widthAxis", value: savedAxis },
+      ], () => []);
+    }, `Preserving the ${runLabel(model.elements, trunk)}'s section orientation`);
+  }
   // The trunk runs on through the corner, past where the branch leaves, and stays open there.
   const stub = Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
   // A pitched drain runs on at its own fall.

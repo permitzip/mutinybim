@@ -37,7 +37,7 @@ export const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>>
 export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> = {
   view_range: 'Top plane, cut height, bottom, and view depth.',
   category_overrides: 'Category visibility, halftones, pens, and drafting categories.',
-  detail_level: 'Detail level, scale, symbol size, line codes, and cut pattern.',
+  detail_level: 'Detail level, scale, symbol size, line codes, stacked-run offsets, and cut pattern.',
   visual_style: 'Visual style and hidden-line display.',
   discipline: 'Discipline, browser group, and reference disciplines.',
   annotations: 'Clearance labels and repetitive device marks.',
@@ -48,7 +48,7 @@ export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> 
 const LOCK_GROUP_KEYS: Readonly<Record<Exclude<ViewTemplateLockKey, 'pack_props'>, readonly (keyof ViewProps)[]>> = {
   view_range: ['cutHeightMm', 'viewTopMm', 'viewTopRef', 'viewBottomMm', 'viewDepthMm'],
   category_overrides: ['categoryOverrides', 'hiddenCategories', 'hiddenDraftingCategories', 'lineWeights'],
-  detail_level: ['detailLevel', 'scale', 'symbolScale', 'showLineCodes', 'offsetStackedRuns', 'cutPattern'],
+  detail_level: ['detailLevel', 'scale', 'symbolScale', 'showLineCodes', 'offsetStackedRuns', 'stackedRunSpacingMm', 'stackedRunCallout', 'cutPattern'],
   visual_style: ['visualStyle', 'showHiddenLines', 'hiddenLineCategories'],
   discipline: ['discipline', 'browserGroup', 'showReferenceDisciplines'],
   annotations: ['hideDeviceMarks', 'showClearanceLabels'],
@@ -81,6 +81,8 @@ const KNOWN_KERNEL_VIEW_KEYS: ReadonlySet<string> = new Set([
   'detailLevel',
   'showLineCodes',
   'offsetStackedRuns',
+  'stackedRunSpacingMm',
+  'stackedRunCallout',
   'showReferenceDisciplines',
   'symbolScale',
   'visualStyle',

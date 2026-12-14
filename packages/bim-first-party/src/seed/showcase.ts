@@ -1478,6 +1478,36 @@ function buildShowcase(modelId: string): ModelState {
       from: { kind: "part", partId: "rtu-1", connectorId: "supply" },
       points: [pt(47.12 * FT, 10.5 * FT), pt(22.0 * FT, 10.5 * FT)],
     },
+    // Reception / Break sub-trunk off SA main via SMACNA rectangular tee with double-thickness turning vanes
+    {
+      type: "route_run",
+      idPrefix: "sa-rec",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(32.5 * FT, 10.5 * FT), pt(32.5 * FT, 8.2 * FT)],
+      capEnd: true,
+    },
+    // East Studio South sub-trunk off SA main via SMACNA curved pants (twin-elbow) wye (clear of DESIGN STUDIO label)
+    {
+      type: "route_run",
+      idPrefix: "sa-studio-n",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.wye.pants", params: { r_over_w: 1 } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(40.5 * FT, 10.5 * FT), pt(40.5 * FT, 5.0 * FT)],
+      capEnd: true,
+    },
 
     // Return Air: vertical drop from RTU-1 curb return connector (47.12', 16.85') → turns NORTH to Y = 19.35' (zero overlap with South-going SA drop!),
     // runs West in East Studio north of SD-2, jogs South at X = 35.5' (clear East of stairwell), and continues West at Y = 12.7' (2'-6" south of stairwell & 2'-2" north of SA)!
@@ -1494,7 +1524,7 @@ function buildShowcase(modelId: string): ModelState {
       points: [pt(47.12 * FT, 19.35 * FT), pt(35.5 * FT, 19.35 * FT), pt(35.5 * FT, 12.7 * FT), pt(20.5 * FT, 12.7 * FT)],
     },
 
-    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + branch drop to L1 EG-2 + vertical roof discharge to GV-1!
+    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + bottom-face drop to L1 EG-2 + vertical roof discharge to GV-1!
     {
       type: "route_run",
       idPrefix: "ea-l2",
@@ -1736,7 +1766,8 @@ function buildShowcase(modelId: string): ModelState {
         { x: Math.round(5.6 * FT), y: Math.round(19.6 * FT), elevationMm: H1 + 520 },
         { x: Math.round(5.6 * FT), y: Math.round(20.6 * FT), elevationMm: H1 + 520 },
         { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT), elevationMm: H1 + 520 },
-        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT) + 165, elevationMm: H1 + 520 },
+        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT) + 165, elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-202", connectorId: "cw" },
     },
@@ -1897,9 +1928,9 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "part", partId: "wh-1", connectorId: "hw" },
       points: [
-        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: Math.round(6.0 * FT) },
-        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: 700 },
-        { x: Math.round(15.8 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: Math.round(6.0 * FT) },
+        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: 700 },
+        { x: Math.round(15.8 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
         { x: Math.round(15.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 916 },
@@ -1937,7 +1968,7 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL1EW },
       points: [
-        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: 700 },
       ],
       to: { kind: "part", partId: "lav-102", connectorId: "hw" },
     },
@@ -1951,11 +1982,11 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL1EW },
       points: [
-        { x: Math.round(15.6 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(15.6 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
         { x: Math.round(15.6 * FT), y: Math.round(19.3 * FT), elevationMm: 700 },
         { x: Math.round(15.6 * FT), y: Math.round(19.3 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(15.6 * FT), y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(11.0 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(15.6 * FT), y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(11.0 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-201", connectorId: "hw" },
     },
@@ -1973,7 +2004,7 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL2EW },
       points: [
-        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-202", connectorId: "hw" },
     },
@@ -4189,6 +4220,9 @@ function buildShowcase(modelId: string): ModelState {
         viewDepthMm: 0,
         viewTemplateId: "vt-plumb-water",
         showClearanceLabels: false,
+        offsetStackedRuns: true,
+        stackedRunSpacingMm: 1.8,
+        stackedRunCallout: true,
         cropPolygon: [
           pt(-0.5 * FT, 11.0 * FT),
           pt(22.5 * FT, 11.0 * FT),
@@ -4230,7 +4264,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 2 — Domestic Water Plan",
       viewType: "floor_plan",
       crop: { min: pt(-2 * FT, 18.5 * FT), max: pt(21 * FT, D_ALL + 2 * FT) },
-      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water" },
+      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true },
     },
     {
       type: "create_view",
