@@ -242,7 +242,8 @@ test("hosted reviews bind the signed-in session, model and live revision across 
   reply = [{ ...row, revision: 1 }];
   during = undefined;
   expect(await (await reviewsFor(modelId, owner, ownerId)).json()).toEqual({ reviews: reply });
-  await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId, email: "review-guest@example.test", role: "view" });
+  // Set up a real view grant without generating every starter preview on My models.
+  expect(await app!.db.share({ modelId, userId: guestId, role: "view", invitedBy: ownerId })).toBe(true);
   expect((await reviewsFor(modelId, guest, guestId)).status).toBe(200);
   during = () => app!.db.unshare(modelId, guestId, ownerId);
   expect((await reviewsFor(modelId, guest, guestId)).status).toBe(404);
