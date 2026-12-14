@@ -18,7 +18,8 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseArgs, startCli } from "../../../packages/bim-mcp/src/cli";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
 import WebSocket from "ws";
-import { createApp, type App, type AppOptions } from "../src/app";
+import { createApp, type App, type AppOptions, type ModelReviewTarget } from "../src/app";
+import { parseModelReviews } from "../src/model-reviews";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
 import { digest, randomToken } from "../src/secrets";
@@ -43,7 +44,9 @@ async function start(extra: Partial<WebConfig> = {}, fetchImpl?: Fetch, more: Ap
   if (!address || typeof address === "string") throw new Error("no port");
   await probe.close();
   app = createApp(config(address.port, extra), { editor: false, ...(fetchImpl ? { fetchImpl } : {}), ...more });
-  await app.listen();
+  // Page bootstrap tests need the signed-in HTML without warming a client build.
+  if (more.editor) await new Promise<void>(resolve => app!.server.listen(address.port, "127.0.0.1", resolve));
+  else await app.listen();
   base = `http://127.0.0.1:${address.port}`;
 }
 
@@ -159,6 +162,92 @@ test("a hosted fork starts with only the reviewed design, no history, grants, or
   } finally {
     session.close();
   }
+}, 60_000);
+
+function reviewsFor(modelId: string, cookie: string, userId: string, query = "") {
+  return fetch(`${base}/api/hosted/models/${modelId}/reviews${query}`, {
+    headers: { cookie, "X-Review-User": userId },
+  });
+}
+
+test("hosted reviews reject incomplete, unbounded or identifying content", () => {
+  const item = { title: "Entry", firm: "West Studio", summary: "Keep clear.", revision: 0 };
+  expect(parseModelReviews([{ ...item, extra: "private" }])).toEqual([item]);
+  expect(parseModelReviews([])).toEqual([]);
+  for (const value of [null, {}, [null], Array(51).fill(item), [{ ...item, title: " " }],
+    [{ ...item, summary: "a".repeat(2001) }], [{ ...item, firm: "a".repeat(161) }], [{ ...item, revision: -1 }],
+    [{ ...item, revision: 0.5 }], [{ ...item, summary: "Name\nother" }],
+    [{ ...item, firm: "\u034f" }], [{ ...item, title: "4791255959264f31b12f6ef647227fd9" }],
+    [{ ...item, summary: "４7912559-5926-4f31-b12f-6ef647227fd9" }],
+    [item, { ...item, title: "Entry 47912559-5926-4f31-b12f-6ef647227fd9" }]]) {
+    expect(() => parseModelReviews(value)).toThrow();
+  }
+});
+
+test("hosted reviews bind the signed-in session, model and live revision across the provider call", async () => {
+  await start({}, undefined, { editor: true });
+  const owner = await signUp("review-owner@example.test");
+  const guest = await signUp("review-guest@example.test");
+  const modelId = await makeModel(owner, "Front elevation");
+  const ownerId = (await app!.db.userByEmail("review-owner@example.test"))!.id;
+  const guestId = (await app!.db.userByEmail("review-guest@example.test"))!.id;
+  const page = async () => (await fetch(`${base}/m/${modelId}`, { headers: { cookie: owner } })).text();
+  expect(await page()).not.toContain("reviewsEnabled");
+  expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(404);
+  await app!.close();
+  app = null;
+
+  const calls: ModelReviewTarget[] = [];
+  const row = { title: "Canopy", firm: "East Studio", summary: "Raise the soffit.", revision: 0 };
+  let during: (() => Promise<unknown>) | undefined;
+  let reply = [row];
+  await start({}, undefined, { editor: true, reviews: async target => {
+    calls.push(target);
+    await during?.();
+    return reply;
+  } });
+  const bootstrap = await page();
+  expect(bootstrap).toContain('"reviewsEnabled":true');
+  expect(bootstrap).not.toContain(row.summary);
+  expect((await reviewsFor(modelId, "", ownerId)).status).toBe(401);
+  expect((await reviewsFor(modelId, guest, ownerId)).status).toBe(403);
+  expect((await reviewsFor(modelId, guest, guestId)).status).toBe(404);
+  expect((await reviewsFor(modelId, owner, "")).status).toBe(403);
+  expect((await reviewsFor(modelId, owner, ownerId, "?branch=")).status).toBe(404);
+  expect((await reviewsFor(modelId, owner, ownerId, "?branch=one&branch=two")).status).toBe(400);
+  expect((await reviewsFor(modelId, owner, ownerId, "?userId=another")).status).toBe(400);
+  expect(calls).toEqual([]);
+
+  const first = await reviewsFor(modelId, owner, ownerId);
+  expect(first.headers.get("cache-control")).toBe("no-store");
+  expect(await first.json()).toEqual({ reviews: [row] });
+  expect(calls).toEqual([{ userId: ownerId, modelId, branch: null, revision: 0 }]);
+  expect((await app!.models.head(modelId)).revision).toBe(0);
+  reply = [{ ...row, revision: 1 }];
+  expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(409);
+  reply = [{ ...row, title: "" }];
+  expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(503);
+  during = async () => { throw new Error("provider detail"); };
+  const unavailable = await reviewsFor(modelId, owner, ownerId);
+  expect(unavailable.status).toBe(503);
+  expect(await unavailable.text()).not.toContain("provider detail");
+
+  const key = await makeAgentKey(owner);
+  during = () => agentEdit(key, modelId, "review-level");
+  reply = [row];
+  const stale = await reviewsFor(modelId, owner, ownerId);
+  expect(stale.status).toBe(409);
+  expect(await stale.text()).not.toContain(row.summary);
+  expect((await app!.models.head(modelId)).revision).toBe(1);
+  reply = [{ ...row, revision: 1 }];
+  during = undefined;
+  expect(await (await reviewsFor(modelId, owner, ownerId)).json()).toEqual({ reviews: reply });
+  await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId, email: "review-guest@example.test", role: "view" });
+  expect((await reviewsFor(modelId, guest, guestId)).status).toBe(200);
+  during = () => app!.db.unshare(modelId, guestId, ownerId);
+  expect((await reviewsFor(modelId, guest, guestId)).status).toBe(404);
+  during = () => app!.db.deleteSessionsOf(ownerId);
+  expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(401);
 }, 60_000);
 
 test("hosted private options are editable by the creator without granting upward or wider access", async () => {
@@ -314,11 +403,30 @@ test("private copy creators can grant, change and revoke named access without ch
     for (const session of sessions) session.close();
     await app!.close();
     app = null;
-    await start();
+    const requested: ModelReviewTarget[] = [];
+    let revoke: (() => Promise<Response>) | undefined;
+    await start({}, undefined, { reviews: async target => {
+      requested.push(target);
+      await revoke?.();
+      return [{ title: "Review", firm: "Studio", summary: "Copy only", revision: target.revision }];
+    } });
     const restarted = await track(2, copyId);
     expect(restarted.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
     const stillMain = await track(2, baseId);
-    expect((await post(action, { copy_access: "remove", recipient: people[2]!.id }, creator)).status).toBe(303);
+    const readCopy = () => reviewsFor(baseId, teammate, people[2]!.id, "?branch=" + one);
+    expect((await reviewsFor(baseId, owner, people[0]!.id, "?branch=" + one)).status).toBe(404);
+    expect((await reviewsFor(baseId, teammate, people[2]!.id, "?branch=" + two)).status).toBe(404);
+    expect(requested).toEqual([]);
+    expect((await readCopy()).status).toBe(200);
+    expect(requested).toEqual([{ userId: people[2]!.id, modelId: baseId, branch: one, revision: restarted.session.model().revision }]);
+    revoke = async () => {
+      const result = await post(action, { copy_access: "remove", recipient: people[2]!.id }, creator);
+      expect(result.status).toBe(303);
+      return result;
+    };
+    const denied = await readCopy();
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).not.toContain("Copy only");
     await expect(restarted.disconnected).resolves.toBe(4403);
     expect((await api(one, teammate)).status).toBe(404);
     await expect(connect(2, copyId)).rejects.toMatchObject({ code: "denied" });

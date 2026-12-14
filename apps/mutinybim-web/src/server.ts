@@ -4,10 +4,11 @@
  *   node --import tsx apps/mutinybim-web/src/server.ts      # http://127.0.0.1:3100
  */
 import { createApp } from "./app";
+import { configuredReviews } from "./review-provider";
 import { readConfig, senderDomain } from "./config";
 
 const config = readConfig();
-const app = createApp(config);
+const app = createApp(config, { reviews: configuredReviews(config.origin) });
 
 let stopping = false;
 async function stop(signal: string): Promise<void> {

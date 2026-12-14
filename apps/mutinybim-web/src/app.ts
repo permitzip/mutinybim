@@ -45,6 +45,7 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
+import { parseModelReviews, type ModelReviewProvider } from "./model-reviews";
 import { createModelFileStore } from "./model-file-store";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore } from "./library-asset-store";
 import { createSiteContextHandler } from "./site-context-handler";
@@ -128,7 +129,11 @@ function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   return req.socket.remoteAddress ?? "?";
 }
 
+export type { ModelReview, ModelReviewProvider, ModelReviewTarget } from "./model-reviews";
+
 export interface AppOptions {
+  /** Optional reader for the signed-in person's published reviews of this exact model head. */
+  readonly reviews?: ModelReviewProvider;
   /** Used by tests to answer the sign-in provider's addresses. */
   readonly fetchImpl?: Fetch;
   /** Skip the editor bundle (tests that only need accounts and sync). */
@@ -316,6 +321,7 @@ class Throttle {
 
 export function createApp(config: WebConfig, options: AppOptions = {}): App {
   installFirstPartyAddOns();
+  const reviews = options.reviews;
   const db: Db = config.supabase?.secretKey
     ? openSupabaseStore({ url: config.supabase.url, secretKey: config.supabase.secretKey, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) })
     : openDb(path.join(config.dataDir, "accounts.sqlite"));
@@ -504,6 +510,19 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (!found) throw new Refusal(404, NOT_YOURS);
     return found;
   };
+
+  async function reviewRevision(user: UserRow, modelId: string, branch: string | null): Promise<number> {
+    const { model, access } = await reachableModel(user, modelId);
+    const requested = branch === null ? model.id : `${model.id}~${branch}`;
+    if (branch !== null && (!parseBranchModelId(requested) ||
+        !await models.copyAdmission(model.id, requested, user.id, access !== "view"))) {
+      throw new Refusal(404, NOT_YOURS);
+    }
+    const head = await models.headFor(model.id, requested);
+    if (!head) throw new Refusal(404, NOT_YOURS);
+    return head.revision;
+  }
+
   /** Renaming, deleting and sharing are the owner's alone. */
   const ownModel = async (user: UserRow, modelId: string): Promise<ModelRow> => {
     const found = await reachableModel(user, modelId);
@@ -1777,6 +1796,32 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     // What is waiting for this person's answer (the editor's notice and the header count read it every few seconds).
     if (user && method === "GET" && pathname === "/api/hosted/approvals/waiting") return json(res, 200, { waiting: await approvals.waiting(user.id) });
 
+    const reviewRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/reviews$/);
+    if (user && reviewRoute?.[1]) {
+      if (!reviews) return json(res, 404, { error: "Reviews are not enabled." });
+      if (method !== "GET") return json(res, 405, { error: "Method not allowed." });
+      // The page ID only detects an account switch. The session owns the identity.
+      if (!sameOrigin(req) || req.headers["x-review-user"] !== user.id) {
+        return json(res, 403, { error: "Reload the editor before reading reviews." });
+      }
+      const modelId = reviewRoute[1];
+      const branch = url.searchParams.get("branch");
+      if (url.searchParams.size !== (branch === null ? 0 : 1)) return json(res, 400, { error: "Invalid review request." });
+      const revision = await reviewRevision(user, modelId, branch);
+      let items;
+      try {
+        items = parseModelReviews(await reviews({ userId: user.id, modelId, branch, revision }));
+      } catch {
+        return json(res, 503, { error: "Reviews are unavailable right now." });
+      }
+      // A provider call may outlast the sign-in, a share, or the revision it described.
+      const current = await sessionUser(req);
+      if (current?.id !== user.id) return json(res, 401, { error: "You are signed out. Log in again." });
+      if (await reviewRevision(current, modelId, branch) !== revision || items.some(item => item.revision !== revision)) {
+        return json(res, 409, { error: "The reviews do not match this revision." });
+      }
+      return json(res, 200, { reviews: items });
+    }
     const summaryRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/summary$/);
     if (user && method === "GET" && summaryRoute?.[1]) {
       const { model } = await reachableModel(user, summaryRoute[1]);
@@ -1870,7 +1915,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
       const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
-      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       return html(res, 200, editorHtml(model.name, pageData, user.color_scheme));
     }
 

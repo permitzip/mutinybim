@@ -20,6 +20,7 @@ import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-ad
 registerOptInAddOns()
 import { AiError, ask, providerName, readAiSettings } from './ai'
 import { ApprovalNotices } from './ApprovalNotices'
+import { Reviews } from './Reviews'
 
 interface PageData {
   readonly modelId: string
@@ -27,6 +28,7 @@ interface PageData {
   readonly userId: string
   readonly displayName: string
   readonly quoteLabel: string | null
+  readonly reviewsEnabled?: boolean
   /** owner, edit or view (view: the model server refuses edits). */
   readonly access: 'owner' | 'edit' | 'view'
   /** Whose model it is, when it was shared with this person. */
@@ -52,6 +54,7 @@ function readPageData(): PageData {
     userId: text('userId'),
     displayName: text('displayName'),
     quoteLabel: typeof p.quoteLabel === 'string' ? p.quoteLabel : null,
+    reviewsEnabled: p.reviewsEnabled === true,
     access,
     owner: typeof p.owner === 'string' ? p.owner : null,
     colorScheme: isMutinyColorScheme(p.colorScheme) ? p.colorScheme : 'system',
@@ -209,8 +212,9 @@ function HostedBar() {
       {data.access === 'view' ? (
         <Badge variant="secondary" title="The owner shared this model to view. Edits are refused.">View only</Badge>
       ) : null}
-      <span className="ml-auto flex items-center gap-2">
+      <span className="ml-auto flex flex-wrap items-center gap-2">
         <ThemeToggle />
+        {data.reviewsEnabled ? <Reviews router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
         <Button type="button" variant={askOpen ? 'outline' : 'default'} size="sm" onClick={() => setAskOpen((v) => !v)} aria-expanded={askOpen}>
           Ask AI
         </Button>

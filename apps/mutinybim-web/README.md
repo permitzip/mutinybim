@@ -245,6 +245,47 @@ never touches the person's own models. A provider account whose email
 already has a password account here is not merged silently: the person logs in
 with the password and links the provider under Settings.
 
+### Shared reviews (optional)
+
+By default there is no Reviews button or outbound request. A deployment
+can connect a trusted review service. A signed-in person opens **Reviews** to see **Shared
+reviews** from a model to read summaries for its current saved revision.
+Switching copies closes the old review. Refresh checks the saved revision
+again. Reading a review never accepts a change or grants model access.
+
+Set both server variables or leave both unset.
+
+- `MUTINYBIM_WEB_REVIEWS_URL` is a fixed HTTPS endpoint on a separate origin.
+  Local tests can use HTTP when both servers are on loopback.
+- `MUTINYBIM_WEB_REVIEWS_KEY` is a dedicated service credential (32–512
+  printable non-space ASCII characters). Keep it in the server secret store.
+  Use a separate key for each deployment.
+
+After checking access, the web server sends the service a JSON POST with
+`Authorization: Bearer <service key>`. The request contains the hosted
+account ID, base model ID, bare copy ID (null on Main) and saved revision.
+Only configure a service trusted to receive those identifiers.
+
+```json
+{"userId":"example-user","modelId":"m-example","branch":null,"revision":7}
+```
+
+The service must authenticate its caller, resolve those identifiers in that
+deployment and independently check the person's right to each summary.
+Return HTTP 200 with an application/json response such as
+
+```json
+{"reviews":[{"title":"Roof clearance","firm":"River Workshop","summary":"Allow space above the ceiling.","revision":7}]}
+```
+
+Return an empty list only for a successful lookup with no visible reviews.
+Use a non-success status if authorization or lookup fails. The reader allows
+five seconds, 512 KiB and 50 reviews. Titles and firm names are limited to
+160 characters each, summaries to 2,000. Use readable single-line text.
+The app checks access and the saved revision again before displaying results.
+For an embedded deployment, supply a typed `reviews` callback to
+`createApp` instead. It returns the same array.
+
 ### Quote link (off)
 
 Unset, there is no quote button, page or wording anywhere, and nothing turns
