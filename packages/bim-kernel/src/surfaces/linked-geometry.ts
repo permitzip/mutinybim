@@ -290,6 +290,24 @@ export function extractLinkedWalls(
           }
         }
       }
+      // A door at the end of a wall shortens the cut without moving the wall.
+      // Use the full mesh for stationing, but keep the exact cut for finish faces.
+      // A world-aligned box only supplies a reliable span for cardinal walls.
+      if (cut) {
+        const length = Math.hypot(end.x - start.x, end.y - start.y);
+        if (length <= 1e-3) continue;
+        const ux = (end.x - start.x) / length, uy = (end.y - start.y) / length;
+        const footprint = hullPointsOf(el);
+        if (!footprint.length && (Math.abs(ux) < 1e-8 || Math.abs(uy) < 1e-8)) footprint.push(...boxFootprint(el.box));
+        let lo = 0, hi = length;
+        for (const point of footprint) {
+          const at = (point.x - start.x) * ux + (point.y - start.y) * uy;
+          lo = Math.min(lo, at);
+          hi = Math.max(hi, at);
+        }
+        end = { x: start.x + hi * ux, y: start.y + hi * uy };
+        start = { x: start.x + lo * ux, y: start.y + lo * uy };
+      }
       const dx = end.x - start.x;
       const dy = end.y - start.y;
       const lengthMm = Math.hypot(dx, dy);

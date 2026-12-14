@@ -300,6 +300,28 @@ describe("linked finish stations across IFC revisions", () => {
     expect(linkedWallFrame(resolveLinkedWallHost(next, full)!).position).toEqual({ x: 4000, y: 115 });
   });
 
+  it("does not move the wall origin to a jamb when the opening starts at the wall end", () => {
+    const wall = partitions([[0, 6000]]);
+    const hit = snapToLinkedWallFace({ x: 4000, y: 100 }, wall)!;
+    const gap = snapToLinkedWallFace({ x: 500, y: 100 }, wall)!;
+    const revised = partitions([[1000, 6000]]);
+    expect(linkedWallFrame(resolveLinkedWallHost(hit.host, revised)!).position).toEqual({ x: 4000, y: 100 });
+    expect(resolveLinkedWallHost(gap.host, revised)).toBeNull();
+    const shifted = partitions([[1000, 6000]], 500);
+    expect(linkedWallFrame(resolveLinkedWallHost(hit.host, shifted)!).position).toEqual({ x: 4500, y: 100 });
+  });
+
+  it("uses the full rotated footprint for stations without offering a finish in the opening", () => {
+    // Unit axis (0.8, 0.6), with a 100 mm half thickness. The first metre is open.
+    const walls = extractLinkedWalls([{ modelId: "arch", label: "Studio", elements: [{
+      globalId: "rotated", name: "Partition", kind: "wall", ifcClass: "IFCWALL",
+      box: [-60, -80, 0, 4860, 3680, 3000], hull: [-60, 80, 4740, 3680, 4860, 3520, 60, -80],
+      wallCuts: [{ zMm: 1200, segments: [740, 680, 4740, 3680, 4860, 3520, 860, 520] }],
+    }] }], { cutZMm: 1200 });
+    expect(walls[0]?.lengthMm).toBeCloseTo(6000, 1);
+    expect(snapToLinkedWallFace({ x: 340, y: 380 }, walls, { maxDistanceMm: 100 })).toBeNull();
+  });
+
   it("leaves a station in a new opening unresolved instead of moving to the jamb", () => {
     const hit = snapToLinkedWallFace({ x: 2500, y: 100 }, partitions([[0, 6000]]))!;
     expect(resolveLinkedWallHost(hit.host, partitions([[0, 2000], [3000, 6000]]))).toBeNull();

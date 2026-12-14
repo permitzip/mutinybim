@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import * as WebIFC from "web-ifc";
 import {
+  convexHullCcw,
   linkedPlanPlacement,
   type LinkedPlanDisplay,
   type LinkedPlanLocalBoundsMm,
@@ -844,15 +845,20 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
           const segments = mergeCollinear(outline, 1).map(n => Math.round(n * 10) / 10);
           wallCuts[globalId] = segments;
           let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
-          for (let i = 0; i + 1 < segments.length; i += 2) {
-            left = Math.min(left, segments[i]!);
-            right = Math.max(right, segments[i]!);
-            bottom = Math.min(bottom, segments[i + 1]!);
-            top = Math.max(top, segments[i + 1]!);
+          // The full mesh retains the wall above end openings. A cut alone
+          // would move the station origin to the first jamb on every refresh.
+          const vertices = new Set<Vec3>();
+          for (const t of tris) vertices.add(t.a).add(t.b).add(t.c);
+          const hull = convexHullCcw(Array.from(vertices, ([x, y]) => ({ x, y })));
+          for (const { x, y } of hull) {
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            bottom = Math.min(bottom, y);
+            top = Math.max(top, y);
           }
           if (segments.length) cutWalls.push({
             globalId, name: stringOf(field(record, "Name")) ?? category, ifcClass: category, kind: "wall",
-            box: [left, bottom, minZ, right, top, maxZ],
+            box: [left, bottom, minZ, right, top, maxZ], hull: hull.flatMap(p => [p.x, p.y]),
             wallCuts: [{ zMm: cutZ, segments }],
           });
         }
