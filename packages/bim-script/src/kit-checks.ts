@@ -3,19 +3,24 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 import { findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
+  ROUTING_ZONE_KINDS,
   buildHistoryGraph,
   collapseHistoryRows,
   elementValues,
+  elementsOfKind,
+  evaluateRoutingZones,
   openEndsOf,
   recordsOfKinds,
   rebaseCommands as kernelRebaseCommands,
   resolveThreeWayMerge,
+  routingZoneRuleProblems,
   threeWayMerge,
   threeWayMergeSettings,
   type BimElement,
   type BuildHistoryGraphInput,
   type CollapsedHistoryLayout,
   type Command,
+  type DetectedRoutingZone,
   type ElementId,
   type HistoryGraph,
   type HistoryGraphEdge,
@@ -25,13 +30,22 @@ import {
   type ModelState,
   type OpenEnd,
   type RebaseCommandsResult,
+  type RoutingZoneAppliesTo,
+  type RoutingZoneCitation,
+  type RoutingZoneKind,
+  type RoutingZoneLayer,
+  type RoutingZoneReport,
+  type RoutingZoneRule,
+  type RoutingZoneSeverity,
+  type RoutingZoneViolation,
+  type RoutingZoneViolationCode,
   type SettingsMergeResult,
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
-import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
 /**
@@ -353,6 +367,21 @@ function settingsOfSnapshot(src: ModelState | ElementSnapshotMap | undefined): M
     : undefined;
 }
 
+function mergeDocuments(target: ModelState | ElementSnapshotMap): BimElement[] {
+  if ("elements" in target && typeof target.revision === "number") {
+    return elementsOfKind((target as ModelState).elements, "view", "viewport", "drawing_item");
+  }
+  // A caller-supplied element map can contain null tombstones, which are
+  // invalid in an indexed ModelState. Only inspect the supplied snapshot.
+  const map = target as ElementSnapshotMap;
+  const docs: BimElement[] = [];
+  for (const id of Object.keys(map)) {
+    const el = map[id];
+    if (el?.kind === "view" || el?.kind === "viewport" || el?.kind === "drawing_item") docs.push(el);
+  }
+  return docs;
+}
+
 function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): ElementId[] {
   const keys = new Set<string>([...Object.keys(base), ...Object.keys(side)]);
   const changed: ElementId[] = [];
@@ -425,6 +454,38 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
   return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
 }
 
+export {
+  ROUTING_ZONE_KINDS,
+  type DetectedRoutingZone,
+  type RoutingZoneAppliesTo,
+  type RoutingZoneCitation,
+  type RoutingZoneKind,
+  type RoutingZoneLayer,
+  type RoutingZoneReport,
+  type RoutingZoneRule,
+  type RoutingZoneSeverity,
+  type RoutingZoneViolation,
+  type RoutingZoneViolationCode,
+};
+
+export interface RoutingZonesSpec {
+  /** Optional ad-hoc rules evaluated alongside (and overriding by id) active project, firm, and add-on rules. */
+  readonly rules?: readonly RoutingZoneRule[];
+  /** Optional firm-layer rules to include in layered resolution. */
+  readonly firmRules?: readonly RoutingZoneRule[];
+  /** Restrict evaluation to specific run domains (e.g. `["pipe"]`, `["duct", "conduit"]`). */
+  readonly domains?: readonly string[];
+  /** Restrict evaluation to specific rule IDs. */
+  readonly onlyRuleIds?: readonly string[];
+  /** Optional uniform 2D spatial grid cell size in mm (default 2000). */
+  readonly cellSizeMm?: number;
+}
+
+export interface SetRoutingZoneRulesResult {
+  readonly ruleCount: number;
+  readonly ruleIds: readonly string[];
+}
+
 export const checks = {
   /**
    * Segments and fittings that reach no equipment: by default no part joined
@@ -463,6 +524,41 @@ export const checks = {
   openEnds(ctx: ScriptContext, spec: OpenEndsSpec = {}): OpenEndsReport {
     return onWorkingWithTouched(ctx, "checks.openEnds", (model, touchedIds) => evaluateOpenEnds(model, spec, touchedIds));
   },
+  /**
+   * Evaluate configurable spatial containment & routing-zone policy rules (layered
+   * `addon -> firm -> project` plus any ad-hoc `rules` passed here) across matching
+   * run segments using an O(N) 2D spatial grid over walls, ceilings, slabs and spaces.
+   */
+  routingZones(ctx: ScriptContext, options: RoutingZonesSpec = {}): RoutingZoneReport {
+    return onWorking(ctx, "checks.routingZones", (model) =>
+      evaluateRoutingZones(model, {
+        ...(options.rules ? { rules: options.rules } : {}),
+        ...(options.firmRules ? { firmRules: options.firmRules } : {}),
+        ...(options.domains ? { domains: options.domains } : {}),
+        ...(options.onlyRuleIds ? { onlyRuleIds: options.onlyRuleIds } : {}),
+        ...(options.cellSizeMm !== undefined ? { cellSizeMm: options.cellSizeMm } : {}),
+      }),
+    );
+  },
+  /**
+   * Declaratively configure project-level spatial containment & routing-zone policy
+   * rules in one edit (`set_routing_zone_rules`), persisted on `organizationOf(model)`
+   * so rules round-trip across undo/redo/sync and automatically feed `FINDING_SOURCE_POINT`.
+   */
+  setRoutingZoneRules(ctx: ScriptContext, rules: readonly RoutingZoneRule[]): SetRoutingZoneRulesResult {
+    const problems = routingZoneRuleProblems(rules);
+    if (problems.length > 0) {
+      throw new ScriptBuildError(`checks.setRoutingZoneRules: ${problems[0]}`);
+    }
+    ctx.edit({
+      type: "set_routing_zone_rules",
+      rules: [...rules],
+    });
+    return {
+      ruleCount: rules.length,
+      ruleIds: rules.map((r) => r.id),
+    };
+  },
   /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits (and optional `ModelSettings` via `threeWayMergeSettings`) and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
     const runMerge = (model: ModelState): MergeBranchesReport => {
@@ -472,10 +568,14 @@ export const checks = {
       const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
       const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
       const onOurs = (spec.changedOnOurs ?? inferChangedIds(baseMap, oursMap)) as ElementId[];
+      const docs = onTheirs.some((id) => {
+        const el = theirsMap[id];
+        return el?.kind === "view" || el?.kind === "viewport" || el?.kind === "drawing_item";
+      }) ? mergeDocuments(spec.ours ?? model) : undefined;
       const merged =
         spec.resolutions && spec.resolutions.length > 0
-          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
-          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
+          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions, undefined, docs)
+          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, undefined, docs);
       const mergeSettings =
         spec.baseSettings !== undefined || spec.oursSettings !== undefined || spec.theirsSettings !== undefined;
       const settings: SettingsMergeResult | undefined = mergeSettings

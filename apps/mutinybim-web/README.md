@@ -506,6 +506,26 @@ Operator commands run as the app's user:
 
 ## Embedded storage backends
 
+An embedded host can also supply `records: (config) => WebStore` independently
+of its login provider. Prepare an asynchronous backend before `createApp`, then
+return it from this synchronous factory. The app passes that exact store to
+the storage factory and closes it after storage cleanup, including failed
+cleanup. Omitting `records` retains the existing configured Supabase or local
+SQLite choice. The host must enforce the records backend’s identity and access
+contract; this option does not provide shared model authority by itself.
+
+A host that needs the verified native session during backend calls can opt into
+`withVerifiedSession(session, action)`. The app looks up the existing cookie in
+its records store for browser requests, and rechecks the exact bound native
+session before each socket message. The callback receives only its persisted
+session ID and account ID, or `null` for anonymous, agent-key or assistant access;
+it receives no bearer or cookie. Run `action` inside the host's explicit verified
+context and independently check its authorization. Cleanup does not require a
+live session. Assistant requests run without consulting the browser account.
+If the records store cannot verify a native socket session, the app closes the
+connection and discards queued messages. Omitting the callback keeps existing
+request and socket behavior.
+
 An embedded host can pass a `storage` factory to `createApp`. It receives
 `{ config, db }` and returns one complete `WebStorage` bundle: `models`,
 `creator`, `files`, `library`, and `close`. The structural contracts live in

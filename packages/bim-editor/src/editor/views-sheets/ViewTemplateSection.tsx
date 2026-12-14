@@ -1182,14 +1182,15 @@ function ManageViewTemplatesDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto" data-testid="manage-view-templates-dialog">
-        <DialogHeader>
+      <DialogContent className="flex flex-col sm:max-w-3xl max-h-[85vh] overflow-hidden" data-testid="manage-view-templates-dialog">
+        <DialogHeader className="shrink-0">
           <DialogTitle>Manage view templates</DialogTitle>
           <DialogDescription>
             Edit template properties directly across all bound views, adjust locked property groups, capture updates from the active view, or remove unused templates.
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         {templates.length === 0 ? (
           <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground" data-testid="vt-manage-empty">
             <p>This model has no view templates yet.</p>
@@ -1516,8 +1517,9 @@ function ManageViewTemplatesDialog({
             )}
           </div>
         )}
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t border-border pt-3">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Done
           </Button>
