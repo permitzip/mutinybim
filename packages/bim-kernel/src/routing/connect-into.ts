@@ -8,7 +8,7 @@ import type { ConnectFace, SourceCandidate, SourceEndRef, SourcesForFace } from 
 import type { SystemKind } from "../parts";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
-import { Chain } from "./connect-commands";
+import { Chain } from "./command-chain";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
 import { connectorSize, isVertical, partConnector, portInfo } from "./geometry";
 import { resolveSegmentFlowSign } from "./flow-direction";

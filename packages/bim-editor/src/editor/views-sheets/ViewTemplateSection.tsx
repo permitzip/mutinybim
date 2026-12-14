@@ -57,7 +57,7 @@ export const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>>
 export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> = {
   view_range: 'Top plane, cut height, bottom, view depth, and RCP underlay.',
   category_overrides: 'Category visibility, halftones, pens, and drafting categories.',
-  detail_level: 'Detail level, scale, symbol size, line codes, and cut pattern.',
+  detail_level: 'Detail level, scale, symbol size, line codes, stacked-run offsets, and cut pattern.',
   visual_style: 'Visual style and hidden-line display.',
   discipline: 'Discipline, browser group, and reference disciplines.',
   annotations: 'Clearance labels and repetitive device marks.',
@@ -1053,25 +1053,6 @@ function ManageViewTemplatesDialog({
               setQuick={patchDraftQuick}
               idPrefix="vt-prop"
             />
-            {supportsPlan && (
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="vt-prop-offset-stacked-runs"
-                  data-testid="vt-prop-offset-stacked-runs"
-                  checked={draftProps.offsetStackedRuns !== false}
-                  disabled={!canEdit}
-                  onCheckedChange={(v) => patchDraft({ offsetStackedRuns: v === true })}
-                />
-                <FieldContent>
-                  <FieldLabel htmlFor="vt-prop-offset-stacked-runs" className="font-normal">
-                    Offset stacked single-line runs
-                  </FieldLabel>
-                  <FieldDescription className="text-xs">
-                    Visually separates stacked runs at different elevations in single-line plans.
-                  </FieldDescription>
-                </FieldContent>
-              </Field>
-            )}
           </div>
         )
       case 'visual_style':

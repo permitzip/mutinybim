@@ -198,7 +198,8 @@ export interface RunSegment extends RunElementBase, ValuedCore {
 }
 
 /** `accessory`: an inline pipe item hosted on a segment (valve, union, cleanout, trap, drip leg); the pipe stays one piece through it. */
-export const FITTING_TYPES = ["elbow", "transition", "tap", "tee", "wye", "cap", "offset", "accessory"] as const;
+export const ELBOW_FITTING = "elbow";
+export const FITTING_TYPES = [ELBOW_FITTING, "transition", "tap", "tee", "wye", "cap", "offset", "accessory"] as const;
 export type FittingType = (typeof FITTING_TYPES)[number];
 
 export interface RunPort {

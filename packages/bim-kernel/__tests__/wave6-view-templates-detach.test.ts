@@ -106,6 +106,18 @@ function makeBoundPlanModel(): ModelState {
 }
 
 describe("view template lock-group helpers & non-destructive detach (#1057)", () => {
+  it("refuses a bound template update with the top below the cut", () => {
+    withTestEnv(() => {
+      const model = makeBoundPlanModel();
+      const update = (viewTopMm: number) => executeCommand(model, {
+        type: "update_view_template", viewTemplateId: "vt-full",
+        props: { viewTopRef: "associated_level", cutHeightMm: 1524, viewTopMm },
+      });
+      expect(update(1219.2)).toMatchObject({ ok: false, error: { message: expect.stringContaining("top of the view") } });
+      expect(update(1524).ok).toBe(true);
+    });
+  });
+
   it("exports canonical VIEW_TEMPLATE_LOCK_GROUP_KEYS, KNOWN_VIEW_TEMPLATE_KERNEL_KEYS, extractTemplateProps, and fallback bakeResolvedTemplateProps", () => {
     for (const key of VIEW_TEMPLATE_LOCK_KEYS) {
       expect(Array.isArray(VIEW_TEMPLATE_LOCK_GROUP_KEYS[key])).toBe(true);

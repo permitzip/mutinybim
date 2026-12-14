@@ -71,6 +71,8 @@ export type QuickProps = Partial<
     | 'hiddenLineCategories'
     | 'linkedHiddenLines'
     | 'showLineCodes'
+    | 'offsetStackedRuns'
+    | 'stackedRunCallout'
     | 'cropView'
     | 'showCropBox'
     | 'annotationCrop'
@@ -268,6 +270,88 @@ export function LinesFields({
                 <FieldDescription className="text-xs">Print repeating system codes (CW, SAN, G…) along single-line schematic runs.</FieldDescription>
               </FieldContent>
             </Field>
+            {(() => {
+              const stackedOn = view.viewType === 'ceiling_plan' ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false
+              const spacingNum = props.stackedRunSpacingMm ?? 1.6
+              const spacingVal = String(spacingNum)
+              const presets: readonly { readonly value: string; readonly label: string }[] = [
+                { value: '1', label: '1.0 mm (tight)' },
+                { value: '1.6', label: '1.6 mm (standard)' },
+                { value: '1.8', label: '1.8 mm (medium)' },
+                { value: '2.2', label: '2.2 mm (wide)' },
+                { value: '3', label: '3.0 mm (extra wide)' },
+              ]
+              const hasPreset = presets.some((p) => p.value === spacingVal)
+              return (
+                <>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={`${idPrefix}-offset-stacked-runs`}
+                      data-testid={`${idPrefix}-offset-stacked-runs`}
+                      checked={stackedOn}
+                      disabled={!canEditDetail}
+                      onCheckedChange={(v) => setQuick({ offsetStackedRuns: v === true }, v === true ? 'offset stacked runs on plan' : 'draw stacked runs at true 3D position')}
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor={`${idPrefix}-offset-stacked-runs`} className="font-normal">
+                        Offset stacked runs (2D schematic)
+                      </FieldLabel>
+                      <FieldDescription className="text-xs">
+                        Visually fan out vertically stacked single-line runs on plan &amp; PDF (clear of walls) without moving 3D geometry.
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                  {stackedOn && (
+                    <div className="flex flex-col gap-2 pl-6">
+                      <Field>
+                        <FieldLabel htmlFor={`${idPrefix}-stacked-run-spacing`} className="font-normal">
+                          Stacked-run spacing (paper)
+                        </FieldLabel>
+                        <Select
+                          value={spacingVal}
+                          disabled={!canEditDetail}
+                          onValueChange={(v) => {
+                            const n = Number(v)
+                            if (Number.isFinite(n)) set({ stackedRunSpacingMm: n }, `stacked run spacing ${n} mm`)
+                          }}
+                        >
+                          <SelectTrigger id={`${idPrefix}-stacked-run-spacing`} data-testid={`${idPrefix}-stacked-run-spacing`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {!hasPreset && <SelectItem value={spacingVal}>{spacingNum} mm (custom)</SelectItem>}
+                              {presets.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      <Field orientation="horizontal">
+                        <Checkbox
+                          id={`${idPrefix}-stacked-run-callout`}
+                          data-testid={`${idPrefix}-stacked-run-callout`}
+                          checked={props.stackedRunCallout === true}
+                          disabled={!canEditDetail}
+                          onCheckedChange={(v) => setQuick({ stackedRunCallout: v === true }, v === true ? 'show combined stacked-run callouts' : 'hide combined stacked-run callouts')}
+                        />
+                        <FieldContent>
+                          <FieldLabel htmlFor={`${idPrefix}-stacked-run-callout`} className="font-normal">
+                            Combined stacked-run callout tag
+                          </FieldLabel>
+                          <FieldDescription className="text-xs">
+                            List each stacked run&apos;s service code, size, and elevation in one multi-line callout box.
+                          </FieldDescription>
+                        </FieldContent>
+                      </Field>
+                    </div>
+                  )}
+                </>
+              )
+            })()}
           </>
         )}
         {showVisual && (

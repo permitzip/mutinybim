@@ -149,6 +149,11 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
     expect(dy / len).toBeCloseTo(Math.SQRT1_2, 2);
 
     expect(validateModel(m.head)).toEqual([]);
+
+    m.ok({ type: "set_slope", segmentId: "main-s1", inPerFt: 0.125, flow: "toward_end" });
+    const before = m.head;
+    expect(() => m.ok({ type: "set_slope", segmentId: "main-s1", inPerFt: 0.125, flow: "toward_start" })).toThrow(/upstream/);
+    expect(m.head).toBe(before);
   });
 
   it("renders 90° combo-wye with a smooth downstream sweep and dry vent tee as a crisp 90° tee in Coarse & Fine 2D + SVG", () => {

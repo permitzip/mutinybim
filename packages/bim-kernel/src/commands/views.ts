@@ -398,6 +398,10 @@ const viewPropsPatchObject = z
     detailLevel: z.enum(["coarse", "medium", "fine"]),
     showLineCodes: z.boolean(),
     offsetStackedRuns: z.boolean(),
+    /** Plans: paper-space spacing between visually offset stacked single-line runs (paper mm, 0.6–6.0). */
+    stackedRunSpacingMm: z.number().finite().min(0.6).max(6),
+    /** Plans: emit a combined multi-line callout tag listing each stacked single-line run's service code, size, and elevation. */
+    stackedRunCallout: z.boolean(),
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
@@ -1696,6 +1700,16 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           props: nextProps,
           partition: documentPartition(undefined, nextProps.discipline),
         };
+        if (command.props || command.locks) {
+          // Resolve against the proposed template before publishing it. The
+          // resolver reads only that template, so a one-record map suffices.
+          const proposed = { [tpl.id]: updated };
+          for (const v of docs().views) {
+            if (v.props?.viewTemplateId !== tpl.id) continue;
+            const bound = live(reader, v.id, "view", "The view");
+            checkProps(bound.viewType, bakeResolvedTemplateProps(proposed, bound), bound.id, unitSystemOf(model));
+          }
+        }
         write(updated);
         if (command.name !== undefined) authored.push({ elementId: tpl.id, field: F.name, value: updated.name });
         if (command.locks !== undefined) authored.push({ elementId: tpl.id, field: "doc:locks", value: canonicalJson(updated.locks) });
@@ -1737,6 +1751,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         const props = withCanonicalLevel(model, defaultViewProps(command.viewType, command.props));
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
+        if (props.viewTemplateId) checkProps(command.viewType, bakeResolvedTemplateProps(model.elements, { viewType: command.viewType, props }), command.viewId, unitSystemOf(model));
         uniqueViewName(docs(), command.name, null);
         // No crop given: derive from cropPolygon when set, else a matching level plan's crop, else fit content.
         const polyCrop = props.cropPolygon && props.cropPolygon.length >= 3 ? polygonBounds(props.cropPolygon) : null;
@@ -1821,6 +1836,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             ? { ...mergedProps, scale: command.props.profile.horizontalScale }
             : mergedProps;
         checkProps(view.viewType, props, view.id, unitSystemOf(model));
+        if (props.viewTemplateId) checkProps(view.viewType, bakeResolvedTemplateProps(model.elements, { viewType: view.viewType, props }), view.id, unitSystemOf(model));
         const organizationProblem = viewOrganizationProblem(model, command.props);
         if (organizationProblem) fail(organizationProblem, [view.id], "element_not_found");
         let cropMin = view.cropMin;

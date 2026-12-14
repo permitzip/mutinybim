@@ -1,5 +1,5 @@
 import type { BimElement, MepSystem, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef } from "@permitzip/bim-kernel";
-import { fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, minSlopeFor, serviceOf, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
+import { resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, minSlopeFor, serviceOf, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
 
 /**
  * Drainage rules: slope on horizontal drains, which fittings may change the
@@ -110,6 +110,9 @@ export function drainageFittingIssue(elements: Elements, f: RunFitting): string 
     const host = elements[f.host.segmentId];
     const port = f.ports[0];
     if (host?.kind !== "run_segment" || !port) return null;
+    if (f.host.angleDeg === 45 && f.host.downstreamSign !== undefined && f.host.downstreamSign !== resolveSegmentFlowSign(elements, host)) {
+      return `The ${name} would direct flow upstream. Keep the current flow direction or reroute the lateral first.`;
+    }
     const turn = branchOrientation(segmentAxis(host), port.direction);
     const why = directionIssue(rf.family, turn, inches, design, "branch");
     if (why) return why;

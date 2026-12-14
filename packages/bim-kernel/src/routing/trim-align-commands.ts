@@ -6,7 +6,7 @@ import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { isReferencePlane } from "../datums/reference-plane";
 import type { Command } from "../commands";
-import { Chain } from "./connect-commands";
+import { Chain } from "./command-chain";
 import { chooseFitting, roomForFittings } from "./commands";
 import {
   add3,
@@ -26,7 +26,7 @@ import { isPitchedOrLevel, isPumpedSegment, turnOrientation } from "./pipe/gravi
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
 import { fittingLabel, sameSize, systemRules, transitionReason } from "./rules";
-import type { MepSystem, RunFitting, RunPoint, RunSegment, RunSize } from "./types";
+import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
 
 /**
@@ -258,7 +258,7 @@ export function joinSegmentsAtCorner(
 
     const gravity = isPipe && isGravity(sys.systemKind) && !isPumpedSegment(segA) && !isPumpedSegment(segB);
     const orientation = gravity ? turnOrientation(dirIntoA, dirIntoB) : undefined;
-    const choice = chooseFitting(sys, "elbow", segA.domain, [segA.size, segB.size], elbow, undefined, orientation);
+    const choice = chooseFitting(sys, ELBOW_FITTING, segA.domain, [segA.size, segB.size], elbow, undefined, orientation);
     const elbowId = uniqueFittingId(working, idPrefix);
     const insulation = segA.insulation ?? segB.insulation;
 
@@ -268,8 +268,8 @@ export function joinSegmentsAtCorner(
       version: 0,
       authoredRev: {},
       ...(segA.partition ? { partition: segA.partition } : {}),
-      fittingType: "elbow",
-      label: fittingLabel("elbow", rules, null, elbow),
+      fittingType: ELBOW_FITTING,
+      label: fittingLabel(ELBOW_FITTING, rules, null, elbow),
       domain: segA.domain,
       systemId: segA.systemId,
       levelId: segA.levelId,
