@@ -64,23 +64,29 @@ function headlessSession(initial: ModelState) {
 }
 
 describe("#1062 editor rectangular riser + handles and 2D tap-face toggle", () => {
-  it("teeHandleSides exposes a + tee handle on a rectangular vertical riser", () => {
-    let m: ModelState = { modelId: "ed-riser", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  it.each([0, 1, 90])("teeHandleSides + elbow_to_tee works on a 600x300 rectangular riser rotated %s° without rotating the section", (angleDeg) => {
+    const rad = (angleDeg * Math.PI) / 180;
+    const corner = { x: Math.round(Math.cos(rad) * 4000 * 1000) / 1000, y: Math.round(Math.sin(rad) * 4000 * 1000) / 1000 };
+    let m: ModelState = { modelId: `ed-riser-${angleDeg}`, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     m = commit(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
     m = commit(m, {
       type: "route_run",
       idPrefix: "r",
       levelId: "L1",
       domain: "duct",
-      size: { shape: "rect", width: 24 * IN, height: 12 * IN },
-      elevationMm: 14 * FT,
+      size: { shape: "rect", width: 600, height: 300 },
+      elevationMm: 4000,
       system: SA,
-      points: [{ x: 0, y: 0 }, { x: 16 * FT, y: 0 }, { x: 16 * FT, y: 0, elevationMm: 4 * FT }],
+      points: [{ x: 0, y: 0 }, corner, { x: corner.x, y: corner.y, elevationMm: 1000 }],
     });
     const elbow = Object.values(m.elements).find((e): e is RunFitting => e.kind === "run_fitting" && e.fittingType === "elbow")!;
+    const beforeAxis = kernelModule.segmentWidthAxis(m.elements, m.elements["r-s2"] as kernelModule.RunSegment);
     const sides = teeHandleSides(m.elements, elbow, kernelModule, [ROUTING_TAP_FACES_FEATURE, "routing:plus_every_run"]);
-    expect(sides.length).toBeGreaterThan(0);
-    expect(sides.some((s) => s.label.includes("through the corner"))).toBe(true);
+    const riserSide = sides.find((s) => !s.face && s.label.includes("through the corner"));
+    expect(riserSide).toBeDefined();
+    m = commit(m, { type: "elbow_to_tee", fittingId: elbow.id, through: riserSide!.port, idPrefix: "plus" });
+    const afterAxis = kernelModule.segmentWidthAxis(m.elements, m.elements["r-s2"] as kernelModule.RunSegment);
+    expect(Math.abs(afterAxis.x * beforeAxis.x + afterAxis.y * beforeAxis.y)).toBeCloseTo(1, 5);
   });
 
   it("takeoffFamiliesFor exposes SMACNA rectangular tee, vaned tee, bullhead tee, and pants wye", () => {

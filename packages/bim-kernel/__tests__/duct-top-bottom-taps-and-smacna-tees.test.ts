@@ -7,15 +7,18 @@
  */
 import {
   DEFAULT_SETTINGS,
+  FORMULA_LABEL,
   FORMULA_SOURCE,
   builtinPartType,
   executeCommand,
   fittingBody,
   fittingFamily,
   fittingMesh,
+  recomputeDerived,
   resolveCoefficient,
   resolveFitting,
   routeJoinFace,
+  segmentWidthAxis,
   validateModel,
   withUpgradePolicy,
   type Command,
@@ -297,6 +300,64 @@ describe("#1062 rectangular vertical riser branching and RouteJoin face", () => 
     expect(oblique).toMatch(/square to one of its flat faces/);
   });
 
+  it.each([0, 1, 36.87, 90])("elbow_to_tee preserves a 600x300 rectangular riser's section orientation at %s° through rewrite and persisted readback", (angleDeg) => {
+    const rad = (angleDeg * Math.PI) / 180;
+    const len = 4000;
+    const corner = { x: Math.round(Math.cos(rad) * len * 1000) / 1000, y: Math.round(Math.sin(rad) * len * 1000) / 1000 };
+    let m: ModelState = { modelId: `rot-${angleDeg}`, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, {
+      type: "route_run",
+      idPrefix: "r",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 600, height: 300 },
+      elevationMm: 4000,
+      system: SA,
+      points: [{ x: 0, y: 0 }, corner, { x: corner.x, y: corner.y, elevationMm: 1000 }],
+    });
+    const elbow = Object.values(m.elements).find((e): e is RunFitting => e.kind === "run_fitting" && e.fittingType === "elbow")!;
+    const riserBefore = m.elements["r-s2"] as RunSegment;
+    const expectedWidth = segmentWidthAxis(m.elements, riserBefore);
+    const through = elbow.ports.find((p) => p.link?.elementId === "r-s2")!;
+
+    m = commit(m, { type: "elbow_to_tee", fittingId: elbow.id, through: through.id, idPrefix: "tee" });
+    expect(validateModel(m)).toEqual([]);
+
+    // Persisted readback: serialize/deserialize the model and re-run derived geometry.
+    const parsed = JSON.parse(JSON.stringify(m)) as ModelState;
+    const reopened = recomputeDerived(parsed).model;
+    expect(validateModel(reopened)).toEqual([]);
+
+    const riserAfter = reopened.elements["r-s2"] as RunSegment;
+    const actualWidth = segmentWidthAxis(reopened.elements, riserAfter);
+    // Width axis stays colinear with the pre-edit elbow's width axis (never rotated 90° at 90° or snapped to Y at 1°).
+    expect(Math.abs(actualWidth.x * expectedWidth.x + actualWidth.y * expectedWidth.y)).toBeCloseTo(1, 5);
+    expect(riserAfter.widthAxis).toBeDefined();
+
+    // The hosted branch leaves the riser's wide (600mm) face, so its port sits height/2 = 150mm off centerline (not width/2 = 300mm).
+    const tap = Object.values(reopened.elements).find((e): e is RunFitting => e.kind === "run_fitting" && e.host?.segmentId === "r-s2")!;
+    expect(tap).toBeDefined();
+    const port = tap.ports[0]!;
+    const radialOffset = Math.hypot(port.position.x - riserAfter.start.x, port.position.y - riserAfter.start.y);
+    expect(radialOffset).toBeCloseTo(150, 1);
+
+    // Control: a branch 15° off the rotated riser's flat faces is still refused.
+    const badRad = ((angleDeg + 15) * Math.PI) / 180;
+    const bad = refused(reopened, {
+      type: "route_run",
+      idPrefix: "br-bad",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 250, height: 200 },
+      elevationMm: 2200,
+      system: SA,
+      from: { kind: "run_branch", segmentId: "r-s2" },
+      points: [corner, { x: corner.x + Math.cos(badRad) * 2000, y: corner.y + Math.sin(badRad) * 2000 }],
+    });
+    expect(bad).toMatch(/square to one of its flat faces/);
+  });
+
   it("routeJoinFace honors top and bottom face with offset", () => {
     const m = baseModel();
     const bottomFace = routeJoinFace(m.elements, {
@@ -402,13 +463,22 @@ describe("#1062 SMACNA duct tee, vaned tee, bullhead tee, and pants wye families
     drawRunFitting(m, fitOf("b-vaned"), () => { medLines += 1; }, false, 48, { detail: "medium" });
     expect(fineLines).toBeGreaterThan(medLines);
 
-    // Pressure-drop loss: vaned tee and pants wye have strictly lower branch C than a plain straight tap.
-    const qBase = { role: "branch" as const, angleDeg: 90, rOverW: 1, aspectRatio: 1.5, areaRatio: 0.5, includedAngleDeg: 0, expanding: false, velocityRatio: 0.75, diverging: true };
-    const straightC = resolveCoefficient({ ...qBase, family: fittingFamily("duct.tap.straight")!, params: {} }, [FORMULA_SOURCE])!.c;
-    const vanedC = resolveCoefficient({ ...qBase, family: fittingFamily("duct.tee.rect_vanes")!, params: { vanes: "double" } }, [FORMULA_SOURCE])!.c;
-    const pantsC = resolveCoefficient({ ...qBase, family: fittingFamily("duct.wye.pants")!, params: { r_over_w: 1 } }, [FORMULA_SOURCE])!.c;
-    expect(vanedC).toBeLessThan(straightC);
-    expect(pantsC).toBeLessThan(straightC);
+    // Pressure-loss formulas: all new families use the existing Idelchik (1986) branchCoefficient baseline
+    // (entryFactor = 1; tuned per-family defaults are deferred to a dedicated licensed-review change).
+    // Worked check at velocity ratio r = Vb/Vc = 0.8 (e.g. Vb = 800 fpm, Vc = 1000 fpm):
+    //   90° entry: C_b = (1 + 0.8^2 - 2*0.8*cos(90°)) / 0.8^2 = 1.64 / 0.64 = 2.5625
+    //   45° entry: C_b = (1 + 0.8^2 - 2*0.8*cos(45°)) / 0.8^2 = (1.64 - 1.131371) / 0.64 = 0.7947
+    const qBase = { role: "branch" as const, angleDeg: 90, rOverW: 1, aspectRatio: 1.5, areaRatio: 0.5, includedAngleDeg: 0, expanding: false, velocityRatio: 0.8, diverging: true };
+    const vanedRes = resolveCoefficient({ ...qBase, family: fittingFamily("duct.tee.rect_vanes")!, params: { vanes: "double" } }, [FORMULA_SOURCE])!;
+    const bullheadRes = resolveCoefficient({ ...qBase, family: fittingFamily("duct.tee.bullhead")!, params: { vanes: "single" } }, [FORMULA_SOURCE])!;
+    const pantsRes = resolveCoefficient({ ...qBase, family: fittingFamily("duct.wye.pants")!, params: { r_over_w: 1 } }, [FORMULA_SOURCE])!;
+    expect(vanedRes.c).toBeCloseTo(2.5625, 4);
+    expect(bullheadRes.c).toBeCloseTo(2.5625, 4);
+    expect(pantsRes.c).toBeCloseTo(0.7947, 4);
+    expect(vanedRes.verify).toBe(true);
+    expect(vanedRes.sourceLabel).toBe(FORMULA_LABEL);
+    expect(pantsRes.verify).toBe(true);
+    expect(pantsRes.sourceLabel).toBe(FORMULA_LABEL);
 
     // Resolved fitting keeps authored family & params cleanly.
     const rf = resolveFitting(null, fitOf("b-vaned"));

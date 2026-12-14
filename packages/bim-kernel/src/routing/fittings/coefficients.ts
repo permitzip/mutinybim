@@ -310,20 +310,7 @@ export const FORMULA_SOURCE: CoefficientSource = {
         const t = family.takeoff ?? { angleDeg: 90, entryFactor: 1 };
         const flow = q.diverging ? "" : " (joining flow uses the diverging form)";
         if (q.role === "branch") {
-          const vaneChoice = typeof params.vanes === "string" ? params.vanes : null;
-          const vaneFactor =
-            vaneChoice === "double"
-              ? family.geometry === "vaned_tee_tap"
-                ? 0.85
-                : 0.45
-              : vaneChoice === "single"
-                ? family.geometry === "vaned_tee_tap"
-                  ? 1
-                  : 0.55
-                : 1;
-          const effEntry = Math.round(t.entryFactor * vaneFactor * 1000) / 1000;
-          const vaneNote = vaneChoice === "single" || vaneChoice === "double" ? `, ${vaneChoice}-wall turning vanes` : "";
-          return formulaValue(branchCoefficient(q.velocityRatio, t.angleDeg, effEntry), "branch", `Takeoff branch, Vb/Vc ${q.velocityRatio.toFixed(3)}, ${t.angleDeg}° entry, entry factor ${effEntry}${vaneNote}${flow}`);
+          return formulaValue(branchCoefficient(q.velocityRatio, t.angleDeg, t.entryFactor), "branch", `Takeoff branch, Vb/Vc ${q.velocityRatio.toFixed(3)}, ${t.angleDeg}° entry, entry factor ${t.entryFactor}${flow}`);
         }
         return formulaValue(mainCoefficient(q.velocityRatio), "upstream", `Takeoff straight-through, Vs/Vc ${q.velocityRatio.toFixed(3)}${flow}`);
       }

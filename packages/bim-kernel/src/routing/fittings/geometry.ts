@@ -1,5 +1,5 @@
 import { asElementId, type BimElement } from "../../types";
-import { add3, dot3, hostedPoints, len3, p3, portInfo, scale3, segmentAxis, sub3, unit3 } from "../geometry";
+import { add3, dir3, dot3, hostedPoints, len3, p3, portInfo, scale3, segmentAxis, sub3, unit3 } from "../geometry";
 import type { RunFitting, RunPoint, RunSegment, RunSize } from "../types";
 import { pipeFittingBody } from "../pipe/geometry";
 import { pipeDims } from "../pipe/specs";
@@ -104,6 +104,10 @@ export const RISER_DEFAULT_WIDTH_AXIS: RunPoint = p3(0, 1, 0);
 export function riserWidthAxis(elements: Elements, seg: RunSegment, seen: Set<string> = new Set()): RunPoint | null {
   const u = unit3(sub3(seg.end, seg.start));
   if (!isPlumb(u)) return unit3(cross3(Z, u));
+  if (seg.widthAxis) {
+    const h = Math.hypot(seg.widthAxis.x, seg.widthAxis.y);
+    if (h > 1e-6) return dir3({ x: seg.widthAxis.x / h, y: seg.widthAxis.y / h, z: 0 });
+  }
   if (seen.has(seg.id)) return null;
   seen.add(seg.id);
   for (const port of ["start", "end"] as const) {

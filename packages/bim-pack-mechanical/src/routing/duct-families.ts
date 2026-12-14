@@ -245,8 +245,8 @@ export const DUCT_FITTING_FAMILIES: readonly FittingFamily[] = [
     ],
     geometry: "vaned_tee_tap",
     loss: "branch_takeoff",
-    takeoff: { angleDeg: 90, entryFactor: 0.45 },
-    description: "SMACNA rectangular tee with a flared upstream throat and curved turning vanes to reduce branch pressure loss.",
+    takeoff: { angleDeg: 90, entryFactor: 1 },
+    description: "SMACNA rectangular tee with a flared upstream throat and curved turning vanes.",
   },
   {
     id: "duct.tee.bullhead",
@@ -263,7 +263,7 @@ export const DUCT_FITTING_FAMILIES: readonly FittingFamily[] = [
     ],
     geometry: "bullhead_tee",
     loss: "branch_takeoff",
-    takeoff: { angleDeg: 90, entryFactor: 0.85 },
+    takeoff: { angleDeg: 90, entryFactor: 1 },
     description: "SMACNA symmetric rectangular bullhead tee header with double-shouldered throat and optional turning vanes.",
   },
   {
@@ -277,7 +277,7 @@ export const DUCT_FITTING_FAMILIES: readonly FittingFamily[] = [
     params: [rOverW(1)],
     geometry: "pants_wye",
     loss: "branch_takeoff",
-    takeoff: { angleDeg: 45, entryFactor: 0.55 },
+    takeoff: { angleDeg: 45, entryFactor: 1 },
     description: "SMACNA diverging wye (pants / twin-elbow fitting) with a smooth curved radius throat sweeping flow from trunk into branch.",
   },
   {

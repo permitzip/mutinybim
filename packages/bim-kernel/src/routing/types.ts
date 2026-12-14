@@ -195,6 +195,8 @@ export interface RunSegment extends RunElementBase, ValuedCore {
   readonly insulation?: RunInsulation;
   /** Flexible duct: the curve between `start` and `end` (flex.ts). Absent: straight sheet metal. */
   readonly flex?: FlexPath;
+  /** Plumb flat-sided segments (rectangular/oval risers): preserved horizontal unit width axis when no end-connected elbow supplies it (e.g. after `elbow_to_tee`). Absent: inferred from joined runs/fittings. */
+  readonly widthAxis?: RunPoint;
 }
 
 /** `accessory`: an inline pipe item hosted on a segment (valve, union, cleanout, trap, drip leg); the pipe stays one piece through it. */
