@@ -319,9 +319,9 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
         });
       }
     }
-    // A rigid vertical end below or above a level non-gravity trunk: tap the trunk's bottom or top face directly instead of jogging out to its side.
+    // A rigid vertical end below or above a level flex-capable trunk: tap the trunk's bottom or top face directly instead of jogging out to its side.
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
-    if (!gravity && !sloped) {
+    if (trunk.domain === FLEX_DOMAIN && !sloped) {
       const bottom = zT - halfHeight(trunk);
       const top = zT + halfHeight(trunk);
       const [c1, c2] = orthoCorners(P, H);
