@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { refuse, type AuthoredWrite, type CommandError, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "../command-core";
+import { finish, refuse, type AuthoredWrite, type CommandError, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { lengthText, unitSystemOf } from "../display-units";
-import type { KernelErrorCode } from "../model";
+import { TrackedReader, type KernelErrorCode } from "../model";
+import { draftElements } from "../store";
 import type { SystemKind } from "../parts";
 import { asElementId, type Connection, type ElementId, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
@@ -257,23 +258,17 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   if (preserveWidthAxis) {
     const savedAxis = dir3(preserveWidthAxis);
     chain.step((m) => {
-      const cur = m.elements[trunk.id];
+      const reader = new TrackedReader(m);
+      const cur = reader.find(trunk.id);
       if (cur?.kind !== "run_segment") {
         return { ok: false, error: { code: "element_not_found", message: "The trunk is gone", elementIds: [trunk.id] } };
       }
       const next: RunSegment = { ...cur, version: cur.version + 1, widthAxis: savedAxis };
-      return {
-        ok: true,
-        model: { ...m, elements: { ...m.elements, [trunk.id]: next } },
-        changedIds: [trunk.id],
-        removedIds: [],
-        removedConnections: [],
-        addedConnections: [],
-        readSet: { [trunk.id]: cur.version },
-        authored: [{ elementId: trunk.id, field: "widthAxis", value: savedAxis }],
-        intents: [],
-        summary: [],
-      };
+      const working = draftElements(m.elements);
+      working[trunk.id] = next;
+      return finish(reader, working, [trunk.id], [
+        { elementId: trunk.id, field: "widthAxis", value: savedAxis },
+      ], () => []);
     }, `Preserving the ${runLabel(model.elements, trunk)}'s section orientation`);
   }
   // The trunk runs on through the corner, past where the branch leaves, and stays open there.
