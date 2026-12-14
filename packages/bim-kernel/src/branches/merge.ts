@@ -22,7 +22,10 @@ import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { currentSchemaVersion, schemaSteps, schemaVersionOf } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { treeNetwork } from "../tree-network";
-import type { Viewport } from "../documents";
+import type { DrawingItem, Viewport } from "../documents";
+import { noteText } from "../annotation/rich-text";
+import { textBlockFor } from "../annotation/text-note";
+import { parseStructuredBlockTable } from "../drawing/table-blocks";
 import { readModelSettings, type BimElement, type Connection, type ConnectorRef, type ElementId, type ModelSettings, type ModelState, type ViewElement } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
 import { MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
@@ -319,7 +322,7 @@ export function scheduleCategoryKey(view: ViewElement): string {
 /**
  * True when two live schedule views represent the same schedule document:
  * - same normalized view name (unique-view-name invariant across branches), OR
- * - same bound form schedule (`kind` + `elementId`, e.g. two schedules for the same panel).
+ * - same normalized form `kind` bound to the same nonempty `elementId`.
  */
 export function isEquivalentScheduleView(a: ViewElement, b: ViewElement): boolean {
   if (a.deleted || b.deleted) return false;
@@ -355,6 +358,10 @@ export function viewportsOverlapOnSheet(a: Viewport, b: Viewport, minOverlapRati
   if (a.deleted || b.deleted || a.sheetId !== b.sheetId) return false;
   const centerDist = Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y);
   if (centerDist <= VIEWPORT_STACK_CENTER_MM) return true;
+  return framesOverlap(a, b, minOverlapRatio);
+}
+
+function framesOverlap(a: Pick<Viewport, "center" | "size">, b: Pick<Viewport, "center" | "size">, minOverlapRatio: number): boolean {
   const overlapX = Math.min(a.center.x + a.size.x / 2, b.center.x + b.size.x / 2) - Math.max(a.center.x - a.size.x / 2, b.center.x - b.size.x / 2);
   const overlapY = Math.min(a.center.y + a.size.y / 2, b.center.y + b.size.y / 2) - Math.max(a.center.y - a.size.y / 2, b.center.y - b.size.y / 2);
   if (overlapX <= 1 || overlapY <= 1) return false;
@@ -418,6 +425,80 @@ export function findDuplicateOrOverlappingViewport(
   return null;
 }
 
+type Placement = DrawingItem | Viewport;
+
+function isPlacement(el: BimElement | null): el is Placement {
+  return !!el && (el.kind === "viewport" || (el.kind === "drawing_item" && (el.shape === "text" || el.shape === "field_block"))) && !el.deleted;
+}
+
+function mixedScheduleTitle(a: Placement, b: Placement, readView: ElementAt): string | null {
+  if (a.kind === b.kind) return null;
+  const item = a.kind === "drawing_item" ? a : b;
+  const vp = a.kind === "viewport" ? a : b;
+  if (item.kind !== "drawing_item" || vp.kind !== "viewport" || item.ownerId !== vp.sheetId) return null;
+  const view = readView(vp.viewId);
+  if (view?.kind !== "view" || view.deleted || view.viewType !== "schedule") return null;
+  if (item.note && (item.note.space !== "paper" || item.note.box.rotation !== 0)) return null;
+  const field = item.shape === "field_block" ? item.block : undefined;
+  // Computed blocks use the template as an editor caption, not as their printed table.
+  if (field?.calc || field?.table) return null;
+  const raw = field?.template ?? (item.note ? noteText(item.note.paragraphs) : item.text ?? "");
+  if (!raw.includes("|")) return null;
+  const table = parseStructuredBlockTable(raw, field?.title);
+  if (!table?.title || !table.rows.length) return null;
+  const title = normalizeDocumentName(table.title);
+  const names = [view.name, view.props?.scheduleV2?.name, view.props?.schedule?.title];
+  if (!title || !names.some((s) => typeof s === "string" && normalizeDocumentName(s) === title)) return null;
+  if (field) {
+    // A field block's final width depends on nearby obstacles. Require its
+    // printed top-left inside the viewport rather than guessing its extent.
+    const p = item.points[0];
+    return p && Math.abs(p.x - vp.center.x) < vp.size.x / 2 - 1 &&
+      Math.abs(p.y - vp.center.y) < vp.size.y / 2 - 1 ? table.title : null;
+  }
+  const block = textBlockFor(item, (p) => p);
+  if (!block) return null;
+  const { width, height } = block.layout;
+  const center = { x: block.origin.x + width / 2, y: block.origin.y + height / 2 };
+  return framesOverlap(vp, { center, size: { x: width, y: height } }, 0.25) ? table.title : null;
+}
+
+/** Compare incoming paper placements with retained Main placements after all
+ * writes, including removals. Never report a pair that already overlapped. */
+export function mixedScheduleConflicts(
+  existing: Iterable<BimElement>, main: ElementAt, proposed: ElementAt, writes: readonly MergeWrite[],
+): MergeConflict[] {
+  const bySheet = new Map<ElementId, Placement[]>();
+  const changed = new Set<ElementId>();
+  for (const { elementId, record } of writes) {
+    changed.add(elementId);
+    if (!isPlacement(record)) continue;
+    const sheet = record.kind === "viewport" ? record.sheetId : record.ownerId;
+    const list = bySheet.get(sheet) ?? [];
+    list.push(record);
+    bySheet.set(sheet, list);
+  }
+  if (!bySheet.size) return [];
+  const blocked = new Map<ElementId, MergeConflict>();
+  for (const prior of existing) {
+    if (!isPlacement(prior) || changed.has(prior.id)) continue;
+    const sheet = prior.kind === "viewport" ? prior.sheetId : prior.ownerId;
+    for (const next of bySheet.get(sheet) ?? []) {
+      if (next.kind === prior.kind || blocked.has(next.id)) continue;
+      const title = mixedScheduleTitle(next, prior, proposed);
+      if (!title) continue;
+      const old = main(next.id);
+      if (isPlacement(old) && mixedScheduleTitle(old, prior, main)) continue;
+      blocked.set(next.id, {
+        elementId: next.id, kind: "duplicate_document", duplicateOfElementId: prior.id,
+        words: 'Schedule "' + title + '" on sheet ' + sheet + ' would overlap a legacy table and a native schedule (' +
+          next.id + ' and ' + prior.id + '). Remove the old table or reposition the incoming document.',
+      });
+    }
+  }
+  return [...blocked.values()];
+}
+
 function isNewlyAddedLiveRecord(baseEl: BimElement | null, theirs: BimElement | null): boolean {
   if (theirs === null) return false;
   if ("deleted" in theirs && theirs.deleted) return false;
@@ -449,7 +530,7 @@ function duplicateViewportWords(
  * The three-way merge for the changed sets. `connections`: what each side
  * made and cut since the base (from the changesets); absent, connections are
  * not merged. Optional `mainElements` supplies existing live Main document
- * elements (views & viewports) so semantic duplicate schedule/viewport checks
+ * elements (views, viewports and paper tables) so semantic duplicate schedule/viewport checks
  * also catch collisions with pre-fork Main schedules.
  */
 export function threeWayMerge(
@@ -472,12 +553,15 @@ export function threeWayMerge(
   // cannot silently duplicate or stack on top of Main's schedules on the same sheet.
   const mainScheduleViewById = new Map<ElementId, ViewElement>();
   const mainViewportById = new Map<ElementId, Viewport>();
+  const mainTablesById = new Map<ElementId, DrawingItem>();
   const collectMainDoc = (el: BimElement | null): void => {
     if (!el) return;
     if (el.kind === "view" && el.viewType === "schedule" && !el.deleted) {
       mainScheduleViewById.set(el.id, el);
     } else if (el.kind === "viewport" && !el.deleted) {
       mainViewportById.set(el.id, el);
+    } else if (el.kind === "drawing_item" && isPlacement(el)) {
+      mainTablesById.set(el.id, el);
     }
   };
   if (mainElements) {
@@ -516,7 +600,7 @@ export function threeWayMerge(
             continue;
           }
         } else if (theirs.kind === "viewport") {
-          const rawBranchView = branch(theirs.viewId) ?? main(theirs.viewId);
+          const rawBranchView = branch(theirs.viewId) ?? lookupMainView(theirs.viewId);
           const branchView = rawBranchView?.kind === "view" && !rawBranchView.deleted ? rawBranchView : null;
           const mainSheetEl = main(theirs.sheetId);
           const sheetLabel = mainSheetEl?.kind === "sheet" ? `sheet ${mainSheetEl.number}` : `sheet ${theirs.sheetId}`;
@@ -615,6 +699,17 @@ export function threeWayMerge(
     }
     conflicts.push({ elementId: id, kind, words: conflictWords(id, baseEl, ours, theirs) });
   }
+  if (writes.some((w) => isPlacement(w.record))) {
+    const delta = new Map(writes.map((w) => [w.elementId, w.record] as const));
+    const proposedView: ElementAt = (id) => delta.has(id) ? delta.get(id) ?? null : lookupMainView(id) ?? branch(id);
+    const mixed = mixedScheduleConflicts([...mainViewportById.values(), ...mainTablesById.values()], main, proposedView, writes);
+    if (mixed.length) {
+      const blocked = new Set(mixed.map((c) => c.elementId));
+      conflicts.push(...mixed);
+      for (let i = writes.length - 1; i >= 0; i--) if (blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
+      for (let i = autoMerged.length - 1; i >= 0; i--) if (blocked.has(autoMerged[i]!)) autoMerged.splice(i, 1);
+    }
+  }
   const merged = connections ? mergeConnections(base, main, connections.branch, connections.main, conflicts) : { add: [], remove: [] };
   return {
     writes,
@@ -641,7 +736,9 @@ export function resolveThreeWayMerge(
   connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
   mainElements?: Iterable<BimElement>,
 ): ThreeWayMerge {
-  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections, mainElements);
+  // A caller may pass a one-shot iterator. Keep it available for checking custom placements.
+  const documents = mainElements && resolutions.length > 0 && !Array.isArray(mainElements) ? [...mainElements] : mainElements;
+  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections, documents);
   if (resolutions.length === 0 || initial.conflicts.length === 0) return initial;
 
   const byElement = new Map<ElementId, MergeResolution[]>();
@@ -673,7 +770,24 @@ export function resolveThreeWayMerge(
       } else if (whole.choose === "theirs") {
         writes.push({ elementId: conflict.elementId, record: theirs });
       } else if (whole.choose === "custom") {
-        writes.push({ elementId: conflict.elementId, record: (whole.value ?? null) as BimElement | null });
+        const record = (whole.value ?? null) as BimElement | null;
+        if (conflict.kind === "duplicate_document" && record !== null) {
+          // A whole-record replacement must identify the same document. Reject
+          // incomplete edits before the overlap check reads a name or frame.
+          const valid = record.id === conflict.elementId && record.kind === theirs?.kind && (
+            (record.kind === "view" && record.viewType === "schedule" && typeof record.name === "string" && record.name.trim().length > 0) ||
+            (record.kind === "viewport" && typeof record.viewId === "string" && typeof record.sheetId === "string" &&
+              [record.center?.x, record.center?.y, record.size?.x, record.size?.y].every(Number.isFinite)) ||
+            (record.kind === "drawing_item" && theirs?.kind === "drawing_item" &&
+              record.points?.length === 1 && [record.points[0]?.x, record.points[0]?.y].every(Number.isFinite) &&
+              sameValue({ ...record, points: theirs.points }, theirs))
+          );
+          if (!valid) {
+            remainingConflicts.push({ ...conflict, words: "Supply the complete schedule, viewport or relocated table with its original id, or keep Main." });
+            continue;
+          }
+        }
+        writes.push({ elementId: conflict.elementId, record });
       }
       continue;
     }
@@ -713,6 +827,41 @@ export function resolveThreeWayMerge(
     }
 
     remainingConflicts.push(conflict);
+  }
+
+  // A duplicate lives under a different id. Writing the branch record alone
+  // cannot replace that Main record. Recheck the chosen documents together so
+  // a renamed view or relocated viewport can still resolve the conflict.
+  const duplicateIds = new Set(initial.conflicts.filter((c) => c.kind === "duplicate_document").map((c) => c.elementId));
+  const chosen = writes.filter((w) => duplicateIds.has(w.elementId)).map((w) => w.elementId);
+  if (chosen.length > 0) {
+    const proposed = new Map(writes.map((w) => [w.elementId, w.record] as const));
+    const readProposed: ElementAt = (id) => proposed.has(id) ? proposed.get(id) ?? null : main(id);
+    const blocked = new Set<ElementId>();
+    for (const id of chosen) {
+      const viewport = readProposed(id);
+      if (viewport?.kind !== "viewport" || viewport.deleted) continue;
+      const view = readProposed(viewport.viewId);
+      if (view?.kind === "view" && !view.deleted) continue;
+      // A branch-only schedule may have been discarded by choosing Main.
+      blocked.add(id);
+      remainingConflicts.push({
+        elementId: id, kind: "duplicate_document",
+        words: `Viewport ${id} needs view ${viewport.viewId}. Keep the view too or discard its viewport.`,
+      });
+    }
+    // A separate conflict may have been resolved by deleting the old table.
+    const deleted = new Set(writes.filter(({ record }) => !record || ("deleted" in record && record.deleted)).map((w) => w.elementId));
+    const retained: ElementAt = (id) => deleted.has(id) ? null : main(id);
+    const retainedDocs = documents && deleted.size ? [...documents].filter((el) => !deleted.has(el.id)) : documents;
+    const rechecked = threeWayMerge(base, retained, readProposed, chosen.filter((id) => !blocked.has(id)), changedOnMain, undefined, retainedDocs);
+    for (const c of rechecked.conflicts) blocked.add(c.elementId);
+    for (const c of rechecked.conflicts) {
+      remainingConflicts.push({ ...c, words: c.words + " Keeping the branch copy still creates a duplicate. Choose Main or change the branch document first." });
+    }
+    for (let i = writes.length - 1; i >= 0; i--) {
+      if (blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
+    }
   }
 
   return {

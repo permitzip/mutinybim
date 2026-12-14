@@ -7,6 +7,7 @@ import {
   buildHistoryGraph,
   collapseHistoryRows,
   elementValues,
+  elementsOfKind,
   evaluateRoutingZones,
   openEndsOf,
   recordsOfKinds,
@@ -366,6 +367,21 @@ function settingsOfSnapshot(src: ModelState | ElementSnapshotMap | undefined): M
     : undefined;
 }
 
+function mergeDocuments(target: ModelState | ElementSnapshotMap): BimElement[] {
+  if ("elements" in target && typeof target.revision === "number") {
+    return elementsOfKind((target as ModelState).elements, "view", "viewport", "drawing_item");
+  }
+  // A caller-supplied element map can contain null tombstones, which are
+  // invalid in an indexed ModelState. Only inspect the supplied snapshot.
+  const map = target as ElementSnapshotMap;
+  const docs: BimElement[] = [];
+  for (const id of Object.keys(map)) {
+    const el = map[id];
+    if (el?.kind === "view" || el?.kind === "viewport" || el?.kind === "drawing_item") docs.push(el);
+  }
+  return docs;
+}
+
 function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): ElementId[] {
   const keys = new Set<string>([...Object.keys(base), ...Object.keys(side)]);
   const changed: ElementId[] = [];
@@ -552,10 +568,14 @@ export const checks = {
       const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
       const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
       const onOurs = (spec.changedOnOurs ?? inferChangedIds(baseMap, oursMap)) as ElementId[];
+      const docs = onTheirs.some((id) => {
+        const el = theirsMap[id];
+        return el?.kind === "view" || el?.kind === "viewport" || el?.kind === "drawing_item";
+      }) ? mergeDocuments(spec.ours ?? model) : undefined;
       const merged =
         spec.resolutions && spec.resolutions.length > 0
-          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
-          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
+          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions, undefined, docs)
+          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, undefined, docs);
       const mergeSettings =
         spec.baseSettings !== undefined || spec.oursSettings !== undefined || spec.theirsSettings !== undefined;
       const settings: SettingsMergeResult | undefined = mergeSettings

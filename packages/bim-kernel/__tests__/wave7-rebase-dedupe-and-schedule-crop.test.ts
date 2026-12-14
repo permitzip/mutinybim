@@ -34,6 +34,7 @@ import {
   InMemoryCommitStore,
   branchHistory,
   computeBranchRebase,
+  computeMerge,
   storeHistory,
 } from "@permitzip/bim-sync";
 
@@ -171,6 +172,21 @@ describe("#1069: placed schedule editing never fails with followCrop / keepViewp
     }
   });
 
+  test("a v2 schedule also keeps its placed centre when wider columns fit on the sheet", () => {
+    const center = { x: 300, y: 200 };
+    const before = runCmd(modelWithEdgeSchedule(), { type: "move_viewport", viewportId: "vp-lighting", center });
+    const columns = initialColumns.map((col) => ({ ...col, widthMm: 60 }));
+    const after = runCmd(before, {
+      type: "set_view_properties",
+      viewId: "v-lighting",
+      props: { scheduleV2: lightingScheduleV2("Lighting Fixture Schedule", columns) },
+    });
+    const prior = before.elements["vp-lighting"] as Viewport;
+    const next = after.elements["vp-lighting"] as Viewport;
+    expect(next.size.x).toBeGreaterThan(prior.size.x);
+    expect(next.center).toEqual(center);
+  });
+
   test("edit_schedule removing 2 columns and adding 6 wide columns on an edge-placed schedule commits cleanly", () => {
     const before = modelWithEdgeSchedule();
     const res = withUpgradePolicy(() => true, () =>
@@ -270,6 +286,22 @@ describe("#1064: detect & prevent duplicate overlapping schedules/viewports duri
     expect(out.writes.map((w) => w.elementId)).not.toContain(asElementId("v-sched-branch"));
     expect(out.writes.map((w) => w.elementId)).not.toContain(asElementId("vp-sched-branch"));
 
+    // Keeping every branch record never deletes the two differently named Main ids.
+    const keepBoth = resolveThreeWayMerge(at(base), at(main), at(branch), changedOnBranch, changedOnMain,
+      changedOnBranch.map((elementId) => ({ elementId, choose: "theirs" as const })));
+    expect(keepBoth.conflicts.filter((c) => c.kind === "duplicate_document")).toHaveLength(2);
+    expect(keepBoth.writes.map((w) => w.elementId)).not.toContain(asElementId("vp-sched-branch"));
+    expect(keepBoth.writes.map((w) => w.elementId)).not.toContain(asElementId("v-sched-branch"));
+
+    const vp = asElementId("vp-sched-branch");
+    const mixed = resolveThreeWayMerge(at(base), at(main), at(branch), changedOnBranch, changedOnMain, [
+      { elementId: asElementId("v-sched-branch"), choose: "ours" },
+      { elementId: vp, choose: "theirs" },
+      { elementId: asElementId("s-e201"), choose: "ours" },
+    ]);
+    expect(mixed.conflicts.some((c) => c.elementId === vp)).toBe(true);
+    expect(mixed.writes.map((w) => w.elementId)).not.toContain(vp);
+
     // Choosing "ours" resolves the duplicate cleanly without writing a second viewport.
     const resolved = resolveThreeWayMerge(at(base), at(main), at(branch), changedOnBranch, changedOnMain, [
       { elementId: asElementId("v-sched-branch"), choose: "ours" },
@@ -326,6 +358,23 @@ describe("#1064: detect & prevent duplicate overlapping schedules/viewports duri
     expect(vpConflict?.kind).toBe("duplicate_document");
     expect(vpConflict?.duplicateOfElementId).toBe(asElementId("vp-light-main"));
     expect(out.writes.map((w) => w.elementId)).not.toContain(asElementId("vp-light-branch"));
+
+    const viewportId = asElementId("vp-light-branch");
+    const relocate = (x: number) => resolveThreeWayMerge(
+      at(base), at(main), at(branch), [asElementId("v-light-branch"), viewportId], [],
+      [{ elementId: viewportId, choose: "custom", value: { ...branch.elements[viewportId], center: { x, y: 205 } } }],
+      undefined, Object.values(main.elements).values(),
+    );
+    expect(relocate(251).conflicts.some((c) => c.kind === "duplicate_document")).toBe(true);
+    expect(relocate(650).conflicts).toHaveLength(0);
+    expect(relocate(650).writes.find((w) => w.elementId === viewportId)?.record).toMatchObject({ center: { x: 650 } });
+    const wrongId = resolveThreeWayMerge(
+      at(base), at(main), at(branch), [asElementId("v-light-branch"), viewportId], [],
+      [{ elementId: viewportId, choose: "custom", value: main.elements["vp-light-main"] }],
+      undefined, Object.values(main.elements).values(),
+    );
+    expect(wrongId.conflicts.some((c) => c.elementId === viewportId)).toBe(true);
+    expect(wrongId.writes.map((w) => w.elementId)).not.toContain(viewportId);
   });
 
   test("threeWayMerge allows distinct non-overlapping schedules on the same sheet without false duplicate conflicts", () => {
@@ -421,6 +470,100 @@ describe("#1064: detect & prevent duplicate overlapping schedules/viewports duri
     expect(rebased.conflicts).toHaveLength(1);
     expect(rebased.conflicts[0]?.code).toBe("duplicate_document");
     expect(rebased.conflicts[0]?.commandType).toBe("place_viewport");
+  });
+
+  const makeNative: Command = {
+    type: "create_view", viewId: "v-new", name: "Lighting list", viewType: "schedule",
+    props: { scheduleV2: lightingScheduleV2("Lighting Fixture Schedule", cols) },
+  };
+  const placeNative: Command = {
+    type: "place_viewport", viewportId: "vp-new", sheetId: "s-e201", viewId: "v-new", center: { x: 240, y: 200 },
+  };
+  const title = "LIGHTING   FIXTURE SCHEDULE";
+  function legacy(lines = [title, "MARK | TYPE", "F1 | LED"], x = 190, ownerId = "s-e201"): Command {
+    return {
+      type: "create_text_note", itemId: "old-table", ownerId, at: { x, y: 194 }, width: 100,
+      paragraphs: lines.map((text) => ({ runs: [{ text }] })),
+    };
+  }
+  const removeOld: Command = { type: "delete_text_note", itemId: "old-table" };
+  const otherSheet: Command = {
+    type: "create_sheet", sheetId: "s-e202", number: "E-202", name: "Other", titleBlock: "arch_d_mutinybim",
+  };
+
+  test("replay detects mixed schedule copies in both directions, but permits an explicit replacement in either order", () => {
+    const base = baseWithSheetE201();
+    const head = runCmd(base, legacy());
+    const native = runCmd(runCmd(base, makeNative), placeNative);
+    const opts = { upgradePolicy: () => true };
+    const blocked = rebaseCommands(base, head, [makeNative, placeNative], opts);
+    expect(blocked.rebasedAfter).toBeNull();
+    expect(blocked.conflicts).toMatchObject([{
+      code: "duplicate_document", commandType: "place_viewport", stepIndex: 1, elementIds: ["vp-new", "old-table"],
+    }]);
+    expect(rebaseCommands(base, native, [legacy()], opts).conflicts).toMatchObject([{
+      code: "duplicate_document", commandType: "create_text_note", elementIds: ["old-table", "vp-new"],
+    }]);
+    const block: Command = {
+      type: "add_field_block", itemId: "static", sheetId: "s-e201", at: { x: 200, y: 200 },
+      block: { title, template: "MARK | TYPE\nF1 | LED" },
+    };
+    expect(rebaseCommands(base, native, [block], opts).conflicts[0]?.elementIds).toEqual(["static", "vp-new"]);
+    for (const steps of [[removeOld, makeNative, placeNative], [makeNative, placeNative, removeOld]]) {
+      const result = rebaseCommands(head, runCmd(head, otherSheet), steps, opts);
+      expect(result.status).toBe("rebased");
+      expect(result.rebasedAfter?.elements["vp-new"]).toBeDefined();
+    }
+  });
+
+  test("matching requires a table, the same printed title, the same sheet and overlapping paper bounds", () => {
+    const base = runCmd(baseWithSheetE201(), otherSheet);
+    for (const note of [
+      legacy([title, "General notes"]), legacy(["Other schedule", "A | B", "1 | 2"]),
+      legacy(undefined, 550), legacy(undefined, 190, "s-e202"),
+    ]) {
+      const result = rebaseCommands(base, runCmd(base, note), [makeNative, placeNative], { upgradePolicy: () => true });
+      expect(result.status).toBe("rebased");
+    }
+  });
+
+  test("merge and rebase check unchanged pre-fork tables, honor deletions on either side and reject keeping both", async () => {
+    const sheet = commitStep(emptyModel("mixed"), [], {
+      type: "create_sheet", sheetId: "s-e201", number: "E-201", name: "Schedules", titleBlock: "arch_d_mutinybim",
+    }, "mixed-sheet");
+    const fork = commitStep(sheet.model, sheet.history, legacy(), "mixed-legacy");
+    const branch: BranchRef = {
+      branchId: "br", modelId: "mixed~br", baseModelId: "mixed", baseRevision: fork.model.revision,
+      name: "Migration", createdBy: ACTOR.id, createdAt: "2026-12-14T12:00:00.000Z", state: "open",
+    };
+    const view = commitStep(asBranchState(fork.model, branch.modelId), [], makeNative, "mixed-create");
+    const vp = commitStep(view.model, view.history, placeNative, "mixed-place");
+    const main = commitStep(fork.model, fork.history, otherSheet, "mixed-other");
+    function sides(m = main, b = vp) {
+      const mainHistory = storeHistory(new InMemoryCommitStore(m.model, m.history));
+      return {
+        branch, mainHistory, branchHistory: branchHistory(branch, new InMemoryCommitStore(b.model, b.history), mainHistory),
+        branchHead: b.model, branchHeadModel: b.model, mainHeadModel: m.model, actor: ACTOR, upgradePolicy: () => true,
+      };
+    }
+    const snapshot = { responsibilities: [], approvals: [], leads: [], rules: {} };
+    const collision = [{ elementId: "vp-new", kind: "duplicate_document", duplicateOfElementId: "old-table" }];
+    const merged = await computeMerge(sides(), snapshot);
+    expect(merged.preview.conflicts).toMatchObject(collision);
+    expect(merged.writes.has(asElementId("vp-new"))).toBe(false);
+    expect((await computeBranchRebase(sides())).conflicts).toMatchObject(collision);
+    expect((await computeBranchRebase({
+      ...sides(), resolutions: [{ elementId: asElementId("vp-new"), choose: "theirs" }],
+    })).conflicts).toMatchObject(collision);
+    for (const replacement of [
+      sides(main, commitStep(vp.model, vp.history, removeOld, "remove-branch")),
+      sides(commitStep(main.model, main.history, removeOld, "remove-main")),
+    ]) {
+      const out = await computeMerge(replacement, snapshot);
+      expect(out.preview.conflicts).toHaveLength(0);
+      expect(out.writes.has(asElementId("vp-new"))).toBe(true);
+      expect((await computeBranchRebase(replacement)).conflicts).toHaveLength(0);
+    }
   });
 
   test("computeBranchRebase does not stack duplicate overlapping schedule viewports on E-201 when Main already added & placed one", async () => {

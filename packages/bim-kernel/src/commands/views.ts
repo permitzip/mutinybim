@@ -1385,16 +1385,19 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const d = { x: (a.x - b.x) * Math.cos(r) - (a.y - b.y) * Math.sin(r), y: (a.x - b.x) * Math.sin(r) + (a.y - b.y) * Math.cos(r) };
   const scale = nextScale ?? vp.scale;
   const size = framePaperSize(reader.model, view, after, scale);
-  // Schedules have no spatial model crop box (their frame is purely derived from columns and rows),
-  // so editing columns/filters/sorting must keep the viewport centered where placed instead of translating it by table-size delta.
-  const effectiveKeepCenter = keepCenter || view.viewType === "schedule";
-  // A live diagram grows down and right from its top-left corner, as it is drawn (frameForViewport).
-  const center = view.props?.diagram
+  // Schedule frames are paper content, so never apply the spatial crop delta.
+  // Legacy list schedules grow from the printed top-left, like diagrams. If
+  // that would move their centre off the sheet, keep the placed centre instead.
+  const schedule = view.viewType === "schedule";
+  const anchorTopLeft = view.props?.diagram || (schedule && view.props?.schedule && !keepCenter);
+  const proposed = anchorTopLeft
     ? roundVec({ x: vp.center.x - vp.size.x / 2 + size.x / 2, y: vp.center.y - vp.size.y / 2 + size.y / 2 })
-    : effectiveKeepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
-  const next: Viewport = { ...vp, scale, center, size };
+    : keepCenter || schedule ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
   const paper = paperOf(sheet);
-  if (!effectiveKeepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
+  const offSheet = proposed.x < 0 || proposed.y < 0 || proposed.x > paper.x || proposed.y > paper.y;
+  const center = schedule && offSheet ? vp.center : proposed;
+  const next: Viewport = { ...vp, scale, center, size };
+  if (!schedule && !keepCenter && offSheet) {
     const units = unitSystemOf(reader.model);
     const modelMove = `(${lengthText(a.x - b.x, units)}, ${lengthText(a.y - b.y, units)})`;
     const onPaper = (p: Vec2) => `(${paperLengthText(p.x, units)}, ${paperLengthText(p.y, units)})`;
@@ -1876,7 +1879,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           command.props.scale !== undefined || (view.viewType === "profile" && command.props.profile !== undefined)
             ? props.scale
             : undefined;
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true || view.viewType === "schedule", syncedScale);
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
         break;
       }
       case "set_view_crop": {

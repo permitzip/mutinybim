@@ -165,10 +165,7 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     branch: netConnectionChanges(branchChanges, oldBase, branchHead),
     main: netConnectionChanges(mainChanges, oldBase, mainHead),
   };
-  const mainDocElements: readonly BimElement[] = [
-    ...elementsOfKind(mainHeadModel.elements, "view"),
-    ...elementsOfKind(mainHeadModel.elements, "viewport"),
-  ];
+  const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
   const merged =
     input.resolutions && input.resolutions.length > 0
       ? resolveThreeWayMerge(readBase, readMain, readBranch, onBranch, onMain, input.resolutions, connChanges, mainDocElements)
