@@ -129,6 +129,13 @@ export function reducerLength(params: Readonly<Record<string, number | string>>,
   return ownTakeout(params) ?? Math.max(0.6 * odLarge, 0.6 * odLarge + 1.5 * Math.abs(odLarge - odSmall));
 }
 
+/** Use the same lateral classification for clearance, plan cuts and the 3D barrel. */
+function hasLateralPort(f: RunFitting, family: FittingFamily, direction: RunPoint, axis: RunPoint): boolean {
+  const nominal = family.pipe?.branch?.angleDeg ?? 90;
+  if (pipeBranchStyle(family) !== "wye" && Math.abs(nominal - 45) > 1) return false;
+  return Math.abs((f.host?.angleDeg ?? 90) - 45) <= 1 || Math.abs(dot3(unit3(direction), axis)) > 0.3;
+}
+
 /** How far a hosted pipe fitting (tee, valve, cleanout) reaches along its host each way from its centre: what keeps hosted items apart and off the ends. */
 export function hostedHalfLength(elements: Elements, f: RunFitting, rf: ResolvedFitting): number {
   const host = f.host ? elements[f.host.segmentId] : undefined;
@@ -136,7 +143,7 @@ export function hostedHalfLength(elements: Elements, f: RunFitting, rf: Resolved
   const runOd = odOf(host.size);
   if (f.fittingType === "accessory") return layingLength(rf.family, rf.params, runOd) / 2;
   const branch = f.ports[0];
-  return branch ? teeProportions(rf.family, rf.params, runOd, odOf(branch.size), f.host?.angleDeg === 45).runHalf : 0;
+  return branch ? teeProportions(rf.family, rf.params, runOd, odOf(branch.size), hasLateralPort(f, rf.family, branch.direction, segmentAxis(host))).runHalf : 0;
 }
 
 // ------------------------------------------------------------------ bodies
@@ -222,14 +229,11 @@ function teeBody(elements: Elements, f: RunFitting, rf: ResolvedFitting): Fittin
   const branchOd = odOf(port.size);
   const P = f.position;
   const n = unit3(port.direction);
-  const style = pipeBranchStyle(rf.family);
-  const branchAngleDeg = rf.family.pipe?.branch?.angleDeg ?? 90;
   const sweep = rf.family.pipe?.branch?.sweep ?? false;
-  const isLateralWye = style === "wye" || Math.abs(branchAngleDeg - 45) <= 1;
   const combination = rf.family.id === "dwv.combo_wye_eighth" || rf.family.pipe?.branch?.style === "combo_wye";
   // Downstream flow vector along the host run (slope -> flowForestOf -> neighbour slope -> axis).
   const flow = resolveSegmentFlowDirection(elements, host);
-  const has45LateralPort = isLateralWye && (f.host?.angleDeg === 45 || Math.abs(dot3(n, flow)) > 0.3);
+  const has45LateralPort = hasLateralPort(f, rf.family, port.direction, u);
   const { runHalf, branchTakeout } = teeProportions(rf.family, rf.params, runOd, branchOd, has45LateralPort);
   const end = add3(P, scale3(n, branchTakeout));
   const run: Tube = { rings: [ring(add3(P, scale3(u, -runHalf)), u, runOd * 1.04), ring(add3(P, scale3(u, runHalf)), u, runOd * 1.04)], faceted: true };

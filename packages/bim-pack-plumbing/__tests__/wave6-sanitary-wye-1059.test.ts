@@ -15,6 +15,7 @@ import {
   canonicalJson,
   demoSheetDefinition,
   fittingFamily,
+  hostedHalfLength,
   pipeBranchStyle,
   pipeFamilyMismatch,
   pipeFittingBody,
@@ -92,7 +93,7 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
     expect(pipeFamilyMismatch(combo, { fittingType: "wye", sizes: [PVC2], systemKind: "sanitary", angleDeg: 45 })).toMatch(/wye/i);
   });
 
-  it("routes a true 45° dwv.wye branch into a sloped sanitary main pointing downstream", () => {
+  it.each([45, 44.9, 45.1])("keeps a %s° dwv.wye lateral pointed downstream during slope edits", (angleDeg) => {
     const m = new PlumbingModel("sanitary-45-wye");
     // 4" PVC sanitary main sloping downhill along +X (x=0 -> x=5000).
     m.ok({
@@ -110,7 +111,7 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
       ],
     });
 
-    // 2" PVC lateral branch leaving main at (2500, 0) at 45° upstream (-X, +Y), so flow enters main going +X!
+    // Accepted angles within the fitting tolerance must keep the same downstream guarantee.
     m.ok({
       type: "route_run",
       idPrefix: "lat45",
@@ -118,7 +119,7 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
       domain: "pipe",
       size: PVC2,
       system: SAN,
-      from: { kind: "run_branch", segmentId: "main-s1", angleDeg: 45 },
+      from: { kind: "run_branch", segmentId: "main-s1", angleDeg },
       points: [{ x: 2500, y: 0 }, { x: 1500, y: 1000 }],
     });
 
@@ -126,7 +127,7 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
     expect(main.branches).toHaveLength(1);
     const wyeFitting = m.head.elements[main.branches[0]!] as RunFitting;
     expect(wyeFitting.family).toBe("dwv.wye");
-    expect(wyeFitting.host?.angleDeg).toBe(45);
+    expect(wyeFitting.host?.angleDeg).toBe(angleDeg);
     expect(wyeFitting.host?.downstreamSign).toBe(1);
 
     // Branch port outward vector points upstream (-X, +Y) at 45°.
@@ -138,6 +139,8 @@ describe("Wave 6 (#1059) — Sanitary 45° wye, combo-wye downstream sweep, and 
     const sys = m.head.elements[main.systemId];
     const rf = resolveFitting(sys?.kind === "mep_system" ? sys : null, wyeFitting)!;
     const body = pipeFittingBody(m.head.elements, wyeFitting, rf);
+    // The plan cut and host spacing must cover the entire barrel drawn in 3D.
+    expect(body.lengthMm).toBeCloseTo(2 * hostedHalfLength(m.head.elements, wyeFitting, rf), 6);
     expect(body.tubes.length).toBeGreaterThanOrEqual(2);
     const branchTube = body.tubes[1]!;
     const r0 = branchTube.rings[0]!.center;

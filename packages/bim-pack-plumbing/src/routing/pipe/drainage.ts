@@ -110,7 +110,8 @@ export function drainageFittingIssue(elements: Elements, f: RunFitting): string 
     const host = elements[f.host.segmentId];
     const port = f.ports[0];
     if (host?.kind !== "run_segment" || !port) return null;
-    if (f.host.angleDeg === 45 && f.host.downstreamSign !== undefined && f.host.downstreamSign !== resolveSegmentFlowSign(elements, host)) {
+    // A lateral stores the direction it was cut for, including angles within the fitting tolerance.
+    if (f.host.downstreamSign !== undefined && f.host.downstreamSign !== resolveSegmentFlowSign(elements, host)) {
       return `The ${name} would direct flow upstream. Keep the current flow direction or reroute the lateral first.`;
     }
     const turn = branchOrientation(segmentAxis(host), port.direction);
