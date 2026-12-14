@@ -439,6 +439,45 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["drop", "east-west", "west-east"]);
   });
 
+  it("does not extend a space exemption or service zone to an exposed end in a neighboring office", () => {
+    const plant = { x: 1_000, y: 1_000, z: 1_500 };
+    const office = { ...plant, x: 7_000 };
+    const model = makeModel("rz-space-ends", [
+      levelEl(),
+      systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      spaceEl("plant", "101", "Mechanical Room", 0, 0, 5_000, 2_000),
+      spaceEl("office", "102", "Office", 5_000, 0, 8_000, 2_000, { ceilingHeightMm: 2_500 }),
+      pipeSegmentEl("inward", office, plant),
+      pipeSegmentEl("outward", plant, office),
+      pipeSegmentEl("inside", plant, { ...plant, x: 4_000 }),
+    ]);
+    const rules: RoutingZoneRule[] = [
+      CONCEAL_PIPE_RULE,
+      { ...CONCEAL_PIPE_RULE, allowedZones: ["service_space"], exemptSpacePatterns: [] },
+    ];
+    for (const rule of rules) {
+      const report = evaluateRoutingZones(model, { rules: [rule] });
+      expect(report.checkedSegments).toBe(3);
+      expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["inward", "outward"]);
+      expect(report.violations.map((v) => v.spaceId)).toEqual(["office", "office"]);
+    }
+  });
+
+  it("rejects an exposed end of a riser whose midpoint is below the floor", () => {
+    const below = { x: 1_000, y: 2_000, z: -900 };
+    const above = { ...below, z: 300 };
+    const model = makeModel("rz-slab-ends", [
+      levelEl(),
+      systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      pipeSegmentEl("ascending", below, above),
+      pipeSegmentEl("descending", above, below),
+      pipeSegmentEl("clear", below, { ...below, z: -300 }),
+    ]);
+    const report = evaluateRoutingZones(model, { rules: [{ ...CONCEAL_PIPE_RULE, allowedZones: ["under_slab"] }] });
+    expect(report.checkedSegments).toBe(3);
+    expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["ascending", "descending"]);
+  });
+
   it("honors explicit ceiling elements ahead of space ceilingHeightMm and supports second trades (conduit & duct)", () => {
     const model = makeModel("rz-second-trade", [
       levelEl(),
@@ -479,6 +518,24 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
       { id: asElementId("c-below"), rule: "elec.emt_concealed", sev: "error" },
       { id: asElementId("d-below"), rule: "hvac.duct_plenum", sev: "warning" },
     ]);
+  });
+
+  it("does not infer a plenum from a room or rule height where the ceiling is open to structure", () => {
+    const model = makeModel("rz-open-ceiling", [
+      levelEl(),
+      systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      spaceEl("office", "101", "Office", 0, 0, 6_000, 3_000, { ceilingHeightMm: 2_600 }),
+      ceilingEl("open", 0, 0, 6_000, 9_000, 4_000, "open_to_structure"),
+      ceilingEl("cloud", 0, 6_000, 6_000, 9_000, 2_500, "cloud"),
+      pipeSegmentEl("room-height", { x: 1_000, y: 1_000, z: 2_800 }, { x: 5_000, y: 1_000, z: 2_800 }),
+      pipeSegmentEl("rule-height", { x: 1_000, y: 4_000, z: 2_800 }, { x: 5_000, y: 4_000, z: 2_800 }),
+      pipeSegmentEl("above-cloud", { x: 1_000, y: 7_000, z: 2_800 }, { x: 5_000, y: 7_000, z: 2_800 }),
+    ]);
+    const rule: RoutingZoneRule = { ...CONCEAL_PIPE_RULE, allowedZones: ["ceiling_plenum"], plenumClearanceMm: 2_700 };
+    const report = evaluateRoutingZones(model, { rules: [rule] });
+    expect(report.checkedSegments).toBe(3);
+    expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["room-height", "rule-height"]);
+    expect(evaluateRoutingZones(model, { rules: [{ ...rule, exemptSpacePatterns: ["exposed"] }] }).violations).toEqual([]);
   });
 
   it("persists project rules via set_routing_zone_rules, round-trips undo/redo, and integrates with FINDING_SOURCE_POINT", () => {

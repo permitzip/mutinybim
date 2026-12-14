@@ -1168,8 +1168,8 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
       return { ceilingZMm: lowestZ, openToStructure };
     };
 
-    const isBelowSameLevelSlab = (levelId: string, levelZ: number, pt: Vec2, segMidZ: number): boolean => {
-      if (segMidZ < levelZ - 1) return true;
+    const isBelowSameLevelSlab = (levelId: string, levelZ: number, pt: Vec2, z: number): boolean => {
+      if (z < levelZ - 1) return true;
       for (const key of [levelId, UNTYPED_LEVEL]) {
         const candidates = queryPolyBucket(slabBuckets.get(key), pt, cellSize);
         for (const ps of candidates) {
@@ -1177,7 +1177,7 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
           if (ps.topZMm > levelZ + 1_000) continue;
           const b = ps.box;
           if (pt.x < b.minX - EPS || pt.x > b.maxX + EPS || pt.y < b.minY - EPS || pt.y > b.maxY + EPS) continue;
-          if (containsPoint(ps.slab.outline, pt) && segMidZ <= ps.bottomZMm + 1) return true;
+          if (containsPoint(ps.slab.outline, pt) && z <= ps.bottomZMm + 1) return true;
         }
       }
       return false;
@@ -1195,21 +1195,20 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
       const mid: Vec2 = { x: (seg.start.x + seg.end.x) / 2, y: (seg.start.y + seg.end.y) / 2 };
 
       const candidateWallIndices = queryWallCandidates(wallGrid, seg.start.x, seg.start.y, seg.end.x, seg.end.y, cellSize);
-      const space = findEnclosingSpace(seg.levelId, mid);
-      const ceilingInfo = ceilingInfoAt(seg.levelId, levelZ, mid);
-      // Evaluate both ends against the local plane as well as the midpoint.
-      // The run or the ceiling may slope. Reuse each sample across all matching rules.
-      const plenumSample = (pt: Vec2, z: number, ceilingZMm: number | null) => {
-        const localSpace = ceilingZMm === null ? (pt === mid ? space : findEnclosingSpace(seg.levelId, pt)) : null;
-        const height = localSpace && !localSpace.exposedFlag ? localSpace.ceilingHeightMm : undefined;
-        return { z, ceilingZ: ceilingZMm ?? (height === undefined ? null : levelZ + height) };
+      // A run may cross rooms or change elevation. Reuse the same local observations across rules.
+      const sampleAt = (pt: Vec2, z: number) => {
+        const space = findEnclosingSpace(seg.levelId, pt);
+        const { ceilingZMm, openToStructure } = ceilingInfoAt(seg.levelId, levelZ, pt);
+        const height = space?.ceilingHeightMm;
+        return {
+          z, space, openToStructure,
+          ceilingZ: ceilingZMm ?? (height === undefined ? null : levelZ + height),
+          openWithoutCeiling: openToStructure && ceilingZMm === null,
+          underSlab: isBelowSameLevelSlab(seg.levelId, levelZ, pt, z),
+        };
       };
-      const plenumSamples = [
-        plenumSample(mid, segMidZ, ceilingInfo.ceilingZMm),
-        plenumSample(seg.start, z0, ceilingInfoAt(seg.levelId, levelZ, seg.start).ceilingZMm),
-        plenumSample(seg.end, z1, ceilingInfoAt(seg.levelId, levelZ, seg.end).ceilingZMm),
-      ];
-      const underSlab = isBelowSameLevelSlab(seg.levelId, levelZ, mid, segMidZ);
+      const middle = sampleAt(mid, segMidZ);
+      const samples = [middle, sampleAt(seg.start, z0), sampleAt(seg.end, z1)];
 
       for (const resolved of rules) {
         const rule = resolved.rule;
@@ -1245,12 +1244,22 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
               wallId: hit.wall.wall.id,
               wallName: hit.wall.name,
               matchedWallTag: matchedTag,
-              ...(space ? { spaceId: space.id, spaceName: space.name } : {}),
+              ...(middle.space ? { spaceId: middle.space.id, spaceName: middle.space.name } : {}),
               message: `Run ${seg.id} is embedded in disallowed wall ${hit.wall.wall.id} ("${hit.wall.name}", matched "${matchedTag}") under "${rule.label}" (${rule.citation.source}). Reroute outside this wall or into an allowed zone (${rule.allowedZones.map(zoneWords).join(", ")}).`,
             });
           }
         }
         if (disallowedViolationEmitted) continue;
+
+        // Exempt only the part of the run inside the exempt space. A wall prohibition still wins.
+        const required = samples.filter(({ space, openToStructure }) => {
+          if (space?.exposedFlag) return false;
+          return !rule.exemptSpacePatterns?.some((pat) =>
+            (space !== null && textMatchesPattern(space.lowerTexts, space.normTexts, pat)) ||
+            (openToStructure && normalizeToken(pat) === "exposed"),
+          );
+        });
+        if (required.length === 0) continue;
 
         // Classify all zones satisfied by this segment.
         const zonesDetected: RoutingZoneKind[] = [];
@@ -1258,32 +1267,26 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
           const coverage = mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
           if (coverage >= 0.85) zonesDetected.push("wall_cavity");
         }
-        if (underSlab) zonesDetected.push("under_slab");
+        if (required.every((sample) => sample.underSlab)) zonesDetected.push("under_slab");
 
-        // Ceiling plenum: explicit ceiling element -> space.ceilingHeightMm -> rule.plenumClearanceMm.
+        // An explicit opening precludes fallback plenum heights unless a real ceiling covers this point.
         const fallbackZ = rule.plenumClearanceMm === undefined ? null : levelZ + rule.plenumClearanceMm;
-        if (plenumSamples.every(({ z, ceilingZ }) => {
+        if (required.every(({ z, ceilingZ, openWithoutCeiling }) => {
           const threshold = ceilingZ ?? fallbackZ;
-          return threshold !== null && z >= threshold - 1;
+          return !openWithoutCeiling && threshold !== null && z >= threshold - 1;
         })) {
           zonesDetected.push("ceiling_plenum");
         }
-
-        if (space?.isShaft) zonesDetected.push("shaft");
-        if (space?.isServiceSpace) zonesDetected.push("service_space");
-
-        // Space exemption: explicit exposed flag on space, or space matches rule.exemptSpacePatterns.
-        const exemptBySpaceFlag = space?.exposedFlag === true;
-        const exemptByPattern =
-          rule.exemptSpacePatterns !== undefined &&
-          rule.exemptSpacePatterns.length > 0 &&
-          ((space !== null && rule.exemptSpacePatterns.some((pat) => textMatchesPattern(space.lowerTexts, space.normTexts, pat))) ||
-            (ceilingInfo.openToStructure && rule.exemptSpacePatterns.some((pat) => normalizeToken(pat) === "exposed")));
-
-        if (exemptBySpaceFlag || exemptByPattern) continue;
+        if (required.every(({ space }) => space?.isShaft)) zonesDetected.push("shaft");
+        if (required.every(({ space }) => space?.isServiceSpace)) zonesDetected.push("service_space");
         if (zonesDetected.some((z) => rule.allowedZones.includes(z))) continue;
 
         const primaryDetected: DetectedRoutingZone = zonesDetected[0] ?? "exposed";
+        // Point to the occupied end when the midpoint itself is in a permitted shaft or service area.
+        const space = (required.find(({ space: local }) =>
+          !(local?.isServiceSpace && rule.allowedZones.includes("service_space")) &&
+          !(local?.isShaft && rule.allowedZones.includes("shaft")),
+        ) ?? required[0]!).space;
         const whereText = space ? ` in "${space.name}"` : "";
         violations.push({
           code: "routing_zone_violation",
