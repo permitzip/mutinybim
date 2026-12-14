@@ -221,6 +221,38 @@ export const titleBlockDefinitionSchema = z
   .strict()
   .superRefine((def, ctx) => {
     const orientation = def.orientation ?? "right";
+    // Existing schema-1 rows predate orientations, widths on slots and graphics.
+    // Keep those rows replayable. Validate the new layout modes at every writer.
+    const graphicLayout = def.orientation !== undefined || def.stripHeightMm !== undefined ||
+      def.slots.some((slot) => slot.kind === "graphic" || slot.widthMm !== undefined);
+    if (graphicLayout) {
+      const innerWidth = def.paperMm.x - def.marginsMm.left - def.marginsMm.right;
+      const innerHeight = def.paperMm.y - def.marginsMm.top - def.marginsMm.bottom;
+      const bottom = orientation === "bottom";
+      const thickness = bottom ? def.stripHeightMm : def.stripWidthMm;
+      const span = bottom ? innerWidth : innerHeight;
+      const cross = bottom ? innerHeight : innerWidth;
+      // sheetDrawingArea reserves 6 mm at both ends of each drawing axis.
+      const padding = 2 * 6;
+      if (span <= padding || cross <= padding) {
+        ctx.addIssue({ code: "custom", path: ["marginsMm"], message: "Reduce the margins to leave room for the drawing inside the border." });
+      } else if (thickness !== undefined && (thickness <= 0 || thickness >= cross - padding)) {
+        ctx.addIssue({
+          code: "custom", path: [bottom ? "stripHeightMm" : "stripWidthMm"],
+          message: "Choose a positive strip size that leaves room for the drawing and its 6 mm padding on each side.",
+        });
+      }
+      // The editor keeps the inactive dimension when switching orientations.
+      const lengths = def.slots.map((slot) => bottom ? slot.widthMm : slot.heightMm);
+      const fixed = lengths.reduce<number>((sum, size) => sum + (size ?? 0), 0);
+      const needsSpace = lengths.includes(undefined);
+      if (fixed > span + 1e-6 || (needsSpace && fixed >= span - 1e-6)) {
+        ctx.addIssue({
+          code: "custom", path: ["slots"],
+          message: bottom ? "Reduce the slot widths to fit every slot inside the bottom strip." : "Reduce the slot heights to fit every slot inside the right strip.",
+        });
+      }
+    }
     if (orientation === "bottom") {
       if (def.stripHeightMm === undefined) {
         ctx.addIssue({ code: "custom", path: ["stripHeightMm"], message: "A bottom-edge title block requires stripHeightMm" });

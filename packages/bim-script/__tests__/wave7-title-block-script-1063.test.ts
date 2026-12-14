@@ -51,6 +51,49 @@ function commit(model: ModelState, command: Command): ModelState {
 }
 
 describe("wave7-title-block-script-1063", () => {
+  it("gives equal graphic definitions the same identity and rejects competing changes on the same paper", async () => {
+    let model = emptyModel();
+    const graphic = (text: string) => documents.titleBlockDefinition({
+      paperName: "ARCH D",
+      orientation: "bottom",
+      stripHeight: units.mm(52),
+      slots: [{ kind: "graphic", texts: [{ text, x: 8, y: 20, capMm: 4 }] }],
+    });
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet"] },
+      parameters: {},
+      run(ctx) {
+        documents.sheet(ctx, { id: "first", number: "G-201", name: "First", titleBlockRow: graphic("Draft") });
+        const copy = documents.sheet(ctx, { id: "copy", number: "G-202", name: "Copy" });
+        documents.setSheet(ctx, copy, { titleBlockRow: graphic("Draft") });
+        documents.sheet(ctx, { id: "other", number: "G-203", name: "Other", titleBlockRow: graphic("Approved") });
+        documents.sheet(ctx, { id: "target", number: "G-204", name: "Target" });
+      },
+    });
+    const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], []), values: {}, scriptHash: "sha256:tb1063-id" });
+    if (out.kind !== "edits") throw new Error("expected edits");
+    for (const batch of out.batches) model = commit(model, batch);
+    const row = (id: string): TitleBlockRow => {
+      const sheet = model.elements[id];
+      if (sheet?.kind !== "sheet" || !sheet.props?.titleBlockRow) throw new Error(`Missing title block on ${id}`);
+      return sheet.props.titleBlockRow;
+    };
+    expect(row("copy")).toEqual(row("first"));
+    const request = (id: string) => ({
+      idempotencyKey: `tb1063-write-${id}`,
+      baseRevision: model.revision,
+      actor: { id, name: id, kind: "human" as const },
+      command: { type: "set_sheet_properties" as const, sheetId: "target", titleBlockRow: row(id) },
+    });
+    const first = withUpgradePolicy(peerReads, () => planCommit(model, [], request("first")));
+    if (!first.ok) throw new Error(first.error.message);
+    const second = (id: string) => withUpgradePolicy(peerReads, () => planCommit(first.model, [first.changeset], request(id)));
+    expect(second("copy").ok).toBe(true);
+    expect(second("other")).toMatchObject({ ok: false, conflict: { reason: "competing_authored_value" } });
+    expect(row("other").id).not.toBe(row("first").id);
+  });
+
   it("documents.titleBlockDefinition normalizes typed Measure and mm inputs for graphic right-edge and bottom-edge definitions", () => {
     const rightDef = documents.titleBlockDefinition({
       paperName: "ARCH D",
@@ -188,7 +231,7 @@ describe("wave7-title-block-script-1063", () => {
     const s2 = model.elements["s-swap"];
     expect(s2?.kind).toBe("sheet");
     if (s2?.kind === "sheet") {
-      expect(s2.props?.titleBlockRow?.id).toBe("studio:tb:bottom-custom");
+      expect(s2.props?.titleBlockRow).toEqual(explicitRow);
       expect(s2.props?.titleBlockRow?.definition.orientation).toBe("bottom");
       const scene = buildSheetSceneFor(model, s2.id, { projectName: "Civic Hall" });
       const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));

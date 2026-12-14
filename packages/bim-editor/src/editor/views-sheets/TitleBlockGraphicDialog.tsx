@@ -360,6 +360,7 @@ export interface TitleBlockGraphicDialogProps {
   readonly initialName: string
   readonly initialDefinition: TitleBlockDefinition
   readonly canPublish: boolean
+  readonly onApplyToSheet?: (input: { readonly name: string; readonly definition: TitleBlockDefinition }) => void
   readonly onPublish?: (input: { readonly name: string; readonly definition: TitleBlockDefinition }) => Promise<void>
   readonly onClose: () => void
 }
@@ -374,6 +375,7 @@ export function TitleBlockGraphicDialog({
   initialName,
   initialDefinition,
   canPublish,
+  onApplyToSheet,
   onPublish,
   onClose,
 }: TitleBlockGraphicDialogProps) {
@@ -582,7 +584,7 @@ export function TitleBlockGraphicDialog({
               <div className="flex flex-col gap-3">
                 <Field>
                   <Label htmlFor="tb-name">Title block name</Label>
-                  <Input id="tb-name" value={name} onChange={(e) => setName(e.target.value)} />
+                  <Input id="tb-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
                 </Field>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1292,6 +1294,18 @@ export function TitleBlockGraphicDialog({
         </div>
 
         <DialogFooter>
+          {onApplyToSheet && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={!validation.success || !name.trim() || name.trim().length > 200}
+              onClick={() => {
+                if (validation.success) onApplyToSheet({ name: name.trim(), definition: validation.data })
+              }}
+            >
+              Use on this sheet
+            </Button>
+          )}
           <Button type="button" variant="outline" size="sm" disabled={!validation.success} onClick={() => void copyJson()}>
             <Copy className="mr-1.5 h-3.5 w-3.5" />
             Copy JSON

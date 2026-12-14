@@ -112,6 +112,32 @@ describe("wave7-title-block-graphic-1063", () => {
     expect(texts).toEqual(expect.arrayContaining(["EXAMPLE STUDIO", "CIVIC CENTER", "2026-010", "G-101", "GENERAL PLAN", "AB", "CD"]));
   });
 
+  it("rejects unusable drawing areas and slot overflow while retaining old schema-1 rows", () => {
+    const common = {
+      schema: 1, paperName: "A4", paperMm: { x: 297, y: 210 },
+      marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+      colors: { ink: "#111111", label: "#444444", accent: "#0055AA" },
+      fonts: { display: font(500), displayBold: font(700), body: font(400) },
+      lines: { borderMm: 0.7, dividerMm: 0.35, ruleMm: 0.18 },
+    };
+    const fits = (layout: object) => titleBlockDefinitionSchema.safeParse({ ...common, ...layout }).success;
+    const flex = { kind: "graphic" };
+    const bottom = { orientation: "bottom", stripHeightMm: 50, slots: [flex] };
+    const right = { orientation: "right", stripWidthMm: 60, slots: [flex] };
+    expect(fits({ ...bottom, stripHeightMm: 300 })).toBe(false);
+    expect(fits({ ...bottom, stripHeightMm: 178 })).toBe(false);
+    expect(fits({ ...right, stripWidthMm: 280 })).toBe(false);
+    expect(fits({ ...right, paperMm: { x: 297, y: 20 } })).toBe(false);
+    expect(fits({ ...bottom, slots: [{ ...flex, widthMm: 200 }, { ...flex, widthMm: 78 }] })).toBe(false);
+    expect(fits({ ...right, slots: [{ ...flex, heightMm: 100 }, { ...flex, heightMm: 91 }] })).toBe(false);
+    expect(fits({ ...bottom, slots: [{ ...flex, widthMm: 277 }, flex] })).toBe(false);
+    expect(fits({ ...bottom, slots: [{ ...flex, widthMm: 277 }] })).toBe(true);
+    expect(fits({ ...right, slots: [{ ...flex, heightMm: 100, widthMm: 300 }, flex] })).toBe(true);
+    expect(fits({ ...bottom, slots: [{ ...flex, heightMm: 300, widthMm: 100 }, flex] })).toBe(true);
+    // Replay an old row whose fixed slots used the whole strip before the revisions slot.
+    expect(fits({ stripWidthMm: 60, slots: [{ kind: "project", heightMm: 190 }, { kind: "revisions" }] })).toBe(true);
+  });
+
   it("supports bottom-edge horizontal orientation with accurate strip frame, drawing area, and validation", () => {
     // Missing stripHeightMm on bottom-edge is rejected.
     expect(

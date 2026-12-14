@@ -10,7 +10,8 @@
  */
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { TitleBlockDefinition } from '@permitzip/bim-kernel'
+import { asElementId, type Sheet, type TitleBlockDefinition } from '@permitzip/bim-kernel'
+import { SheetDialog } from '../src/editor/views-sheets/ViewsSheetsDialogs'
 import { TooltipProvider } from '@permitzip/bim-ui'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
@@ -92,6 +93,44 @@ function renderTitleBlocksSection(
 }
 
 describe('wave7-title-block-section-1063', () => {
+  it('stages graphics in sheet properties and preserves the selected paper until Save', async () => {
+    const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+    const save = jest.fn(() => null)
+    const sheet: Sheet = {
+      kind: 'sheet', id: asElementId('a-201'), number: 'A-201', title: 'Plans', version: 1, authoredRev: {}, viewIds: [],
+      props: { titleBlock: 'iso_a1_mutinybim' },
+    }
+    render(
+      <EditorHostProvider host={host}>
+        <SheetDialog sheet={sheet} suggestedNumber="A-202" onCancel={jest.fn()} onSave={save} />
+      </EditorHostProvider>,
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Floor plans' } })
+    fireEvent.click(screen.getByRole('button', { name: 'New graphic title block' }))
+    expect(screen.getByRole('img', { name: 'ISO A1 title block preview' })).toHaveAttribute('viewBox', '0 0 841 594')
+    expect(screen.queryByRole('button', { name: 'Publish to library' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /layout & ink/i }))
+    fireEvent.change(screen.getByLabelText('Title block name'), { target: { value: 'Plan border' } })
+    fireEvent.click(screen.getByRole('radio', { name: /bottom edge/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use on this sheet' }))
+    expect(screen.getByLabelText('Title block')).toHaveTextContent('Plan border')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title block graphics' }))
+    expect(screen.getByText('Strip (bottom)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: /layout & ink/i }))
+    fireEvent.change(screen.getByLabelText('Title block name'), { target: { value: 'Discard me' } })
+    fireEvent.click(screen.getByText('Close', { selector: 'button' }))
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      number: 'A-201', name: 'Floor plans', titleBlock: 'iso_a1_mutinybim',
+      titleBlockRow: expect.objectContaining({
+        id: expect.stringMatching(/^sheet-title-block-/), revision: 1, name: 'Plan border',
+        definition: expect.objectContaining({ orientation: 'bottom', paperMm: { x: 841, y: 594 } }),
+      }),
+    })))
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
   it('renders live SVG previews and orientation/graphic badges for right-edge and bottom-edge graphic title blocks', async () => {
     renderTitleBlocksSection(buildSampleList())
 

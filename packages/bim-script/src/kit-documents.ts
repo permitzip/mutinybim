@@ -29,6 +29,7 @@ import {
   buildViewScene,
   builtinFormTemplate,
   cameraLookingFrom,
+  canonicalJson,
   calloutSyncCommands,
   coordinationImpactsFor,
   coordinationRecordsForSheet,
@@ -76,6 +77,7 @@ import {
   reviewAudienceDates,
   scheduleColumnDisplayUnit,
   scheduleColumnDisplayValue,
+  sha256HexOf,
   sheetLayoutCommand,
   sheetViewports,
   sheetsShowingElements,
@@ -1001,7 +1003,8 @@ function normalizeSheetTitleBlockRow(input: TitleBlockRow | TitleBlockDefinition
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "custom";
   return titleBlockRowSchema.parse({
-    id: `script:title_block:${slug}`,
+    // Competing sheet edits compare id@revision. Different graphics can share a paper name.
+    id: `script:title_block:${slug}:${sha256HexOf(canonicalJson(definition))}`,
     revision: 1,
     name: `${definition.paperName} Title Block`,
     definition,
