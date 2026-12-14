@@ -292,6 +292,33 @@ The app checks access and the saved revision again before displaying results.
 For an embedded deployment, supply a typed `reviews` callback to
 `createApp` instead. It returns the same array.
 
+#### Optional firm choice
+
+Set `MUTINYBIM_WEB_REVIEW_CONTEXT=1` only when the provider supports choosing
+a firm. Leave it unset for a read-only provider. The editor displays names
+and asks people to choose explicitly. A change applies to all tabs sharing
+the same sign-in. It grants no model access.
+
+The server appends `/context` to the review endpoint and posts the same
+target and sign-in headers to list the current person's choices. For example,
+the provider can respond with
+
+```json
+{"version":"v1","selected":null,"choices":[{"key":"east","name":"East Studio"}]}
+```
+
+Choosing a firm adds `"selection":{"key":"east","version":"v1"}` to the
+context request. The provider must verify current membership, reject a stale
+version with 409 and return the updated choices and a new version. Use unique
+readable names. Keys and versions are opaque letters, digits, underscores
+or hyphens up to 128 characters. The editor hides these references.
+
+Until a firm is selected, no summaries are requested. For each read the
+provider must check `X-Review-Context-Version` together with sign-in, model,
+copy, revision and access. Reject a changed choice before returning any
+summary. Embedded providers can implement `reviews.context` and check the
+second argument of `reviews` for the same version.
+
 ### Quote link (off)
 
 Unset, there is no quote button, page or wording anywhere, and nothing turns

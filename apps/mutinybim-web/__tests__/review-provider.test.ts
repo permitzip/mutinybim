@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { createServer, type RequestListener } from "node:http";
 import { once } from "node:events";
-import { ReviewAccessDenied } from "../src/model-reviews";
+import { parseReviewContext, ReviewAccessDenied } from "../src/model-reviews";
 import { configuredReviews } from "../src/review-provider";
 
 const origin = "http://127.0.0.1:3100";
@@ -62,4 +62,45 @@ test("a redirect, a large response and malformed rows fail closed", async () => 
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
     })).rejects.toThrow();
   }
+});
+
+test("hosted reviews offer only distinct, readable firm choices", () => {
+  const first = { name: "East Office", key: "one" };
+  const valid = { choices: [first], selected: "one", version: "active" };
+  expect(parseReviewContext({ ...valid, extra: true, choices: [{ ...first, extra: true }] })).toEqual(valid);
+  for (const bad of [
+    { ...valid, selected: "missing" },
+    { ...valid, choices: [first, { key: "two", name: "EAST  office" }] },
+    { ...valid, choices: [first, { key: "one", name: "Another office" }] },
+    { ...valid, choices: [{ ...first, name: sessionId }] },
+  ]) expect(() => parseReviewContext(bad)).toThrow();
+});
+
+test("hosted reviews opt in to firm selection and pass the resulting version to the reader", async () => {
+  const requests: unknown[] = [];
+  const choice = { key: "one", version: "first" };
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    requests.push([req.url, req.headers["x-review-session-id"], req.headers["x-review-context-version"], JSON.parse(body)]);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(req.url === "/shared/context"
+      ? { choices: [{ name: "East Office", key: "one" }], selected: "one", version: "second" }
+      : { reviews: [] }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Expected HTTP server");
+    const env = { MUTINYBIM_WEB_REVIEWS_URL: "http://127.0.0.1:" + address.port + "/shared", MUTINYBIM_WEB_REVIEWS_KEY: key };
+    expect(configuredReviews(origin, env)?.context).toBeUndefined();
+    const reader = configuredReviews(origin, { ...env, MUTINYBIM_WEB_REVIEW_CONTEXT: "1" })!;
+    const subject = { ...target, sessionId };
+    const context = await reader.context!(subject, choice);
+    await reader(subject, context.version);
+    expect(requests).toEqual([
+      ["/shared/context", sessionId, undefined, { ...target, selection: choice }],
+      ["/shared", sessionId, "second", target],
+    ]);
+  } finally { server.close(); server.closeAllConnections(); }
 });

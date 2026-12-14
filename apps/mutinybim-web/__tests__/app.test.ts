@@ -19,7 +19,7 @@ import { parseArgs, startCli } from "../../../packages/bim-mcp/src/cli";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
 import WebSocket from "ws";
 import { createApp, type App, type AppOptions, type ModelReviewTarget } from "../src/app";
-import { parseModelReviews, ReviewAccessDenied } from "../src/model-reviews";
+import { parseModelReviews, ReviewAccessDenied, ReviewContextChanged, type ModelReviewProvider } from "../src/model-reviews";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
 import { digest, randomToken } from "../src/secrets";
@@ -182,6 +182,47 @@ test("hosted reviews reject incomplete, unbounded or identifying content", () =>
     [item, { ...item, title: "Entry 47912559-5926-4f31-b12f-6ef647227fd9" }]]) {
     expect(() => parseModelReviews(value)).toThrow();
   }
+});
+
+test("hosted reviews require an explicit firm choice and pin the read to that version", async () => {
+  const choices = [{ key: "east", name: "East Studio" }, { key: "west", name: "West Studio" }];
+  const reads: (string | undefined)[] = [];
+  let version = "first";
+  let selected: string | null = null;
+  const reviews: ModelReviewProvider = async (_target, expected) => {
+    reads.push(expected);
+    if (expected !== version) throw new ReviewContextChanged();
+    if (selected === "west") throw new ReviewAccessDenied();
+    return [{ title: "Lobby", firm: "East Studio", summary: "Raise the soffit.", revision: 0 }];
+  };
+  reviews.context = async (_target, selection) => {
+    if (selection) {
+      if (selection.version !== version) throw new ReviewContextChanged();
+      selected = selection.key;
+      version += "-next";
+    }
+    return { version, selected, choices };
+  };
+  await start({}, undefined, { editor: true, reviews });
+  const cookie = await signUp("review-member@example.test");
+  const model = await makeModel(cookie, "Lobby");
+  const user = (await app!.db.userByEmail("review-member@example.test"))!.id;
+  const pick = (body: unknown, origin = base) => fetch(base + "/api/hosted/models/" + model + "/reviews", {
+    method: "POST", headers: { cookie, origin, "content-type": "application/json", "x-review-user": user },
+    body: JSON.stringify(body),
+  });
+  expect(await (await reviewsFor(model, cookie, user)).json()).toEqual({ context: { version, selected, choices }, reviews: [] });
+  expect((await pick({ version, key: "east", userId: "other" })).status).toBe(400);
+  expect((await pick({ version, key: "east" }, "https://another.example")).status).toBe(403);
+  expect(reads).toEqual([]);
+  const allowed = await pick({ version, key: "east" });
+  expect(allowed.status).toBe(200);
+  expect(await allowed.json()).toMatchObject({ context: { selected: "east" }, reviews: [{ title: "Lobby" }] });
+  expect((await pick({ version: "first", key: "west" })).status).toBe(409);
+  const denied = await pick({ version, key: "west" });
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toEqual({ context: { version, selected: "west", choices }, error: expect.any(String) });
+  expect(reads).toEqual(["first-next", "first-next-next"]);
 });
 
 test("hosted reviews bind the signed-in session, model and live revision across the provider call", async () => {

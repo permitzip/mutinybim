@@ -20,7 +20,51 @@ export interface ModelReviewTarget {
 export class ReviewAccessDenied extends Error {}
 
 /** The host checks model access. The provider checks which reviews this person may read. */
-export type ModelReviewProvider = (target: ModelReviewTarget) => Promise<readonly ModelReview[]>;
+export interface ModelReviewProvider {
+  (target: ModelReviewTarget, contextVersion?: string): Promise<readonly ModelReview[]>;
+  context?(target: ModelReviewTarget, selection?: ReviewSelection): Promise<ReviewContext>;
+}
+
+export class ReviewContextChanged extends Error {}
+
+export interface ReviewSelection { readonly key: string; readonly version: string }
+export interface ReviewContext {
+  readonly version: string;
+  readonly selected: string | null;
+  readonly choices: readonly { readonly key: string; readonly name: string }[];
+}
+
+function opaque(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(value)) throw new Error("Invalid review reference");
+  return value;
+}
+
+export function parseReviewSelection(value: unknown): ReviewSelection {
+  if (!value || typeof value !== "object" || !("key" in value) || !("version" in value) || Object.keys(value).length !== 2) {
+    throw new Error("Choose a firm again");
+  }
+  return { key: opaque(value.key), version: opaque(value.version) };
+}
+
+export function parseReviewContext(value: unknown): ReviewContext {
+  if (!value || typeof value !== "object" || !("version" in value) || !("selected" in value) ||
+      !("choices" in value) || !Array.isArray(value.choices) || value.choices.length > 200) throw new Error("Invalid review context");
+  const keys = new Set<string>();
+  const names = new Set<string>();
+  const choices = Array.from(value.choices, (item: unknown) => {
+    if (!item || typeof item !== "object" || !("key" in item) || !("name" in item)) throw new Error("Invalid firm");
+    const key = opaque(item.key);
+    const name = text(item.name, 160);
+    const label = name.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/\s+/gu, " ").trim().toLowerCase();
+    if (keys.has(key) || names.has(label)) throw new Error("Ambiguous firm");
+    keys.add(key);
+    names.add(label);
+    return { key, name };
+  });
+  const selected = value.selected === null ? null : opaque(value.selected);
+  if (selected !== null && !keys.has(selected)) throw new Error("Unknown firm");
+  return { version: opaque(value.version), selected, choices };
+}
 
 function text(value: unknown, limit: number): string {
   if (typeof value !== "string" || value.length > limit || /[\p{Cc}\p{Cf}]/u.test(value)) {

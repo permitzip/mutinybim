@@ -45,7 +45,7 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
-import { parseModelReviews, ReviewAccessDenied, type ModelReviewProvider } from "./model-reviews";
+import { parseModelReviews, parseReviewContext, parseReviewSelection, ReviewAccessDenied, ReviewContextChanged, type ModelReview, type ModelReviewProvider } from "./model-reviews";
 import { createModelFileStore } from "./model-file-store";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore } from "./library-asset-store";
 import { createSiteContextHandler } from "./site-context-handler";
@@ -1799,7 +1799,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const reviewRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/reviews$/);
     if (user && reviewRoute?.[1]) {
       if (!reviews) return json(res, 404, { error: "Reviews are not enabled." });
-      if (method !== "GET") return json(res, 405, { error: "Method not allowed." });
+      if (method !== "GET" && !(method === "POST" && reviews.context)) return json(res, 405, { error: "Method not allowed." });
       // The page ID only detects an account switch. The session owns the identity.
       if (!sameOrigin(req) || req.headers["x-review-user"] !== user.id) {
         return json(res, 403, { error: "Reload the editor before reading reviews." });
@@ -1815,13 +1815,31 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (!login || login.user.id !== user.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(login.id)) {
         return json(res, 401, { error: "Sign in again to read reviews." });
       }
+      let selection;
+      if (method === "POST") {
+        if (!req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+          return json(res, 400, { error: "Choose a firm from this editor." });
+        }
+        const body = await readBody(req);
+        try { selection = parseReviewSelection(JSON.parse(body)); }
+        catch { return json(res, 400, { error: "Choose a firm again." }); }
+      }
       const revision = await reviewRevision(user, modelId, branch);
-      let items;
+      const target = { userId: user.id, sessionId: login.id, modelId, branch, revision };
+      let context;
+      let denied = false;
+      let items: readonly ModelReview[] = [];
       try {
-        items = parseModelReviews(await reviews({ userId: user.id, sessionId: login.id, modelId, branch, revision }));
+        if (reviews.context) {
+          context = parseReviewContext(await reviews.context(target, selection));
+          if (selection && context.selected !== selection.key) throw new ReviewContextChanged();
+        }
+        // Pin the read to the displayed choice even if another tab changes firms.
+        if (!context || context.selected) items = parseModelReviews(await reviews(target, context?.version));
       } catch (error) {
-        if (error instanceof ReviewAccessDenied) return json(res, 403, { error: "Check your access and reopen the model." });
-        return json(res, 503, { error: "Reviews are unavailable right now." });
+        if (error instanceof ReviewContextChanged) return json(res, 409, { error: "Refresh and check the current firm." });
+        if (!(error instanceof ReviewAccessDenied)) return json(res, 503, { error: "Reviews are unavailable right now." });
+        denied = true;
       }
       // A provider call may outlast the sign-in, a share, or the revision it described.
       const current = loginHash ? await db.session(loginHash) : null;
@@ -1829,7 +1847,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (await reviewRevision(current.user, modelId, branch) !== revision || items.some(item => item.revision !== revision)) {
         return json(res, 409, { error: "The reviews do not match this revision." });
       }
-      return json(res, 200, { reviews: items });
+      if (denied) return json(res, 403, { context, error: "Check your access and reopen the model." });
+      return json(res, 200, { context, reviews: items });
     }
     const summaryRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/summary$/);
     if (user && method === "GET" && summaryRoute?.[1]) {

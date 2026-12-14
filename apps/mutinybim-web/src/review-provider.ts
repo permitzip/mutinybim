@@ -1,4 +1,4 @@
-import { parseModelReviews, ReviewAccessDenied, type ModelReviewProvider } from "./model-reviews";
+import { parseModelReviews, parseReviewContext, ReviewAccessDenied, ReviewContextChanged, type ModelReviewProvider, type ModelReviewTarget, type ReviewSelection } from "./model-reviews";
 
 const MAX_RESPONSE = 512 * 1024;
 
@@ -17,15 +17,20 @@ export function configuredReviews(origin: string, env: NodeJS.ProcessEnv = proce
   if (url.username || url.password || url.search || url.hash || url.origin === new URL(origin).origin ||
       (url.protocol !== "https:" && !(local && url.protocol === "http:"))) throw invalid();
 
-  return async ({ userId, sessionId, modelId, branch, revision }) => {
-    const response = await fetch(url, {
+  const contextUrl = new URL(url);
+  contextUrl.pathname = url.pathname.replace(/\/$/, "") + "/context";
+  const request = async (endpoint: URL, { userId, sessionId, modelId, branch, revision }: ModelReviewTarget,
+    selection?: ReviewSelection, contextVersion?: string): Promise<unknown> => {
+    const response = await fetch(endpoint, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-      headers: { "content-type": "application/json", authorization: "Bearer " + key, "x-review-session-id": sessionId },
-      body: JSON.stringify({ userId, modelId, branch, revision }),
+      headers: { "content-type": "application/json", authorization: "Bearer " + key, "x-review-session-id": sessionId,
+        ...(contextVersion ? { "x-review-context-version": contextVersion } : {}) },
+      body: JSON.stringify({ userId, modelId, branch, revision, selection }),
     });
     if (response.status !== 200 || !response.body || response.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
       await response.body?.cancel();
       if (response.status === 403 || response.status === 404) throw new ReviewAccessDenied();
+      if (response.status === 409) throw new ReviewContextChanged();
       throw new Error("Reviews unavailable");
     }
     const reader = response.body.getReader();
@@ -42,8 +47,15 @@ export function configuredReviews(origin: string, env: NodeJS.ProcessEnv = proce
     } finally {
       await reader.cancel();
     }
-    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  };
+  const read: ModelReviewProvider = async (target, version) => {
+    const body = await request(url, target, undefined, version);
     if (!body || typeof body !== "object" || !("reviews" in body)) throw new Error("Invalid review response");
     return parseModelReviews(body.reviews);
   };
+  if (env.MUTINYBIM_WEB_REVIEW_CONTEXT === "1") {
+    read.context = async (target, selection) => parseReviewContext(await request(contextUrl, target, selection));
+  }
+  return read;
 }
