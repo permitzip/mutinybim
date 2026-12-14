@@ -24,6 +24,8 @@ const GOLDEN: Record<number, string> = {
   2: "7986d273d69ec2ad",
   // 3: IFCTRIMMEDCURVE/IFCCIRCLE/IFCLINE 2D plan symbols, Plan/Annotation fallback, RCP doors/furniture/fixtures + underlayBelow.
   3: "7986d273d69ec2ad",
+  // 4: preserve wall cut segments by GlobalId.
+  4: "01dd6eea124648d7",
 };
 
 describe("IFC cut version", () => {

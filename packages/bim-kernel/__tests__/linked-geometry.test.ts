@@ -4,6 +4,9 @@ import {
   extractLinkedWalls,
   snapToLinkedWallFace,
   wallFaceFrame,
+  linkedWallFrame,
+  resolveLinkedWallHost,
+  partHostSchema,
   type LinkedSurfaceSource,
 } from "../src";
 
@@ -125,6 +128,21 @@ const ARCH_SOURCE: LinkedSurfaceSource = {
 };
 
 describe("linked architectural geometry extraction & wall-face snapping", () => {
+  it("uses the cut rather than the oversized hull and rebinds the same face after an IFC update", () => {
+    const walls = (y: number) => extractLinkedWalls([{ modelId: "link", label: "IFC", elements: [{
+      globalId: "a", name: "Wall", kind: "wall", ifcClass: "IFCWALL",
+      box: [0, y - 140, 0, 5000, y + 140, 3000],
+      wallCuts: [{ zMm: 1200, segments: [5000, y + 95.5, 0, y + 95.5, 0, y - 95, 5000, y - 95] }],
+    }] }], { cutZMm: 1200 });
+    const hit = snapToLinkedWallFace({ x: 1250, y: 130 }, walls(0))!;
+    expect(hit.pointOnFace).toEqual({ x: 1250, y: 95.5 });
+    const host = partHostSchema.parse(JSON.parse(JSON.stringify(hit.host)));
+    if (host.kind !== "linked_wall_face") throw new Error("lost host");
+    const next = resolveLinkedWallHost(host, walls(500))!;
+    expect(linkedWallFrame(next).position).toEqual({ x: 1250, y: 595.5 });
+    expect(resolveLinkedWallHost(host, [])).toBeNull();
+  });
+
   it("extracts walls by elevation, excluding lower-storey walls ending at the upper floor", () => {
     const l1Walls = extractLinkedWalls([ARCH_SOURCE], { elevationMm: 0 });
     expect(l1Walls.map((w) => w.globalId)).toEqual(["w-l1-south", "w-l1-east"]);

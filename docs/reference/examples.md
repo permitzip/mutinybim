@@ -4,6 +4,39 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Mount a duplex on a linked IFC wall
+
+Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
+
+Run it: `npm run example -- linked-wall-receptacle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-wall-receptacle.ts`](../../packages/bim-script/examples/linked-wall-receptacle.ts).
+
+```ts
+import { defineScript, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    const at = { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Place a wall-mounted duplex on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:duplex-receptacle@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.in(18) });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.report("Linked wall", { partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm });
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.

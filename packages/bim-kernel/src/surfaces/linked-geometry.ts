@@ -1,6 +1,7 @@
+import { DEFAULT_CUT_HEIGHT_MM } from "../documents";
 import { round, roundVec } from "../geometry";
 import { convexHullCcw, lineLikeOf } from "../reference-geometry/index-geometry";
-import { wallFaceFrame, wallFaceSideToward, wallStationOf } from "../spatial";
+import { linkedWallFrame, wallFaceFrame, wallFaceSideToward, wallStationOf, type LinkedWallHost } from "../spatial";
 import type { Vec2 } from "../types";
 import type { LinkedSurfaceElement, LinkedSurfaceSource } from "./surfaces-at";
 
@@ -11,7 +12,10 @@ import type { LinkedSurfaceElement, LinkedSurfaceSource } from "./surfaces-at";
  * (local +Y pointing outward from the finish face into the adjacent room).
  */
 
+type FaceLine = { readonly start: Vec2; readonly end: Vec2 };
+
 export interface LinkedWallSegment {
+  readonly faces?: readonly FaceLine[];
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
@@ -54,6 +58,7 @@ export interface LinkedSpace {
 }
 
 export interface LinkedWallSnap {
+  readonly host: LinkedWallHost;
   readonly wall: LinkedWallSegment;
   readonly pointOnFace: Vec2;
   readonly normal: Vec2;
@@ -64,6 +69,7 @@ export interface LinkedWallSnap {
 }
 
 export interface LinkedExtractOptions {
+  readonly cutZMm?: number;
   readonly elevationMm?: number;
   readonly toleranceMm?: number;
   readonly modelId?: string;
@@ -240,12 +246,17 @@ export function extractLinkedWalls(
 ): readonly LinkedWallSegment[] {
   const out: LinkedWallSegment[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId) continue;
+    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
     for (const el of source.elements) {
       if (!isLinkedWall(el) || !hasFiniteBox(el.box)) continue;
       const [x0, y0, z0, x1, y1, z1] = el.box;
-      if (!matchesElevation(z0, z1, opts.elevationMm, opts.toleranceMm, false)) continue;
-      const rawPts = hullPointsOf(el);
+      if (opts.cutZMm !== undefined) {
+        if (opts.cutZMm <= z0 || opts.cutZMm >= z1) continue;
+      } else if (!matchesElevation(z0, z1, opts.elevationMm, opts.toleranceMm, false)) continue;
+      const target = opts.cutZMm ?? (opts.elevationMm === undefined ? undefined : opts.elevationMm + DEFAULT_CUT_HEIGHT_MM);
+      const cut = target === undefined ? el.wallCuts?.[0] : el.wallCuts?.find(c => Math.abs(c.zMm - target) < 0.1)
+        ?? (opts.cutZMm === undefined && el.wallCuts?.length === 1 ? el.wallCuts[0] : undefined);
+      const rawPts = hullPointsOf(cut ? { ...el, hull: cut.segments } : el);
       const hull = rawPts.length >= 3 ? convexHullCcw(rawPts) : [];
       const outline = hull.length >= 3 ? hull : boxFootprint(el.box);
       const lineLike = lineLikeOf(outline);
@@ -284,11 +295,12 @@ export function extractLinkedWalls(
       if (lengthMm <= 1e-3) continue;
       const ux = dx / lengthMm;
       const uy = dy / lengthMm;
-      out.push({
-        linkedModelId: source.modelId,
+      const wall: LinkedWallSegment = {
+        linkedModelId: source.linkId ?? source.modelId,
         linkedModelLabel: source.label,
         globalId: el.globalId,
         name: el.name || el.ifcClass,
+        ...(lineLike ? { faces: lineLike.faces } : {}),
         start: roundVec(start),
         end: roundVec(end),
         thicknessMm: round(Math.max(1, thicknessMm)),
@@ -297,7 +309,8 @@ export function extractLinkedWalls(
         lengthMm: round(lengthMm),
         unitDir: { x: round(ux, 6), y: round(uy, 6) },
         normalLeft: { x: round(-uy, 6), y: round(ux, 6) },
-      });
+      };
+      out.push(cut ? linkedWallAtCut(wall, cut.segments) : wall);
     }
   }
   return out;
@@ -374,50 +387,78 @@ export function extractLinkedSpaces(
   return out;
 }
 
-/**
- * Snap a plan point to the nearest finish face of `walls`, returning the exact
- * flush face point, outward room-facing normal, and counter-clockwise rotation
- * in degrees matching native `wall_face` hosting (local +Y faces outward along
- * `normal` into the room).
- */
+/** Clip the rendered exterior lines to the wall span. Shared material joints and
+ * transverse end caps are not finish faces. Segments can stop at openings. */
+export function linkedWallAtCut(wall: LinkedWallSegment, segments: readonly number[]): LinkedWallSegment {
+  const faces: FaceLine[] = [];
+  const { start, unitDir: u, normalLeft: n } = wall;
+  for (let i = 0; i + 3 < segments.length; i += 4) {
+    const x = segments[i]!, y = segments[i + 1]!;
+    const dx = segments[i + 2]! - x, dy = segments[i + 3]! - y;
+    const along = dx * u.x + dy * u.y;
+    if (Math.abs(along) < 0.01 || Math.abs(dx * n.x + dy * n.y) > Math.abs(along) * 0.1) continue;
+    const a = (x - start.x) * u.x + (y - start.y) * u.y;
+    const lo = Math.max(0, Math.min(a, a + along));
+    const hi = Math.min(wall.lengthMm, Math.max(a, a + along));
+    if (hi - lo < 0.01) continue;
+    const at = (station: number) => ({ x: x + dx * (station - a) / along, y: y + dy * (station - a) / along });
+    const offset = (p: Vec2) => (p.x - start.x) * n.x + (p.y - start.y) * n.y;
+    const first = at(lo), last = at(hi);
+    if (Math.max(Math.abs(offset(first)), Math.abs(offset(last))) > wall.thicknessMm / 2 + 2) continue;
+    faces.push({ start: first, end: last });
+  }
+  return { ...wall, faces };
+}
+
+function finishFaces(wall: LinkedWallSegment): readonly FaceLine[] {
+  if (wall.faces) return wall.faces;
+  const axis = { ...wall, thickness: wall.thicknessMm };
+  return ([1, -1] as const).map(side => ({
+    start: wallFaceFrame(axis, 0, side).position,
+    end: wallFaceFrame(axis, wall.lengthMm, side).position,
+  }));
+}
+
+/** Snap to actual oriented finish lines. Station is measured from the start of
+ * the selected segment, so the host can be replayed without the IFC loaded. */
 export function snapToLinkedWallFace(
   point: Vec2,
   walls: readonly LinkedWallSegment[],
   opts: LinkedWallSnapOptions = {},
 ): LinkedWallSnap | null {
-  const maxDistanceMm = opts.maxDistanceMm ?? DEFAULT_SNAP_MAX_DISTANCE_MM;
   let best: LinkedWallSnap | null = null;
+  let limit = opts.maxDistanceMm ?? DEFAULT_SNAP_MAX_DISTANCE_MM;
   for (const wall of walls) {
-    const wallLike = { start: wall.start, end: wall.end, thickness: wall.thicknessMm };
-    let stationMm: number;
-    let side: 1 | -1;
-    let frame: ReturnType<typeof wallFaceFrame>;
-    let distanceMm: number;
-    if (opts.preferRoomSidePoint) {
-      const base = wallStationOf(wallLike, point);
-      stationMm = base.stationMm;
-      side = wallFaceSideToward(wallLike, opts.preferRoomSidePoint);
-      frame = wallFaceFrame(wallLike, stationMm, side);
-      distanceMm = Math.hypot(point.x - frame.position.x, point.y - frame.position.y);
-    } else {
-      const hit = wallStationOf(wallLike, point);
-      stationMm = hit.stationMm;
-      side = hit.side;
-      frame = hit.frame;
-      distanceMm = hit.distanceMm;
-    }
-    if (distanceMm > maxDistanceMm) continue;
-    if (!best || distanceMm < best.distanceMm) {
-      best = {
-        wall,
-        pointOnFace: frame.position,
-        normal: { x: round(frame.normal.x, 6), y: round(frame.normal.y, 6) },
-        rotationDeg: frame.rotationDeg,
-        distanceMm: round(distanceMm),
-        stationMm: round(stationMm),
-        side,
-      };
+    const preferred = opts.preferRoomSidePoint && wallFaceSideToward(wall, opts.preferRoomSidePoint);
+    for (const face of finishFaces(wall)) {
+      let { start, end } = face;
+      if ((end.x - start.x) * wall.unitDir.x + (end.y - start.y) * wall.unitDir.y < 0) [start, end] = [end, start];
+      const side = wallFaceSideToward(wall, { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
+      if (preferred && side !== preferred) continue;
+      const { stationMm } = wallStationOf({ start, end, thickness: 0 }, point);
+      const host: LinkedWallHost = { kind: "linked_wall_face", linkedModelId: wall.linkedModelId, globalId: wall.globalId, start, end, stationMm, side };
+      const frame = linkedWallFrame(host);
+      const distance = Math.hypot(point.x - frame.position.x, point.y - frame.position.y);
+      if (distance > limit || (best && distance === limit)) continue;
+      limit = distance;
+      best = { wall, host, pointOnFace: frame.position, normal: { x: round(frame.normal.x, 6), y: round(frame.normal.y, 6) },
+        rotationDeg: frame.rotationDeg, distanceMm: round(distance), stationMm, side };
     }
   }
   return best;
+}
+
+/** Rebind at the same station on an updated link. A missing wall stays unresolved. */
+export function resolveLinkedWallHost(host: LinkedWallHost, walls: readonly LinkedWallSegment[]): LinkedWallHost | null {
+  const wall = walls.find(w => w.linkedModelId === host.linkedModelId && w.globalId === host.globalId);
+  if (!wall) return null;
+  const old = linkedWallFrame(host);
+  const toward = { x: wall.start.x + old.normal.x, y: wall.start.y + old.normal.y };
+  const hit = snapToLinkedWallFace(old.position, [wall], { preferRoomSidePoint: toward, maxDistanceMm: Infinity });
+  if (!hit) return null;
+  const next = { ...host, ...hit.host };
+  const frame = linkedWallFrame(next);
+  const reversed = old.tangent.x * frame.tangent.x + old.tangent.y * frame.tangent.y < 0;
+  const station = Math.min(host.stationMm, frame.wallLengthMm);
+  return { ...next, stationMm: reversed ? round(frame.wallLengthMm - station) : station };
 }

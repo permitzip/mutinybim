@@ -203,9 +203,11 @@ const linkedSurfaceElementSchema = z.object({
     z.number().finite(),
   ]),
   hull: z.array(z.number().finite()).max(512).optional(),
+  wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
 });
 
 const linkedSurfaceSourceSchema = z.object({
+  linkId: z.string().min(1).max(200).optional(),
   modelId: z.string().min(1).max(200),
   label: z.string().max(400),
   elements: z.array(linkedSurfaceElementSchema).max(50_000),
@@ -639,6 +641,7 @@ export interface LinkedModelSummary {
 }
 
 export interface LinkedWallsFilter {
+  readonly cutZMm?: number;
   readonly levelId?: string;
   readonly elevationMm?: number;
   readonly toleranceMm?: number;
@@ -670,6 +673,7 @@ export interface LinkedElementsFilter {
 }
 
 export interface LinkedWallSnapScriptOptions {
+  readonly cutZMm?: number;
   readonly levelId?: string;
   readonly elevationMm?: number;
   readonly toleranceMm?: number;
@@ -894,6 +898,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     linkedWalls(filter = {}) {
       const elevationMm = resolveLinkedElevation(current().elements, filter.levelId, filter.elevationMm);
       return extractLinkedWalls(sources(), {
+        cutZMm: filter.cutZMm,
         ...(elevationMm !== undefined ? { elevationMm } : {}),
         ...(filter.toleranceMm !== undefined ? { toleranceMm: filter.toleranceMm } : {}),
         ...(filter.modelId !== undefined ? { modelId: filter.modelId } : {}),
@@ -961,6 +966,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     snapToLinkedWall(point, opts = {}) {
       const elevationMm = resolveLinkedElevation(current().elements, opts.levelId, opts.elevationMm);
       const walls = extractLinkedWalls(sources(), {
+        cutZMm: opts.cutZMm,
         ...(elevationMm !== undefined ? { elevationMm } : {}),
         ...(opts.toleranceMm !== undefined ? { toleranceMm: opts.toleranceMm } : {}),
         ...(opts.modelId !== undefined ? { modelId: opts.modelId } : {}),

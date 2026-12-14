@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "linked-wall-receptacle", title: "Mount a duplex on a linked IFC wall",
+    builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
+    topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",

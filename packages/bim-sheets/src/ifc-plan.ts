@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import * as WebIFC from "web-ifc";
-import { linkedPlanPlacement, type LinkedPlanDisplay, type LinkedPlanRange, type ReferenceDiscipline, type ReferenceLabel, type ReferenceLayer, type ReferencePlan } from "@permitzip/bim-kernel";
+import { linkedPlanPlacement, type LinkedPlanDisplay, type LinkedPlanRange, type LinkedSurfaceElement, type LinkedSurfaceSource, type ReferenceDiscipline, type ReferenceLabel, type ReferenceLayer, type ReferencePlan } from "@permitzip/bim-kernel";
 import {
   apply,
   arcThrough,
@@ -120,6 +120,8 @@ export interface PlanCutStats {
 }
 
 export interface PlanCutResult {
+  /** Same exterior segments as the drawing, ready for the script host's linkedSurfaces provider. */
+  readonly wallSource: LinkedSurfaceSource;
   readonly plan: ReferencePlan;
   readonly stats: PlanCutStats;
   readonly frame: IfcModelFrame;
@@ -726,6 +728,8 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
     }
   };
 
+  const wallCuts: Record<string, number[]> = Object.create(null);
+  const cutWalls: LinkedSurfaceElement[] = [];
   const drawFromMesh = (id: number, category: string, tris: readonly Tri[], minZ: number, maxZ: number): void => {
     if (minZ < cutZ && maxZ > cutZ) {
       const parts: number[][] = [];
@@ -736,6 +740,26 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
         part.push(...s);
       }
       const { outline, shared } = splitSharedBoundaries(parts.filter((p) => p.length > 0), 1);
+      if (/^IFC(WALL(STANDARDCASE|ELEMENTEDCASE)?|CURTAINWALL)$/.test(category)) {
+        const record = line(api, modelId, id);
+        const globalId = stringOf(field(record, "GlobalId"));
+        if (globalId && outline.length) {
+          const segments = mergeCollinear(outline, 1).map(n => Math.round(n * 10) / 10);
+          wallCuts[globalId] = segments;
+          let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+          for (let i = 0; i + 1 < segments.length; i += 2) {
+            left = Math.min(left, segments[i]!);
+            right = Math.max(right, segments[i]!);
+            bottom = Math.min(bottom, segments[i + 1]!);
+            top = Math.max(top, segments[i + 1]!);
+          }
+          if (segments.length) cutWalls.push({
+            globalId, name: stringOf(field(record, "Name")) ?? category, ifcClass: category, kind: "wall",
+            box: [left, bottom, minZ, right, top, maxZ],
+            wallCuts: [{ zMm: cutZ, segments }],
+          });
+        }
+      }
       push("cut", category, outline);
       push("cut", `${category}${LAYER_JOINT}`, shared);
       cut += 1;
@@ -905,12 +929,14 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
     source: { file: opts.file, sha256: createHash("sha256").update(opts.bytes).digest("hex") },
     level: { name: level.name, elevationMm: Math.round(levelZ * 10) / 10 },
     cutHeightMm: opts.cutAboveLevelMm,
+    ...(Object.keys(wallCuts).length ? { wallCuts } : {}),
     bounds: { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } },
     layers: out,
     labels: [],
   };
   const r = (n: number) => Math.round(n);
   return {
+    wallSource: { modelId: opts.id, label: opts.file, elements: cutWalls },
     plan,
     frame,
     level,

@@ -1,4 +1,6 @@
-import { DEFAULT_SETTINGS, asRevision, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import linkedReceptacle from "../examples/linked-wall-receptacle";
+import { executeCommand, withUpgradePolicy, PARTS_LINKED_WALL_FACE_FEATURE, DEFAULT_SETTINGS, asRevision, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import {
   building,
   defineScript,
@@ -35,7 +37,8 @@ const LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
         name: "North Corridor Wall",
         ifcClass: "IfcWallStandardCase",
         kind: "wall",
-        box: [0, 3900, 0, 8000, 4100, 3600],
+        box: [0, 3880, 0, 8000, 4120, 3600],
+        wallCuts: [{ zMm: 1200, segments: [0, 3900, 8000, 3900, 0, 4100, 8000, 4100] }],
       },
       {
         globalId: "w-2",
@@ -104,6 +107,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
           coveringCount: coverings.length,
           snap: snap
             ? {
+                host: snap.host,
                 wallId: snap.wall.globalId,
                 pointOnFace: snap.pointOnFace,
                 normal: snap.normal,
@@ -143,6 +147,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
       distanceMm: number;
     };
     expect(snap).not.toBeNull();
+    expect(snap).toMatchObject({ host: { kind: "linked_wall_face", linkedModelId: "arch-ifc-1", globalId: "w-1", stationMm: 3000, side: -1 } });
     expect(snap.wallId).toBe("w-1");
     expect(snap.pointOnFace).toEqual({ x: 3000, y: 3900 });
     expect(snap.normal.x).toBeCloseTo(0, 5);
@@ -152,6 +157,25 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     const rad = (snap.rotationDeg * Math.PI) / 180;
     expect(-Math.sin(rad)).toBeCloseTo(0, 5);
     expect(Math.cos(rad)).toBeCloseTo(-1, 5);
+  });
+
+  it("commits the linked duplex example with a stable wall identity and exact cut placement", async () => {
+    installFirstPartyAddOns();
+    let model = baseModel();
+    const linkedSources = LINKED_SOURCES.map(source => ({ ...source, linkId: "architect" }));
+    const slice = sliceModel(model, linkedReceptacle.manifest.reads, [], [PARTS_LINKED_WALL_FACE_FEATURE], {}, { linkedSources });
+    const output = await runScript(linkedReceptacle, { slice: modelSliceSchema.parse(slice), values: {}, scriptHash: "linked-duplex" });
+    if (output.kind !== "edits") throw new Error("expected edits");
+    for (const batch of output.batches) {
+      const result = withUpgradePolicy(() => true, () => executeCommand(model, batch));
+      if (!result.ok) throw new Error(result.error.message);
+      model = result.model;
+    }
+    const part = Object.values(model.elements).find(e => e.kind === "part");
+    expect(part).toMatchObject({
+      typeId: "builtin:duplex-receptacle@1", position: { x: 4000, y: 4100 }, rotationDeg: 0,
+      host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "w-1", stationMm: 4000, side: 1 },
+    });
   });
 
   it("documents ctx.model.linked* and snapToLinkedWall in reference search and kitDeclarations()", () => {

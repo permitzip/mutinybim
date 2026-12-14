@@ -41,7 +41,7 @@ function reports(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements
 }
 
 /**
- * Strip post-round-6 CABINET plan-symbol upgrades (opaque white mask + solid
+ * Strip post-round-6 CABINET wall hosting and plan-symbol upgrades (opaque white mask + solid
  * half-fill + pen weight) back to the pre-round-6 rectangle+slash so the
  * immutable pre-round-6 baseline in `c6e-goldens.json` stays untouched while
  * still proving every other field in the command and model is byte-identical.
@@ -52,6 +52,10 @@ function stripUpgradedCabinetSymbol(value: unknown): unknown {
     const rec = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(rec)) {
+      if (k === "hosting" && rec.category === "electrical_equipment" && Array.isArray(rec.symbol) && rec.symbol[0]?.fill === "mask") {
+        expect(v).toBe("wall_face");
+        continue;
+      }
       if (k === "clearances" && Array.isArray(v) && v.every((z) => (z as Record<string, unknown>)?.id === "working_space")) {
         // Post-round-6 built-in NEC 110.26 working-space clearances added to starter panels/switchboards.
         continue;

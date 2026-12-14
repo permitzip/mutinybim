@@ -43,7 +43,8 @@ function letter(t: string, size = 90): SymbolPrimitive {
 }
 
 /** A wall-mounted cabinet sitting 300 mm up, front face on the insertion line (like the 208 V panelboard). */
-const CABINET: Pick<PartTypeDefinition, "geometry" | "symbol"> = {
+const CABINET: Pick<PartTypeDefinition, "geometry" | "symbol" | "hosting"> = {
+  hosting: "wall_face",
   geometry: [{ kind: "box", center: [0, half("depth"), { param: "height", scale: 0.5, add: 300 }], size: [p("width"), p("depth"), p("height")] }],
   symbol: [
     { kind: "rect", center: [0, half("depth")], size: [p("width"), p("depth")], fill: "mask", pen: "medium", minPaperMm: 4.5 },
@@ -233,6 +234,7 @@ export function electricalStarterTypes(version: string): LibraryEntry[] {
       familyName: "Equipment connection, hardwired",
       typeName: poles === 1 ? `${voltage} V, 1 pole` : poles === 2 ? `${voltage} V, 2 poles` : `${voltage} V 3-phase`,
       category: "electrical_device",
+      hosting: "wall_face",
       description: "A hardwired connection to equipment: set its voltage, load and breaker size to the equipment's nameplate.",
       typeParams: [length("size", "Size")],
       typeValues: { size: 4 * IN },
@@ -523,11 +525,11 @@ function distributionTypes(version: string): LibraryEntry[] {
       familyName: fused ? "Disconnect switch, fused" : "Disconnect switch, non-fused",
       typeName: `${amps}A 600V 3P${fused ? `, ${fuseA}A fuses` : ""}, ${enclosure}`,
       category: "electrical_equipment",
-      hosting: "wall_face",
       typeParams: [length("width", "Width"), length("height", "Height"), length("depth", "Depth"), num("bus_rating", "Switch rating", "a"), num("voltage", "System voltage", "v"), choice("phases", "Phases", ["1", "3"]), choice("enclosure", "Enclosure", ["NEMA 1", "NEMA 3R", "NEMA 4X"]), ...(fused ? [num("fuse_rating", "Fuses", "a")] : [])],
       typeValues: { width: 8 * IN, height: 14 * IN, depth: 5 * IN, bus_rating: amps, voltage: 480, phases: "3", enclosure, ...(fused && fuseA !== null ? { fuse_rating: fuseA } : {}) },
       instanceParams: [text("panel_name", "Name"), text("serves", "Serves")],
       connectors: [{ ...power("line", { param: "height", add: 300 }, p("voltage"), 3, 0), label: "Line", position: [0, half("depth"), { param: "height", add: 300 }] }],
+      hosting: "wall_face",
       geometry: CABINET.geometry,
       symbol: disconnectSymbol(fused),
       tagFields: ["panel_name"],
@@ -602,6 +604,7 @@ function deviceTypes(version: string): LibraryEntry[] {
       familyName,
       typeName,
       category: "lighting_fixture",
+      ...(id.includes("wall-pack") ? { hosting: "wall_face" as const } : {}),
       typeParams: [length("length", "Length"), length("width", "Width"), num("watts", "Input power", "w"), num("voltage", "Voltage", "v")],
       typeValues: { length: size[0], width: size[1], watts, voltage },
       instanceParams: [

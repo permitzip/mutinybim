@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import * as WebIFC from "web-ifc";
-import type { ReferencePlan } from "@permitzip/bim-kernel";
+import { extractLinkedWalls, snapToLinkedWallFace, type ReferencePlan } from "@permitzip/bim-kernel";
 import { cutIfcPlan, cutIfcSection, deriveModelFrame, indexPolyCurveSegments, listStoreys, storeyLevel } from "../src/ifc-plan";
 import { FIRST_PARTY_LINKED_DISPLAY } from "./fixtures/linked-display";
 import { fromRowMajor, IDENTITY4 } from "../src/plan-geometry";
@@ -246,7 +246,7 @@ describe("IFC -> plan background", () => {
   });
 
   it("applies the link placement once (180 degrees about Z)", () => {
-    const { plan } = cutIfcPlan(api, modelId, {
+    const { plan, wallSource } = cutIfcPlan(api, modelId, {
       id: "t",
       file: "feet-wall.ifc",
       bytes,
@@ -265,6 +265,18 @@ describe("IFC -> plan background", () => {
     expect(wall.minX).toBeCloseTo(-20 * FT, 1);
     expect(wall.maxX).toBeCloseTo(0, 1);
     expect(wall.minY).toBeCloseTo(-0.5 * FT, 1);
+    const globalId = "7YvctVUKr0kugbFTf53O9L";
+    const segments = plan.wallCuts![globalId]!;
+    const actual = snapToLinkedWallFace({ x: -10 * FT, y: -200 }, extractLinkedWalls([wallSource]));
+    expect(actual?.pointOnFace.y).toEqual(wall.minY);
+    expect(actual?.host.globalId).toEqual(globalId);
+    const walls = extractLinkedWalls([{ modelId: plan.id, label: "Feet", elements: [{
+      kind: "wall", ifcClass: "IFCWALL", name: "Feet wall", globalId,
+      box: [-20 * FT, -170, 0, 0, 20, 10 * FT], wallCuts: [{ zMm: 4 * FT, segments }],
+    }] }], { cutZMm: 4 * FT });
+    const hit = snapToLinkedWallFace({ x: -10 * FT, y: -200 }, walls)!;
+    expect(hit.pointOnFace).toEqual({ x: -10 * FT, y: wall.minY });
+    expect(hit.rotationDeg).toBe(180);
   });
 
   it("refuses an unknown storey with the names it has", () => {
