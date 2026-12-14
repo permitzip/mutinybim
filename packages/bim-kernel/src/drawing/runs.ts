@@ -758,7 +758,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     }
     const mid = seg.flex.path[Math.floor(seg.flex.path.length / 2)] ?? seg.start;
     if (label) {
-      const txt = opts?.labelText ?? `${sizeLabel(seg.size)} FLEX`;
+      const txt = opts?.labelText ?? `${sizeLabel(seg.size, model.settings.unitSystem)} FLEX`;
       const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
       const fdx = Math.abs(seg.end.x - seg.start.x);
       const fdy = Math.abs(seg.end.y - seg.start.y);
@@ -802,7 +802,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     // Label full-storey vertical stacks/risers (>= 1.8 m vertical span) cleanly on floor plans.
     if (label && singleLine && dz >= 1800) {
       const code = opts?.lineCode ? ` ${opts.lineCode}` : "";
-      const txt = opts?.labelText ?? `${sizeLabel(seg.size)}${code} ${vertDir}`;
+      const txt = opts?.labelText ?? `${sizeLabel(seg.size, model.settings.unitSystem)}${code} ${vertDir}`;
       const tagSz = Math.min(2.2, resolveTextStyle(model, "tag")?.textSizeMm ?? 2.2);
       const baseAt = add(a, { x: h + (txt.length * 0.34 * tagSz + 2.5) * scaleMmPerPaperMm, y: 2.2 * scaleMmPerPaperMm });
       const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes) : baseAt;
@@ -912,7 +912,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   }
   const run = Math.hypot(b.x - a.x, b.y - a.y);
   if (label && run / scaleMmPerPaperMm > 25) {
-    const txt = opts?.labelText ?? sizeLabel(seg.size);
+    const txt = opts?.labelText ?? sizeLabel(seg.size, model.settings.unitSystem);
     const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
     const baseAt = add(scale(add(a, b), 0.5), scale(n, (!singleLine ? w / 2 : 0) + 6 * scaleMmPerPaperMm));
     const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes) : baseAt;

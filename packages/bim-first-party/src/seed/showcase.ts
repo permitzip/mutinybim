@@ -1465,6 +1465,36 @@ function buildShowcase(modelId: string): ModelState {
       from: { kind: "part", partId: "rtu-1", connectorId: "supply" },
       points: [pt(47.12 * FT, 10.5 * FT), pt(22.0 * FT, 10.5 * FT)],
     },
+    // Reception / Break sub-trunk off SA main via SMACNA rectangular tee with double-thickness turning vanes
+    {
+      type: "route_run",
+      idPrefix: "sa-rec",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(32.5 * FT, 10.5 * FT), pt(32.5 * FT, 8.2 * FT)],
+      capEnd: true,
+    },
+    // East Studio South sub-trunk off SA main via SMACNA curved pants (twin-elbow) wye (clear of DESIGN STUDIO label)
+    {
+      type: "route_run",
+      idPrefix: "sa-studio-n",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.wye.pants", params: { r_over_w: 1 } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(40.5 * FT, 10.5 * FT), pt(40.5 * FT, 5.0 * FT)],
+      capEnd: true,
+    },
 
     // Return Air: vertical drop from RTU-1 curb return connector (47.12', 16.85') → turns NORTH to Y = 19.35' (zero overlap with South-going SA drop!),
     // runs West in East Studio north of SD-2, jogs South at X = 35.5' (clear East of stairwell), and continues West at Y = 12.7' (2'-6" south of stairwell & 2'-2" north of SA)!
@@ -1481,7 +1511,7 @@ function buildShowcase(modelId: string): ModelState {
       points: [pt(47.12 * FT, 19.35 * FT), pt(35.5 * FT, 19.35 * FT), pt(35.5 * FT, 12.7 * FT), pt(20.5 * FT, 12.7 * FT)],
     },
 
-    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + branch drop to L1 EG-2 + vertical roof discharge to GV-1!
+    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + bottom-face drop to L1 EG-2 + vertical roof discharge to GV-1!
     {
       type: "route_run",
       idPrefix: "ea-l2",

@@ -308,22 +308,28 @@ export const routes = {
    * The kernel places a tap, tee or wye where the branch leaves the trunk.
    * For a side branch on a level trunk, put the first point on the trunk in plan.
    * The connector tolerance applies at the trunk's edges, or at its centreline
-   * for single-line pipe. `face` top or bottom leaves
-   * a level trunk straight up or down (points may be omitted when dropping or
-   * rising straight to a vertically aligned connector); absent, it leaves from
-   * the side the next point is on.
+   * for single-line pipe. `face` top or bottom leaves a level trunk straight up
+   * or down — pass `height` below/above the face plus horizontal waypoints to
+   * drop/rise and turn with a 90° elbow, or omit `points` when dropping/rising
+   * straight into a vertically aligned connector. Pass `offset` with `face` to
+   * shift the tap across the trunk face from its centreline. On a pipe side
+   * branch, `angleDeg` selects a 45° lateral or a square takeoff. Pass `fittings`
+   * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
+   * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
    */
   branch(
     ctx: ScriptContext,
     spec: Omit<RouteSpec, "points" | "turnAtStart"> & {
       readonly trunk: string;
       readonly face?: "top" | "bottom";
+      readonly offset?: Measure;
       readonly angleDeg?: 45 | 90;
       readonly points?: readonly RoutePoint[];
     },
   ): RouteHandle {
     // A branch starts on its trunk, never on a run end, so turnAtStart never applies (a spread RouteSpec may still carry it).
-    const { turnAtStart: _never, angleDeg, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
+    const { turnAtStart: _never, offset, angleDeg, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
+    const t = offset !== undefined ? mm(offset, "Face offset") : undefined;
     return send(
       ctx,
       command(ctx, { ...rest, points: spec.points ?? [] }, {
@@ -331,6 +337,7 @@ export const routes = {
           kind: "run_branch",
           segmentId: spec.trunk,
           ...(spec.face ? { face: spec.face } : {}),
+          ...(t !== undefined && Math.abs(t) >= 1 ? { t } : {}),
           ...(angleDeg !== undefined ? { angleDeg } : {}),
         },
       }),
