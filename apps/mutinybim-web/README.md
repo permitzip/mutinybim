@@ -264,7 +264,12 @@ Set both server variables or leave both unset.
 After checking access, the web server sends the service a JSON POST with
 `Authorization: Bearer <service key>`. The request contains the hosted
 account ID, base model ID, bare copy ID (null on Main) and saved revision.
-Only configure a service trusted to receive those identifiers.
+The server also sends `X-Review-Session-Id`, the non-secret UUID of the
+current browser sign-in. An embedded provider receives it as `sessionId`.
+Use it to scope a lookup to one sign-in, even when the same account is open
+twice. It grants no access by itself. The server never forwards the browser
+cookie or a token hash. Legacy sessions without a UUID need a fresh sign-in.
+Only configure a service trusted to receive these identifiers.
 
 ```json
 {"userId":"example-user","modelId":"m-example","branch":null,"revision":7}
@@ -279,7 +284,8 @@ Return HTTP 200 with an application/json response such as
 ```
 
 Return an empty list only for a successful lookup with no visible reviews.
-Use a non-success status if authorization or lookup fails. The reader allows
+Return 403 or 404 when the sign-in cannot read this selection. Both show the
+same access guidance. Use 503 for an outage so the person can try again. The reader allows
 five seconds, 512 KiB and 50 reviews. Titles and firm names are limited to
 160 characters each, summaries to 2,000. Use readable single-line text.
 The app checks access and the saved revision again before displaying results.

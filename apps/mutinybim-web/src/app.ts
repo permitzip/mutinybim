@@ -45,7 +45,7 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
-import { parseModelReviews, type ModelReviewProvider } from "./model-reviews";
+import { parseModelReviews, ReviewAccessDenied, type ModelReviewProvider } from "./model-reviews";
 import { createModelFileStore } from "./model-file-store";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore } from "./library-asset-store";
 import { createSiteContextHandler } from "./site-context-handler";
@@ -1807,17 +1807,26 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const modelId = reviewRoute[1];
       const branch = url.searchParams.get("branch");
       if (url.searchParams.size !== (branch === null ? 0 : 1)) return json(res, 400, { error: "Invalid review request." });
+      // Two sign-ins for one account may have different review permissions.
+      // Legacy sessions can have a shortened token hash in place of an ID.
+      const token = sessionToken(req);
+      const loginHash = token ? digest(token) : null;
+      const login = loginHash ? await db.session(loginHash) : null;
+      if (!login || login.user.id !== user.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(login.id)) {
+        return json(res, 401, { error: "Sign in again to read reviews." });
+      }
       const revision = await reviewRevision(user, modelId, branch);
       let items;
       try {
-        items = parseModelReviews(await reviews({ userId: user.id, modelId, branch, revision }));
-      } catch {
+        items = parseModelReviews(await reviews({ userId: user.id, sessionId: login.id, modelId, branch, revision }));
+      } catch (error) {
+        if (error instanceof ReviewAccessDenied) return json(res, 403, { error: "Check your access and reopen the model." });
         return json(res, 503, { error: "Reviews are unavailable right now." });
       }
       // A provider call may outlast the sign-in, a share, or the revision it described.
-      const current = await sessionUser(req);
-      if (current?.id !== user.id) return json(res, 401, { error: "You are signed out. Log in again." });
-      if (await reviewRevision(current, modelId, branch) !== revision || items.some(item => item.revision !== revision)) {
+      const current = loginHash ? await db.session(loginHash) : null;
+      if (current?.user.id !== user.id || current.id !== login.id) return json(res, 401, { error: "You are signed out. Log in again." });
+      if (await reviewRevision(current.user, modelId, branch) !== revision || items.some(item => item.revision !== revision)) {
         return json(res, 409, { error: "The reviews do not match this revision." });
       }
       return json(res, 200, { reviews: items });

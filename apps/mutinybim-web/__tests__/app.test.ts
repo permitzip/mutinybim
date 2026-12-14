@@ -19,7 +19,7 @@ import { parseArgs, startCli } from "../../../packages/bim-mcp/src/cli";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
 import WebSocket from "ws";
 import { createApp, type App, type AppOptions, type ModelReviewTarget } from "../src/app";
-import { parseModelReviews } from "../src/model-reviews";
+import { parseModelReviews, ReviewAccessDenied } from "../src/model-reviews";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
 import { digest, randomToken } from "../src/secrets";
@@ -221,12 +221,30 @@ test("hosted reviews bind the signed-in session, model and live revision across 
   const first = await reviewsFor(modelId, owner, ownerId);
   expect(first.headers.get("cache-control")).toBe("no-store");
   expect(await first.json()).toEqual({ reviews: [row] });
-  expect(calls).toEqual([{ userId: ownerId, modelId, branch: null, revision: 0 }]);
+  const [original] = await app!.db.sessionsOf(ownerId);
+  expect(calls).toEqual([{ userId: ownerId, sessionId: original!.id, modelId, branch: null, revision: 0 }]);
+  const second = sessionCookie(await post("/login", { email: "review-owner@example.test", password: "correct-horse" }));
+  const alternate = (await app!.db.sessionsOf(ownerId)).find(session => session.id !== original!.id)!;
+  const secondRead = await fetch(`${base}/api/hosted/models/${modelId}/reviews`, {
+    headers: { cookie: second, "X-Review-User": ownerId, "X-Review-Session-Id": original!.id },
+  });
+  expect(await secondRead.json()).toEqual({ reviews: [row] });
+  expect(calls[1]?.sessionId).toBe(alternate.id);
+  expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(200);
+  expect(calls[2]?.sessionId).toBe(original!.id);
+  const legacy = randomToken();
+  await app!.db.createSession(digest(legacy), ownerId, new Date(Date.now() + 60_000), "password", { id: digest(legacy).slice(0, 12) });
+  expect((await reviewsFor(modelId, "mutinybim_session=" + legacy, ownerId)).status).toBe(401);
+  expect(calls).toHaveLength(3);
   expect((await app!.models.head(modelId)).revision).toBe(0);
   reply = [{ ...row, revision: 1 }];
   expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(409);
   reply = [{ ...row, title: "" }];
   expect((await reviewsFor(modelId, owner, ownerId)).status).toBe(503);
+  during = async () => { throw new ReviewAccessDenied("private detail"); };
+  const denied = await reviewsFor(modelId, owner, ownerId);
+  expect(denied.status).toBe(403);
+  expect(await denied.text()).not.toContain("private detail");
   during = async () => { throw new Error("provider detail"); };
   const unavailable = await reviewsFor(modelId, owner, ownerId);
   expect(unavailable.status).toBe(503);
@@ -419,7 +437,7 @@ test("private copy creators can grant, change and revoke named access without ch
     expect((await reviewsFor(baseId, teammate, people[2]!.id, "?branch=" + two)).status).toBe(404);
     expect(requested).toEqual([]);
     expect((await readCopy()).status).toBe(200);
-    expect(requested).toEqual([{ userId: people[2]!.id, modelId: baseId, branch: one, revision: restarted.session.model().revision }]);
+    expect(requested).toEqual([{ userId: people[2]!.id, sessionId: expect.any(String), modelId: baseId, branch: one, revision: restarted.session.model().revision }]);
     revoke = async () => {
       const result = await post(action, { copy_access: "remove", recipient: people[2]!.id }, creator);
       expect(result.status).toBe(303);

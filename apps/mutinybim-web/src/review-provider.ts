@@ -1,4 +1,4 @@
-import { parseModelReviews, type ModelReviewProvider } from "./model-reviews";
+import { parseModelReviews, ReviewAccessDenied, type ModelReviewProvider } from "./model-reviews";
 
 const MAX_RESPONSE = 512 * 1024;
 
@@ -17,14 +17,15 @@ export function configuredReviews(origin: string, env: NodeJS.ProcessEnv = proce
   if (url.username || url.password || url.search || url.hash || url.origin === new URL(origin).origin ||
       (url.protocol !== "https:" && !(local && url.protocol === "http:"))) throw invalid();
 
-  return async ({ userId, modelId, branch, revision }) => {
+  return async ({ userId, sessionId, modelId, branch, revision }) => {
     const response = await fetch(url, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-      headers: { "content-type": "application/json", authorization: "Bearer " + key },
+      headers: { "content-type": "application/json", authorization: "Bearer " + key, "x-review-session-id": sessionId },
       body: JSON.stringify({ userId, modelId, branch, revision }),
     });
     if (response.status !== 200 || !response.body || response.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
       await response.body?.cancel();
+      if (response.status === 403 || response.status === 404) throw new ReviewAccessDenied();
       throw new Error("Reviews unavailable");
     }
     const reader = response.body.getReader();

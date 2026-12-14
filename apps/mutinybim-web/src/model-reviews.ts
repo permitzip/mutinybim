@@ -8,11 +8,16 @@ export interface ModelReview {
 
 export interface ModelReviewTarget {
   readonly userId: string;
+  /** Non-secret ID of this browser sign-in, never the cookie or a token hash. */
+  readonly sessionId: string;
   readonly modelId: string;
   /** Bare copy ID, or null for Main. */
   readonly branch: string | null;
   readonly revision: number;
 }
+
+/** A review provider may withhold the entire result without revealing why. */
+export class ReviewAccessDenied extends Error {}
 
 /** The host checks model access. The provider checks which reviews this person may read. */
 export type ModelReviewProvider = (target: ModelReviewTarget) => Promise<readonly ModelReview[]>;
