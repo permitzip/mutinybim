@@ -22,7 +22,8 @@ import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { currentSchemaVersion, schemaSteps, schemaVersionOf } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { treeNetwork } from "../tree-network";
-import { readModelSettings, type BimElement, type Connection, type ConnectorRef, type ElementId, type ModelSettings, type ModelState } from "../types";
+import type { Viewport } from "../documents";
+import { readModelSettings, type BimElement, type Connection, type ConnectorRef, type ElementId, type ModelSettings, type ModelState, type ViewElement } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
 import { MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
@@ -282,10 +283,174 @@ function mergeConnections(
   return { add, remove };
 }
 
+/** Normalized document/view name for semantic duplicate comparison. */
+export function normalizeDocumentName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Semantic schedule kind/category key across v1, v2 list, and form schedules. */
+export function scheduleCategoryKey(view: ViewElement): string {
+  const props = view.props;
+  if (props?.schedule) {
+    return `v1:${props.schedule.category.trim().toLowerCase()}`;
+  }
+  if (props?.scheduleV2) {
+    if (props.scheduleV2.presentation.kind === "form") {
+      const form = props.scheduleV2.presentation.form;
+      const kind = (form?.kind ?? props.scheduleV2.presentation.template).trim().toLowerCase();
+      const el = form?.elementId ? `:${form.elementId}` : "";
+      return `form:${kind}${el}`;
+    }
+    const src = props.scheduleV2.source;
+    if (src.kind === "classes") {
+      const classes = [...src.classes].map((c) => c.trim().toLowerCase()).sort().join(",");
+      return `v2:classes:${classes}`;
+    }
+    return `v2:${src.kind}:${canonicalJson(src)}`;
+  }
+  if (props?.formSchedule) {
+    const kind = props.formSchedule.kind.trim().toLowerCase();
+    const el = props.formSchedule.elementId ? `:${props.formSchedule.elementId}` : "";
+    return `form:${kind}${el}`;
+  }
+  return "schedule";
+}
+
+/**
+ * True when two live schedule views represent the same schedule document:
+ * - same normalized view name (unique-view-name invariant across branches), OR
+ * - same bound form schedule (`kind` + `elementId`, e.g. two schedules for the same panel).
+ */
+export function isEquivalentScheduleView(a: ViewElement, b: ViewElement): boolean {
+  if (a.deleted || b.deleted) return false;
+  if (a.viewType !== "schedule" || b.viewType !== "schedule") return false;
+  const nameA = normalizeDocumentName(a.name);
+  const nameB = normalizeDocumentName(b.name);
+  if (nameA !== "" && nameA === nameB) return true;
+  const formA = a.props?.formSchedule ?? (a.props?.scheduleV2?.presentation.kind === "form" ? a.props.scheduleV2.presentation.form : undefined);
+  const formB = b.props?.formSchedule ?? (b.props?.scheduleV2?.presentation.kind === "form" ? b.props.scheduleV2.presentation.form : undefined);
+  if (
+    formA &&
+    formB &&
+    formA.elementId &&
+    formB.elementId &&
+    formA.kind.trim().toLowerCase() === formB.kind.trim().toLowerCase() &&
+    formA.elementId === formB.elementId
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Paper-mm center distance threshold below which two viewports on the same sheet are treated as stacked. */
+const VIEWPORT_STACK_CENTER_MM = 25;
+
+/**
+ * True when two live viewports on the same sheet overlap on paper (either their
+ * centers are within `VIEWPORT_STACK_CENTER_MM` or their frames intersect by at
+ * least `minOverlapRatio` of the smaller viewport's area, with > 1 mm penetration
+ * on both axes so edge-adjacent tables never false-positive).
+ */
+export function viewportsOverlapOnSheet(a: Viewport, b: Viewport, minOverlapRatio = 0): boolean {
+  if (a.deleted || b.deleted || a.sheetId !== b.sheetId) return false;
+  const centerDist = Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y);
+  if (centerDist <= VIEWPORT_STACK_CENTER_MM) return true;
+  const overlapX = Math.min(a.center.x + a.size.x / 2, b.center.x + b.size.x / 2) - Math.max(a.center.x - a.size.x / 2, b.center.x - b.size.x / 2);
+  const overlapY = Math.min(a.center.y + a.size.y / 2, b.center.y + b.size.y / 2) - Math.max(a.center.y - a.size.y / 2, b.center.y - b.size.y / 2);
+  if (overlapX <= 1 || overlapY <= 1) return false;
+  if (minOverlapRatio <= 0) return true;
+  const minArea = Math.min(Math.max(0, a.size.x) * Math.max(0, a.size.y), Math.max(0, b.size.x) * Math.max(0, b.size.y));
+  return minArea > 0 && (overlapX * overlapY) / minArea >= minOverlapRatio;
+}
+
+/** Find an existing live schedule view semantically duplicated by `candidate`. */
+export function findDuplicateScheduleView(candidate: ViewElement, existingViews: readonly ViewElement[]): ViewElement | null {
+  if (candidate.deleted || candidate.viewType !== "schedule") return null;
+  for (const existing of existingViews) {
+    if (existing.id === candidate.id || existing.deleted) continue;
+    if (isEquivalentScheduleView(existing, candidate)) return existing;
+  }
+  return null;
+}
+
+export type DuplicateViewportReason = "same_view" | "duplicate_schedule_on_sheet" | "overlapping_schedule_on_sheet";
+
+/**
+ * Find an existing live viewport duplicated or stacked over by `candidate`:
+ * - same `viewId` (one view can sit on at most one sheet),
+ * - same `sheetId` + equivalent schedule view,
+ * - same `sheetId` + same schedule category/kind with overlapping frames, OR
+ * - same `sheetId` + schedule viewports heavily overlapping on paper (>= 25% of smaller frame or centers within 25 mm).
+ */
+export function findDuplicateOrOverlappingViewport(
+  candidate: Viewport,
+  candidateView: ViewElement | null,
+  existingViewports: readonly Viewport[],
+  lookupExistingView: (id: ElementId) => ViewElement | null,
+): { readonly viewport: Viewport; readonly reason: DuplicateViewportReason } | null {
+  if (candidate.deleted) return null;
+  for (const existing of existingViewports) {
+    if (existing.id === candidate.id || existing.deleted) continue;
+    if (existing.viewId === candidate.viewId) {
+      return { viewport: existing, reason: "same_view" };
+    }
+    if (existing.sheetId !== candidate.sheetId) continue;
+    const existingView = lookupExistingView(existing.viewId);
+    if (
+      candidateView &&
+      existingView &&
+      !candidateView.deleted &&
+      !existingView.deleted &&
+      candidateView.viewType === "schedule" &&
+      existingView.viewType === "schedule"
+    ) {
+      if (isEquivalentScheduleView(existingView, candidateView)) {
+        return { viewport: existing, reason: "duplicate_schedule_on_sheet" };
+      }
+      if (scheduleCategoryKey(existingView) === scheduleCategoryKey(candidateView) && viewportsOverlapOnSheet(existing, candidate)) {
+        return { viewport: existing, reason: "overlapping_schedule_on_sheet" };
+      }
+      if (viewportsOverlapOnSheet(existing, candidate, 0.25)) {
+        return { viewport: existing, reason: "overlapping_schedule_on_sheet" };
+      }
+    }
+  }
+  return null;
+}
+
+function isNewlyAddedLiveRecord(baseEl: BimElement | null, theirs: BimElement | null): boolean {
+  if (theirs === null) return false;
+  if ("deleted" in theirs && theirs.deleted) return false;
+  if (baseEl === null) return true;
+  if ("deleted" in baseEl && baseEl.deleted) return true;
+  return false;
+}
+
+function duplicateViewportWords(
+  candidate: Viewport,
+  candidateView: ViewElement | null,
+  existing: Viewport,
+  existingView: ViewElement | null,
+  sheetLabel: string,
+  reason: DuplicateViewportReason,
+): string {
+  const theirsName = candidateView ? `"${candidateView.name}"` : candidate.viewId;
+  const oursName = existingView ? `"${existingView.name}"` : existing.viewId;
+  if (reason === "same_view") {
+    return `Main already placed ${oursName} (viewport ${existing.id}); adding viewport ${candidate.id} from this branch would place the same view twice. Remove the duplicate on the branch or resolve the conflict before merging.`;
+  }
+  if (reason === "duplicate_schedule_on_sheet") {
+    return `Main already placed matching schedule ${oursName} (viewport ${existing.id}) on ${sheetLabel}; adding ${theirsName} (viewport ${candidate.id}) from this branch would duplicate it on the same sheet. Remove the duplicate on the branch or resolve the conflict before merging.`;
+  }
+  return `Main already placed schedule ${oursName} (viewport ${existing.id}) at an overlapping position on ${sheetLabel}; adding ${theirsName} (viewport ${candidate.id}) from this branch would stack two schedules on top of each other. Reposition or remove the duplicate on the branch, or resolve the conflict before merging.`;
+}
+
 /**
  * The three-way merge for the changed sets. `connections`: what each side
  * made and cut since the base (from the changesets); absent, connections are
- * not merged.
+ * not merged. Optional `mainElements` supplies existing live Main document
+ * elements (views & viewports) so semantic duplicate schedule/viewport checks
+ * also catch collisions with pre-fork Main schedules.
  */
 export function threeWayMerge(
   base: ElementAt,
@@ -294,6 +459,7 @@ export function threeWayMerge(
   changedOnBranch: readonly ElementId[],
   changedOnMain: ReadonlySet<ElementId> | readonly ElementId[],
   connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
+  mainElements?: Iterable<BimElement>,
 ): ThreeWayMerge {
   const mainSet: ReadonlySet<ElementId> = changedOnMain instanceof Set ? changedOnMain : new Set(changedOnMain);
   const writes: MergeWrite[] = [];
@@ -301,6 +467,30 @@ export function threeWayMerge(
   const autoMerged: ElementId[] = [];
   const conflicts: MergeConflict[] = [];
   const seen = new Set<ElementId>();
+
+  // Index live Main schedule views and viewports so newly-added branch documents
+  // cannot silently duplicate or stack on top of Main's schedules on the same sheet.
+  const mainScheduleViewById = new Map<ElementId, ViewElement>();
+  const mainViewportById = new Map<ElementId, Viewport>();
+  const collectMainDoc = (el: BimElement | null): void => {
+    if (!el) return;
+    if (el.kind === "view" && el.viewType === "schedule" && !el.deleted) {
+      mainScheduleViewById.set(el.id, el);
+    } else if (el.kind === "viewport" && !el.deleted) {
+      mainViewportById.set(el.id, el);
+    }
+  };
+  if (mainElements) {
+    for (const el of mainElements) collectMainDoc(el);
+  }
+  for (const mid of mainSet) collectMainDoc(main(mid));
+  const lookupMainView = (vid: ElementId): ViewElement | null => {
+    const cached = mainScheduleViewById.get(vid);
+    if (cached) return cached;
+    const el = main(vid);
+    return el?.kind === "view" && !el.deleted ? el : null;
+  };
+
   for (const id of changedOnBranch) {
     if (seen.has(id)) continue;
     seen.add(id);
@@ -313,6 +503,55 @@ export function threeWayMerge(
       continue;
     }
     if (!mainSet.has(id)) {
+      if (isNewlyAddedLiveRecord(baseEl, theirs) && theirs !== null) {
+        if (theirs.kind === "view" && theirs.viewType === "schedule") {
+          const dup = findDuplicateScheduleView(theirs, [...mainScheduleViewById.values()]);
+          if (dup) {
+            conflicts.push({
+              elementId: id,
+              kind: "duplicate_document",
+              duplicateOfElementId: dup.id,
+              words: `Main already has a matching schedule view "${dup.name}" (${dup.id}); adding "${theirs.name}" (${id}) from this branch would create a duplicate schedule. Remove the duplicate on the branch or resolve the conflict before merging.`,
+            });
+            continue;
+          }
+        } else if (theirs.kind === "viewport") {
+          const rawBranchView = branch(theirs.viewId) ?? main(theirs.viewId);
+          const branchView = rawBranchView?.kind === "view" && !rawBranchView.deleted ? rawBranchView : null;
+          const mainSheetEl = main(theirs.sheetId);
+          const sheetLabel = mainSheetEl?.kind === "sheet" ? `sheet ${mainSheetEl.number}` : `sheet ${theirs.sheetId}`;
+          const dupVp = findDuplicateOrOverlappingViewport(theirs, branchView, [...mainViewportById.values()], lookupMainView);
+          if (dupVp) {
+            conflicts.push({
+              elementId: id,
+              kind: "duplicate_document",
+              duplicateOfElementId: dupVp.viewport.id,
+              words: duplicateViewportWords(theirs, branchView, dupVp.viewport, lookupMainView(dupVp.viewport.viewId), sheetLabel, dupVp.reason),
+            });
+            continue;
+          }
+          // Fallback when `mainViewports` didn't include a pre-fork viewport, but `main(sheetId)` lists its views.
+          if (branchView?.viewType === "schedule" && mainSheetEl?.kind === "sheet" && !mainSheetEl.deleted) {
+            let dupSheetView: ViewElement | null = null;
+            for (const vid of mainSheetEl.viewIds) {
+              const existingView = lookupMainView(vid);
+              if (existingView && (vid === theirs.viewId || isEquivalentScheduleView(existingView, branchView))) {
+                dupSheetView = existingView;
+                break;
+              }
+            }
+            if (dupSheetView) {
+              conflicts.push({
+                elementId: id,
+                kind: "duplicate_document",
+                duplicateOfElementId: dupSheetView.id,
+                words: `Main already placed matching schedule "${dupSheetView.name}" (${dupSheetView.id}) on ${sheetLabel}; adding "${branchView.name}" (viewport ${id}) from this branch would duplicate it on the same sheet. Remove the duplicate on the branch or resolve the conflict before merging.`,
+              });
+              continue;
+            }
+          }
+        }
+      }
       writes.push({ elementId: id, record: theirs });
       continue;
     }
@@ -400,8 +639,9 @@ export function resolveThreeWayMerge(
   changedOnMain: ReadonlySet<ElementId> | readonly ElementId[],
   resolutions: readonly MergeResolution[],
   connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
+  mainElements?: Iterable<BimElement>,
 ): ThreeWayMerge {
-  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections);
+  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections, mainElements);
   if (resolutions.length === 0 || initial.conflicts.length === 0) return initial;
 
   const byElement = new Map<ElementId, MergeResolution[]>();

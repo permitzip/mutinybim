@@ -1385,18 +1385,21 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const d = { x: (a.x - b.x) * Math.cos(r) - (a.y - b.y) * Math.sin(r), y: (a.x - b.x) * Math.sin(r) + (a.y - b.y) * Math.cos(r) };
   const scale = nextScale ?? vp.scale;
   const size = framePaperSize(reader.model, view, after, scale);
+  // Schedules have no spatial model crop box (their frame is purely derived from columns and rows),
+  // so editing columns/filters/sorting must keep the viewport centered where placed instead of translating it by table-size delta.
+  const effectiveKeepCenter = keepCenter || view.viewType === "schedule";
   // A live diagram grows down and right from its top-left corner, as it is drawn (frameForViewport).
   const center = view.props?.diagram
     ? roundVec({ x: vp.center.x - vp.size.x / 2 + size.x / 2, y: vp.center.y - vp.size.y / 2 + size.y / 2 })
-    : keepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
+    : effectiveKeepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
   const next: Viewport = { ...vp, scale, center, size };
   const paper = paperOf(sheet);
-  if (!keepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
+  if (!effectiveKeepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
     const units = unitSystemOf(reader.model);
     const modelMove = `(${lengthText(a.x - b.x, units)}, ${lengthText(a.y - b.y, units)})`;
     const onPaper = (p: Vec2) => `(${paperLengthText(p.x, units)}, ${paperLengthText(p.y, units)})`;
     fail(
-      `The crop centre moves ${modelMove} in the model, so the viewport on sheet ${sheet.number} would follow it from ${onPaper(vp.center)} to ${onPaper(center)} on paper, off the ${paperSizeText(paper.x, paper.y, units)} sheet. Send keepViewportCenter: true to keep the viewport where it is, or check the crop's units (millimetres).`,
+      `The crop centre moves ${modelMove} in the model, so the viewport on sheet ${sheet.number} would follow it from ${onPaper(vp.center)} to ${onPaper(center)} on paper, off the ${paperSizeText(paper.x, paper.y, units)} sheet. Keep the viewport in place on the sheet (keepViewportCenter: true), or check the crop's units (millimetres).`,
       [vp.id, view.id],
     );
   }
@@ -1873,7 +1876,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           command.props.scale !== undefined || (view.viewType === "profile" && command.props.profile !== undefined)
             ? props.scale
             : undefined;
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true || view.viewType === "schedule", syncedScale);
         break;
       }
       case "set_view_crop": {

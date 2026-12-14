@@ -3,19 +3,23 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 import { findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
+  ROUTING_ZONE_KINDS,
   buildHistoryGraph,
   collapseHistoryRows,
   elementValues,
+  evaluateRoutingZones,
   openEndsOf,
   recordsOfKinds,
   rebaseCommands as kernelRebaseCommands,
   resolveThreeWayMerge,
+  routingZoneRuleProblems,
   threeWayMerge,
   threeWayMergeSettings,
   type BimElement,
   type BuildHistoryGraphInput,
   type CollapsedHistoryLayout,
   type Command,
+  type DetectedRoutingZone,
   type ElementId,
   type HistoryGraph,
   type HistoryGraphEdge,
@@ -25,13 +29,22 @@ import {
   type ModelState,
   type OpenEnd,
   type RebaseCommandsResult,
+  type RoutingZoneAppliesTo,
+  type RoutingZoneCitation,
+  type RoutingZoneKind,
+  type RoutingZoneLayer,
+  type RoutingZoneReport,
+  type RoutingZoneRule,
+  type RoutingZoneSeverity,
+  type RoutingZoneViolation,
+  type RoutingZoneViolationCode,
   type SettingsMergeResult,
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
-import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
 /**
@@ -425,6 +438,38 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
   return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
 }
 
+export {
+  ROUTING_ZONE_KINDS,
+  type DetectedRoutingZone,
+  type RoutingZoneAppliesTo,
+  type RoutingZoneCitation,
+  type RoutingZoneKind,
+  type RoutingZoneLayer,
+  type RoutingZoneReport,
+  type RoutingZoneRule,
+  type RoutingZoneSeverity,
+  type RoutingZoneViolation,
+  type RoutingZoneViolationCode,
+};
+
+export interface RoutingZonesSpec {
+  /** Optional ad-hoc rules evaluated alongside (and overriding by id) active project, firm, and add-on rules. */
+  readonly rules?: readonly RoutingZoneRule[];
+  /** Optional firm-layer rules to include in layered resolution. */
+  readonly firmRules?: readonly RoutingZoneRule[];
+  /** Restrict evaluation to specific run domains (e.g. `["pipe"]`, `["duct", "conduit"]`). */
+  readonly domains?: readonly string[];
+  /** Restrict evaluation to specific rule IDs. */
+  readonly onlyRuleIds?: readonly string[];
+  /** Optional uniform 2D spatial grid cell size in mm (default 2000). */
+  readonly cellSizeMm?: number;
+}
+
+export interface SetRoutingZoneRulesResult {
+  readonly ruleCount: number;
+  readonly ruleIds: readonly string[];
+}
+
 export const checks = {
   /**
    * Segments and fittings that reach no equipment: by default no part joined
@@ -462,6 +507,41 @@ export const checks = {
   /** Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), respecting intentional dispositions (`connectorDispositions`, `openAsDesigned`, weather hoods). */
   openEnds(ctx: ScriptContext, spec: OpenEndsSpec = {}): OpenEndsReport {
     return onWorkingWithTouched(ctx, "checks.openEnds", (model, touchedIds) => evaluateOpenEnds(model, spec, touchedIds));
+  },
+  /**
+   * Evaluate configurable spatial containment & routing-zone policy rules (layered
+   * `addon -> firm -> project` plus any ad-hoc `rules` passed here) across matching
+   * run segments using an O(N) 2D spatial grid over walls, ceilings, slabs and spaces.
+   */
+  routingZones(ctx: ScriptContext, options: RoutingZonesSpec = {}): RoutingZoneReport {
+    return onWorking(ctx, "checks.routingZones", (model) =>
+      evaluateRoutingZones(model, {
+        ...(options.rules ? { rules: options.rules } : {}),
+        ...(options.firmRules ? { firmRules: options.firmRules } : {}),
+        ...(options.domains ? { domains: options.domains } : {}),
+        ...(options.onlyRuleIds ? { onlyRuleIds: options.onlyRuleIds } : {}),
+        ...(options.cellSizeMm !== undefined ? { cellSizeMm: options.cellSizeMm } : {}),
+      }),
+    );
+  },
+  /**
+   * Declaratively configure project-level spatial containment & routing-zone policy
+   * rules in one edit (`set_routing_zone_rules`), persisted on `organizationOf(model)`
+   * so rules round-trip across undo/redo/sync and automatically feed `FINDING_SOURCE_POINT`.
+   */
+  setRoutingZoneRules(ctx: ScriptContext, rules: readonly RoutingZoneRule[]): SetRoutingZoneRulesResult {
+    const problems = routingZoneRuleProblems(rules);
+    if (problems.length > 0) {
+      throw new ScriptBuildError(`checks.setRoutingZoneRules: ${problems[0]}`);
+    }
+    ctx.edit({
+      type: "set_routing_zone_rules",
+      rules: [...rules],
+    });
+    return {
+      ruleCount: rules.length,
+      ruleIds: rules.map((r) => r.id),
+    };
   },
   /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits (and optional `ModelSettings` via `threeWayMergeSettings`) and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {

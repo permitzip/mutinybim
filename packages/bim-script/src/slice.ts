@@ -11,6 +11,7 @@ import {
   HOST_VOID_POINT,
   hostedIds,
   isLiveElement,
+  ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
   slabCutKinds,
   snapToLinkedWallFace,
@@ -510,6 +511,12 @@ export function sliceModel(
   // read sea-level defaults just because a script omitted `"site"` from `reads.kinds`.
   const siteEl = model.elements["site"];
   if (siteEl?.kind === "site" && !elements[siteEl.id]) elements[siteEl.id] = siteEl;
+  // Hydrate persisted project routing-zone policy rules so `checks.routingZones(ctx)` evaluates them
+  // automatically without forcing scripts to include `"organization"` in `reads.kinds`.
+  const routingZonesEl = model.elements[ORGANIZATION_ROUTING_ZONES_ID];
+  if (routingZonesEl?.kind === "organization" && !routingZonesEl.deleted && !elements[routingZonesEl.id]) {
+    elements[routingZonesEl.id] = routingZonesEl;
+  }
   // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
   // editions automatically) plus active determinations anchored to elements or systems already
   // present in the slice (so strict provenance, storybook(), why(), and dependsOn() stay complete

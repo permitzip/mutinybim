@@ -22,6 +22,7 @@ import {
   takeoffScheduleDefinition,
   TILE_2FT_MM,
   TILE_4FT_MM,
+  titleBlockRowSchema,
   unitSystemOf,
   withUpgradePolicy,
   type Command,
@@ -6264,9 +6265,82 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // #1063: Custom graphic TitleBlockDefinition wired onto G-025 (ANSI B right-edge strip) combining
+  // composable vector graphic slots (rects, lines, polygon accent badge, {field} bindings) with
+  // standard revisions and sheet_data slots so reviewed identifiers print with zero value mismatches.
+  const g025GraphicTitleBlockRow = titleBlockRowSchema.parse({
+    id: "showcase:title_block:ansi_b_graphic",
+    revision: 1,
+    name: "MutinyBIM Graphic ANSI B",
+    definition: {
+      schema: 1,
+      paperName: "ANSI B",
+      paperMm: { x: 17 * 25.4, y: 11 * 25.4 },
+      marginsMm: { top: 10, right: 10, bottom: 10, left: 12.7 },
+      orientation: "right",
+      stripWidthMm: 76,
+      colors: { ink: "#1C1E1B", label: "#5B6157", accent: "#9DB01C", tint: "#F4F7E1" },
+      fonts: {
+        display: { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
+        displayBold: { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
+        body: { family: "Liberation Sans", weight: 400, file: "/mutinybim/fonts/LiberationSans-Regular.ttf", capHeight: 0.716 },
+      },
+      lines: { borderMm: 0.7, dividerMm: 0.35, ruleMm: 0.18, accentRuleMm: 0.55 },
+      slots: [
+        {
+          kind: "graphic",
+          heightMm: 62,
+          label: "Graphic cover banner",
+          rects: [
+            { x: 0, y: 0, width: 76, height: 12, fill: "#F4F7E1" },
+            { x: 4, y: 17, width: 68, height: 41, stroke: "#1C1E1B", weightMm: 0.25 },
+          ],
+          polygons: [
+            {
+              points: [
+                { x: 4, y: 2.5 },
+                { x: 11, y: 2.5 },
+                { x: 7.5, y: 9.5 },
+              ],
+              fill: "#9DB01C",
+              stroke: "#1C1E1B",
+              weightMm: 0.25,
+            },
+          ],
+          lines: [
+            { x1: 4, y1: 12, x2: 72, y2: 12, weightMm: 0.55, color: "#9DB01C" },
+            { x1: 6, y1: 37, x2: 70, y2: 37, weightMm: 0.18, dashed: true, color: "#5B6157" },
+          ],
+          texts: [
+            { text: "GRAPHIC COVER", x: 14, y: 8.5, capMm: 2.8, font: "displayBold", color: "#1C1E1B", maxWidthMm: 58 },
+            { text: "PROJECT", x: 6, y: 22.5, capMm: 1.8, font: "body", color: "#5B6157" },
+            { field: "project_name", x: 6, y: 31, capMm: 2.8, font: "displayBold", uppercase: true, maxWidthMm: 64 },
+            { template: "STATUS: {issue_purpose}", x: 6, y: 44.5, capMm: 2.1, font: "display", color: "#1C1E1B", maxWidthMm: 64 },
+            { field: "date", text: "DRAFT ISSUE", x: 6, y: 53, capMm: 2.0, font: "body", color: "#5B6157", maxWidthMm: 64 },
+          ],
+        },
+        { kind: "revisions" },
+        { kind: "sheet_data", heightMm: 30 },
+        {
+          kind: "graphic",
+          heightMm: 50,
+          label: "Graphic sheet ID badge",
+          rects: [{ x: 4, y: 20, width: 68, height: 24, fill: "#F4F7E1", stroke: "#1C1E1B", weightMm: 0.45 }],
+          lines: [{ x1: 4, y1: 17, x2: 72, y2: 17, weightMm: 0.25, color: "#9DB01C" }],
+          texts: [
+            { text: "SHEET TITLE", x: 4, y: 6, capMm: 1.8, font: "body", color: "#5B6157" },
+            { field: "sheet_title", x: 4, y: 13.5, capMm: 2.7, font: "display", uppercase: true, maxWidthMm: 68 },
+            { template: "{sheet_number}", x: 38, y: 37, capMm: 10.5, anchor: "middle", font: "displayBold", color: "#1C1E1B", maxWidthMm: 60 },
+          ],
+        },
+      ],
+    },
+  });
+
   m = runCmds(m, [
     { type: "create_sheet", sheetId: "sheet-g025-title", number: "G-025", name: "COVER AND DRAWING INDEX",
       discipline: "general", group: "Coordination", sortOrder: 812, titleBlock: "ansi_b_mutinybim",
+      titleBlockRow: g025GraphicTitleBlockRow,
       fields: { project_name: "Synthetic title review", project_number: "P-SYN-025", contract_number: "AG-SYN-462" } },
     { type: "add_drawing_item", itemId: "g025-frame", ownerId: "sheet-g025-title", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
     { type: "add_drawing_item", itemId: "g025-hdr-rule", ownerId: "sheet-g025-title", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },

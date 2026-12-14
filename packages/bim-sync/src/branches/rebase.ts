@@ -3,6 +3,7 @@ import {
   asElementId,
   branchAcceptsEdits,
   branchClosedMessage,
+  elementsOfKind,
   ForkHistoryError,
   MODEL_SETTINGS_MERGE_ID,
   planCommit,
@@ -164,10 +165,14 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     branch: netConnectionChanges(branchChanges, oldBase, branchHead),
     main: netConnectionChanges(mainChanges, oldBase, mainHead),
   };
+  const mainDocElements: readonly BimElement[] = [
+    ...elementsOfKind(mainHeadModel.elements, "view"),
+    ...elementsOfKind(mainHeadModel.elements, "viewport"),
+  ];
   const merged =
     input.resolutions && input.resolutions.length > 0
-      ? resolveThreeWayMerge(readBase, readMain, readBranch, onBranch, onMain, input.resolutions, connChanges)
-      : threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, connChanges);
+      ? resolveThreeWayMerge(readBase, readMain, readBranch, onBranch, onMain, input.resolutions, connChanges, mainDocElements)
+      : threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, connChanges, mainDocElements);
 
   let baseSettings: ModelSettings;
   try {
