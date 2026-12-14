@@ -734,43 +734,38 @@ interface PreparedSpace {
   readonly isServiceSpace: boolean;
 }
 
+// Only names and assigned uses describe the routing role. Numbers identify
+// the space in a finding, and notes or arbitrary parameter text grant no exemption.
+function routingSpaceTraits(area: Space | Room) {
+  const use = area.kind === "space" ? area.use : undefined;
+  const lowerTexts = [area.name, use?.name, use?.useId].map((s) => s?.trim().toLowerCase() ?? "").filter(Boolean);
+  const normTexts = lowerTexts.map(normalizeToken);
+  const exposedFlag = !!area.values && Object.entries(area.values).some(([key, value]) => {
+    if (value !== true) return false;
+    const k = key.toLowerCase();
+    return k === "exposed_ceiling" || k === "exposedceiling" || k === "exposed_routing" || (area.kind === "space" && k === "exposed");
+  });
+  return {
+    name: [area.name, area.number].filter((s) => s.trim().length > 0).join(" ") || area.id,
+    exposedFlag,
+    lowerTexts,
+    normTexts,
+    isShaft: SHAFT_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok)),
+    isServiceSpace: SERVICE_SPACE_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok)),
+  };
+}
+
 function prepareSpace(space: Space, elements: Readonly<Record<string, BimElement>>): PreparedSpace | null {
   const outlines = spaceOutlines(elements, space).filter((o) => o.length >= 3);
   if (outlines.length === 0) return null;
   const boxes = outlines.map((o) => boxOf(o));
-  const raw: string[] = [];
-  if (space.name) raw.push(space.name);
-  if (space.number) raw.push(space.number);
-  if (space.use?.name) raw.push(space.use.name);
-  if (space.use?.useId) raw.push(space.use.useId);
-  if (space.note) raw.push(space.note);
-  let exposedFlag = false;
-  if (space.values) {
-    for (const [k, v] of Object.entries(space.values)) {
-      const kLow = k.toLowerCase();
-      if (typeof v === "string" && v.trim().length > 0) raw.push(v);
-      if (v === true && (kLow === "exposed_ceiling" || kLow === "exposedceiling" || kLow === "exposed_routing" || kLow === "exposed")) {
-        exposedFlag = true;
-      }
-    }
-  }
-  const lowerTexts = raw.map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const normTexts = lowerTexts.map(normalizeToken);
-  const isShaft = SHAFT_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok));
-  const isServiceSpace = SERVICE_SPACE_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok));
-  const label = [space.name, space.number].filter((s) => s.trim().length > 0).join(" ") || space.id;
   return {
     id: space.id,
-    name: label,
+    ...routingSpaceTraits(space),
     levelId: space.levelId ?? null,
     outlines,
     boxes,
     ...(typeof space.ceilingHeightMm === "number" && space.ceilingHeightMm > 0 ? { ceilingHeightMm: space.ceilingHeightMm } : {}),
-    exposedFlag,
-    lowerTexts,
-    normTexts,
-    isShaft,
-    isServiceSpace,
   };
 }
 
@@ -784,33 +779,12 @@ function prepareRoomFallback(room: Room, levels: LevelLookup): PreparedSpace | n
     const byName = levels.byName.get(room.partition.level.trim().toLowerCase());
     levelId = byId?.id ?? byName?.id ?? null;
   }
-  const raw: string[] = [];
-  if (room.name) raw.push(room.name);
-  if (room.number) raw.push(room.number);
-  let exposedFlag = false;
-  if (room.values) {
-    for (const [k, v] of Object.entries(room.values)) {
-      const kLow = k.toLowerCase();
-      if (typeof v === "string" && v.trim().length > 0) raw.push(v);
-      if (v === true && (kLow === "exposed_ceiling" || kLow === "exposedceiling" || kLow === "exposed_routing")) exposedFlag = true;
-    }
-  }
-  const lowerTexts = raw.map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const normTexts = lowerTexts.map(normalizeToken);
-  const isShaft = SHAFT_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok));
-  const isServiceSpace = SERVICE_SPACE_TOKENS.some((tok) => textMatchesPattern(lowerTexts, normTexts, tok));
-  const label = [room.name, room.number].filter((s) => s.trim().length > 0).join(" ") || room.id;
   return {
     id: room.id,
-    name: label,
+    ...routingSpaceTraits(room),
     levelId,
     outlines: [room.outline],
     boxes: [box],
-    exposedFlag,
-    lowerTexts,
-    normTexts,
-    isShaft,
-    isServiceSpace,
   };
 }
 

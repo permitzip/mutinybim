@@ -31,6 +31,7 @@ import {
   type Level,
   type MepSystem,
   type ModelState,
+  type Room,
   type RoutingZoneRule,
   type RunSegment,
   type Space,
@@ -437,6 +438,44 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     const report = evaluateRoutingZones(model, { rules: [{ ...CONCEAL_PIPE_RULE, allowedZones: ["ceiling_plenum"] }] });
     expect(report.checkedSegments).toBe(4);
     expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["drop", "east-west", "west-east"]);
+  });
+
+  it("uses names, assigned uses and explicit flags for routing, never notes, numbers or unrelated values", () => {
+    const office = spaceEl("space", "101", "Office", 0, 0, 4_000, 3_000);
+    const room: Room = {
+      id: asElementId("room"), kind: "room", name: "Office", number: "102", version: 1, authoredRev: {},
+      outline: [{ x: 0, y: 0 }, { x: 4_000, y: 0 }, { x: 4_000, y: 3_000 }, { x: 0, y: 3_000 }],
+      areaSqM: 12,
+    };
+    const rules: RoutingZoneRule[] = [
+      CONCEAL_PIPE_RULE,
+      { ...CONCEAL_PIPE_RULE, allowedZones: ["service_space", "shaft"], exemptSpacePatterns: [] },
+    ];
+    const check = (area: Space | Room, allowed: boolean) => {
+      const model = makeModel("rz-explicit", [
+        levelEl(), systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"), area,
+        pipeSegmentEl("run", { x: 1_000, y: 1_000, z: 1_500 }, { x: 3_000, y: 1_000, z: 1_500 }),
+      ]);
+      for (const rule of rules) {
+        const report = evaluateRoutingZones(model, { rules: [rule] });
+        expect(report.checkedSegments).toBe(1);
+        expect(report.violations.map(v => [v.zoneDetected, v.spaceName])).toEqual(
+          allowed ? [] : [["exposed", `${area.name} ${area.number}`]],
+        );
+      }
+    };
+    check({ ...office, note: "Mechanical engineer to review" }, false);
+    for (const area of [office, room]) {
+      check({ ...area, values: { finish: "Utility gray", exposed_routing: false } }, false);
+      check({ ...area, values: { comment: "Check shaft clearance" } }, false);
+      check({ ...area, number: "MECHANICAL-101" }, false);
+      check({ ...area, name: "Mechanical Room" }, true);
+      check({ ...area, values: { exposed_ceiling: true } }, true);
+    }
+    check({ ...office, use: { libraryId: "firm", useId: "u1", name: "Utility" } }, true);
+    check({ ...office, use: { libraryId: "firm", useId: "shaft" } }, true);
+    check({ ...office, values: { exposed: true } }, true);
+    check({ ...room, values: { exposed_routing: true } }, true);
   });
 
   it("does not extend a space exemption or service zone to an exposed end in a neighboring office", () => {
