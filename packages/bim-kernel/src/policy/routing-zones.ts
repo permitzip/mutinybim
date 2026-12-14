@@ -915,24 +915,20 @@ interface WallContainmentHit {
   readonly wall: PreparedWall;
   readonly tLo: number;
   readonly tHi: number;
-  readonly coveredLenMm: number;
-  readonly isVerticalRiser: boolean;
 }
 
 function testSegmentInWall(
   seg: RunSegment,
   sLen: number,
-  segMinZ: number,
-  segMaxZ: number,
-  segMidZ: number,
+  z0: number,
+  z1: number,
   pw: PreparedWall,
   tolMm: number,
 ): WallContainmentHit | null {
-  // Vertical range check: segment must vertically sit within wall height envelope.
-  if (segMaxZ < pw.baseZMm - WALL_VERTICAL_TOL_MM || segMinZ > pw.topZMm + WALL_VERTICAL_TOL_MM) return null;
-  if (sLen > VERTICAL_RISER_PLAN_MM && (segMidZ < pw.baseZMm - WALL_VERTICAL_TOL_MM || segMidZ > pw.topZMm + WALL_VERTICAL_TOL_MM)) {
-    return null;
-  }
+  // Keep Z and plan coverage on the same directed segment parameter so
+  // successive wall heights can cover a riser without hiding an exposed end.
+  const zRange = clipLinearInterval(z0, z1, pw.baseZMm - WALL_VERTICAL_TOL_MM, pw.topZMm + WALL_VERTICAL_TOL_MM, 0, 1);
+  if (!zRange || zRange[1] <= zRange[0]) return null;
 
   const cavityHalf = pw.halfThickMm + tolMm;
 
@@ -943,7 +939,7 @@ function testSegmentInWall(
     const along = (mx - pw.x0) * pw.ux + (my - pw.y0) * pw.uy;
     const perpDist = Math.abs((mx - pw.x0) * pw.nx + (my - pw.y0) * pw.ny);
     if (along >= -tolMm && along <= pw.lengthMm + tolMm && perpDist <= cavityHalf) {
-      return { wall: pw, tLo: 0, tHi: 1, coveredLenMm: Math.abs(segMaxZ - segMinZ), isVerticalRiser: true };
+      return { wall: pw, tLo: zRange[0], tHi: zRange[1] };
     }
     return null;
   }
@@ -959,7 +955,7 @@ function testSegmentInWall(
   const p0 = (seg.start.x - pw.x0) * pw.nx + (seg.start.y - pw.y0) * pw.ny;
   const p1 = (seg.end.x - pw.x0) * pw.nx + (seg.end.y - pw.y0) * pw.ny;
 
-  const perpRange = clipLinearInterval(p0, p1, -cavityHalf, cavityHalf, 0, 1);
+  const perpRange = clipLinearInterval(p0, p1, -cavityHalf, cavityHalf, zRange[0], zRange[1]);
   if (!perpRange) return null;
   const fullRange = clipLinearInterval(a0, a1, -tolMm, pw.lengthMm + tolMm, perpRange[0], perpRange[1]);
   if (!fullRange) return null;
@@ -969,7 +965,7 @@ function testSegmentInWall(
   const minEmbedLen = Math.min(sLen * 0.5, Math.max(pw.halfThickMm * 2 * 1.5, 150));
   if (coveredLenMm + EPS < minEmbedLen) return null;
 
-  return { wall: pw, tLo, tHi, coveredLenMm, isVerticalRiser: false };
+  return { wall: pw, tLo, tHi };
 }
 
 function zoneWords(zone: DetectedRoutingZone): string {
@@ -1193,8 +1189,6 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
       const odMm = segmentOuterDiameterMm(seg);
       const z0 = segmentCenterlineZMm(seg, 0, model.elements, odMm);
       const z1 = segmentCenterlineZMm(seg, 1, model.elements, odMm);
-      const segMinZ = Math.min(z0, z1);
-      const segMaxZ = Math.max(z0, z1);
       const segMidZ = (z0 + z1) / 2;
       const levelZ = segmentLevelElevationMm(model.elements, seg);
       const sLen = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
@@ -1203,6 +1197,18 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
       const candidateWallIndices = queryWallCandidates(wallGrid, seg.start.x, seg.start.y, seg.end.x, seg.end.y, cellSize);
       const space = findEnclosingSpace(seg.levelId, mid);
       const ceilingInfo = ceilingInfoAt(seg.levelId, levelZ, mid);
+      // Evaluate both ends against the local plane as well as the midpoint.
+      // The run or the ceiling may slope. Reuse each sample across all matching rules.
+      const plenumSample = (pt: Vec2, z: number, ceilingZMm: number | null) => {
+        const localSpace = ceilingZMm === null ? (pt === mid ? space : findEnclosingSpace(seg.levelId, pt)) : null;
+        const height = localSpace && !localSpace.exposedFlag ? localSpace.ceilingHeightMm : undefined;
+        return { z, ceilingZ: ceilingZMm ?? (height === undefined ? null : levelZ + height) };
+      };
+      const plenumSamples = [
+        plenumSample(mid, segMidZ, ceilingInfo.ceilingZMm),
+        plenumSample(seg.start, z0, ceilingInfoAt(seg.levelId, levelZ, seg.start).ceilingZMm),
+        plenumSample(seg.end, z1, ceilingInfoAt(seg.levelId, levelZ, seg.end).ceilingZMm),
+      ];
       const underSlab = isBelowSameLevelSlab(seg.levelId, levelZ, mid, segMidZ);
 
       for (const resolved of rules) {
@@ -1213,7 +1219,7 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
         const wallHits: WallContainmentHit[] = [];
         for (const wIdx of candidateWallIndices) {
           const pw = preparedWalls[wIdx]!;
-          const hit = testSegmentInWall(seg, sLen, segMinZ, segMaxZ, segMidZ, pw, wallTol);
+          const hit = testSegmentInWall(seg, sLen, z0, z1, pw, wallTol);
           if (hit) wallHits.push(hit);
         }
 
@@ -1249,22 +1255,17 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
         // Classify all zones satisfied by this segment.
         const zonesDetected: RoutingZoneKind[] = [];
         if (wallHits.length > 0) {
-          const riserHit = wallHits.some((h) => h.isVerticalRiser);
-          const coverage = riserHit ? 1 : mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
+          const coverage = mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
           if (coverage >= 0.85) zonesDetected.push("wall_cavity");
         }
         if (underSlab) zonesDetected.push("under_slab");
 
         // Ceiling plenum: explicit ceiling element -> space.ceilingHeightMm -> rule.plenumClearanceMm.
-        const effectiveCeilingZ =
-          ceilingInfo.ceilingZMm !== null
-            ? ceilingInfo.ceilingZMm
-            : space && !space.exposedFlag && space.ceilingHeightMm !== undefined
-              ? levelZ + space.ceilingHeightMm
-              : rule.plenumClearanceMm !== undefined
-                ? levelZ + rule.plenumClearanceMm
-                : null;
-        if (effectiveCeilingZ !== null && segMidZ >= effectiveCeilingZ - 1) {
+        const fallbackZ = rule.plenumClearanceMm === undefined ? null : levelZ + rule.plenumClearanceMm;
+        if (plenumSamples.every(({ z, ceilingZ }) => {
+          const threshold = ceilingZ ?? fallbackZ;
+          return threshold !== null && z >= threshold - 1;
+        })) {
           zonesDetected.push("ceiling_plenum");
         }
 

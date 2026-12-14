@@ -239,6 +239,23 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     unbindModelPacks("rz-findings");
   });
 
+  it("clips riser and sloping run containment to the wall height in both directions", () => {
+    const low = { x: 500, y: 0, z: 500 };
+    const high = { x: 500, y: 0, z: 4_500 };
+    const model = makeModel("rz-wall-height", [
+      levelEl(),
+      systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      wallEl("w", { x: 0, y: 0 }, { x: 5_000, y: 0 }, { height: 2_700 }),
+      pipeSegmentEl("contained", low, { ...high, z: 2_600 }),
+      pipeSegmentEl("riser", low, high),
+      pipeSegmentEl("drop", high, low),
+      pipeSegmentEl("sloping", low, { ...high, x: 4_500 }),
+    ]);
+    const report = evaluateRoutingZones(model, { rules: [{ ...CONCEAL_PIPE_RULE, allowedZones: ["wall_cavity"] }] });
+    expect(report.checkedSegments).toBe(4);
+    expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["drop", "riser", "sloping"]);
+  });
+
   it("resolves layered addon -> firm -> project overrides by rule id and specificity", () => {
     const addonRule: RoutingZoneRule = {
       id: "zz1061.pipe_concealment",
@@ -402,6 +419,24 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     };
     const directReport = evaluateRoutingZones(model, { rules: [directZoneRule] });
     expect(directReport.violations.map((v) => v.segmentId)).toEqual([asElementId("p-exposed-office")]);
+  });
+
+  it("checks both ends of a run against the local ceiling plane, including a descending run", () => {
+    // The ceiling rises from 2500 at x=1000 to 2900 at x=5000. Both runs clear its midpoint at 2700.
+    const west = { x: 1_000, y: 2_000, z: 2_750 };
+    const east = { x: 5_000, y: 2_000, z: 2_750 };
+    const model = makeModel("rz-plenum-ends", [
+      levelEl(),
+      systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      { ...ceilingEl("slope", 0, 0, 6_000, 6_000, 2_400, "sloped"), slope: { pitch: 0.1, directionDeg: 0 } },
+      pipeSegmentEl("west-east", west, east),
+      pipeSegmentEl("east-west", east, west),
+      pipeSegmentEl("clear", { ...east, z: 3_000 }, west),
+      pipeSegmentEl("drop", { ...west, z: 3_000 }, { ...west, z: 2_300 }),
+    ]);
+    const report = evaluateRoutingZones(model, { rules: [{ ...CONCEAL_PIPE_RULE, allowedZones: ["ceiling_plenum"] }] });
+    expect(report.checkedSegments).toBe(4);
+    expect(report.violations.map((v) => v.segmentId).sort()).toEqual(["drop", "east-west", "west-east"]);
   });
 
   it("honors explicit ceiling elements ahead of space ceilingHeightMm and supports second trades (conduit & duct)", () => {
