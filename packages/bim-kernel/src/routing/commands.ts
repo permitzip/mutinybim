@@ -662,11 +662,11 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       const riserTarget = branch.dir ? riserBranchFitTarget(host.size, branch.dir, segmentWidthAxis(b.working, host)) : null;
       const wide = riserTarget?.trunk ?? host.size;
       const fitFace = riserTarget?.face ?? branch.face;
-      const fits = (size: RunSize) => branchFitsTrunk(size, wide, fitFace, rules.branchMayEqualTrunk).ok;
+      const fits = (size: RunSize) => branchFitsTrunk(size, wide, fitFace, rules.branchMayEqualTrunk, branch.t).ok;
       if (!fits(cmd.size)) {
         const narrowed = cmd.domain === "duct" ? narrowedBranch(cmd.size, wide, fitFace, rules.branchMayEqualTrunk) : null;
         if (!narrowed || !fits(narrowed)) {
-          const reason = branchFitMessage(cmd.size, wide, fitFace, rules.branchMayEqualTrunk, "the");
+          const reason = branchFitMessage(cmd.size, wide, fitFace, rules.branchMayEqualTrunk, "the", branch.t);
           refuse("profile_incompatible", `${reason ? reason[0]!.toUpperCase() + reason.slice(1) : `A ${sizeLabel(cmd.size)} branch won't fit the ${sizeLabel(wide)} trunk`}; make the branch smaller`, [host.id]);
         }
         tapSize = narrowed;

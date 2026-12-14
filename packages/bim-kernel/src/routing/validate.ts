@@ -292,7 +292,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
       }
       const rules = systemRules(system.systemKind);
       const riserTarget = el.host.dir ? riserBranchFitTarget(host.size, el.host.dir, segmentWidthAxis(elements, host)) : null;
-      const fitProblem = branchFitMessage(a.size, riserTarget?.trunk ?? host.size, riserTarget?.face ?? el.host.face, rules.branchMayEqualTrunk, "its");
+      const fitProblem = branchFitMessage(a.size, riserTarget?.trunk ?? host.size, riserTarget?.face ?? el.host.face, rules.branchMayEqualTrunk, "its", el.host.t);
       if (fitProblem) {
         issues.push({
           code: "profile_incompatible",

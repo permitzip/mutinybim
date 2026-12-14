@@ -145,6 +145,7 @@ export function branchFitsTrunk(
   trunk: RunSize,
   face: string | undefined,
   mayEqual: boolean,
+  offsetMm = 0,
 ): { readonly ok: boolean; readonly axis: "height" | "width"; readonly trunkSpanMm: number } {
   const flatSidedTrunk = trunk.shape === "rect" || trunk.shape === "oval";
   if (flatSidedTrunk && face !== "top" && face !== "bottom") {
@@ -162,7 +163,9 @@ export function branchFitsTrunk(
     mayEqual || (flatSidedTrunk && (branch.shape === "rect" || branch.shape === "oval"))
       ? branchSpanMm <= trunkSpanMm + 0.5
       : branchSpanMm < trunkSpanMm - 0.5;
-  return { ok, axis: "width", trunkSpanMm };
+  // A tap can be narrower than the trunk while its off-centre opening crosses an edge.
+  const withinFace = (face !== "top" && face !== "bottom") || branchSpanMm + 2 * Math.abs(offsetMm) <= trunkSpanMm + 0.5;
+  return { ok: ok && withinFace, axis: "width", trunkSpanMm };
 }
 
 /** Effective host cross-section and face when branching off a vertical flat-sided riser perpendicular to one of its faces. */
@@ -188,9 +191,13 @@ export function branchFitMessage(
   face: string | undefined,
   mayEqual: boolean,
   possessive: "the" | "its" = "its",
+  offsetMm = 0,
 ): string | null {
-  const fit = branchFitsTrunk(branch, trunk, face, mayEqual);
+  const fit = branchFitsTrunk(branch, trunk, face, mayEqual, offsetMm);
   if (fit.ok) return null;
+  if (offsetMm !== 0 && (face === "top" || face === "bottom") && branchFitsTrunk(branch, trunk, face, mayEqual).ok) {
+    return `a ${sizeLabel(branch)} branch extends beyond the ${face} face of ${possessive} ${sizeLabel(trunk)} trunk at that offset`;
+  }
   if (fit.axis === "height") {
     if (sizeWidth(branch) >= sizeWidth(trunk) - 0.5 && !mayEqual) {
       return `a ${sizeLabel(branch)} branch is taller than and as wide as ${possessive} ${sizeLabel(trunk)} trunk`;
