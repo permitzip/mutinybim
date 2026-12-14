@@ -274,3 +274,44 @@ describe("linked architectural geometry extraction & wall-face snapping", () => 
     expect(snapFar).toBeNull();
   });
 });
+
+describe("linked finish stations across IFC revisions", () => {
+  function partitions(spans: number[][], shift = 0) {
+    const segments = spans.flatMap(([a, b]) => [a! + shift, 100, b! + shift, 100, b! + shift, -100, a! + shift, -100]);
+    return extractLinkedWalls([{ modelId: "arch", label: "Studio", elements: [{
+      globalId: "divider", name: "Partition", kind: "wall", ifcClass: "IFCWALL",
+      box: [shift, -150, 0, shift + 6000, 150, 3000], wallCuts: [{ zMm: 1200, segments }],
+    }] }], { cutZMm: 1200 });
+  }
+
+  it("keeps the wall station through split, resize, translation, reversal and merge", () => {
+    const full = partitions([[0, 6000]]);
+    const split = partitions([[0, 2000], [3000, 6000]]);
+    const original = snapToLinkedWallFace({ x: 4000, y: 110 }, full)!.host;
+    const next = resolveLinkedWallHost({ ...original, faceOffsetMm: 15 }, split)!;
+    expect(linkedWallFrame(next).position).toEqual({ x: 4000, y: 115 });
+    expect(next.stationMm).toBe(1000);
+    const resized = partitions([[0, 2000], [3500, 6000]], 500);
+    const revised = resolveLinkedWallHost(next, resized)!;
+    expect(linkedWallFrame(revised).position).toEqual({ x: 4500, y: 115 });
+    const wall = full[0]!;
+    const reversed = { ...wall, start: wall.end, end: wall.start, unitDir: { x: -1, y: 0 }, normalLeft: { x: 0, y: -1 } };
+    expect(linkedWallFrame(resolveLinkedWallHost(revised, [reversed])!).position).toEqual({ x: 4000, y: 115 });
+    expect(linkedWallFrame(resolveLinkedWallHost(next, full)!).position).toEqual({ x: 4000, y: 115 });
+  });
+
+  it("leaves a station in a new opening unresolved instead of moving to the jamb", () => {
+    const hit = snapToLinkedWallFace({ x: 2500, y: 100 }, partitions([[0, 6000]]))!;
+    expect(resolveLinkedWallHost(hit.host, partitions([[0, 2000], [3000, 6000]]))).toBeNull();
+  });
+
+  it("requires the requested mesh elevation even when the bounding box spans it", () => {
+    const source: LinkedSurfaceSource = { modelId: "a", label: "A", elements: [{
+      globalId: "wall", name: "Wall", kind: "wall", ifcClass: "IFCWALL", box: [0, -150, 0, 6000, 150, 3000],
+      wallCuts: [{ zMm: 1200, segments: [0, 100, 6000, 100, 0, -100, 6000, -100] }],
+    }] };
+    expect(extractLinkedWalls([source], { cutZMm: 1200 })).toHaveLength(1);
+    expect(extractLinkedWalls([source], { cutZMm: 1300 })).toEqual([]);
+    expect(extractLinkedWalls([source], { elevationMm: 0 })).toHaveLength(1);
+  });
+});

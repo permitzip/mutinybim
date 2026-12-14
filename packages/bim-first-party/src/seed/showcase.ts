@@ -1189,7 +1189,7 @@ function buildShowcase(modelId: string): ModelState {
   const studioMin = pt(-7 * FT, 17 * FT);
   const studioMax = pt(studioMin.x + INT_T, 24 * FT);
   const studioWalls = extractLinkedWalls([{ modelId: "showcase-architecture", label: "Studio IFC", elements: [{
-    globalId: "studio-divider", name: "Studio divider", ifcClass: "IFCWALL", kind: "wall",
+    globalId: "7YvctVUKr0kugbFTf53O9L", name: "Studio divider", ifcClass: "IFCWALL", kind: "wall",
     box: [studioMin.x, studioMin.y, 0, studioMax.x, studioMax.y, H1],
   }] }]);
   const studioSnap = snapToLinkedWallFace(pt(studioMin.x - FT, 20.5 * FT), studioWalls);

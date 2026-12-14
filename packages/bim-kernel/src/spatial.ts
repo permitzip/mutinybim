@@ -40,6 +40,8 @@ export const partHostSchema = z.discriminatedUnion("kind", [
     globalId: idSchema,
     start: facePoint,
     end: facePoint,
+    // A finish segment may start at a doorway. The full axis survives offline moves.
+    wallAxis: z.object({ start: facePoint, end: facePoint }).strict().optional(),
     stationMm: z.number().finite().min(0).max(10_000_000),
     side: z.union([z.literal(1), z.literal(-1)]),
     faceOffsetMm: z.number().finite().min(-1000).max(1000).optional(),

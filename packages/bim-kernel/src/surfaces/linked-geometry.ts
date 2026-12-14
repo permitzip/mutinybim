@@ -256,6 +256,7 @@ export function extractLinkedWalls(
       const target = opts.cutZMm ?? (opts.elevationMm === undefined ? undefined : opts.elevationMm + DEFAULT_CUT_HEIGHT_MM);
       const cut = target === undefined ? el.wallCuts?.[0] : el.wallCuts?.find(c => Math.abs(c.zMm - target) < 0.1)
         ?? (opts.cutZMm === undefined && el.wallCuts?.length === 1 ? el.wallCuts[0] : undefined);
+      if (opts.cutZMm !== undefined && !cut) continue;
       const rawPts = hullPointsOf(cut ? { ...el, hull: cut.segments } : el);
       const hull = rawPts.length >= 3 ? convexHullCcw(rawPts) : [];
       const outline = hull.length >= 3 ? hull : boxFootprint(el.box);
@@ -436,7 +437,8 @@ export function snapToLinkedWallFace(
       const side = wallFaceSideToward(wall, { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
       if (preferred && side !== preferred) continue;
       const { stationMm } = wallStationOf({ start, end, thickness: 0 }, point);
-      const host: LinkedWallHost = { kind: "linked_wall_face", linkedModelId: wall.linkedModelId, globalId: wall.globalId, start, end, stationMm, side };
+      const host: LinkedWallHost = { kind: "linked_wall_face", linkedModelId: wall.linkedModelId, globalId: wall.globalId, start, end, stationMm, side,
+        wallAxis: { start: wall.start, end: wall.end } };
       const frame = linkedWallFrame(host);
       const distance = Math.hypot(point.x - frame.position.x, point.y - frame.position.y);
       if (distance > limit || (best && distance === limit)) continue;
@@ -452,13 +454,30 @@ export function snapToLinkedWallFace(
 export function resolveLinkedWallHost(host: LinkedWallHost, walls: readonly LinkedWallSegment[]): LinkedWallHost | null {
   const wall = walls.find(w => w.linkedModelId === host.linkedModelId && w.globalId === host.globalId);
   if (!wall) return null;
-  const old = linkedWallFrame(host);
-  const toward = { x: wall.start.x + old.normal.x, y: wall.start.y + old.normal.y };
-  const hit = snapToLinkedWallFace(old.position, [wall], { preferRoomSidePoint: toward, maxDistanceMm: Infinity });
-  if (!hit) return null;
-  const next = { ...host, ...hit.host };
-  const frame = linkedWallFrame(next);
-  const reversed = old.tangent.x * frame.tangent.x + old.tangent.y * frame.tangent.y < 0;
-  const station = Math.min(host.stationMm, frame.wallLengthMm);
-  return { ...next, stationMm: reversed ? round(frame.wallLengthMm - station) : station };
+  const old = linkedWallFrame({ ...host, faceOffsetMm: 0 });
+  const axis = host.wallAxis;
+  const u = wallFaceFrame({ ...wall, thickness: 0 }, 0, 1).tangent;
+  const project = (p: Vec2) => (p.x - wall.start.x) * u.x + (p.y - wall.start.y) * u.y;
+  // Older snapshots lack an axis. Project their saved world point rather than
+  // interpreting a distance from a jamb as a distance from the wall origin.
+  let target = project(old.position);
+  if (axis) {
+    const previous = wallFaceFrame({ ...axis, thickness: 0 }, 0, 1).tangent;
+    const station = (old.position.x - axis.start.x) * previous.x + (old.position.y - axis.start.y) * previous.y;
+    target = previous.x * u.x + previous.y * u.y < 0 ? wall.lengthMm - station : station;
+  }
+  const side = old.normal.x * -u.y + old.normal.y * u.x >= 0 ? 1 : -1;
+  // Intersect the station with the same side. Nearest-point snapping would
+  // silently slide the device to the jamb if the new cut contains a gap.
+  for (const face of finishFaces(wall)) {
+    let { start, end } = face;
+    if (project(start) > project(end)) [start, end] = [end, start];
+    const lo = project(start), hi = project(end);
+    if (hi <= lo || target < lo - 0.002 || target > hi + 0.002) continue;
+    if (wallFaceSideToward(wall, { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }) !== side) continue;
+    const fraction = Math.min(1, Math.max(0, (target - lo) / (hi - lo)));
+    const stationMm = round(fraction * Math.hypot(end.x - start.x, end.y - start.y));
+    return { ...host, start, end, stationMm, side, wallAxis: { start: wall.start, end: wall.end } };
+  }
+  return null;
 }

@@ -97,7 +97,7 @@ export default defineScript({
 
 ## ctx.model.linkedWalls
 
-Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run. Filter by `levelId` (level id or exact name), `elevationMm`, `toleranceMm`, or `modelId`.
+Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run. Use `cutZMm` to require an exact mesh cut. Filter by `levelId` (level id or exact name), `elevationMm`, `toleranceMm`, or `modelId`.
 
 ```ts
 model.linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[]
@@ -205,7 +205,7 @@ export default defineScript({
 
 ## ctx.model.snapToLinkedWall
 
-Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`. Pass `host` to place_part or set_part_host to lock to the IFC GlobalId and station. Use cutZMm for a specific absolute mesh cut elevation. The result gives the face frame where local `+Y` points outward into the room along `normal` (matching native `wall_face` hosting).
+Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`. Pass `host` to place_part or set_part_host to lock to the IFC GlobalId and station. An explicit cutZMm requires a matching mesh cut at that absolute elevation. Without one the snap returns null. The result gives the face frame where local `+Y` points outward into the room along `normal` (matching native `wall_face` hosting).
 
 ```ts
 model.snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null

@@ -2007,7 +2007,7 @@ export interface LinkedModelElement {
   readonly hull?: readonly number[];
 }
 export interface LinkedWallSnap {
-  readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
+  readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly wallAxis?: { start: { x: number; y: number }; end: { x: number; y: number } }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
   readonly wall: LinkedWallSegment;
   readonly pointOnFace: { readonly x: number; readonly y: number };
   readonly normal: { readonly x: number; readonly y: number };

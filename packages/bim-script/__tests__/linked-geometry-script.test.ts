@@ -98,6 +98,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
         const surfaces = building.surfacesAt(ctx, { at: { x: units.mm(2000), y: units.mm(2000) }, level: "L1" });
 
         ctx.report("linked_summary", {
+          missingCut: ctx.model.snapToLinkedWall({ x: 3000, y: 3650 }, { cutZMm: 1300 }),
           l1WallIds: l1WallsById.map((w) => w.globalId),
           l1WallIdsByName: l1WallsByName.map((w) => w.globalId),
           l2WallIds: l2Walls.map((w) => w.globalId),
@@ -130,6 +131,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     if (output.kind !== "edits") return;
     const report = output.report?.find((r) => r.label === "linked_summary")?.value as Record<string, unknown>;
     expect(report).toBeDefined();
+    expect(report.missingCut).toBeNull();
     expect(report.l1WallIds).toEqual(["w-1"]);
     expect(report.l1WallIdsByName).toEqual(["w-1"]);
     expect(report.l2WallIds).toEqual(["w-2"]);
@@ -173,8 +175,8 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     }
     const part = Object.values(model.elements).find(e => e.kind === "part");
     expect(part).toMatchObject({
-      typeId: "builtin:duplex-receptacle@1", position: { x: 4000, y: 4100 }, rotationDeg: 0,
-      host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "w-1", stationMm: 4000, side: 1 },
+      typeId: "builtin:duplex-receptacle@1", position: { x: 2000, y: 4100 }, rotationDeg: 0,
+      host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "w-1", stationMm: 2000, side: 1 },
     });
   });
 

@@ -91,7 +91,7 @@ export function PartSpaceProperties({ projectId, backgrounds, model, part, type,
     if (part.host && host.status !== 'missing') send({ type: 'set_part_host', ids: [part.id], host: part.host, curbMm: c })
     else if (deck) send({ type: 'set_part_host', ids: [part.id], host: { kind: 'slab', elementId: deck }, curbMm: c })
   }
-  const sitDisabled = !canEdit ? NO_EDIT : wallHost && !updated ? 'The linked wall is unavailable' : !part.host && !deck ? 'None of our slabs is under it; place it again by pointing at the roof or floor in 3D' : null
+  const sitDisabled = !canEdit ? NO_EDIT : wallHost && !updated ? (wall ? 'No finish face remains at this station. Choose a new mounting point.' : 'The linked wall is unavailable') : !part.host && !deck ? 'None of our slabs is under it; place it again by pointing at the roof or floor in 3D' : null
 
   return (
     <div className="flex flex-col gap-3" data-testid="part-space-properties">

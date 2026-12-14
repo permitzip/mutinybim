@@ -24,7 +24,8 @@ export default defineScript({
       ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
       return;
     }
-    const at = { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 };
+    // The Showcase partition already has a receptacle at its midpoint.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) / 4, y: wall.start.y + (wall.end.y - wall.start.y) / 4 };
     const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
     const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
     if (!snap) throw new Error("No finish face within reach.");
