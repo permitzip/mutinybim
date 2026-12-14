@@ -146,6 +146,10 @@ export interface RunDrawOptions {
   readonly fittingIsSingleLine?: (f: RunFitting) => boolean;
   /** Optional 2D plan-only perpendicular display offset (model mm) for separating vertically stacked single-line runs without moving 3D geometry. */
   readonly displayOffset?: Vec2;
+  /** Optional start-endpoint display offset override (model mm) when a linked fitting shifted differently from this segment. */
+  readonly startDisplayOffset?: Vec2;
+  /** Optional end-endpoint display offset override (model mm) when a linked fitting shifted differently from this segment. */
+  readonly endDisplayOffset?: Vec2;
   /** Optional normalized [t0, t1] break intervals along a single-line segment where a higher run crosses over it. */
   readonly crossingGaps?: readonly (readonly [number, number])[];
   /** Optional true vector circle callback for rise/drop transitions so circles never look faceted. */
@@ -651,8 +655,29 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   const { dash, weight } = systemLine(model, seg.systemId);
   const singlePen = weight ?? opts?.singleLinePen ?? "wide";
   const off = singleLine ? opts?.displayOffset : undefined;
-  const a = off ? add(plan(seg.start), off) : plan(seg.start);
-  const b = off ? add(plan(seg.end), off) : plan(seg.end);
+  let a = off ? add(plan(seg.start), off) : plan(seg.start);
+  let b = off ? add(plan(seg.end), off) : plan(seg.end);
+  let startBridge: Vec2 | undefined;
+  let endBridge: Vec2 | undefined;
+  if (singleLine && !seg.flex && !vertical(seg)) {
+    const rawLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (rawLen > 1e-3) {
+      const ru = { x: (b.x - a.x) / rawLen, y: (b.y - a.y) / rawLen };
+      const rn = { x: -ru.y, y: ru.x };
+      if (opts?.startDisplayOffset) {
+        const sPt = add(plan(seg.start), opts.startDisplayOffset);
+        const perpDelta = Math.abs((sPt.x - a.x) * rn.x + (sPt.y - a.y) * rn.y);
+        if (perpDelta <= 1.5) a = sPt;
+        else startBridge = sPt;
+      }
+      if (opts?.endDisplayOffset) {
+        const ePt = add(plan(seg.end), opts.endDisplayOffset);
+        const perpDelta = Math.abs((ePt.x - b.x) * rn.x + (ePt.y - b.y) * rn.y);
+        if (perpDelta <= 1.5) b = ePt;
+        else endBridge = ePt;
+      }
+    }
+  }
   if (seg.flex) {
     if (singleLine) {
       const pts = seg.flex.path;
@@ -772,6 +797,8 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
       }
     }
     drawSingleLineWithGaps(pa, pb, singlePen, dash, line, scaleMmPerPaperMm, opts?.lineCode, opts?.inlineText, opts?.clipBounds, gaps);
+    if (startBridge) line(startBridge, a, singlePen, dash);
+    if (endBridge) line(b, endBridge, singlePen, dash);
   }
   const run = Math.hypot(b.x - a.x, b.y - a.y);
   if (label && run / scaleMmPerPaperMm > 25) {

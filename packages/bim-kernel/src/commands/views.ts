@@ -395,6 +395,10 @@ const viewPropsPatchObject = z
     detailLevel: z.enum(["coarse", "medium", "fine"]),
     showLineCodes: z.boolean(),
     offsetStackedRuns: z.boolean(),
+    /** Plans: paper-space spacing between visually offset stacked single-line runs (paper mm, 0.6–6.0). */
+    stackedRunSpacingMm: z.number().finite().min(0.6).max(6),
+    /** Plans: emit a combined multi-line callout tag listing each stacked single-line run's service code, size, and elevation. */
+    stackedRunCallout: z.boolean(),
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
