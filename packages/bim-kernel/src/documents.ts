@@ -264,7 +264,7 @@ export const VIEW_TEMPLATES_FEATURE = "views:templates";
  * Property groups a `view_template` can control and lock across all bound views.
  * - `view_range`: `cutHeightMm`, `viewTopMm`, `viewTopRef`, `viewBottomMm`, `viewDepthMm`, `showFloorUnderlay`
  * - `category_overrides`: `categoryOverrides`, `hiddenCategories`, `hiddenDraftingCategories`, `lineWeights`
- * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `cutPattern`
+ * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`
  * - `visual_style`: `visualStyle`, `showHiddenLines`, `hiddenLineCategories`
  * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`
  * - `annotations`: `hideDeviceMarks`, `showClearanceLabels`
@@ -334,6 +334,8 @@ const KNOWN_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "detailLevel",
   "showLineCodes",
   "offsetStackedRuns",
+  "stackedRunSpacingMm",
+  "stackedRunCallout",
   "showReferenceDisciplines",
   "symbolScale",
   "visualStyle",
@@ -393,7 +395,7 @@ export function resolveViewProps(
     copyIfDefined(["categoryOverrides", "hiddenCategories", "hiddenDraftingCategories", "lineWeights"]);
   }
   if (locked.has("detail_level")) {
-    copyIfDefined(["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "cutPattern"]);
+    copyIfDefined(["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern"]);
   }
   if (locked.has("visual_style")) {
     copyIfDefined(["visualStyle", "showHiddenLines", "hiddenLineCategories", "atmosphere"]);
@@ -489,8 +491,12 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly detailLevel?: DetailLevel;
   /** Plans: print repeating inline service codes (CW, SAN, G…) inside single-line runs when the service or system defines one. Absent: on. */
   readonly showLineCodes?: boolean;
-  /** Plans: visually offset horizontally stacked single-line runs at different elevations so coincident lines stay readable without moving 3D geometry. Absent: on for single-line runs. */
+  /** Plans: visually offset horizontally stacked single-line runs at different elevations so coincident lines stay readable without moving 3D geometry. Absent: on for floor plans, off for ceiling plans (pass `true` to opt in on ceiling plans). */
   readonly offsetStackedRuns?: boolean;
+  /** Plans: paper-space spacing between visually offset stacked single-line runs (paper mm, 0.6–6.0). Absent: 1.6. */
+  readonly stackedRunSpacingMm?: number;
+  /** Plans: emit a combined multi-line callout tag (service code, nominal size, and elevation) for each stacked single-line run group, suppressing redundant per-segment labels on grouped runs. Absent: off. */
+  readonly stackedRunCallout?: boolean;
   /** Plans: limit which section/elevation view disciplines show reference marks on this plan (absent: all allowed by each vertical view). */
   readonly showReferenceDisciplines?: readonly string[];
   /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors in this view (0.5–3.0). Absent: 1. */
