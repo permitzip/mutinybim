@@ -211,7 +211,15 @@ export function hostOf(el: BimElement): ElementId | null {
  * the level direction the branch leaves in. On a level host `face` `top` or
  * `bottom` leaves straight up or down instead of to the side.
  */
-export function hostedPoints(host: RunSegment, s: number, side: 1 | -1, dir?: { readonly x: number; readonly y: number }, face?: string, t = 0): { onAxis: RunPoint; branch: RunPoint; outward: RunPoint } {
+export function hostedPoints(
+  host: RunSegment,
+  s: number,
+  side: 1 | -1,
+  dir?: { readonly x: number; readonly y: number },
+  face?: string,
+  t = 0,
+  riserWidthAxis?: RunPoint,
+): { onAxis: RunPoint; branch: RunPoint; outward: RunPoint } {
   const axis = segmentAxis(host);
   const onAxis = round3(add3(host.start, scale3(axis, s)));
   const left = p3(-axis.y, axis.x, 0);
@@ -225,7 +233,12 @@ export function hostedPoints(host: RunSegment, s: number, side: 1 | -1, dir?: { 
   }
   const outward = vertical ? dir3(p3(dir?.x ?? 1, dir?.y ?? 0, 0)) : dir3(scale3(left, side));
   const at = t === 0 || vertical ? onAxis : round3(add3(onAxis, p3(0, 0, -side * t)));
-  const half = hostHalfWidth(host.size);
+  const half =
+    vertical && riserWidthAxis && (host.size.shape === "rect" || host.size.shape === "oval")
+      ? Math.abs(dot3(outward, unit3(riserWidthAxis))) > 0.5
+        ? host.size.width / 2
+        : host.size.height / 2
+      : hostHalfWidth(host.size);
   return { onAxis: at, branch: round3(add3(at, scale3(outward, half))), outward };
 }
 

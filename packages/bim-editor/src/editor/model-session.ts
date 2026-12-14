@@ -304,6 +304,8 @@ export interface RouteSpec {
   readonly riseStyle: RiseStyle
   /** Fittings this route places over the system's defaults (the elbow and takeoff chosen while drawing). */
   readonly fittings?: Partial<Record<FittingSlot, FittingChoice>>
+  /** Which face of a level trunk a branch starts from (`side` / absent: side tap; `top` / `bottom`: straight up or down off the face). */
+  readonly tapFace?: 'side' | 'top' | 'bottom'
   /** Duct wrap or liner for this route; null for bare duct; absent: the system's default. */
   readonly insulation?: DuctInsulation | null
   /** Drains: inches of fall per foot; absent: the system's rule for the size. */
@@ -3509,9 +3511,25 @@ export class ModelSession {
         : Math.abs(ax) < 0.5
           ? { x: el.start.x, y: onGrid(el.start.y + ay * t, el.start.y, el.end.y) }
           : { x: el.start.x + ax * t, y: el.start.y + ay * t }
-    // The tap goes on the side the pointer is on; the next point decides for good.
+    // The tap goes on the side the pointer is on; the next point decides for good — unless Top or Bottom face is selected in Route options.
     const side: 1 | -1 = (at.x - el.start.x) * -ay + (at.y - el.start.y) * ax >= 0 ? 1 : -1
     const s = Math.hypot(point.x - el.start.x, point.y - el.start.y)
+    const tapFace = spec.tapFace === 'top' || spec.tapFace === 'bottom' ? spec.tapFace : undefined
+    if (tapFace && Math.abs(el.start.z - el.end.z) <= 0.5) {
+      const { branch } = kernel.hostedPoints(el, s, 1, undefined, tapFace)
+      const dirZ = tapFace === 'top' ? 1 : -1
+      const typedZ = this.currentRouteElevation(spec)
+      const validSide = dirZ > 0 ? typedZ > branch.z + 1 : typedZ < branch.z - 1
+      const elev = validSide ? typedZ : verticalStubElevationMm(branch.z, dirZ, spec.size, this.minStraight())
+      return {
+        endpoint: { kind: 'run_branch', segmentId: el.id, face: tapFace },
+        point,
+        label: `the ${tapFace} of the ${kernel.runLabel(view.elements, el)} at ${feetInches(elev)} (a new branch)`,
+        systemId: el.systemId,
+        elevationMm: elev,
+        join: { kind: 'run_branch', segmentId: el.id, s, side: 1, size: spec.size, face: tapFace },
+      }
+    }
     const target = this.withHeight({ endpoint: { kind: 'run_branch', segmentId: el.id }, point, label: '', systemId: el.systemId, join: { kind: 'run_branch', segmentId: el.id, s, side, size: spec.size } }, el.levelId)
     const height = target.elevationMm === undefined ? '' : ` at ${feetInches(target.elevationMm)}`
     return { ...target, label: `the ${kernel.runLabel(view.elements, el)}${height} (a new branch)` }

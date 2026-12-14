@@ -165,6 +165,22 @@ export function branchFitsTrunk(
   return { ok, axis: "width", trunkSpanMm };
 }
 
+/** Effective host cross-section and face when branching off a vertical flat-sided riser perpendicular to one of its faces. */
+export function riserBranchFitTarget(
+  hostSize: RunSize,
+  branchDir: { readonly x: number; readonly y: number },
+  riserWidthAxis: { readonly x: number; readonly y: number },
+): { readonly trunk: RunSize; readonly face: "top" } | null {
+  if (hostSize.shape !== "rect" && hostSize.shape !== "oval") return null;
+  if (Math.abs(hostSize.width - hostSize.height) <= 0.5) return null;
+  const leavesNarrowFace = Math.abs(branchDir.x * riserWidthAxis.x + branchDir.y * riserWidthAxis.y) > 0.5;
+  const faceSpan = leavesNarrowFace ? hostSize.height : hostSize.width;
+  return {
+    trunk: { shape: "rect", width: faceSpan, height: Math.max(faceSpan, hostSize.width, hostSize.height) },
+    face: "top",
+  };
+}
+
 /** Plain-English reason when `branch` does not fit `trunk` on `face`, or `null` when it fits. */
 export function branchFitMessage(
   branch: RunSize,
@@ -215,15 +231,17 @@ const MATERIAL_LABEL: Readonly<Record<string, string>> = {
   pe: "PE",
 };
 
-/** A size as people say it: 12"x8", 10"Ø, 2" copper. */
-export function sizeLabel(size: RunSize): string {
+/** A size as people say it: 12"x8" (or 300x200 mm in metric), 10"Ø, 2" copper. */
+export function sizeLabel(size: RunSize, unitSystem?: "imperial" | "metric"): string {
+  const metric = unitSystem === "metric";
+  const mmInt = (v: number) => `${Math.round(v)}`;
   switch (size.shape) {
     case "rect":
-      return `${inches(size.width)}x${inches(size.height)}`;
+      return metric ? `${mmInt(size.width)}x${mmInt(size.height)}` : `${inches(size.width)}x${inches(size.height)}`;
     case "oval":
-      return `${inches(size.width)}x${inches(size.height)} oval`;
+      return metric ? `${mmInt(size.width)}x${mmInt(size.height)} oval` : `${inches(size.width)}x${inches(size.height)} oval`;
     case "round":
-      return `${inches(size.diameter)}Ø`;
+      return metric ? `${mmInt(size.diameter)}Ø` : `${inches(size.diameter)}Ø`;
     case "pipe": {
       const spec = size.spec ? (pipeRow(size)?.designation ?? pipeSpecLabel(size.spec)) : "";
       // A pack's material prints its own name (kept by id when this host lacks the pack); a built-in its usual word.

@@ -2566,6 +2566,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       system: existing ? { id: existing.id, kind } : { id: newSystemId, kind, name: routeChoices.systemName.trim() || proposedSystemName(kind, systems) },
       riseStyle: routeChoices.riseStyle,
       fittings: routeFittings(routeChoices, pipeTypes),
+      ...(routeChoices.tapFace && routeChoices.tapFace !== 'side' ? { tapFace: routeChoices.tapFace } : {}),
       ...(insulation !== undefined ? { insulation } : {}),
       ...routeSlope(routeChoices, kind),
       ...(routeChoices.lastStretchFlex ? { lastStretchFlex: true } : {}),
