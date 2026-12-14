@@ -548,6 +548,8 @@ export interface SectionalDoorSpec extends OpeningSpec {
   /** 12 or 15 inch nominal track radius. */
   readonly trackRadiusIn: 12 | 15;
   readonly liftType: "standard" | "high_lift";
+  /** High-lift doors only: how far the vertical track continues above the head before it curves. */
+  readonly highLift?: Measure;
   readonly sections?: number;
   readonly operator?: "trolley" | "jackshaft";
   readonly operatorSide?: "left" | "right";
@@ -946,7 +948,7 @@ const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
 const SECTIONAL_DOOR_OPTIONS = knownOptionKeys<SectionalDoorSpec>({
   wall: true, along: true, width: true, height: true, sill: true, side: true,
   typeId: true, newTypeId: true, mark: true, material: true, frameDepth: true, external: true,
-  values: true, id: true, trackRadiusIn: true, liftType: true, sections: true,
+  values: true, id: true, trackRadiusIn: true, liftType: true, highLift: true, sections: true,
   operator: true, operatorSide: true,
 });
 const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({
@@ -1977,29 +1979,37 @@ export const building = {
     if (spec.operator !== undefined && spec.operator !== "trolley" && spec.operator !== "jackshaft") throw new Error("Operator must be trolley or jackshaft.");
     if (spec.operatorSide !== undefined && spec.operatorSide !== "left" && spec.operatorSide !== "right") throw new Error("Operator side must be left or right.");
     if (spec.typeId && spec.newTypeId) throw new Error("Choose an existing sectional typeId or a new newTypeId, not both.");
+    if (spec.liftType === "high_lift" && spec.highLift === undefined) throw new Error("A high-lift sectional door needs its highLift height.");
+    if (spec.liftType === "standard" && spec.highLift !== undefined) throw new Error("highLift applies to high-lift doors only.");
     const widthMm = mm(spec.width, "Sectional door width");
     const heightMm = mm(spec.height, "Sectional door height");
+    const highLiftMm = spec.highLift === undefined ? 0 : mm(spec.highLift, "High lift");
+    if (highLiftMm < 0 || highLiftMm >= heightMm) throw new Error("High lift must be positive and less than the door height.");
     const radiusMm = spec.trackRadiusIn * 25.4;
     const sectionCount = spec.sections ?? Math.ceil(heightMm / 450);
     if (!Number.isInteger(sectionCount) || sectionCount < 1 || sectionCount > 32) throw new Error("Section count must be a whole number from 1 to 32.");
     const operator = spec.operator ?? "trolley";
     const operatorSide = spec.operatorSide ?? "right";
     const typeId = spec.typeId ?? spec.newTypeId ?? ctx.id("sectional-door-type");
-    const headroomMm = spec.liftType === "high_lift" ? 900 : 450;
-    const backroomMm = Math.max(600, heightMm - radiusMm);
-    const sideMm = Math.max(200, radiusMm);
-    const operatorServiceMm = operator === "jackshaft" ? 700 : 500;
+    // Generic planning values, not manufacturer data (verify with the selected manufacturer):
+    // headroom = high lift + track radius + 2 in for the operator; backroom = door height less the high lift
+    // + 18 in, or + 48 in with a trolley operator at the end of its rail; sideroom = 5 1/2 in per jamb;
+    // a jackshaft operator also needs service room beside the jamb on its side, a trolley operator does not.
+    const headroomMm = Math.round(highLiftMm + radiusMm + 2 * 25.4);
+    const backroomMm = Math.round(Math.max(600, heightMm - highLiftMm + (operator === "trolley" ? 48 : 18) * 25.4));
+    const sideMm = Math.round(5.5 * 25.4);
+    const operatorServiceMm = operator === "jackshaft" ? 450 : null;
     const typeValues = {
       "ohdoor.track_radius_mm": radiusMm,
       "ohdoor.lift_type": spec.liftType,
+      ...(spec.liftType === "high_lift" ? { "ohdoor.high_lift_mm": highLiftMm } : {}),
       "ohdoor.section_count": sectionCount,
       "ohdoor.operator": operator,
       "opening.keep_out.headroom_mm": headroomMm,
       "opening.keep_out.backroom_mm": backroomMm,
       "opening.keep_out.sideroom_left_mm": sideMm,
       "opening.keep_out.sideroom_right_mm": sideMm,
-      "opening.keep_out.operator_service_mm": operatorServiceMm,
-      "opening.keep_out.operator_side": operatorSide,
+      ...(operatorServiceMm === null ? {} : { "opening.keep_out.operator_service_mm": operatorServiceMm, "opening.keep_out.operator_side": operatorSide }),
     } as const;
     if (spec.typeId) {
       const existing = ctx.model.get(spec.typeId);

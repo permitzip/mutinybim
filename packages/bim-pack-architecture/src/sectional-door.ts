@@ -3,6 +3,8 @@ import { elementTypeValue, hostLineOf, hostVoidsOf, wallBaseAtMm, type BimElemen
 const PANEL_GAP_MM = 8;
 const TRACK_WIDTH_MM = 50;
 const TRACK_HEIGHT_MM = 75;
+/** Vertical tracks stand on the jambs, on the inside face of the wall, outside the clear opening. */
+const TRACK_DEPTH_MM = 75;
 
 function positive(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
@@ -50,8 +52,8 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
   const headroom = positive(elementTypeValue(ctx.elements, el, "opening.keep_out.headroom_mm"), 450);
   const trackTop = z1 + Math.max(0, headroom - 270);
   const trackBase = trackTop - TRACK_HEIGHT_MM;
-  for (const at of [minS, maxS - TRACK_WIDTH_MM]) {
-    const vertical = [point(at, -wallHalf), point(at + TRACK_WIDTH_MM, -wallHalf), point(at + TRACK_WIDTH_MM, wallHalf), point(at, wallHalf)];
+  for (const at of [minS - TRACK_WIDTH_MM, maxS]) {
+    const vertical = [point(at, wallHalf), point(at + TRACK_WIDTH_MM, wallHalf), point(at + TRACK_WIDTH_MM, wallHalf + TRACK_DEPTH_MM), point(at, wallHalf + TRACK_DEPTH_MM)];
     panels.push(prism(vertical, z0, trackBase));
     const horizontal = [point(at, wallHalf), point(at + TRACK_WIDTH_MM, wallHalf), point(at + TRACK_WIDTH_MM, wallHalf + backroom), point(at, wallHalf + backroom)];
     panels.push(prism(horizontal, trackBase, trackBase + TRACK_HEIGHT_MM));

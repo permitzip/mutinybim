@@ -25,12 +25,17 @@ describe("opening keep-out zones", () => {
 
       const zones = openingKeepOutZones(m.head, door);
       expect(door.values?.["host.side"]).toBe(-1);
-      expect(zones.map((z) => z.id)).toEqual(["headroom", "backroom", "sideroom-left", "sideroom-right", "operator-service"]);
+      expect(zones.map((z) => z.id)).toEqual(["headroom", "sideroom-left", "sideroom-right", "operator-service"]);
+      // Headroom: above the head, over the opening plus both siderooms, back to the backroom depth.
       expect(zones[0]).toMatchObject({ bottomMm: 6400, topMm: 7000 });
+      expect(zones[0]?.corners.map((p) => p.x)).toEqual([700, 4450, 4450, 700]);
       expect(zones[0]?.corners[0]?.y).toBeCloseTo(-100, 5);
       expect(zones[0]?.corners[2]?.y).toBeCloseTo(-2600, 5);
+      // Siderooms run from the floor to the head beside each jamb; nothing reserves the floor in front of the opening.
       expect(zones[1]).toMatchObject({ bottomMm: 4000, topMm: 6400 });
-      expect(zones[4]?.corners.map((p) => p.x)).toEqual([4000, 4700, 4700, 4000]);
+      expect(zones[1]?.corners.map((p) => p.x)).toEqual([700, 1000, 1000, 700]);
+      // Operator service starts beyond the right sideroom.
+      expect(zones[3]?.corners.map((p) => p.x)).toEqual([4450, 5150, 5150, 4450]);
       m.ok({ type: "create_hosted", elementId: "swing", kind: "opening", openingType: "door", mark: "D-1", hostId: "wall", s: 500, side: 1, size: { widthMm: 900, heightMm: 2100 } });
       const swing = element(m.head, "swing");
       if (swing.kind !== "opening") throw new Error("expected a hosted opening");
@@ -50,7 +55,7 @@ describe("opening keep-out zones", () => {
       m.ok({ type: "set_element_class", elementIds: ["door"], classId: "ohdoor.sectional" });
       const door = element(m.head, "door");
       if (door.kind !== "opening") throw new Error("expected a hosted opening");
-      expect(openingKeepOutZones(m.head, door).map((zone) => zone.id)).toEqual(["backroom", "sideroom-left", "sideroom-right", "operator-service"]);
+      expect(openingKeepOutZones(m.head, door).map((zone) => zone.id)).toEqual(["sideroom-left", "sideroom-right", "operator-service"]);
     });
   });
 });

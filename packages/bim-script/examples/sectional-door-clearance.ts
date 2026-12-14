@@ -30,6 +30,7 @@ export default defineScript({
       mark: "OH-1",
       trackRadiusIn: 15,
       liftType: "high_lift",
+      highLift: units.mm(457),
       sections: 6,
       operator: "jackshaft",
       operatorSide: "right",
@@ -41,7 +42,7 @@ export default defineScript({
       domain: "duct",
       size: duct,
       system: { id: "supply", kind: "supply_air", name: "Supply air" },
-      height: units.mm(3300),
+      height: units.mm(3289),
       insulation: null,
       points: [
         { x: units.mm(204300), y: units.mm(101000) },

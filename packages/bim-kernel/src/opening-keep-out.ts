@@ -14,14 +14,25 @@ export const OPENING_KEEP_OUT_KEYS = {
   operatorSide: "opening.keep_out.operator_side",
 } as const;
 
-/** A fixed rectangular zone, in world plan coordinates and world elevations. */
+/**
+ * A fixed rectangular zone, in world plan coordinates and world elevations.
+ *
+ * Door-trade convention: headroom is measured from the top of the opening up to the lowest
+ * obstruction, over the whole track run (the opening plus both siderooms, from the inside wall
+ * face back to the end of the horizontal tracks, which is the backroom). Backroom is therefore the
+ * depth of the overhead zone, not a zone of its own: an overhead door does not use the floor in
+ * front of the opening. Siderooms run from the floor to the head beside each jamb.
+ */
 export interface OpeningKeepOutZone {
-  readonly id: "headroom" | "backroom" | "sideroom-left" | "sideroom-right" | "operator-service";
+  readonly id: "headroom" | "sideroom-left" | "sideroom-right" | "operator-service";
   readonly name: string;
   readonly corners: readonly [Vec2, Vec2, Vec2, Vec2];
   readonly bottomMm: number;
   readonly topMm: number;
 }
+
+/** How far a sideroom zone reaches into the building from the wall face: vertical tracks, jamb brackets and springs, with margin. */
+const SIDEROOM_DEPTH_MM = 600;
 
 function positiveValue(model: ModelState, opening: Opening, key: string): number | null {
   const value = elementTypeValue(model.elements, opening, key);
@@ -81,13 +92,15 @@ export function openingKeepOutZones(model: ModelState, opening: Opening): readon
 
   const operatorSide = elementTypeValue(model.elements, opening, OPENING_KEEP_OUT_KEYS.operatorSide) === "left" ? "left" : "right";
   const zones: OpeningKeepOutZone[] = [];
-  if (headroom !== null) zones.push(zone("headroom", "Headroom", a, b, wallDepth, wallDepth + (backroom ?? 600), topMm, topMm + headroom));
-  if (backroom !== null) zones.push(zone("backroom", "Backroom", a, b, wallDepth, wallDepth + backroom, bottomMm, topMm));
-  if (left !== null) zones.push(zone("sideroom-left", "Left sideroom", a - left, a, wallDepth, wallDepth + 600, bottomMm, topMm));
-  if (right !== null) zones.push(zone("sideroom-right", "Right sideroom", b, b + right, wallDepth, wallDepth + 600, bottomMm, topMm));
+  const s0 = a - (left ?? 0);
+  const s1 = b + (right ?? 0);
+  if (headroom !== null) zones.push(zone("headroom", "Headroom", s0, s1, wallDepth, wallDepth + (backroom ?? SIDEROOM_DEPTH_MM), topMm, topMm + headroom));
+  if (left !== null) zones.push(zone("sideroom-left", "Left sideroom", s0, a, wallDepth, wallDepth + SIDEROOM_DEPTH_MM, bottomMm, topMm));
+  if (right !== null) zones.push(zone("sideroom-right", "Right sideroom", b, s1, wallDepth, wallDepth + SIDEROOM_DEPTH_MM, bottomMm, topMm));
   if (operatorDepth !== null) {
-    const serviceStart = operatorSide === "left" ? a - operatorDepth : b;
-    const serviceEnd = operatorSide === "left" ? a : b + operatorDepth;
+    // Beyond the sideroom on the operator side, so the track zone and the service zone do not overlap.
+    const serviceStart = operatorSide === "left" ? s0 - operatorDepth : s1;
+    const serviceEnd = operatorSide === "left" ? s0 : s1 + operatorDepth;
     zones.push(zone("operator-service", "Operator service", serviceStart, serviceEnd, wallDepth, wallDepth + operatorDepth, bottomMm, topMm));
   }
   return zones;

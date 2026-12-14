@@ -41,7 +41,8 @@ it("flags a 200 mm high-lift headroom intrusion when the real duct and track sol
 
 it("keeps two findings for one obstacle in the operator and right jamb zones", () => withUpgradePolicy(() => true, () => {
   const m = garage();
-  m.duct("air", SUPPLY, [[6600 / FT, 200 / FT], [6600 / FT, 500 / FT]], 1700 / FT, { shape: "rect", width: 150, height: 150 });
+  // The right sideroom ends at 6800 and the operator service zone starts there: this duct straddles both.
+  m.duct("air", SUPPLY, [[6800 / FT, 200 / FT], [6800 / FT, 500 / FT]], 1700 / FT, { shape: "rect", width: 150, height: 150 });
   const found = findings(m);
   expect(found.map(f => f.subject).sort()).toEqual(["operator-service", "sideroom-right"]);
   expect(new Set(found.map(f => f.id)).size).toBe(2);

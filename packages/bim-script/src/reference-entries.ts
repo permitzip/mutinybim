@@ -1531,7 +1531,7 @@ export default defineScript({
     name: "building.sectionalDoor",
     summary: "Create a sectional overhead door, a persisted element type with derived fixed headroom, backroom, sideroom, and operator service zones, then return the hosted door id. Its generic clearances need project review against the selected manufacturer.",
     signature: "sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string",
-    example: layout(`${WALLS}\n    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", sections: 6, operator: "jackshaft", operatorSide: "right" });`),
+    example: layout(`${WALLS}\n    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });`),
     topics: ["sectional door", "overhead door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
   },
   {
