@@ -209,9 +209,20 @@ export function hostOf(el: BimElement): ElementId | null {
  * Point on a host at `s` from its start, and where a branch on `side` leaves
  * its face. A vertical host (a stack or riser) has no left or right: `dir` is
  * the level direction the branch leaves in. On a level host `face` `top` or
- * `bottom` leaves straight up or down instead of to the side.
+ * `bottom` leaves straight up or down instead of to the side. When `angleDeg`
+ * is non-square (e.g. 45°), the branch outward unit vector tilts upstream
+ * (opposite `downstreamSign` along the host) so flow enters smoothly downstream.
  */
-export function hostedPoints(host: RunSegment, s: number, side: 1 | -1, dir?: { readonly x: number; readonly y: number }, face?: string, t = 0): { onAxis: RunPoint; branch: RunPoint; outward: RunPoint } {
+export function hostedPoints(
+  host: RunSegment,
+  s: number,
+  side: 1 | -1,
+  dir?: { readonly x: number; readonly y: number },
+  face?: string,
+  t = 0,
+  angleDeg?: number,
+  downstreamSign?: 1 | -1,
+): { onAxis: RunPoint; branch: RunPoint; outward: RunPoint } {
   const axis = segmentAxis(host);
   const onAxis = round3(add3(host.start, scale3(axis, s)));
   const left = p3(-axis.y, axis.x, 0);
@@ -223,7 +234,20 @@ export function hostedPoints(host: RunSegment, s: number, side: 1 | -1, dir?: { 
     const at = t === 0 ? onAxis : round3(add3(onAxis, scale3(left, t * upDown)));
     return { onAxis: at, branch: round3(add3(at, scale3(outward, hostHalfHeight(host.size)))), outward };
   }
-  const outward = vertical ? dir3(p3(dir?.x ?? 1, dir?.y ?? 0, 0)) : dir3(scale3(left, side));
+  let outward: RunPoint;
+  if (vertical) {
+    outward = dir3(p3(dir?.x ?? 1, dir?.y ?? 0, 0));
+  } else if (angleDeg !== undefined && Math.abs(angleDeg - 90) > 1) {
+    const planAxis = unit3(p3(axis.x, axis.y, 0));
+    const planLeft = p3(-planAxis.y, planAxis.x, 0);
+    const rad = (angleDeg * Math.PI) / 180;
+    const dn = downstreamSign ?? 1;
+    outward = dir3(add3(scale3(planLeft, side * Math.sin(rad)), scale3(planAxis, -dn * Math.cos(rad))));
+  } else if (dir) {
+    outward = dir3(p3(dir.x, dir.y, 0));
+  } else {
+    outward = dir3(scale3(left, side));
+  }
   const at = t === 0 || vertical ? onAxis : round3(add3(onAxis, p3(0, 0, -side * t)));
   const half = hostHalfWidth(host.size);
   return { onAxis: at, branch: round3(add3(at, scale3(outward, half))), outward };

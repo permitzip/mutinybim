@@ -36,7 +36,7 @@ export function directionRuleOf(family: FittingFamily, design: PipeDesign | unde
 
 const SUGGEST: Readonly<Record<"turn" | "branch", Readonly<Record<FlowTurn, readonly string[]>>>> = {
   turn: { hv: ["dwv.quarter_bend_short_sweep", "dwv.quarter_bend_long_sweep"], vh: ["dwv.quarter_bend_long_sweep", "dwv.quarter_bend_short_sweep"], hh: ["dwv.quarter_bend_long_sweep"] },
-  branch: { hv: ["dwv.sanitary_tee", "dwv.combo_wye_eighth"], vh: ["dwv.combo_wye_eighth"], hh: ["dwv.combo_wye_eighth"] },
+  branch: { hv: ["dwv.sanitary_tee", "dwv.combo_wye_eighth"], vh: ["dwv.combo_wye_eighth", "dwv.wye"], hh: ["dwv.combo_wye_eighth", "dwv.wye"] },
 };
 
 /** Why `family` can't change the flow's direction this way at this size, or null. The reason names a fitting that can. */

@@ -236,6 +236,28 @@ const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
   slope: true, flow: true, pumped: true, turnAtStart: true, id: true,
 });
 
+export interface TrimExtendRunsOptions {
+  readonly mode: "corner" | "single" | "multiple";
+  readonly primaryId: string;
+  readonly targetIds: readonly string[];
+  readonly keepSide?: "auto" | "start" | "end";
+  readonly id?: string;
+}
+
+const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
+  mode: true, primaryId: true, targetIds: true, keepSide: true, id: true,
+});
+
+export interface AlignElementsOptions {
+  readonly referenceId: string;
+  readonly elementIds: readonly string[];
+  readonly axis?: "center" | "x" | "y" | "elevation";
+}
+
+const ALIGN_OPTIONS = knownOptionKeys<AlignElementsOptions>({
+  referenceId: true, elementIds: true, axis: true,
+});
+
 export const routes = {
   /**
    * Every part, segment and fitting reachable from `seeds`, and the segments
@@ -291,10 +313,56 @@ export const routes = {
    * rising straight to a vertically aligned connector); absent, it leaves from
    * the side the next point is on.
    */
-  branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { readonly trunk: string; readonly face?: "top" | "bottom"; readonly points?: readonly RoutePoint[] }): RouteHandle {
+  branch(
+    ctx: ScriptContext,
+    spec: Omit<RouteSpec, "points" | "turnAtStart"> & {
+      readonly trunk: string;
+      readonly face?: "top" | "bottom";
+      readonly angleDeg?: 45 | 90;
+      readonly points?: readonly RoutePoint[];
+    },
+  ): RouteHandle {
     // A branch starts on its trunk, never on a run end, so turnAtStart never applies (a spread RouteSpec may still carry it).
-    const { turnAtStart: _never, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
-    return send(ctx, command(ctx, { ...rest, points: spec.points ?? [] }, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+    const { turnAtStart: _never, angleDeg, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
+    return send(
+      ctx,
+      command(ctx, { ...rest, points: spec.points ?? [] }, {
+        from: {
+          kind: "run_branch",
+          segmentId: spec.trunk,
+          ...(spec.face ? { face: spec.face } : {}),
+          ...(angleDeg !== undefined ? { angleDeg } : {}),
+        },
+      }),
+    );
+  },
+
+  /**
+   * Trim or extend runs cleanly:
+   * - `mode: "corner"` joins two segments at their exact 2D centerline intersection with a single elbow (or tee if one hits the interior of the other).
+   * - `mode: "single" | "multiple"` trims/extends target segment open ends to meet `primaryId` (a run segment, wall, or grid line).
+   */
+  trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void {
+    assertKnownOptions(opts, TRIM_EXTEND_OPTIONS, "routes.trimExtend");
+    ctx.edit({
+      type: "trim_extend_runs",
+      mode: opts.mode,
+      primaryId: opts.primaryId,
+      targetIds: [...opts.targetIds],
+      ...(opts.keepSide !== undefined ? { keepSide: opts.keepSide } : {}),
+      idPrefix: opts.id ?? ctx.id("trim"),
+    });
+  },
+
+  /** Align parallel run segments, parts, or walls to a reference element's centerline, X/Y coordinate, or elevation (`z`). */
+  align(ctx: ScriptContext, opts: AlignElementsOptions): void {
+    assertKnownOptions(opts, ALIGN_OPTIONS, "routes.align");
+    ctx.edit({
+      type: "align_elements",
+      referenceId: opts.referenceId,
+      elementIds: [...opts.elementIds],
+      ...(opts.axis !== undefined ? { axis: opts.axis } : {}),
+    });
   },
 
   /** Continue an existing open run end into the side of another run with a takeoff. */
