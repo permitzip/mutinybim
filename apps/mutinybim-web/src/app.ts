@@ -192,7 +192,7 @@ class Refusal extends Error {
 }
 
 /** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
-function openedOrRefuse(opened: Result<StoredObject | null, ObjectStoreError>, fileId: string): StoredObject | null {
+function openedOrRefuse<T>(opened: Result<T, ObjectStoreError>, fileId: string): T {
   if (opened.ok) return opened.value;
   const { error } = opened;
   console.error("[mutinybim-web] a stored file couldn't be opened", {
@@ -526,6 +526,25 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (!baseId) return null;
     const found = await db.accessTo(personId, baseId);
     return found ? models.copyAdmission(baseId, modelId, personId, found.access !== "view") : null;
+  }
+
+  /** A share can outlive a signed-out browser. Verify both after storage I/O. */
+  async function liveFileGrant<T>(req: IncomingMessage, user: UserRow, lookup: Promise<T>): Promise<T | null> {
+    const grant = await lookup;
+    return grant && (await sessionUser(req))?.id === user.id ? grant : null;
+  }
+
+  /** Recheck the grant after bucket I/O, immediately before releasing a bearer URL. */
+  async function redirectDownload(res: ServerResponse, fileId: string, key: string, name: string, contentType: string,
+    stillAllowed: () => Promise<boolean>, expectedBytes?: number): Promise<void> {
+    const store = fileStore.remoteDownloads;
+    if (!store?.signReadUrl) throw new Refusal(503, "This store cannot sign download links.");
+    const info = openedOrRefuse(await store.head(key), fileId);
+    if (!info || (expectedBytes !== undefined && info.sizeBytes !== expectedBytes)) throw new Refusal(404, NO_FILE);
+    const url = openedOrRefuse(await store.signReadUrl(key, { expiresInSeconds: 300, downloadName: name, contentType }), fileId);
+    if (!await stillAllowed()) throw new Refusal(404, NO_FILE);
+    res.writeHead(302, { location: url, "cache-control": "private, no-store", "referrer-policy": "no-referrer" });
+    res.end();
   }
 
   const reachableModel = async (user: UserRow, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess }> => {
@@ -1490,18 +1509,21 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
     if (user && method === "GET" && filesRoute?.[1]) {
-      const { model, access } = await reachableModel(user, filesRoute[1]);
+      const { model } = await reachableModel(user, filesRoute[1]);
       const branchId = url.searchParams.get("branch");
       if (branchId !== null) {
         const scope = `${model.id}~${branchId}`;
-        const copy = await copyExportAccess(user.id, scope);
-        if (!copy) throw new Refusal(404, NO_FILE);
-        const files = await fileStore.copyExports(scope);
         if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+        const files = await fileStore.copyExports(scope);
+        const copy = await liveFileGrant(req, user, copyExportAccess(user.id, scope));
+        if (!copy) throw new Refusal(404, NO_FILE);
         return html(res, 200, filesPage(config, user, model, copy.canWrite ? "edit" : "view", files, new Map(), { id: branchId, name: copy.name }), { "cache-control": "private, no-store" });
       }
       const files = await db.files.of(model.id);
-      return html(res, 200, filesPage(config, user, model, access, files, await fileStore.describe(files)));
+      const details = await fileStore.describe(files);
+      const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
+      if (!current) throw new Refusal(404, NO_FILE);
+      return html(res, 200, filesPage(config, user, current.model, current.access, files, details));
     }
     const copyFileRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files\/copy\/([A-Za-z0-9_-]{1,64})\/(f-[0-9a-f]{32})$/);
     if (user && method === "GET" && copyFileRoute?.[1] && copyFileRoute[2] && copyFileRoute[3]) {
@@ -1509,12 +1531,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
       if (!file) throw new Refusal(404, NO_FILE);
+      const stillAllowed = async () => Boolean(await liveFileGrant(req, user, copyExportAccess(user.id, scope)));
+      if (fileStore.remoteDownloads?.signReadUrl) {
+        return redirectDownload(res, file.id, file.storage_key, file.download_name, file.content_type, stillAllowed, file.size_bytes);
+      }
       const stored = openedOrRefuse(await fileStore.open(file), file.id);
       if (!stored) throw new Refusal(404, NO_FILE);
       let sendable = false;
       try {
         // Checked again after opening: access can change while the file opens.
-        sendable = stored.info.sizeBytes === file.size_bytes && Boolean(await copyExportAccess(user.id, scope));
+        sendable = stored.info.sizeBytes === file.size_bytes && await stillAllowed();
       } finally {
         if (!sendable) await stored.body.cancel().catch(() => undefined);
       }
@@ -1525,19 +1551,37 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         etag: `"${file.sha256}"`,
       });
     }
-    const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
+    const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})(\/manifest)?$/);
     if (user && method === "GET" && fileRoute?.[1]) {
       const file = await db.files.byId(fileRoute[1]);
       const found = file ? await db.accessTo(user.id, file.model_id) : null;
       if (!file || !found) throw new Refusal(404, NO_FILE);
-      const stored = openedOrRefuse(await fileStore.open(file), file.id);
+      const manifest = Boolean(fileRoute[2]);
+      if (manifest && (!fileStore.remoteDownloads || file.kind !== "issued_set" || !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key))) {
+        throw new Refusal(404, NO_FILE);
+      }
+      const key = manifest ? file.storage_key.replace(/[^/]+$/, "manifest.json") : file.storage_key;
+      const name = manifest ? "manifest.json" : downloadName(found.model.name, file);
+      const contentType = manifest ? "application/json" : file.content_type;
+      const stillAllowed = async () => Boolean(await liveFileGrant(req, user, db.accessTo(user.id, file.model_id)));
+      if (fileStore.remoteDownloads?.signReadUrl) {
+        return redirectDownload(res, file.id, key, name, contentType, stillAllowed);
+      }
+      const stored = openedOrRefuse(await fileStore.open({ storage_key: key }), file.id);
       if (!stored) {
-        console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
+        console.error("[mutinybim-web] a listed file's contents are missing from storage", { fileId: file.id, modelId: file.model_id });
         throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
       }
+      if (fileStore.remoteDownloads) {
+        // A share may have changed while opening the remote object.
+        let sendable = false;
+        try { sendable = await stillAllowed(); }
+        finally { if (!sendable) await stored.body.cancel().catch(() => undefined); }
+        if (!sendable) throw new Refusal(404, NO_FILE);
+      }
       return sendStored(res, stored, {
-        "content-type": file.content_type,
-        "content-disposition": `attachment; filename="${downloadName(found.model.name, file)}"`,
+        "content-type": contentType,
+        "content-disposition": `attachment; filename="${name}"`,
       });
     }
 
