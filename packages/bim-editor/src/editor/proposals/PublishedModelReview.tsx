@@ -53,12 +53,13 @@ export function PublishedModelReviewPanel({ review, connected, branchId, onClose
   useEffect(() => { if (!proposal) onClose() }, [proposal, onClose])
   const queue = useMemo(() => ({ available: !!proposal, proposals: proposal ? [proposal] : [], pendingCount: proposal ? 1 : 0,
     loading: false, error: null, refresh: async () => {} }), [proposal])
+  const { onShowInModel } = props
   const opened = useRef<PublishedModelReview | null>(null)
   useEffect(() => {
     if (!proposal || opened.current === review) return
     opened.current = review
-    props.onShowInModel(proposal.diff.changedIds)
-  }, [proposal, review, props.onShowInModel])
+    onShowInModel(proposal.diff.changedIds)
+  }, [proposal, review, onShowInModel])
   // Wait for the 3D canvas when opening from a sheet. Cancel on access loss.
   const viewer = props.viewer
   const [framed, setFramed] = useState<{ viewer: typeof viewer; proposal: typeof proposal; ok: boolean } | null>(null)

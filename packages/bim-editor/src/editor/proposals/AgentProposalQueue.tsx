@@ -161,13 +161,14 @@ export function AgentProposalQueueDrawer({
           body: JSON.stringify(payload ?? {}),
         })
         const data = (await res.json()) as { ok?: boolean; message?: string; revision?: number }
+        const actionLabel = action === 'rebase' ? 'update' : action
         if (!res.ok || data.ok === false) {
-          toast.error(data.message ?? `Could not ${action} proposal.`)
+          toast.error(data.message ?? `Could not ${actionLabel} proposal.`)
           return
         }
         setActiveSheetId(null)
         if (action === 'approve') toast.success(`Applied to model at Rev ${data.revision ?? 'head'}.`)
-        else if (action === 'rebase') toast.success('Rebased cleanly onto current head.')
+        else if (action === 'rebase') toast.success('Updated from Main cleanly onto current head.')
         else if (action === 'return') {
           toast.info('Returned proposal to agent with your note.')
           setReturningId(null)
@@ -178,7 +179,8 @@ export function AgentProposalQueueDrawer({
         }
         await queue.refresh()
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : `Could not ${action} proposal.`)
+        const actionLabel = action === 'rebase' ? 'update' : action
+        toast.error(err instanceof Error ? err.message : `Could not ${actionLabel} proposal.`)
       } finally {
         setBusyId(null)
       }
@@ -311,9 +313,9 @@ export function AgentProposalQueueDrawer({
                       <div className="flex items-center justify-between gap-2">
                         <strong className="text-xs font-semibold text-foreground">{active.title}</strong>
                         {active.rebaseStatus === 'conflict' ? (
-                          <Badge variant="destructive" data-testid="proposal-rebase-conflict-badge">Conflict · Rev {active.baseRevision} → {active.currentRevision}</Badge>
+                          <Badge variant="destructive" data-testid="proposal-rebase-conflict-badge">Update conflict · Rev {active.baseRevision} → {active.currentRevision}</Badge>
                         ) : active.rebaseStatus === 'rebased' ? (
-                          <Badge variant="secondary" data-testid="proposal-rebased-badge">Rebased → Rev {active.currentRevision}</Badge>
+                          <Badge variant="secondary" data-testid="proposal-rebased-badge">Updated from Main → Rev {active.currentRevision}</Badge>
                         ) : active.stale ? (
                           <Badge variant="destructive">Model moved</Badge>
                         ) : null}
@@ -326,13 +328,13 @@ export function AgentProposalQueueDrawer({
                       </ul>}
                       <p className="text-[11px] text-muted-foreground">
                         {readOnly ? publicationPreview ? 'Not yet published' : 'Published proposal' : <>Proposed by <strong className="font-medium text-foreground">{active.agent}</strong></>} at Rev {active.baseRevision}
-                        {active.diffBasis === 'base' ? ` · showing original diff at Rev ${active.baseRevision} until rebased` : active.rebaseStatus === 'rebased' ? ` · cleanly rebased onto Rev ${active.currentRevision}` : ''}
+                        {active.diffBasis === 'base' ? ` · showing original diff at Rev ${active.baseRevision} until updated` : active.rebaseStatus === 'rebased' ? ` · cleanly updated onto Rev ${active.currentRevision}` : ''}
                       </p>
                       {active.rebaseStatus === 'conflict' && active.conflicts && active.conflicts.length > 0 ? (
                         <div className="mt-1.5 space-y-1.5 rounded border border-destructive/40 bg-destructive/5 p-2 text-[11px]" data-testid="proposal-conflict-box">
                           <div className="flex items-center gap-1 font-semibold text-destructive">
                             <GitBranch className="size-3.5 shrink-0" aria-hidden />
-                            <span>Rebase conflict onto Rev {active.currentRevision}</span>
+                            <span>Update conflict onto Rev {active.currentRevision}</span>
                           </div>
                           {active.conflicts.map((c, idx) => (
                             <div key={`${c.stepIndex}-${idx}`} className="space-y-1 text-foreground">
@@ -363,7 +365,7 @@ export function AgentProposalQueueDrawer({
                               data-testid="proposal-rebase"
                             >
                               {busyId === active.id ? <Spinner /> : <RefreshCw className="mr-1 size-3" aria-hidden />}
-                              Rebase onto Rev {active.currentRevision} &amp; acknowledge
+                              Update onto Rev {active.currentRevision} &amp; acknowledge
                             </Button>
                           ) : null}
                         </div>

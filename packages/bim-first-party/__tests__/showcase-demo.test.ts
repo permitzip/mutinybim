@@ -549,6 +549,7 @@ describe("createShowcaseDemoModel", () => {
       "G-023",
       "G-024",
       "G-025",
+      "G-026",
       "G-439",
       "G-700",
       "G-706",
@@ -600,7 +601,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "Q-001" || sh.number === "Q-005") {
         // Drawing-control and review notes sheets: text, title block and selected viewports only.
         expect((scene.textBlocks?.length ?? 0) + scene.primitives.length).toBeGreaterThanOrEqual(1);
-      } else if (sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
+      } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
       } else if (sh.number === "G-706") {
