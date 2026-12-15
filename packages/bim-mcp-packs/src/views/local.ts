@@ -8,7 +8,7 @@ import type { FirmClassesSource, LinkedModelsForFit, SheetImagesFor, StoreSheetP
 import type { ResolveSheetTitle } from "./sheet-title";
 
 /** A local file link does not expire; the tool still says how long it lasts, so a day is what it reports. */
-const LOCAL_LINK_SECONDS = 24 * 60 * 60;
+export const LOCAL_LINK_SECONDS = 24 * 60 * 60;
 
 /** Local downloads use file URLs and report a one-day lifetime. */
 export function localFileLink(dir: string) {

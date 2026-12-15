@@ -96,6 +96,11 @@ npm run mcp                          # stdio (normally your assistant starts it;
 | `--packs none\|all` | `none` | **Deprecated.** Adds legacy single-purpose tool families from `bim-mcp-packs`; use `@permitzip/bim-script` through the core server instead. |
 | `--files <dir>` | `./mutinybim-files` | Where printed sheets, issued sets and saved pictures go. |
 
+For cut sheets, the server reads from the `--files` directory. Sheet images
+come from its `images/` folder. Either root can point to another volume.
+If you use symbolic links or Windows junctions inside these folders, copy
+the files into place or link the root folder itself before upgrading.
+
 The in-memory model server keeps nothing after the server stops.
 
 When the OS-local tool server edits Main through a hosted MutinyBIM agent key,

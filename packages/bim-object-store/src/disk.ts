@@ -163,9 +163,10 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
   // Keep normal object-store semantics by default. A fallback reader needs to distinguish an
   // absent key from an existing directory, a special file or a non-directory parent.
   function nonFileRead(operation: "head" | "get", key: string) {
-    return options.rejectNonFileReads
-      ? err(new ObjectStoreUnavailable(operation, key, BACKEND, "the path does not name a regular file"))
-      : ok(null);
+    return options.rejectNonFileReads ? nonFileError(operation, key) : ok(null);
+  }
+  function nonFileError(operation: "head" | "get", key: string) {
+    return err(new ObjectStoreUnavailable(operation, key, BACKEND, "the path does not name a regular file"));
   }
   function readFailure(operation: "head" | "get", key: string, error: unknown) {
     const code = errorCode(error);
@@ -174,19 +175,24 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
     return failed(operation, key, error);
   }
 
-  /** True when a part of `key`'s path that exists is a symbolic link. */
-  async function passesLink(key: ObjectKey): Promise<boolean> {
+  /** Refuse links inside the root. On Windows a file used as a parent can
+   * look like a missing child (ENOENT), so inspect the parent itself. */
+  async function pathError(operation: ObjectStoreOperation, key: ObjectKey) {
     let at = base;
-    for (const segment of key.split("/")) {
+    const segments = key.split("/");
+    for (const [i, segment] of segments.entries()) {
       at = path.join(at, segment);
       try {
-        if ((await lstat(at)).isSymbolicLink()) return true;
+        const info = await lstat(at);
+        if (info.isSymbolicLink()) return throughLink(operation, key);
+        if (options.rejectNonFileReads && (operation === "head" || operation === "get") &&
+            i < segments.length - 1 && !info.isDirectory()) return nonFileError(operation, key);
       } catch (error) {
-        if (isMissing(error)) return false;
+        if (isMissing(error)) return null;
         throw error;
       }
     }
-    return false;
+    return null;
   }
 
   /** Publish `staged` at `target` unless something is there: "placed", or what was found there. */
@@ -228,7 +234,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       const key = diskKey(rawKey);
       if (!key.ok) return key;
       try {
-        if (await passesLink(key.value)) return throughLink("head", rawKey);
+        const error = await pathError("head", key.value);
+        if (error) return error;
         const info = await lstat(fileOf(key.value));
         return info.isFile() ? ok(infoOf(key.value, info)) : nonFileRead("head", rawKey);
       } catch (error) {
@@ -245,9 +252,10 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       const target = fileOf(key.value);
       let staged: string | undefined;
       try {
-        if (await passesLink(key.value)) {
+        const error = await pathError("put", key.value);
+        if (error) {
           await discard(body);
-          return throughLink("put", rawKey);
+          return error;
         }
         const there = await kindAt(target);
         if (there !== "none" && (putOptions?.ifAbsent || there !== "file")) {
@@ -278,7 +286,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       const key = diskKey(rawKey);
       if (!key.ok) return key;
       try {
-        if (await passesLink(key.value)) return throughLink("get", rawKey);
+        const error = await pathError("get", key.value);
+        if (error) return error;
         const opened = await openFile(fileOf(key.value));
         if (!opened) return nonFileRead("get", rawKey);
         // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
@@ -294,7 +303,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       const key = diskKey(rawKey);
       if (!key.ok) return key;
       try {
-        if (await passesLink(key.value)) return throughLink("get", rawKey);
+        const error = await pathError("get", key.value);
+        if (error) return error;
         const opened = await openFile(fileOf(key.value));
         if (!opened) return nonFileRead("get", rawKey);
         try {
@@ -317,7 +327,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       const dir = folder === null ? base : fileOf(folder);
       const prefix = folder === null ? "" : `${folder}/`;
       try {
-        if (folder !== null && (await passesLink(folder))) return throughLink("list", rawFolder);
+        const error = folder !== null && await pathError("list", folder);
+        if (error) return error;
         const entries: FolderEntry[] = [];
         // Links and anything else that is neither a file nor a folder are left out.
         for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -348,7 +359,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (!key.ok) return key;
       const file = fileOf(key.value);
       try {
-        if (await passesLink(key.value)) return throughLink("delete", rawKey);
+        const error = await pathError("delete", key.value);
+        if (error) return error;
         if ((await kindAt(file)) === "file") await unlink(file);
         return ok(undefined);
       } catch (error) {
@@ -361,7 +373,8 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       if (!folder.ok) return folder;
       const dir = fileOf(folder.value);
       try {
-        if (await passesLink(folder.value)) return throughLink("deletePrefix", rawFolder);
+        const error = await pathError("deletePrefix", folder.value);
+        if (error) return error;
         // Only what is under the folder: a file named like it is a different key.
         if ((await kindAt(dir)) === "folder") await rm(dir, { recursive: true, force: true });
         return ok(undefined);
