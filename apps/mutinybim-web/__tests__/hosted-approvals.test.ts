@@ -149,3 +149,20 @@ test("provider output is bounded and rebuilt from allowed fields", () => {
   expect(() => parseHostedApprovalDetail({ ...detail, id: randomUUID() }, requestId)).toThrow();
   expect(() => parseHostedApprovalDetail({ ...detail, actions: [{ ...detail.actions[0], confirmation: undefined }] }, requestId)).toThrow();
 });
+
+test("every displayed checkpoint choice must fit the encoded form limit", () => {
+  const action = detail.actions[0]!;
+  const confirmation = "/".repeat(16384);
+  const parse = (key: string) => parseHostedApprovalDetail({ ...detail, actions: [{
+    ...action, confirmation, choices: [{ key: "small", label: "First" }, { key, label: "Second" }],
+  }] }, requestId);
+  const overhead = new URLSearchParams({ action: action.key, operationId, confirmation, selection: "" }).toString().length;
+  const remaining = 65536 - overhead;
+  const exact = "/".repeat(Math.floor(remaining / 3)) + "x".repeat(remaining % 3);
+  expect(parse(exact).actions).toHaveLength(1);
+  expect(() => parse(exact + "x")).toThrow();
+  expect(() => parse("/".repeat(8192))).toThrow();
+  expect(() => parseHostedApprovalDetail({ ...detail, actions: [{
+    ...action, confirmation: "雪".repeat(8192), choices: undefined,
+  }] }, requestId)).toThrow();
+});

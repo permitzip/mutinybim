@@ -1,3 +1,5 @@
+import { BODY_LIMIT } from "./body-limit";
+
 /** Optional human checkpoints supplied by a trusted host. No public approval rules live here. */
 export interface HostedApprovalTarget { readonly userId: string; readonly sessionId: string }
 export interface HostedApprovalCard { readonly id: string; readonly title: string; readonly summary: string }
@@ -77,7 +79,12 @@ export function parseHostedApprovalDetail(value: unknown, expectedId: string): H
     });
     if (choices && (choices.length === 0 || new Set(choices.map(choice => choice.key)).size !== choices.length)) throw new Error("Invalid checkpoint choices");
     if (choices) requireDistinctLabels(choices);
-    return { key: identifier(action.key), label: text(action.label, 100), operationId: operation(action.operationId), confirmation: text(action.confirmation, 16384), ...(choices ? { choices } : {}) };
+    const key = identifier(action.key), operationId = operation(action.operationId), confirmation = text(action.confirmation, 16384);
+    // Form encoding is ASCII. Count the common fields once, then the largest possible selection.
+    const fixed = new URLSearchParams({ action: key, operationId, confirmation }).toString().length;
+    const selection = choices ? Math.max(...choices.map(choice => 1 + new URLSearchParams({ selection: choice.key }).toString().length)) : 0;
+    if (fixed + selection > BODY_LIMIT) throw new Error("Checkpoint exceeds the encoded form limit");
+    return { key, label: text(action.label, 100), operationId, confirmation, ...(choices ? { choices } : {}) };
   });
   if (new Set(actions.map(action => action.key)).size !== actions.length) throw new Error("Duplicate checkpoint action");
   requireDistinctLabels(actions);
