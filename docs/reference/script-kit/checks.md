@@ -7,8 +7,8 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
-- [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
-- [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+- [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
+- [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full').
 - [`checks.openEnds`](#checksopenends): Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.
 - [`checks.routingZones`](#checksroutingzones): Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid.
 - [`checks.setRoutingZoneRules`](#checkssetroutingzonerules): Persists project-level spatial containment & routing-zone policy rules via `set_routing_zone_rules` (pass `[]` to clear) so rules round-trip across undo/redo/sync and feed `FINDING_SOURCE_POINT`.
@@ -86,13 +86,13 @@ export default defineScript({
 
 ## checks.clashes
 
-Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable.
+Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable.
 
 ```ts
-clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[]
+clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]
 ```
 
-Topics: clash, clash check, overlap, service overlap, coordination, lint, interference, clearance, dedicated space, wall junction, roof attachment, vertical roof clearance, wall base, wall top, slab underside, slab attachment
+Topics: clash, clash check, linked ifc, linked clash, ifc clash, overlap, service overlap, coordination, lint, interference, clearance, dedicated space, wall junction, roof attachment, vertical roof clearance, wall base, wall top, slab underside, slab attachment
 
 <details><summary>Example script</summary>
 
@@ -116,13 +116,13 @@ export default defineScript({
 
 ## checks.clashReport
 
-Structured clash and clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script edit previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence.
+Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence.
 
 ```ts
 clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport
 ```
 
-Topics: clash, clash report, coordination, bim_run_script, clearance, summary, wall junction, vertical roof clearance, wall base, wall top, slab underside, slab attachment
+Topics: clash, clash report, linked ifc, linked clash, ifc clash, coordination, bim_run_script, clearance, summary, wall junction, vertical roof clearance, wall base, wall top, slab underside, slab attachment
 
 <details><summary>Example script</summary>
 
