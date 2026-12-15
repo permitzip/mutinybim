@@ -174,6 +174,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_MAIL` | `off` | `smtp` enables address confirmation emails and, in local-account mode, password reset emails. |
 | `MUTINYBIM_WEB_MAIL_URL` | none | The SMTP server, with its sign-in: `smtps://user:password@smtp.example.com:465`, or `smtp://…:587`, which must upgrade with STARTTLS unless the server is this computer. It holds a password, so set it as a secret (for example `fly secrets set`), never in a file. Required when mail is on. |
 | `MUTINYBIM_WEB_MAIL_FROM` | none | The sender, such as `MutinyBIM <no-reply@app.example.com>`. Required when mail is on. The startup log shows only its domain. |
+| `MUTINYBIM_WEB_STORAGE` | `disk` | Set to `s3` for a [private bucket](#private-bucket). |
 
 ### Supabase Auth & Google sign-in
 
@@ -533,7 +534,7 @@ recipient's share ends the offer.
 ## Stored files
 
 When an assistant prints or issues a model's drawing set (`bim_print_set_pdf`,
-`bim_issue_set`), the PDF is stored in the data folder and gets a row in the
+`bim_issue_set`), the app stores the PDF and adds a row to the
 `model_files` table: which model it belongs to, who made it, its kind
 (`printed_set` or `issued_set`), size, SHA-256 and the model revision it was
 drawn from. The model's **Files** page (linked from **My models**) lists those
@@ -546,14 +547,25 @@ gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
 assistant can hand it to the person.
 
-- The contents stay on disk under `<data>/assistant-files/<account>/sets/`, in
-  the folders the tool families use. Only the row is in the database, so a
-  deployment on Postgres still keeps the data folder.
+- By default, PDFs live under `<data>/assistant-files/<account>/sets/`. Only the row goes in the database.
 - Sets stored before the table existed are listed once, at the first start
   with this version. The log line `stored sets listed for their models' Files
   pages` gives the count.
 - Deleting a model deletes its rows and its stored sets. The model's own
   snapshot is still only set aside, as before.
+
+### Private bucket
+
+Before switching, copy `assistant-files/` to the same prefix in the bucket. This moves drawing sets, exports and copy receipts. Models still need disk.
+
+Set `MUTINYBIM_WEB_STORAGE=s3` and configure these variables with the prefix `MUTINYBIM_WEB_STORAGE_`.
+
+| Setting | Value |
+| --- | --- |
+| `BUCKET`, `ENDPOINT` | Private bucket name and HTTPS service URL. The app needs ListObjectsV2, HEAD, GET, PUT and DELETE. Startup verifies conditional writes. |
+| `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` | Set both as secrets. Use a dedicated key limited to the app's bucket and `assistant-files/` prefix. Signed links include the key ID. Disabling the old key during rotation invalidates its outstanding links. |
+| `REGION`, `PATH_STYLE` | Region defaults to `us-east-1`. Set `PATH_STYLE=1` if the bucket name goes in the path. |
+| `DOWNLOADS` | Defaults to `stream` through the app. Use `signed` only if the service honors attachment headers. Anyone with the link can download for five minutes, even after access is revoked. |
 
 ## Getting back in
 

@@ -34,6 +34,8 @@ export interface LinkedSurfaceElement {
   readonly name: string;
   readonly ifcClass: string;
   readonly kind: string;
+  /** Storey name it is contained in, or null. */
+  readonly storey?: string | null;
   /** World mm: [minX, minY, minZ, maxX, maxY, maxZ]. */
   readonly box: readonly [number, number, number, number, number, number];
   /** Plan hull, flat [x0, y0, x1, y1, …]. Absent: the box's footprint. */
@@ -55,6 +57,10 @@ export interface LinkedSurfaceSource {
    * the same content) is gridded once; absent, per source object.
    */
   readonly revision?: string;
+  /** Optional linked-model discipline carried from the host's linked index. */
+  readonly discipline?: string;
+  /** Optional storey elevations carried from the host's linked index. */
+  readonly storeys?: readonly { readonly name: string; readonly elevationMm: number }[];
 }
 
 export type SurfaceRole = "floor" | "ceiling" | "roof" | "structure";
