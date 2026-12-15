@@ -1926,6 +1926,38 @@ export interface UpdateKeynoteListOptions {
   readonly graphics?: SheetTableGraphics | null;
 }
 
+/** Options for creating a static, custom-rows schedule table (`source: { kind: "static" }`). */
+export interface StaticTableSpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly columns: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly align?: "left" | "center" | "right";
+    readonly widthMm?: number;
+  }[];
+  readonly rows: readonly Readonly<Record<string, string | number | boolean | null>>[];
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+
+/** Options for placing a multi-column CSI specification / general notes sheet block (`table: { kind: "spec_sheet" }`) onto a sheet. */
+export interface PlaceSpecSheetOptions {
+  readonly id?: string;
+  readonly title: string;
+  readonly columns?: 2 | 3 | 4;
+  readonly columnGapMm?: number;
+  readonly maxHeightMm?: number;
+  readonly widthMm?: number;
+  readonly textSize?: Measure;
+  readonly sections: readonly {
+    readonly code?: string;
+    readonly heading: string;
+    readonly paragraphs: readonly string[];
+  }[];
+  readonly graphics?: SheetTableGraphics;
+}
+
 /** Options for placing a live, model-driven legend table (`table: { kind: "legend" }`) onto a sheet. */
 export interface PlaceLegendOptions {
   readonly id?: string;
@@ -4448,6 +4480,82 @@ export const documents = {
       at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
       width: opts.width ? measureIn(opts.width, "mm") : 165,
       paragraphs,
+    });
+    return itemId;
+  },
+  /** Creates a static custom-rows schedule view (`source: { kind: "static" }`) that places on sheets, renders identically in SVG and PDF, and supports filtering/sorting/totals like any live schedule. */
+  staticTable(ctx: ScriptContext, spec: StaticTableSpec): string {
+    const viewId = spec.id ?? ctx.id("static-table");
+    const columns = spec.columns.map((c) => ({
+      id: c.key,
+      kind: "field" as const,
+      path: c.key,
+      heading: c.label,
+      ...(c.widthMm !== undefined ? { widthMm: c.widthMm } : {}),
+    }));
+    const definition: ScheduleDefinitionV2 = {
+      name: spec.name,
+      source: {
+        kind: "static",
+        columns: spec.columns.map((c) => ({
+          key: c.key,
+          label: c.label,
+          ...(c.align !== undefined ? { align: c.align } : {}),
+          ...(c.widthMm !== undefined ? { widthMm: c.widthMm } : {}),
+        })),
+        rows: spec.rows.map((r) => ({ ...r })),
+      },
+      columns,
+      filters: [],
+      sort: [],
+      groups: [],
+      grandTotals: false,
+      itemize: true,
+      presentation: { kind: "list" },
+      display: {
+        textSizeMm: 2.5,
+        emptyText: "—",
+        ...(spec.graphics ? { graphics: spec.graphics } : {}),
+      },
+      ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
+    };
+    ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
+  },
+  /** Places a multi-column CSI specification / general notes block (`table: { kind: "spec_sheet" }`) onto a sheet with deterministic auto-flow across 2–4 columns. */
+  placeSpecSheet(
+    ctx: ScriptContext,
+    sheetRef: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: PlaceSpecSheetOptions,
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeSpecSheet", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id("spec-sheet");
+    const columns = opts.columns ?? 3;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 2.0 }),
+      block: {
+        template: opts.title,
+        title: opts.title,
+        table: {
+          kind: "spec_sheet",
+          title: opts.title,
+          columns,
+          ...(opts.columnGapMm !== undefined ? { columnGapMm: opts.columnGapMm } : {}),
+          ...(opts.maxHeightMm !== undefined ? { maxHeightMm: opts.maxHeightMm } : {}),
+          ...(opts.widthMm !== undefined ? { widthMm: opts.widthMm } : {}),
+          sections: opts.sections.map((s) => ({
+            ...(s.code !== undefined ? { code: s.code } : {}),
+            heading: s.heading,
+            paragraphs: [...s.paragraphs],
+          })),
+          ...(opts.graphics !== undefined ? { graphics: opts.graphics } : {}),
+        },
+      },
     });
     return itemId;
   },
