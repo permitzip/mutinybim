@@ -122,6 +122,40 @@ export default defineScript({
 });
 ```
 
+## Linked wall receptacle
+
+Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
+
+Run it: `npm run example -- linked-wall-receptacle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-wall-receptacle.ts`](../../packages/bim-script/examples/linked-wall-receptacle.ts).
+
+```ts
+import { defineScript, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    // The Showcase partition already has a receptacle at its midpoint.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) / 4, y: wall.start.y + (wall.end.y - wall.start.y) / 4 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Place a wall-mounted duplex on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:duplex-receptacle@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.in(18) });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.report("Linked wall", { partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm });
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -4015,6 +4049,40 @@ export default defineScript({
     );
 
     ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Opening effective sill
+
+Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.
+
+Run it: `npm run example -- opening-effective-sill`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-effective-sill.ts`](../../packages/bim-script/examples/opening-effective-sill.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(260_000) });
+    const wall = building.wall(ctx, { level, from: p(0), to: p(6000), height: units.mm(2700), thickness: units.mm(200) });
+    const typeId = ctx.id("demo-inherited-sill");
+    ctx.edit({
+      type: "create_element_type", typeId, name: "Demo window: 1100 mm sill",
+      forKinds: ["opening"], values: { "opening.sill_mm": 1100 },
+    });
+    const spec = { wall, width: units.mm(900) };
+    building.window(ctx, { ...spec, id: "demo-sill-default", along: units.mm(1500), height: units.mm(1700) });
+    building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
+    // To see the refusal, change the inherited window height from 1500 to 1650 mm.
+    // The script stops without offering any edits: 1100 + 1650 > 2700 mm.
+    ctx.note({ publicNote: "Show how a default or inherited window sill changes wall fit." });
+    ctx.label("Fit windows using their default or inherited sill");
   },
 });
 ```

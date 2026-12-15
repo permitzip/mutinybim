@@ -26,6 +26,8 @@ const GOLDEN: Record<number, string> = {
   3: "7986d273d69ec2ad",
   // 4: Dynamic pack-contributed 2D plan symbol synthesis (`synthesizeSymbol` / `symbolConfig`), distinct RCP `:underlay:` layers + `underlayLowMm`.
   4: "7986d273d69ec2ad",
+  // 5: preserve wall cut segments by GlobalId.
+  5: "01dd6eea124648d7",
 };
 
 describe("IFC cut version", () => {

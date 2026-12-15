@@ -2750,6 +2750,7 @@ export function DrawingCanvas({ target, model, privatePartPositionPreview, histo
               {questions && floorPlanView && <QuestionPinsLayer model={model} view={floorPlanView} onOpen={questions.onOpen} focusedQuestionId={questions.focusedQuestionId ?? null} />}
               {modelEdit && modelView && placing && !tracing && (
                 <PlaceOnDrawingLayer
+                  backgrounds={backgrounds?.[modelView.view.id]}
                   model={model}
                   view={modelView}
                   spec={placing}
@@ -2762,6 +2763,7 @@ export function DrawingCanvas({ target, model, privatePartPositionPreview, histo
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && (
                 <ModelDrawingLayer
+                  backgrounds={backgrounds?.[modelView.view.id]}
                   model={model}
                   view={modelView}
                   bridge={modelEdit}

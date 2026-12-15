@@ -48,6 +48,7 @@ const DUPLEX: LibraryEntry = {
     familyName: "Receptacle, duplex",
     typeName: "20A 125V NEMA 5-20R",
     category: "electrical_device",
+    hosting: "wall_face",
     typeParams: [num("voltage", "Voltage", "v", { min: 0 }), num("rating", "Rating", "a", { min: 0 }), text("nema", "NEMA configuration")],
     typeValues: { voltage: 120, rating: 20, nema: "5-20R" },
     instanceParams: [text("circuit", "Circuit"), num("load", "Load", "va", { min: 0, default: 180 }), { name: "gfci", label: "GFCI", kind: "boolean", default: false }],
@@ -73,6 +74,7 @@ const JBOX: LibraryEntry = {
     familyName: "Junction box",
     typeName: '4" square',
     category: "electrical_device",
+    hosting: "wall_face",
     typeParams: [length("size", "Size"), length("depth", "Depth"), num("voltage", "Voltage", "v", { min: 0 })],
     typeValues: { size: 4 * IN, depth: 2.125 * IN, voltage: 120 },
     instanceParams: [text("circuit", "Circuit"), text("serves", "Serves")],
@@ -93,6 +95,7 @@ const PANEL: LibraryEntry = {
     familyName: "Panelboard, surface",
     typeName: "225A 208Y/120V 42 circuit",
     category: "electrical_equipment",
+    hosting: "wall_face",
     typeParams: [
       length("width", "Width"),
       length("height", "Height"),

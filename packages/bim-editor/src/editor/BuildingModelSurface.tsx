@@ -5418,6 +5418,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       ? `${travelViewOpen ? 'live-travel' : privatePositionTargetKey}:${selection.element.id}`
                       : undefined}
                     projectId={projectId}
+                    backgrounds={backgrounds?.[openView?.id ?? sheetModelView ?? '']}
                     onPartPositionPreview={previewPositionForDrawing}
                     travelViewOpen={travelViewOpen}
                     equipmentParameters={equipmentLibrary.parameters}

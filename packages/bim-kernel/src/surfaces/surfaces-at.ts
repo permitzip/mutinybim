@@ -38,9 +38,13 @@ export interface LinkedSurfaceElement {
   readonly box: readonly [number, number, number, number, number, number];
   /** Plan hull, flat [x0, y0, x1, y1, …]. Absent: the box's footprint. */
   readonly hull?: readonly number[];
+  /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
+  readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
 }
 
 export interface LinkedSurfaceSource {
+  /** Stable across revisions of a linked file. */
+  readonly linkId?: string;
   readonly modelId: string;
   readonly label: string;
   readonly elements: readonly LinkedSurfaceElement[];

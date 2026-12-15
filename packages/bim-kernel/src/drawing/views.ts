@@ -1174,7 +1174,7 @@ function drawPlan(
     if (topZ !== undefined && Number.isFinite(maxRunNear)) {
       return topZ < maxRunNear - 1;
     }
-    if (el.host?.kind === "wall_face") return false;
+    if (el.host?.kind === "wall_face" || el.host?.kind === "linked_wall_face") return false;
     return (el.offsetMm ?? 0) < 2000 && (topZ === undefined || topZ < floor + 2200);
   };
   const drawPartList = (list: typeof deferredParts, occlude?: { readonly index: FaceIndex; readonly top: ReadonlyMap<string, number> }): number => {
