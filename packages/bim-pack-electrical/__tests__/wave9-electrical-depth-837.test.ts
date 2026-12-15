@@ -264,7 +264,7 @@ describe("Wave 9 #837 — compact & multi-sheet SLD for 55-node multifamily serv
 });
 
 describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint", () => {
-  it("lists SER and SEU (NEC 2023 §338) with 5×D inner-edge / 5.5×D centerline bend radius and null OD", () => {
+  it("keeps SER and SEU bend radii unknown without verified cable dimensions", () => {
     expect(CONDUIT_TYPES).toEqual(["emt", "rmc", "imc", "pvc", "fmc", "ser", "seu"]);
 
     for (const t of ["ser", "seu"] as const) {
@@ -278,42 +278,46 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
 
     // NEC 2023 Ch. 9 Table 2: 2" EMT (other bends) = 12" = 304.8 mm centerline.
     expect(racewayMinBendRadiusMm({ shape: "conduit", tradeSizeMm: 2 * IN, conduitType: "emt" }, "other")).toBeCloseTo(304.8, 3);
-    // NEC 2023 §338.24: 1" SER inner edge = 5 × 1" = 5" (127.0 mm), centerline R_cl = 5.5 × 1" = 5.5" = 139.7 mm.
-    const ser1CenterlineMm = racewayMinBendRadiusMm({ shape: "conduit", tradeSizeMm: 1 * IN, conduitType: "ser" });
-    expect(ser1CenterlineMm).toBeCloseTo(139.7, 3);
-    expect((ser1CenterlineMm ?? 0) - 0.5 * (1 * IN)).toBeCloseTo(127.0, 3);
-    // NEC 2023 §338.24: 2" SEU inner edge = 5 × 2" = 10" (254.0 mm), centerline R_cl = 5.5 × 2" = 11" = 279.4 mm.
-    const seu2CenterlineMm = racewayMinBendRadiusMm({ shape: "conduit", tradeSizeMm: 2 * IN, conduitType: "seu" });
-    expect(seu2CenterlineMm).toBeCloseTo(279.4, 3);
-    expect((seu2CenterlineMm ?? 0) - 0.5 * (2 * IN)).toBeCloseTo(254.0, 3);
+    // FMC is a raceway. Missing OD must not disable its trade-size table lookup.
+    expect(racewayMinBendRadiusMm({ shape: "conduit", tradeSizeMm: IN, conduitType: "fmc" })).toBeCloseTo(6 * IN, 3);
   });
 
-  it("routes 1\" SER with 5.5×D centerline bend radius, refuses undersized swap_fitting, and exempts SER from raceway 360° pull-box limit", () => {
-    const ser1: RunSize = { shape: "conduit", tradeSizeMm: 1 * IN, conduitType: "ser" };
-    const emt2: RunSize = { shape: "conduit", tradeSizeMm: 2 * IN, conduitType: "emt" };
-    const m = runCmd(emptySite(), {
-      type: "route_run",
-      idPrefix: "ser1",
-      levelId: "lvl-1",
-      domain: "conduit",
-      size: ser1,
-      system: POWER,
-      elevationMm: 9 * FT,
-      points: [
-        { x: 0, y: 0 },
-        { x: 15 * FT, y: 0 },
-        { x: 15 * FT, y: 10 * FT },
-      ],
-    });
-    const bends = Object.values(m.elements).filter((e): e is RunFitting => e.kind === "run_fitting");
-    expect(bends).toHaveLength(1);
-    expect(bends[0]?.params?.["r_over_w"]).toBeCloseTo(5.5, 3);
+  it("routes straight cable but refuses an unverifiable bend even with an explicit radius ratio", () => {
+    for (const conduitType of ["ser", "seu"] as const) {
+      const size: RunSize = { shape: "conduit", tradeSizeMm: IN, conduitType };
+      expect(racewayMinBendRadiusMm(size)).toBeNull();
+      expect(conduitBendRadiusIssue(size, { r_over_w: 5.5 })).toMatch(/verified cable outside diameter.*NEC 2023 §338\.24/);
+      expect(conduitBendRadiusIssue(size, { r_over_w: 40 })).toMatch(/verified cable outside diameter/);
+      const straight: Extract<Command, { type: "route_run" }> = {
+        type: "route_run",
+        idPrefix: conduitType,
+        levelId: "lvl-1",
+        domain: "conduit",
+        size,
+        system: POWER,
+        elevationMm: 9 * FT,
+        points: [{ x: 0, y: 0 }, { x: 15 * FT, y: 0 }],
+      };
+      const model = runCmd(emptySite(), straight);
+      expect(Object.values(model.elements).filter((el) => el.kind === "run_segment")).toHaveLength(1);
+      const bend = withPackSet(ALL, () =>
+        executeCommand(emptySite(), { ...straight, points: [...straight.points, { x: 15 * FT, y: 10 * FT }] }),
+      );
+      expect(bend.ok).toBe(false);
+      if (!bend.ok) {
+        expect(bend.error.code).toBe("profile_incompatible");
+        expect(bend.error.message).toMatch(/verified cable outside diameter/);
+      }
+    }
+  });
 
-    // Plain-language bend radius refusal cites NEC 2023 Ch. 9 Table 2 / §338.24 (centerline R_cl = 5.5×D).
-    expect(conduitBendRadiusIssue(emt2, { r_over_w: 4 })).toMatch(/(?:1'-0"|12").*NEC 2023 Ch\. 9 Table 2/);
-    expect(conduitBendRadiusIssue(ser1, { r_over_w: 3 })).toMatch(/(?:5 1\/2"|5\.5").*NEC 2023 §338\.24/);
-    expect(conduitBendRadiusIssue(ser1, { r_over_w: 5 })).toMatch(/5 1\/2"|5\.5"/);
-    expect(conduitBendRadiusIssue(ser1, { r_over_w: 5 })).toMatch(/NEC 2023 §338\.24/);
+  it("checks existing SE cable bends on swap and preserves the raceway-only 360° limit", () => {
+    const ser1: RunSize = { shape: "conduit", tradeSizeMm: IN, conduitType: "ser" };
+    const emt2: RunSize = { shape: "conduit", tradeSizeMm: 2 * IN, conduitType: "emt" };
+    expect(conduitBendRadiusIssue(emt2, { r_over_w: 4 })).toBe('2" EMT bend radius 8" is below minimum 12" per NEC 2023 Ch. 9 Table 2');
+    expect(conduitBendRadiusIssue(emt2, { r_over_w: 4 }, "metric")).toBe(
+      "EMT (metric designator 53) bend radius 203.2 mm is below minimum 304.8 mm per NEC 2023 Ch. 9 Table 2",
+    );
 
     // Dedicated SE cable bend family carries no raceway-only 360° pull-box runTurnLimit.
     const cableRow = CONDUIT_FITTINGS.find((r) => r.family.id === "conduit.cable_bend");
@@ -342,21 +346,28 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
     expect(emtSwap.ok).toBe(false);
     if (!emtSwap.ok) {
       expect(emtSwap.error.code).toBe("profile_incompatible");
-      expect(emtSwap.error.message).toMatch(/(?:1'-0"|12").*NEC 2023 Ch\. 9 Table 2/);
+      expect(emtSwap.error.message).toContain('2" EMT bend radius 2" is below minimum 12" per NEC 2023 Ch. 9 Table 2');
     }
 
-    // swap_fitting with { r_over_w: 5 } (4.5×D inner-edge < 5×D) on 1" SER is also refused citing NEC 2023 §338.24.
-    const serSwap = withPackSet(ALL, () =>
-      executeCommand(m, { type: "swap_fitting", fittingId: bends[0]!.id, family: "conduit.bend", params: { r_over_w: 5 } }),
-    );
-    expect(serSwap.ok).toBe(false);
-    if (!serSwap.ok) {
-      expect(serSwap.error.code).toBe("profile_incompatible");
-      expect(serSwap.error.message).toMatch(/(?:5 1\/2"|5\.5").*NEC 2023 §338\.24/);
+    // A saved cable bend may predate the diameter check. Both families must reject it.
+    const legacyElbow: RunFitting = { ...emtElbow, ports: emtElbow.ports.map((port) => ({ ...port, size: ser1 })) };
+    const legacy = { ...emtModel, elements: { ...emtModel.elements, [legacyElbow.id]: legacyElbow } };
+    for (const family of ["conduit.bend", "conduit.cable_bend"]) {
+      const serSwap = withPackSet(ALL, () =>
+        executeCommand(legacy, { type: "swap_fitting", fittingId: legacyElbow.id, family, params: { r_over_w: 5.5 } }),
+      );
+      expect(serSwap.ok).toBe(false);
+      if (!serSwap.ok) {
+        expect(serSwap.error.code).toBe("profile_incompatible");
+        expect(serSwap.error.message).toMatch(/verified cable outside diameter.*NEC 2023 §338\.24/);
+      }
     }
 
-    // (b) Routing a 1" SER cable with 450° (>360°) total turns is NOT refused by the raceway-only 360° pull-box rule,
-    // while 2" EMT along the same 450° path is still refused.
+    // Test the turn-limit policy separately from bend placement, which requires a verified OD.
+    const turnLimit = CONDUIT_FITTINGS.find((row) => row.family.id === "conduit.bend")?.runTurnLimit;
+    expect(turnLimit?.appliesTo?.(ser1)).toBe(false);
+    expect(turnLimit?.appliesTo?.({ ...ser1, conduitType: "seu" })).toBe(false);
+    expect(turnLimit?.appliesTo?.(emt2)).toBe(true);
     const pts450 = [
       [0, 0],
       [20, 0],
@@ -366,19 +377,6 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
       [10, 5],
       [10, 15],
     ].map(([x, y]) => ({ x: (x ?? 0) * FT, y: (y ?? 0) * FT }));
-
-    const ser450 = runCmd(emptySite(), {
-      type: "route_run",
-      idPrefix: "ser450",
-      levelId: "lvl-1",
-      domain: "conduit",
-      size: ser1,
-      system: POWER,
-      elevationMm: 9 * FT,
-      points: pts450,
-    });
-    const ser450Bends = Object.values(ser450.elements).filter((e): e is RunFitting => e.kind === "run_fitting" && e.fittingType === "elbow");
-    expect(ser450Bends).toHaveLength(5);
 
     const emt450 = withPackSet(ALL, () =>
       executeCommand(emptySite(), {
@@ -398,7 +396,30 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
     }
   });
 
-  it("electrical.conduit_products script read returns Ch. 9 Table 2 radii for EMT and NEC 2023 §338.24 radii for SER/SEU", () => {
+  it("reports the pull-point angle limit only for raceways, including in mixed catalogs", () => {
+    const read = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.conduit_products")!;
+    const site = emptySite();
+    for (const type of ["ser", "seu"]) {
+      expect(read.run(site, { type })).toMatchObject({
+        maxBendsDeg: null,
+        source: expect.stringContaining("360° raceway limit does not apply"),
+        products: [{ type, maxBendsDeg: null }],
+      });
+    }
+    const emt = { type: "emt", maxBendsDeg: 360 };
+    expect(read.run(site, { type: "emt" })).toMatchObject({ maxBendsDeg: 360, products: [emt] });
+    expect(read.run(site, {})).toMatchObject({
+      maxBendsDeg: 360,
+      source: expect.stringContaining("360° limit applies only to raceways"),
+      products: expect.arrayContaining([
+        expect.objectContaining(emt),
+        expect.objectContaining({ type: "ser", maxBendsDeg: null }),
+        expect.objectContaining({ type: "seu", maxBendsDeg: null }),
+      ]),
+    });
+  });
+
+  it("electrical.conduit_products script read returns Ch. 9 Table 2 radii for EMT and null radii for SER/SEU without outside diameters", () => {
     const read = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.conduit_products");
     expect(read).toBeDefined();
 
@@ -429,10 +450,11 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
       expect(cableRes.products[0]?.bendRadiusSource).toBe("NEC 2023 §338.24");
       expect(cableRes.source).toMatch(/NEC 2023 §338\.24/);
       expect(cableRes.source).not.toMatch(/Chapter 9 Table 2/);
+      expect(cableRes.source).toContain("Bend radii are unknown without a verified cable outside diameter");
       const row1 = cableRes.products[0]?.sizes.find((s) => s.inches === 1);
       const row2 = cableRes.products[0]?.sizes.find((s) => s.inches === 2);
-      expect(row1?.bendRadiusMm).toEqual({ oneShot: 139.7, other: 139.7 });
-      expect(row2?.bendRadiusMm).toEqual({ oneShot: 279.4, other: 279.4 });
+      expect(row1?.bendRadiusMm).toEqual({ oneShot: null, other: null });
+      expect(row2?.bendRadiusMm).toEqual({ oneShot: null, other: null });
     }
   });
 
@@ -440,7 +462,7 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
     const emt2: RunSize = { shape: "conduit", tradeSizeMm: 2 * IN, conduitType: "emt" };
     const ser1: RunSize = { shape: "conduit", tradeSizeMm: 1 * IN, conduitType: "ser" };
 
-    let m = runCmd(emptySite(), {
+    const m = runCmd(emptySite(), {
       type: "route_run",
       idPrefix: "emt2",
       levelId: "lvl-1",
@@ -454,20 +476,6 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
         { x: 20 * FT, y: 10 * FT },
       ],
     });
-    m = runCmd(m, {
-      type: "route_run",
-      idPrefix: "ser1",
-      levelId: "lvl-1",
-      domain: "conduit",
-      size: ser1,
-      system: POWER,
-      elevationMm: 8 * FT,
-      points: [
-        { x: 0, y: 2000 },
-        { x: 15 * FT, y: 2000 },
-        { x: 15 * FT, y: 12 * FT },
-      ],
-    });
 
     const runLint = (model: ModelState) =>
       withPackSet(ALL, () => {
@@ -479,10 +487,15 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
     // Compliant freshly-routed bends pass with zero conduit-bend-radius findings.
     expect(runLint(m).filter((f) => f.rule === "conduit-bend-radius")).toHaveLength(0);
 
-    // Tighten both elbows below NEC minimums and inject an unlisted 6" EMT segment.
+    // Tighten the EMT elbow and inject a saved nominal SER bend plus an unlisted EMT segment.
     const elbows = Object.values(m.elements).filter((e): e is RunFitting => e.kind === "run_fitting" && e.fittingType === "elbow");
     const emtElbow = elbows.find((e) => e.ports[0]?.size.shape === "conduit" && e.ports[0].size.conduitType === "emt")!;
-    const serElbow = elbows.find((e) => e.ports[0]?.size.shape === "conduit" && e.ports[0].size.conduitType === "ser")!;
+    const serElbow: RunFitting = {
+      ...emtElbow,
+      id: asElementId("saved-ser-bend"),
+      ports: emtElbow.ports.map((port) => ({ ...port, size: ser1 })),
+      params: { r_over_w: 5.5 },
+    };
     const firstSeg = Object.values(m.elements).find((e): e is RunSegment => e.kind === "run_segment")!;
 
     const badModel: ModelState = {
@@ -490,7 +503,7 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
       elements: {
         ...m.elements,
         [emtElbow.id]: { ...emtElbow, params: { ...(emtElbow.params ?? {}), r_over_w: 4 } }, // 8" = 203.2 mm < 12" (304.8 mm)
-        [serElbow.id]: { ...serElbow, params: { ...(serElbow.params ?? {}), r_over_w: 3 } }, // 3" = 76.2 mm < 5.5" (139.7 mm)
+        [serElbow.id]: serElbow,
         "seg-bad-size": {
           ...firstSeg,
           id: asElementId("seg-bad-size"),
@@ -506,14 +519,19 @@ describe("Wave 9 #837 — SER/SEU cable routing & NEC conduit bend-radius lint",
     expect(bendErrors.every((f) => f.severity === "error")).toBe(true);
 
     const emtFinding = bendErrors.find((f) => f.elementIds.includes(emtElbow.id));
-    expect(emtFinding?.message).toMatch(/1'-0"|12"/);
-    expect(emtFinding?.message).toMatch(/NEC 2023 Ch\. 9 Table 2/);
+    expect(emtFinding?.message).toBe('2" EMT bend radius 8" is below minimum 12" per NEC 2023 Ch. 9 Table 2');
     expect(emtFinding?.fix?.tool).toBe("bim_run_script");
+    expect(emtFinding?.fix?.hint).toBe('swap_fitting with r_over_w >= 6 (12" per NEC 2023 Ch. 9 Table 2)');
+
+    const metricFinding = runLint({ ...badModel, settings: { ...badModel.settings, unitSystem: "metric" } })
+      .find((f) => f.rule === "conduit-bend-radius" && f.elementIds.includes(emtElbow.id));
+    expect(metricFinding?.message).toBe("EMT (metric designator 53) bend radius 203.2 mm is below minimum 304.8 mm per NEC 2023 Ch. 9 Table 2");
+    expect(metricFinding?.fix?.hint).toBe("swap_fitting with r_over_w >= 6 (304.8 mm per NEC 2023 Ch. 9 Table 2)");
 
     const serFinding = bendErrors.find((f) => f.elementIds.includes(serElbow.id));
-    expect(serFinding?.message).toMatch(/5 1\/2"|5\.5"/);
+    expect(serFinding?.message).toMatch(/cannot be verified without the cable outside diameter/);
     expect(serFinding?.message).toMatch(/NEC 2023 §338\.24/);
-    expect(serFinding?.fix?.tool).toBe("bim_run_script");
+    expect(serFinding?.fix).toBeUndefined();
 
     const sizeWarnings = findings.filter((f) => f.rule === "conduit-size-unlisted");
     expect(sizeWarnings).toHaveLength(1);

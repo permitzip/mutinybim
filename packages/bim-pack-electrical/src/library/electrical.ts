@@ -43,15 +43,19 @@ function letter(t: string, size = 90): SymbolPrimitive {
   return { kind: "text", at: [0, 0], text: t, heightMm: size };
 }
 
-/** A wall-mounted cabinet sitting 300 mm up, front face on the insertion line (like the 208 V panelboard): outer tub, front trim bezel, recessed door, flush latch handle, phenolic nameplate, and flush top/bottom conduit knockouts (exact [0, depth] x [300, 300 + height] AABB). */
+/**
+ * Wall-mounted cabinet 300 mm up, back at y = 0. As on the 208 V panelboard,
+ * the front 12 mm (+Y) hold the trim, door and hardware. The two 8 mm hubs
+ * count toward the nominal height so IFC and wall placement keep the same bounds.
+ */
 const CABINET: Pick<PartTypeDefinition, "geometry" | "symbol" | "hosting"> = {
   hosting: "wall_face",
   geometry: [
-    { kind: "box", center: [0, { param: "depth", scale: 0.5, add: 6 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), { param: "depth", add: -12 }, p("height")], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
-    { kind: "box", center: [0, 8, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), 8, p("height")], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
-    { kind: "box", center: [0, 3, { param: "height", scale: 0.5, add: 300 }], size: [{ param: "width", scale: 0.84 }, 4, { param: "height", scale: 0.88 }], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
-    { kind: "box", center: [{ param: "width", scale: 0.36 }, 1.5, { param: "height", scale: 0.5, add: 300 }], size: [16, 3, 64], material: ELECTRICAL_MATERIAL.emtConduit },
-    { kind: "box", center: [0, 1.5, { param: "height", scale: 0.86, add: 300 }], size: [{ param: "width", scale: 0.42 }, 3, 28] },
+    { kind: "box", center: [0, { param: "depth", scale: 0.5, add: -6 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), { param: "depth", add: -12 }, { param: "height", add: -16 }], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
+    { kind: "box", center: [0, { param: "depth", add: -11 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), 2, { param: "height", add: -16 }], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
+    { kind: "box", center: [0, { param: "depth", add: -8 }, { param: "height", scale: 0.5, add: 300 }], size: [{ param: "width", scale: 0.84 }, 4, { param: "height", scale: 0.88 }], material: ELECTRICAL_MATERIAL.switchgearAnsi61 },
+    { kind: "box", center: [{ param: "width", scale: 0.36 }, { param: "depth", add: -3 }, { param: "height", scale: 0.5, add: 300 }], size: [16, 6, 64], material: ELECTRICAL_MATERIAL.emtConduit },
+    { kind: "box", center: [0, { param: "depth", add: -4.5 }, { param: "height", scale: 0.86, add: 300 }], size: [{ param: "width", scale: 0.42 }, 3, 28] },
     { kind: "cylinder", center: [0, half("depth"), { param: "height", add: 296 }], radius: 24, height: 8, axis: "z", material: ELECTRICAL_MATERIAL.emtConduit },
     { kind: "cylinder", center: [0, half("depth"), 304], radius: 24, height: 8, axis: "z", material: ELECTRICAL_MATERIAL.emtConduit },
   ],

@@ -399,7 +399,7 @@ export const MECHANICAL_DETAIL_ASSEMBLIES: readonly DetailAssemblyDef[] = [
       {
         id: "note-anchor",
         kind: "text_note",
-        at: { x: 880, y: 980 },
+        at: { x: 1040, y: 980 },
         width: 52,
         text: "UL-LISTED CONCRETE EXPANSION ANCHOR IN SLAB",
         leader: { x: 818, y: 890 },
@@ -407,7 +407,7 @@ export const MECHANICAL_DETAIL_ASSEMBLIES: readonly DetailAssemblyDef[] = [
       {
         id: "note-rod",
         kind: "text_note",
-        at: { x: 880, y: 640 },
+        at: { x: 1040, y: 640 },
         width: 54,
         text: "3/8\" MIN. GALV. THREADED ROD AT 8'-0\" O.C. MAX. PER SMACNA TABLE 5-1",
         leader: { x: 818, y: 560 },
@@ -415,7 +415,7 @@ export const MECHANICAL_DETAIL_ASSEMBLIES: readonly DetailAssemblyDef[] = [
       {
         id: "note-strut",
         kind: "text_note",
-        at: { x: 880, y: 260 },
+        at: { x: 1040, y: 260 },
         width: 54,
         text: "1-5/8\" X 1-5/8\" 12 GA. GALV. STRUT W/ DOUBLE NUTS & RIGID INSUL. SADDLE",
         leader: { x: 780, y: 165 },

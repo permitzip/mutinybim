@@ -1,6 +1,7 @@
-import { lengthText, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { fineLengthText, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
-import { conduitSizeIssue, conduitTradeInches, racewayBendCodeCitation, racewayMinBendRadiusMm, type ConduitBendMethod } from "../conduit/products";
+import { undersizedBendMessage } from "../conduit/fittings";
+import { conduitProduct, conduitSizeIssue, racewayBendCodeCitation, racewayMinBendRadiusMm, type ConduitBendMethod } from "../conduit/products";
 
 function runPointAt(ctx: RuleContext, el: RunFitting | RunSegment) {
   const pt =
@@ -21,7 +22,7 @@ function numericParam(params: Readonly<Record<string, number | string>> | undefi
  * Conduit and Type SER/SEU service-entrance cable lint rules:
  * - `conduit-bend-radius` (error): flags conduit/SE cable elbows whose
  *   centerline bend radius falls below NEC 2023 Ch. 9 Table 2 (raceways) or
- *   NEC 2023 §338.24 (5×D inner-edge = 5.5×D centerline radius for Type SER/SEU).
+ *   NEC 2023 §338.24, or whose cable outside diameter is unknown.
  * - `conduit-size-unlisted` (warning): flags conduit/SE cable segments using an
  *   unlisted trade size for their product type.
  */
@@ -31,7 +32,7 @@ export const conduitRules: readonly RuleDef[] = [
     version: 1,
     pack: "electrical",
     severity: "error",
-    title: "Conduit or SE cable elbow bend radius below NEC minimum",
+    title: "Conduit or SE cable bend radius below minimum or unverifiable",
     scope: "element",
     kinds: ["run_fitting"],
     run: (ctx: RuleContext, el: BimElement) => {
@@ -44,19 +45,28 @@ export const conduitRules: readonly RuleDef[] = [
       const params = el.params ?? resolveFitting(sys, el)?.params;
       const method: ConduitBendMethod = params?.["method"] === "one_shot" ? "one_shot" : "other";
       const minRadiusMm = racewayMinBendRadiusMm(size, method);
-      if (minRadiusMm === null) return;
+      if (minRadiusMm === null) {
+        if (conduitProduct(size.conduitType)?.isCable) {
+          ctx.emit({
+            rule: "conduit-bend-radius",
+            severity: "error",
+            elementIds: [el.id],
+            at: runPointAt(ctx, el),
+            message: clip(`${size.conduitType.toUpperCase()} bend radius cannot be verified without the cable outside diameter (${racewayBendCodeCitation(size.conduitType)}). Check the cable data sheet.`),
+          });
+        }
+        return;
+      }
 
       const explicitMm = numericParam(params, "radius_mm") ?? numericParam(params, "radiusMm");
       const rOverW = numericParam(params, "r_over_w");
       const actualRadiusMm = explicitMm ?? (rOverW !== null && rOverW > 0 ? rOverW * size.tradeSizeMm : null);
       if (actualRadiusMm === null || actualRadiusMm >= minRadiusMm - 0.5) return;
 
-      const units = unitSystemOf(ctx.model);
       const cite = racewayBendCodeCitation(size.conduitType);
-      const tradeIn = conduitTradeInches(size.tradeSizeMm);
-      const label = `${tradeIn !== null ? `${tradeIn}"` : lengthText(size.tradeSizeMm, units)} ${size.conduitType.toUpperCase()}`;
+      const units = unitSystemOf(ctx.model);
       const minRatio = Math.ceil((minRadiusMm / size.tradeSizeMm) * 100) / 100;
-      const msg = `${label} bend radius ${lengthText(actualRadiusMm, units)} is below minimum ${lengthText(minRadiusMm, units)} per ${cite}`;
+      const msg = undersizedBendMessage(size, actualRadiusMm, minRadiusMm, units);
 
       ctx.emit({
         rule: "conduit-bend-radius",
@@ -66,7 +76,7 @@ export const conduitRules: readonly RuleDef[] = [
         message: clip(msg),
         fix: {
           tool: "bim_run_script",
-          hint: clip(`swap_fitting with r_over_w >= ${minRatio} (${lengthText(minRadiusMm, units)} per ${cite})`, 120),
+          hint: clip(`swap_fitting with r_over_w >= ${minRatio} (${fineLengthText(minRadiusMm, units)} per ${cite})`, 120),
         },
       });
     },

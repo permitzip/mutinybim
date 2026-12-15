@@ -114,15 +114,16 @@ const PANEL: LibraryEntry = {
       num("aic", "Short-circuit rating", "a", { min: 0, default: 10000 }),
     ],
     connectors: [power("feeder", p("height"), p("voltage"), 3, 0)],
-    // Multi-primitive enclosure geometry: outer tub, front trim bezel, recessed door on y = 0, latch handle, phenolic nameplate, and top/bottom hub bosses (AABB delta <= 10 mm).
+    // The back sits on the wall at y = 0. Reserve the front 12 mm (+Y) for the trim,
+    // door and hardware and 8 mm at each end for hubs inside the nominal envelope.
     geometry: [
-      { kind: "box", center: [0, { param: "depth", scale: 0.5, add: 6 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), { param: "depth", add: -12 }, p("height")] },
-      { kind: "box", center: [0, 8, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), 8, p("height")] },
-      { kind: "box", center: [0, 2, { param: "height", scale: 0.5, add: 300 }], size: [{ param: "width", scale: 0.84 }, 4, { param: "height", scale: 0.88 }] },
-      { kind: "box", center: [{ param: "width", scale: 0.36 }, -3, { param: "height", scale: 0.5, add: 300 }], size: [16, 6, 64] },
-      { kind: "box", center: [0, -1.5, { param: "height", scale: 0.86, add: 300 }], size: [{ param: "width", scale: 0.42 }, 3, 28] },
-      { kind: "cylinder", center: [0, half("depth"), { param: "height", add: 304 }], radius: 24, height: 8, axis: "z" },
-      { kind: "cylinder", center: [0, half("depth"), 296], radius: 24, height: 8, axis: "z" },
+      { kind: "box", center: [0, { param: "depth", scale: 0.5, add: -6 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), { param: "depth", add: -12 }, { param: "height", add: -16 }] },
+      { kind: "box", center: [0, { param: "depth", add: -11 }, { param: "height", scale: 0.5, add: 300 }], size: [p("width"), 2, { param: "height", add: -16 }] },
+      { kind: "box", center: [0, { param: "depth", add: -8 }, { param: "height", scale: 0.5, add: 300 }], size: [{ param: "width", scale: 0.84 }, 4, { param: "height", scale: 0.88 }] },
+      { kind: "box", center: [{ param: "width", scale: 0.36 }, { param: "depth", add: -3 }, { param: "height", scale: 0.5, add: 300 }], size: [16, 6, 64] },
+      { kind: "box", center: [0, { param: "depth", add: -4.5 }, { param: "height", scale: 0.86, add: 300 }], size: [{ param: "width", scale: 0.42 }, 3, 28] },
+      { kind: "cylinder", center: [0, half("depth"), { param: "height", add: 296 }], radius: 24, height: 8, axis: "z" },
+      { kind: "cylinder", center: [0, half("depth"), 304], radius: 24, height: 8, axis: "z" },
     ],
     symbol: [
       { kind: "rect", center: [0, half("depth")], size: [p("width"), p("depth")], fill: "mask", pen: "medium", minPaperMm: 4.5 },

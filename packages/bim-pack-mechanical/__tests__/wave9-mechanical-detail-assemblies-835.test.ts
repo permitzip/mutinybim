@@ -78,6 +78,23 @@ describe("Wave 9 #835.2 — Mechanical SMACNA detail assemblies", () => {
     });
   });
 
+  it("keeps hanger callouts outside the slab hatch with the anchor leader inside", () => {
+    const hanger = MECHANICAL_DETAIL_ASSEMBLIES.find((a) => a.id === "mechanical.duct_trapeze_hanger");
+    const slab = hanger?.items.find((item) => item.id === "slab");
+    if (slab?.kind !== "region") throw new Error("Missing slab");
+    const right = Math.max(...slab.points.map((point) => point.x));
+    for (const id of ["note-anchor", "note-rod", "note-strut"]) {
+      const note = hanger?.items.find((item) => item.id === id);
+      if (note?.kind !== "text_note") throw new Error("Missing " + id);
+      expect(note.at.x).toBeGreaterThan(right);
+      expect(note.leader?.x).toBeLessThan(right);
+      if (id === "note-anchor") {
+        expect(note.leader?.y).toBeGreaterThan(Math.min(...slab.points.map((point) => point.y)));
+        expect(note.leader?.y).toBeLessThan(Math.max(...slab.points.map((point) => point.y)));
+      }
+    }
+  });
+
   it("executes all 6 assemblies cleanly through executeCommand into real detail views", () => {
     withPackSet(packSet, () => {
       let model = emptyModel();

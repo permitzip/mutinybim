@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   DETAIL_ASSEMBLY_POINT,
   asRevision,
+  buildSheetSceneFor,
   commandSchema,
   executeCommand,
   sheetDrawingArea,
@@ -25,7 +26,7 @@ import {
   BUILTIN_SPEC_SHEET_ELECTRICAL_ID,
   BUILTIN_SPEC_SHEET_MECHANICAL_ID,
 } from '@permitzip/bim-library'
-import { SheetContentLibraryDialog } from '../src/editor/views-sheets/SheetContentLibraryDialog'
+import { SheetContentLibraryDialog, buildSheetContentPlacementBatch, collectSheetContentEntries } from '../src/editor/views-sheets/SheetContentLibraryDialog'
 
 beforeAll(() => {
   if (typeof globalThis.PointerEvent === 'undefined') {
@@ -239,6 +240,55 @@ describe('Wave 9 #835.4 — SheetContentLibraryDialog', () => {
     // End-to-end execution through real bim-kernel commandSchema + executeCommand
     const executed = withPackSet(TEST_PACK_SET, () => executeCommand(model, commandSchema.parse(batch)))
     expect(executed.ok).toBe(true)
+  })
+
+  it('keeps repeated placements clear of the printed legend and the earlier batch', () => {
+    const { model, sheet } = makeModelWithSheet()
+    const entries = collectSheetContentEntries(model)
+    const legend = entries.find((e) => e.id === BUILTIN_LEGEND_MECHANICAL_ID)
+    const spec = entries.find((e) => e.id === BUILTIN_SPEC_SHEET_MECHANICAL_ID)
+    if (!legend || !spec) throw new Error('missing library entries')
+
+    const first = buildSheetContentPlacementBatch(sheet, model, [legend, spec], (prefix) => prefix + '-1')
+    if (!first) throw new Error('expected first placement')
+    const placed = executeCommand(model, commandSchema.parse(first.command))
+    if (!placed.ok) throw new Error(placed.error.message)
+    const second = buildSheetContentPlacementBatch(sheet, placed.model, [spec], (prefix) => prefix + '-2')
+    if (!second) throw new Error('expected second placement')
+    const again = executeCommand(placed.model, commandSchema.parse(second.command))
+    if (!again.ok) throw new Error(again.error.message)
+
+    const area = sheetDrawingArea(sheet)
+    const boxes = Object.values(buildSheetSceneFor(again.model, sheet.id, { projectName: '' }).itemBounds ?? {})
+    expect(boxes).toHaveLength(3)
+    for (const [i, box] of boxes.entries()) {
+      expect(box.x + box.w).toBeLessThanOrEqual(area.max.x)
+      expect(box.y + box.h).toBeLessThanOrEqual(area.max.y)
+      for (const other of boxes.slice(i + 1)) {
+        expect(box.x + box.w <= other.x || other.x + other.w <= box.x ||
+          box.y + box.h <= other.y || other.y + other.h <= box.y).toBe(true)
+      }
+    }
+  })
+
+  it('refuses the whole selection when existing drawings occupy the sheet', () => {
+    const { model, sheet } = makeModelWithSheet()
+    const area = sheetDrawingArea(sheet)
+    const full = executeCommand(model, commandSchema.parse({
+      type: 'add_drawing_item', itemId: 'reserved', ownerId: sheet.id, shape: 'rect', points: [area.min, area.max],
+    }))
+    if (!full.ok) throw new Error(full.error.message)
+    const submit = jest.fn()
+    const onPlaced = jest.fn()
+    render(
+      <SheetContentLibraryDialog sheet={sheet} model={full.model} submit={submit} onClose={jest.fn()} onPlaced={onPlaced} />,
+    )
+    fireEvent.click(screen.getByTestId(`sheet-content-check-${BUILTIN_SPEC_SHEET_MECHANICAL_ID}`))
+    fireEvent.click(screen.getByTestId(`sheet-content-check-${BUILTIN_LEGEND_MECHANICAL_ID}`))
+    fireEvent.click(screen.getByTestId('sheet-content-library-place'))
+    expect(submit).not.toHaveBeenCalled()
+    expect(onPlaced).not.toHaveBeenCalled()
+    expect(screen.getByTestId('sheet-content-library-error')).toHaveTextContent(/not enough space/i)
   })
 
   it('surfaces submission refusals cleanly without invoking onPlaced', () => {

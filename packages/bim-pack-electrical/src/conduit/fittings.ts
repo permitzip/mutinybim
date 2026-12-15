@@ -1,7 +1,8 @@
-import { lengthText, type FittingFamily, type FittingFamilyRow, type RunSize, type UnitSystem } from "@permitzip/bim-kernel";
+import { DEFAULT_UNIT_SYSTEM, fineLengthText, type FittingFamily, type FittingFamilyRow, type RunSize, type UnitSystem } from "@permitzip/bim-kernel";
 import {
   CONDUIT_BEND_METHODS,
   CONDUIT_MAX_BENDS_DEG,
+  CONDUIT_TRADE_SIZES,
   conduitProduct,
   conduitSizeIssue,
   conduitTradeInches,
@@ -12,14 +13,10 @@ import {
 
 /**
  * Conduit and service-entrance cable fittings the Electrical add-on routes with:
- * - `conduit.bend`: a raceway or cable bend up to 90° at the minimum centerline
- *   radius for its trade size (NEC 2023 Ch. 9 Table 2 for EMT/RMC/IMC/PVC/FMC,
- *   or 5×D inner-edge = 5.5×D centerline radius R_cl per NEC 2023 §338.24 for
- *   Type SER/SEU). Raceways may bend at most 360° between pull points; Type
- *   SER/SEU cable assemblies are exempt from the raceway-only 360° rule.
- * - `conduit.cable_bend`: a dedicated Type SER/SEU service-entrance cable bend
- *   (NEC 2023 §338.24, 5×D inner-edge = 5.5×D centerline radius R_cl) without
- *   the raceway-only 360° pull-box rule.
+ * - `conduit.bend`: a bend up to 90°. Raceways use NEC 2023 Ch. 9 Table 2
+ *   and the 360° limit between pull points.
+ * - `conduit.cable_bend`: dedicated Type SER/SEU service-entrance cable bend.
+ *   Both families refuse cable bends when the outside diameter is unknown.
  * - `conduit.cap`: a cap or plug closing an open end.
  */
 
@@ -38,12 +35,12 @@ const BEND: FittingFamily = {
   maxTurnDeg: 90,
   params: [
     { key: "method", label: "Bent with", kind: "choice", options: [...CONDUIT_BEND_METHODS], default: "other" },
-    // Centerline radius over trade size; set per size from Table 2 (or 5.5×D centerline = 5×D inner-edge for SE cable) when placed.
+    // The kernel scales this ratio by the nominal trade size.
     { key: "r_over_w", label: "Radius / trade size", kind: "number", unit: "ratio", default: 8, min: 1, max: 40 },
   ],
   geometry: "radius_elbow",
   loss: "not_calculated",
-  description: "A field bend or factory elbow at the minimum centerline radius for its trade size (NEC 2023 Ch. 9 Table 2 for raceways; NEC 2023 §338.24 for Type SER/SEU). Turns any angle up to 90°.",
+  description: "A field bend or factory elbow up to 90°. Raceways use NEC 2023 Ch. 9 Table 2. Type SER/SEU bends require a verified cable outside diameter.",
 };
 
 const CABLE_BEND: FittingFamily = {
@@ -56,12 +53,11 @@ const CABLE_BEND: FittingFamily = {
   angles: "any",
   maxTurnDeg: 90,
   params: [
-    // NEC 2023 §338.24: minimum inner-edge bend radius >= 5×D = 5.5×D centerline radius R_cl.
-    { key: "r_over_w", label: "Radius / cable diameter", kind: "number", unit: "ratio", default: 5.5, min: 1, max: 40 },
+    { key: "r_over_w", label: "Radius / trade size", kind: "number", unit: "ratio", default: 5.5, min: 1, max: 40 },
   ],
   geometry: "radius_elbow",
   loss: "not_calculated",
-  description: "A Type SER/SEU service-entrance cable bend at 5×D inner-edge / 5.5×D centerline radius (NEC 2023 §338.24), without the raceway-only 360° pull-box limit.",
+  description: "A Type SER/SEU service-entrance cable bend. Verifying the minimum bend radius requires the cable outside diameter (NEC 2023 §338.24).",
 };
 
 const CAP: FittingFamily = {
@@ -81,24 +77,36 @@ function methodOf(given: Readonly<Record<string, number | string | boolean>> | u
   return given?.["method"] === "one_shot" ? "one_shot" : "other";
 }
 
-/**
- * Plain-language refusal when a conduit or SE cable bend violates its NEC
- * minimum centerline bend radius (NEC 2023 Ch. 9 Table 2 for raceways; NEC
- * 2023 §338.24 5×D inner-edge = 5.5×D centerline for Type SER/SEU), or null
- * when compliant.
- */
+type ConduitSize = Extract<RunSize, { shape: "conduit" }>;
+
+function bendLabel(size: ConduitSize, units: UnitSystem): string {
+  const tradeIn = conduitTradeInches(size.tradeSizeMm);
+  const trade = CONDUIT_TRADE_SIZES.find((t) => t.inches === tradeIn);
+  const name = size.conduitType.toUpperCase();
+  if (!trade) return `${fineLengthText(size.tradeSizeMm, units)} ${name}`;
+  return units === "metric" ? `${name} (metric designator ${trade.metric})` : `${trade.label} ${name}`;
+}
+
+/** Use the same precision for lint and placement, including bends near the 0.5 mm tolerance. */
+export function undersizedBendMessage(size: ConduitSize, actualMm: number, minimumMm: number, units: UnitSystem): string {
+  return `${bendLabel(size, units)} bend radius ${fineLengthText(actualMm, units)} is below minimum ${fineLengthText(minimumMm, units)} per ${racewayBendCodeCitation(size.conduitType)}`;
+}
+
+/** Refuse a bend when its minimum radius is unknown or the specified radius is too small. */
 export function conduitBendRadiusIssue(
   size: RunSize,
   params?: Readonly<Record<string, number | string | boolean>>,
-  unitSystem: UnitSystem = "imperial",
+  units: UnitSystem = DEFAULT_UNIT_SYSTEM,
 ): string | null {
   if (size.shape !== "conduit") return null;
   const method = methodOf(params);
   const minRadiusMm = racewayMinBendRadiusMm(size, method);
-  const cite = racewayBendCodeCitation(size.conduitType);
-  const tradeIn = conduitTradeInches(size.tradeSizeMm);
-  const label = `${tradeIn !== null ? `${tradeIn}"` : lengthText(size.tradeSizeMm, unitSystem)} ${size.conduitType.toUpperCase()}`;
   if (minRadiusMm === null) {
+    const cite = racewayBendCodeCitation(size.conduitType);
+    const label = bendLabel(size, units);
+    if (conduitProduct(size.conduitType)?.isCable) {
+      return `${label} bend requires a verified cable outside diameter (${cite}). Nominal size alone cannot establish the minimum radius`;
+    }
     return `${label} has no listed minimum bend radius (${cite}); pick a listed trade size`;
   }
   const rawR = params?.["r_over_w"];
@@ -106,7 +114,7 @@ export function conduitBendRadiusIssue(
   if (!Number.isFinite(rOverW) || rOverW <= 0) return null;
   const actualMm = rOverW * size.tradeSizeMm;
   if (actualMm >= minRadiusMm - 0.5) return null;
-  return `${label} bend radius ${lengthText(actualMm, unitSystem)} is below minimum ${lengthText(minRadiusMm, unitSystem)} per ${cite}`;
+  return undersizedBendMessage(size, actualMm, minRadiusMm, units);
 }
 
 export const CONDUIT_FITTINGS: readonly FittingFamilyRow[] = [

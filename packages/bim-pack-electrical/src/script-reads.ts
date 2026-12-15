@@ -293,17 +293,18 @@ function conduitProductsRead(_model: ModelState, input: unknown) {
   const allCables = products.length > 0 && products.every((p) => p.isCable);
   const anyCables = products.some((p) => p.isCable);
   const source = allCables
-    ? "NEC 2023 §338.24 (Type SER/SEU service-entrance cable: 5×D inner-edge = 5.5×D centerline bend radius; exempt from raceway-only 360° pull-box limit); built-in values that need checking for permit work"
+    ? "NEC 2023 §338.24 applies to Type SER/SEU. The 360° raceway limit does not apply. Bend radii are unknown without a verified cable outside diameter. Check the cable dimensions and product ranges before permit use."
     : anyCables
-      ? "NEC 2023 raceway articles (.20 sizes, .24 bends, .26 360° between pull points), Chapter 9 Table 2 (raceway centerline bend radii), and NEC 2023 §338.24 (Type SER/SEU 5×D inner-edge = 5.5×D centerline bend radius); built-in values that need checking for permit work"
+      ? "NEC 2023 raceway articles (.20 sizes, .24 bends, .26 between pull points) and Chapter 9 Table 2 cover raceways. The 360° limit applies only to raceways. For SER/SEU (NEC 2023 §338.24), bend radii are unknown without a verified cable outside diameter. Check all built-in values before permit use."
       : "NEC 2023 raceway articles (.20 sizes, .24 bends, .26 360° between pull points) and Chapter 9 Table 2; built-in values that need checking for permit work";
   return {
-    maxBendsDeg: CONDUIT_MAX_BENDS_DEG,
+    maxBendsDeg: allCables ? null : CONDUIT_MAX_BENDS_DEG,
     products: products.map((p) => ({
       type: p.type,
       name: p.name,
       article: p.article,
       ductBank: p.ductBank,
+      maxBendsDeg: p.isCable ? null : CONDUIT_MAX_BENDS_DEG,
       bendRadiusSource: racewayBendCodeCitation(p.type),
       sizes: CONDUIT_TRADE_SIZES.filter((t) => t.inches >= p.minInches && t.inches <= p.maxInches).map((t) => {
         const size = { shape: "conduit" as const, tradeSizeMm: t.inches * 25.4, conduitType: p.type };

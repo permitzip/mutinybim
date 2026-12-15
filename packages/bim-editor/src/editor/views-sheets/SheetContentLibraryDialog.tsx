@@ -5,17 +5,27 @@ import { BookOpen, Layers, LayoutList, Puzzle, Search } from 'lucide-react'
 import {
   BLOCK_MAX_LINES,
   DEFAULT_DETAIL_SCALE,
-  VIEW_TITLE_BAND_MM,
+  buildSheetSceneFor,
   detailAssemblies,
   detailAssemblyById,
   detailAssemblyCommands,
+  detailItemBounds,
   disciplineLabel,
+  documentIndex,
+  executeCommand,
+  frameForViewport,
   listDisciplines,
+  referencingSheet,
   sheetDrawingArea,
+  sheetViewports,
+  textBlockCorners,
+  viewportHasTitle,
+  viewportTitleLayout,
   type Command,
   type DetailAssemblyDef,
   type ModelState,
   type Sheet,
+  type SheetItemBox,
   type Vec2,
 } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
@@ -78,8 +88,6 @@ type BatchStep = Extract<Command, { readonly type: 'batch_edits' }>['commands'][
 
 const ALL_DISCIPLINES = '__all__'
 const PLACEMENT_GAP_MM = 12
-const SPEC_BLOCK_SIZE: Vec2 = { x: 165, y: 120 }
-const LEGEND_BLOCK_SIZE: Vec2 = { x: 155, y: 110 }
 const MAX_LINE_CHARS = 380
 
 function escapeTemplateChars(text: string): string {
@@ -224,6 +232,60 @@ export function collectSheetContentEntries(model: ModelState): readonly SheetCon
   })
 }
 
+// Use the same paper bounds as the drawing canvas. Legend widths, fitted crops
+// and title rules can all exceed the nominal sizes in a library definition.
+function contentBoxes(model: ModelState, sheet: Sheet): Map<string, SheetItemBox> {
+  const scene = buildSheetSceneFor(model, sheet.id, { projectName: '' })
+  const boxes = new Map<string, SheetItemBox>(Object.entries(scene.itemBounds ?? {}))
+  const notes = new Map(scene.textBlocks?.map((block) => [block.itemId, block]))
+  for (const item of documentIndex(model).itemsByOwner.get(sheet.id) ?? []) {
+    if (boxes.has(item.id)) continue
+    const note = notes.get(item.id)
+    const bounds = note ? null : detailItemBounds(item, (point) => point)
+    const points = note ? textBlockCorners(note) : bounds ? [bounds.min, bounds.max] : []
+    if (!points.length) continue
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const x = Math.min(...xs)
+    const y = Math.min(...ys)
+    boxes.set(item.id, { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y })
+  }
+  for (const { viewport, view } of sheetViewports(model, sheet)) {
+    const frame = frameForViewport(model, viewport, view)
+    const left = frame.center.x - frame.size.x / 2
+    const top = frame.center.y - frame.size.y / 2
+    const title = view.viewType !== 'schedule' && viewportHasTitle(viewport.title)
+      ? viewportTitleLayout(frame, viewport, view.name, !!referencingSheet(model, view)).hitRect
+      : null
+    const x = Math.min(left, title?.x ?? left)
+    const y = Math.min(top, title?.y ?? top)
+    boxes.set(viewport.id, {
+      x, y,
+      w: Math.max(left + frame.size.x, title ? title.x + title.w : left) - x,
+      h: Math.max(top + frame.size.y, title ? title.y + title.h : top) - y,
+    })
+  }
+  return boxes
+}
+
+// At each possible row start, skip occupied horizontal intervals from left
+// to right. Never clamp a full row back onto an already occupied one.
+function freeSlot(area: ReturnType<typeof sheetDrawingArea>, occupied: SheetItemBox[], size: SheetItemBox): Vec2 | null {
+  const rows = new Set([area.min.y, ...occupied.map((b) => b.y + b.h + PLACEMENT_GAP_MM)])
+  occupied.sort((a, b) => a.x - b.x)
+  for (const y of [...rows].sort((a, b) => a - b)) {
+    if (y < area.min.y || y + size.h > area.max.y) continue
+    let x = area.min.x
+    for (const b of occupied) {
+      if (b.y + b.h + PLACEMENT_GAP_MM <= y || y + size.h + PLACEMENT_GAP_MM <= b.y) continue
+      if (x + size.w + PLACEMENT_GAP_MM <= b.x) break
+      x = Math.max(x, b.x + b.w + PLACEMENT_GAP_MM)
+    }
+    if (x + size.w <= area.max.x) return { x, y }
+  }
+  return null
+}
+
 /**
  * Pack selected sheet-content items inside `sheetDrawingArea(sheet)` and build
  * a single atomic `batch_edits` command placing every selected spec sheet,
@@ -237,35 +299,13 @@ export function buildSheetContentPlacementBatch(
 ): { readonly command: Extract<Command, { readonly type: 'batch_edits' }>; readonly placedIds: readonly string[] } | null {
   if (entries.length === 0) return null
   const area = sheetDrawingArea(sheet)
-  const roomW = Math.max(40, area.max.x - area.min.x)
-  const roomH = Math.max(40, area.max.y - area.min.y)
   const knownDisciplines = withModelStatePacks(model, () => new Set(listDisciplines().map((d) => d.id)))
 
   const steps: BatchStep[] = []
   const placedIds: string[] = []
-  let cursorX = area.min.x
-  let cursorY = area.min.y
-  let shelfH = 0
-
-  const allocate = (size: Vec2, extraBottom = 0): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } => {
-    const w = Math.min(size.x, roomW)
-    const h = Math.min(size.y, Math.max(20, roomH - extraBottom))
-    if (cursorX > area.min.x && cursorX + w > area.max.x) {
-      cursorX = area.min.x
-      cursorY += shelfH + PLACEMENT_GAP_MM
-      shelfH = 0
-    }
-    const maxY = Math.max(area.min.y, area.max.y - h - extraBottom)
-    const y = Math.min(cursorY, maxY)
-    const x = Math.min(cursorX, Math.max(area.min.x, area.max.x - w))
-    cursorX += w + PLACEMENT_GAP_MM
-    shelfH = Math.max(shelfH, h + extraBottom)
-    return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, w, h }
-  }
 
   for (const entry of entries) {
     if (entry.kind === 'spec_sheet') {
-      const slot = allocate(SPEC_BLOCK_SIZE)
       const itemId = makeId('spec')
       // Flatten `definition.sections` into a live field block template so placement succeeds
       // atomically and prints cleanly on screen and in PDF.
@@ -273,7 +313,7 @@ export function buildSheetContentPlacementBatch(
         type: 'add_field_block',
         itemId,
         sheetId: sheet.id,
-        at: { x: slot.x, y: slot.y },
+        at: area.min,
         block: {
           template: flattenSpecSheetToTemplate(entry.item.name, entry.item.definition),
           title: entry.item.name.slice(0, 120),
@@ -284,13 +324,12 @@ export function buildSheetContentPlacementBatch(
     }
 
     if (entry.kind === 'standard_legend') {
-      const slot = allocate(LEGEND_BLOCK_SIZE)
       const itemId = makeId('leg')
       steps.push({
         type: 'add_field_block',
         itemId,
         sheetId: sheet.id,
-        at: { x: slot.x, y: slot.y },
+        at: area.min,
         block: {
           template: entry.item.name,
           title: (entry.item.title ?? entry.item.name).slice(0, 120),
@@ -303,9 +342,6 @@ export function buildSheetContentPlacementBatch(
 
     const assembly = entry.assembly
     const scale = assembly.defaultScale ?? DEFAULT_DETAIL_SCALE
-    const estW = Math.min(200, Math.max(60, assembly.widthMm / scale))
-    const estH = Math.min(160, Math.max(50, assembly.heightMm / scale))
-    const slot = allocate({ x: estW, y: estH }, VIEW_TITLE_BAND_MM)
     const viewId = makeId('detview')
     const viewportId = makeId('vp')
     const viewDiscipline = knownDisciplines.has(assembly.discipline) ? assembly.discipline : undefined
@@ -339,20 +375,57 @@ export function buildSheetContentPlacementBatch(
       viewportId,
       sheetId: sheet.id,
       viewId,
-      center: {
-        x: Math.round((slot.x + slot.w / 2) * 100) / 100,
-        y: Math.round((slot.y + slot.h / 2) * 100) / 100,
-      },
+      center: area.min,
       scale,
     })
     placedIds.push(viewportId)
   }
 
+  // Preview on an immutable model. Only the final positions are submitted,
+  // and a failed fit leaves the sheet untouched.
+  const measure = (commands: BatchStep[]) => {
+    const preview = executeCommand(model, { type: 'batch_edits', commands })
+    if (!preview.ok) throw new Error(preview.error.message)
+    return withModelStatePacks(preview.model, () => contentBoxes(preview.model, sheet))
+  }
+  const boxes = measure(steps)
+  const selected = new Set(placedIds)
+  const occupied = [...boxes].filter(([id]) => !selected.has(id)).map(([, box]) => box)
+  const commands: BatchStep[] = []
+  for (const step of steps) {
+    if (step.type !== 'add_field_block' && step.type !== 'place_viewport') {
+      commands.push(step)
+      continue
+    }
+    const box = boxes.get(step.type === 'add_field_block' ? step.itemId : step.viewportId)
+    if (!box) return null
+    const slot = freeSlot(area, occupied, box)
+    if (!slot) return null
+    occupied.push({ ...box, ...slot })
+    const translate = (point: Vec2) => ({ x: point.x + slot.x - box.x, y: point.y + slot.y - box.y })
+    commands.push(step.type === 'add_field_block'
+      ? { ...step, at: translate(step.at) }
+      : { ...step, center: translate(step.center) })
+  }
+  // Live legends and tables reflow next to other blocks and viewport edges.
+  // Check the actual destination layout before accepting a multi-item sheet.
+  if (occupied.length > 1) {
+    const final = measure(commands)
+    for (const id of selected) {
+      const box = final.get(id)
+      if (!box || box.x < area.min.x - 0.001 || box.y < area.min.y - 0.001 ||
+          box.x + box.w > area.max.x + 0.001 || box.y + box.h > area.max.y + 0.001) return null
+      for (const [otherId, other] of final) {
+        if (otherId !== id && box.x < other.x + other.w && other.x < box.x + box.w &&
+            box.y < other.y + other.h && other.y < box.y + box.h) return null
+      }
+    }
+  }
   return {
     command: {
       type: 'batch_edits',
       label: `Place ${entries.length} sheet content item${entries.length === 1 ? '' : 's'} on ${sheet.number}`,
-      commands: steps,
+      commands,
     },
     placedIds,
   }
@@ -410,8 +483,17 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
     e.preventDefault()
     if (selectedEntries.length === 0) return
     setError(null)
-    const built = buildSheetContentPlacementBatch(sheet, model, selectedEntries)
-    if (!built) return
+    let built
+    try {
+      built = buildSheetContentPlacementBatch(sheet, model, selectedEntries)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not measure the selected items.')
+      return
+    }
+    if (!built) {
+      setError('Not enough space on this sheet. Select fewer items or free up space and try again.')
+      return
+    }
     const refusal = submit(built.command, built.command.label)
     if (refusal) {
       setError(refusal)
