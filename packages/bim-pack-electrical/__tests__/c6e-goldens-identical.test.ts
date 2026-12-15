@@ -60,6 +60,44 @@ function stripUpgradedCabinetSymbol(value: unknown): unknown {
         // Post-round-6 built-in NEC 110.26 working-space clearances added to starter panels/switchboards.
         continue;
       }
+      if (
+        k === "geometry" &&
+        Array.isArray(v) &&
+        v.length === 7 &&
+        (v[0] as Record<string, unknown>)?.kind === "box" &&
+        (v[1] as Record<string, unknown>)?.kind === "box" &&
+        (v[5] as Record<string, unknown>)?.kind === "cylinder" &&
+        (v[6] as Record<string, unknown>)?.kind === "cylinder"
+      ) {
+        // Post-round-6 multi-primitive CABINET / PANEL enclosure upgrade (outer tub + front bezel/door/latch/nameplate/hubs).
+        out[k] = [
+          {
+            kind: "box",
+            center: [0, { param: "depth", scale: 0.5 }, { param: "height", scale: 0.5, add: 300 }],
+            size: [{ param: "width" }, { param: "depth" }, { param: "height" }],
+          },
+        ];
+        continue;
+      }
+      if (
+        k === "geometry" &&
+        Array.isArray(v) &&
+        v.length === 12 &&
+        (v[0] as Record<string, unknown>)?.kind === "box" &&
+        (v[1] as Record<string, unknown>)?.kind === "box" &&
+        (v[10] as Record<string, unknown>)?.kind === "cylinder" &&
+        (v[11] as Record<string, unknown>)?.kind === "cylinder"
+      ) {
+        // Post-round-6 multi-primitive SWBD_SECTIONS enclosure upgrade (plinth + outer tub + bezel/3 doors/3 latches/nameplate/2 hubs).
+        out[k] = [
+          {
+            kind: "box",
+            center: [0, { param: "depth", scale: 0.5 }, { param: "height", scale: 0.5 }],
+            size: [{ param: "width" }, { param: "depth" }, { param: "height" }],
+          },
+        ];
+        continue;
+      }
       if (k === "symbol" && Array.isArray(v) && v.length >= 2 && (v[0] as Record<string, unknown>)?.fill === "mask" && (v[1] as Record<string, unknown>)?.fill === "solid") {
         out[k] = [
           { kind: "rect", center: [0, { param: "depth", scale: 0.5 }], size: [{ param: "width" }, { param: "depth" }] },
