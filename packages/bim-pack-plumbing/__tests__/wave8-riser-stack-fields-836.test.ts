@@ -18,7 +18,10 @@ import {
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { resolveStackField, stacksOf } from "../src";
-import { STACK_SAN, stackRisers } from "../../bim-kernel/__tests__/fixtures/stack-risers";
+import { plumbingQuantity } from "../src/fields/plumbing";
+import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { attach, partType } from "../../bim-kernel/__tests__/fixtures/sample-market-risers";
+import { STACK_SAN, STACK_VENT, stackRisers } from "../../bim-kernel/__tests__/fixtures/stack-risers";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -85,6 +88,69 @@ describe("plumbing stack and riser schedule fields (#836.2)", () => {
       text: "Level 1 – Level 3",
     });
     expect(resolveStackField(b.head.elements, "hw-s1", "stack.wsfu")).toEqual({ value: 9, text: "9" });
+  });
+
+  it("does not assign fixture water demand to a connected vent stack or its matched riser", () => {
+    const b = new Building();
+    b.ok({
+      type: "route_run", idPrefix: "vent", levelId: "lvl-1", domain: "pipe", system: STACK_VENT,
+      size: { shape: "pipe", nominalMm: 3 * IN, material: "pvc" }, elevationMm: FT,
+      points: [{ x: 0, y: 0 }, { x: 0, y: 0, elevationMm: 18 * FT }],
+    });
+    b.ok({
+      type: "route_run", idPrefix: "branch", levelId: "lvl-1", domain: "pipe", system: STACK_VENT,
+      size: { shape: "pipe", nominalMm: 2 * IN, material: "pvc" }, elevationMm: 5 * FT,
+      points: [{ x: -8 * FT, y: 0 }, { x: 0, y: 0 }], to: { kind: "run_branch", segmentId: "vent-s1" },
+    });
+    // The branch attaches to the vent connector "c". Only "cw" carries water.
+    const lav = partType("Lavatory", "plumbing_fixture", [
+      { id: "c", kind: "vent" }, { id: "cw", kind: "domestic_cold_water", at: [0, 100, 0] },
+    ]);
+    attach(b, "branch-s1", "start", "lav", "t-lav", lav, "L-1");
+    b.ok({ type: "create_load", loads: [{
+      id: "lav-water", anchor: { kind: "part", partId: "lav", connector: "cw" }, values: { wsfu_total: 2 },
+    }] });
+    const elements: Record<string, BimElement> = {
+      ...b.head.elements, riser: riserSeg("riser", "V-1", "Level 1", "vent", 0, 0, 2),
+    };
+    expect(plumbingQuantity(elements, elements["lav"]!, "wsfu_total")).toBe(2);
+    // The 3-inch pipe overrides the 2-inch riser profile, proving the match.
+    expect(resolveStackField(elements, "riser", "stack.size")?.value).toBe(3);
+    expect(["vent-s1", "riser"].map((id) => resolveStackField(elements, id, "stack.wsfu"))).toEqual([
+      { value: null, text: "" }, { value: null, text: "" },
+    ]);
+  });
+
+  it("keeps a vent near the sanitary stack independent of its DFU and identity", () => {
+    const b = stackRisers();
+    const san = stacksOf(b.head.elements).stacks.find((s) => s.systemId === STACK_SAN.id)!;
+    b.ok({ type: "name_stacks", stacks: [{ stackId: "stk-1", pipeId: san.key, number: "S-1", name: "Core Sanitary" }] });
+    const elements = {
+      ...b.head.elements,
+      nearSan: riserSeg("nearSan", "V-1", "Level 1", "vent", 80, 0, 2),
+      nearVent: riserSeg("nearVent", "V-2", "Level 1", "vent", -FT, 0, 2),
+    };
+    expect(resolveStackField(elements, "nearSan", "stack.dfu")?.value).toBeNull();
+    expect(resolveStackField(elements, "nearSan", "stack.number")?.value).toBe("V-1");
+    expect(resolveStackField(elements, "nearSan", "stack.system_code")?.value).toBe("V");
+    expect(resolveStackField(elements, "nearSan", "stack.size")?.value).toBe(2);
+    // The true vent at x = -1 ft still supplies its 3-inch stack size.
+    expect(resolveStackField(elements, "nearVent", "stack.size")?.value).toBe(3);
+  });
+
+  it("matches hot and cold water loads only to the corresponding riser service", () => {
+    const b = stackRisers();
+    const elements = {
+      ...b.head.elements,
+      hotAtCold: riserSeg("hotAtCold", "HW-1", "Level 1", "hot_water", 2 * FT, 6 * FT, 1),
+      coldAtHot: riserSeg("coldAtHot", "CW-1", "Level 1", "cold_water", 3 * FT, 8 * FT, 2),
+      hot: riserSeg("hot", "HW-2", "Level 1", "hot_water", 3 * FT, 8 * FT, 1),
+      cold: riserSeg("cold", "CW-2", "Level 1", "water", 2 * FT, 6 * FT, 2),
+    };
+    expect(resolveStackField(elements, "hotAtCold", "stack.wsfu")?.value).toBeNull();
+    expect(resolveStackField(elements, "coldAtHot", "stack.wsfu")?.value).toBeNull();
+    expect(resolveStackField(elements, "hot", "stack.wsfu")?.value).toBe(9);
+    expect(resolveStackField(elements, "cold", "stack.wsfu")?.value).toBe(39);
   });
 
   it("evaluates mep.riser schedule columns including stack.level_range, stack.dfu, and stack.wsfu without cross-service bleed", () => {

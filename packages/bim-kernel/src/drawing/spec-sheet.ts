@@ -30,6 +30,7 @@ const DEFAULT_COLUMN_GAP_MM = 6;
 const DEFAULT_TEXT_SIZE_MM = 2.2;
 const DEFAULT_PAD_MM = 3;
 const WIDTH_SAFETY = 1.06;
+const MIN_COLUMN_WIDTH_MM = 12;
 
 export interface SpecSheetLayoutOptions {
   /** Override body text cap height, paper mm. */
@@ -120,7 +121,7 @@ function measureMm(text: string, capHeightMm: number, bold: boolean): number {
 function wrapLines(text: string, maxWidthMm: number, capHeightMm: number, bold: boolean): string[] {
   const clean = text.trim();
   if (!clean) return [""];
-  const limit = Math.max(12, maxWidthMm);
+  const limit = Math.max(MIN_COLUMN_WIDTH_MM, maxWidthMm);
   if (measureMm(clean, capHeightMm, bold) <= limit) return [clean];
 
   const out: string[] = [];
@@ -190,7 +191,6 @@ export function layoutSpecSheet(spec: SpecSheetTableSpec, opts: SpecSheetLayoutO
   const headingSizeMm = textSizeMm * 1.15;
   const titleSizeMm = textSizeMm * 1.45;
   const padMm = graphics?.cellPaddingMm !== undefined ? Math.max(1, Math.min(8, graphics.cellPaddingMm)) : DEFAULT_PAD_MM;
-  const columnGapMm = Math.max(2, spec.columnGapMm ?? DEFAULT_COLUMN_GAP_MM);
 
   let widthMm = Math.max(80, opts.widthMm ?? spec.widthMm ?? graphics?.maxWidthMm ?? DEFAULT_WIDTH_MM);
   if (opts.maxRightXMm !== undefined && opts.originXMm !== undefined) {
@@ -200,7 +200,11 @@ export function layoutSpecSheet(spec: SpecSheetTableSpec, opts: SpecSheetLayoutO
 
   const columns = spec.columns;
   const innerWidthMm = Math.max(40, widthMm - padMm * 2);
-  const columnWidthMm = Math.max(18, (innerWidthMm - columnGapMm * (columns - 1)) / columns);
+  // Constrain the requested gaps after applying the sheet's right edge. Keep
+  // enough room for the wrap limit without extending the last column past the frame.
+  const maxGapMm = (innerWidthMm - MIN_COLUMN_WIDTH_MM * columns) / (columns - 1);
+  const columnGapMm = Math.min(maxGapMm, Math.max(2, spec.columnGapMm ?? DEFAULT_COLUMN_GAP_MM));
+  const columnWidthMm = (innerWidthMm - columnGapMm * (columns - 1)) / columns;
   const titleHeightMm = Math.max(6, titleSizeMm * 2.2 + padMm * 0.8);
   const lineLeadMm = textSizeMm * 1.45;
   const headingLeadMm = headingSizeMm * 1.45;
@@ -264,7 +268,7 @@ export function layoutSpecSheet(spec: SpecSheetTableSpec, opts: SpecSheetLayoutO
   const totalAtomHeight = atoms.reduce((sum, a) => sum + a.gapBeforeMm + a.heightMm + a.gapAfterMm, 0);
   const hardLimit = spec.maxHeightMm !== undefined;
   const columnBudgetMm = hardLimit
-    ? Math.max(headingLeadMm + lineLeadMm, spec.maxHeightMm! - bodyTopMm - padMm)
+    ? Math.max(0, spec.maxHeightMm! - bodyTopMm - padMm)
     : Math.max(headingLeadMm + lineLeadMm, totalAtomHeight / columns + lineLeadMm * 0.6);
 
   const colXs: number[] = [];
@@ -455,7 +459,11 @@ export function renderSpecSheetItems(
   }
   const titleX = titleAlign === "center" ? ox + layout.widthMm / 2 : ox + layout.padMm;
   const titleY = oy + layout.titleHeightMm * 0.68;
-  items.push(makeTextItem(`${prefix}:title`, ownerId, { x: titleX, y: titleY }, layout.title, layout.titleSizeMm));
+  // The sheet and PDF consume drawing items without the layout's overflow metadata.
+  const title = layout.overflow.truncated ? `[TRUNCATED] ${layout.title}` : layout.title;
+  const titleWidth = measureMm(title, layout.titleSizeMm, true);
+  const titleSize = layout.titleSizeMm * Math.min(1, (layout.widthMm - 2 * layout.padMm) / titleWidth);
+  items.push(makeTextItem(`${prefix}:title`, ownerId, { x: titleX, y: titleY }, title, titleSize));
 
   // Vertical column rules.
   if (colPen) {

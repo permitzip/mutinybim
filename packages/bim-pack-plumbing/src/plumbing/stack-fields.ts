@@ -36,14 +36,12 @@ const DRAINAGE_RISER_SERVICES: ReadonlySet<string> = new Set([
   "condensate",
 ]);
 
-const WATER_RISER_SERVICES: ReadonlySet<string> = new Set([
-  "water",
-  "cold_water",
-  "hot_water",
-  "domestic_cold_water",
-  "domestic_hot_water",
-  "domestic_hot_water_recirc",
-]);
+function riserSystemKind(service: RiserSegment["service"]): string {
+  // The generic water service uses the same CW convention as its tag.
+  if (service === "water" || service === "cold_water") return "domestic_cold_water";
+  if (service === "hot_water") return "domestic_hot_water";
+  return service;
+}
 
 const RISER_SERVICE_CODE: Readonly<Record<string, string>> = {
   sanitary: "S",
@@ -392,11 +390,10 @@ function riserStackSummaryOf(elements: Elements, riserId: string): RiserStackSum
       if (!sample || !PLUMBING_RISER_SERVICES.has(sample.service)) continue;
       const serviceCode = RISER_SERVICE_CODE[sample.service] ?? null;
 
-      // Check co-located vertical drainage stack or water riser at the riser's XY,
-      // gated strictly by service family so water/gas risers never inherit a nearby
-      // sanitary stack's size, number, system code, or DFU in a shared chase.
-      const isDrainage = DRAINAGE_RISER_SERVICES.has(sample.service);
-      const isWater = WATER_RISER_SERVICES.has(sample.service);
+      // In a shared chase, compare distances only among matching services.
+      const systemKind = riserSystemKind(sample.service);
+      const isDrainage = DRAINAGE_RISER_SERVICES.has(systemKind);
+      const isWater = WATER_SYSTEM_KINDS.has(systemKind);
       let matchedStack: StackView | null = null;
       let matchedWater: VerticalChain | null = null;
       const px = sample.position.x;
@@ -404,6 +401,8 @@ function riserStackSummaryOf(elements: Elements, riserId: string): RiserStackSum
       if (isDrainage) {
         let bestD = CO_LOCATED_TOL_MM;
         for (const cand of queryNearby(drainageGrid, px, py)) {
+          const system = elements[cand.stack.systemId];
+          if (system?.kind !== "mep_system" || system.systemKind !== systemKind) continue;
           const dist = Math.hypot(cand.x - px, cand.y - py);
           if (dist <= bestD) {
             bestD = dist;
@@ -414,6 +413,8 @@ function riserStackSummaryOf(elements: Elements, riserId: string): RiserStackSum
       if (isWater) {
         let bestW = CO_LOCATED_TOL_MM;
         for (const cand of queryNearby(waterGrid, px, py)) {
+          const system = elements[cand.chain.systemId];
+          if (system?.kind !== "mep_system" || system.systemKind !== systemKind) continue;
           const dist = Math.hypot(cand.x - px, cand.y - py);
           if (dist <= bestW) {
             bestW = dist;
@@ -423,13 +424,13 @@ function riserStackSummaryOf(elements: Elements, riserId: string): RiserStackSum
       }
 
       const dfu = hasDirectDfu ? round2(directDfu) : (matchedStack?.dfuAtBase ?? null);
+      // An explicit riser load takes precedence. Only a supply chain can
+      // contribute inferred water demand, even when a fixture has several ports.
       const wsfu = hasDirectWsfu
         ? round2(directWsfu)
         : matchedWater
           ? waterChainWsfu(elements, matchedWater)
-          : matchedStack
-            ? chainBranchWsfu(elements, matchedStack.chain)
-            : null;
+          : null;
       const sizeIn = matchedStack?.sizeIn ?? maxDiamIn;
       const systemCode = matchedStack?.systemCode || serviceCode;
       const servesCode = matchedStack?.servesCode || null;
@@ -488,7 +489,7 @@ function readRiserSummary(summary: RiserStackSummary, path: string): FieldScalar
   }
 }
 
-function readStack(elements: Elements, s: StackView, path: string): FieldScalar {
+function readStack(s: StackView, path: string): FieldScalar {
   switch (path) {
     case "stack.tag":
       return s.tag;
@@ -507,7 +508,9 @@ function readStack(elements: Elements, s: StackView, path: string): FieldScalar 
     case "stack.dfu":
       return s.dfuAtBase;
     case "stack.wsfu":
-      return chainBranchWsfu(elements, s.chain);
+      // StackView covers waste, vent, storm and condensate. A fixture on
+      // one of these branches draws its water through a separate supply.
+      return null;
     case "stack.floors":
       return s.floors.length;
     case "stack.level_range":
@@ -539,7 +542,7 @@ export function resolveStackField(elements: Elements, elementId: string, path: s
   }
   const s = stackAt(elements, elementId as ElementId);
   if (s) {
-    return formatFieldResult(path, readStack(elements, s, path));
+    return formatFieldResult(path, readStack(s, path));
   }
   // Vertical domestic water risers also expose `stack.level_range` and `stack.wsfu` without claiming drainage stack numbers/tags.
   if (path === "stack.level_range" || path === "stack.wsfu") {

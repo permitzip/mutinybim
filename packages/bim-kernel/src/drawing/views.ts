@@ -72,7 +72,7 @@ import { buildStackedRunCalloutLines, computePlanRunLayout, type StackedRunGroup
 import { expandStructuredTableBlocks, type SheetObstacleRect } from "./table-blocks";
 import { renderLegendBlockPrimitives } from "./legend-block";
 import { renderKeynotesBlockPrimitives } from "./keynote-block";
-import { renderSpecSheetBlockPrimitives } from "./spec-sheet";
+import { renderSpecSheetBlock, renderSpecSheetBlockPrimitives } from "./spec-sheet";
 import type { SheetTableGraphics } from "./table-graphics";
 import { drawProfileView } from "./profile-view";
 
@@ -3774,7 +3774,10 @@ function drawSheetItems(
           itemBounds[item.id] = { x: a.x, y: a.y, w: rendered.widthMm, h: rendered.heightMm };
           break;
         }
-        if (item.block?.table?.kind === "spec_sheet" && !frozen?.[item.id]) {
+        // A snapshot stores text only. Keep the structured layout when its
+        // content still matches, otherwise draw the issued wording below.
+        const issuedSpec = frozen?.[item.id];
+        if (item.block?.table?.kind === "spec_sheet" && (!issuedSpec || issuedSpec.text === renderSpecSheetBlock(item.block.table).text)) {
           let maxRightXMm = sheetMaxRightX;
           const specMaxY = a.y + (item.block.table.maxHeightMm ?? 260);
           for (const obs of obstacles) {

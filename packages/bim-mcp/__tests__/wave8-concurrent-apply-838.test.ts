@@ -16,6 +16,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { AgentSession, agentActor } from "@permitzip/bim-sync";
 import { LOCAL_SCHEMAS, createBimToolServer, type ApprovalProposal, type BimToolHost } from "../src";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
+import { outputHash } from "../src/scripts/change-summary";
 
 type Body = Record<string, unknown>;
 
@@ -168,6 +169,77 @@ describe("Wave 8 (#838.4): concurrent MCP bim_apply_output ergonomics", () => {
     const head = (await models.head("demo"))!;
     expect(head.elements["level-peer-1"]).toBeDefined();
     expect(head.elements["level-838"]).toBeDefined();
+  });
+
+  async function applyArgs(call: (name: string, args: Body) => Promise<Body>, path: string) {
+    if (path === "script") {
+      return argsOf(await call("bim_run_script", { model_id: "demo", script: { source: DISJOINT_SOURCE } }));
+    }
+    return {
+      model_id: "demo",
+      base_revision: (await models.head("demo"))!.revision,
+      output: DISJOINT_OUTPUT,
+      provenance: { script_hash: `sha256:${"a".repeat(64)}`, kit_version: "0.1.0", client: "test-outside" },
+      output_hash: outputHash(DISJOINT_OUTPUT),
+      label: DISJOINT_OUTPUT.label,
+      steps: 1,
+      changes: { creates: 1, edits: 0, deletes: 0 },
+      approval: "ask_every_time",
+    };
+  }
+
+  it.each(["script", "outside"])("keeps the original authority key across a %s retry", async (path) => {
+    const keys: string[] = [];
+    const { call } = await connect({
+      output: DISJOINT_OUTPUT,
+      wrapHost: (host) => ({
+        edit: (tool, extra, args, editArgs, build, afterSave) =>
+          host.edit(tool, extra, args, editArgs, (model, key) => {
+            keys.push(key);
+            return build(model, key);
+          }, afterSave),
+      }),
+    });
+    const args = await applyArgs(call, path);
+    approval.mockImplementationOnce(async () => {
+      await concurrentCommit("level-peer-key", 4600, "peer-key");
+      return { approved: true, by: "reviewer" };
+    });
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "saved", rebased_from_revision: args.base_revision });
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it.each(["script", "outside"])("refuses a %s retry if the target resolves to a different model", async (path) => {
+    await models.seed(starterModel("other"));
+    let rerouted = false;
+    let edits = 0;
+    const { call, runCount } = await connect({
+      output: DISJOINT_OUTPUT,
+      wrapHost: (host) => ({
+        withModel: (extra, args, work) =>
+          host.withModel(extra, rerouted ? { ...args, model_id: "other" } : args, work),
+        edit: async (tool, extra, args, editArgs, build, afterSave) => {
+          edits++;
+          const result = await host.edit(tool, extra, rerouted ? { ...args, model_id: "other" } : args, editArgs, build, afterSave);
+          rerouted = true;
+          return result;
+        },
+      }),
+    });
+    const args = await applyArgs(call, path);
+    const before = runCount.value;
+    approval.mockImplementationOnce(async () => {
+      await concurrentCommit("level-peer-target", 4600, "peer-target");
+      return { approved: true, by: "reviewer" };
+    });
+    expect(await call("bim_apply_output", args)).toMatchObject({
+      status: "refused", code: "stale_base", retry_attempted: true, nothing_changed: true,
+    });
+    expect(edits).toBe(1);
+    expect(runCount.value - before).toBe(path === "script" ? 1 : 0);
+    expect((await models.head("demo"))!.elements["level-838"]).toBeUndefined();
+    expect((await models.head("other"))!.elements["level-838"]).toBeUndefined();
   });
 
   it("(b) preserves strict refusals (pinBaseRevision & action_receipt_id) with code: stale_base", async () => {

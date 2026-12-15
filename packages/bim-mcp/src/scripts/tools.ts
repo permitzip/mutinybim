@@ -795,31 +795,26 @@ export function boundLinkedSources(sources: readonly LinkedSurfaceSource[]): rea
   let total = 0;
   for (const s of limited) total += s.elements.length;
   if (total <= MAX_SLICE_LINKED_ELEMENTS) return limited;
-  // Two-pass O(L) allocation: keep priority clash/shell obstacles across ALL linked models first
-  // so a large low-priority first model never starves a second structural/MEP model, then fill remaining budget.
+  // Partition in one scan. Allocate priority obstacles before low-priority elements.
   const buckets = limited.map((s) => {
     const primary: LinkedSurfaceSource["elements"][number][] = [];
     const rest: LinkedSurfaceSource["elements"][number][] = [];
     for (const e of s.elements) {
-      if (PRIORITY_LINKED_KINDS.has(e.kind.toLowerCase())) primary.push(e);
+      if (PRIORITY_LINKED_KINDS.has(e.kind.trim().toLowerCase())) primary.push(e);
       else rest.push(e);
     }
     return { source: s, primary, rest, kept: [] as LinkedSurfaceSource["elements"][number][] };
   });
   let remaining = MAX_SLICE_LINKED_ELEMENTS;
-  for (const b of buckets) {
+  for (const tier of ["primary", "rest"] as const) {
     if (remaining <= 0) break;
-    const take = b.primary.slice(0, remaining);
-    if (take.length > 0) {
-      b.kept.push(...take);
-      remaining -= take.length;
-    }
-  }
-  for (const b of buckets) {
-    if (remaining <= 0) break;
-    const take = b.rest.slice(0, remaining);
-    if (take.length > 0) {
-      b.kept.push(...take);
+    // Assign smaller models first so their unused shares are redistributed.
+    // Sort a copy of at most 32 buckets, keeping the output in source order.
+    const ordered = [...buckets].sort((a, b) => a[tier].length - b[tier].length);
+    for (const [i, bucket] of ordered.entries()) {
+      const share = Math.ceil(remaining / (ordered.length - i));
+      const take = bucket[tier].slice(0, share);
+      bucket.kept.push(...take);
       remaining -= take.length;
     }
   }
@@ -828,6 +823,20 @@ export function boundLinkedSources(sources: readonly LinkedSurfaceSource[]): rea
     if (b.kept.length > 0) out.push({ ...b.source, elements: b.kept });
   }
   return out;
+}
+
+/** The host clash report can use all sources even when the in-script slice cannot. */
+function linkedSliceCoverage(input: ScriptInput) {
+  const available = input.hostLinkedSources;
+  if (!available?.length) return undefined;
+  const used = input.slice.linkedSources ?? [];
+  const elementsAvailable = available.reduce((sum, source) => sum + source.elements.length, 0);
+  const elementsUsed = used.reduce((sum, source) => sum + source.elements.length, 0);
+  if (used.length === available.length && elementsUsed === elementsAvailable) return undefined;
+  return {
+    partial: true, models_used: used.length, models_available: available.length,
+    elements_used: elementsUsed, elements_available: elementsAvailable,
+  };
 }
 
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
@@ -924,6 +933,10 @@ async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { 
   const input = await scriptInputFor(helpers, extra, args, script);
   const skipped = skip?.(input.slice);
   if (skipped) return { ...input, result: skipped };
+  return runScriptInput(helpers, extra, args, script, values, input);
+}
+
+async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string }, script: ResolvedScript, values: RunValues, input: ScriptInput): Promise<RunOnModel> {
   const allowed = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
   const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
@@ -2509,6 +2522,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
         }
         const withImages = (payload: Record<string, unknown>): ToolResult => {
+          const coverage = linkedSliceCoverage(run);
+          const linkedNote = [
+            run.linkedNote ?? got.linkedNote,
+            coverage ? "The in-script linked model slice is partial. Linked queries and in-script clash checks may miss obstacles." : undefined,
+          ].filter(Boolean).join(" ");
           const extraMeta: Record<string, unknown> = {
             ...(renderedImages.length > 0
               ? {
@@ -2527,7 +2545,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 }
               : {}),
             ...(renderNote ? { render_note: renderNote } : {}),
-            ...(run.linkedNote ?? got.linkedNote ? { linked_note: run.linkedNote ?? got.linkedNote } : {}),
+            ...(linkedNote ? { linked_note: linkedNote } : {}),
+            ...(coverage ? { linked_slice_coverage: coverage } : {}),
             ...exportedFileFields(exportedFiles),
             ...(plannedExports ? {
               export_manifest: { ...plannedExports, status: payload.apply_with ? "pending_approval" : "not_ready" },
@@ -3103,9 +3122,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         let activeRevision = revision;
         let effectiveRebasedFrom = rebasedFrom;
 
+        // Both arguments contribute to the authority's idempotency key. Only the
+        // live model comparison below advances to the revalidated revision.
+        const editModelArgs = { ...normArgs, base_revision: args.base_revision };
         const attemptEdit = async (
-          editTargetArgs: typeof normArgs & { readonly base_revision: number },
-          idempotencyArgs: typeof normArgs & { readonly base_revision: number },
           runForAttempt: RunOnModel,
           batchForAttempt: typeof batch,
           revisionForAttempt: number,
@@ -3121,8 +3141,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const editResult = await helpers.edit(
             SCRIPT_APPLY_TOOL,
             extra,
-            editTargetArgs,
-            idempotencyArgs,
+            editModelArgs,
+            editModelArgs,
             (model) => {
               const lostPin = pin && checkAssistantSelection(pin, normArgs.project_id, model);
               if (lostPin) return { ok: false, ...lostPin };
@@ -3151,12 +3171,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         };
 
         sendingReviewedAction = receipt !== undefined;
-        // Preserve the original preview's base_revision for idempotency key derivation and authority base checks
-        // so retrying apply_with.args after landing hits the same key and never double-applies.
-        const editModelArgs = { ...normArgs, base_revision: args.base_revision };
         let { editResult: result, mismatchObserved } = await attemptEdit(
-          editModelArgs,
-          editModelArgs,
           activeRun,
           activeBatch,
           activeRevision,
@@ -3170,7 +3185,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             return receipt ? withActionResult(stale, receipt) : stale;
           }
           // Non-strict mode: perform at most 1 bounded safe re-run against the fresh head revision.
-          const retryRun = await runScriptFor(helpers, extra, target, resolved.script, bound.values);
+          const retryInput = await scriptInputFor(helpers, extra, target, resolved.script);
+          if (retryInput.head.modelId !== run.head.modelId) {
+            return staleBaseToolResult(activeRevision, retryInput.head.revision, true, { retry_attempted: true });
+          }
+          const retryRun = await runScriptInput(helpers, extra, target, resolved.script, bound.values, retryInput);
           const retryGot = await checked(helpers, retryRun);
           if ("stopped" in retryGot || "refused" in retryGot || retryGot.output.kind !== "edits" || retryGot.output.reviewActions === true) {
             return staleBaseToolResult(activeRevision, retryRun.slice.revision, false, {
@@ -3194,10 +3213,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           activeRevision = retryRun.slice.revision;
           effectiveRebasedFrom = args.base_revision;
 
-          const retryEditArgs = { ...normArgs, base_revision: activeRevision };
           const secondAttempt = await attemptEdit(
-            retryEditArgs,
-            editModelArgs,
             activeRun,
             activeBatch,
             activeRevision,
@@ -3459,9 +3475,12 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   })).digest("hex");
   const alreadyLanded = helpers.approvals.pinBaseRevision ? undefined : landedPreviews?.get(outsideLandingKey);
   if (alreadyLanded) return alreadyLanded;
-  const evaluateOutside = async () =>
+  const evaluateOutside = async (expectedModelId?: string) =>
     helpers.withModel(extra, args, async (session) => {
       const head = session.model();
+      if (expectedModelId !== undefined && head.modelId !== expectedModelId) {
+        return { stale: "The approved target model changed.", currentRevision: head.revision, modelChanged: true } as const;
+      }
       const output = withModelStatePacks(head, () => parseScriptOutput(args.output));
       if (output.kind !== "edits") return { refuse: "Only edits land here; part types are saved by running their script with bim_run_script and bim_save_part_type." } as const;
       if (output.reviewActions) return { refuse: "An action review must go through its kept script preview, not outside output." } as const;
@@ -3534,12 +3553,12 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   const declined = await ask({ ...editsProposal(args, output.label, verdict.change, { baseRevision: activeRevision, previewHash, outputHash: args.output_hash }, exports, plan, undefined, undefined, analyses), tier: "ask_every_time" });
   if (declined) return declined;
   const editArgs = { ...args, base_revision: args.base_revision };
-  const attemptOutsideEdit = async (targetArgs: ApplyArgs, headForAttempt: typeof activeHead, revForAttempt: number) => {
+  const attemptOutsideEdit = async (headForAttempt: typeof activeHead, revForAttempt: number) => {
     let mismatchObserved: { readonly currentRevision: number; readonly modelChanged: boolean } | null = null;
     const savedResult = await helpers.edit(
       SCRIPT_APPLY_TOOL,
       extra,
-      targetArgs,
+      editArgs,
       editArgs,
       (model) => {
         if (model.revision === revForAttempt && model.modelId === headForAttempt.modelId) {
@@ -3565,15 +3584,15 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       mismatchObserved: mismatchObserved as { readonly currentRevision: number; readonly modelChanged: boolean } | null,
     };
   };
-  let { savedResult: saved, mismatchObserved } = await attemptOutsideEdit(editArgs, activeHead, activeRevision);
+  let { savedResult: saved, mismatchObserved } = await attemptOutsideEdit(activeHead, activeRevision);
   if (mismatchObserved) {
     if (helpers.approvals.pinBaseRevision || mismatchObserved.modelChanged || mismatchObserved.currentRevision <= activeRevision) {
       return staleBaseToolResult(activeRevision, mismatchObserved.currentRevision, mismatchObserved.modelChanged);
     }
-    const retryVerdict = await evaluateOutside();
+    const retryVerdict = await evaluateOutside(activeHead.modelId);
     if ("refuse" in retryVerdict || "stale" in retryVerdict || !retryVerdict.check.ok || "refused" in retryVerdict.change) {
       const currentRev = "stale" in retryVerdict ? (retryVerdict.currentRevision ?? mismatchObserved.currentRevision) : mismatchObserved.currentRevision;
-      return staleBaseToolResult(activeRevision, currentRev, false, {
+      return staleBaseToolResult(activeRevision, currentRev, "modelChanged" in retryVerdict, {
         retry_attempted: true,
         ...("stale" in retryVerdict && "conflicting_element_ids" in retryVerdict && retryVerdict.conflicting_element_ids ? { conflicting_element_ids: retryVerdict.conflicting_element_ids } : {}),
       });
@@ -3581,7 +3600,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
     activeHead = retryVerdict.head;
     activeRevision = retryVerdict.head.revision;
     effectiveRebasedFrom = args.base_revision;
-    const secondAttempt = await attemptOutsideEdit({ ...args, base_revision: activeRevision }, activeHead, activeRevision);
+    const secondAttempt = await attemptOutsideEdit(activeHead, activeRevision);
     if (secondAttempt.mismatchObserved) {
       return staleBaseToolResult(activeRevision, secondAttempt.mismatchObserved.currentRevision, secondAttempt.mismatchObserved.modelChanged, {
         retry_attempted: true,

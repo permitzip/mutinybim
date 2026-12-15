@@ -352,6 +352,11 @@ export interface SheetScheduleInlineEditorProps {
 }
 
 interface PendingConfirmEdit {
+  readonly model: ModelState
+  readonly revision: ModelState['revision']
+  readonly viewId: string
+  readonly rowKey: RowKey
+  readonly columnId: string
   readonly command: Command
   readonly label: string
   readonly typeScope: readonly TypeScopeImpact[]
@@ -385,7 +390,13 @@ export function SheetScheduleInlineEditor({
   const cellKey = cell ? `${cell.rowKey}:${cell.columnId}` : ''
   const [draft, setDraft] = useState(() => cell?.initialText ?? '')
   const [error, setError] = useState<string | null>(null)
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmEdit | null>(null)
+  const [confirmation, setPendingConfirm] = useState<PendingConfirmEdit | null>(null)
+  // A type can gain instances without changing the displayed value. Only expose
+  // the exact impact that was planned for this editable cell and model snapshot.
+  const pendingConfirm = confirmation && canEdit && cell?.editable &&
+    confirmation.model === model && confirmation.revision === model.revision &&
+    confirmation.viewId === grid.viewId && confirmation.rowKey === cell.rowKey &&
+    confirmation.columnId === cell.columnId ? confirmation : null
   const cardRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const selectRef = useRef<HTMLSelectElement | null>(null)
@@ -404,6 +415,14 @@ export function SheetScheduleInlineEditor({
     setPendingConfirm(null)
     skipBlurCommitRef.current = false
   }, [cellKey, cell?.initialText])
+
+  useEffect(() => {
+    if (confirmation && !pendingConfirm) {
+      setPendingConfirm(null)
+      setDraft(cell?.initialText ?? '')
+      skipBlurCommitRef.current = false
+    }
+  }, [confirmation, pendingConfirm, cell?.initialText])
 
   useEffect(() => {
     if (pendingConfirm) {
@@ -507,6 +526,11 @@ export function SheetScheduleInlineEditor({
       if (planned.typeScope.length > 0 || groupedImpacts.length > 0) {
         setError(null)
         setPendingConfirm({
+          model,
+          revision: model.revision,
+          viewId: grid.viewId,
+          rowKey: cell.rowKey,
+          columnId: cell.columnId,
           command: planned.command,
           label: `Edit ${grid.viewName} (${cell.heading})`,
           typeScope: planned.typeScope,
@@ -524,7 +548,7 @@ export function SheetScheduleInlineEditor({
       setPendingConfirm(null)
       return true
     },
-    [cell, effectiveReadOnly, grid.rows, grid.units, grid.viewName, onSubmitCommand, planner],
+    [cell, effectiveReadOnly, grid.rows, grid.units, grid.viewId, grid.viewName, model, onSubmitCommand, planner],
   )
 
   const confirmPending = useCallback(() => {

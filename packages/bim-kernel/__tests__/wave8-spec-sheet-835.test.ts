@@ -98,6 +98,20 @@ describe("multi-column spec_sheet primitive (#835.3)", () => {
     }
   });
 
+  it.each([6, 40])("fits all four columns inside a narrow frame with a requested %i mm gap", (columnGapMm) => {
+    const spec = makeSpec({ columns: 4, columnGapMm, widthMm: 80 });
+    expect(specSheetTableInputSchema.safeParse(spec).success).toBe(true);
+    const layout = layoutSpecSheet(spec);
+    const clamped = layoutSpecSheet({ ...spec, widthMm: 400 }, { originXMm: 50, maxRightXMm: 130 });
+    expect(clamped).toEqual(layout);
+    expect(layout.columnGapMm).toBeGreaterThanOrEqual(2);
+    expect(layout.columnGapMm).toBeLessThanOrEqual(columnGapMm);
+    expect(layout.columnWidthMm).toBeGreaterThanOrEqual(12);
+    const last = layout.columnBoxes[3]!;
+    expect(last.xMm + last.widthMm + layout.padMm).toBeCloseTo(80, 6);
+    expect(layout.overflow.truncated).toBe(false);
+  });
+
   it("enforces maxHeightMm column breaks and reports deterministic overflow metadata", () => {
     const spec = makeSpec({
       columns: 2,
@@ -111,6 +125,7 @@ describe("multi-column spec_sheet primitive (#835.3)", () => {
     expect(layout.overflow.truncated).toBe(true);
     expect(layout.overflow.hiddenLineCount).toBeGreaterThan(0);
     expect(layout.overflow.hiddenSectionIndices.length).toBeGreaterThan(0);
+    expect(renderSpecSheetItems(spec).some((item) => item.text?.includes("TRUNCATED"))).toBe(true);
 
     // Every placed line stays within the hard column height bound.
     for (const line of layout.lines) {
@@ -230,6 +245,19 @@ describe("multi-column spec_sheet primitive (#835.3)", () => {
     );
     expect(bodyTextScene).toBeDefined();
     expect(bodyTextScene?.kind === "text" ? bodyTextScene.size : null).toBeCloseTo(3.4, 6);
+
+    const snapshot = renderSpecSheetBlock(spec);
+    const issued = (text: string) => buildSheetBaseScene(model, sheet.id, {
+      projectName: "Spec Size Test",
+      frozenBlocks: { [blockItem.id]: { ...snapshot, text } },
+    });
+    const unchanged = issued(snapshot.text);
+    expect(unchanged.primitives).toEqual(scene.primitives);
+    expect(unchanged.itemBounds).toEqual(scene.itemBounds);
+    const previous = issued("Earlier issued wording");
+    expect(previous.primitives).not.toContainEqual(bodyTextScene);
+    const frozen = previous.textBlocks?.find((b) => b.itemId === blockItem.id);
+    expect(frozen?.layout.lines.map((l) => l.pieces.map((p) => p.text).join(""))).toContain("Earlier issued wording");
   });
 
   it("latches hard-limit overflow in the final column so zero orphaned paragraph lines appear after a skipped heading", () => {

@@ -125,6 +125,7 @@ function compareKeys(
   a: readonly (number | string | null)[],
   b: readonly (number | string | null)[],
   desc: readonly boolean[],
+  groupDepth: number,
 ): number {
   for (let i = 0; i < a.length; i++) {
     const x = a[i] ?? null;
@@ -132,6 +133,12 @@ function compareKeys(
     let cmp: number;
     if (typeof x === "number" && typeof y === "number") cmp = x - y;
     else cmp = COLLATOR.compare(x === null ? "" : String(x), y === null ? "" : String(y));
+    // Numeric, case-insensitive collation can tie distinct group names (e.g. A1 and A01).
+    if (cmp === 0 && i < groupDepth) {
+      const left = String(x ?? "");
+      const right = String(y ?? "");
+      if (left !== right) cmp = left < right ? -1 : 1;
+    }
     if (cmp !== 0) return desc[i] ? -cmp : cmp;
   }
   return 0;
@@ -326,9 +333,10 @@ class StaticScheduleSession implements ScheduleSession {
     this.plans = plans;
 
     const groupPaths = definition.groups.map((g) => g.path);
+    // A group's rows must be contiguous to print one header and subtotal.
     const sortSpecs = [
-      ...groupPaths.filter((p) => !definition.sort.some((s) => s.path === p)).map((p) => ({ path: p, direction: "asc" as const })),
-      ...definition.sort,
+      ...groupPaths.map((path) => definition.sort.find((s) => s.path === path) ?? { path, direction: "asc" as const }),
+      ...definition.sort.filter((s) => !groupPaths.includes(s.path)),
     ];
     const desc = sortSpecs.map((s) => s.direction === "desc");
 
@@ -358,7 +366,7 @@ class StaticScheduleSession implements ScheduleSession {
       rows.push({ key: `static:${idx}`, index: idx, cells, sortKeys, groupKeys });
     }
 
-    rows.sort((a, b) => compareKeys(a.sortKeys, b.sortKeys, desc) || a.index - b.index);
+    rows.sort((a, b) => compareKeys(a.sortKeys, b.sortKeys, desc, groupPaths.length) || a.index - b.index);
 
     let out: StaticOutRow[];
     if (definition.itemize) {
@@ -372,7 +380,8 @@ class StaticScheduleSession implements ScheduleSession {
     } else {
       const byShown = new Map<string, { first: StaticInternalRow; ids: string[] }>();
       for (const r of rows) {
-        const shown = plans.map((_p, i) => (i === countColumn ? "" : cellText(r.cells[i] ?? null))).join("\u0001");
+        // A hidden group field still partitions otherwise identical printed cells.
+        const shown = JSON.stringify([r.groupKeys, plans.map((_p, i) => (i === countColumn ? "" : cellText(r.cells[i] ?? null)))]);
         const existing = byShown.get(shown);
         if (existing) existing.ids.push(r.key);
         else byShown.set(shown, { first: r, ids: [r.key] });
@@ -422,13 +431,13 @@ class StaticScheduleSession implements ScheduleSession {
         const same =
           at !== undefined &&
           prev !== undefined &&
-          at.groupKeys.slice(0, depth + 1).join("\u001f") === prev.groupKeys.slice(0, depth + 1).join("\u001f");
+          at.groupKeys.slice(0, depth + 1).every((value, i) => value === prev.groupKeys[i]);
         if (same) continue;
         const first = out[start];
         if (first) {
           const totals = g.totals ? Object.fromEntries(computeTotals(start, k - start)) : undefined;
           groups.push({
-            key: first.groupKeys.slice(0, depth + 1).join("\u001f"),
+            key: JSON.stringify(first.groupKeys.slice(0, depth + 1)),
             depth,
             label: `${heading}: ${first.groupKeys[depth] || "(none)"}`,
             start,

@@ -3,7 +3,7 @@ import { pushTo } from "../collections";
 import { displayUnit, formatter, fromSI, type DisplayOverride, type DisplayProfile, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { Primitive } from "../drawing/sheet";
 import type { Vec2 } from "../types";
-import type { ScheduleColumnDef, ScheduleDefinitionV2 } from "./definition";
+import type { ScheduleColumnDef, ScheduleDefinitionV2, StaticScheduleAlign } from "./definition";
 import { openScheduleWithFallback, ScheduleDefinitionError, scheduleProfile, type ScheduleEngineContext, type ScheduleModel } from "./engine/session";
 import { openStaticSchedule } from "./engine/static-rows";
 import { SCHEDULE_VARIES_TEXT, type CellValue, type ColumnValues, type RowGroup, type RowSet, type RowSetColumn } from "./engine/types";
@@ -57,6 +57,7 @@ interface PaperColumn {
   /** Field/parameter path (e.g. `"vendor.cut_sheet"`), else column id, for cut-sheet link detection. */
   readonly columnKey?: string;
   readonly widthMm?: number;
+  readonly align?: StaticScheduleAlign;
   readonly hideWhenEmpty: boolean;
   /** The text of this column on an element row. */
   readonly item: (row: number) => string;
@@ -160,16 +161,21 @@ function textOf(column: RowSetColumn, def: ScheduleColumnDef | undefined, profil
 }
 
 function paperColumns(rows: RowSet, def: ScheduleDefinitionV2, profile: DisplayProfile): PaperColumn[] {
-  const staticWidths =
+  const staticColumns =
     def.source.kind === "static"
-      ? new Map(def.source.columns.map((sc) => [sc.key, sc.widthMm] as const))
+      ? new Map(def.source.columns.map((sc) => [sc.key, sc] as const))
       : null;
   const out: PaperColumn[] = [];
   for (const column of rows.columns) {
     const d = def.columns.find((c) => c.id === column.id);
     const columnKey = d && "path" in d && d.path ? d.path : column.id;
-    const widthMm = d?.widthMm ?? staticWidths?.get(columnKey);
-    const base = { columnId: column.id, columnKey, hideWhenEmpty: d?.hideWhenEmpty === true, ...(widthMm === undefined ? {} : { widthMm }) };
+    const source = staticColumns?.get(columnKey);
+    const widthMm = d?.widthMm ?? source?.widthMm;
+    const base = {
+      columnId: column.id, columnKey, hideWhenEmpty: d?.hideWhenEmpty === true,
+      ...(widthMm === undefined ? {} : { widthMm }),
+      ...(source?.align ? { align: source.align } : {}),
+    };
     if (column.kind === "expand") {
       const paper = d?.kind === "expand" ? d.paper : "nested";
       if (paper === "hidden") continue;
@@ -291,6 +297,7 @@ export function evaluateScheduleV2(rows: RowSet, def: ScheduleDefinitionV2, unit
     elementIds: ids,
     rowStyles: styles,
     widthsMm: columns.map((c) => c.widthMm),
+    ...(def.source.kind === "static" ? { columnAlignments: columns.map((c) => c.align ?? "center") } : {}),
     columnIds: columns.map((c) => (c.child ? null : (c.columnId ?? null))),
     columnKeys: columns.map((c) => (c.child ? null : (c.columnKey ?? c.columnId ?? null))),
   };

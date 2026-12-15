@@ -83,6 +83,86 @@ describe("static custom table schedules and paper cell boxes (#835.1)", () => {
     expect(emptyCols.success).toBe(false);
   });
 
+  it("combines matching static rows only within each hidden group and prints its actual subtotal", () => {
+    const def: ScheduleDefinitionV2 = {
+      name: "Quantities by floor",
+      source: {
+        kind: "static",
+        columns: [{ key: "floor", label: "Floor" }, { key: "qty", label: "Quantity" }],
+        rows: [{ floor: "A", qty: 10 }, { floor: "B", qty: 10 }, { floor: "A", qty: 10 }],
+      },
+      columns: [{ id: "qty", kind: "field", path: "qty", total: true }],
+      filters: [],
+      sort: [],
+      groups: [{ path: "floor", header: true, footer: true, totals: true }],
+      grandTotals: true,
+      itemize: false,
+      presentation: { kind: "list" },
+      display: { textSizeMm: 2.5, emptyText: "NONE" },
+    };
+    const rows = buildRowSet(emptyModel(), def, { viewId: "floors", revision: 1 });
+    expect(rows.rowElementIds).toEqual([["static:0", "static:2"], ["static:1"]]);
+    expect(rows.groups?.map((g) => [g.label, g.totals?.qty?.value])).toEqual([["Floor: A", 20], ["Floor: B", 10]]);
+    expect(rows.totals?.get("qty")?.value).toBe(30);
+    const paper = evaluateScheduleV2(rows, def);
+    expect(paper.rows.filter((_, i) => paper.rowStyles?.[i] === "group")).toEqual([["FLOOR: A"], ["FLOOR: B"]]);
+  });
+
+  it("keeps static groups contiguous when a secondary sort is listed before the group direction", () => {
+    const def: ScheduleDefinitionV2 = {
+      name: "Floors",
+      source: {
+        kind: "static",
+        columns: [{ key: "floor", label: "Floor" }, { key: "qty", label: "Quantity" }],
+        rows: [{ floor: "A", qty: 10 }, { floor: "B", qty: 20 }, { floor: "A", qty: 30 }],
+      },
+      columns: [{ id: "qty", kind: "field", path: "qty" }],
+      filters: [],
+      sort: [{ path: "qty", direction: "asc" }, { path: "floor", direction: "desc" }],
+      groups: [{ path: "floor", header: true, footer: false, totals: false }],
+      grandTotals: false,
+      itemize: true,
+      presentation: { kind: "list" },
+      display: { textSizeMm: 2.5, emptyText: "NONE" },
+    };
+    const rows = buildRowSet(emptyModel(), def, { viewId: "floors", revision: 1 });
+    expect(rows.rowKeys).toEqual(["static:1", "static:0", "static:2"]);
+    expect(rows.groups?.map((g) => [g.label, g.count])).toEqual([["Floor: B", 1], ["Floor: A", 2]]);
+  });
+
+  it("anchors printed static cells by source key after hiding and reordering columns", () => {
+    const def: ScheduleDefinitionV2 = {
+      name: "Alignment",
+      source: {
+        kind: "static",
+        columns: [
+          { key: "end", label: "Cost", align: "right", widthMm: 25 },
+          { key: "empty", label: "Hidden", align: "left" },
+          { key: "start", label: "Item", align: "left", widthMm: 40 },
+          { key: "tag", label: "Mark", widthMm: 30 },
+        ],
+        rows: [{ start: "Door", end: "$75", tag: "D-01" }],
+      },
+      columns: [
+        { id: "a", kind: "field", path: "start" },
+        { id: "b", kind: "field", path: "empty", hideWhenEmpty: true },
+        { id: "c", kind: "field", path: "tag" },
+        { id: "d", kind: "field", path: "end" },
+      ],
+      filters: [], sort: [], groups: [], grandTotals: false, itemize: true,
+      presentation: { kind: "list" },
+      display: { textSizeMm: 2.5, emptyText: "NONE", graphics: { cellPaddingMm: 2 } },
+    };
+    const paper = scheduleV2Paper(emptyModel(), def);
+    const prims: Primitive[] = [];
+    drawScheduleV2(prims, paper, { x: 10, y: 25 });
+    // Three printed columns span [10, 50], [50, 80] and [80, 105] mm.
+    const cell = (text: string) => prims.find((p) => p.kind === "text" && p.text === text);
+    expect(cell("Door")).toMatchObject({ anchor: "start", at: { x: 12 } });
+    expect(cell("D-01")).toMatchObject({ anchor: "middle", at: { x: 65 } });
+    expect(cell("$75")).toMatchObject({ anchor: "end", at: { x: 103 } });
+  });
+
   it("evaluates static schedules through engine, paper layout, vector draw, and schedulePaperCellBoxes", () => {
     const raw = {
       name: "Project Abbreviations & Quantities",

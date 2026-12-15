@@ -79,6 +79,7 @@ describe("MCP script-first linked-IFC clash detection", () => {
   let client: Client;
   let disposeHost: (() => void) | undefined;
   let linkedFetchCount = 0;
+  let hostSources = SYNTHETIC_HOST_LINKED;
 
   async function call(name: string, args: Body): Promise<{ text: string; body: Body }> {
     const res = (await client.callTool({ name, arguments: args })) as { content?: { type: string; text?: string }[] };
@@ -96,7 +97,7 @@ describe("MCP script-first linked-IFC clash detection", () => {
       approve: "auto",
       linkedSurfaces: async () => {
         linkedFetchCount += 1;
-        return { sources: SYNTHETIC_HOST_LINKED, note: null };
+        return { sources: hostSources, note: null };
       },
     });
     disposeHost = () => host.dispose();
@@ -146,6 +147,48 @@ describe("MCP script-first linked-IFC clash detection", () => {
     expect(ids.has("obs-stair")).toBe(true);
     expect(ids.has("obs-mep")).toBe(true);
   });
+
+  it("reserves room for a second model's beam even when the first has 20,000 priority walls", () => {
+    const [wall, beam] = SYNTHETIC_HOST_LINKED[0]!.elements;
+    const shell = {
+      modelId: "shell", label: "Shell",
+      elements: Array.from({ length: 20_000 }, (_, i) => ({ ...wall!, globalId: `wall-${i}` })),
+    };
+    const frame = { modelId: "frame", label: "Frame", elements: [beam!] };
+    for (const pair of [[shell, frame], [frame, shell]]) {
+      const bounded = boundLinkedSources(pair);
+      expect(bounded.map((s) => s.modelId)).toEqual(pair.map((s) => s.modelId));
+      expect(bounded.find((s) => s.modelId === "frame")?.elements).toEqual([beam]);
+      expect(bounded.find((s) => s.modelId === "shell")?.elements).toHaveLength(19_999);
+    }
+  });
+
+  it("reports partial in-script coverage separately from the full host clash report", async () => {
+    hostSources = Array.from({ length: 33 }, (_, i) => ({
+      modelId: `source-${i}`, label: `Source ${i}`,
+      elements: [{ ...SYNTHETIC_HOST_LINKED[0]!.elements[1]!, globalId: `beam-${i}` }],
+    }));
+    try {
+      const source = [
+        'import { defineScript, checks } from "@permitzip/bim-script";',
+        'export default defineScript({ kind: "report", reads: { levels: true }, parameters: {},',
+        '  run(ctx) { ctx.report("count", checks.clashReport(ctx, { scope: "all" }).linked_models); }',
+        '});',
+      ].join("\n");
+      const { body } = await call("bim_run_script", {
+        model_id: "linked-clash-demo", script: { source, reads: { levels: true } }, clashes: { scope: "all" },
+      });
+      expect(body.status).toBe("reported");
+      expect(body.report).toContainEqual(expect.objectContaining({ label: "count", value: 32 }));
+      expect(body.clashes).toMatchObject({ linked_models: 33 });
+      expect(body.linked_slice_coverage).toEqual({
+        partial: true, models_used: 32, models_available: 33, elements_used: 32, elements_available: 33,
+      });
+      expect(body.linked_note).toMatch(/partial/i);
+    } finally {
+      hostSources = SYNTHETIC_HOST_LINKED;
+    }
+  }, 120_000);
 
   it("stays within core tool budget (<= 10) and bim_script_reference({}) index budget (< 7,000 chars)", async () => {
     const listed = await client.listTools();

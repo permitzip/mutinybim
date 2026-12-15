@@ -203,22 +203,24 @@ function renderSheet(overrides: {
   const submit = overrides.submit ?? jest.fn<string | null, [Command, string?]>(() => null)
   const onOpenView = overrides.onOpenView ?? jest.fn<void, [string]>()
   const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
-  const utils = render(
+  const sheet = (currentModel: ModelState, canEdit: boolean) => (
     <EditorHostProvider host={host}>
       <TooltipProvider>
         <DrawingCanvas
           target={{ kind: 'sheet', sheetId: SHEET_ID }}
-          model={model}
+          model={currentModel}
           sheetTitle={{ projectName: 'Wave 8 Inline Schedule', projectNumber: '2026-838', firmName: 'Test' }}
-          canEdit={overrides.canEdit ?? true}
+          canEdit={canEdit}
           blockedReason={overrides.blockedReason ?? ''}
           submit={submit}
           onOpenView={onOpenView}
         />
       </TooltipProvider>
-    </EditorHostProvider>,
+    </EditorHostProvider>
   )
-  return { ...utils, model, submit, onOpenView }
+  const utils = render(sheet(model, overrides.canEdit ?? true))
+  const refresh = (next: ModelState, editable: boolean) => utils.rerender(sheet(next, editable))
+  return { ...utils, model, submit, onOpenView, refresh }
 }
 
 describe('Wave 8 (#838.2): Inline schedule editing directly on sheets', () => {
@@ -341,6 +343,44 @@ describe('Wave 8 (#838.2): Inline schedule editing directly on sheets', () => {
       expect(cell.rect.max.x).toBeCloseTo(box.xMm + box.widthMm, 6)
       expect(cell.rect.max.y).toBeCloseTo(box.yMm + box.heightMm, 6)
     })
+  })
+
+  it.each(['access revoked', 'instance added'])('retires an outdated type confirmation on refresh (%s)', (change) => {
+    const model = buildSheetWithPartSchedule('v-air-type-sched', {
+      ...scheduleDef,
+      name: 'Air Device Type Schedule',
+      source: { kind: 'classes', classes: ['mep.air_terminal'], includeSubclasses: true },
+      columns: [{ id: 'finish', kind: 'parameter', path: 'finish', heading: 'FINISH' }],
+      sort: [{ path: 'mark', direction: 'asc' }],
+    })
+    const { submit, refresh } = renderSheet({ model })
+    fireEvent.doubleClick(screen.getByTestId('viewport-hit-Air Device Type Schedule'))
+    const edit = () => {
+      const input = screen.getByTestId('sheet-schedule-cell-input')
+      fireEvent.change(input, { target: { value: 'Anodized' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+    }
+    edit()
+    expect(screen.getByTestId('sheet-schedule-confirm-banner')).toHaveTextContent('across 2 elements')
+    const next = change === 'instance added' ? commit(model, {
+      type: 'place_part', partId: 'sd-3', typeId: 'pt-sd-24', levelId: 'lvl-1',
+      position: { x: 7000, y: 1000 }, offsetMm: 2700, mark: 'SD-3',
+    }) : model
+    refresh(next, change !== 'access revoked')
+    const stale = screen.queryByTestId('sheet-schedule-confirm-apply')
+    if (stale) fireEvent.click(stale)
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('sheet-schedule-confirm-banner')).not.toBeInTheDocument()
+    if (change === 'access revoked') {
+      expect(screen.getByTestId('sheet-schedule-readonly-feedback')).toBeInTheDocument()
+      refresh(model, true)
+      expect(screen.queryByTestId('sheet-schedule-confirm-banner')).not.toBeInTheDocument()
+    }
+    edit()
+    expect(screen.getByTestId('sheet-schedule-confirm-banner')).toHaveTextContent(
+      change === 'instance added' ? 'across 3 elements' : 'across 2 elements',
+    )
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('pauses typeScope edits for explicit confirmation on Enter and blur, and commits only after clicking "Apply to all"', () => {
