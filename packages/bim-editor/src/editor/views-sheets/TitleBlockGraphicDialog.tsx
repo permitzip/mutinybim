@@ -725,7 +725,7 @@ export function TitleBlockGraphicDialog({
                             }}
                           />
                           {HEX_COLOR.test(val) && (
-                            <input
+                            <Input
                               type="color"
                               aria-label={`${key} swatch`}
                               value={val}
@@ -764,17 +764,19 @@ export function TitleBlockGraphicDialog({
                             : 'border-(--mutiny-border) bg-(--mutiny-surface)'
                         }`}
                       >
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => setSelectedSlotIdx(idx)}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          className="h-auto min-w-0 flex-1 justify-start gap-2 px-0 py-0 text-left font-normal hover:bg-transparent"
                         >
                           <Badge variant={slot.kind === 'graphic' ? 'default' : 'secondary'}>{slot.kind}</Badge>
                           <span className="truncate font-medium text-(--mutiny-text)">
                             {slot.kind === 'graphic' && slot.label ? slot.label : `Slot ${idx + 1}`}
                           </span>
                           <span className="text-(--mutiny-muted)">{sizeLabel}</span>
-                        </button>
+                        </Button>
                         <div className="flex items-center gap-1">
                           <Button
                             type="button"

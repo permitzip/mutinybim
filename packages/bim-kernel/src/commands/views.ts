@@ -14,7 +14,7 @@ import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
-import { normalizeScheduleDefinitionV2 } from "../schedules/definition";
+import { normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
 import {
   CUT_PATTERNS,
   DEFAULT_CUT_HEIGHT_MM,
@@ -280,6 +280,7 @@ export const scheduleV2ObjectSchema = z
         .strict(),
       z.object({ kind: z.literal("related"), from: id, relationship: z.string().trim().min(1).max(80), depth: z.number().int().min(1).max(8).optional() }).strict(),
       z.object({ kind: z.literal("catalog"), catalog: z.string().trim().min(1).max(80) }).strict(),
+      staticScheduleSourceSchema,
     ]),
     columns: z
       .array(

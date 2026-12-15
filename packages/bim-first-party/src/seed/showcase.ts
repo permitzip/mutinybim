@@ -7123,5 +7123,181 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // Wave 8 showcase sheet G-026: multi-column CSI spec sheet (#835.3), static custom table (#835.1),
+  // generalized mep.system schedule (#835.1), and mep.riser plumbing stack schedule (#836.2).
+  m = runCmds(m, [
+    {
+      type: "create_sheet",
+      sheetId: "sheet-g026",
+      number: "G-026",
+      name: "STANDARDS, SPECS & STATIC TABLES",
+      discipline: "general",
+      group: "Coordination",
+      sortOrder: 813,
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-g026-spec-sheet",
+      sheetId: "sheet-g026",
+      at: { x: 45, y: 28 },
+      textSize: 2.0,
+      block: {
+        template: "MEP GENERAL SPECIFICATIONS",
+        title: "MEP GENERAL SPECIFICATIONS",
+        table: {
+          kind: "spec_sheet",
+          title: "MEP GENERAL SPECIFICATIONS",
+          columns: 3,
+          columnGapMm: 8,
+          widthMm: 740,
+          maxHeightMm: 78,
+          sections: [
+            {
+              code: "22 05 00",
+              heading: "COMMON WORK RESULTS FOR PLUMBING",
+              paragraphs: [
+                "1.01 Furnish all labor, materials, and equipment required for complete domestic water, sanitary DWV, storm, and condensate piping systems per IPC 2021.",
+                "1.02 Pressure-test domestic water piping at 100 psig minimum for 4 hours with zero pressure drop prior to concealing or insulating; hydro-test DWV stacks to 10 ft head.",
+                "1.03 Insulate domestic hot water supply, recirculation, and exposed cold water mains per IECC Table C403.12.3 with vapor-retarder jacketing.",
+              ],
+            },
+            {
+              code: "23 05 00",
+              heading: "COMMON WORK RESULTS FOR HVAC",
+              paragraphs: [
+                "1.01 Construct and seal sheet-metal ductwork in accordance with SMACNA HVAC Duct Construction Standards (2 in. w.g. static pressure class minimum, Seal Class A).",
+                "1.02 Insulate concealed supply and outdoor-air ductwork per IECC R-6 minimum; balance all air terminals and RTU supply/return trunks within +/-10% of scheduled CFM.",
+                "1.03 Provide seismic/vibration isolation curbs, flexible duct connectors, and accessible fire/smoke or balancing dampers at all shaft and branch transitions.",
+              ],
+            },
+            {
+              code: "26 05 00",
+              heading: "COMMON WORK RESULTS FOR ELECTRICAL",
+              paragraphs: [
+                "1.01 Install all raceways, feeders, branch circuits, and grounding electrode conductors in strict accordance with NFPA 70 (NEC 2023) and local amendments.",
+                "1.02 Label all panelboards, transformers, disconnects, and feeders with engraved phenolic nameplates matching the Single-Line Diagram and circuit directories.",
+                "1.03 Perform insulation-resistance (megger) testing on all feeders 100A and above and verify ground-fault protection and arc-flash warning labels prior to energization.",
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: "create_view",
+      viewId: "sched-design-basis-static",
+      name: "Design Basis & Applicable Codes",
+      viewType: "schedule",
+      props: {
+        discipline: "general",
+        scheduleV2: {
+          name: "DESIGN BASIS & APPLICABLE CODES",
+          source: {
+            kind: "static",
+            columns: [
+              { key: "discipline", label: "DISCIPLINE", widthMm: 36 },
+              { key: "code", label: "GOVERNING CODE", widthMm: 62 },
+              { key: "criteria", label: "DESIGN BASIS", widthMm: 92 },
+            ],
+            rows: [
+              { discipline: "Plumbing", code: "IPC 2021", criteria: "Domestic 65 psi static, copper Type L, cast-iron / PVC DWV" },
+              { discipline: "Mechanical", code: "IMC 2021 / ASHRAE 62.1", criteria: "Climate Zone 4A (95F DB / 14F DB), 2 in. w.g. SMACNA" },
+              { discipline: "Electrical", code: "NFPA 70 (NEC 2023)", criteria: "208Y/120V 3-phase 4-wire, EMT raceways, copper feeders" },
+              { discipline: "Energy", code: "IECC 2021 / ASHRAE 90.1", criteria: "Pipe & duct thermal insulation per Tables C403.12.1 / C403.12.3" },
+            ],
+          },
+          columns: [
+            { id: "discipline", kind: "field", path: "discipline", heading: "DISCIPLINE", widthMm: 36 },
+            { id: "code", kind: "field", path: "code", heading: "GOVERNING CODE", widthMm: 62 },
+            { id: "criteria", kind: "field", path: "criteria", heading: "DESIGN BASIS", widthMm: 92 },
+          ],
+          filters: [],
+          sort: [],
+          groups: [],
+          grandTotals: false,
+          itemize: true,
+          presentation: { kind: "list" },
+          display: { textSizeMm: 2.3, emptyText: "—" },
+        },
+      },
+    },
+    {
+      type: "place_viewport",
+      viewportId: "vp-g026-design-basis",
+      sheetId: "sheet-g026",
+      viewId: "sched-design-basis-static",
+      center: { x: 145, y: 315 },
+    },
+    {
+      type: "create_view",
+      viewId: "sched-plumbing-riser-loads",
+      name: "Plumbing Riser & Stack Loads",
+      viewType: "schedule",
+      props: {
+        discipline: "plumbing",
+        scheduleV2: {
+          name: "PLUMBING RISER & STACK LOADS",
+          source: { kind: "classes", classes: ["mep.pipe"], includeSubclasses: true },
+          columns: [
+            { id: "system", kind: "field", path: "system", heading: "SYSTEM", widthMm: 46 },
+            { id: "size", kind: "field", path: "size", heading: "SIZE", widthMm: 22 },
+            { id: "level_range", kind: "field", path: "stack.level_range", heading: "LEVELS", widthMm: 42 },
+            { id: "dfu", kind: "field", path: "stack.dfu", heading: "DFU", widthMm: 20 },
+            { id: "wsfu", kind: "field", path: "stack.wsfu", heading: "WSFU", widthMm: 20 },
+          ],
+          filters: [{ path: "stack.level_range", op: "present" }],
+          sort: [{ path: "system", direction: "asc" }, { path: "stack.level_range", direction: "asc" }],
+          groups: [
+            { path: "system", header: false, footer: false, totals: false },
+            { path: "stack.level_range", header: false, footer: false, totals: false },
+          ],
+          grandTotals: false,
+          itemize: false,
+          presentation: { kind: "list" },
+          display: { textSizeMm: 2.3, emptyText: "—" },
+        },
+      },
+    },
+    {
+      type: "place_viewport",
+      viewportId: "vp-g026-riser-loads",
+      sheetId: "sheet-g026",
+      viewId: "sched-plumbing-riser-loads",
+      center: { x: 355, y: 350 },
+    },
+    {
+      type: "create_view",
+      viewId: "sched-mep-systems-summary",
+      name: "MEP Systems Schedule",
+      viewType: "schedule",
+      props: {
+        discipline: "general",
+        scheduleV2: {
+          name: "MEP SYSTEMS SCHEDULE",
+          source: { kind: "classes", classes: ["mep.system"], includeSubclasses: true },
+          columns: [
+            { id: "name", kind: "field", path: "name", heading: "SYSTEM NAME", widthMm: 62 },
+            { id: "system_kind", kind: "field", path: "system_kind", heading: "SYSTEM KIND", widthMm: 48 },
+            { id: "domain", kind: "field", path: "domain", heading: "DOMAIN", widthMm: 26 },
+          ],
+          filters: [],
+          sort: [{ path: "domain", direction: "asc" }, { path: "name", direction: "asc" }],
+          groups: [],
+          grandTotals: false,
+          itemize: true,
+          presentation: { kind: "list" },
+          display: { textSizeMm: 2.3, emptyText: "—" },
+        },
+      },
+    },
+    {
+      type: "place_viewport",
+      viewportId: "vp-g026-systems",
+      sheetId: "sheet-g026",
+      viewId: "sched-mep-systems-summary",
+      center: { x: 565, y: 390 },
+    },
+  ]);
+
   return m;
 }
