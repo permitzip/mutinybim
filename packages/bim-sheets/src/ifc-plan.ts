@@ -16,12 +16,15 @@
 import { createHash } from "node:crypto";
 import * as WebIFC from "web-ifc";
 import {
+  convexHullCcw,
   linkedPlanPlacement,
   type LinkedPlanDisplay,
   type LinkedPlanLocalBoundsMm,
   type LinkedPlanRange,
   type LinkedPlanRule,
   type LinkedPlanSymbolInput,
+  type LinkedSurfaceElement,
+  type LinkedSurfaceSource,
   type ReferenceDiscipline,
   type ReferenceLabel,
   type ReferenceLayer,
@@ -131,6 +134,8 @@ export interface PlanCutStats {
 }
 
 export interface PlanCutResult {
+  /** Same exterior segments as the drawing, ready for the script host's linkedSurfaces provider. */
+  readonly wallSource: LinkedSurfaceSource;
   readonly plan: ReferencePlan;
   readonly stats: PlanCutStats;
   readonly frame: IfcModelFrame;
@@ -821,6 +826,8 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
     }
   };
 
+  const wallCuts: Record<string, number[]> = Object.create(null);
+  const cutWalls: LinkedSurfaceElement[] = [];
   const drawFromMesh = (id: number, category: string, tris: readonly Tri[], minZ: number, maxZ: number, underlay = false): void => {
     if (minZ < cutZ && maxZ > cutZ) {
       const parts: number[][] = [];
@@ -831,6 +838,31 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
         part.push(...s);
       }
       const { outline, shared } = splitSharedBoundaries(parts.filter((p) => p.length > 0), 1);
+      if (/^IFC(WALL(STANDARDCASE|ELEMENTEDCASE)?|CURTAINWALL)$/.test(category)) {
+        const record = line(api, modelId, id);
+        const globalId = stringOf(field(record, "GlobalId"));
+        if (globalId && outline.length) {
+          const segments = mergeCollinear(outline, 1).map(n => Math.round(n * 10) / 10);
+          wallCuts[globalId] = segments;
+          let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+          // The full mesh retains the wall above end openings. A cut alone
+          // would move the station origin to the first jamb on every refresh.
+          const vertices = new Set<Vec3>();
+          for (const t of tris) vertices.add(t.a).add(t.b).add(t.c);
+          const hull = convexHullCcw(Array.from(vertices, ([x, y]) => ({ x, y })));
+          for (const { x, y } of hull) {
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            bottom = Math.min(bottom, y);
+            top = Math.max(top, y);
+          }
+          if (segments.length) cutWalls.push({
+            globalId, name: stringOf(field(record, "Name")) ?? category, ifcClass: category, kind: "wall",
+            box: [left, bottom, minZ, right, top, maxZ], hull: hull.flatMap(p => [p.x, p.y]),
+            wallCuts: [{ zMm: cutZ, segments }],
+          });
+        }
+      }
       push("cut", category, outline);
       push("cut", `${category}${LAYER_JOINT}`, shared);
       cut += 1;
@@ -1053,12 +1085,14 @@ export function cutIfcPlan(api: IfcApi, modelId: number, opts: PlanCutOptions): 
     source: { file: opts.file, sha256: createHash("sha256").update(opts.bytes).digest("hex") },
     level: { name: level.name, elevationMm: Math.round(levelZ * 10) / 10 },
     cutHeightMm: opts.cutAboveLevelMm,
+    ...(Object.keys(wallCuts).length ? { wallCuts } : {}),
     bounds: { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } },
     layers: out,
     labels: [],
   };
   const r = (n: number) => Math.round(n);
   return {
+    wallSource: { modelId: opts.id, label: opts.file, elements: cutWalls },
     plan,
     frame,
     level,

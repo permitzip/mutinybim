@@ -2007,6 +2007,7 @@ export interface LinkedModelElement {
   readonly hull?: readonly number[];
 }
 export interface LinkedWallSnap {
+  readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly wallAxis?: { start: { x: number; y: number }; end: { x: number; y: number } }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
   readonly wall: LinkedWallSegment;
   readonly pointOnFace: { readonly x: number; readonly y: number };
   readonly normal: { readonly x: number; readonly y: number };
@@ -2015,11 +2016,11 @@ export interface LinkedWallSnap {
   readonly stationMm: number;
   readonly side: 1 | -1;
 }
-export interface LinkedWallsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedWallsFilter { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly kind?: LinkedOpeningKind; readonly modelId?: string }
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
-export interface LinkedWallSnapScriptOptions { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
+export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
 export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
@@ -2358,6 +2359,49 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
+export interface DiagramPaginationHints {
+  readonly compact?: boolean;
+  readonly maxWidthMm?: number;
+  readonly sheetIndex?: number;
+  readonly sheetCount?: number;
+  readonly sheetNumbers?: readonly string[];
+}
+export interface DetailAssemblyFilterSpec {
+  readonly discipline?: string;
+  readonly category?: string;
+  readonly search?: string;
+}
+export interface DetailAssemblySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly defaultScale?: number;
+  readonly standardRef?: string;
+}
+export interface PlaceDetailAssemblyOptions {
+  readonly origin?: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly scale?: number;
+  readonly rotationDeg?: number;
+  readonly idPrefix?: string;
+  readonly detailGroup?: string;
+}
+export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
+export interface SheetContentLibraryFilter {
+  readonly kind?: SheetContentEntryKind;
+  readonly discipline?: string;
+  readonly search?: string;
+}
+export interface SheetContentLibrarySummary {
+  readonly kind: SheetContentEntryKind;
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly subtitle: string;
+  readonly assemblyId?: string;
+}
 export interface StairArrivalCheck {
   readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
   readonly stairId: string;

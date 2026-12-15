@@ -31,6 +31,8 @@ import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { principalForAgentKey, readClientMessage, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { hostedEditorInputs } from "./editor-inputs";
+import { BODY_LIMIT } from "./body-limit";
+import { parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalTitle } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -59,7 +61,7 @@ import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, ty
 import { readReviewFeedback, requestedPlanReview, returnedPlanReview } from "./approval-feedback";
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence } from "./approval-plan";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -75,7 +77,6 @@ const SESSION_DAYS = 30;
 const SESSION_TOUCH_MS = 5 * 60_000;
 const PRE_AUTH_WS_BYTES = 64 * 1024;
 const PRE_AUTH_WS_TIMEOUT_MS = 15_000;
-const BODY_LIMIT = 64 * 1024;
 /** After a linked sign-in, a password can be set without the old one for this long (the recovery path). */
 const RECOVERY_WINDOW_MS = 10 * 60_000;
 
@@ -130,6 +131,7 @@ function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   return req.socket.remoteAddress ?? "?";
 }
 
+export type { HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
 export type { ModelReview, ModelReviewProvider, ModelReviewTarget, ReviewDetail, ReviewProposal, ReviewAlternativeRequest, ReviewAlternativeResponse } from "./model-reviews";
 
 /** Identity read from the app's existing native session, never from a request body. */
@@ -144,6 +146,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly storage?: WebStorageFactory<Models>;
   /** Optional reader for the signed-in person's published reviews of this exact model head. */
   readonly reviews?: ModelReviewProvider;
+  /** Optional human checkpoints in the existing Approvals pages; absent in personal deployments. */
+  readonly approvalProvider?: HostedApprovalProvider;
   /** Used by tests to answer the sign-in provider's addresses. */
   readonly fetchImpl?: Fetch;
   /** Skip the editor bundle (tests that only need accounts and sync). */
@@ -1732,8 +1736,39 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return redirect(res, await approveAuthorize(checked.request, user, assistantAuth));
     }
 
-    if (user && pathname === "/approvals" && method === "GET") return html(res, 200, approvalsPage(config, user, await approvals.of(user.id)));
-    const approvalRoute = pathname.match(/^\/approvals\/([0-9a-f-]{36})$/);
+    const checkpointSession = async () => {
+      if (!user || req.headers.authorization) throw new Error("Native sign-in required");
+      const token = sessionToken(req);
+      const loginHash = token ? digest(token) : null;
+      const login = loginHash ? await db.session(loginHash) : null;
+      if (!login || login.user.id !== user.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(login.id)) throw new Error("Native sign-in required");
+      return {
+        target: { userId: user.id, sessionId: login.id },
+        recheck: async () => {
+          const current = loginHash ? await db.session(loginHash) : null;
+          if (current?.user.id !== user.id || current.id !== login.id) throw new Error("Sign-in changed");
+        },
+      };
+    };
+    if (user && pathname === "/approvals" && method === "GET") {
+      const pending = await approvals.of(user.id);
+      if (!options.approvalProvider) return html(res, 200, approvalsPage(config, user, pending));
+      try {
+        const login = await checkpointSession();
+        let hosted: ReturnType<typeof parseHostedApprovalList>;
+        try {
+          hosted = parseHostedApprovalList(await options.approvalProvider.list(login.target));
+        } catch {
+          await login.recheck();
+          return html(res, 503, approvalsPage(config, user, pending, [], true), { "cache-control": "no-store" });
+        }
+        await login.recheck();
+        return html(res, 200, approvalsPage(config, user, pending, hosted.filter(item => !pending.some(existing => existing.id === item.id))), { "cache-control": "no-store" });
+      } catch {
+        return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
+      }
+    }
+    const approvalRoute = pathname.match(/^\/approvals\/([0-9a-fA-F-]{36})$/);
     if (user && approvalRoute?.[1]) {
       const id = approvalRoute[1];
       const hidden = "That approval request isn't yours, or you no longer have access to review it. Nothing changed.";
@@ -1743,7 +1778,38 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : html(res, 404, messagePage(config, user, "Not found", hidden, { href: "/approvals", label: "Approvals" }), headers);
       if (method === "GET" || method === "POST") {
         const pending = await approvals.get(user.id, id);
-        if (!pending) return notFound();
+        if (!pending) {
+          if (!options.approvalProvider) return notFound();
+          // The host receives only the persisted native identity. It must authorize the exact
+          // action inside its transaction; neither this form nor a prior GET confers authority.
+          let login: Awaited<ReturnType<typeof checkpointSession>> | undefined;
+          let submission: HostedApprovalSubmission | undefined;
+          try {
+            login = await checkpointSession();
+            if (method === "POST" && (req.headers.origin !== config.origin || !sameOrigin(req) || req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded")) {
+              return html(res, 403, messagePage(config, user, "Request unavailable", "Open this request in the app before submitting it.", { href: "/approvals", label: "Approvals" }), headers);
+            }
+            if (method === "POST") {
+              const parsed = parseHostedApprovalSubmission(await readForm(req));
+              await login.recheck();
+              submission = parsed;
+            }
+            const detail = submission
+              ? await options.approvalProvider.act(login.target, id, submission)
+              : await options.approvalProvider.read(login.target, id);
+            if (!detail) return html(res, 404, messagePage(config, user, "Request unavailable", "This request is unavailable in your current sign-in.", { href: "/approvals", label: "Approvals" }), headers);
+            const checked = parseHostedApprovalDetail(detail, id);
+            await login.recheck();
+            return html(res, 200, hostedApprovalPage(config, user, checked), headers);
+          } catch {
+            // A transport failure after a decision does not prove that decision rolled back.
+            // Only the original live sign-in may receive the exact retry controls.
+            if (login && submission) {
+              try { await login.recheck(); } catch { submission = undefined; }
+            }
+            return html(res, 409, hostedApprovalUnavailablePage(config, user, id, submission), headers);
+          }
+        }
         const form = method === "POST" ? await readForm(req) : null;
         let stale = false;
         const review = pending.kind === "retry" ? approvalPlanEvidence(pending.landing) : undefined;

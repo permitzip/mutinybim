@@ -38,6 +38,9 @@ import {
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
+  detailAssemblies,
+  detailAssemblyById,
+  detailAssemblyCommands,
   detailComponents,
   detailsLinkedToElement,
   diagramKinds,
@@ -109,6 +112,7 @@ import {
   type DeliverableEvidence,
   type DeliverableMatrix,
   type DeliverableTemplate,
+  type DetailAssemblyDef,
   type DetailLevel,
   type Discipline,
   type DrawingUnderlay,
@@ -182,7 +186,14 @@ import {
   type TextReplaceOp,
 } from "@permitzip/bim-kernel";
 export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
-import { decisionTemplateFromDetermination, type DecisionTemplateItem } from "@permitzip/bim-library";
+import {
+  builtinLibraryBundle,
+  decisionTemplateFromDetermination,
+  detailAssemblyItemSchema,
+  specSheetItemSchema,
+  standardLegendItemSchema,
+  type DecisionTemplateItem,
+} from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 import {
@@ -402,17 +413,124 @@ export interface PackSheetSpec {
   readonly gap?: Measure;
 }
 
+/** Compact and multi-sheet layout hints accepted on `documents.oneLine` and `documents.diagram` (directly or inside `hints`). */
+export interface DiagramPaginationHints {
+  /** Tighten horizontal column/stack spacing for dense diagrams. */
+  readonly compact?: boolean;
+  /** Target maximum diagram paper width in mm (e.g. `820` for ARCH D). */
+  readonly maxWidthMm?: number;
+  /** 1-based sheet index when splitting a wide diagram across multiple sheets. */
+  readonly sheetIndex?: number;
+  /** Total sheet count when splitting a wide diagram across multiple sheets. */
+  readonly sheetCount?: number;
+  /** Optional display sheet labels in 1-based order for continuation callouts. */
+  readonly sheetNumbers?: readonly string[];
+}
+
 /** A one-line, riser, or pack-contributed live diagram in a new drafting view: drawn from a distribution you describe, or live from the model. */
 export type OneLineDiagramSpec =
   | { readonly name: string; readonly diagram: OneLineSpec; readonly id?: string }
-  | { readonly name: string; readonly live: StoredDiagramKind; readonly hints?: DiagramHints; readonly id?: string };
+  | ({ readonly name: string; readonly live: StoredDiagramKind; readonly hints?: DiagramHints; readonly id?: string } & DiagramPaginationHints);
 
 /** Any live diagram kind registered by an active pack (e.g. `"one_line"`, `"electrical_riser"`, `"electrical.controls_diagram"`, `"plumbing_riser"`). */
-export interface LiveDiagramSpec {
+export interface LiveDiagramSpec extends DiagramPaginationHints {
   readonly name: string;
   readonly kind: StoredDiagramKind;
   readonly hints?: DiagramHints;
   readonly id?: string;
+}
+
+export interface DetailAssemblyFilterSpec {
+  readonly discipline?: string;
+  readonly category?: string;
+  readonly search?: string;
+}
+
+export interface DetailAssemblySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly defaultScale?: number;
+  readonly standardRef?: string;
+}
+
+export interface PlaceDetailAssemblyOptions {
+  /** Insertion origin in owner coordinates (typed Measure or mm; default `{ x: 0, y: 0 }`). */
+  readonly origin?: { readonly x: Measure | number; readonly y: Measure | number };
+  /** Uniform positive scale factor applied to assembly coordinates and linear sizes (default `1`). */
+  readonly scale?: number;
+  /** Counter-clockwise rotation in degrees about the local origin before translation (default `0`). */
+  readonly rotationDeg?: number;
+  /** Prefix for deterministic item ids (default `ctx.id("dtl")`). */
+  readonly idPrefix?: string;
+  /** Optional detail group label attached to emitted drawing items (default `assemblyId`). */
+  readonly detailGroup?: string;
+}
+
+export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
+
+export interface SheetContentLibraryFilter {
+  readonly kind?: SheetContentEntryKind;
+  readonly discipline?: string;
+  readonly search?: string;
+}
+
+export interface SheetContentLibrarySummary {
+  readonly kind: SheetContentEntryKind;
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly subtitle: string;
+  readonly assemblyId?: string;
+}
+
+function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPaginationHints): DiagramHints | undefined {
+  const merged: DiagramHints = {
+    ...(spec.hints ?? {}),
+    ...(spec.compact !== undefined ? { compact: spec.compact } : {}),
+    ...(spec.maxWidthMm !== undefined ? { maxWidthMm: spec.maxWidthMm } : {}),
+    ...(spec.sheetIndex !== undefined ? { sheetIndex: spec.sheetIndex } : {}),
+    ...(spec.sheetCount !== undefined ? { sheetCount: spec.sheetCount } : {}),
+    ...(spec.sheetNumbers !== undefined ? { sheetNumbers: [...spec.sheetNumbers] } : {}),
+  };
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function isInlineAssemblyDef(value: unknown): value is DetailAssemblyDef {
+  if (typeof value !== "object" || value === null) return false;
+  const r = value as Readonly<Record<string, unknown>>;
+  return (
+    typeof r.id === "string" &&
+    typeof r.name === "string" &&
+    typeof r.discipline === "string" &&
+    typeof r.category === "string" &&
+    typeof r.widthMm === "number" &&
+    typeof r.heightMm === "number" &&
+    Array.isArray(r.items)
+  );
+}
+
+function detailOwnerIdIn(model: Pick<ModelState, "elements">, ownerRef: string): string {
+  const direct = model.elements[ownerRef];
+  if (direct && !("deleted" in direct && direct.deleted) && (direct.kind === "view" || direct.kind === "sheet")) {
+    return direct.id;
+  }
+  const key = ownerRef.trim().toLowerCase();
+  const namedView = Object.values(model.elements).find(
+    (e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key,
+  );
+  if (namedView) return namedView.id;
+  const namedSheet = Object.values(model.elements).find(
+    (e): e is Sheet =>
+      e.kind === "sheet" &&
+      !e.deleted &&
+      (e.number.trim().toLowerCase() === key || e.title.trim().toLowerCase() === key),
+  );
+  if (namedSheet) return namedSheet.id;
+  throw new ScriptRunError(`No detail view or sheet "${ownerRef}" in what the script reads (give its id, or add views/sheets to reads.kinds).`);
 }
 
 /** A form schedule (a panel's, a switchboard's, a feeder list): the add-on's built-in form, filled from the model. */
@@ -3394,7 +3512,8 @@ export const documents = {
   /** A live diagram view derived from the model by any active pack (`documents.diagramKinds(ctx)` lists available kinds). Returns the view's id. */
   diagram(ctx: ScriptContext, spec: LiveDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
-    ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(spec.hints ? { hints: spec.hints } : {}) } } });
+    const hints = mergeDiagramHints(spec);
+    ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(hints ? { hints } : {}) } } });
     return viewId;
   },
   /**
@@ -3478,7 +3597,8 @@ export const documents = {
   oneLine(ctx: ScriptContext, spec: OneLineDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
     if ("live" in spec) {
-      ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.live, ...(spec.hints ? { hints: spec.hints } : {}) } } });
+      const hints = mergeDiagramHints(spec);
+      ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.live, ...(hints ? { hints } : {}) } } });
       return viewId;
     }
     const layout = layoutOneLine(spec.diagram);
@@ -3521,6 +3641,139 @@ export const documents = {
       lineStyles: DETAIL_LINE_STYLES.map((x) => ({ id: x.id, name: x.name })),
       lineWeights: LINE_WEIGHTS_2D,
     }));
+  },
+  /** Lists registered 2D detail assemblies (`DETAIL_ASSEMBLY_POINT`) from active packs, optionally filtered by discipline, category, or search text. */
+  detailAssemblies(ctx: ScriptContext, filter?: DetailAssemblyFilterSpec): readonly DetailAssemblySummary[] {
+    return onWorking(ctx, "documents.detailAssemblies", () =>
+      detailAssemblies(filter).map((a) => ({
+        id: a.id,
+        name: a.name,
+        discipline: a.discipline,
+        category: a.category,
+        widthMm: a.widthMm,
+        heightMm: a.heightMm,
+        ...(a.defaultScale !== undefined ? { defaultScale: a.defaultScale } : {}),
+        ...(a.standardRef !== undefined ? { standardRef: a.standardRef } : {}),
+      })),
+    );
+  },
+  /** Expands a registered 2D detail assembly onto a detail view or sheet via `detailAssemblyCommands`; returns created item ids. */
+  placeDetailAssembly(
+    ctx: ScriptContext,
+    ownerRef: string,
+    assemblyId: string,
+    opts?: PlaceDetailAssemblyOptions,
+  ): readonly string[] {
+    const idPrefix = opts?.idPrefix?.trim() || ctx.id("dtl");
+    const origin = opts?.origin
+      ? {
+          x: lengthMm(opts.origin.x, "Detail assembly origin x"),
+          y: lengthMm(opts.origin.y, "Detail assembly origin y"),
+        }
+      : { x: 0, y: 0 };
+    const steps = onWorking(ctx, "documents.placeDetailAssembly", (model) => {
+      const ownerId = detailOwnerIdIn(model, ownerRef);
+      const assembly = detailAssemblyById(assemblyId);
+      if (!assembly) {
+        throw new ScriptRunError(
+          `Detail assembly "${assemblyId}" is not registered in active packs. Call documents.detailAssemblies(ctx) to list available assemblies.`,
+        );
+      }
+      return detailAssemblyCommands(assembly, {
+        ownerId,
+        idPrefix,
+        origin,
+        ...(opts?.scale !== undefined ? { scale: opts.scale } : {}),
+        ...(opts?.rotationDeg !== undefined ? { rotationDeg: opts.rotationDeg } : {}),
+        detailGroup: opts?.detailGroup ?? assembly.id,
+      });
+    });
+    const createdIds: string[] = [];
+    for (const step of steps) {
+      ctx.edit(step);
+      if ("itemId" in step && typeof step.itemId === "string") createdIds.push(step.itemId);
+    }
+    return createdIds;
+  },
+  /** Lists available specification sheets, live discipline legends, and 2D detail assemblies from the built-in library and active packs. */
+  sheetContentLibrary(ctx: ScriptContext, filter?: SheetContentLibraryFilter): readonly SheetContentLibrarySummary[] {
+    return onWorking(ctx, "documents.sheetContentLibrary", () => {
+      const bundle = builtinLibraryBundle();
+      const entries: SheetContentLibrarySummary[] = [];
+      const seenAssemblyIds = new Set<string>();
+
+      for (const raw of bundle.specSheets ?? []) {
+        const parsed = specSheetItemSchema.safeParse(raw);
+        if (!parsed.success || parsed.data.deprecated) continue;
+        const item = parsed.data;
+        entries.push({
+          kind: "spec_sheet",
+          id: item.id,
+          name: item.name,
+          discipline: item.discipline ?? "general",
+          subtitle: item.codeBasis ?? item.description ?? (item.csiDivision ? `CSI Division ${item.csiDivision}` : "Specification sheet"),
+        });
+      }
+
+      for (const raw of bundle.standardLegends ?? []) {
+        const parsed = standardLegendItemSchema.safeParse(raw);
+        if (!parsed.success || parsed.data.deprecated) continue;
+        const item = parsed.data;
+        entries.push({
+          kind: "standard_legend",
+          id: item.id,
+          name: item.name,
+          discipline: item.discipline ?? item.definition.discipline ?? "general",
+          subtitle: item.description ?? "Live model-driven symbol and system legend",
+        });
+      }
+
+      for (const raw of bundle.detailAssemblies ?? []) {
+        const parsed = detailAssemblyItemSchema.safeParse(raw);
+        if (!parsed.success || parsed.data.deprecated) continue;
+        const item = parsed.data;
+        const assembly =
+          (item.assemblyId ? detailAssemblyById(item.assemblyId) : undefined) ??
+          (isInlineAssemblyDef(item.definition) ? item.definition : undefined);
+        if (!assembly) continue;
+        seenAssemblyIds.add(assembly.id);
+        entries.push({
+          kind: "detail_assembly",
+          id: item.id,
+          name: item.name,
+          discipline: item.discipline ?? assembly.discipline,
+          subtitle: assembly.standardRef ?? item.description ?? assembly.description ?? assembly.category,
+          assemblyId: assembly.id,
+        });
+      }
+
+      for (const assembly of detailAssemblies()) {
+        if (seenAssemblyIds.has(assembly.id)) continue;
+        seenAssemblyIds.add(assembly.id);
+        entries.push({
+          kind: "detail_assembly",
+          id: `assembly:${assembly.id}`,
+          name: assembly.name,
+          discipline: assembly.discipline,
+          subtitle: assembly.standardRef ?? assembly.description ?? assembly.category,
+          assemblyId: assembly.id,
+        });
+      }
+
+      if (!filter) return entries;
+      const wantKind = filter.kind;
+      const wantDiscipline = filter.discipline?.trim().toLowerCase();
+      const needle = filter.search?.trim().toLowerCase();
+      return entries.filter((entry) => {
+        if (wantKind && entry.kind !== wantKind) return false;
+        if (wantDiscipline && entry.discipline.toLowerCase() !== wantDiscipline) return false;
+        if (needle) {
+          const hay = `${entry.id} ${entry.name} ${entry.subtitle} ${entry.discipline} ${entry.kind}`.toLowerCase();
+          if (!hay.includes(needle)) return false;
+        }
+        return true;
+      });
+    });
   },
   /** A tag on one element in a plan view; returns the tag's id. */
   tag(ctx: ScriptContext, spec: TagSpec): string {
