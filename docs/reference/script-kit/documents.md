@@ -133,8 +133,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.diagram`](#documentsdiagram): Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds).
 - [`documents.setDiagram`](#documentssetdiagram): Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (e.g. `{ compact: true, maxWidthMm: 760 }` to fit wide risers on paper without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`.
 - [`documents.setDiagramLabel`](#documentssetdiagramlabel): Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm).
-- [`documents.oneLine`](#documentsoneline): A one-line, riser, or pack-contributed live diagram in a new drafting view: drawn from a distribution you describe (diagram), or live from the model (live: "one_line", "electrical_riser", "controls_diagram", "plumbing_riser"…).
+- [`documents.oneLine`](#documentsoneline): Creates a static (`diagram`) or live (`live`) one-line/riser diagram view; live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints.
 - [`documents.detailLibrary`](#documentsdetaillibrary): The 2D detail library: components (id, name, category, default size in mm, whether it stretches), hatch and line patterns, line styles and weights.
+- [`documents.detailAssemblies`](#documentsdetailassemblies): Lists registered 2D detail assemblies from active packs.
+- [`documents.placeDetailAssembly`](#documentsplacedetailassembly): Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.
+- [`documents.sheetContentLibrary`](#documentssheetcontentlibrary): Lists built-in and pack specification sheets, discipline legends, and detail assemblies.
 - [`documents.formKinds`](#documentsformkinds): The form schedule kinds the model's add-ons offer (panel, switchboard, feeder, connection_types, equipment_connections, lighting_controls…) and whether each is the schedule of one element.
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
@@ -4172,13 +4175,13 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). For `one_line`, pass `hints: { faultCurrent: true, lengthMode: "shortest" | "manhattan" | "explicit", showLoads: true, minLoadRatingA: 60, phaseScope: "all" | "new" | "existing" | "demolition" }`. For `plumbing_riser` / `plumbing_isometric`, pass `hints: { systemKinds, pipeLabels: ["load", "length", "slope", "invert"], showCapacity: true, highlightCriticalPath: true, compact: true, maxWidthMm: 760 }`. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. Returns the view id.
 
 ```ts
-diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string }): string
+diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string
 ```
 
-Topics: diagram, live diagram, controls diagram, lighting controls diagram, one-line, fault current, afc, feeder length, riser, isometric, air schematic
+Topics: diagram, live diagram, controls diagram, lighting controls diagram, one-line, fault current, afc, feeder length, riser, isometric, air schematic, multi-sheet
 
 <details><summary>Example script</summary>
 
@@ -4189,7 +4192,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", hints: { faultCurrent: true, lengthMode: "shortest", showLoads: true } });
+    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", compact: true, maxWidthMm: 780, hints: { faultCurrent: true, lengthMode: "shortest", showLoads: true } });
     const sheet = documents.sheet(ctx, { number: "E-201", name: "Electrical Diagrams", discipline: "electrical", sortOrder: 502 });
     documents.place(ctx, sheet, sld, { x: units.mm(300), y: units.mm(300) }, 1);
   },
@@ -4255,13 +4258,13 @@ export default defineScript({
 
 ## documents.oneLine
 
-A one-line, riser, or pack-contributed live diagram in a new drafting view: drawn from a distribution you describe (diagram), or live from the model (live: "one_line", "electrical_riser", "controls_diagram", "plumbing_riser"…). Returns the view's id.
+Creates a static (`diagram`) or live (`live`) one-line/riser diagram view; live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.
 
 ```ts
-oneLine(ctx: ScriptContext, spec: { name: string; diagram: { title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | { name: string; live: string; hints?: Record<string, unknown>; id?: string }): string
+oneLine(ctx: ScriptContext, spec: { name: string; diagram: { title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
 ```
 
-Topics: one-line, single line, riser diagram, electrical diagram, distribution diagram, controls diagram
+Topics: one-line, single line, riser diagram, electrical diagram, distribution diagram, controls diagram, multi-sheet
 
 <details><summary>Example script</summary>
 
@@ -4302,6 +4305,90 @@ export default defineScript({
   run(ctx) {
     const library = documents.detailLibrary(ctx);
     ctx.label(`${library.components.length} detail components`);
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
+  },
+});
+```
+
+</details>
+
+## documents.detailAssemblies
+
+Lists registered 2D detail assemblies from active packs.
+
+```ts
+detailAssemblies(ctx: ScriptContext, filter?: DetailAssemblyFilterSpec): readonly DetailAssemblySummary[]
+```
+
+Topics: detail assemblies, standard details, smacna
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const rows = documents.detailAssemblies(ctx, { discipline: "mechanical" });
+    ctx.label(`${rows.length} detail assemblies`);
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
+  },
+});
+```
+
+</details>
+
+## documents.placeDetailAssembly
+
+Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.
+
+```ts
+placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assemblyId: string, opts?: PlaceDetailAssemblyOptions): readonly string[]
+```
+
+Topics: place detail assembly, detail assembly, standard detail
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const view = documents.detailView(ctx, { name: "Duct Takeoff Detail", scale: 12 });
+    const first = documents.detailAssemblies(ctx)[0];
+    if (first) documents.placeDetailAssembly(ctx, view, first.id, { origin: { x: units.mm(0), y: units.mm(0) } });
+  },
+});
+```
+
+</details>
+
+## documents.sheetContentLibrary
+
+Lists built-in and pack specification sheets, discipline legends, and detail assemblies.
+
+```ts
+sheetContentLibrary(ctx: ScriptContext, filter?: SheetContentLibraryFilter): readonly SheetContentLibrarySummary[]
+```
+
+Topics: content library, spec sheet, standard legend, detail assembly
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const items = documents.sheetContentLibrary(ctx, { discipline: "mechanical" });
+    ctx.label(`${items.length} library items`);
     ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
   },
 });

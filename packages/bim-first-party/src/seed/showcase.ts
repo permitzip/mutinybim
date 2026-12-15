@@ -7,6 +7,8 @@ import {
   commandSchema,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
+  detailAssemblyById,
+  detailAssemblyCommands,
   elementValues,
   exampleFoldingLeaves,
   END_INVERT_KEY,
@@ -4030,6 +4032,8 @@ function buildShowcase(modelId: string): ModelState {
             showLinkLoads: true,
             showWarnings: true,
             faultCurrent: true,
+            compact: true,
+            maxWidthMm: 780,
             minLoadRatingA: 60,
             phaseScope: "new",
             includeEquipmentIds: ["rtu-1"],
@@ -4568,6 +4572,62 @@ function buildShowcase(modelId: string): ModelState {
 
   // Append CAD-standard Mechanical & Plumbing Drafting Details sheets (M-501 & P-501 + live P-001 Plumbing Legend)
   m = appendShowcaseDetails(m);
+
+  // Expand two registered SMACNA 2D detail assemblies onto Mechanical Details sheet M-501 via `detailAssemblyCommands`
+  const smacnaDetailCmds = withModelStatePacks(m, (): Command[] => {
+    const takeoff = detailAssemblyById("mechanical.duct_branch_takeoff_45");
+    const trapeze = detailAssemblyById("mechanical.duct_trapeze_hanger");
+    if (!takeoff || !trapeze) {
+      throw new Error("showcase: missing registered SMACNA mechanical detail assemblies");
+    }
+    const takeoffScale = takeoff.defaultScale ?? 12;
+    const trapezeScale = trapeze.defaultScale ?? 8;
+    return [
+      {
+        type: "create_view",
+        viewId: "view-detail-smacna-takeoff",
+        name: takeoff.name,
+        viewType: "detail",
+        props: { scale: takeoffScale, discipline: "mechanical" },
+      },
+      ...detailAssemblyCommands(takeoff, {
+        ownerId: "view-detail-smacna-takeoff",
+        idPrefix: "dtl-smacna-takeoff",
+        origin: { x: 0, y: 0 },
+        detailGroup: takeoff.id,
+      }),
+      { type: "set_view_crop", viewId: "view-detail-smacna-takeoff", fit: true },
+      {
+        type: "place_viewport",
+        viewportId: "vp-detail-smacna-takeoff",
+        sheetId: "sheet-m501",
+        viewId: "view-detail-smacna-takeoff",
+        center: { x: 670, y: 425 },
+      },
+      {
+        type: "create_view",
+        viewId: "view-detail-smacna-trapeze",
+        name: trapeze.name,
+        viewType: "detail",
+        props: { scale: trapezeScale, discipline: "mechanical" },
+      },
+      ...detailAssemblyCommands(trapeze, {
+        ownerId: "view-detail-smacna-trapeze",
+        idPrefix: "dtl-smacna-trapeze",
+        origin: { x: 0, y: 0 },
+        detailGroup: trapeze.id,
+      }),
+      { type: "set_view_crop", viewId: "view-detail-smacna-trapeze", fit: true },
+      {
+        type: "place_viewport",
+        viewportId: "vp-detail-smacna-trapeze",
+        sheetId: "sheet-m501",
+        viewId: "view-detail-smacna-trapeze",
+        center: { x: 670, y: 185 },
+      },
+    ];
+  });
+  m = runCmds(m, smacnaDetailCmds);
 
   // =========================================================================
   // 8. CIVIL SITE GRADING (LandXML TINs) & EXTERIOR STORM DRAINAGE PACKAGE

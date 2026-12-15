@@ -2359,6 +2359,49 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
+export interface DiagramPaginationHints {
+  readonly compact?: boolean;
+  readonly maxWidthMm?: number;
+  readonly sheetIndex?: number;
+  readonly sheetCount?: number;
+  readonly sheetNumbers?: readonly string[];
+}
+export interface DetailAssemblyFilterSpec {
+  readonly discipline?: string;
+  readonly category?: string;
+  readonly search?: string;
+}
+export interface DetailAssemblySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly defaultScale?: number;
+  readonly standardRef?: string;
+}
+export interface PlaceDetailAssemblyOptions {
+  readonly origin?: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly scale?: number;
+  readonly rotationDeg?: number;
+  readonly idPrefix?: string;
+  readonly detailGroup?: string;
+}
+export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
+export interface SheetContentLibraryFilter {
+  readonly kind?: SheetContentEntryKind;
+  readonly discipline?: string;
+  readonly search?: string;
+}
+export interface SheetContentLibrarySummary {
+  readonly kind: SheetContentEntryKind;
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly subtitle: string;
+  readonly assemblyId?: string;
+}
 export interface StairArrivalCheck {
   readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
   readonly stairId: string;

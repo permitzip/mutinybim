@@ -94,6 +94,7 @@ const ManageGroupsDialog = dynamic(() => import('./organization/ManageGroupsDial
 const ManageMembersDialog = dynamic(() => import('./membership/ManageMembersDialog').then((m) => m.ManageMembersDialog), { ssr: false })
 const NewListScheduleDialog = dynamic(() => import('./schedules/NewListScheduleDialog').then((m) => m.NewScheduleWindow), { ssr: false })
 const SheetFigureDialog = dynamic(() => import('./views-sheets/SheetFigureDialog').then((m) => m.SheetFigureDialog), { ssr: false })
+const SheetContentLibraryDialog = dynamic(() => import('./views-sheets/SheetContentLibraryDialog').then((m) => m.SheetContentLibraryDialog), { ssr: false })
 const InsertCalculationDialog = dynamic(() => import('./calc-sheets/InsertCalculationDialog').then((m) => m.InsertCalculationDialog), { ssr: false })
 // The one-time trackpad tip reads the person's saved preferences (the database client): on demand, never on the first download.
 const TrackpadHint = dynamic(() => import('./input/TrackpadHint').then((m) => m.TrackpadHint), { ssr: false })
@@ -916,6 +917,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [openViewAtmosphereKey, openViewAtmosphere, applyAtmosphereControls])
   const sheetImages = useSheetImagesFrom(host.data.sheetImages, projectId, documentsModel)
   const [figureDialog, setFigureDialog] = useState<'chart' | 'picture' | null>(null)
+  const [contentLibraryDialog, setContentLibraryDialog] = useState(false)
   const [calcDialog, setCalcDialog] = useState(false)
   const [placedFigure, setPlacedFigure] = useState<{ readonly id: string } | null>(null)
   // Detail views are only a drawing; ALL schedule views (scheduleV2, legacy list schedules, and form schedules such as panel / gas / lighting controls) open directly in the unified interactive schedule viewer unless the user switches to Print Preview (`viewDisplay === 'drawing'`).
@@ -3867,6 +3869,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           revisions: () => setRequest({ kind: 'sheet_revisions', sheet: openSheet }),
           chart: () => setFigureDialog('chart'),
           picture: () => setFigureDialog('picture'),
+          contentLibrary: () => setContentLibraryDialog(true),
           calculation: () => setCalcDialog(true),
           loadSummary: () => {
             const placed = placeLoadSummary(openSheet, submitWithUndo)
@@ -6029,6 +6032,30 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   setFigureDialog(null)
                   setPlacedFigure({ id: itemId })
                   toast.success(figureDialog === 'chart' ? 'Chart placed. Drag it to move, drag a corner to resize; Ctrl+Z takes it off.' : 'Picture placed. Drag it to move, drag a corner to resize; Ctrl+Z takes it off.')
+                }}
+              />
+            )
+          }
+        </ModelFromStore>
+      )}
+      {contentLibraryDialog && openSheet && (
+        <ModelFromStore store={modelStore}>
+          {(shown) =>
+            shown && (
+              <SheetContentLibraryDialog
+                sheet={openSheet}
+                model={shown}
+                submit={submitWithUndo}
+                onClose={() => setContentLibraryDialog(false)}
+                onPlaced={(placedIds) => {
+                  setContentLibraryDialog(false)
+                  const itemId = placedIds.find((id) => !id.startsWith('vp-'))
+                  if (itemId) setPlacedFigure({ id: itemId })
+                  toast.success(
+                    placedIds.length === 1
+                      ? 'Library item placed on sheet. Drag to move; Ctrl+Z removes it.'
+                      : `${placedIds.length} library items placed on sheet. Drag to move; Ctrl+Z removes them.`,
+                  )
                 }}
               />
             )
