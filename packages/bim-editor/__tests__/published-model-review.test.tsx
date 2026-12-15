@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { asElementId, asRevision, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
 import { PublishedModelReviewPanel, publishedProposal } from '../src/editor/proposals/PublishedModelReview'
 import type { PublishedModelReview } from '../src/editor/proposals/published-comparison'
@@ -48,14 +48,28 @@ test('read-only native review exposes context controls but no apply/rebase/retur
   expect(close).toHaveBeenCalled()
 })
 
-test('a seller publication preview is visibly unpublished and returns to separate confirmation', () => {
+test('a seller must have a framed native preview before returning to separate confirmation', async () => {
   const back = jest.fn()
-  render(<PublishedModelReviewPanel review={{ ...review, publicationPreview: true }} model={model} connected branchId={null}
-    onClose={() => {}} onDetails={back} detailsLabel="Return to publication" viewer={null} selectedIds={[]} onShowInModel={() => {}} />)
+  const props = { review: { ...review, publicationPreview: true }, model, connected: true, branchId: null,
+    onClose: jest.fn(), onDetails: back, detailsLabel: 'Return to publication', selectedIds: [], onShowInModel: jest.fn() }
+  const { rerender } = render(<PublishedModelReviewPanel {...props} viewer={null} />)
   expect(screen.getByRole('complementary')).toHaveAccessibleName('Publication preview comparison')
   expect(screen.getByText(/Not yet published/)).toBeVisible()
   expect(screen.getByRole('list', { name: 'Selected changes' })).toHaveTextContent('Cooling unit A')
   expect(screen.queryByRole('button', { name: /Approve|Publish review|Decline|Rebase/i })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Return to publication' }))
+  const button = () => screen.getByRole('button', { name: 'Return to publication' })
+  expect(button()).toBeDisabled()
+  const viewer = { frameElements: jest.fn(), frameRedlineComparison: jest.fn().mockResolvedValue(false),
+    setRedlineComparison: jest.fn(), setRedlineComparisonSide: jest.fn(), setHighlight: jest.fn(), setFocusIsolation: jest.fn() }
+  rerender(<PublishedModelReviewPanel {...props} viewer={viewer} />)
+  await waitFor(() => expect(viewer.frameRedlineComparison).toHaveBeenCalledWith(['unit']))
+  expect(button()).toBeDisabled()
+  expect(back).not.toHaveBeenCalled()
+  const ready = { ...viewer, frameRedlineComparison: jest.fn().mockResolvedValue(true) }
+  rerender(<PublishedModelReviewPanel {...props} viewer={ready} />)
+  await waitFor(() => expect(button()).toBeEnabled())
+  fireEvent.click(button())
   expect(back).toHaveBeenCalledTimes(1)
+  rerender(<PublishedModelReviewPanel {...props} viewer={null} />)
+  expect(button()).toBeDisabled()
 })

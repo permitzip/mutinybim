@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { branchModelId, compareModelSnapshots, type BimElement, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
 import { AgentProposalQueueDrawer, type AgentProposalQueueDrawerProps, type QueuedAgentProposal } from './AgentProposalQueue'
 import { Button } from '../../ui/button'
@@ -31,7 +31,7 @@ export function publishedProposal(model: ModelState, review: PublishedModelRevie
   const rows = (items: typeof diff.added) => items.map(item => ({ ...item, label: labels.get(item.id) ?? item.label }))
   return {
     id: 'published-comparison', title: review.comparison.title, summary: review.comparison.summary,
-    agent: 'Published review', modelId: review.modelId, baseRevision: review.revision, currentRevision: review.revision,
+    agent: review.publicationPreview ? 'Publication preview' : 'Published review', modelId: review.modelId, baseRevision: review.revision, currentRevision: review.revision,
     stale: false, createdAt: '', status: 'pending', stepCount: 0,
     diff: { ...diff, added: rows(diff.added), modified: rows(diff.modified), removed: rows(diff.removed) },
     beforeElements: before, afterElements: after,
@@ -61,15 +61,31 @@ export function PublishedModelReviewPanel({ review, connected, branchId, onClose
   }, [proposal, review, props.onShowInModel])
   // Wait for the 3D canvas when opening from a sheet. Cancel on access loss.
   const viewer = props.viewer
+  const [framed, setFramed] = useState<{ viewer: typeof viewer; proposal: typeof proposal; ok: boolean } | null>(null)
   useEffect(() => {
-    if (!proposal || !viewer || !proposal.diff.changedIds.length) return
-    const frame = requestAnimationFrame(() => { void viewer.frameElements(proposal.diff.changedIds, true).catch(() => {}) })
-    return () => cancelAnimationFrame(frame)
-  }, [proposal, viewer])
+    setFramed(null)
+    if (!proposal || !viewer) return
+    let current = true
+    const frame = requestAnimationFrame(async () => {
+      if (!review.publicationPreview) {
+        if (proposal.diff.changedIds.length) await viewer.frameElements(proposal.diff.changedIds, true).catch(() => {})
+        return
+      }
+      // Never count a missing canvas, a partial overlay, or a stale camera move as review.
+      const ids = review.comparison.changes.map(change => change.id)
+      const ok = await viewer.frameRedlineComparison?.(ids).catch(() => false)
+      if (current) setFramed({ viewer, proposal, ok: ok === true })
+    })
+    return () => { current = false; cancelAnimationFrame(frame) }
+  }, [proposal, viewer, review])
+  const preview = framed?.proposal === proposal && framed.viewer === viewer ? framed : null
   const rationales = useMemo(() => Object.fromEntries(review.comparison.changes.map(change => [change.id, change.rationale])), [review])
   if (!proposal) return null
   return <>
-    {onDetails && <Button type="button" variant="outline" size="sm" onClick={onDetails}>{detailsLabel ?? 'Review details / respond'}</Button>}
+    {review.publicationPreview && !preview?.ok && <p role="status">
+      {preview ? 'Some proposed geometry could not be displayed. Close the preview and check the selected changes.' : 'Waiting for the 3D comparison before publication.'}
+    </p>}
+    {onDetails && <Button type="button" variant="outline" size="sm" disabled={review.publicationPreview && !preview?.ok} onClick={onDetails}>{detailsLabel ?? 'Review details / respond'}</Button>}
     <AgentProposalQueueDrawer {...props} queue={queue} readOnly publicationPreview={review.publicationPreview}
       rationales={rationales} open onOpenChange={open => { if (!open) onClose() }} />
   </>

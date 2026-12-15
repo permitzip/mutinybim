@@ -144,6 +144,12 @@ export function AgentProposalQueueDrawer({
     viewer.setRedlineComparisonSide(side)
   }, [viewer, open, side])
 
+  function framePreview(ids: readonly string[]) {
+    if (!viewer) return
+    if (publicationPreview) void viewer.frameRedlineComparison?.(ids).catch(() => {})
+    else void viewer.frameElements(ids, true)
+  }
+
   const act = useCallback(
     async (id: string, action: 'approve' | 'rebase' | 'return' | 'decline', payload?: Record<string, unknown>) => {
       if (readOnly) return
@@ -398,7 +404,7 @@ export function AgentProposalQueueDrawer({
                                 setActiveSheetId(null)
                                 if (readOnly) onShowInModel(active.diff.changedIds)
                                 else onShowInModel(active.diff.changedIds, active.title)
-                                if (viewer) void viewer.frameElements(active.diff.changedIds, true)
+                                framePreview(active.diff.changedIds)
                               }}
                             >
                               <Focus className="mr-1 size-3" aria-hidden />
@@ -415,7 +421,7 @@ export function AgentProposalQueueDrawer({
                                 setIsolate(next)
                                 if (next && active.diff.changedIds.length > 0) {
                                   setActiveSheetId(null)
-                                  if (viewer) void viewer.frameElements(active.diff.changedIds, true)
+                                  framePreview(active.diff.changedIds)
                                 }
                               }}
                             >
@@ -490,7 +496,7 @@ export function AgentProposalQueueDrawer({
                                       setFocusRequest((prev) => ({ elementId: row.id, nonce: (prev?.nonce ?? 0) + 1 }))
                                     } else if (readOnly) {
                                       onShowInModel([row.id])
-                                      if (viewer) void viewer.frameElements([row.id], true)
+                                      framePreview([row.id])
                                     } else {
                                       onShowInModel([row.id], `${row.label} (${row.status})`)
                                     }

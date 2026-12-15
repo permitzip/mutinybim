@@ -755,7 +755,10 @@ Only a native-preview-capable client sends `previewComparison: true`; sheet-only
 preview requests still refuse comparison geometry and its confirmation.
 When a publication preview includes a comparison, the seller opens the same
 native Before/After view, marked **Publication preview — Not yet published**.
-The preview continues checking its exact scope while that view is open. Returning
+The preview frames the existing and proposed geometry together, including
+new parts outside the saved model. Returning requires a live 3D canvas and
+geometry for every selected part. The preview continues checking its exact
+scope while that view is open. Returning
 to the named audience enables a separate explicit Publish action; it does not
 publish automatically. A changed preview retires the comparison and consent.
 The publish request includes `includeComparison: true` only for this reviewed
