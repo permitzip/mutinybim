@@ -563,7 +563,7 @@ Set `MUTINYBIM_WEB_STORAGE=s3` and configure these variables with the prefix `MU
 | Setting | Value |
 | --- | --- |
 | `BUCKET`, `ENDPOINT` | Private bucket name and HTTPS service URL. The app needs ListObjectsV2, HEAD, GET, PUT and DELETE. Startup verifies conditional writes. |
-| `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` | Set both as secrets. |
+| `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` | Set both as secrets. Use a dedicated key limited to the app's bucket and `assistant-files/` prefix. Signed links include the key ID. Disabling the old key during rotation invalidates its outstanding links. |
 | `REGION`, `PATH_STYLE` | Region defaults to `us-east-1`. Set `PATH_STYLE=1` if the bucket name goes in the path. |
 | `DOWNLOADS` | Defaults to `stream` through the app. Use `signed` only if the service honors attachment headers. Anyone with the link can download for five minutes, even after access is revoked. |
 

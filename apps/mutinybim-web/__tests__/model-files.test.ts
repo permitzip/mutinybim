@@ -281,8 +281,14 @@ async function checkIssueRecovery(store: ObjectStore) {
   const capturedAt = "2026-11-30T10:00:00.000Z";
   let interrupted = false;
   let manifestKey = "";
+  let truncateManifest = false;
   const running = await start({
     ...store,
+    async getBytes(key, options) {
+      const result = await store.getBytes(key, options);
+      if (truncateManifest && key === manifestKey && result.ok && result.value) return ok(result.value.slice(0, 12));
+      return result;
+    },
     async put(key, body, options) {
       if (!interrupted && key.endsWith("/manifest.json") && body instanceof Uint8Array) {
         manifestKey = key;
@@ -309,6 +315,10 @@ async function checkIssueRecovery(store: ObjectStore) {
     expect(rowsForIssue()).toEqual([]);
     const firstManifest = valueOrThrow(await store.getBytes(manifestKey));
     if (!firstManifest) throw new Error("missing manifest");
+    truncateManifest = true;
+    expect(await issue()).toMatchObject({ isError: true, content: [{ text: "Cannot confirm the saved manifest for this issue." }] });
+    expect(rowsForIssue()).toEqual([]);
+    truncateManifest = false;
     const issued = answerOf(await issue());
     expect(issued.status).toBe("issued");
     const retry = answerOf(await issue());

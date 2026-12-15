@@ -299,12 +299,15 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
     let issuedAt = manifest.capturedAt;
     if (stored.existed) {
       const bytes = prior ?? await ctx.files.read(manifestPath);
+      let record: unknown;
+      try { record = bytes && JSON.parse(dec.decode(bytes)); }
+      catch { record = null; }
       const saved = z.object({
         kind: z.literal("drawing_set"), issueId: z.literal(issueId), name: z.literal(manifest.name),
         modelId: z.literal(manifest.modelId), modelRevision: z.literal(manifest.modelRevision),
         issuedBy: z.literal(manifest.issuedBy), snapshotSha256: z.literal(manifest.snapshotSha256),
         pdfFile: z.literal(manifest.pdfFile), pdfSha256: z.literal(manifest.pdfSha256), capturedAt: z.iso.datetime(),
-      }).safeParse(bytes && JSON.parse(dec.decode(bytes)));
+      }).safeParse(record);
       if (!saved.success) throw new Error("Cannot confirm the saved manifest for this issue.");
       issuedAt = saved.data.capturedAt;
     }
