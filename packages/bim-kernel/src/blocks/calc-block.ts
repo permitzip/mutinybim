@@ -1,3 +1,4 @@
+import { addDependencies } from "../calc-sheets/evaluate";
 import { placeCalcSheet, type CalcSheetContext } from "../calc-sheets/point";
 import { renderCalcSheet } from "../calc-sheets/render";
 import { DEFAULT_SETTINGS, asRevision, type ElementId, type ModelState } from "../types";
@@ -31,6 +32,7 @@ export function renderCalcBlock(model: Pick<ModelState, "elements">, calc: CalcB
   }
   const rendered = renderCalcSheet(placed.spec, placed.evaluation, { withTitle: false });
   const deps = new Set(rendered.dependsOn);
-  if (subjectId !== undefined) deps.add(subjectId);
+  // A template may read its subject directly (not through a bound input): widen it as a bound input would be.
+  if (subjectId !== undefined) addDependencies(full.elements, subjectId, deps);
   return { ...rendered, dependsOn: [...deps].sort() };
 }
