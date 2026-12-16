@@ -114,8 +114,8 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       paragraphs: [
         { runs: [{ text: "SHOWCASE: AIR ADMITTANCE VALVE ON A TRAP ARM (VIEWS AT RIGHT)", bold: true }] },
         { runs: [{ text: "Island sink KS-AAV has no vent port. Valve AAV-1 is joined to its 2\" sanitary trap arm: a 2\" vent riser branches off the top of the arm (routes.branch on the vent system) and ends on the valve's vent inlet. The takeoff is a vent fitting hosted on the sanitary pipe." }] },
-        { runs: [{ text: "The valve has no open inlet, the trap is vented, vent sizing reads the 2 DFU the riser vents, and the vent riser starts at the valve. The aav-trap-arm script does the same in a demo copy." }] },
-        { runs: [{ text: "A sanitary run onto the valve's vent connector is refused, and so is any other system branching off the drain." }] },
+        { runs: [{ text: "The valve inlet is connected. Vent sizing reads 2 DFU. The aav-trap-arm script reproduces this detail." }] },
+        { runs: [{ text: "Connection detail only. The sanitary outlet is open and no outdoor vent is shown. Verify the required vent to open air (IPC 918.7) before issue." }] },
       ],
     },
     { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 445, y: 525 }, scale: 25 },
