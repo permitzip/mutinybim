@@ -75,8 +75,19 @@ export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldC
   return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: d };
 }
 
+/** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
+export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
+
+export function connectorMaterialIssue(c: ResolvedConnector, size: RunSize): string | null {
+  const required = c.values?.[CONNECTOR_RUN_MATERIAL];
+  if (required === undefined) return null;
+  const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
+  return actual === required ? null : `${c.label} requires ${String(required).toUpperCase()} and cannot take ${(actual ?? size.shape).toUpperCase()}`;
+}
+
 /** Does a part connector take a run of this size? Rectangular connectors take either orientation. */
 export function connectorAccepts(c: ResolvedConnector, size: RunSize): boolean {
+  if (connectorMaterialIssue(c, size)) return false;
   const close = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.5;
   switch (c.shape) {
     case "none":

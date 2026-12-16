@@ -269,7 +269,11 @@ function partConnectors(elements: Elements, part: PartInstance, type: PartTypeEl
   }
   const known = byPart.get(part);
   if (known && known.type === type) return known;
-  const entry: PartConnectors = { type, electrical: resolveConnectors(type.definition, part.values).filter((x) => x.domain === "electrical") };
+  // A raceway hub carries a route through the device. It cannot be picked as a branch load.
+  const electrical = resolveConnectors(type.definition, part.values).filter((x) =>
+    x.domain === "electrical" && !(x.role === "passthrough" && x.values?.["electrical.raceway_product"]),
+  );
+  const entry: PartConnectors = { type, electrical };
   byPart.set(part, entry);
   return entry;
 }

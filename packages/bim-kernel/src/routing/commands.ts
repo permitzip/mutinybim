@@ -14,6 +14,7 @@ import { asElementId, type BimElement, type ElementId, type Level, type ModelSta
 import {
   angleBetween,
   connectorAccepts,
+  connectorMaterialIssue,
   connectorSize,
   dir3,
   dot3,
@@ -241,6 +242,8 @@ class RouteBuilder {
         if (conn.systemKind !== system.systemKind) {
           refuse("profile_incompatible", `${cname} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, [part.id]);
         }
+        const mismatch = connectorMaterialIssue(conn, size);
+        if (mismatch) refuse("profile_incompatible", mismatch, [part.id]);
         const own = connectorAccepts(conn, size) ? null : connectorSize(conn, size);
         return { kind: "part", ref: { elementId: part.id, port: ep.connectorId }, position: w.position, outward: w.direction, size: own, label: cname, ...(part.partition ? { zone: part.partition.zone } : {}) };
       }
