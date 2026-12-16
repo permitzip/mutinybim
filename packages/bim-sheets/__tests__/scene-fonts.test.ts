@@ -40,6 +40,11 @@ describe("nodeSceneFonts", () => {
     expect(Buffer.from(bytes).equals(readFileSync(path.join(dir, "LiberationSans-Bold.ttf")))).toBe(true);
   });
 
+  it.each(["public/mutinybim/fonts", "./public/mutinybim/fonts/"])("reads a bundled face from relative folder %s", async (dir) => {
+    const bytes = await nodeSceneFonts(dir).load("/mutinybim/fonts/LiberationSans-Bold.ttf");
+    expect(Buffer.from(bytes).equals(readFileSync(path.join(dir, "LiberationSans-Bold.ttf")))).toBe(true);
+  });
+
   it("names a built-in face that is missing", async () => {
     await expect(nodeSceneFonts().load("/mutinybim/fonts/Nope.ttf")).rejects.toThrow(/Couldn't read the title block font \/mutinybim\/fonts\/Nope\.ttf/);
   });

@@ -57,22 +57,23 @@ export function nodeSceneFonts(noteFontsDir: string = NOTE_FONTS_DIR): SceneFont
     load: async (file) => {
       const outside = () => new Error(`The title block font ${file} is outside the fonts folder`);
       const served = path.posix.normalize(`/${file}`);
-      let full: string;
+      let load: () => Promise<Uint8Array>;
       if (served.startsWith(FIRM_FONTS_URL_PREFIX)) {
-        full = path.join(FIRM_FONTS_DIR, served.slice(FIRM_FONTS_URL_PREFIX.length));
+        const full = path.join(FIRM_FONTS_DIR, served.slice(FIRM_FONTS_URL_PREFIX.length));
         if (!full.startsWith(FIRM_FONTS_DIR + path.sep)) throw outside();
+        load = async () => new Uint8Array(await readFile(full));
       } else if (served.startsWith(NOTE_FONT_URL_BASE)) {
         // The note fonts folder is flat: only a plain file name directly inside it.
         const name = served.slice(NOTE_FONT_URL_BASE.length);
         if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") throw outside();
-        const dir = path.resolve(noteFontsDir);
-        full = path.join(dir, name);
-        if (path.dirname(full) !== dir) throw outside();
+        // Reuse the flat note-font reader; resolving a runtime folder against cwd
+        // would make server bundlers trace the whole checkout.
+        load = () => nodeNoteFonts(noteFontsDir).load(name);
       } else {
         throw outside();
       }
       try {
-        return new Uint8Array(await readFile(full));
+        return await load();
       } catch (err) {
         throw new Error(`Couldn't read the title block font ${file}, so this sheet can't be printed: ${err instanceof Error ? err.message : String(err)}`);
       }
