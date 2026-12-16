@@ -152,9 +152,9 @@ export interface FixtureVenting {
   readonly limitMm: number | null;
   /**
    * Two fixture drains joined at one double fitting (back-to-back fixtures on a
-   * double sanitary tee, double fixture fitting or double wye) share their vent
+   * double sanitary tee, double fixture fitting or double wye) may share their vent
    * at that interconnection or downstream of it (IPC 908.1 / 908.2): the
-   * fitting, and the other fixtures on it. Null: no double fitting.
+   * fitting and the other fixtures vented there. Null if no shared vent was found.
    */
   readonly commonVent: { readonly fittingId: string; readonly withFixtureIds: readonly string[] } | null;
 }
@@ -1717,7 +1717,7 @@ function doubleEntryOf(net: Dwv, f: Fixture): { readonly fittingId: string; read
 
 /**
  * Back-to-back fixtures on one double fitting (IPC 908.1 / 908.2): both fixture
- * drains join at the same level, so they share the vent at that interconnection
+ * drains join at the same level, so they may share a vent at that interconnection
  * or downstream of it, and each trap is measured to it (Table 909.1). A
  * short-pattern double sanitary tee may not take back-to-back water closets
  * unless each is at least 18 in. (horizontal developed length) away (IPC 706.3).
@@ -1733,7 +1733,14 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
   }
   for (const [fittingId, group] of byFitting) {
     if (group.length < 2) continue;
-    for (const f of group) f.commonWith = group.filter((o) => o !== f);
+    // Sharing a drain is not evidence of sharing a vent. Both walks must
+    // reach the same vent point. Fitting restrictions apply independently.
+    for (const f of group) {
+      const v = f.vent;
+      if (!v || v.kind === "own") continue;
+      f.commonWith = group.filter((o) => o !== f && o.vent?.kind === v.kind &&
+        o.vent.elementId === v.elementId && o.vent.ventStart === v.ventStart);
+    }
     const fit = net.els[fittingId];
     if (fit?.kind !== "run_fitting") continue;
     const family = fit.family ? fittingFamily(fit.family) : null;

@@ -902,7 +902,7 @@ export const ventLayoutRules: readonly RuleDef[] = [
   ventLayoutRule({ id: "vent-drain-back", severity: "warning", fixTool: "bim_run_script", title: "Vent pipe that cannot drain back to a drain by gravity, or is joined to no drain (IPC 905.2)" }),
   ventLayoutRule({ id: "air-admittance-valve-check", severity: "error", fixTool: "bim_run_script", title: "Air admittance valve off its fixtures' floor, off a horizontal branch, too low, on too long a vent, or with no vent to the open air in the system (IPC 918.3.1 / 918.4 / 918.7)" }),
   ventLayoutRule({ id: "vent-header-sizing", severity: "error", fixTool: "bim_resize_run", title: "Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1)" }),
-  ventLayoutRule({ id: "common-vent", severity: "error", fixTool: "bim_run_script", title: "Back-to-back fixtures on one double fitting share a common vent (IPC 908.2); a short-pattern double sanitary tee takes no back-to-back water closets (IPC 706.3)" }),
+  ventLayoutRule({ id: "common-vent", severity: "error", fixTool: "bim_run_script", title: "Back-to-back water closets on a short-pattern double sanitary tee need at least 18 in. of horizontal developed length from each outlet (IPC 706.3)" }),
 ];
 
 // ------------------------------------------------------------------ rules
