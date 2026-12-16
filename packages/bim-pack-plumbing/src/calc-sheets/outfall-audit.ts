@@ -16,7 +16,8 @@ export const OUTFALL_AUDIT_TEMPLATE_ID = "outfall_audit";
 const MM_PER_FT = 304.8;
 const roundFt = (mm: number) => Math.round((mm / MM_PER_FT) * 100) / 100;
 
-function adoptedPlumbingCode(model: Pick<ModelState, "elements">): { readonly code: string; readonly edition: string } | null {
+/** The plumbing code the project's Code Study adopts (`code_of_record.plumbing`), as recorded; null when none is. */
+export function adoptedPlumbingCode(model: Pick<ModelState, "elements">): { readonly code: string; readonly edition: string } | null {
   for (const el of elementsOfKind(model.elements, "determination")) {
     const det = el.determination;
     if (!det || det.status === "superseded" || det.status === "rejected") continue;

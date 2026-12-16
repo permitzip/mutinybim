@@ -48,6 +48,16 @@ function emptyModel(): ModelState {
   return model;
 }
 
+/** The model with a plumbing code on its Code Study, as the sanitary sizing sheet needs to name one. */
+function withPlumbingCode(model: ModelState): ModelState {
+  const res = withUpgradePolicy(
+    () => true,
+    () => executeCommand(model, { type: "record_determination", determinationId: "det-code-plumbing", subject: { kind: "model" }, key: "code_of_record.plumbing", value: "IPC 2021", edition: "2021", reasoning: "Test fixture", decidedBy: "Test", confidence: "high" } as never),
+  );
+  if (!res.ok) throw new Error(res.error.message);
+  return res.model;
+}
+
 async function exec(run: (ctx: ScriptContext) => void): Promise<{ readonly output: ScriptOutput; readonly model: ModelState }> {
   const script: ScriptDefinition = defineScript({ kind: "layout", parameters: {}, reads: { kinds: ["level", "mep_system", "run_segment", "run_fitting", "part", "part_type", "service_catalog", "load_point"] }, run });
   const start = emptyModel();
@@ -238,9 +248,26 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
     const { output, model } = await exec((ctx) => riser(ctx, { key: "WC-4", name: "Typical group", items: [{ label: "Water closet waste", service: "sanitary", values: { dfu: 3, sizes: { w: '4"' } } }] }));
     const sized = reported<Sized>(output, "san");
     expect(sized.proposals.some((p) => p.proposedIn === 4 && p.governs?.includes("waste connection"))).toBe(true);
-    const sheet = placeCalcSheet(model, "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
+    const sheet = placeCalcSheet(withPlumbingCode(model), "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
     if ("refused" in sheet) throw new Error(sheet.refused);
-    expect(sheet.evaluation.values).toMatchObject({ dfu: 6, typical_units: 2, min_below_wc: 4, passes: 0 });
+    expect(sheet.evaluation.values).toMatchObject({ dfu: 6, typical_units: 2, min_below_wc: 4, not_checked: 0, passes: 0 });
+  });
+
+  it("a typical load that doesn't say whether it holds a water closet is warned about, and the sheet doesn't pass it", async () => {
+    // 5 DFU labelled "Closet", waste size in millimetres: neither the name nor the size can be read.
+    const { output, model } = await exec((ctx) => riser(ctx, { key: "BAD-GROUP", name: "Typical group", items: [{ label: "Closet", service: "sanitary", values: { dfu: 5, sizes: { w: "DN80" } } }] }));
+    const sized = reported<Sized>(output, "san");
+    const asked = sized.issues.filter((i) => /carries 5 DFU but doesn't say whether it includes a water closet/.test(i.message));
+    expect(asked.map((i) => [i.severity, i.elementIds]).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
+      ["warning", ["lp-bath-2"]],
+      ["warning", ["lp-bath-3"]],
+    ]);
+    const sheet = placeCalcSheet(withPlumbingCode(model), "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.evaluation.values).toMatchObject({ dfu: 10, typical_units: 2, not_checked: 2, passes: 0 });
+    // Control: the same load that writes its 3 in. connection raises no such warning (the first case above).
+    const good = await exec((ctx) => riser(ctx, { key: "SAN-BATH-GROUP", name: "Typical bath group", items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } }] }));
+    expect(reported<Sized>(good.output, "san").issues.filter((i) => /doesn't say whether it includes a water closet/.test(i.message))).toEqual([]);
   });
 
   it("control: a lavatory-only template is still sized by its fixture units, under 3 in.", async () => {

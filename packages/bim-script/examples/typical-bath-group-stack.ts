@@ -51,7 +51,9 @@ export default defineScript({
     }
     const sanitary = { id: ctx.id("san-typ"), kind: "sanitary", name: "Sanitary, typical units" } as const;
 
-    // The unit: one bath group, 5 DFU, with a 3 in. waste connection (its water closet's).
+    // The unit: one bath group with a 3 in. waste connection (its water closet's). 5 DFU is the drainage fixture unit
+    // value the plumbing code's fixture table (IPC Table 709.1) lists for a bathroom group with a 1.6 gpf water closet;
+    // check it against the adopted code for permit work.
     const template = building.loadTemplate(ctx, {
       key: ctx.id("SAN-BATH-GROUP"),
       name: "Typical bath group",
@@ -101,11 +103,11 @@ export default defineScript({
     ctx.report("Typical bath-group stack", {
       template: { key: template.key, perInstance: template.perInstance },
       loadPoints: loads.instances.map((l) => ({ id: l.id, mark: l.mark, dfu: l.bag.dfu })),
-      dfuAtOutfall: loads.instances.length * 5,
+      dfuAtOutfall: sized.totalLoad ?? null,
       smallestProposedIn: smallest,
       errors: sized.issues.filter((i) => i.severity === "error").map((i) => i.message),
       pipes: sized.proposals.map((p) => ({ pipe: p.segmentId, drawnIn: p.currentIn, neededIn: p.proposedIn, change: p.change, governs: p.governs })),
     });
-    ctx.label(`Typical bath-group stack: ${loads.instances.length} units, ${loads.instances.length * 5} DFU, no drain proposed under ${smallest} in.`);
+    ctx.label(`Typical bath-group stack: ${loads.instances.length} units, ${sized.totalLoad ?? "?"} DFU at the outfall, no drain proposed under ${smallest} in.`);
   },
 });

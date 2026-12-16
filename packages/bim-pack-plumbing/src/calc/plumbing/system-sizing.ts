@@ -152,6 +152,8 @@ export const WATER_FITTING_ALLOWANCE_PCT = 30;
 /** Table 604.3's least flow pressure for a fixture: used only when the system says nothing, and said so. */
 const LEAST_FIXTURE_PSI = Math.min(...TABLE_604_3.map((r) => r.psi));
 const WATER_CLOSET = /water\s*closet|toilet|\bw\.?c\.?\b/i;
+/** A typical load at or above this many DFU may hold a water closet (Table 709.1 lists a 1.6 gpf water closet at 3 or 4): the least load the sizer asks about. */
+const TYPICAL_LOAD_CLOSET_DFU = 3;
 /** Table 604.5's usual fixture supply minimum, for a fixture the table can't be read for by name. */
 const USUAL_FIXTURE_MIN_IN = 0.5;
 const SIZED_WATER: ReadonlySet<SystemKind> = new Set(["domestic_cold_water", "domestic_hot_water"]);
@@ -247,7 +249,7 @@ function soleFixtureOf(lw: PipeLoadWalk): Map<string, string | null> {
  * its connection type or its template; 0 when none). A fixture drawn as a
  * part has a waste connector of its own, so only its name is read.
  */
-function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { readonly names: readonly string[]; readonly wasteIn: number } {
+function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { readonly names: readonly string[]; readonly wasteIn: number; readonly typical?: { readonly id: string; readonly label: string } } {
   const names: string[] = [];
   const own = partNameOf(model, n);
   if (own !== null) names.push(own);
@@ -255,7 +257,7 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   // A load on a drawn part is that fixture's own: the part has the waste connector, and the sizer has always read such a fixture by name alone.
   if (lp?.kind !== "load_point" || lp.attachedPartId || loadAnchorOf(lp).kind === "part") return { names, wasteIn: 0 };
   names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind));
-  return { names, wasteIn: connectionSizeIn(loadPointQuantities(model.elements, lp).sizes?.w) ?? 0 };
+  return { names, wasteIn: connectionSizeIn(loadPointQuantities(model.elements, lp).sizes?.w) ?? 0, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id } };
 }
 
 export type SizingOutcome ={ ok: true; sizing: PipeSystemSizing; steps: CalcStep[]; cites: Citation[] } | { ok: false; reason: string };
@@ -704,7 +706,10 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
     const fromSys = minSlopeFor(nominalIn, design);
     return system.design?.pipe?.slopes ? fromSys : Math.max(fromSys, configuredSlopeFor(nominalIn));
   };
-  for (const lw of walks(model, system, findings)) {
+  const pieces = walks(model, system, findings);
+  // Where the walk warned (a fixture with no drainage fixture units): what drains from there is unknown, not zero.
+  const unknownLoadAt = new Set(findings.filter((f) => f.code === "walk" && f.severity === "warning" && f.elementId !== null).map((f) => f.elementId as string));
+  for (const lw of pieces) {
     const order = lw.walk.order;
     const kids = (n: string) => lw.walk.children.get(n) ?? [];
     // Upstream is down the tree: the outfall is the root, fixtures are leaves.
@@ -712,11 +717,21 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
     const closetBelow = new Map<string, boolean>();
     // The largest waste connection a typical load point upstream writes (in.): the drain it shares is never smaller (704.2).
     const wasteBelow = new Map<string, number>();
+    // Nodes with a fixture upstream whose load the walk couldn't read (no drainage fixture units): its 0 is unknown, not nothing.
+    const unknownBelow = new Set<string>();
     for (let i = order.length - 1; i >= 0; i--) {
       const n = order[i];
       if (n === undefined) continue;
       const seg = segOf(model, n);
       const drains = drainConnectionOf(model, system, n);
+      // A typical load of 3 DFU or more that neither names a water closet nor writes a waste size in inches ("Closet", another
+      // language, "DN80"): the 3 in. floor can't be read from it, so say so instead of sizing it silently by fixture units alone.
+      const ownDfu = lw.own.get(n) ?? 0;
+      if (drains.typical && ownDfu >= TYPICAL_LOAD_CLOSET_DFU && drains.wasteIn <= 0 && !drains.names.some((name) => WATER_CLOSET.test(name))) {
+        findings.push({ code: "walk", severity: "warning", elementId: drains.typical.id, message: `${drains.typical.label} carries ${round(ownDfu, 2)} DFU but doesn't say whether it includes a water closet: its drains are sized by fixture units alone. Name the water closet on it or give its waste connection in inches (sizes.w: '3"'), so no drain below it is sized under 3 in.` });
+      }
+      if (unknownLoadAt.has(n.includes("#") ? pipeNodeId(n) : n)) unknownBelow.add(n);
+      else if (kids(n).some((k) => unknownBelow.has(k))) unknownBelow.add(n);
       stackBelow.set(n, (seg !== null && isVerticalLeg({ x: seg.end.x - seg.start.x, y: seg.end.y - seg.start.y, z: seg.end.z - seg.start.z })) || kids(n).some((k) => stackBelow.get(k) === true));
       closetBelow.set(n, drains.names.some((name) => WATER_CLOSET.test(name)) || kids(n).some((k) => closetBelow.get(k) === true));
       wasteBelow.set(n, Math.max(drains.wasteIn, ...kids(n).map((k) => wasteBelow.get(k) ?? 0)));
@@ -754,6 +769,11 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
         findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (the model's built-in ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's slopes from Table 704.1 to size them at the code's minimum.` });
       }
       const carries = `${round(dfu, 2)} DFU${slope !== null ? ` at ${round(slope, 3)} in/ft` : ""}`;
+      if (dfu <= 0 && kids(n).some((k) => unknownBelow.has(k))) {
+        // It reads 0 DFU only because a fixture on it has no fixture units: unknown is not sized, and not passed over in silence.
+        findings.push({ code: "not_sized_here", severity: "warning", elementId: seg.id, message: `The ${label} drains a fixture with no drainage fixture units, so it isn't sized. Give the fixture its fixture units, then size again.` });
+        continue;
+      }
       if (sizeIn === null) {
         // Nothing drains through it (a capped stub, a future connection): no load is beyond a table, so it is left as drawn and not reported.
         if (dfu <= 0) continue;

@@ -63,7 +63,8 @@ describe("Showcase sanitary system", () => {
     if ("refused" in evaluated) throw new Error(evaluated.refused);
     expect(evaluated.missing).toEqual([]);
     // The UNIT-1BR load points are unhosted rows in Showcase, so none is counted on this system's pipe.
-    expect(evaluated.values).toMatchObject({ dfu: 22, typical_units: 0, min_below_wc: 3, undersized: 0, beyond_table: 0, passes: 1 });
+    // The manhole the system drains to has no fixture units of its own; an outfall receives, so that is not an unread load.
+    expect(evaluated.values).toMatchObject({ dfu: 22, typical_units: 0, min_below_wc: 3, undersized: 0, beyond_table: 0, not_checked: 0, passes: 1 });
   });
 
   it("a level drain fails the sheet even when every pipe is large enough", () => {
@@ -76,6 +77,48 @@ describe("Showcase sanitary system", () => {
     const evaluated = evaluateCalcSheet(changed, spec, { tables: { table: () => null }, limits: {} });
     if ("refused" in evaluated) throw new Error(evaluated.refused);
     expect(evaluated.values).toMatchObject({ undersized: 0, beyond_table: 0, level_drains: 1, passes: 0 });
+  });
+
+  it("names the project's adopted code, and refuses when there is none or the tables don't cover it", () => {
+    const spec = sanitarySizingSpec(model, { subjectId: asElementId("sys-san") });
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.citations[0]?.section).toBe("IPC 2021: Tables 710.1(1) and 710.1(2); 704.1 and 704.2");
+
+    const study = elementsOfKind(model.elements, "determination").find((d) => d.determination?.key === "code_of_record.plumbing");
+    if (!study?.determination) throw new Error("Showcase records no plumbing code");
+    const { [study.id]: _gone, ...without } = model.elements;
+    expect(sanitarySizingSpec({ ...model, elements: without }, { subjectId: asElementId("sys-san") })).toEqual({
+      refused: "Record the project's plumbing code in the Code Study first: this sheet sizes by the adopted code and names it",
+    });
+    for (const [value, edition, words] of [["UPC 2021", "2021", "UPC 2021"], ["IPC 2024", "2024", "IPC 2024"]] as const) {
+      const other = { ...study, determination: { ...study.determination, value, edition } };
+      expect(sanitarySizingSpec({ ...model, elements: { ...model.elements, [study.id]: other } }, { subjectId: asElementId("sys-san") })).toEqual({
+        refused: `This project's plumbing code is ${words}; this sheet holds the 2021 IPC drain tables only, so it can't size by that code`,
+      });
+    }
+  });
+
+  it("a fixture whose fixture units can't be read fails the sheet: its drain is reported, not sized as 0 DFU", () => {
+    // The kitchenette sink's part type goes missing, so the walk can read no drainage fixture units for it.
+    const sink = elementsOfKind(model.elements, "part").find((p) => p.mark === "KS-1");
+    if (!sink) throw new Error("Showcase has no KS-1");
+    const changed = { ...model, elements: { ...model.elements, [sink.id]: { ...sink, typeId: "type-that-is-not-in-the-model" } } } as typeof model;
+    const r = builtinCalcRegistry().run({ calc: "plumbing.size_system", inputs: { system_id: "sys-san" }, model: changed, plumbingEdition: "2021" });
+    if (!r.ok) throw new Error(r.reason);
+    const sizing = r.run.detail as PipeSystemSizing;
+    expect(sizing.findings.filter((f) => f.code === "walk" && f.elementId === sink.id)).toHaveLength(1);
+    const unsized = sizing.findings.filter((f) => f.code === "not_sized_here");
+    expect(unsized.length).toBeGreaterThan(0);
+    expect(unsized.every((f) => f.severity === "warning" && /drains a fixture with no drainage fixture units, so it isn't sized/.test(f.message))).toBe(true);
+    // None of those drains is proposed a size, up or down.
+    expect(sizing.proposals.filter((p) => unsized.some((f) => f.elementId === p.segmentId))).toEqual([]);
+
+    const spec = sanitarySizingSpec(changed, { subjectId: asElementId("sys-san") });
+    if ("refused" in spec) throw new Error(spec.refused);
+    const evaluated = evaluateCalcSheet(changed, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in evaluated) throw new Error(evaluated.refused);
+    expect(evaluated.values.not_checked).toBe(1 + unsized.length);
+    expect(evaluated.values).toMatchObject({ undersized: 0, level_drains: 0, beyond_table: 0, passes: 0 });
   });
 
   it("control: the block refuses a system that isn't sanitary", () => {

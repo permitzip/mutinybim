@@ -1,7 +1,8 @@
-import { elementsOfKind, loadPointSystemKind, pipeSegmentOf, runEndOf, type MepSystem, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, loadPointSystemKind, outfallOf, pipeSegmentOf, runEndOf, type MepSystem, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { ipcEdition, nominalLabel } from "@permitzip/bim-calc";
 import { sizePipeSystem } from "../calc/plumbing/system-sizing";
+import { adoptedPlumbingCode } from "./outfall-audit";
 
 /**
  * Sanitary drain sizing as a live calculation block: what `plumbing.size_system`
@@ -9,8 +10,15 @@ import { sizePipeSystem } from "../calc/plumbing/system-sizing";
  * units at the outfall, the drains sized, the typical unit load points on the
  * system, the smallest drain needed below a water closet (3 in.: a drawn
  * fixture or a typical load point alike), and the drains that are level,
- * smaller than needed or beyond the sizing table at their slope. The block passes
- * when none is.
+ * smaller than needed or beyond the sizing table at their slope, and what
+ * could not be checked (a fixture with no fixture units, a drain that isn't a
+ * listed pipe product, nothing sized at all). The block passes only when
+ * every count is zero: unknown is never a pass.
+ *
+ * It sizes by the plumbing code the project's Code Study adopts and names
+ * that code and edition. The code pack holds the 2021 IPC tables (also the
+ * Virginia adoption), so it refuses a project with no plumbing code on
+ * record, or one whose code those tables don't cover.
  *
  * Each drain is read at the table column its drawn slope meets (the kernel's
  * stored-point tolerance), so a drain laid at the nominal 1/8 or 1/4 in per
@@ -31,8 +39,16 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
   if (!request.subjectId) return { refused: "Pick the sanitary system this sheet sizes" };
   const system = systemOf(model, request.subjectId);
   if (!system || system.systemKind !== "sanitary") return { refused: "Sanitary drain sizing needs a sanitary pipe system" };
-  // The code pack holds the 2021 tables (the same ones under a state's adoption); the calc cites the project's Code Study when it runs as plumbing.size_system.
-  const outcome = sizePipeSystem(model as ModelState, system.id, ipcEdition("2021", { code: "IPC", libraryText: false }));
+  const adopted = adoptedPlumbingCode(model);
+  if (!adopted) return { refused: "Record the project's plumbing code in the Code Study first: this sheet sizes by the adopted code and names it" };
+  const named = `${adopted.code} ${adopted.edition}`.trim();
+  const virginia = /virginia|\bVPC\b/i.test(named);
+  const ipcFamily = virginia || /\bIPC\b|international plumbing code/i.test(named);
+  if (!ipcFamily || !/\b2021\b/.test(named)) {
+    return { refused: `This project's plumbing code is ${adopted.edition && !adopted.code.includes(adopted.edition) ? named : adopted.code}; this sheet holds the 2021 IPC drain tables only, so it can't size by that code` };
+  }
+  const codeLabel = adopted.edition && !adopted.code.includes(adopted.edition) ? named : adopted.code;
+  const outcome = sizePipeSystem(model as ModelState, system.id, ipcEdition("2021", { code: virginia ? "VPC" : "IPC", libraryText: virginia }));
   if (!outcome.ok) return { refused: outcome.reason };
   const sizing = outcome.sizing;
 
@@ -46,6 +62,19 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
   const undersized = sizing.findings.filter((f) => f.code === "undersized_pipe");
   const level = sizing.findings.filter((f) => f.code === "level_drain" && f.severity === "error");
   const beyond = sizing.findings.filter((f) => f.code === "no_size_fits" && f.severity === "error");
+  // Not checked: a load the walk couldn't read (an outfall receives, it isn't a load), a drain left unsized, or nothing sized at all.
+  const unknownLoads = sizing.findings.filter((f) => {
+    if (f.code !== "walk" || f.severity !== "warning") return false;
+    const el = f.elementId ? model.elements[f.elementId] : undefined;
+    return !(el && outfallOf(el, model.elements));
+  });
+  const unsized = sizing.findings.filter((f) => f.severity === "warning" && (f.code === "no_size_fits" || f.code === "not_sized_here"));
+  const notChecked = unknownLoads.length + unsized.length + (sizing.proposals.length === 0 ? 1 : 0);
+  const notCheckedBasis = [
+    unknownLoads.length > 0 ? `${unknownLoads.length} load(s) unread` : "",
+    unsized.length > 0 ? `${unsized.length} drain(s) not sized` : "",
+    sizing.proposals.length === 0 ? "no drain was sized" : "",
+  ].filter((t) => t !== "");
   const names = (ids: readonly (string | null)[]) => ids.filter((id): id is string => id !== null).slice(0, 4).join(", ");
 
   const inputs: CalcSheetInput[] = [
@@ -68,10 +97,11 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
     { key: "undersized", label: "Drains smaller than needed", unit: "ea", bind: { from: "typed", value: undersized.length }, basis: undersized.length > 0 ? names(undersized.map((f) => f.elementId)) : "None" },
     { key: "level_drains", label: "Level drains without fall", unit: "ea", bind: { from: "typed", value: level.length }, basis: level.length > 0 ? names(level.map((f) => f.elementId)) : "None" },
     { key: "beyond_table", label: "Drains beyond the sizing table at their slope", unit: "ea", bind: { from: "typed", value: beyond.length }, basis: beyond.length > 0 ? names(beyond.map((f) => f.elementId)) : "None" },
+    { key: "not_checked", label: "Loads or drains not checked", unit: "ea", bind: { from: "typed", value: notChecked }, basis: notChecked > 0 ? `${notCheckedBasis.join("; ")}: ${names([...unknownLoads, ...unsized].map((f) => f.elementId)) || system.name}` : "None" },
   ];
 
   const citations: CalcSheetCitation[] = [
-    { section: "Tables 710.1(1) and 710.1(2); 704.1 and 704.2", note: "A drawn slope reads the table column it meets. 3 in. least below a water closet, drawn or in a typical unit." },
+    { section: `${codeLabel}: Tables 710.1(1) and 710.1(2); 704.1 and 704.2`, note: "A drawn slope reads the table column it meets. 3 in. least below a water closet, drawn or in a typical unit." },
   ];
 
   return {
@@ -80,7 +110,7 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
     inputs,
     lookups: [],
     steps: [
-      { key: "passes", label: "Sanitary sizing passes (1=yes, 0=no)", formula: "{undersized} + {level_drains} + {beyond_table} <= 0", unit: "1" },
+      { key: "passes", label: "Sanitary sizing passes (1=yes, 0=no)", formula: "{undersized} + {level_drains} + {beyond_table} + {not_checked} <= 0", unit: "1" },
     ],
     checks: [],
     citations,

@@ -57,6 +57,12 @@ export function slopeInPerFt(seg: Pick<RunSegment, "start" | "end">): number {
  * laid at exactly 1/8 in/ft reads back a hair off (0.124998 on an 11 ft run,
  * further on a short one). One figure for every reader, so a route check, a
  * sizing table and a capacity check never disagree about the same pipe.
+ *
+ * It is a modelling tolerance, not a code allowance: the figure the route
+ * check has always used, and wider than point rounding needs on a long run
+ * (about 0.000002 in/ft over 10 ft), so a pipe drawn at 0.124 in/ft reads as
+ * 1/8. A pipe meant to be flatter than a listed slope should be drawn
+ * clearly flatter than it.
  */
 export const SLOPE_TOLERANCE_IN_PER_FT = 0.001;
 
