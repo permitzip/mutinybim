@@ -1122,7 +1122,8 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   // A double fitting's run connection point faces neither branch: its first branch says which way out.
   const hosted = hostedOn(host, on.s, facing && !out2 ? dir3(facing) : branch.away, off);
   if (typeof hosted === "string") return fail(hosted);
-  if (!branchFitsTrunk(branch.segment.size, host.size, hosted.face, rules.branchMayEqualTrunk, hosted.t).ok) {
+  const fits = (leg: JoinedEnd) => branchFitsTrunk(leg.segment.size, host.size, hosted.face, rules.branchMayEqualTrunk, hosted.t).ok;
+  if (!fits(branch)) {
     return fail(rules.branchMayEqualTrunk ? "its branch is larger than the run it leaves" : "its branch does not fit on the face of the run it leaves");
   }
   const at = hostedPoints(host, hosted.s, hosted.side, hosted.dir, hosted.face, hosted.t, undefined, hosted);
@@ -1134,6 +1135,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
     if (!branch2 || !second) return fail("its second branch doesn't meet the end of the run joined to it");
     if (branch2.segment.id === host.id || branch2.segment.systemId !== host.systemId) return fail("its second branch joins the run it sits on, or a run of another system");
     if (hosted.face) return fail("it has two branches, and only branches from the sides of a run share one fitting");
+    if (!fits(branch2)) return fail(rules.branchMayEqualTrunk ? "its second branch is larger than the run it leaves" : "its second branch does not fit on the face of the run it leaves");
     if (dist3(second.branch, branch2.at) > MEET_MM || !leavesOpening(branch, at.outward) || !leavesOpening(branch2, second.outward)) return fail("it has two branches that don't leave opposite sides of the run at one point");
   }
   const name = p.name?.trim() ?? "";

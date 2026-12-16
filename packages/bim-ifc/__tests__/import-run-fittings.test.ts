@@ -509,6 +509,33 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     expectLinksMutual(plan.records);
   });
 
+  it("keeps the fitting linked when only the second arm exceeds the riser size", async () => {
+    const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
+    const tee = ofKind(Object.values(model.elements), "run_fitting").find((f) => f.family === "dwv.double_sanitary_tee");
+    const arm = tee?.ports.find((p) => p.id === "branch_2")?.link;
+    if (!tee || !arm) throw new Error("missing second arm");
+    const { text, report } = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
+    const read = readIfcSource(text, READ);
+    const control = planIfcImport(read, { model: empty(), ...PLAN });
+    expect(twins(model, report.globalIds, control).twin(tee.id)).toMatchObject({ family: tee.family });
+
+    // The riser is 2 inches. Preserve both headings and joins, but specify a 3 inch second arm.
+    const products = read.products.map((p) => p.sourceId === report.globalIds[arm.elementId]
+      ? { ...p, runSizing: { ...p.runSizing, nominalMm: 3 * 25.4 } }
+      : p);
+    const plan = planIfcImport({ ...read, products }, { model: empty(), ...PLAN });
+    const { twin } = twins(model, report.globalIds, plan);
+    expect(twin(arm.elementId)).toMatchObject({ kind: "run_segment", size: { nominalMm: 3 * 25.4 } });
+    expect(twin(tee.id)).toBeUndefined();
+    expect(JSON.stringify(fittingLine(plan))).toContain("second branch is larger");
+    for (const { link } of tee.ports) {
+      const leg = link && twin(link.elementId);
+      if (!link || leg?.kind !== "run_segment") throw new Error("missing branch pipe");
+      expect(leg.links[link.port === "start" ? "start" : "end"]).toBeUndefined();
+    }
+    expectLinksMutual(plan.records);
+  });
+
   it("leaves perpendicular coincident pipe branches linked instead of inventing an opposite outlet", async () => {
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const fitting = ofKind(Object.values(model.elements), "run_fitting").find((f) => f.family === "dwv.double_sanitary_tee");
