@@ -23,6 +23,7 @@ test('deferred browser loads real rows, preserves search on parent updates and f
   </TooltipProvider>
   const view = render(browser(true))
   expect(screen.getByText('Loading views and sheets…')).toBeInTheDocument()
+  expect(screen.getByRole('status', { name: 'Loading view actions…' })).toBeInTheDocument()
   const search = await screen.findByRole('searchbox', { name: 'Search views and sheets' })
   fireEvent.change(search, { target: { value: 'cooling' } })
   fireEvent.click(within(screen.getByTestId('sheet-row-M1.01')).getByText('M1.01'))
