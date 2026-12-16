@@ -271,19 +271,43 @@ export class GeometryWriter {
   }
 
   /**
-   * A plan outline pushed up from `z` by `depth`, less any `holes` cut through it.
-   * Null for fewer than three points or no depth; a hole with fewer than three points is left out.
+   * A plan outline pushed vertically by depth, less any holes. The base
+   * plane passes through z at the tilt origin. Translate the perimeter and
+   * every opening into the same face frame before extruding the profile.
    */
-  prism(outline: readonly Vec2[], z: number, depth: number, holes: readonly (readonly Vec2[])[] = []): StepRef | null {
+  prism(outline: readonly Vec2[], z: number, depth: number, holes: readonly (readonly Vec2[])[] = [], tilt?: Tilt): StepRef | null {
     const ring = this.ring(outline);
-    if (!ring || !(depth > EPS)) return null;
-    const curve = this.closedPolyline(ring);
-    const voids = holes.flatMap((h) => {
-      const inner = this.ring(h);
-      return inner ? [this.closedPolyline(inner)] : [];
+    const first = ring?.[0];
+    if (!ring || !first || !(depth > EPS)) return null;
+    const solid = this.uprightPrism(ring, first, tiltedZ(z, tilt, first), depth, tilt?.rise ?? { x: 0, y: 0 }, holes);
+    return solid ? this.shape(solid) : null;
+  }
+
+  private uprightPrism(ring: readonly Vec2[], first: Vec2, base: number, depth: number, rise: Vec2, holes: readonly (readonly Vec2[])[] = []): StepRef | null {
+    const profile = (inFace: (point: Vec2) => Vec2) => {
+      const curve = this.closedPolyline(ring.map(inFace));
+      const voids = holes.flatMap((hole) => {
+        const inner = this.ring(hole);
+        return inner ? [this.closedPolyline(inner.map(inFace))] : [];
+      });
+      return voids.length > 0
+        ? this.g.add("IFCARBITRARYPROFILEDEFWITHVOIDS", [en("AREA"), $, curve, list(voids)])
+        : this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, curve]);
+    };
+    if (Math.abs(rise.x) <= EPS && Math.abs(rise.y) <= EPS) {
+      return this.extrude(profile((p) => p), this.axis({ x: 0, y: 0, z: base }), depth);
+    }
+    // The sloped face's frame at its first corner, with z normal to the plane.
+    const z = unit({ x: -rise.x, y: -rise.y, z: 1 });
+    const x = unit({ x: 1, y: 0, z: rise.x });
+    if (!z || !x) return null;
+    const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
+    const section = profile((p) => {
+      const d = { x: p.x - first.x, y: p.y - first.y, z: rise.x * (p.x - first.x) + rise.y * (p.y - first.y) };
+      return { x: d.x * x.x + d.y * x.y + d.z * x.z, y: d.x * y.x + d.y * y.y + d.z * y.z };
     });
-    const profile = voids.length > 0 ? this.g.add("IFCARBITRARYPROFILEDEFWITHVOIDS", [en("AREA"), $, curve, list(voids)]) : this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, curve]);
-    return this.shape(this.extrude(profile, this.axis({ x: 0, y: 0, z }), depth));
+    // World vertical expressed in the face frame keeps the sides plumb.
+    return this.extrude(section, this.axis({ x: first.x, y: first.y, z: base }, z, x), depth, { x: x.z, y: y.z, z: z.z });
   }
 
   /**
@@ -312,22 +336,8 @@ export class GeometryWriter {
       const base = tiltedZ(b.z0, b.tilt0, first);
       const depth = tiltedZ(b.z1, b.tilt1, first) - base;
       if (!(depth > EPS)) continue;
-      if (Math.abs(rise.x) <= EPS && Math.abs(rise.y) <= EPS) {
-        solids.push(this.extrude(this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(ring)]), this.axis({ x: 0, y: 0, z: base }), depth));
-        continue;
-      }
-      // The sloped face's own frame, at its first corner: z square to the slope, x up the slope over plan x.
-      const z = unit({ x: -rise.x, y: -rise.y, z: 1 });
-      const x = unit({ x: 1, y: 0, z: rise.x });
-      if (!z || !x) continue;
-      const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
-      const inFace = ring.map((p) => {
-        const d = { x: p.x - first.x, y: p.y - first.y, z: rise.x * (p.x - first.x) + rise.y * (p.y - first.y) };
-        return { x: d.x * x.x + d.y * x.y + d.z * x.z, y: d.x * y.x + d.y * y.y + d.z * y.z };
-      });
-      const profile = this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(inFace)]);
-      // Straight up, said in the face's frame.
-      solids.push(this.extrude(profile, this.axis({ x: first.x, y: first.y, z: base }, z, x), depth, { x: x.z, y: y.z, z: z.z }));
+      const solid = this.uprightPrism(ring, first, base, depth, rise);
+      if (solid) solids.push(solid);
     }
     return solids.length > 0 ? this.shape(...solids) : null;
   }

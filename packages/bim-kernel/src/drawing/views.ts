@@ -268,22 +268,33 @@ interface RunLineMeta {
   readonly elevationMm: number;
 }
 
-/** A sloped floor's plan arrow: from its middle uphill, with "UP" and the grade (a ramp's 5.0%). Sized on paper, kept inside the outline's extent. */
-function drawSlabSlopeArrow(p: Painter, outline: readonly Vec2[], gradient: Vec2, tone: Tone): void {
+/** Draw the grade arrow within a continuous strip of floor material. */
+function drawSlabSlopeArrow(p: Painter, outline: readonly Vec2[], gradient: Vec2, tone: Tone, holes?: readonly (readonly Vec2[])[]): void {
   const rise = Math.hypot(gradient.x, gradient.y);
   if (!(rise > 0)) return;
   const u = { x: gradient.x / rise, y: gradient.y / rise };
   const n = { x: -u.y, y: u.x };
-  const c = centroidOf(outline);
+  const center = centroidOf(outline);
   let lo = Infinity;
   let hi = -Infinity;
   for (const q of outline) {
-    const s = (q.x - c.x) * u.x + (q.y - c.y) * u.y;
+    const s = (q.x - center.x) * u.x + (q.y - center.y) * u.y;
     if (s < lo) lo = s;
     if (s > hi) hi = s;
   }
-  const half = Math.min(12 * p.scale, Math.max(0, Math.min(-lo, hi)) * 0.8);
-  if (!(half > 0)) return;
+  const start = add(center, scale(u, lo));
+  const end = add(center, scale(u, hi));
+  let offset = 0, span = 0;
+  for (const [s0, s1] of segmentSpansInOutline(outline, start, end, holes)) {
+    if (s1 - s0 > span) {
+      offset = s0;
+      span = s1 - s0;
+    }
+  }
+  if (!span) return;
+  // On a long ramp leave the midpoint clear for a cross-section marker.
+  const c = add(start, scale(u, offset + span / (span > 80 * p.scale ? 3 : 2)));
+  const half = Math.min(12 * p.scale, span * 0.4);
   const tail = { x: c.x - u.x * half, y: c.y - u.y * half };
   const tip = { x: c.x + u.x * half, y: c.y + u.y * half };
   const head = Math.min(2 * p.scale, half / 2);
@@ -1421,7 +1432,7 @@ function drawPlan(
             }
           }
           const gradient = slabSlopeGradient(el);
-          if (gradient) drawSlabSlopeArrow(p, el.outline, gradient, tone);
+          if (gradient) drawSlabSlopeArrow(p, el.outline, gradient, tone, el.placement?.kind === "area" ? el.placement.holes : undefined);
         }
         break;
       }
@@ -2185,8 +2196,8 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       // A sloped floor (a ramp) cuts as a sloped band: its top is read from the one plane at each end of the cut.
       const slabFloor = ownFloor(model, el, floor);
       const plane = slabTop(el);
-      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
       const topAt = (s: number): number => slabFloor + tiltedZ(plane.topMm, plane.tilt, add(cut.start, scale(axis, s)));
+      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
       for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end, holes)) {
         const t0 = topAt(s0);
         const t1 = topAt(s1);

@@ -120,6 +120,35 @@ describe("sloped floors", () => {
   });
 });
 
+describe("slab elevation", () => {
+  it("puts the underside at the datum when the deck top is offset by its thickness", () => {
+    const m = twoLevels("deck-offset");
+    m.ok({
+      type: "create_element", elementId: "deck", levelId: "L2", kind: "slab",
+      placement: { kind: "area", outline: RECT }, size: { thicknessMm: 38 }, baseOffsetMm: 38,
+    });
+    const point = { x: 3000, y: 3500 };
+    expect(surfacesAt(m.head, { point, levelId: "L1" as never, elevationMm: 1000 })).toMatchObject({
+      ok: true, structureAbove: { source: { kind: "slab" }, elevationMm: 4000 },
+    });
+    expect(surfacesAt(m.head, { point, levelId: "L2" as never, elevationMm: 4100 })).toMatchObject({
+      ok: true, floor: { source: { kind: "slab" }, elevationMm: 4038 },
+    });
+  });
+
+  it("keeps a stored zero grade at its offset and evaluates the low edge once per range", () => {
+    const slab = element(ramp().head, "top") as Slab;
+    const placement = slab.placement;
+    if (placement?.kind !== "area") throw new Error("Expected a slab area");
+    const flat: Slab = { ...slab, placement: { ...placement, slope: { directionDeg: 90, rise: 0 } } };
+    expect(slabTopAt(flat, RECT[0]!)).toBe(75);
+    let visits = 0;
+    const outline = slab.outline.map(({ x, y }) => ({ get x() { visits++; return x; }, y }));
+    expect(slabTopRange({ ...slab, outline })).toEqual({ lowMm: 75, highMm: 975 });
+    expect(visits).toBeLessThanOrEqual(4 * outline.length);
+  });
+});
+
 describe("ramp opening", () => {
   function perforatedRamp() {
     const m = twoLevels("ramp-opening");
@@ -139,7 +168,10 @@ describe("ramp opening", () => {
     expect(probe(9000, 0)).toMatchObject({ ok: true, structureAbove: null });
     expect(probe(7000, 2000)).toMatchObject({ ok: true, floor: { source: { kind: "slab" }, elevationMm: 425 } });
     expect(probe(7000, 0)).toMatchObject({ ok: true, structureAbove: { elevationMm: 350 } });
-    expect(measureElement(m.head.elements, element(m.head, "deck"))?.values["qto.area"]).toBeCloseTo(122, 6);
+    const quantities = measureElement(m.head.elements, element(m.head, "deck"))!.values;
+    expect(quantities["qto.area"]).toBeCloseTo(122, 6);
+    expect(quantities["qto.volume"]).toBeCloseTo(122 * 0.075, 6);
+    expect(quantities["qto.area_surface"]).toBeCloseTo(122 * Math.hypot(1, PITCH), 6);
   });
 
   it("cuts two sloped bands through the opening and one continuous band beside it", () => {

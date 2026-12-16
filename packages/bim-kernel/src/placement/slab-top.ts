@@ -1,4 +1,5 @@
 import { tiltedZ, type Tilt } from "../geometry";
+import { pointInOutline } from "../propose/perimeter";
 import type { Slab, Vec2 } from "../types";
 
 /**
@@ -38,7 +39,7 @@ export function slabSlopeGradient(slab: Slab): Vec2 | null {
 /** Top face of a flat slab relative to its storey. Legacy slabs top out at the storey. A sloped slab answers 0: read it with `slabTop`. */
 export function flatSlabTopOffsetMm(slab: Slab): number {
   const p = slab.placement;
-  if (p?.kind !== "area" || p.slope || !Number.isFinite(p.offsetMm)) return 0;
+  if (p?.kind !== "area" || (p.slope && p.slope.rise !== 0) || !Number.isFinite(p.offsetMm)) return 0;
   return describedToTop(p.offsetMm, p.vertical, slab.thickness);
 }
 
@@ -58,6 +59,12 @@ export function slabTop(slab: Slab): SlabTop {
     }
   }
   return { topMm: describedToTop(p.offsetMm, p.vertical, slab.thickness), at: low, tilt: { at: low, rise: gradient } };
+}
+
+/** Material queries exclude openings. Named constraints can still follow the plane across them. */
+export function inSlabOpening(slab: Slab, point: Vec2): boolean {
+  const p = slab.placement;
+  return p?.kind === "area" && !!p.holes?.some((hole) => pointInOutline(point, hole));
 }
 
 /** The slab's top at a plan point, mm above its level. The plane carries on past the outline. */
