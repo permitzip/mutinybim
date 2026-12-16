@@ -99,9 +99,14 @@ export function conduitProduct(type: string): ConduitProduct | null {
   return CONDUIT_PRODUCTS.find((p) => p.type === type) ?? null;
 }
 
+/** Match the stored nominal size once for routing, product dimensions and code-table reads. */
+export function conduitTradeSize(tradeSizeMm: number) {
+  return CONDUIT_TRADE_SIZES.find((t) => Math.abs(t.inches * MM_PER_IN - tradeSizeMm) < 0.5) ?? null;
+}
+
 /** The listed trade size (inches) a stored size is, or null when it isn't one. */
 export function conduitTradeInches(tradeSizeMm: number): number | null {
-  return CONDUIT_TRADE_SIZES.find((t) => Math.abs(t.inches * MM_PER_IN - tradeSizeMm) < 0.5)?.inches ?? null;
+  return conduitTradeSize(tradeSizeMm)?.inches ?? null;
 }
 
 function tradeLabel(inches: number): string {
