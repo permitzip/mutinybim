@@ -42,7 +42,7 @@ import { pipeBranchForAngle } from "./pipe/families";
 import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, turnOrientation } from "./pipe/gravity";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { shortestStraightMm } from "./pipe/geometry";
-import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type FittingChoice, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
+import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
 import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
@@ -980,7 +980,12 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
           })
         : null;
       if (opposite) {
-        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), Object.values(cmd.fittings ?? {}).filter((c): c is FittingChoice => c !== undefined));
+        const slot = slotFor(type, [seg.size], {
+          gravity: isGravity(system.systemKind),
+          orientation: !isPumpedSegment(hostNow) ? branchOrientation(segmentAxis(hostNow), a.outward) : undefined,
+          angleDeg: a.branch.angleDeg,
+        });
+        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), cmd.fittings?.[slot]);
         edits.set(doubled.id, doubled);
         linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });
         return;

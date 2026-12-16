@@ -18,6 +18,7 @@ import { branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDom
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
 import { jointIssue, pipeParams } from "../routing/pipe/families";
+import { isPitchedOrLevel } from "../routing/pipe/gravity";
 import { isGravity, pipeDesignSchema } from "../routing/pipe/design";
 import { accessoryIssue, hostedPipeIssues } from "../routing/pipe/run-checks";
 import { pipeTurnAngles } from "../routing/pipe/turn-angles";
@@ -1064,6 +1065,13 @@ function oppositeAt(host: RunSegment, hosted: HostedOn, outward: RunPoint): { re
   return { branch: at.branch, outward: at.outward };
 }
 
+/** A round opening can lie on the axis itself. Match heading as well as position,
+ * measuring angles in plan so an allowed pipe pitch doesn't change the heading. */
+function leavesOpening(branch: JoinedEnd, direction: RunPoint): boolean {
+  if (branch.segment.domain !== "pipe") return angleBetween(branch.away, direction) <= 1;
+  return isPitchedOrLevel(branch.segment) && angleBetween({ ...branch.away, z: 0 }, { ...direction, z: 0 }) <= 1;
+}
+
 /**
  * A fitting where a branch leaves the side of a run. The file says which run and where by a connection point on that
  * run between its ends, joined to the fitting: the run it is on is the host, and the point's place along it is the
@@ -1119,12 +1127,12 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const angle = hosted.angleDeg === undefined ? {} : { angleDeg: hosted.angleDeg };
   if (dist3(at.branch, branch.at) > MEET_MM) return fail("its branch doesn't start on the face of the run it leaves");
   const branch2 = out2 ? endAt(out2.meeting, hostLevel.elevationMm) : null;
+  const second = branch2 ? oppositeAt(host, hosted, at.outward) : null;
   if (out2) {
-    if (!branch2) return fail("its second branch doesn't meet the end of the run joined to it");
+    if (!branch2 || !second) return fail("its second branch doesn't meet the end of the run joined to it");
     if (branch2.segment.id === host.id || branch2.segment.systemId !== host.systemId) return fail("its second branch joins the run it sits on, or a run of another system");
     if (hosted.face) return fail("it has two branches, and only branches from the sides of a run share one fitting");
-    const second = oppositeAt(host, hosted, at.outward);
-    if (dist3(second.branch, branch2.at) > MEET_MM) return fail("it has two branches that don't leave opposite sides of the run at one point");
+    if (dist3(second.branch, branch2.at) > MEET_MM || !leavesOpening(branch, at.outward) || !leavesOpening(branch2, second.outward)) return fail("it has two branches that don't leave opposite sides of the run at one point");
   }
   const name = p.name?.trim() ?? "";
   // The file has one type for every branch fitting: its name says which when it is one of this system's own words, else the system's usual one.
@@ -1139,7 +1147,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
     position: at.onAxis,
     ports: [
       { id: branch2 ? "branch" : ID_WORD.test(portName) ? portName : "branch", position: at.branch, direction: at.outward, size: branch.segment.size, link: { elementId: branch.segment.id, port: branch.end } },
-      ...(branch2 ? [{ id: OPPOSITE_BRANCH_PORT, position: oppositeAt(host, hosted, at.outward).branch, direction: oppositeAt(host, hosted, at.outward).outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
+      ...(branch2 && second ? [{ id: OPPOSITE_BRANCH_PORT, position: second.branch, direction: second.outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
     ],
     ...angle,
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
