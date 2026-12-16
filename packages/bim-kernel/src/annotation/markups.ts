@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { textWidth } from "./text-layout";
 import { registerSchemaStep, schemaSteps, type SchemaStep } from "../schema-version/registry";
 import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
@@ -267,20 +268,25 @@ function markupNoteText(item: Pick<DrawingItem, "markup">): string | undefined {
   return text ? text : undefined;
 }
 
-/** Wrap a note to the label column, breaking a word only when it is longer than a whole line. */
+/**
+ * Wrap a note to the label column, breaking a word only when it is longer than a whole line.
+ * Widths take the larger of Courier's fixed advance and the sheet font's measured width: the
+ * PNG renderer maps monospace to Liberation Sans, where a wide letter runs past Courier's advance.
+ */
 function markupLabelBox(text: string, paper: Vec2): LabelBox {
   const advance = MARKUP_LABEL_FONT_MM * 0.6;
-  const columns = Math.max(1, Math.min(MARKUP_LABEL_MAX_COLUMNS, Math.floor((paper.x - 2 * MARKUP_LABEL_PAD_MM - 4) / advance)));
+  const measure = (s: string) => Math.max(s.length * advance, textWidth("regular", s, MARKUP_LABEL_FONT_MM));
+  const available = Math.min(MARKUP_LABEL_MAX_COLUMNS * advance, paper.x - 2 * MARKUP_LABEL_PAD_MM - 4);
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/)) {
-    if (line && line.length + 1 + word.length > columns) {
+    if (line && measure(line + " " + word) > available) {
       lines.push(line);
       line = "";
     }
     if (line) line += " ";
     for (const ch of word) {
-      if (line.length + ch.length > columns && line) {
+      if (line && measure(line + ch) > available) {
         lines.push(line);
         line = "";
       }
@@ -288,9 +294,9 @@ function markupLabelBox(text: string, paper: Vec2): LabelBox {
     }
   }
   if (line) lines.push(line);
-  let longest = 1;
-  for (const l of lines) if (l.length > longest) longest = l.length;
-  return { lines, width: longest * advance + 2 * MARKUP_LABEL_PAD_MM, height: lines.length * MARKUP_LABEL_STEP_MM + 2 * MARKUP_LABEL_PAD_MM };
+  let widest = advance;
+  for (const l of lines) widest = Math.max(widest, measure(l));
+  return { lines, width: widest + 2 * MARKUP_LABEL_PAD_MM, height: lines.length * MARKUP_LABEL_STEP_MM + 2 * MARKUP_LABEL_PAD_MM };
 }
 
 function finishLabel(box: LabelBox, at: Vec2, markupIds?: readonly string[]): MarkupLabel {
@@ -327,10 +333,29 @@ export function markupLabel(item: Pick<DrawingItem, "points" | "markup">, paper:
   const bounds = markupBounds(item);
   if (!bounds) return undefined;
   const box = markupLabelBox(text, paper);
-  const shelf = calloutShelfSpot(item, box);
-  const x = shelf ? shelf.x : bounds.max.x + MARKUP_LABEL_GAP_MM;
-  const y = shelf ? (shelf.y < 2 ? item.points[0]!.y + MARKUP_LABEL_GAP_MM : shelf.y) : bounds.min.y;
-  return finishLabel(box, { x: fitOnPaper(x, paper.x - box.width), y: fitOnPaper(y, paper.y - box.height) });
+  const { width, height } = box;
+  const first = item.points[0]!;
+  const shelfSpot = calloutShelfSpot(item, box);
+  let x = shelfSpot ? shelfSpot.x : bounds.max.x + MARKUP_LABEL_GAP_MM;
+  let y = shelfSpot ? shelfSpot.y : bounds.min.y;
+  // If the shelf runs out of paper, keep its label above or below the whole leader.
+  if (shelfSpot && (x < 2 || x + width > paper.x - 2)) {
+    const above = bounds.min.y - height - MARKUP_LABEL_GAP_MM;
+    y = above >= 2 ? above : bounds.max.y + MARKUP_LABEL_GAP_MM;
+  }
+  // Clamping a right-hand label can hide its own mark. Try the other edges first.
+  if (!shelfSpot && x + width > paper.x - 2) {
+    const beside = bounds.min.x - width - MARKUP_LABEL_GAP_MM;
+    if (beside >= 2) {
+      x = beside;
+    } else {
+      x = (bounds.min.x + bounds.max.x - width) / 2;
+      const above = bounds.min.y - height - MARKUP_LABEL_GAP_MM;
+      y = above >= 2 ? above : bounds.max.y + MARKUP_LABEL_GAP_MM;
+    }
+  }
+  const edgeY = shelfSpot ? first.y : bounds.max.y;
+  return finishLabel(box, { x: fitOnPaper(x, paper.x - width), y: fitOnPaper(y < 2 ? edgeY + MARKUP_LABEL_GAP_MM : y, paper.y - height) });
 }
 
 interface Rect {

@@ -243,13 +243,13 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
       if (hiddenNodesRef.current.has(itemId)) return
       const root = savedGroupRef.current
       if (!root) return
-      const el = root.querySelector<SVGElement>(`[data-markup-id="${CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
+      const el = root.querySelector<SVGElement>(`[data-markup-id="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
       if (el) {
         el.style.display = 'none'
         hiddenNodesRef.current.set(itemId, el)
       }
       // The note goes with the stroke that carries it.
-      const label = root.querySelector<SVGElement>(`[data-markup-label-for="${CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
+      const label = root.querySelector<SVGElement>(`[data-markup-label="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
       if (label) {
         label.style.display = 'none'
         hiddenNodesRef.current.set(`label:${itemId}`, label)
@@ -286,7 +286,7 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
           return (
             <g
               key={anchor}
-              data-markup-label-for={anchor}
+              data-markup-label={anchor}
               data-testid="sheet-markup-label"
               pointerEvents="none"
               opacity={fadedIds.has(anchor) ? 0.5 : 1}

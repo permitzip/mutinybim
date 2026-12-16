@@ -151,7 +151,7 @@ describe('Markup tool smoothness and performance invariants', () => {
       expect(noteLabels).toHaveLength(1)
       expect(noteLabels[0]!.getAttribute('fill')).toBe('#000000')
       expect(noteLabels[0]!.querySelector('rect')?.getAttribute('fill')).toBe('white')
-      expect(noteLabels[0]!.getAttribute('data-markup-label-for')).toBe('mk-seed-0')
+      expect(noteLabels[0]!.getAttribute('data-markup-label')).toBe('mk-seed-0')
       const previewGroup = screen.getByTestId('sheet-markup-preview')
       const overlay = screen.getByTestId('sheet-markup-layer').nextElementSibling
       if (!overlay || overlay.tagName.toLowerCase() !== 'svg') throw new Error('expected interactive overlay svg')
