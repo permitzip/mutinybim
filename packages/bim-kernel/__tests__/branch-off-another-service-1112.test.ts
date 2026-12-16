@@ -142,8 +142,34 @@ describe("a branch onto another service's run (#1112)", () => {
     });
   });
 
-  it("without the add-on's row, the same two joints are validation issues", () => {
-    // The joints were made while the row was in force; read back without it (an add-on switched off, or a link that arrived by import or a hand edit).
+  it.each(["missing", "reversed"])("rejects a stored takeoff when the allowance is %s but both services remain", (change) => {
+    const model = withPackSet(PackSet.create([ADDON]), () => {
+      const built = main();
+      built.ok(offMain(RELIEF, "rl"));
+      expect(validateModel(built.head)).toEqual([]);
+      return built.head;
+    });
+    const rows = ADDON.contributions.filter((c) => c.pointId !== SERVICE_BRANCH_POINT.id);
+    if (change === "reversed") rows.push(contribute(SERVICE_BRANCH_POINT, [{ id: "zzrl.reverse", serviceId: MAIN.kind, branchesFrom: [RELIEF.kind] }]));
+    withPackSet(PackSet.create([definePack(ADDON.manifest, rows)]), () => {
+      expect(serviceBranchesFrom(MAIN.kind, RELIEF.kind)).toBe(change === "reversed");
+      expect(validateModel(model)).toEqual([expect.objectContaining({ code: "profile_incompatible", elementIds: ["rl-f1", "main-s1"] })]);
+    });
+  });
+
+  it("rejects a stored takeoff on a distinct system of the same service", () => {
+    withPackSet(PackSet.create([ADDON]), () => {
+      const built = main();
+      built.ok(offMain(RELIEF, "rl"));
+      const relief = built.el(RELIEF.id);
+      if (relief.kind !== "mep_system") throw new Error("Missing relief system");
+      const elements = { ...built.head.elements, [relief.id]: { ...relief, systemKind: MAIN.kind } };
+      expect(validateModel({ ...built.head, elements })).toEqual([expect.objectContaining({ code: "profile_incompatible", elementIds: ["rl-f1", "main-s1"] })]);
+    });
+  });
+
+  it("without the add-on's row, an end-to-end joint is a validation issue", () => {
+    // Read back the joint after disabling the add-on that allowed it.
     const m = withPackSet(PackSet.create([ADDON]), () => {
       const built = main();
       built.ok({ type: "route_run", idPrefix: "rl", levelId: "lvl-1", domain: "pipe", size: COPPER(2), elevationMm: 10 * FT, system: RELIEF, from: { kind: "run_end", elementId: "main-s1", port: "end" }, points: [{ x: 30 * FT, y: 0 }, { x: 40 * FT, y: 0 }] });

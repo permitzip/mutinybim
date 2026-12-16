@@ -3,7 +3,8 @@ import type { KernelErrorCode } from "../model";
 import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
 import { angleBetween, connectorAccepts, dist3, partConnector, segmentLength3 } from "./geometry";
-import { segmentWidthAxis } from "./fittings/geometry";
+import { segmentWidthAxis, straightPiece } from "./fittings/geometry";
+import { shortestStraightMm } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
 import { branchFitMessage, riserBranchFitTarget, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { orphanedFittingReason } from "./topology";
@@ -108,7 +109,7 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
     return;
   }
   if (other.kind === "run_segment" || other.kind === "run_fitting") {
-    if (other.systemId !== el.systemId && !joinsAcrossSystems(elements, el, other)) {
+    if (other.systemId !== el.systemId && !joinsAcrossSystems(elements, el, other, "end")) {
       issues.push({ code: "profile_incompatible", message: `${runLabel(elements, el)} and ${runLabel(elements, other)} are on different systems`, elementIds: [el.id, other.id] });
       return;
     }
@@ -119,15 +120,14 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
 }
 
 /**
- * Two runs on different systems may meet end to end when an add-on lets one's service leave the other's
- * (`SERVICE_BRANCH_POINT`). Either order passes: a stored joint has no direction, so the same two linked ends
- * result whichever run was drawn second. `route_run` is stricter only about which system the new run is on.
+ * A hosted takeoff records which run branches from which trunk. Only the fitting's service can
+ * authorize that direction. A stored end-to-end joint has no direction, so either order passes.
  */
-function joinsAcrossSystems(elements: Elements, a: RunSegment | RunFitting, b: RunSegment | RunFitting): boolean {
+function joinsAcrossSystems(elements: Elements, a: RunSegment | RunFitting, b: RunSegment | RunFitting, joint: "hosted" | "end"): boolean {
   const sa = elements[a.systemId];
   const sb = elements[b.systemId];
   if (sa?.kind !== "mep_system" || sb?.kind !== "mep_system" || sa.systemKind === sb.systemKind || a.domain !== b.domain) return false;
-  return serviceBranchesFrom(sa.systemKind, sb.systemKind) || serviceBranchesFrom(sb.systemKind, sa.systemKind);
+  return serviceBranchesFrom(sa.systemKind, sb.systemKind) || (joint === "end" && serviceBranchesFrom(sb.systemKind, sa.systemKind));
 }
 
 /** Unit direction of a straight piece leaving its `port` end ("start" or "end"), or null for a piece with no length. */
@@ -192,8 +192,15 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     issues.push({ code: "unsupported_geometry", message: `${runLabel(elements, el)} isn't ${plan}, straight up and down, or at a ${turnAnglesWords(slopeAngles.length > 0 ? slopeAngles : [45])} slope; routing supports those only`, elementIds: [el.id] });
   }
   const len = segmentLength3(el);
-  if (len < settings.minStraightMm - 1e-3) {
-    issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, shorter than the ${lengthText(settings.minStraightMm, unitSystemOf(settings), { round: "up" })} minimum straight piece`, elementIds: [el.id] });
+  const shortest = shortestStraightMm(settings, el.size);
+  if (len < shortest - 1e-3) {
+    issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, shorter than the ${lengthText(shortest, unitSystemOf(settings), { round: "up" })} minimum straight piece`, elementIds: [el.id] });
+  } else if (len < settings.minStraightMm - 1e-3 && !el.flex) {
+    // Shorter than the model's setting, which pipe may be: the fittings at its ends still have to fit.
+    const piece = straightPiece(elements, el);
+    if (piece.lengthMm < -0.5) {
+      issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, but the fittings at its ends need ${lengthText(piece.cutStart + piece.cutEnd, unitSystemOf(settings), { round: "up" })}; make it longer or choose tighter fittings`, elementIds: [el.id] });
+    }
   }
   for (const [port, link] of [["start", el.links.start], ["end", el.links.end]] as const) if (link) linkIssues(elements, el, port, link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
   // Pipe: slope, and hosted tees / valves by their real lengths (a stack or a pitched drain hosts branches too).
@@ -245,6 +252,11 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
     issues.push({ code: "disconnected", message: `Orphaned ${el.label} is only linked to other fittings with no live run segment`, elementIds: [el.id] });
   }
   const [a, b] = el.ports;
+  const host = el.host ? elements[el.host.segmentId] : undefined;
+  // A port link omits the host. Check it even if the fitting family is unavailable.
+  if (host?.kind === "run_segment" && host.systemId !== el.systemId && (el.fittingType === "tap" || el.fittingType === "tee" || el.fittingType === "wye") && !joinsAcrossSystems(elements, el, host, "hosted")) {
+    issues.push({ code: "profile_incompatible", message: `${runLabel(elements, el)} cannot branch from ${runLabel(elements, host)} on another system`, elementIds: [el.id, host.id] });
+  }
   if (el.family !== undefined) {
     const family = fittingFamily(el.family);
     if (!family) {
@@ -254,7 +266,6 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
       if (message) issues.push({ code: "invalid_value", message, elementIds: [el.id] });
       return;
     }
-    const host = el.host ? elements[el.host.segmentId] : undefined;
     const sizes = el.fittingType === "accessory" && host?.kind === "run_segment" ? [host.size] : el.ports.map((p) => p.size);
     const angleDeg = el.angleDeg ?? el.host?.angleDeg;
     const why = familyMismatch(family, { fittingType: el.fittingType, domain: el.domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(host?.kind === "run_segment" ? { main: host.size } : {}) });
@@ -299,7 +310,6 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
     case "tap":
     case "tee":
     case "wye": {
-      const host = el.host ? elements[el.host.segmentId] : undefined;
       if (!el.host || !host || host.kind !== "run_segment" || !host.branches.includes(el.id) || el.ports.length !== 1 || !a) {
         issues.push({ code: "disconnected", message: `${el.label} isn't on a trunk`, elementIds: [el.id] });
         return;
