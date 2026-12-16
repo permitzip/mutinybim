@@ -19,7 +19,7 @@ import { isDoubleBranch, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "./hosted
 import type { MepSystem, PortRef, RunFitting, RunSegment } from "./types";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import { runLabel } from "./run-label";
-import { isUprightTop, serviceBranchesFrom, serviceContinuesFrom } from "./service-branch";
+import { endJoinsAcrossSystems, serviceBranchesFrom } from "./service-branch";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -113,7 +113,7 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
     return;
   }
   if (other.kind === "run_segment" || other.kind === "run_fitting") {
-    if (other.systemId !== el.systemId && !endJoinsAcrossSystems(elements, el, port, other, link.port)) {
+    if (other.systemId !== el.systemId && !endJoinsAcrossSystems((id) => elements[id], el, port, other, link.port)) {
       issues.push({ code: "profile_incompatible", message: `${runLabel(elements, el)} and ${runLabel(elements, other)} are on different systems`, elementIds: [el.id, other.id] });
       return;
     }
@@ -121,24 +121,6 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
       issues.push({ code: "profile_incompatible", message: `${runLabel(elements, el)} meets ${runLabel(elements, other)} with no transition`, elementIds: [el.id, other.id] });
     }
   }
-}
-
-/**
- * Two runs on different systems meeting end to end: one's service continues from the other's
- * (`SERVICE_BRANCH_POINT` `continuesFrom`), and for `"upright_top"` the joint is at the top of the
- * other's upright piece. Checked from whichever side is the continuing one, so a drain continuing
- * from the wrong end fails as `route_run` refuses it.
- */
-function endJoinsAcrossSystems(elements: Elements, a: RunSegment | RunFitting, aPort: string, b: RunSegment | RunFitting, bPort: string): boolean {
-  const sa = elements[a.systemId];
-  const sb = elements[b.systemId];
-  if (sa?.kind !== "mep_system" || sb?.kind !== "mep_system" || sa.systemKind === sb.systemKind || a.domain !== b.domain) return false;
-  const continues = (branchKind: string, trunk: RunSegment | RunFitting, trunkKind: string, trunkPort: string): boolean => {
-    const mode = serviceContinuesFrom(branchKind, trunkKind);
-    if (mode === "any_open_end") return true;
-    return mode === "upright_top" && trunk.kind === "run_segment" && isUprightTop(trunk, trunkPort);
-  };
-  return continues(sa.systemKind, b, sb.systemKind, bPort) || continues(sb.systemKind, a, sa.systemKind, aPort);
 }
 
 /** A takeoff hosted on another system's run: the takeoff's service branches off the host's (`SERVICE_BRANCH_POINT`). */

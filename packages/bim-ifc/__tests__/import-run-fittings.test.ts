@@ -526,12 +526,37 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     expectLinksMutual(plan.records);
   });
 
+  it("leaves a vent unjoined when the file connects it to the bottom of the stack", async () => {
+    const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
+    const stack = model.elements["demo-dwv-riser-s1"];
+    const vent = model.elements["demo-dwv-vtr-s1"];
+    if (stack?.kind !== "run_segment" || vent?.kind !== "run_segment") throw new Error("missing stack or vent");
+    // Same size, collinear and explicitly linked, but on the wrong end of the drain.
+    const { plan, twin } = roundTrip({ ...model, elements: {
+      ...model.elements,
+      [stack.id]: { ...stack, links: { start: { elementId: vent.id, port: "end" } } },
+      [vent.id]: { ...vent, start: { ...stack.start, z: stack.start.z - FT }, end: stack.start, links: { end: { elementId: stack.id, port: "start" } } },
+    } });
+    for (const id of [stack.id, vent.id]) {
+      const run = twin(id);
+      if (run?.kind !== "run_segment") throw new Error("missing imported pipe");
+      expect(run.links).toEqual({});
+    }
+    expect(joinNotes(plan).join(" ")).toContain("the file puts them in different systems");
+    expectLinksMutual(plan.records);
+  });
+
   it("keeps the 45° lateral and the square branch distinct on the same resized, pitched drain", async () => {
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { plan, fittings, twin, twinRef } = roundTrip(model);
     const branches = fittings.filter((f) => f.host);
     expect(model.elements["demo-dwv-riser-s1"]).toMatchObject({ links: { end: { elementId: "demo-dwv-vtr-s1", port: "start" } } });
     expect(model.elements["demo-dwv-vtr-s1"]).toMatchObject({ links: { start: { elementId: "demo-dwv-riser-s1", port: "end" } } });
+    const stack = twin("demo-dwv-riser-s1");
+    const vent = twin("demo-dwv-vtr-s1");
+    if (stack?.kind !== "run_segment" || vent?.kind !== "run_segment") throw new Error("missing imported stack or vent");
+    expect(stack.links.end).toEqual({ elementId: vent.id, port: "start" });
+    expect(vent.links.start).toEqual({ elementId: stack.id, port: "end" });
     // The example's back-to-back lavatories add a double sanitary tee on their riser (#1176): both openings come back.
     expect(branches.map((f) => f.family).sort()).toEqual(["dwv.combo_wye_eighth", "dwv.double_sanitary_tee", "dwv.wye"]);
     for (const f of branches) {
