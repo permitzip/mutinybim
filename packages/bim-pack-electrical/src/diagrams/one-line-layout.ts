@@ -209,7 +209,11 @@ function feederTag(f: OneLineFeeder | undefined): OneLineTextLine[] {
 
 /** A rating line starting "! " is a warning about the equipment: it prints bold. */
 function labelLines(node: ElectricalOneLineNode): OneLineTextLine[] {
-  return [{ text: node.name.toUpperCase(), bold: true }, ...(node.ratings ?? []).map((r) => ({ text: r.toUpperCase(), ...(r.startsWith("! ") ? { bold: true } : {}) }))];
+  const wrap = node.kind === "transformer" ? { measureWrap: true } : {};
+  return [
+    { text: node.name.toUpperCase(), bold: true, ...wrap },
+    ...(node.ratings ?? []).map((r) => ({ text: r.toUpperCase(), ...wrap, ...(r.startsWith("! ") ? { bold: true } : {}) })),
+  ];
 }
 
 /** How much room a label takes along the flow of power. */

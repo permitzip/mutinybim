@@ -46,6 +46,8 @@ export interface OneLineSpec {
 }
 
 export interface OneLineTextLine {
+  /** Opt this line into font-based wrapping when measuring the label. */
+  readonly measureWrap?: boolean;
   readonly text: string;
   readonly bold?: boolean;
 }
@@ -121,7 +123,7 @@ export function oneLineTextHeight(lines: readonly OneLineTextLine[], width = LAB
   const rows = lines.reduce((s, l) => s + Math.max(1, Math.ceil(l.text.length / perLine)), 0);
   // A word carried to the next line can make the printed note taller than the character estimate.
   const em = emForCapHeight(ONE_LINE_TEXT_MM);
-  if (lines.some((line) => textWidth(line.bold ? "bold" : "regular", line.text, em) > width)) {
+  if (lines.some((line) => line.measureWrap && textWidth(line.bold ? "bold" : "regular", line.text, em) > width)) {
     const printed = layoutNote(lines.map((line) => ({ runs: [line] })), { width, height: null, size: ONE_LINE_TEXT_MM });
     return Math.max(rows, printed.lines.length) * LINE_PITCH + 1;
   }
