@@ -118,6 +118,35 @@ describe("conduit routing", () => {
     })).toMatch(/elbow/);
   });
 
+  it("applies the half-degree tolerance once across successive straight joins", () => {
+    const point = (x: number, y: number) => ({ x: x * FT, y: y * FT });
+    const points = [point(0, 0), point(20, 0), point(20, 20), point(0, 20), point(0, 5), point(10, 5)];
+    const rise = (degrees: number) => 8 * Math.tan(degrees * Math.PI / 180);
+    const first = point(18, 5 + rise(0.4));
+    const last = point(26, 5 + rise(0.4) + rise(0.8));
+    const limit = /360\.8°.*360°.*pull box/;
+    expect(refusal(site(), run({ points: [...points, first, last] }))).toMatch(limit);
+
+    const m = commit(site(), run({ points }));
+    const extend = (idPrefix: string, elementId: string, tip: typeof first) => run({
+      idPrefix, from: { kind: "run_end", elementId, port: "end" }, turnAtStart: true, points: [tip],
+    });
+    const partial = commit(m, extend("c2", "c1-s5", first));
+    expect(refusal(partial, extend("c3", "c2-s1", last))).toMatch(limit);
+    // Reversing the second piece connects its end to the first piece's end.
+    const reversed = commit(partial, run({ idPrefix: "loose", points: [last, first] }));
+    expect(refusal(reversed, {
+      type: "connect_runs", a: { elementId: "loose-s1", port: "end" }, b: { elementId: "c2-s1", port: "end" },
+    })).toMatch(limit);
+    const open = commit(m, { type: "disconnect_run", elementId: "c1-s5", port: "start" });
+    const fromBend = commit(open, run({
+      idPrefix: "bend", from: { kind: "run_end", elementId: "c1-f4", port: "b" }, points: [{ x: 8 * FT, y: first.y }],
+    }));
+    expect(refusal(fromBend, extend("next", "bend-s1", { x: 16 * FT, y: last.y }))).toMatch(limit);
+    const edge = point(26, 5 + rise(0.4) + rise(0.5));
+    expect(() => commit(partial, extend("c3", "c2-s1", edge))).not.toThrow();
+  });
+
   it("lets a saved over-limit run be split for repair, but rejects rejoining it", () => {
     const point = (x: number, y: number) => ({ x: x * FT, y: y * FT });
     const left = commit(site(), run({ points: [point(0, 0), point(10, 0), point(10, 10), point(20, 10)] }));

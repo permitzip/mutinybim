@@ -1073,7 +1073,7 @@ registerEditHook("run-turn-limit", (base, working, touchedIds) => {
   let visited: Set<ElementId> | undefined;
   for (const id of touchedIds) {
     const root = working[id];
-    if (root?.kind !== "run_segment" && root?.kind !== "run_fitting") continue;
+    if (!throughRun(root)) continue;
     if (visited?.has(id)) continue;
     if (!hasTurnLimit(root.domain) || onlyRemovedLink(base.elements[id], root)) continue;
     visited ??= new Set();
@@ -1081,37 +1081,60 @@ registerEditHook("run-turn-limit", (base, working, touchedIds) => {
   }
 });
 
+function throughRun(el: BimElement | undefined): el is RunSegment | RunFitting {
+  return el?.kind === "run_segment" || (el?.kind === "run_fitting" && !el.host && el.ports.length === 2);
+}
+
+type TurnLimit = FittingFamilyRow["runTurnLimit"];
+
+function stricterLimit(current: TurnLimit, candidate: TurnLimit, size: RunSize): TurnLimit {
+  if (!candidate || (current && current.maxDeg <= candidate.maxDeg)) return current;
+  return !candidate.appliesTo || candidate.appliesTo(size) ? candidate : current;
+}
+
 function checkRunTurns(base: ModelState, elements: Readonly<Record<string, BimElement>>, root: RunSegment | RunFitting, visited: Set<ElementId>): void {
   const pending = [root];
   // A refused edit leaves only the base model available for selection.
   let existing: ElementId | undefined;
   const system = elements[root.systemId];
   let total = 0;
-  let limit: FittingFamilyRow["runTurnLimit"];
+  let joinTurns = 0;
+  let limit: TurnLimit;
   while (pending.length) {
     const el = pending.pop();
     if (!el || visited.has(el.id)) continue;
     visited.add(el.id);
     if (!existing && base.elements[el.id]) existing = el.id;
-    if (el.kind === "run_fitting") {
-      if (el.host || el.ports.length !== 2) continue;
-      if (el.fittingType === ELBOW) {
-        // A pre-family elbow uses its system's default. An explicitly named
-        // family must resolve on its own, never to a different family's limit.
-        const family = el.family ?? resolveFitting(system?.kind === "mep_system" ? system : null, el)?.family.id;
-        const row = family ? packFittingFamilyRow(family) : null;
-        const size = el.ports[0]?.size;
-        if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, base.elements[el.id] ? [el.id] : []);
-        total += el.angleDeg ?? 90;
-        const own = row.runTurnLimit;
-        if (own && (!own.appliesTo || own.appliesTo(size)) && (!limit || own.maxDeg < limit.maxDeg)) limit = own;
-      }
+    if (el.kind === "run_fitting" && el.fittingType === ELBOW) {
+      // A pre-family elbow uses its system's default. An explicitly named
+      // family must resolve on its own, never to a different family's limit.
+      const family = el.family ?? resolveFitting(system?.kind === "mep_system" ? system : null, el)?.family.id;
+      const row = family ? packFittingFamilyRow(family) : null;
+      const size = el.ports[0]?.size;
+      if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, base.elements[el.id] ? [el.id] : []);
+      total += el.angleDeg ?? 90;
+      limit = stricterLimit(limit, row.runTurnLimit, size);
     }
-    for (const [, link] of linksOf(el)) {
+    for (const [port, link] of linksOf(el)) {
       const next = elements[link.elementId];
-      if ((next?.kind === "run_segment" || next?.kind === "run_fitting") && next.systemId === root.systemId && next.domain === root.domain) pending.push(next);
+      if (!throughRun(next) || next.systemId !== root.systemId || next.domain !== root.domain || visited.has(next.id)) continue;
+      // A near-straight join can still change direction, even at the open
+      // port of an existing bend. Outward directions oppose at a flush join.
+      const here = portInfo(elements, { elementId: el.id, port });
+      const there = portInfo(elements, link);
+      if (here && there) {
+        const turn = 180 - angleBetween(here.direction, there.direction);
+        joinTurns += turn;
+        // A path made solely of joined straight pieces has no fitting to supply its limit.
+        if (turn > 0 && el.kind === "run_segment" && next.kind === "run_segment" && system?.kind === "mep_system") {
+          limit = stricterLimit(limit, turnFamilyRow(system, el.size)?.runTurnLimit, el.size);
+        }
+      }
+      pending.push(next);
     }
   }
+  // Match elbow precision once, so repeated small turns do not round away.
+  total += Math.round(joinTurns * 100) / 100;
   if (limit && total > limit.maxDeg + 0.5) {
     refuse("unsupported_geometry", `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`, existing ? [existing] : []);
   }
