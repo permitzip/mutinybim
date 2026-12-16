@@ -8,6 +8,16 @@ import type { PackClass } from "@permitzip/bim-pack/runtime";
  */
 export const ELECTRICAL_CLASSES: readonly PackClass[] = [
   {
+    id: "electrical.transformer",
+    label: "Transformers",
+    parent: "mep.electrical_equipment",
+    discipline: "electrical",
+    recognize: {
+      partCategories: ["electrical_equipment"],
+      where: [{ path: "family", op: "contains", value: "transformer" }],
+    },
+  },
+  {
     id: "electrical.receptacle",
     label: "Receptacles",
     parent: "mep.electrical_device",

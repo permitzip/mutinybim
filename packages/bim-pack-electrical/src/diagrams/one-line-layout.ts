@@ -290,7 +290,7 @@ function measure(node: ElectricalOneLineNode, metrics: LayoutMetrics): Measured 
   }
   const children = realChildren.map((c) => measure(c, metrics));
   const emergency = node.emergency ? measure(node.emergency, metrics) : null;
-  const accessories = (node.spd ? 1 : 0) + (node.ground ? 1 : 0);
+  const accessories = (node.spd ? 1 : 0) + (node.ground && node.kind !== "transformer" ? 1 : 0);
   const contPad = metrics.compact ? 28 : 36;
   const leftStub = metrics.horizontal ? contTo : contFrom;
   const rightStub = metrics.horizontal ? contFrom : contTo;
@@ -600,6 +600,16 @@ function placeBody(b: Builder, m: Measured, left: number, entry: Vec2, parentIsB
   const symBottom = (terms.bottom ?? { x, y: y - shape.h }).y;
   b.label({ x: x + shape.w / 2 + 3, y }, label, node.id, metrics.labelWidth, "equipment", x);
   b.nodes.push({ id: node.id, kind: node.kind, name: node.name, center: { x, y: (y + symBottom) / 2 }, depth });
+  // Keep the branch inside the symbol footprint so turning it on never shifts a feeder.
+  if (node.ground && terms.secondary) {
+    const { x: sx, y: sy } = terms.secondary;
+    b.polyline([terms.secondary, { x: sx - 2.6, y: sy - 2.6 }, { x: sx - 4, y: sy - 2.6 }], node.id, "medium");
+    for (let i = 0; i < 3; i++) {
+      const x = sx - 4 - i;
+      const half = 1.8 - 0.6 * i;
+      b.line({ x, y: sy - 2.6 + half }, { x, y: sy - 2.6 - half }, node.id, "medium");
+    }
+  }
   if (m.accessories > 0 && terms.left) accessories(b, node, terms.left, terms.left.x - 8, -metrics.accessory);
 
   if (m.emergency && node.kind === "ats") {

@@ -4096,6 +4096,22 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     example: layout(`    const sheet = documents.sheet(ctx, { number: "M-101", name: "Plans" });\n    for (const level of ctx.model.levels()) documents.place(ctx, sheet, documents.planView(ctx, { level: level.id, name: \`\${String(level.name)} - Mechanical\`, scale: 48 }), { x: units.mm(100), y: units.mm(100) });\n    documents.packSheet(ctx, sheet, { mode: "grid", columns: 2 });`),
   },
   {
+    name: "Transformer secondary grounding on a live one-line",
+    task: "one-line",
+    summary: "Set the secondary bond location and optional grounding electrode conductor (GEC) callout on a transformer. The live diagram reads the same equipment values as Properties.",
+    steps: [
+      "On Showcase, select T-1 or replace t-1 with a transformer ID. Confirm the secondary system and intended bonding point.",
+      "Automatic shows a source bond for a named four-wire wye secondary. At transformer draws the branch at the secondary. At first disconnect prints the alternate location. Hide omits both the branch and the GEC label.",
+      "Enter a verified size and material separately in electrical.grounding_electrode_conductor. The symbol does not size a conductor or establish a physical connection.",
+    ],
+    uses: ["ctx.edit", "documents.renderView"],
+    topics: ["transformer", "transformer grounding", "secondary bond", "system bonding jumper", "GEC", "X0", "grounding electrode conductor", "one-line"],
+    needsModelContent: true,
+    example: layout(`    ctx.note({ publicNote: "Show the selected secondary bond at T-1 on the live one-line." });
+    ctx.edit({ type: "set_element_values", elementIds: ["t-1"], values: { "electrical.secondary_bond": "At transformer" } });
+    documents.renderView(ctx, "view-oneline", { maxPx: 1200 });`, "{ all: true }"),
+  },
+  {
     name: "One-line diagram",
     task: "one-line",
     summary: "An electrical one-line drawn from a distribution you describe, or a live one-line or riser from the model, on a sheet.",

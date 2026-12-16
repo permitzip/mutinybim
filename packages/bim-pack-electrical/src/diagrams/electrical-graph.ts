@@ -4,6 +4,7 @@ import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { voltageSystemText } from "../fields/electrical-resolver";
+import { secondaryBond } from "./transformer";
 import { feederTypeInfoOf } from "./feeder-types";
 
 /**
@@ -352,7 +353,8 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
       : phaseInfo.existing
         ? ({ tone: "halftone" } as const)
         : {};
-    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
+    const bond = c.kind === "transformer" ? secondaryBond(c.part, typeOf(elements, c.part), c.info) : null;
+    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
     if (c.supply && parent && c.info && c.info.kind !== "transformer" && c.info.busA !== null) {
       const rating = c.supply.electrical?.ratingA;
@@ -419,6 +421,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
             ? "switchboard"
             : c.kind,
       labelKind,
+      ...(bond?.ground ? { ground: true } : {}),
       name: c.name,
       lines,
       levelId: where.levelId,

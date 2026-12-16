@@ -46,6 +46,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Room circuit templates": { stage: "model", packs: ["electrical"] },
   "Tag and dimension a plan": { stage: "document" },
   "Pack sheets": { stage: "document" },
+  "Transformer secondary grounding on a live one-line": { stage: "document", packs: ["electrical"] },
   "One-line diagram": { stage: "document", packs: ["electrical"] },
   "Size ducts from airflow": { stage: "check", packs: ["mechanical"] },
   "Clash check": { stage: "check" },

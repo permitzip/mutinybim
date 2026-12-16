@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  withUpgradePolicy,
   buildSheetSceneFor,
   buildViewScene,
   builtinPartTypes,
@@ -329,3 +330,28 @@ describe("acceptance: warehouse fire pump service", () => {
   });
 });
 
+
+describe("live transformer secondary", () => {
+  it("shows an explicit wye's source bond, moves the callout or hides it without changing the connected feeders", () => {
+    const b = withOneLine();
+    const items = () => evaluateDiagram(b.head.elements, view(b, "v-one-line"))!.items;
+    const baseline = items().length;
+    const set = (choice: string) => withUpgradePolicy(() => true, () => b.ok({
+      type: "set_element_values", elementIds: ["t1"],
+      values: { "electrical.secondary_bond": choice, "electrical.grounding_electrode_conductor": "#2 Cu" },
+    }));
+    set("At transformer");
+    expect(texts(b)).toContain("#2 CU GEC");
+    expect(items()).toHaveLength(baseline);
+    set("At first disconnect");
+    expect(texts(b)).toContain("#2 CU GEC - BOND AT FIRST DISCONNECT");
+    expect(items().length).toBeLessThan(baseline);
+    expect(texts(b)).not.toContain("#2 CU GEC");
+    set("Hide");
+    expect(texts(b).join(" ")).not.toContain("GEC");
+    set("Automatic");
+    expect(items()).toHaveLength(baseline);
+    expect(resolveField(b.head.elements, "l1", "supply.source.name").text).toBe("T1");
+    expect(withUpgradePolicy(() => true, () => b.refused({ type: "set_element_values", elementIds: ["h1"], values: { "electrical.secondary_bond": "At transformer" } }))).toContain("isn't a parameter");
+  });
+});
