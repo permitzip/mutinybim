@@ -42,7 +42,7 @@ function sourceWords(model: ModelState, link: ServiceLink): { source: string; po
 }
 
 /** Motor horsepower left unresolved under connected-load-only rules (no explicit VA/W/MCA/FLA and no NEC motor table). */
-function unresolvedMotorHpOf(elements: ModelState["elements"], link: ServiceLink, member: { readonly elementId: string; readonly connector: string }): number {
+function unresolvedMotorHpOf(elements: ModelState["elements"], member: { readonly elementId: string; readonly connector: string }): number {
   const part = elements[member.elementId];
   if (part?.kind !== "part") return 0;
   const type = elements[part.typeId];
@@ -111,7 +111,7 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
       }
       if (!hasDownstream) out.unquantified++;
     } else if (!isDemolished(elements, member) && electricalLoadOf(elements, link, m, "").from === "none") {
-      const hp = unresolvedMotorHpOf(elements, link, m);
+      const hp = unresolvedMotorHpOf(elements, m);
       out.unresolvedMotorHp += hp * mult;
       // Explicit zero is distinct from a parameter definition defaulting to zero.
       if (!hp && !["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => member.values[key] === 0)) {
