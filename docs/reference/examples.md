@@ -2450,11 +2450,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const mark = "F225";
-    const entry = ctx.model.ofKind("service_catalog").map((record) => record.kind === "service_catalog" ? record.entry : undefined).find((value) =>
+    const entry = ctx.model.ofKind("service_catalog").map((record) => record.entry).find((value) =>
       value && typeof value === "object" && "type" in value && value.type === "feeder_type" && "mark" in value && value.mark === mark
     );
     const feeders = ctx.model.ofKind("service_link").filter((link) => {
-      if (link.kind !== "service_link") return false;
       const data = link.electrical;
       return link.role === "feeder" && data && typeof data === "object" && "feederType" in data && data.feederType === mark;
     });

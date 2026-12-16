@@ -2046,7 +2046,8 @@ export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonl
 export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
-  ofKind(kind: string): BimElement[];
+  /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. */
+  ofKind<K extends string>(kind: K): (K extends Level["kind"] ? Level : BimElement & { readonly kind: K })[];
   levels(): Level[];
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
