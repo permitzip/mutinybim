@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
-import { finish, refuse, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
+import { finish, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { TrackedReader, requireKind } from "../model";
 import { systemKindSchema, type SystemKind } from "../parts";
 import { DISCIPLINES_REGISTRY_FEATURE } from "../disciplines/types";
@@ -21,6 +21,7 @@ import {
   hostedPoints,
   isVertical,
   len3,
+  linksOf,
   p3,
   partConnector,
   portInfo,
@@ -48,7 +49,8 @@ import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { chooseFitting } from "./follow-core";
-import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
+import { activePackSet } from "../packs/scope";
+import { branchLabelOnFace, FITTING_FAMILY_POINT, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
 import { anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
 import { isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
@@ -1015,8 +1017,6 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       fittings[k] = { ...f, partition: partitionOnFloor(partition, floorOf(f.position.z)) };
     });
   }
-  const turnLimit = runTurnLimitIssue(fittings);
-  if (turnLimit) refuse("unsupported_geometry", turnLimit);
   for (const s of segments) b.put(s);
   for (const f of fittings) b.put(f);
   for (const el of edits.values()) b.put(el);
@@ -1040,21 +1040,57 @@ function turnFamilyRow(system: MepSystem, size: RunSize): FittingFamilyRow | nul
   return packFittingFamilyRow(systemDefault(system, slotFor(ELBOW, [size]), size).family);
 }
 
-/** Why the run's turns add up to more than a family placed in it allows (its `runTurnLimit`), or null. */
-function runTurnLimitIssue(fittings: readonly RunFitting[]): string | null {
+/**
+ * A limit belongs to the connected run, even when a straight edit joins two
+ * already bent runs. Check the final links once per touched path. Stop at
+ * equipment ports and junctions. Sharing a system does not join two paths.
+ */
+registerEditHook("run-turn-limit", (_base, working, touchedIds) => {
+  let visited: Set<ElementId> | undefined;
+  for (const id of touchedIds) {
+    const root = working[id];
+    if (root?.kind !== "run_segment" && root?.kind !== "run_fitting") continue;
+    if (visited?.has(id)) continue;
+    const limited = activePackSet().memo("kernel.turn_limited_domains", (set) =>
+      new Set(set.items(FITTING_FAMILY_POINT).filter((row) => row.runTurnLimit).map((row) => row.family.domain)),
+    );
+    if (!limited.has(root.domain)) continue;
+    visited ??= new Set();
+    checkRunTurns(working, root, visited);
+  }
+});
+
+function checkRunTurns(elements: Readonly<Record<string, BimElement>>, root: RunSegment | RunFitting, visited: Set<ElementId>): void {
+  const pending = [root];
+  const system = elements[root.systemId];
   let total = 0;
-  let limit: { readonly maxDeg: number; readonly reason: string } | null = null;
-  for (const f of fittings) {
-    if (f.fittingType !== ELBOW) continue;
-    total += f.angleDeg ?? 90;
-    const own = f.family ? packFittingFamilyRow(f.family)?.runTurnLimit : undefined;
-    const size = f.ports[0]?.size;
-    if (own && (!own.appliesTo || (size !== undefined && own.appliesTo(size)))) {
-      if (!limit || own.maxDeg < limit.maxDeg) limit = own;
+  let limit: FittingFamilyRow["runTurnLimit"];
+  while (pending.length) {
+    const el = pending.pop();
+    if (!el || visited.has(el.id)) continue;
+    visited.add(el.id);
+    if (el.kind === "run_fitting") {
+      if (el.host || el.ports.length !== 2) continue;
+      if (el.fittingType === ELBOW) {
+        // A pre-family elbow uses its system's default. An explicitly named
+        // family must resolve on its own, never to a different family's limit.
+        const family = el.family ?? resolveFitting(system?.kind === "mep_system" ? system : null, el)?.family.id;
+        const row = family ? packFittingFamilyRow(family) : null;
+        const size = el.ports[0]?.size;
+        if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, [el.id]);
+        total += el.angleDeg ?? 90;
+        const own = row.runTurnLimit;
+        if (own && (!own.appliesTo || own.appliesTo(size)) && (!limit || own.maxDeg < limit.maxDeg)) limit = own;
+      }
+    }
+    for (const [, link] of linksOf(el)) {
+      const next = elements[link.elementId];
+      if ((next?.kind === "run_segment" || next?.kind === "run_fitting") && next.systemId === root.systemId && next.domain === root.domain) pending.push(next);
     }
   }
-  if (!limit || total <= limit.maxDeg + 0.5) return null;
-  return `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`;
+  if (limit && total > limit.maxDeg + 0.5) {
+    refuse("unsupported_geometry", `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`, [root.id]);
+  }
 }
 
 const FITTING_WORD: Readonly<Record<RunFitting["fittingType"], string>> = { elbow: "elbow", transition: "transition", tap: "tap", tee: "tee", wye: "wye", cap: "cap", offset: "offset", accessory: "accessory" };

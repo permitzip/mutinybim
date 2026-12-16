@@ -84,6 +84,52 @@ describe("conduit routing", () => {
     expect(() => commit(site(), run({ points: pts }))).not.toThrow();
   });
 
+  it("counts the connected bends across a continuation, with or without a turn at the join (#1162)", () => {
+    const points = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 5], [10, 5]].map(([x = 0, y = 0]) => ({ x: x * FT, y: y * FT }));
+    const m = commit(site(), run({ points }));
+    const from = { kind: "run_end", elementId: "c1-s5", port: "end" } as const;
+    const extend = (extra: typeof points) => run({ idPrefix: "c2", from, turnAtStart: true, points: extra });
+    const straight = { x: 12 * FT, y: 5 * FT };
+    for (const extra of [[{ x: 10 * FT, y: 15 * FT }], [straight, { x: 12 * FT, y: 15 * FT }]]) {
+      expect(refusal(m, extend(extra))).toMatch(/450°.*360°.*pull box/);
+    }
+    // Failed edits never occupy the port. Another straight leg is still exactly at the limit.
+    const after = commit(m, extend([straight]));
+    expect(after.elements["c1-s5"]).toMatchObject({ links: { end: { elementId: "c2-s1" } } });
+    // A disconnected run on the same system has its own limit.
+    expect(() => commit(after, run({ idPrefix: "c3", points: points.map((p) => ({ ...p, x: p.x + 40 * FT })) }))).not.toThrow();
+  });
+
+  it("resolves older default bends but refuses to guess an unknown family on the path", () => {
+    const m = commit(site(), run());
+    const bend = m.elements["c1-f1"];
+    if (bend?.kind !== "run_fitting") throw new Error("Expected the first bend");
+    const { family: _family, ...legacy } = bend;
+    const continuation = run({
+      idPrefix: "next", from: { kind: "run_end", elementId: "c1-s2", port: "end" },
+      points: [{ x: 20 * FT, y: 20 * FT }],
+    });
+    expect(() => commit({ ...m, elements: { ...m.elements, [bend.id]: legacy } }, continuation)).not.toThrow();
+    const unknown = { ...m, elements: { ...m.elements, [bend.id]: { ...bend, family: "missing.bend" } } };
+    expect(refusal(unknown, continuation)).toMatch(/Cannot check the total turn/);
+  });
+
+  it("checks both sides when a straight run joins two previously separate paths", () => {
+    const point = (x: number, y: number) => ({ x: x * FT, y: y * FT });
+    const a = commit(site(), run({ points: [point(0, 0), point(10, 0), point(10, 10), point(20, 10)] }));
+    const separate = (last: boolean) => commit(a, run({
+      idPrefix: "c2",
+      points: [point(30, 10), point(40, 10), point(40, 20), point(50, 20), ...(last ? [point(50, 30)] : [])],
+    }));
+    const bridge = run({
+      idPrefix: "join", points: [],
+      from: { kind: "run_end", elementId: "c1-s3", port: "end" },
+      to: { kind: "run_end", elementId: "c2-s1", port: "start" },
+    });
+    expect(() => commit(separate(false), bridge)).not.toThrow();
+    expect(refusal(separate(true), bridge)).toMatch(/450°.*360°.*pull box/);
+  });
+
   it("refuses a branch: conduit ends at a box", () => {
     const m = commit(site(), run());
     expect(refusal(m, { type: "route_run", idPrefix: "c2", levelId: "lvl-1", domain: "conduit", size: EMT34, system: POWER, from: { kind: "run_branch", segmentId: "c1-s1" }, points: [{ x: 5 * FT, y: 0 }, { x: 5 * FT, y: -10 * FT }] })).toMatch(/Conduit doesn't branch.*End the run at a box/);
