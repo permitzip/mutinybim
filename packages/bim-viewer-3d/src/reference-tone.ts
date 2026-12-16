@@ -37,6 +37,27 @@ interface Original {
 /** What each toned material looked like before, to put back when the tone clears. */
 const originals = new WeakMap<THREE.Material, Original>();
 
+const originalSides = new WeakMap<THREE.Material, THREE.Side>();
+
+/**
+ * A plan cut removes the top of a linked solid. Looking straight down, the
+ * remaining horizontal face points away from us. Show its reverse in plan
+ * and restore the file's sidedness in 3D. LOD lines have no solid faces.
+ */
+export function setReferencePlanFaces(material: THREE.Material, plan: boolean): void {
+  if (plan) {
+    if (material.side === THREE.DoubleSide || ("isLodMaterial" in material && material.isLodMaterial)) return;
+    originalSides.set(material, material.side);
+    material.side = THREE.DoubleSide;
+  } else {
+    const side = originalSides.get(material);
+    if (side === undefined) return;
+    material.side = side;
+    originalSides.delete(material);
+  }
+  material.needsUpdate = true;
+}
+
 function colorOf(material: THREE.Material): THREE.Color | null {
   return "color" in material && material.color instanceof THREE.Color ? material.color : null;
 }
