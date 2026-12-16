@@ -425,7 +425,7 @@ A duct, pipe or conduit run through the points in order; the kernel places elbow
 along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
 ```
 
-Topics: draw a pipe, route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple, riser top, straight up into connector, air admittance valve
+Topics: draw a pipe, route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple, riser top, vertical connector, run height, straight up into connector, air admittance valve
 
 <details><summary>Example script</summary>
 
