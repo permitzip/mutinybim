@@ -5,9 +5,11 @@ import {
   collectRiserElements,
   collectRunElements,
   fittingFamilies,
+  isPlumbLeg,
   legalRunAngles,
   lengthText,
   planOrthogonalLRoute,
+  sub3,
   unitSystemOf,
   reviewRouteSelection,
   type BranchCollection,
@@ -154,7 +156,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
 function topOfRiser(ctx: ScriptContext, trunkId: string): { port: "start" | "end"; elbow: { id: string; port: string } | null } | null {
   const seg = ctx.model.find(trunkId);
   if (seg?.kind !== "run_segment") return null;
-  if (Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) > 0.01 || Math.abs(seg.end.z - seg.start.z) < 0.01) return null;
+  if (!isPlumbLeg(sub3(seg.end, seg.start))) return null;
   const port = seg.end.z > seg.start.z ? "end" : "start";
   const link = seg.links[port];
   if (!link) return { port, elbow: null };

@@ -96,6 +96,21 @@ describe("routes.branch face top out of a vertical riser", () => {
     expect(m.elements["v-s1"]).toMatchObject({ start: { z: 2 * 304.8 }, end: { z: 2 * 304.8 + 4 * 25.4 }, links: { start: { elementId: "v-f1" }, end: { elementId: "aav", port: "vent_in" } } });
   });
 
+  it.each([false, true])("continues a valid plumb piece with a small plan residual (reversed %s)", async (reversed) => {
+    const before = await lavatory(4, "open");
+    const seg = before.elements["lav-s1"] as RunSegment;
+    // A plumb piece may retain a few micrometres of plan residual. Its connector
+    // may also be within the separate 0.5 mm mating tolerance of the other end.
+    const lower = { ...seg.start, x: 0.259 };
+    const upper = { ...seg.end, x: 0.25 };
+    const riser = { ...seg, start: reversed ? upper : lower, end: reversed ? lower : upper };
+    const source = { ...before, elements: { ...before.elements, [seg.id]: riser } };
+    expect(validateModel(source)).toEqual([]);
+    const routed = await run(source, (ctx) => void upOutOfTop(ctx));
+    expect(routed.elements["v-s1"]).toMatchObject({ start: upper, end: { x: upper.x, y: upper.y }, links: { end: { elementId: "aav" } } });
+    expect(validateModel(routed)).toEqual([]);
+  });
+
   it("refuses a valve too close above the corner for the tee and the shortest straight piece, with both heights", async () => {
     expect(await refusalOf(await lavatory(4), (ctx) => void upOutOfTop(ctx))).toMatch(/AAV-1's vent inlet is 0'-[\d /]+" above the end of .*straight piece joining them is too short/);
   });
