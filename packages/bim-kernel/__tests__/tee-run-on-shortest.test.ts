@@ -13,6 +13,7 @@
  * connector below the riser's new top is refused with both heights.
  */
 import { DEFAULT_SETTINGS, ROUTING_TEE_RUN_ON_FEATURE, executeCommand, validateModel, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment, type RunSize } from "../src";
+import { segmentCutback } from "../src/routing/fittings/geometry";
 import { hostedPipeLayout } from "../src/routing/pipe/run-checks";
 
 const IN = 25.4;
@@ -90,8 +91,35 @@ describe("elbow_to_tee runOn: \"shortest\" on a riser's top", () => {
     if (!tee) throw new Error("missing hosted tee");
     expect(tee.s).toBeCloseTo(corner - FT, 3);
     expect(tee.half).toBeGreaterThan(100);
+    const arm = m.elements["r-s2"] as RunSegment;
+    const branch = teed.elements["t-b-s1"] as RunSegment;
+    expect(Math.abs(branch.end.x - branch.start.x)).toBeGreaterThanOrEqual(segmentCutback(m.elements, arm, "start"));
     expect(riser.end.z - corner).toBeCloseTo(tee.half, 2);
     expect(teed.elements[elbow.id]).toBeUndefined();
+    expect(validateModel(teed)).toEqual([]);
+  });
+
+  it.each([false, true])("keeps a pitched 6 in. sanitary arm on its corner when replacing the elbow (arm first: %s)", (armFirst) => {
+    let m: ModelState = { modelId: "pitched-tee", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const points = [{ x: 0, y: 0, elevationMm: FT }, { x: 0, y: 0, elevationMm: 8 * FT }, { x: 9 * FT, y: 0, elevationMm: 8 * FT }];
+    if (armFirst) points.reverse();
+    const system = { id: "san", kind: "sanitary" as const, name: "Sanitary" };
+    m = commit(m, { type: "route_run", idPrefix: "r", levelId: "lvl-1", domain: "pipe", size: PVC(6), elevationMm: armFirst ? 8 * FT : FT, system, points, flow: armFirst ? "with_points" : "against_points", slopeInPerFt: 0.25 });
+    const elbow = m.elements["r-f1"];
+    if (elbow?.kind !== "run_fitting") throw new Error("missing riser elbow");
+    const riserId = armFirst ? "r-s2" : "r-s1";
+    const through = elbow.ports.find((p) => p.link?.elementId === riserId)?.id ?? "";
+    const teed = commit(m, { type: "elbow_to_tee", fittingId: elbow.id, through, idPrefix: "t", runOn: "shortest" });
+    const riser = teed.elements[riserId] as RunSegment;
+    const { spans } = hostedPipeLayout(teed.elements, riser);
+    const [span] = spans;
+    if (!span) throw new Error("missing hosted tee");
+    const tee = teed.elements[span.id];
+    if (tee?.kind !== "run_fitting") throw new Error("missing tee");
+    expect(tee.family).toBe("dwv.sanitary_tee");
+    expect(tee.position.z).toBeCloseTo(elbow.position.z, 2);
+    expect(Math.max(riser.start.z, riser.end.z) - tee.position.z).toBeCloseTo(span.half, 2);
     expect(validateModel(teed)).toEqual([]);
   });
 

@@ -9,11 +9,11 @@ import { asElementId, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
 import type { Command } from "../commands";
 import { dir3, hostHalfHeight, isVertical, portInfo } from "./geometry";
-import { riserWidthAxis } from "./fittings/geometry";
+import { riserWidthAxis, segmentCutback } from "./fittings/geometry";
 import { ROUTING_TAP_FACES_FEATURE } from "../connections/connector-faces";
 import { peerReads } from "../elements/feature";
-import { serviceOf } from "./pipe/design";
-import { branchOrientation, isPitchedOrLevel, isPumpedSegment } from "./pipe/gravity";
+import { MAX_PITCH_IN_PER_FT, minSlopeFor, serviceOf } from "./pipe/design";
+import { branchOrientation, isPitchedOrLevel, isPumpedSegment, nominalInOf, slopeInPerFt } from "./pipe/gravity";
 import { chooseFitting } from "./follow-core";
 import { resolveFitting } from "./fittings/library";
 import { odOf, teeProportions } from "./pipe/geometry";
@@ -236,7 +236,15 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   const onTrunk = { kind: "run_branch", segmentId: trunk.id, ...(cmd.face ? { face: cmd.face } : {}) } as const;
   const onBranch = met.kind === "part" ? ({ kind: "part", partId: met.id, connectorId: branchRef.port } as const) : ({ kind: "run_end", elementId: branchRef.elementId, port: branchRef.port } as const);
   const branchPoint = branch ? (branchEnd === "start" ? branch.start : branch.end) : other.position;
+  // Replacing a pitched arm with a shorter piece at the system minimum can move the
+  // takeoff up the stack and put the tee body past the new open end. Keep the arm's
+  // drawn pitch on both routes, bounded by the same limits as route_run.
+  const sys = model.elements[trunk.systemId];
+  const pitch = cmd.runOn === "shortest" && gravity && !cmd.face && isVertical(through.direction) && branch && isPitchedOrLevel(branch) && !isPumpedSegment(branch) && sys?.kind === "mep_system"
+    ? { slopeInPerFt: Math.max(minSlopeFor(nominalInOf(branchSize), sys.design?.pipe), Math.min(MAX_PITCH_IN_PER_FT, slopeInPerFt(branch))) }
+    : {};
   const route = (prefix: string): Command => ({
+    ...pitch,
     type: "route_run",
     idPrefix: prefix,
     levelId: trunk.levelId,
@@ -259,8 +267,13 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   // A straight piece is pulled back by its end, an in-line fitting (a transition) by its corner; a part stays where it is.
   const pull = branch ? ({ elementId: branch.id, grip: branchEnd === "start" ? "start" : "end" } as const) : met.kind === "run_fitting" ? ({ elementId: met.id } as const) : null;
   const minClearPull = r3(minStraight + across(trunk.size) / 2 + 12);
+  // A new joint must not split the branch inside the original elbow's takeout.
+  // Otherwise reverting the tee to that elbow leaves too little straight pipe.
+  const keepClear = cmd.runOn === "shortest" && branch?.domain === "pipe"
+    ? segmentCutback(model.elements, branch, branchEnd === "start" ? "start" : "end")
+    : 0;
   const backs = pull
-    ? [...new Set([0, ...[0.5, 1, 1.5, 2, 3, 4].map((k) => r3(k * step)), minClearPull])].sort((a, b) => a - b)
+    ? [...new Set([0, ...[0.5, 1, 1.5, 2, 3, 4].map((k) => r3(k * step)), minClearPull])].filter((back) => back >= keepClear).sort((a, b) => a - b)
     : [0];
   for (const back of backs) {
     if (back > 0 && pull) {
@@ -291,6 +304,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     const removed = drainsAway ? null : chain.attempt({ type: "delete_elements", ids: [branch.id], policy: "disconnect" });
     if (removed?.ok) {
       const common = {
+        ...pitch,
         type: "route_run" as const,
         idPrefix: `${cmd.idPrefix}-b`,
         levelId: trunk.levelId,
