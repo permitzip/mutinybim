@@ -10,7 +10,7 @@
  * UNIT-1BR) carries its water closet's 3 in. waste connection, and one of
  * its sanitary load points is piped to the Level 2 header above the stack.
  */
-import { asElementId, elementsOfKind, loadPointQuantities, runEndOf, loadTemplateNames, resolveLoadTemplate, slopeInPerFt } from "@permitzip/bim-kernel";
+import { asElementId, elementsOfKind, loadPointQuantities, runEndOf, loadTemplateNames, resolveLoadTemplate, slopeInPerFt, type DeterminationElement } from "@permitzip/bim-kernel";
 import { evaluateCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -101,6 +101,24 @@ describe("Showcase sanitary system", () => {
         refused: `This project's plumbing code is ${words}; this sheet holds the 2021 IPC drain tables only, so it can't size by that code`,
       });
     }
+  });
+
+  it("withholds a pass for draft, local or conflicting plumbing decisions", () => {
+    const study = model.elements["det-code-plumbing"];
+    if (study?.kind !== "determination") throw new Error("No plumbing Code Study");
+    const { [study.id]: _removed, ...rest } = model.elements;
+    const check = (...records: DeterminationElement[]) => sanitarySizingSpec(
+      { elements: { ...rest, ...Object.fromEntries(records.map((r) => [r.id, r])) } },
+      { subjectId: asElementId("sys-san") },
+    );
+    const draft = { ...study, determination: { ...study.determination, status: "draft" } };
+    const other = { ...study, id: asElementId("other"), determination: { ...study.determination, value: "UPC 2021" } };
+    const local = { ...other, determination: { ...study.determination, subject: { kind: "element" as const, id: "sheet-p001" } } };
+    for (const records of [[draft], [local], [study, other], [other, study]]) {
+      expect(check(...records)).toHaveProperty("refused");
+    }
+    expect(check(draft, other)).toMatchObject({ refused: expect.stringContaining("UPC 2021") });
+    expect(check(local, study)).not.toHaveProperty("refused");
   });
 
   it.each(["West Virginia Plumbing Code 2021", "IPC 2024"])("refuses unrelated or conflicting adoption %s with edition 2021", (value) => {
