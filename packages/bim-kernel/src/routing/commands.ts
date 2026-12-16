@@ -14,7 +14,7 @@ import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import {
   angleBetween,
-  connectorAccepts,
+  connectorRunFit,
   connectorSize,
   dir3,
   dot3,
@@ -39,10 +39,10 @@ import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, runLabel } from "./validate";
 import { pitchNodes } from "./pipe/commands";
 import { inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT, minSlopeFor } from "./pipe/design";
 import { pipeBranchForAngle } from "./pipe/families";
-import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, turnOrientation } from "./pipe/gravity";
+import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, slopeMeets, turnOrientation } from "./pipe/gravity";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { shortestStraightMm } from "./pipe/geometry";
-import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type FittingChoice, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
+import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
 import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
@@ -253,7 +253,9 @@ class RouteBuilder {
         if (conn.systemKind !== system.systemKind) {
           refuse("profile_incompatible", `${cname} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, [part.id]);
         }
-        const own = connectorAccepts(conn, size) ? null : connectorSize(conn, size);
+        const fit = connectorRunFit(conn, size);
+        if (typeof fit === "object") refuse("profile_incompatible", fit.refused, [part.id]);
+        const own = fit === "direct" ? null : connectorSize(conn, size);
         return { kind: "part", ref: { elementId: part.id, port: ep.connectorId }, position: w.position, outward: w.direction, size: own, label: cname, ...(part.partition ? { zone: part.partition.zone } : {}) };
       }
       case "run_end": {
@@ -659,7 +661,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const inches = Math.round((cmd.size.nominalMm / 25.4) * 1000) / 1000;
     const need = minSlopeFor(inches, system.design?.pipe);
     const slope = cmd.slopeInPerFt ?? need;
-    if (slope + 1e-9 < need) refuse("invalid_value", `${inPerFtLabel(slope, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`);
+    if (!slopeMeets(slope, need)) refuse("invalid_value", `${inPerFtLabel(slope, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`);
     const flowWithPoints = cmd.flow ? cmd.flow === "with_points" : start?.kind !== "run_branch";
     const kindOf = (a: Anchor | null): "rigid" | "slide" | "free" => (!a ? "free" : a.branch?.dir ? "slide" : "rigid");
     const down = flowWithPoints ? end : start;
@@ -980,11 +982,16 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
           })
         : null;
       if (opposite) {
+        const slot = slotFor(type, [seg.size], {
+          gravity: isGravity(system.systemKind),
+          orientation: !isPumpedSegment(hostNow) ? branchOrientation(segmentAxis(hostNow), a.outward) : undefined,
+          angleDeg: a.branch.angleDeg,
+        });
         // What each branch ends on (this route's far end, and the existing branch walked out), for the add-on's choice of double.
         const far = which === "start" ? end : start;
         const farEl = far?.ref ? b.working[far.ref.elementId] : undefined;
         const ends = [partAtBranchEnd(b.working, opposite.ports[0]?.link), farEl?.kind === "part" ? farEl : null];
-        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), Object.values(cmd.fittings ?? {}).filter((c): c is FittingChoice => c !== undefined), ends, b.working);
+        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), cmd.fittings?.[slot], ends, b.working);
         edits.set(doubled.id, doubled);
         linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });
         return;

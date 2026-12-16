@@ -69,7 +69,7 @@ export function showcaseDoubleFittingRuns(): readonly Command[] {
     arm("p105-lav-w", DOUBLE_LAV_STACK, LAV_AT, 1.25, -2),
     stack(DOUBLE_WC_STACK, WC_AT, 4),
     arm("p105-wc-e", DOUBLE_WC_STACK, WC_AT, 3, 2),
-    // Back-to-back water closets: the long-turn double fixture fitting (IPC 706.3 keeps them off a double sanitary tee this close).
+    // Back-to-back water closets: the long-turn double fixture fitting, selected explicitly.
     arm("p105-wc-w", DOUBLE_WC_STACK, WC_AT, 3, -2, { fittings: { drain_branch_hv: { family: "dwv.double_fixture_fitting" } } }),
     { ...BASE, idPrefix: DOUBLE_DRAIN, size: pvc(4), elevationMm: -2 * FT, slopeInPerFt: 0.25, flow: "with_points", points: [pt(X0 - 2 * FT, Y0 - 8 * FT), pt(X0 + 14 * FT, Y0 - 8 * FT)] },
     lateral("p105-lat-n", 1),
@@ -125,7 +125,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
       crop: { min: pt(X0 - 2.6 * FT, Y0 - 1.4 * FT), max: pt(X0 + 2.6 * FT, Y0 + 1.4 * FT) },
       props: { level: "Level 1", discipline: "plumbing", scale: 6, viewBottomMm: Math.round(-5 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [DOUBLE_FITTINGS_GROUP]: "show" } },
     },
-    { type: "place_viewport", viewportId: `${DOUBLE_FITTINGS_VIEWPORT}-lav`, sheetId: DOUBLE_FITTINGS_SHEET, viewId: `${DOUBLE_FITTINGS_VIEW}-lav`, center: { x: 720, y: 330 }, scale: 6 },
+    { type: "place_viewport", viewportId: `${DOUBLE_FITTINGS_VIEWPORT}-lav`, sheetId: DOUBLE_FITTINGS_SHEET, viewId: `${DOUBLE_FITTINGS_VIEW}-lav`, center: { x: 625, y: 330 }, scale: 6 },
     {
       type: "create_text_note",
       itemId: "note-p105-double-fittings",
@@ -134,11 +134,11 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: BACK-TO-BACK FIXTURES ON DOUBLE FITTINGS (PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "Back-to-back fixtures across a wall drain into one stack at the same height. Each arm is routed with routes.branch. The second one leaves the opposite side of the stack at the same point as the first, so the sanitary tee becomes one double fitting with an opening on each side." }] },
-        { runs: [{ text: "1. LAVATORIES (LEFT). Two 1-1/4\" arms reach the 2\" stack 2 ft either side at the same height and share a double sanitary tee. Both traps vent at the stack: each is measured to that common vent (IPC 911.2, Table 909.1)." }] },
-        { runs: [{ text: "2. WATER CLOSETS (RIGHT). Two 3\" arms reach the 4\" stack through a double fixture fitting, the long-turn pattern asked for with fittings. A short-pattern double sanitary tee may not take back-to-back water closets this close (IPC 706.3), and the common-vent rule reports it." }] },
+        { runs: [{ text: "These capped arms show the fitting geometry only. Each arm is routed with routes.branch. The second leaves the opposite side at the same point, so one fitting has an opening on each side." }] },
+        { runs: [{ text: "1. LAVATORIES (LEFT). Two 1-1/4\" arms reach the 2\" stack 2 ft either side at the same height and share a double sanitary tee. The dwv-fitting-rules example adds lavatories and a shared vent for trap measurements (IPC 911.2, Table 909.1)." }] },
+        { runs: [{ text: "2. WATER CLOSETS (RIGHT). Two 3\" arms reach the 4\" stack through a double fixture fitting, the long-turn pattern asked for with fittings. The short-pattern double sanitary tee exception requires at least 18 in. of horizontal developed length from each closet outlet (IPC 706.3)." }] },
         { runs: [{ text: "3. DOUBLE WYE (BELOW). Two 2\" laterals join the sloped 4\" drain at one point from opposite sides, both at 45° in the direction of flow." }] },
-        { runs: [{ text: "A second branch on the same side, a third, or one a little higher is still refused as an overlap, and the refusal says how far apart they are. Taking one arm off leaves the single fitting the other needs. The dwv-fitting-rules script does the same with two lavatories in a demo copy." }] },
+        { runs: [{ text: "A second branch on the same side, a third, or one a little higher is still refused as an overlap, and the refusal says how far apart they are. Taking one arm off leaves the single fitting the other needs." }] },
       ],
     },
   ];

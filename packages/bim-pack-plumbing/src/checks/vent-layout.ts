@@ -26,6 +26,7 @@ import {
   fixtureDfu,
   fixtureHasOwnVent,
   isAirAdmittanceValvePart,
+  isDeclaredVentThroughRoof,
   isPlumbingFixturePart,
   partDefOf,
   partVentMethod,
@@ -152,9 +153,9 @@ export interface FixtureVenting {
   readonly limitMm: number | null;
   /**
    * Two fixture drains joined at one double fitting (back-to-back fixtures on a
-   * double sanitary tee, double fixture fitting or double wye) share their vent
+   * double sanitary tee, double fixture fitting or double wye) may share their vent
    * at that interconnection or downstream of it (IPC 911.1 / 911.2): the
-   * fitting, and the other fixtures on it. Null: no double fitting.
+   * fitting and the other fixtures vented there. Null if no shared vent was found.
    */
   readonly commonVent: { readonly fittingId: string; readonly withFixtureIds: readonly string[] } | null;
 }
@@ -956,11 +957,7 @@ function ventComponents(net: Dwv): { readonly list: VentComponent[]; readonly of
             if (!comp.fixtureVents.includes(part.id)) comp.fixtureVents.push(part.id);
             comp.anchors.push({ drainSegId: null, at, ventNode: id });
           } else if (!partDefOf(net.els, part)?.connectors.some((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste" || c.systemKind === "storm"))) {
-            // A vent connector alone does not say whether the accessory opens outdoors.
-            const def = partDefOf(net.els, part);
-            const role = def && readPartParam(def, part, "default_connection_type");
-            const declared = part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
-            comp.terminals.push({ node: nb, at, unverifiedPart: !declared });
+            comp.terminals.push({ node: nb, at, unverifiedPart: !isDeclaredVentThroughRoof(net.els, part) });
           }
           continue;
         }
@@ -1715,7 +1712,7 @@ function doubleEntryOf(net: Dwv, f: Fixture): { readonly fittingId: string; read
 
 /**
  * Back-to-back fixtures on one double fitting (IPC 911.1 / 911.2): both fixture
- * drains join at the same level, so they share the vent at that interconnection
+ * drains join at the same level, so they may share a vent at that interconnection
  * or downstream of it, and each trap is measured to it (Table 909.1). A
  * short-pattern double sanitary tee may not take back-to-back water closets
  * unless each is at least 18 in. (horizontal developed length) away (IPC 706.3).
@@ -1731,7 +1728,14 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
   }
   for (const [fittingId, group] of byFitting) {
     if (group.length < 2) continue;
-    for (const f of group) f.commonWith = group.filter((o) => o !== f);
+    // Sharing a drain is not evidence of sharing a vent. Both walks must
+    // reach the same vent point. Fitting restrictions apply independently.
+    for (const f of group) {
+      const v = f.vent;
+      if (!v || v.kind === "own") continue;
+      f.commonWith = group.filter((o) => o !== f && o.vent?.kind === v.kind &&
+        o.vent.elementId === v.elementId && o.vent.ventStart === v.ventStart);
+    }
     const fit = net.els[fittingId];
     if (fit?.kind !== "run_fitting") continue;
     const family = fit.family ? fittingFamily(fit.family) : null;

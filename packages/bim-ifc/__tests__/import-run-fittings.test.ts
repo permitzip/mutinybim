@@ -453,6 +453,23 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     }
   });
 
+  it("leaves perpendicular coincident pipe branches linked instead of inventing an opposite outlet", async () => {
+    const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
+    const fitting = ofKind(Object.values(model.elements), "run_fitting").find((f) => f.family === "dwv.double_sanitary_tee");
+    const ref = fitting?.ports.find((p) => p.id === "branch_2")?.link;
+    const leg = ref && model.elements[ref.elementId];
+    if (!fitting || !ref || leg?.kind !== "run_segment") throw new Error("missing second branch");
+    // Both pipes still start on the riser. The second leaves north instead of west.
+    const [a, b] = ref.port === "start" ? [leg.start, leg.end] : [leg.end, leg.start];
+    const far = { x: a.x, y: a.y + Math.hypot(b.x - a.x, b.y - a.y), z: b.z };
+    const changed = { ...leg, ...(ref.port === "start" ? { end: far } : { start: far }) };
+    const { plan, twin } = roundTrip({ ...model, elements: { ...model.elements, [leg.id]: changed } });
+    expect(twin(leg.id)?.kind).toBe("run_segment");
+    expect(twin(fitting.id)).toBeUndefined();
+    expect(JSON.stringify(fittingLine(plan))).toContain("opposite");
+    expectLinksMutual(plan.records);
+  });
+
   it("keeps the 45° lateral and the square branch distinct on the same resized, pitched drain", async () => {
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { plan, fittings, twin, twinRef } = roundTrip(model);

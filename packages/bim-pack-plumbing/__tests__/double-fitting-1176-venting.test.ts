@@ -23,9 +23,9 @@ const WC = fixtureType("Water Closet", { dfu: 4, wasteIn: 3 });
 const ARM_Z = -1 * FT;
 
 /** A sanitary stack at the origin from 4 ft below the floor to 2 ft above it, vented above by a vent pipe through the roof. */
-function stack(b: VentBuilding, sizeIn: number): void {
+function stack(b: VentBuilding, sizeIn: number, vented = true): void {
   b.ok({ type: "route_run", idPrefix: "stack", levelId: "lvl-1", domain: "pipe", size: PVC(sizeIn), system: SAN, elevationMm: -4 * FT, points: [{ x: 0, y: 0, elevationMm: -4 * FT }, { x: 0, y: 0, elevationMm: 2 * FT }] });
-  b.ok({ type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: PVC(sizeIn), system: VENT, elevationMm: 2 * FT, points: [{ x: 0, y: 0, elevationMm: 2 * FT }, { x: 0, y: 0, elevationMm: 9 * FT }] });
+  if (vented) b.ok({ type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: PVC(sizeIn), system: VENT, elevationMm: 2 * FT, points: [{ x: 0, y: 0, elevationMm: 2 * FT }, { x: 0, y: 0, elevationMm: 9 * FT }] });
 }
 
 /** A fixture `armFt` from the stack along x (east when positive); its drain falls 1/4 in. per ft into the stack, joining it at ARM_Z whatever its length. */
@@ -76,6 +76,22 @@ describe("#1176 venting sees both fixtures on a double fitting", () => {
     expect(checkVentLayout(b.head).filter((f) => f.rule === "common-vent")).toEqual([]);
   });
 
+  it.each([false, true])("a double connection alone is not a common vent (individual vents: %s)", (own) => {
+    const b = new VentBuilding();
+    stack(b, 2, false);
+    const type = fixtureType("Lavatory", { dfu: 1, wasteIn: 1.25, vent: own });
+    for (const [id, x] of [["lav-1", 2], ["lav-2", -2]] as const) {
+      backToBack(b, id, "pt-lav", type, x, 1.25);
+      if (own) b.ok({ type: "route_run", idPrefix: id + "-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 9 * FT, system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points: [{ x: x * FT, y: 0, elevationMm: 9 * FT }] });
+    }
+    const fixtures = analyzeVentLayout(b.head).fixtures;
+    expect(fixtures).toHaveLength(2);
+    for (const fixture of fixtures) {
+      expect(fixture.ventedBy).toBe(own ? "own" : null);
+      expect(fixture.commonVent).toBeNull();
+    }
+  });
+
   it("back-to-back water closets get the long-turn double fixture fitting by default; a lavatory opposite one keeps a double sanitary tee", () => {
     const wcs = new VentBuilding();
     stack(wcs, 4);
@@ -97,7 +113,7 @@ describe("#1176 venting sees both fixtures on a double fitting", () => {
   it("back-to-back water closets on a double sanitary tee asked for by name are reported under 18 in. each (IPC 706.3); the project can drop that exception", () => {
     const santee = { fittings: { drain_branch_hv: { family: "dwv.double_sanitary_tee" } } } as const;
     const near = new VentBuilding();
-    stack(near, 4);
+    stack(near, 4, false); // IPC 706.3 still applies without a common vent.
     backToBack(near, "wc-1", "pt-wc", WC, 1.3, 3);
     backToBack(near, "wc-2", "pt-wc", WC, -1.3, 3, santee);
     const found = checkVentLayout(near.head).filter((f) => f.rule === "common-vent");

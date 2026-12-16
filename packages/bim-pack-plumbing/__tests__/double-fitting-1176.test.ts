@@ -113,6 +113,15 @@ describe("#1176 double fittings: back-to-back branches share one point on a run"
     expect(body.lengthMm).toBeCloseTo(2 * hostedHalfLength(m.head.elements, f, rf), 6);
   });
 
+  it("refuses an incompatible double in the branch slot and ignores choices for other slots", () => {
+    const m = riserWithOneArm("dbl-choice");
+    const before = m.head;
+    expect(m.run(westArm({ fittings: { drain_branch_hv: { family: "dwv.double_wye" } } }))).toMatch(/double wye.*sanitary tee/i);
+    expect(m.head).toBe(before);
+    m.ok(westArm({ fittings: { drain_branch_hh: { family: "dwv.double_fixture_fitting" } } }));
+    expect(m.fitting("lav1-f1").family).toBe("dwv.double_sanitary_tee");
+  });
+
   it("the route can ask for the long-turn double fixture fitting instead", () => {
     const m = riserWithOneArm("dbl-fixture");
     m.ok(westArm({ fittings: { drain_branch_hv: { family: "dwv.double_fixture_fitting" } } }));

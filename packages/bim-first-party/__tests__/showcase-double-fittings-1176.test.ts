@@ -6,7 +6,7 @@
  * long-turn double fixture fitting, and two laterals on a double wye, each
  * pair made by routing the second branch opposite the first at the same point.
  */
-import { validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { storedViewportOverhangs, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { analyzeVentLayout } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
 import { DOUBLE_DRAIN, DOUBLE_FITTINGS_GROUP, DOUBLE_FITTINGS_SHEET, DOUBLE_FITTINGS_SYSTEM, DOUBLE_FITTINGS_VIEW, DOUBLE_FITTINGS_VIEWPORT, DOUBLE_LAV_STACK, DOUBLE_WC_STACK } from "../src/seed/showcase-double-fittings";
@@ -48,6 +48,12 @@ describe("Showcase P-105: back-to-back fixtures on double fittings (#1176)", () 
       expect(el?.kind === "run_fitting" && el.family).toBe("dwv.cleanout_tee");
       expect(el?.kind === "run_fitting" && el.host?.segmentId).toBe(`${stack}-s1`);
     }
+  });
+
+  it("keeps both views inside P-105's drawing area, clear of the title block", () => {
+    const viewports = Object.values(m.elements).filter((el) => el.kind === "viewport" && el.sheetId === DOUBLE_FITTINGS_SHEET && !el.deleted);
+    expect(viewports).toHaveLength(2);
+    expect(storedViewportOverhangs(m, viewports.map((el) => el.id))).toEqual([]);
   });
 
   it("is on sheet P-105 in its own view and hidden everywhere else", () => {
