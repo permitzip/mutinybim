@@ -19,6 +19,11 @@ it("prints P-102 room, fixture and stack labels once without collisions and keep
   expect(scales).toHaveLength(2);
   // The riser and isometric captions must clear the half-inch sheet border.
   expect(Math.max(...scales)).toBeLessThan(sheet.paper.y - 12.7);
+  // The label proof can miss a note printing across a live calculation table.
+  const vent = sheet.textBlocks?.find((block) => block.itemId === "note-p102-venting-check");
+  const sizing = sheet.primitives.find((p) => p.kind === "text" && p.noteId === "calc-sanitary-sizing" && p.text === "SANITARY DRAIN SIZING");
+  if (!vent || sizing?.kind !== "text") throw new Error("missing P-102 venting note or sizing block");
+  expect(vent.origin.x + vent.layout.width).toBeLessThan(sizing.at.x);
   // Even a tight overlap can let a room or pipe tag's white mask erase a fixture mark in the PDF.
   expect(sheetProof(model, "sheet-p102").findings.filter((f) => f.kind === "collision" || f.kind === "tight")).toEqual([]);
 });
