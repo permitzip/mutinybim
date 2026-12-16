@@ -187,6 +187,17 @@ describe("an air admittance valve joins the trap arm it vents (#1112)", () => {
       expect(detail).not.toMatch(/to (the )?open air|through (the )?roof/i);
     });
 
+    it("says the valve's installation is not verified, and warns when the vent system has no vent to the outdoors", () => {
+      const findings = sizing(m, "vent-1").findings;
+      expect(findings).toContainEqual(expect.objectContaining({ code: "aav_not_verified", severity: "info", elementId: "aav-1", message: expect.stringMatching(/^AAV-1 is an air admittance valve\. This sizing counts it as the end of the vent but does not check its installation.+Section 918\.$/) }));
+      expect(findings).toContainEqual(expect.objectContaining({ code: "no_vent_to_open_air", severity: "warning", elementId: "vent-1", message: expect.stringMatching(/ends only at air admittance valves, with no vent to the outdoors/) }));
+      // With a vent through the roof on the same system, the valve is still called out but the system warning goes.
+      const withRoofVent = commit(m, { type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 0, system: VENT, points: [{ x: 20 * FT, y: 20 * FT }, { x: 20 * FT, y: 20 * FT, elevationMm: 12 * FT }] });
+      const codes = sizing(withRoofVent, "vent-1").findings.map((f) => f.code);
+      expect(codes).toContain("aav_not_verified");
+      expect(codes).not.toContain("no_vent_to_open_air");
+    });
+
     it("the vent riser starts at the valve and ends on the drain; the sanitary riser is unchanged", () => {
       expect(ventSourceSymbol(m)).toMatchObject({ closed: true });
       expect(riser(m, "vent-1")).toEqual(["AAV-1", "  TO DRAIN"]);
@@ -233,6 +244,9 @@ describe("a stack vent continues from the open top of a drainage stack (#1112)",
     const vent = sizing(m, "vent-1");
     expect(vent.totalLoad).toBe(4);
     expect(vent.proposals.map((p) => p.segmentId)).toEqual(["sv-s1"]);
+    // An open top is a vent to the air: no valve findings.
+    expect(vent.findings.map((f) => f.code)).not.toEqual(expect.arrayContaining(["aav_not_verified"]));
+    expect(vent.findings.map((f) => f.code)).not.toContain("no_vent_to_open_air");
   });
 
   it.each([3, 2])("shows both ends of a %i in. stack vent, including a reducer at the drain", (inches) => {

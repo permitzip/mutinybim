@@ -140,7 +140,7 @@ function isPlumbingFixturePart(els: Elements, part: PartInstance): boolean {
 }
 
 /** A valve on the fixture's own vent path. A mark such as "AAV-1" alone is insufficient. */
-function isAirAdmittanceVent(els: Elements, node: string, levelId: string): boolean {
+export function isAirAdmittanceVent(els: Elements, node: string, levelId: string): boolean {
   const hash = node.indexOf("#");
   if (hash < 0) return false;
   const valve = els[node.slice(0, hash)];
