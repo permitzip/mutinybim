@@ -1077,12 +1077,14 @@ registerEditHook("run-turn-limit", (base, working, touchedIds) => {
     if (visited?.has(id)) continue;
     if (!hasTurnLimit(root.domain) || onlyRemovedLink(base.elements[id], root)) continue;
     visited ??= new Set();
-    checkRunTurns(working, root, visited);
+    checkRunTurns(base, working, root, visited);
   }
 });
 
-function checkRunTurns(elements: Readonly<Record<string, BimElement>>, root: RunSegment | RunFitting, visited: Set<ElementId>): void {
+function checkRunTurns(base: ModelState, elements: Readonly<Record<string, BimElement>>, root: RunSegment | RunFitting, visited: Set<ElementId>): void {
   const pending = [root];
+  // A refused edit leaves only the base model available for selection.
+  let existing: ElementId | undefined;
   const system = elements[root.systemId];
   let total = 0;
   let limit: FittingFamilyRow["runTurnLimit"];
@@ -1090,6 +1092,7 @@ function checkRunTurns(elements: Readonly<Record<string, BimElement>>, root: Run
     const el = pending.pop();
     if (!el || visited.has(el.id)) continue;
     visited.add(el.id);
+    if (!existing && base.elements[el.id]) existing = el.id;
     if (el.kind === "run_fitting") {
       if (el.host || el.ports.length !== 2) continue;
       if (el.fittingType === ELBOW) {
@@ -1098,7 +1101,7 @@ function checkRunTurns(elements: Readonly<Record<string, BimElement>>, root: Run
         const family = el.family ?? resolveFitting(system?.kind === "mep_system" ? system : null, el)?.family.id;
         const row = family ? packFittingFamilyRow(family) : null;
         const size = el.ports[0]?.size;
-        if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, [el.id]);
+        if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, base.elements[el.id] ? [el.id] : []);
         total += el.angleDeg ?? 90;
         const own = row.runTurnLimit;
         if (own && (!own.appliesTo || own.appliesTo(size)) && (!limit || own.maxDeg < limit.maxDeg)) limit = own;
@@ -1110,7 +1113,7 @@ function checkRunTurns(elements: Readonly<Record<string, BimElement>>, root: Run
     }
   }
   if (limit && total > limit.maxDeg + 0.5) {
-    refuse("unsupported_geometry", `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`, [root.id]);
+    refuse("unsupported_geometry", `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`, existing ? [existing] : []);
   }
 }
 

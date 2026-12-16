@@ -91,7 +91,11 @@ describe("conduit routing", () => {
     const extend = (extra: typeof points) => run({ idPrefix: "c2", from, turnAtStart: true, points: extra });
     const straight = { x: 12 * FT, y: 5 * FT };
     for (const extra of [[{ x: 10 * FT, y: 15 * FT }], [straight, { x: 12 * FT, y: 15 * FT }]]) {
-      expect(refusal(m, extend(extra))).toMatch(/450°.*360°.*pull box/);
+      const result = withPackSet(ALL, () => executeCommand(m, extend(extra)));
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: expect.stringMatching(/450°.*360°.*pull box/), elementIds: ["c1-s5"] },
+      });
     }
     // Failed edits never occupy the port. Another straight leg is still exactly at the limit.
     const after = commit(m, extend([straight]));
