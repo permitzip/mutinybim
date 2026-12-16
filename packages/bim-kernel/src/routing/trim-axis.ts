@@ -25,8 +25,8 @@ import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
  *   (an elbow, a part) refuses: disconnect it first.
  * - Takeoffs hosted on the run stay where they are. A trim that would cut
  *   through one refuses and names it, except the one named by `toFittingId`.
- * - `toFittingId` trims the run back to a takeoff hosted on it (a vent's
- *   header tee, say). The run ends there, the cap that closed the trimmed
+ * - `toFittingId` trims the run back to a takeoff hosted on it (a
+ *   header tee on a riser, say). The run ends there, the cap that closed the trimmed
  *   leg goes, and the takeoff becomes the fitting the two remaining legs
  *   need: an elbow when the branch is the run's size and the turn is one
  *   the system's elbows make, else (`closeWith: "cap"`, or `"auto"` when
@@ -87,7 +87,7 @@ function pickEnd(model: ModelState, seg: RunSegment, cmd: AxisTrimCommand, fitti
     if (cmd.toHeightMm > seg[hi].z) return hi;
     if (cmd.toHeightMm < seg[lo].z) return lo;
   }
-  // Otherwise the free end: a capped end (a dead leg) before an open one (a vent terminal, say).
+  // Otherwise the free end: a capped end (a dead leg) before an open one (an open terminal, say).
   const score = (end: End): number => {
     const st = endState(model.elements, seg, end);
     return st.kind === "cap" ? 2 : st.kind === "open" ? 1 : 0;
