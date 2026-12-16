@@ -552,6 +552,21 @@ describe("built-in electrical parts", () => {
     expect(swbd.kind === "part" && b.head.elements[swbd.typeId]?.kind === "part_type").toBe(true);
   });
 
+  it("formats each transfer switch feeder from its own active design", () => {
+    const b = referenceDistribution();
+    placeBuiltin(b, "gen", "builtin:generator-150kw-480@1", { panel_name: "GEN-1" });
+    placeBuiltin(b, "ats", "builtin:ats-400-480@1", { panel_name: "ATS-1" });
+    b.ok({ type: "create_service_link", linkId: "normal", sourceId: "mdp", members: [{ elementId: "ats", connector: "normal" }], electrical: { ratingA: 400, conductors: { sets: 1, phaseSize: "500", material: "cu" } } });
+    b.ok({ type: "create_service_link", linkId: "backup", sourceId: "gen", members: [{ elementId: "ats", connector: "emergency" }] });
+    const node = () => electricalDiagramGraph(b.head.elements, { detail: "full" }).roots.find((r) => r.id === "mdp")?.children.find((c) => c.id === "ats");
+    expect(node()?.emergency?.feed).toEqual({ linkId: "backup", device: "none" });
+    withUpgradePolicy(() => true, () => {
+      b.ok({ type: "edit_service_link", linkId: "backup", design: { electrical: { feederType: "ALT", ratingA: 225, lengthFt: 15, conductors: F225.conductors } } });
+    });
+    expect(node()?.feed).toMatchObject({ linkId: "normal", deviceLabel: "400A/3P", conductors: "3#500 CU" });
+    expect(node()?.emergency?.feed).toMatchObject({ linkId: "backup", typeMark: "ALT", lengthFt: 15, deviceLabel: "225A/3P", conductors: "4#4/0 CU, 1#4 G" });
+  });
+
   it("a generator feeds a transfer switch's emergency side and sees the load behind it; the normal side carries it upstream", () => {
     const b = referenceDistribution();
     placeBuiltin(b, "gen", "builtin:generator-150kw-480@1", { panel_name: "GEN-1" });

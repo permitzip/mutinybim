@@ -222,6 +222,13 @@ function supplyBreakerText(link: ServiceLink, polesIfNoPositions: number | null)
   return poles > 0 ? `${frame}/${poles}P` : frame;
 }
 
+/** A diagram edge knows its exact link, including the alternate input of a transfer switch. */
+export function feederEdgeLabels(elements: Elements, link: ServiceLink, fedId: string) {
+  const part = elements[fedId];
+  const poles = link.source.positions.length === 0 && part?.kind === "part" ? suppliedHots(elements, part) : null;
+  return { breaker: supplyBreakerText(link, poles), conductors: supplyConductorText(elements, link) };
+}
+
 function supplyField(elements: Elements, part: PartInstance, rest: string): FieldScalar {
   const s = supplyLinkOf(elements, part);
   if (!s) return null;

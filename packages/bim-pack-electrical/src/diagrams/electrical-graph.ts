@@ -4,10 +4,9 @@ import { fedFromTextMismatch } from "../connections/fed-from";
 import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
-import { voltageSystemText } from "../fields/electrical-resolver";
+import { feederEdgeLabels, voltageSystemText } from "../fields/electrical-resolver";
 import { equipmentRole } from "../connections/equipment-role";
 import { secondaryBond } from "./transformer";
-import { feederTypeInfoOf } from "./feeder-types";
 
 /**
  * The electrical distribution graph, read from served-from links: every piece
@@ -115,10 +114,8 @@ function feedEdge(
   // never draw a redundant second breaker arc on its outgoing feeder.
   const parentIsDisconnect = parentKind === "disconnect" || parentKind === "fused_disconnect";
   const device: OneLineDevice = parentIsDisconnect ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
-  const breaker = parentIsDisconnect ? "" : resolveField(elements, fedId, "supply.breaker").text;
-  const conductors = resolveField(elements, fedId, "supply.conductors").text;
+  const { breaker, conductors } = feederEdgeLabels(elements, link, fedId);
   const mark = design?.feederType;
-  const catalog = mark ? feederTypeInfoOf(elements, mark) : null;
   const explicitLen = design?.lengthFt;
   const derivedLen = explicitLen === undefined && lengthMode !== "explicit" ? estimatedFeederLengthFt(elements, link.source.elementId, fedId, lengthMode) : null;
   const lengthFt = explicitLen ?? (derivedLen !== null ? Math.round(derivedLen * 10) / 10 : undefined);
@@ -141,8 +138,8 @@ function feedEdge(
   return {
     linkId: link.id,
     device,
-    ...(breaker ? { deviceLabel: breaker } : {}),
-    ...(!schematic && (conductors || catalog?.conductors) ? { conductors: conductors || (catalog?.conductors ?? "") } : {}),
+    ...(!parentIsDisconnect && breaker ? { deviceLabel: breaker } : {}),
+    ...(!schematic && conductors ? { conductors } : {}),
     ...(!schematic && lengthFt !== undefined ? { lengthFt } : {}),
     ...(mark ? { typeMark: mark } : {}),
     ...(load ? { load } : {}),
