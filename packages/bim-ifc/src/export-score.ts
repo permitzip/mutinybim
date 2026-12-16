@@ -93,6 +93,49 @@ function refIds(t: StepToken | undefined): number[] {
   return [];
 }
 
+/**
+ * An IfcRoof decomposed into one ROOF slab has its physical representation on
+ * that slab. Confirm the placement chain and real Body items before crediting it.
+ * A missing part, duplicate aggregate or empty shape remains a failed export.
+ */
+export function representedRoofAssemblies(step: StepFile): ReadonlySet<number> {
+  const seen = new Set<number>();
+  const complete = new Set<number>();
+  const deref = (t: StepToken | undefined) => t?.kind === "ref" ? step.entities.get(t.id) : undefined;
+  for (const rel of step.entities.values()) {
+    if (rel.type !== "IFCRELAGGREGATES") continue;
+    const roof = deref(rel.args[4]);
+    if (roof?.type !== "IFCROOF" || roof.args[6]?.kind !== "null") continue;
+    if (seen.has(roof.id)) {
+      complete.delete(roof.id);
+      continue;
+    }
+    seen.add(roof.id);
+    const parts = rel.args[5];
+    if (parts?.kind !== "list" || parts.items.length !== 1) continue;
+    const slab = deref(parts.items[0]);
+    if (slab?.type !== "IFCSLAB" || enumOf(slab.args[8]) !== "ROOF") continue;
+    const ownerPlace = deref(roof.args[5]);
+    const place = deref(slab.args[5]);
+    if (ownerPlace?.type !== "IFCLOCALPLACEMENT" || place?.type !== "IFCLOCALPLACEMENT" || deref(place.args[0]) !== ownerPlace) continue;
+    const shape = deref(slab.args[6]);
+    if (shape?.type !== "IFCPRODUCTDEFINITIONSHAPE") continue;
+    const represented = refIds(shape.args[2]).some((id) => {
+      const rep = step.entities.get(id);
+      const items = rep?.args[3];
+      return rep?.type === "IFCSHAPEREPRESENTATION" && str(rep.args[1]) === "Body" &&
+        items?.kind === "list" && items.items.length > 0 && items.items.every((item) => {
+          const solid = deref(item);
+          const depth = solid?.args[3];
+          return solid?.type === "IFCEXTRUDEDAREASOLID" && !!deref(solid.args[0]) && !!deref(solid.args[2]) &&
+            depth?.kind === "number" && depth.value > 0;
+        });
+    });
+    if (represented) complete.add(roof.id);
+  }
+  return complete;
+}
+
 function activeCountsByKind(model: ModelState): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const el of Object.values(model.elements)) {
@@ -204,6 +247,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
 
   const warnings = warningsBySource(exported.report);
   const hostByCovering = coveringHosts(step, guidToElementId);
+  const roofBodies = representedRoofAssemblies(step);
   const findings: IfcScoreFinding[] = [];
   const bodilessSilentByEntity: Record<string, number> = {};
   let bodilessSilent = 0;
@@ -234,7 +278,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       });
     }
 
-    if (e.args[6]?.kind !== "ref") {
+    if (e.args[6]?.kind !== "ref" && !roofBodies.has(e.id)) {
       const warned = elementId !== undefined && (insulation
         ? (srcEl?.kind === "run_segment" && warnings.runInsulation.has(elementId)) ||
           (srcEl?.kind === "run_fitting" && warnings.fittingInsulation)
