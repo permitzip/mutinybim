@@ -1,3 +1,4 @@
+import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
@@ -719,7 +720,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const lastLeg = legs[legs.length - 1];
   if (!firstLeg || !lastLeg) refuse("invalid_value", "A route needs at least one straight piece");
   // An elbow right on the straight piece's open end the route starts on: the turn is between that piece and the first leg.
-  const turnOn = cmd.turnAtStart && start?.kind === "run_end" && start.ref && b.working[start.ref.elementId]?.kind === "run_segment" && dot3(firstLeg, start.outward) < 0.999 ? start.ref : null;
+  const straightDot = straightJoinDot(cmd.domain);
+  const turnOn = cmd.turnAtStart && start?.kind === "run_end" && start.ref && b.working[start.ref.elementId]?.kind === "run_segment" && dot3(firstLeg, start.outward) < straightDot ? start.ref : null;
   let turnAtStartDeg: number | null = null;
   if (turnOn && start) {
     if (start.size) refuse("profile_incompatible", `An elbow right at ${start.label} has to be its size; route straight out first to change size`, [turnOn.elementId]);
@@ -732,7 +734,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   }
   const branchAligned = (leg: RunPoint, outward: RunPoint, sign: 1 | -1, anchor: Anchor): boolean => {
     const d3 = dot3(leg, outward) * sign;
-    if (d3 >= 0.999) return true;
+    if (d3 >= (anchor.kind === "run_end" ? straightDot : 0.999)) return true;
     // Pitched pipe branches tilt slightly off horizontal along z while staying exact in plan.
     if (pipe && anchor.kind === "run_branch" && !isVertical(leg) && !isVertical(outward)) {
       const lPlan = Math.hypot(leg.x, leg.y);
@@ -1040,21 +1042,40 @@ function turnFamilyRow(system: MepSystem, size: RunSize): FittingFamilyRow | nul
   return packFittingFamilyRow(systemDefault(system, slotFor(ELBOW, [size]), size).family);
 }
 
+function hasTurnLimit(domain: RunSegment["domain"]): boolean {
+  return activePackSet().memo("kernel.turn_limited_domains", (set) =>
+    new Set(set.items(FITTING_FAMILY_POINT).filter((row) => row.runTurnLimit).map((row) => row.family.domain)),
+  ).has(domain);
+}
+
+// For a limited path, match the half-degree collinearity threshold used
+// inside a route. A looser join would silently discard small bends.
+function straightJoinDot(domain: RunSegment["domain"]): number {
+  return hasTurnLimit(domain) ? Math.cos(0.5 * Math.PI / 180) : 0.999;
+}
+
+// Allow repairing a legacy path one disconnect at a time. A replacement
+// link, changed fitting, or any other simultaneous change must still pass.
+function onlyRemovedLink(before: BimElement | undefined, after: BimElement): boolean {
+  if (!before || before.kind !== after.kind) return false;
+  const old = linksOf(before);
+  if (old.length !== linksOf(after).length + 1) return false;
+  const removed = old.find(([port]) => !linkAt(after, port));
+  return !!removed && canonicalJson(withLink(before, removed[0], null)) === canonicalJson(after);
+}
+
 /**
  * A limit belongs to the connected run, even when a straight edit joins two
  * already bent runs. Check the final links once per touched path. Stop at
  * equipment ports and junctions. Sharing a system does not join two paths.
  */
-registerEditHook("run-turn-limit", (_base, working, touchedIds) => {
+registerEditHook("run-turn-limit", (base, working, touchedIds) => {
   let visited: Set<ElementId> | undefined;
   for (const id of touchedIds) {
     const root = working[id];
     if (root?.kind !== "run_segment" && root?.kind !== "run_fitting") continue;
     if (visited?.has(id)) continue;
-    const limited = activePackSet().memo("kernel.turn_limited_domains", (set) =>
-      new Set(set.items(FITTING_FAMILY_POINT).filter((row) => row.runTurnLimit).map((row) => row.family.domain)),
-    );
-    if (!limited.has(root.domain)) continue;
+    if (!hasTurnLimit(root.domain) || onlyRemovedLink(base.elements[id], root)) continue;
     visited ??= new Set();
     checkRunTurns(working, root, visited);
   }
@@ -1174,7 +1195,9 @@ function connectRuns(model: ModelState, cmd: Extract<RoutingCommand, { type: "co
   if (ia.link || ib.link) refuse("already_exists", "One of those ends is already connected; disconnect it first", [a.id, c.id]);
   const gap = len3(sub3(ia.position, ib.position));
   if (gap > tol) refuse("disconnected", `They're ${lengthText(gap, unitSystemOf(model))} apart; route between them instead`, [a.id, c.id]);
-  if (dot3(ia.direction, ib.direction) > -0.999) refuse("unsupported_geometry", "Those ends don't face each other; route between them with an elbow", [a.id, c.id]);
+  const straightDot = a.kind === "run_segment" || a.kind === "run_fitting" ? straightJoinDot(a.domain)
+    : c.kind === "run_segment" || c.kind === "run_fitting" ? straightJoinDot(c.domain) : 0.999;
+  if (dot3(ia.direction, ib.direction) > -straightDot) refuse("unsupported_geometry", "Those ends don't face each other; route between them with an elbow", [a.id, c.id]);
   const na = withLink(a, ra.port, rb);
   const nb = withLink(c, rb.port, ra);
   if (!na || !nb) refuse("wrong_kind", "Only runs and part connectors can be connected", [a.id, c.id]);

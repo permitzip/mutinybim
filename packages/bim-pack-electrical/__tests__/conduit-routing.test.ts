@@ -100,6 +100,42 @@ describe("conduit routing", () => {
     expect(() => commit(after, run({ idPrefix: "c3", points: points.map((p) => ({ ...p, x: p.x + 40 * FT })) }))).not.toThrow();
   });
 
+  it("counts a shallow continuation just as it counts the same turn drawn at once", () => {
+    const points = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 5], [10, 5]].map(([x = 0, y = 0]) => ({ x: x * FT, y: y * FT }));
+    const tip = { x: 18 * FT, y: 5.28 * FT };
+    expect(refusal(site(), run({ points: [...points, tip] }))).toMatch(/362°.*360°/);
+    const m = commit(site(), run({ points }));
+    const continuation = { idPrefix: "shallow", from: { kind: "run_end", elementId: "c1-s5", port: "end" } as const, points: [tip] };
+    expect(refusal(m, run({ ...continuation, turnAtStart: true }))).toMatch(/362°.*360°/);
+    expect(refusal(m, run(continuation))).toMatch(/straight/);
+    const separate = commit(m, run({ idPrefix: "loose", points: [points[5]!, tip] }));
+    expect(refusal(separate, {
+      type: "connect_runs", a: { elementId: "c1-s5", port: "end" }, b: { elementId: "loose-s1", port: "start" },
+    })).toMatch(/elbow/);
+  });
+
+  it("lets a saved over-limit run be split for repair, but rejects rejoining it", () => {
+    const point = (x: number, y: number) => ({ x: x * FT, y: y * FT });
+    const left = commit(site(), run({ points: [point(0, 0), point(10, 0), point(10, 10), point(20, 10)] }));
+    const m = commit(left, run({
+      idPrefix: "c2", points: [point(20, 10), point(40, 10), point(40, 20), point(50, 20), point(50, 30)],
+    }));
+    // A saved straight link between paths with 180 and 270 degrees of turns.
+    const a = m.elements["c1-s3"];
+    const b = m.elements["c2-s1"];
+    if (a?.kind !== "run_segment" || b?.kind !== "run_segment") throw new Error("Expected two runs");
+    const older = { ...m, elements: {
+      ...m.elements,
+      [a.id]: { ...a, links: { ...a.links, end: { elementId: b.id, port: "start" } } },
+      [b.id]: { ...b, links: { ...b.links, start: { elementId: a.id, port: "end" } } },
+    } };
+    // Detaching the first leg by itself leaves all five elbows on the other side.
+    const loose = commit(older, { type: "disconnect_run", elementId: "c1-s1", port: "end" });
+    expect((loose.elements["c1-s1"] as RunSegment).links.end).toBeUndefined();
+    const split = commit(loose, { type: "disconnect_run", elementId: a.id, port: "end" });
+    expect(refusal(split, { type: "connect_runs", a: { elementId: a.id, port: "end" }, b: { elementId: b.id, port: "start" } })).toMatch(/450°.*360°/);
+  });
+
   it("resolves older default bends but refuses to guess an unknown family on the path", () => {
     const m = commit(site(), run());
     const bend = m.elements["c1-f1"];
