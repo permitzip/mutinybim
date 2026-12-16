@@ -123,6 +123,25 @@ describe("elbow_to_tee runOn: \"shortest\" on a riser's top", () => {
     expect(validateModel(teed)).toEqual([]);
   });
 
+  it("leaves room for a 6 inch tee on a level run too", () => {
+    let m: ModelState = { modelId: "level-tee", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const corner = 8 * FT;
+    m = commit(m, { type: "route_run", idPrefix: "r", levelId: "lvl-1", domain: "pipe", size: PVC(6), elevationMm: FT, system: SYS, points: [{ x: 0, y: 0 }, { x: corner, y: 0 }, { x: corner, y: 8 * FT }] });
+    const elbow = m.elements["r-f1"];
+    if (elbow?.kind !== "run_fitting" || elbow.fittingType !== "elbow") throw new Error("missing level elbow");
+    const teed = commit(m, toTee(elbow, "shortest"));
+    const trunk = teed.elements["r-s1"] as RunSegment;
+    const { spans } = hostedPipeLayout(teed.elements, trunk);
+    expect(spans).toHaveLength(1);
+    const [tee] = spans;
+    if (!tee) throw new Error("missing hosted tee");
+    expect(tee.s).toBeCloseTo(corner, 3);
+    expect(tee.half).toBeGreaterThan(100);
+    expect(trunk.end.x - corner).toBeCloseTo(tee.half, 2);
+    expect(validateModel(teed)).toEqual([]);
+  });
+
   it("without runOn, the riser runs on a straight piece past the branch, as before", () => {
     const { m, elbow } = riserWithArm(6);
     const teed = commit(m, toTee(elbow));

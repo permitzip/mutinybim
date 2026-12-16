@@ -211,9 +211,9 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   }
   // The trunk runs on through the corner, past where the branch leaves, and stays open there.
   let stub = cmd.runOn === "shortest" ? branchClearance(trunk.domain, model.settings).end : Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
-  // A riser's square branch must also clear the end by the actual tee body.
+  // Both level and upright runs must clear the end by the actual tee body.
   // Use route_run's system choice, including the gravity branch orientation.
-  if (cmd.runOn === "shortest" && trunk.domain === "pipe" && isVertical(through.direction)) {
+  if (cmd.runOn === "shortest" && trunk.domain === "pipe") {
     const sys = model.elements[trunk.systemId];
     if (sys?.kind === "mep_system") {
       const fittingType = systemRules(sys.systemKind).branch;
