@@ -18,6 +18,8 @@ Use a different ID for a product with different dimensions. Use the manufacturer
 
 All records require `maker`, `catalog`, `source` (file with revision and page, or URL), `conduitType`, `tradeInches`, `outsideDiameterMm` and `internalAreaMm2`. The last two fields describe the connected raceway section. Use actual millimetres and square millimetres. The trade size in inches selects the connection. A 3/4-inch trade connector stores 19.05 mm for matching even when the actual diameter differs. The supported nominal combinations follow [the routing table](src/conduit/products.ts). Cable assemblies are excluded. One record covers one connection material and size.
 
+The part keeps its documented diameter and bore area. Connections match material and trade size. A body hub must contain the supplied outside diameter and any known standard outside diameter from the routing table. An IMC clearance bound or a nominal size only approximates the run geometry. Neither proves physical fit. Verify the hub, bore and sweep dimensions from the drawing.
+
 ### Bodies
 
 Read the body facing the access cover (+Z), with its straight hub at the top (+Y). Right is +X. Enter bare enclosure `widthMm`, `lengthMm` (top to bottom), `depthMm` and the `hubs` array. Each hub needs its `face`, `diameterMm`, `projectionMm` beyond the enclosure, and two signed centre offsets `offsetMm` in mm from that face's centre. The drawing has to supply all dimensions, including evidence for centred hubs.

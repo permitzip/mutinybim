@@ -54,6 +54,20 @@ it("rejects an unverified shape, a bad fit and unsupported size without substitu
   ]) expect(() => racewayProductDefinition(bad)).toThrow();
 });
 
+it("checks hub envelopes against standard diameters without treating an upper bound as a measured size", () => {
+  const ll = body("LL", "top", "left");
+  const small = {
+    ...ll, outsideDiameterMm: 19.5, internalAreaMm2: 200,
+    hubs: ll.hubs.map((hub) => ({ ...hub, diameterMm: hub.face === "left" ? 20 : 30 })),
+  };
+  // The supplied OD fits inside 20 mm, but the same 3/4-inch EMT drawn by the router cannot.
+  expect(() => racewayProductDefinition(small)).toThrow(/left hub.*23.419 mm.*EMT/);
+  expect(() => racewayProductDefinition({ ...small, conduitType: "fmc" })).not.toThrow();
+  expect(() => racewayProductDefinition({ ...small, conduitType: "imc" })).not.toThrow();
+  // A supplied diameter above the standard must still fit the actual hub.
+  expect(() => racewayProductDefinition({ ...ll, outsideDiameterMm: 31 })).toThrow(/hub does not fit/);
+});
+
 it("connects a reversed sweep, refuses wrong material and size, reads quantities after reopen and undoes the joined run", () => {
   const set = PackSet.create(FIRST_PARTY_ADDONS);
   let model: ModelState = { modelId: "products", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };

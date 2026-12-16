@@ -3,7 +3,7 @@ import {
   CONDUIT_TYPES, CONNECTOR_RUN_MATERIAL, partTypeDefinitionSchema, partTypeIssues,
   type PartConnector, type PartModel2, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
-import { CONDUIT_TRADE_SIZES, conduitProduct, conduitSizeIssue } from "./products";
+import { CONDUIT_TRADE_SIZES, conduitOutsideDiameterMm, conduitProduct, conduitSizeIssue } from "./products";
 
 const mm = z.number().positive().finite();
 const reference = z.string().trim().min(1).max(300);
@@ -127,8 +127,18 @@ export function racewayProductDefinition(record: RacewayProduct): PartTypeDefini
   const p = racewayProductSchema.parse(record);
   const trade = CONDUIT_TRADE_SIZES.find((s) => s.inches === p.tradeInches);
   if (!trade || conduitProduct(p.conduitType)?.isCable) throw new Error("Choose a supported raceway and exact nominal trade size");
-  const issue = conduitSizeIssue({ shape: "conduit", tradeSizeMm: trade.inches * 25.4, conduitType: p.conduitType });
+  const size = { shape: "conduit", tradeSizeMm: trade.inches * 25.4, conduitType: p.conduitType } as const;
+  const issue = conduitSizeIssue(size);
   if (issue) throw new Error(issue);
+  // The routing table gives only a clearance bound for IMC. An upper
+  // bound cannot establish that the supplied product is too small.
+  if (p.kind !== "sweep" && p.conduitType !== "imc") {
+    const diameterMm = conduitOutsideDiameterMm(size);
+    if (diameterMm !== null) {
+      const small = p.hubs.find((hub) => hub.diameterMm < diameterMm);
+      if (small) throw new Error(`The ${small.face} hub is smaller than the ${diameterMm} mm standard outside diameter of this ${p.conduitType.toUpperCase()} run. Check the hub and trade size against the drawing.`);
+    }
+  }
   if (p.internalAreaMm2 >= Math.PI * (p.outsideDiameterMm / 2) ** 2) throw new Error("Internal area must fit inside the outside diameter");
   const typeParams: PartTypeDefinition["typeParams"] = [];
   const typeValues: PartTypeDefinition["typeValues"] = {};
@@ -136,7 +146,7 @@ export function racewayProductDefinition(record: RacewayProduct): PartTypeDefini
     typeParams.push({ name, label, kind, min: value, max: value, ...(kind === "number" ? { unit: "mm2" } : {}) });
     typeValues[name] = value;
   }
-  quantity("trade_size", "Nominal trade size", trade.inches * 25.4);
+  quantity("trade_size", "Nominal trade size", size.tradeSizeMm);
   quantity("outside_diameter", "Raceway outside diameter", p.outsideDiameterMm);
   quantity("internal_area", "Raceway internal area", p.internalAreaMm2, "number");
   if (p.kind === "sweep") {
