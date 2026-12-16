@@ -329,6 +329,15 @@ describe("edges a reviewer asked to pin (#1115)", () => {
     );
   });
 
+  it("refuses a lateral that clears the nominal straight minimum but overlaps its end fittings", () => {
+    const m = angledModel(0, 60, 300);
+    const ids = [...collectRiserElements(m.elements, "stk-s1" as never).elementIds];
+    // Both fit by node spacing. At 5 ft the two takeouts leave a negative cut length.
+    expect(refusal(m, { type: "move_elements", ids, delta: { x: 0, y: -5 * FT } })).toContain("the fittings at its ends need");
+    const ok = apply(m, [{ type: "move_elements", ids, delta: { x: 0, y: -4.5 * FT } }]);
+    expect(validateModel(ok)).toEqual([]);
+  });
+
   it("a slide upstream that raises the lateral by more than the foot piece can give is refused, and a shorter one is not", () => {
     // The foot piece is 300 mm. 30 ft upstream raises the lateral 7 1/2 in., leaving less room than its two fittings require.
     const m = angledModel(0, 60, 300);
@@ -336,8 +345,10 @@ describe("edges a reviewer asked to pin (#1115)", () => {
     expect(refusal(m, { type: "move_elements", ids, delta: { x: -30 * FT, y: 0 } })).toBe(
       "3\" PVC sanitary pipe would be 0'-4 5/16\" long, but the fittings at its ends need 0'-10 5/16\"; make it longer or choose tighter fittings",
     );
-    const ok = apply(m, [{ type: "move_elements", ids, delta: { x: -10 * FT, y: 0 } }]);
-    expect(seg(ok, "lat-s2").end.z - seg(ok, "lat-s2").start.z).toBeCloseTo(300 - 10 * 0.25 * IN, 2);
+    // 236.5 mm clears the project minimum of 150 mm but cannot seat a 261.2 mm elbow.
+    expect(refusal(m, { type: "move_elements", ids, delta: { x: -10 * FT, y: 0 } })).toContain("the fittings at its ends need");
+    const ok = apply(m, [{ type: "move_elements", ids, delta: { x: -6 * FT, y: 0 } }]);
+    expect(seg(ok, "lat-s2").end.z - seg(ok, "lat-s2").start.z).toBeCloseTo(300 - 6 * 0.25 * IN, 2);
     expect(validateModel(ok)).toEqual([]);
   });
 
