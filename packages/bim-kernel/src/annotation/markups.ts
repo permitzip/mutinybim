@@ -271,8 +271,19 @@ export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undef
   const shelf = item.markup?.markupKind === "callout";
   const edge = shelf ? first : bounds.max;
   const left = shelf && first.x < (item.points[1]?.x ?? first.x);
-  const x = left ? edge.x - width - 2 : edge.x + 2;
-  const y = shelf ? first.y - height - 2 : bounds.min.y;
+  let x = left ? edge.x - width - 2 : edge.x + 2;
+  let y = shelf ? first.y - height - 2 : bounds.min.y;
+  // Clamping a right-hand label can hide its own pin. Try the other edges first.
+  if (!shelf && x + width > paper.x - 2) {
+    const beside = bounds.min.x - width - 2;
+    if (beside >= 2) {
+      x = beside;
+    } else {
+      x = (bounds.min.x + bounds.max.x - width) / 2;
+      const above = bounds.min.y - height - 2;
+      y = above >= 2 ? above : bounds.max.y + 2;
+    }
+  }
   const fit = (v: number, limit: number) => Math.max(2, Math.min(v, limit - 2));
   return {
     at: { x: fit(x, paper.x - width), y: fit(y < 2 ? edge.y + 2 : y, paper.y - height) },

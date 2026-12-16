@@ -11,6 +11,7 @@ import {
   executeCommand,
   gatedRecordFeatures,
   markupBounds,
+  markupLabel,
   markupViewportContext,
   sceneToSvg,
   withUpgradePolicy,
@@ -99,6 +100,38 @@ describe("sheet review markups", () => {
     m = run(m, { type: "clear_sheet_markups", sheetId: "sheet-m101", statuses: ["addressed"] });
     const remaining = documentIndex(m).markupsBySheet.get("sheet-m101") ?? [];
     expect(remaining.map((i) => i.id)).toEqual(["mk-open"]);
+  });
+
+  it.each([
+    { x: 200, y: 100, side: "left" },
+    { x: 10, y: 100, side: "right" },
+    { x: 105, y: 10, side: "below" },
+    { x: 105, y: 287, side: "above" },
+  ])("keeps a wrapped comment $side of its pin and inside the sheet (#830)", ({ x, y, side }) => {
+    const paper = { x: 210, y: 297 };
+    const model = run(modelWithSheet(), {
+      type: "add_sheet_markup",
+      itemId: "mk-pin",
+      sheetId: "sheet-m101",
+      points: [{ x, y: y - 4 }, { x: x + 4, y }, { x, y: y + 4 }, { x: x - 4, y }, { x, y: y - 4 }],
+      markup: { markupKind: "comment", tool: "marker", color: "#2563eb", widthMm: 1.6, status: "open", note: "Verify the existing demand for both services before releasing the main panel" },
+    });
+    const pin = model.elements["mk-pin"];
+    if (pin?.kind !== "drawing_item") throw new Error("Missing comment pin");
+    const ink = markupBounds(pin);
+    const label = markupLabel(pin, paper);
+    if (!ink || !label) throw new Error("Missing comment ink or label");
+    expect(label.lines.length).toBeGreaterThan(1);
+    const right = label.at.x + label.width;
+    const bottom = label.at.y + label.height;
+    expect(label.at.x).toBeGreaterThanOrEqual(2);
+    expect(label.at.y).toBeGreaterThanOrEqual(2);
+    expect(right).toBeLessThanOrEqual(paper.x - 2);
+    expect(bottom).toBeLessThanOrEqual(paper.y - 2);
+    if (side === "left") expect(right).toBeLessThan(ink.min.x);
+    if (side === "right") expect(label.at.x).toBeGreaterThan(ink.max.x);
+    if (side === "above") expect(bottom).toBeLessThan(ink.min.y);
+    if (side === "below") expect(label.at.y).toBeGreaterThan(ink.max.y);
   });
 
   it("hides markups on permit sheets by default and renders vivid full-colour markups over monochrome sheets when enabled", () => {
