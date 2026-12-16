@@ -138,8 +138,7 @@ export function showcaseAavTrapArmRuns(): readonly Command[] {
     // On the opposite side of the shared stack, the branch falls 10 mm in 480 mm.
     // Its riser turns at 2 ft into an 18 in trap arm. The valve sits 6 in above the turn.
     { type: "route_run", idPrefix: AAV_ELBOW_RISER, levelId: "L1", domain: "pipe", size: pvc(2), elevationMm: -6 * IN, slopeInPerFt: armSlopeInPerFt, flow: "against_points", system: sanitary, from: { kind: "run_branch", segmentId: AAV_STACK + "-s2" }, points: [pt(stackX, Y), { ...lav2, elevationMm: armEndHeight }, pt(lav2.x - armLength, lav2.y)] },
-    // Turned to face south so its printed mark sits below it, clear of the drain arriving from the stack to the north (a round valve: the inlet is unchanged).
-    { type: "place_part", partId: AAV_ELBOW_VALVE, typeId: valve15.id, partType: valve15.definition, levelId: "L1", position: lav2, offsetMm: teeHeight + 6 * IN, rotationDeg: 180, mark: "AAV-3" },
+    { type: "place_part", partId: AAV_ELBOW_VALVE, typeId: valve15.id, partType: valve15.definition, levelId: "L1", position: lav2, offsetMm: teeHeight + 6 * IN, rotationDeg: 0, mark: "AAV-3" },
     // What `routes.branch({ trunk: <riser>, face: "top", to })` sends: the top elbow becomes the sanitary tee, the riser running on just past the arm's branch, then the vent rises straight into the valve.
     { type: "elbow_to_tee", fittingId: `${AAV_ELBOW_RISER}-f2`, through: "a", idPrefix: `${AAV_ELBOW_VENT}-t`, runOn: "shortest" },
     { type: "route_run", idPrefix: AAV_ELBOW_VENT, levelId: "L1", domain: "pipe", size: pvc(1.5), system: topVent, points: [], from: { kind: "run_end", elementId: `${AAV_ELBOW_RISER}-s2`, port: "end" }, to: { kind: "part", partId: AAV_ELBOW_VALVE, connectorId: "vent_in" } },
@@ -149,6 +148,8 @@ export function showcaseAavTrapArmRuns(): readonly Command[] {
 /** The plan, the vent riser diagram and their viewports, with every element of the detail kept to those views. Run after `showcaseAavTrapArmRuns`. */
 export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: readonly string[]): readonly Command[] {
   const groupId = "group-p001-aav";
+  const elbowValve = model.elements[AAV_ELBOW_VALVE];
+  if (elbowValve?.kind !== "part") throw new Error("Missing P-001 valve above the sanitary tee");
   const ids = Object.values(model.elements)
     .filter((el) => /^p001-aav-/.test(el.id))
     .map((el) => el.id);
@@ -162,6 +163,12 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       viewType: "floor_plan",
       crop: { min: pt(X0 - 700, Y - 700), max: pt(X0 + Math.round(6 * FT) + 400, Y + 700) },
       props: { level: "Level 1", discipline: "plumbing", scale: 25, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+    },
+    // The automatic mark sits over the branch to the stack. Keep a live mark beside the valve in this plan.
+    {
+      type: "add_drawing_item", itemId: "tag-p001-aav-tee", ownerId: AAV_VIEW, shape: "tag",
+      points: [pt(elbowValve.position.x + 230, elbowValve.position.y)],
+      tag: { elementId: elbowValve.id, template: "mark", styleId: "tst-mark-clean", leader: false },
     },
     {
       type: "create_view",

@@ -288,6 +288,26 @@ describe("createShowcaseDemoModel", () => {
     for (const el of [branch, riser, vent, valve, tee]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-aav");
   });
 
+  it("keeps the P-001 tee valve's live mark clear of the drain in plan and on the sheet", () => {
+    const valve = model.elements["p001-aav-valve-tee"];
+    if (valve?.kind !== "part") throw new Error("missing tee valve");
+    const viewId = "view-p001-aav";
+    for (const { primitives } of [buildViewScene(model, viewId).scene, buildSheetSceneFor(model, "sheet-p001", { projectName: "Showcase" })]) {
+      const marks = primitives.filter((p) => p.kind === "text").filter((p) => p.text === valve.mark);
+      expect(marks).toHaveLength(1);
+      const label = marks[0]!;
+      expect(label.anchor).toBe("middle");
+      const halfWidth = paperTextWidth(label.text, label.size, label.bold) / 2;
+      const min = { x: label.at.x - halfWidth, y: label.at.y - label.size };
+      const max = { x: label.at.x + halfWidth, y: label.at.y };
+      expect(primitives.filter((p) => p.kind === "line" && clipSegment(p.a, p.b, min, max))).toEqual([]);
+    }
+    const renamed = { ...model, elements: { ...model.elements, [valve.id]: { ...valve, mark: "AAV-X" } } };
+    const marks = buildViewScene(renamed, viewId).scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+    expect(marks).toContain("AAV-X");
+    expect(marks).not.toContain(valve.mark);
+  });
+
   it("prints the A-105 overview labels clear of nearby marks and section cuts", () => {
     const { primitives } = buildSheetSceneFor(model, "sheet-a105", { projectName: "Showcase" });
     const labels = primitives.filter((p) => p.kind === "text");
