@@ -695,6 +695,7 @@ export interface SliceReader {
   /** The element when present in the slice, else undefined (no error: for "is it there yet?"). */
   find(id: string): BimElement | undefined;
   /** Every element of a kind the reads name. */
+  ofKind<K extends BimElement["kind"]>(kind: K): Extract<BimElement, { kind: K }>[];
   ofKind(kind: string): BimElement[];
   /** Every live level in the slice, sorted ascending by `elevationMm`. */
   levels(): Level[];
@@ -853,6 +854,12 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
   const reads = slice.reads;
   const all = () => Object.values(current().elements).filter(isLiveElement);
   const sources = (): readonly LinkedSurfaceSource[] => slice.linkedSources ?? [];
+  function ofKind<K extends BimElement["kind"]>(kind: K): Extract<BimElement, { kind: K }>[];
+  function ofKind(kind: string): BimElement[];
+  function ofKind(kind: string): BimElement[] {
+    if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
+    return all().filter((e) => e.kind === kind);
+  }
   return {
     revision: slice.revision,
     get(id) {
@@ -864,10 +871,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
       const el = current().elements[id];
       return isLiveElement(el) ? el : undefined;
     },
-    ofKind(kind) {
-      if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
-      return all().filter((e) => e.kind === kind);
-    },
+    ofKind,
     levels() {
       if (!reads.all && !reads.levels && !reads.kinds?.includes("level")) {
         throw new ScriptReadError('This script reads the levels, which its reads don\'t name. Set reads.levels to true (or include "level" in reads.kinds).');
