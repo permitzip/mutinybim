@@ -566,7 +566,7 @@ export function LintRulesPanel({
                   <div id={`lint-rule-settings-${entry.id}`}>
                     {/* Discard a pending draft on a role change. Disabling a focused input can fire its save-on-blur. */}
                     <RuleSettingsEditor
-                      key={manageBlocked === null ? 'manage' : 'read'}
+                      key={canSetProject ? 'manage' : 'read'}
                       entry={projectEntry ?? entry}
                       sessionParams={sessionParams}
                       project={projectSettings[entry.id]}
