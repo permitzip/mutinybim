@@ -119,3 +119,45 @@ describe("sloped floors", () => {
     expect(q["qto.volume"]).toBeCloseTo((RAMP * 7000 * 75) / 1e9, 6);
   });
 });
+
+describe("ramp opening", () => {
+  function perforatedRamp() {
+    const m = twoLevels("ramp-opening");
+    const hole = [{ x: 8000, y: 2500 }, { x: 10000, y: 2500 }, { x: 10000, y: 4500 }, { x: 8000, y: 4500 }];
+    m.ok({
+      type: "create_element", elementId: "deck", levelId: "L1", kind: "slab",
+      placement: { kind: "area", outline: RECT, holes: [hole], slope: { directionDeg: 0, rise: PITCH } },
+      size: { thicknessMm: 75 }, baseOffsetMm: 75,
+    });
+    return m;
+  }
+
+  it("does not offer support or overhead structure in a hole, and keeps the adjacent ramp elevations", () => {
+    const m = perforatedRamp();
+    const probe = (x: number, elevationMm: number) => surfacesAt(m.head, { point: { x, y: 3500 }, levelId: "L1" as never, elevationMm });
+    expect(probe(9000, 2000)).toMatchObject({ ok: true, floor: { source: { kind: "level" }, elevationMm: 0 } });
+    expect(probe(9000, 0)).toMatchObject({ ok: true, structureAbove: null });
+    expect(probe(7000, 2000)).toMatchObject({ ok: true, floor: { source: { kind: "slab" }, elevationMm: 425 } });
+    expect(probe(7000, 0)).toMatchObject({ ok: true, structureAbove: { elevationMm: 350 } });
+    expect(measureElement(m.head.elements, element(m.head, "deck"))?.values["qto.area"]).toBeCloseTo(122, 6);
+  });
+
+  it("cuts two sloped bands through the opening and one continuous band beside it", () => {
+    const m = perforatedRamp();
+    const scale = 48;
+    function bands(y: number) {
+      const viewId = "cut-" + y;
+      m.ok({ type: "create_view", viewId, name: viewId, viewType: "section", props: {
+        scale, section: { start: { x: -1000, y }, end: { x: RAMP + 1000, y }, direction: 1, depthMm: 500 },
+      } });
+      return buildViewScene(m.head, viewId).scene.primitives.flatMap(p => {
+        if (p.kind !== "fill" || p.points.length !== 4 || p.grey <= 0 || p.grey >= 1) return [];
+        const xs = p.points.map(q => q.x);
+        const ys = p.points.map(q => q.y);
+        return [{ run: Math.round((Math.max(...xs) - Math.min(...xs)) * scale), height: Math.round((Math.max(...ys) - Math.min(...ys)) * scale) }];
+      });
+    }
+    expect(bands(3500)).toEqual([{ run: 8000, height: 475 }, { run: 8000, height: 475 }]);
+    expect(bands(5500)).toEqual([{ run: RAMP, height: 975 }]);
+  });
+});

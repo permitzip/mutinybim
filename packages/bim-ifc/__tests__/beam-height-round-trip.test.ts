@@ -173,3 +173,28 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     }
   }, 120_000);
 });
+
+describe("sloped beam IFC geometry", () => {
+  it.each([900, -900, 0])("keeps both ends plumb and the full vertical depth with a rise of %i mm", rise => {
+    const m = twoLevels("plumb-beam");
+    m.ok({
+      type: "create_element", elementId: "ramp", levelId: "L2", kind: "beam",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 18000, y: 0 } },
+      size: { widthMm: 300, depthMm: 760 }, baseOffsetMm: 100, endOffsetMm: 100 + rise,
+    });
+    const source = readIfcSource(exported(m.head), READ);
+    const beam = source.products.find(p => p.entity === "IfcBeam")!;
+    const extrusion = beam.geometry.extrusions[0]!;
+    expect(extrusion.base).toHaveLength(4);
+    for (const q of extrusion.base) {
+      expect(q.x).toBeCloseTo(0, 3);
+      expect(q.x + extrusion.along.x).toBeCloseTo(18000, 3);
+      expect(Math.abs(q.y)).toBeCloseTo(150, 3);
+    }
+    // Level 2 is at 4000 mm. The 760 mm plumb section hangs below the 4100 mm top.
+    const z = extrusion.base.map(q => q.z);
+    expect(Math.min(...z)).toBeCloseTo(3340, 3);
+    expect(Math.max(...z)).toBeCloseTo(4100, 3);
+    expect(extrusion.along.z).toBeCloseTo(rise, 3);
+  });
+});

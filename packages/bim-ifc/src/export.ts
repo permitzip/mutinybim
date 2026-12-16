@@ -1460,7 +1460,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const body =
         len > 0
           ? isSloped
-            ? geo.sweep(
+            ? geo.plumbSweep(
                 { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
                 { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
                 { width, height: depth },

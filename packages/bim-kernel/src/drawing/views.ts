@@ -30,7 +30,7 @@ import {
   type Viewport,
   type VisualStyle,
 } from "../documents";
-import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
+import { add, length, perp, scale, segmentSpansInOutline, sub, tiltedZ, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -99,7 +99,7 @@ import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
-import { slabSlopeGradient, slabTopAt } from "../placement/slab-top";
+import { slabSlopeGradient, slabTop } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
@@ -2184,8 +2184,10 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (el.kind === "slab") {
       // A sloped floor (a ramp) cuts as a sloped band: its top is read from the one plane at each end of the cut.
       const slabFloor = ownFloor(model, el, floor);
-      const topAt = (s: number): number => slabFloor + slabTopAt(el, add(cut.start, scale(axis, s)));
-      for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end)) {
+      const plane = slabTop(el);
+      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
+      const topAt = (s: number): number => slabFloor + tiltedZ(plane.topMm, plane.tilt, add(cut.start, scale(axis, s)));
+      for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end, holes)) {
         const t0 = topAt(s0);
         const t1 = topAt(s1);
         slabCuts.push({ poly: [{ x: s0, y: t0 - el.thickness }, { x: s1, y: t1 - el.thickness }, { x: s1, y: t1 }, { x: s0, y: t0 }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });

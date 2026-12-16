@@ -429,6 +429,17 @@ export class GeometryWriter {
     return solid ? this.shape(solid) : null;
   }
 
+  /** A plumb rectangular end swept obliquely along the beam. Its width is horizontal and its height stays vertical. */
+  plumbSweep(start: Vec3, end: Vec3, section: { readonly width: number; readonly height: number }): StepRef | null {
+    const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+    const run = Math.hypot(dx, dy);
+    if (!(run > EPS && section.width > EPS && section.height > EPS)) return null;
+    const length = Math.hypot(run, dz);
+    // Profile x points left, y up and z along the plan axis. Only the extrusion direction slopes.
+    const frame = this.axis(start, { x: dx / run, y: dy / run, z: 0 }, { x: -dy / run, y: dx / run, z: 0 });
+    return this.shape(this.extrude(this.rectangle(section.width, section.height), frame, length, { x: 0, y: dz / length, z: run / length }));
+  }
+
   /** One open rectangular section extruded along a level path, with no top lid. */
   sweepOpenSection(start: Vec3, end: Vec3, width: number, height: number, wall: number): StepRef | null {
     const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy);

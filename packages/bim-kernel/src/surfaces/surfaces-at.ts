@@ -337,6 +337,8 @@ export function surfacesAt(model: ModelState, target: SurfacesTarget, linked: re
   const nativeAbove: Candidate[] = [];
   let nativeRoof: Candidate | null = null;
   for (const f of nativeFaceGrid(model).at(point)) {
+    // A named binding can extend a plane. Automatic support requires material at the probe.
+    if (f.el.kind === "slab" && f.el.placement?.kind === "area" && f.el.placement.holes?.some(hole => containsPoint(hole, point))) continue;
     const face = f.row.faceAt(f.el, model.elements, point);
     if (!face) continue;
     const source = faceOrigin(f);

@@ -1,4 +1,4 @@
-import type { Tilt } from "../geometry";
+import { tiltedZ, type Tilt } from "../geometry";
 import type { Slab, Vec2 } from "../types";
 
 /**
@@ -63,7 +63,7 @@ export function slabTop(slab: Slab): SlabTop {
 /** The slab's top at a plan point, mm above its level. The plane carries on past the outline. */
 export function slabTopAt(slab: Slab, point: Vec2): number {
   const t = slabTop(slab);
-  return t.tilt ? t.topMm + t.tilt.rise.x * (point.x - t.at.x) + t.tilt.rise.y * (point.y - t.at.y) : t.topMm;
+  return tiltedZ(t.topMm, t.tilt, point);
 }
 
 /** The highest and lowest top over the slab's outline, mm above its level. */
@@ -73,7 +73,7 @@ export function slabTopRange(slab: Slab): { readonly lowMm: number; readonly hig
   let lowMm = Infinity;
   let highMm = -Infinity;
   for (const q of slab.outline) {
-    const z = slabTopAt(slab, q);
+    const z = tiltedZ(t.topMm, t.tilt, q);
     if (z < lowMm) lowMm = z;
     if (z > highMm) highMm = z;
   }
