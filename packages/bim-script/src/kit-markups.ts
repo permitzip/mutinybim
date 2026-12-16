@@ -24,7 +24,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
 import { ScriptReadError } from "./slice";
-import { onWorking, sliceOf } from "./working";
+import { onWorking, queueWorkingRender, sliceOf } from "./working";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -524,12 +524,9 @@ export const markups = {
 
   /** Queues a sheet PNG image (with markups overlaid in vivid colour) so `bim_run_script` returns the picture directly to the agent. */
   renderSheet(ctx: ScriptContext, sheetRef: string, opts: RenderSheetMarkupOptions = {}): ScriptRenderRequest {
+    let crop: ((model: ModelState) => ScriptRenderRequest["regionMm"]) | undefined;
     const req = onWorking(ctx, "markups.renderSheet", (model): ScriptRenderRequest => {
       const sheet = resolveSheet(model, sheetRef);
-      const paper = sheetPaperSize(sheet);
-      // The same layout the render draws, so a close-up frames each note where it prints.
-      const sheetLabels = () =>
-        layoutMarkupLabels(documentIndex(model).markupsBySheet.get(sheet.id) ?? [], paper, { includeResolved: opts.includeResolvedMarkups });
       let regionMm = opts.regionMm;
       if (!regionMm && opts.regionIn) {
         regionMm = {
@@ -537,15 +534,24 @@ export const markups = {
           max: { x: r1(opts.regionIn.max.x * MM_PER_IN), y: r1(opts.regionIn.max.y * MM_PER_IN) },
         };
       }
-      if (!regionMm && opts.focusMarkupIds && opts.focusMarkupIds.length > 0) {
-        const wanted = new Set(opts.focusMarkupIds);
-        const matched = (documentIndex(model).markupsBySheet.get(sheet.id) ?? []).filter((item) => wanted.has(item.id));
-        const b = unionBounds(matched, sheetLabels());
-        if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
-      } else if (!regionMm && opts.focusStatus) {
-        const matched = sheetMarkupsOf(model, sheet.id, opts.focusStatus);
-        const b = unionBounds(matched, sheetLabels());
-        if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
+      if (!regionMm && (opts.focusMarkupIds?.length || opts.focusStatus)) {
+        // Keep the selected strokes, even if a later edit changes their status.
+        // Reuse the whole-sheet label layout so changes to nearby notes count too.
+        const sheetId = sheet.id;
+        const ids = new Set(opts.focusMarkupIds?.length ? opts.focusMarkupIds : sheetMarkupsOf(model, sheetId, opts.focusStatus).map((item) => item.id));
+        const pad = opts.padMm ?? 45;
+        const includeResolved = opts.includeResolvedMarkups;
+        crop = (current) => {
+          const target = current.elements[sheetId];
+          if (target?.kind !== "sheet" || target.deleted) return undefined;
+          const paper = sheetPaperSize(target);
+          const items = documentIndex(current).markupsBySheet.get(sheetId) ?? [];
+          const matched = items.filter((item) => ids.has(item.id));
+          if (!matched.length) return undefined;
+          const bounds = unionBounds(matched, layoutMarkupLabels(items, paper, { includeResolved }));
+          return bounds ? paddedRegion(bounds, paper, pad) : undefined;
+        };
+        regionMm = crop(model);
       }
       const label =
         opts.label ??
@@ -563,7 +569,7 @@ export const markups = {
         maxPx: opts.maxPx ?? 1800,
       };
     });
-    ctx.render(req);
+    queueWorkingRender(ctx, req, crop);
     return req;
   },
 

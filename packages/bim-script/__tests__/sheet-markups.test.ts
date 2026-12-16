@@ -61,6 +61,54 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(sheets[0]!.openCount).toBe(1);
   });
 
+  it("frames a later note edit in queued close-ups without changing explicit or full-sheet renders", async () => {
+    const model = makeModel();
+    const manual = { min: { x: 270, y: 225 }, max: { x: 340, y: 275 } };
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        const ids = ["mk-1"];
+        markups.renderSheet(ctx, "M-101", { focusMarkupIds: ids, padMm: 5, label: "  Early  " });
+        markups.renderAllMarkedSheets(ctx, { mode: "crop", padMm: 5 });
+        markups.renderSheet(ctx, "M-101", { focusStatus: "open", regionMm: manual });
+        markups.renderSheet(ctx, "M-101");
+        markups.renderSheet(ctx, "M-101", { focusMarkupIds: ids, regionIn: { min: { x: 1, y: 2 }, max: { x: 3, y: 4 } } });
+        ids.length = 0;
+        markups.setNote(ctx, ["mk-1"], "Recheck every diffuser clearance before approving this ceiling layout. Coordinate the supply branches with the new lighting supports.");
+        markups.renderSheet(ctx, "M-101", { focusStatus: "open", padMm: 5 });
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "recrop" });
+    if (output.kind !== "edits") throw new Error("Expected an edit");
+    const [early, all, explicit, full, inches, late] = output.renders ?? [];
+    expect(late?.regionMm?.max.x).toBeGreaterThan(420);
+    expect(early?.regionMm).toEqual(late?.regionMm);
+    expect(all?.regionMm).toEqual(late?.regionMm);
+    expect(early?.label).toBe("Early");
+    expect(explicit?.regionMm).toEqual(manual);
+    expect(full?.regionMm).toBeUndefined();
+    expect(inches?.regionMm).toEqual({ min: { x: 25.4, y: 50.8 }, max: { x: 76.2, y: 101.6 } });
+  });
+
+  it("keeps a close-up bounded to its original area when the selected stroke disappears", async () => {
+    const model = makeModel();
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        markups.renderSheet(ctx, "M-101", { focusStatus: "open" });
+        markups.clear(ctx, "M-101");
+        markups.add(ctx, "M-101", { points: [{ x: 10, y: 10 }, { x: 15, y: 10 }] });
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "cleared" });
+    if (output.kind !== "edits") throw new Error("Expected an edit");
+    expect(output.renders?.[0]?.regionMm?.min.x).toBeGreaterThan(200);
+  });
+
   it("can add, yellow-line (markAddressed), and clear markups through kernel commands", async () => {
     const model = makeModel();
     const script = defineScript({
