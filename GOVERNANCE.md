@@ -44,9 +44,8 @@ contributors and listed in CODEOWNERS. A discipline lead:
 
 - approves changes to their add-on, together with a maintainer for anything
   that touches the shared contract;
-- gives a courtesy review to pull requests labelled `needs licensed review` in
-  their discipline, or names a licensed reviewer who will (input, not a seal
-  or a sign-off; see CONTRIBUTING.md);
+- reviews pull requests labelled `needs licensed review` in their discipline,
+  or names a licensed reviewer who will;
 - helps decide what their trade needs from the shared kernel.
 
 **Domain owners (benchmarks and evals).** Trusted contributors who co-own a
