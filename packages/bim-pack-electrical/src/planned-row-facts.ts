@@ -1,6 +1,6 @@
 import { connectionTypeOf, linkAdapterId, linkDesign, paramValue, partConnectionTypeName, resolveConnectors, serviceLinkName, typicalMultiplier, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
-import { linkLoad } from "./circuiting/link-load";
+import { hasAssignedLoad, linkLoad } from "./circuiting/link-load";
 import { electricalLoadOf, isDemolished } from "./connections/loads";
 import { electricalConnections, isCircuitableLoad } from "./connections/panel";
 import { distributionOf, electricalName } from "./connections/systems";
@@ -109,7 +109,7 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
           out.unresolvedMotorHp += nested.unresolvedMotorHp;
         }
       }
-      if (!hasDownstream) out.unquantified++;
+      if (!hasDownstream && !hasAssignedLoad(elements, member.id)) out.unquantified++;
     } else if (!isDemolished(elements, member) && electricalLoadOf(elements, link, m, "").from === "none") {
       const hp = unresolvedMotorHpOf(elements, m);
       out.unresolvedMotorHp += hp * mult;

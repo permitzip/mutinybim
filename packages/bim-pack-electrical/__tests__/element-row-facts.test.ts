@@ -112,6 +112,25 @@ describe("connected load evidence (#1145)", () => {
     }
   });
 
+  it("counts a directly assigned load on a panel with no circuits and still refuses a missing branch", () => {
+    const b = referenceDistribution();
+    const feeders = ["f-l1", "f-t1"];
+    const expectUnknown = () => {
+      for (const id of feeders) {
+        const facts = factsOf(b.head, id);
+        expect(facts).toMatchObject({ connected_load_complete: false, unquantified_loads: 1 });
+        expect(facts?.connected_load_va).toBeUndefined();
+      }
+    };
+    expectUnknown();
+    b.ok({ type: "create_load", loads: [{ id: "direct", service: "power", servedBy: "l1", values: { va: 1200 } }] });
+    for (const id of feeders) {
+      expect(factsOf(b.head, id)).toMatchObject({ connected_load_complete: true, connected_load_va: 1200 });
+    }
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [1], members: [], electrical: { ratingA: 20 } });
+    expectUnknown();
+  });
+
   it("retains an explicitly entered zero", () => {
     const b = referenceDistribution();
     b.place("r", "receptacle", { voltage: 120, load_va: 0 });
