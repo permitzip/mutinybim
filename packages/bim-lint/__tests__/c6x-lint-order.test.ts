@@ -90,6 +90,8 @@ const ADDED_PLUMBING_DWV_VENTS = [
   "island-vent-check",
   "stack-vent-check",
   "unvented-fixture-trap",
+  "vent-takeoff-below-centerline",
+  "aav-installation-not-verified",
 ];
 
 describe("c6x-lint-order", () => {

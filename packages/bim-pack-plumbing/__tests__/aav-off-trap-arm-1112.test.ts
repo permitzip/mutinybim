@@ -13,7 +13,7 @@
 import { asElementId, DEFAULT_SETTINGS, elementsOfKind, executeCommand, openEndsOf, runNeighbours, validateModel, withUpgradePolicy, type Command, type DiagramNode, type MepSystem, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import type { PipeSystemSizing } from "../src";
-import { checkTrapVenting } from "../src/checks/venting";
+import { checkTrapVenting, checkVentConnections } from "../src/checks/venting";
 import { layoutPipingRiser } from "../src/diagrams/piping-layout";
 import { plumbingTrees } from "../src/diagrams/plumbing-topology";
 
@@ -278,5 +278,70 @@ describe("a stack vent continues from the open top of a drainage stack (#1112)",
     const m = stack();
     const r = run(m, { ...stackVent(3), size: { shape: "pipe", nominalMm: 3 * IN, material: "pvc" }, system: { id: "cw-1", kind: "domestic_cold_water" } } as Command);
     expect(r).toMatchObject({ ok: false, error: { code: "profile_incompatible", message: expect.stringMatching(/is on Sanitary; continue it on that system/) } });
+  });
+});
+
+describe("how a vent meets its drain, and what ends it (#1112 review)", () => {
+  const codes = (m: ModelState) => checkVentConnections(m).map((f) => [f.code, f.severity, f.anchorId]);
+
+  it("a vent off the top of the trap arm into a valve: the takeoff is fine, the valve is reported as not verified", () => {
+    const before = sinkAndValve();
+    expect(checkVentConnections(before)).toEqual([]);
+    const m = commit(before, ventRiser(before, VENT));
+    expect(codes(m)).toEqual([["aav_installation_not_verified", "info", "aav-1"]]);
+    expect(checkVentConnections(m)[0]?.message).toMatch(/^AAV-1 is an air admittance valve\. The model shows it is connected, not that it is installed to code/);
+  });
+
+  it("a vent off the side of a horizontal drain is flagged; off the top it is not", () => {
+    const before = sinkAndValve();
+    const side = commit(before, { type: "route_run", idPrefix: "sidev", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 1.5 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(before) }, points: [{ x: 4 * FT, y: 0 }, { x: 4 * FT, y: 3 * FT }] });
+    const flagged = checkVentConnections(side);
+    expect(flagged.map((f) => [f.code, f.severity, f.anchorId])).toEqual([["vent_takeoff_below_centerline", "warning", "sidev-f1"]]);
+    expect(flagged[0]?.message).toMatch(/leaves .+ from its side\. A dry vent joins a horizontal drain above the drain's centreline/);
+    const top = commit(before, { type: "route_run", idPrefix: "topv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 4 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(before), face: "top" }, points: [{ x: 4 * FT, y: 0 }, { x: 4 * FT, y: 3 * FT }] });
+    expect(checkVentConnections(top)).toEqual([]);
+  });
+
+  it("a vent off the side of an upright stack is not judged, and a drain branch on a drain is not a vent", () => {
+    let m: ModelState = { modelId: "stack-side-1112", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, { type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -1 * FT, system: SAN, flow: "against_points", points: [{ x: -10 * FT, y: 0 }, { x: 0, y: 0, elevationMm: 9 * FT }] });
+    m = commit(m, { type: "route_run", idPrefix: "wc", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, points: [{ x: 6 * FT, y: 0 }, { x: 0, y: 0 }], to: { kind: "run_branch", segmentId: "stk-s2" } });
+    m = commit(m, { type: "route_run", idPrefix: "bv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 6 * FT, system: VENT, from: { kind: "run_branch", segmentId: "stk-s2" }, points: [{ x: 0, y: 0 }, { x: 0, y: 5 * FT }] });
+    expect(checkVentConnections(m)).toEqual([]);
+  });
+});
+
+describe("a vent run's open end joins a named drain with connect_into (#1112)", () => {
+  /** A 3 in. sanitary stack 10 ft tall, and a 2 in. vent pipe at 6 ft that stops 2 ft short of its side. */
+  function stackAndVent(): ModelState {
+    let m: ModelState = { modelId: "connect-into-1112", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, { type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -1 * FT, system: SAN, flow: "against_points", points: [{ x: -10 * FT, y: 0 }, { x: 0, y: 0, elevationMm: 10 * FT }] });
+    m = commit(m, { type: "route_run", idPrefix: "vh", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 6 * FT, system: VENT, points: [{ x: 12 * FT, y: 0 }, { x: 2 * FT, y: 0 }] });
+    return m;
+  }
+
+  it("named: the connecting pipe is vent piping, with a vent takeoff hosted on the stack", () => {
+    const m = commit(stackAndVent(), { type: "connect_into", from: [{ elementId: "vh-s1", port: "end" }], into: "stk-s2", idPrefix: "ci" });
+    const takeoff = elementsOfKind(m.elements, "run_fitting").find((f) => f.host?.segmentId === "stk-s2");
+    expect(takeoff).toMatchObject({ systemId: "vent-1" });
+    expect(elementsOfKind(m.elements, "run_segment").filter((s) => s.id.startsWith("ci")).map((s) => s.systemId)).toEqual(expect.arrayContaining(["vent-1"]));
+    expect(elementsOfKind(m.elements, "run_segment").filter((s) => s.id.startsWith("ci")).every((s) => s.systemId === "vent-1")).toBe(true);
+    expect(validateModel(m)).toEqual([]);
+    expect(openOn(m, "vh-s1")).toEqual(["start"]);
+    expect(runNeighbours(m.elements, "stk-s2")).not.toContain(takeoff?.id);
+  });
+
+  it("nearest keeps to the end's own system: it does not pick the drain", () => {
+    const r = run(stackAndVent(), { type: "connect_into", from: [{ elementId: "vh-s1", port: "end" }], into: "nearest", idPrefix: "ci" });
+    expect(r).toMatchObject({ ok: false, error: { message: expect.stringMatching(/No run of the same system is within/) } });
+  });
+
+  it("still refuses a drain's open end joining a named vent run", () => {
+    let m = stackAndVent();
+    m = commit(m, { type: "route_run", idPrefix: "d2", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 6 * FT, system: SAN, points: [{ x: 6 * FT, y: 8 * FT }, { x: 6 * FT, y: 2 * FT }] });
+    const r = run(m, { type: "connect_into", from: [{ elementId: "d2-s1", port: "end" }], into: "vh-s1", idPrefix: "ci" });
+    expect(r).toMatchObject({ ok: false, error: { message: expect.stringMatching(/is on Vent, a different system from the end of/) } });
   });
 });

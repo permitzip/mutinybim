@@ -48,7 +48,7 @@ const runNeighbours = (elements: Parameters<typeof systemRunNeighbours>[0], node
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-export type VentingCheckKind = "circuit_vent" | "island_vent" | "stack_vent" | "trap_vent";
+export type VentingCheckKind = "circuit_vent" | "island_vent" | "stack_vent" | "trap_vent" | "vent_connection";
 
 export type VentingFindingCode =
   | "circuit_vent_too_many_fixtures"
@@ -60,12 +60,14 @@ export type VentingFindingCode =
   | "stack_vent_too_many_stories"
   | "stack_vent_undersized"
   | "stack_vent_over_dfu"
-  | "unvented_fixture_trap";
+  | "unvented_fixture_trap"
+  | "vent_takeoff_below_centerline"
+  | "aav_installation_not_verified";
 
 export interface VentingFinding {
   readonly kind: VentingCheckKind;
   readonly code: VentingFindingCode;
-  readonly severity: "error" | "warning";
+  readonly severity: "error" | "warning" | "info";
   readonly elementIds: readonly ElementId[];
   readonly anchorId: ElementId;
   readonly message: string;
@@ -1038,6 +1040,57 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
 }
 
 /** Runs circuit, island, stack, and trap venting checks together. */
+// ------------------------------------------------------------------ 5. Vent connections to drains (IPC 905.3 / 918)
+
+/**
+ * How each vent meets the drain it relieves, and what ends it:
+ *  - A dry vent taken off a horizontal drain from its side or its bottom is flagged: the vent joins
+ *    a horizontal drain above its centreline (IPC 905.3), which here is a takeoff on the drain's top.
+ *    A takeoff on an upright drain (a stack) is not judged.
+ *  - Every air admittance valve joined to vent piping is reported as not verified. The model shows
+ *    that the valve is there, not that its listing, height above the drain, access and location
+ *    meet IPC 918. Unknown is reported, not passed.
+ */
+export function checkVentConnections(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
+  const els = model.elements;
+  const code = codeRulesFor(els, rulesOverride).codeBasis;
+  const findings: VentingFinding[] = [];
+  for (const fitting of elementsOfKind(els, "run_fitting")) {
+    const host = fitting.host ? els[fitting.host.segmentId] : undefined;
+    const ventSystem = els[fitting.systemId];
+    if (!fitting.host || ventSystem?.kind !== "mep_system" || serviceOf(ventSystem.systemKind) !== "vent") continue;
+    if (!isDrainSegment(els, host) || isVertical(host) || fitting.host.face === "top") continue;
+    const where = fitting.host.face === "bottom" ? "bottom" : "side";
+    findings.push({
+      kind: "vent_connection",
+      code: "vent_takeoff_below_centerline",
+      severity: "warning",
+      elementIds: [fitting.id, host.id],
+      anchorId: fitting.id,
+      message: `The vent leaves ${runLabel(els, host)} from its ${where}. A dry vent joins a horizontal drain above the drain's centreline (${code} / IPC 905.3)`,
+      cite: `${code} / IPC 905.3`,
+      fixHint: "take the vent off the top of the drain (a branch with face: top), then turn it where it needs to go",
+    });
+  }
+  for (const part of elementsOfKind(els, "part")) {
+    if (part.planned !== undefined || !part.links) continue;
+    const port = Object.keys(part.links).sort().find((id) => isAirAdmittanceVent(els, `${part.id}#${id}`, part.levelId));
+    if (port === undefined) continue;
+    const name = part.mark.trim() || "An air admittance valve";
+    findings.push({
+      kind: "vent_connection",
+      code: "aav_installation_not_verified",
+      severity: "info",
+      elementIds: [part.id],
+      anchorId: part.id,
+      message: `${name} is an air admittance valve. The model shows it is connected, not that it is installed to code: its listing, its height above the drain it vents, an accessible and ventilated location, and a vent to the outdoors elsewhere on the system are not checked (${code} / IPC 918)`,
+      cite: `${code} / IPC 918`,
+      fixHint: "check the valve against the listed conditions and record the result; keep at least one vent to the open air on the drainage system",
+    });
+  }
+  return findings;
+}
+
 export function checkAllPlumbingVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
   const rules = codeRulesFor(model.elements, rulesOverride);
   return [
@@ -1045,5 +1098,6 @@ export function checkAllPlumbingVenting(model: Pick<ModelState, "elements">, rul
     ...checkIslandVenting(model, rules),
     ...checkStackVenting(model, rules),
     ...checkTrapVenting(model, rules),
+    ...checkVentConnections(model, rules),
   ];
 }
