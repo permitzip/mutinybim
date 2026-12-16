@@ -259,8 +259,10 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind));
   // A load point whose own connection type says what it is (a floor sink, a floor drain) is identified by that name. Only a
   // typical unit (a template) or a point with no named type leaves open whether a water closet is in it.
-  const identified = !lp.templateKey && own !== null && own.trim() !== "";
-  const wasteIn = connectionSizeIn(loadPointQuantities(model.elements, lp).sizes?.w) ?? 0;
+  // A schematic group or an unreadable minimum still leaves the connection unresolved.
+  const waste = loadPointQuantities(model.elements, lp).sizes?.w;
+  const wasteIn = connectionSizeIn(waste) ?? 0;
+  const identified = !lp.templateKey && !lp.schematic && own !== null && own.trim() !== "" && (!waste || wasteIn > 0);
   return identified ? { names, wasteIn } : { names, wasteIn, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id } };
 }
 

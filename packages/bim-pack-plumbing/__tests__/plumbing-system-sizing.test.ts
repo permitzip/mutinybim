@@ -159,6 +159,21 @@ describe("sanitary sizing (plumbing.size_system)", () => {
     expect(san.findings.find((f) => f.elementId === "san-K01-1-s1")?.code).toBe("oversized_pipe");
   });
 
+  it("distinguishes a named fixture from a schematic group on the same connection", () => {
+    const m = withCodeSlopes(sampleMarketModel());
+    const sink = Object.values(m.elements).find((e) => e.kind === "load_point" && e.host?.elementId === "san-K01-1-s1");
+    if (sink?.kind !== "load_point") throw new Error("Hand sink load point missing");
+    const run = (values: typeof sink.values, schematic = false) =>
+      size({ ...m, elements: { ...m.elements, [sink.id]: { ...sink, schematic, values } } }, "sys-san");
+    expect(proposed(run(sink.values), "san-K01-1-s1")).toBe("1-1/2");
+    expect(proposed(run({ ...sink.values, sizes: { w: '3"' } }), "san-K01-1-s1")).toBe("3");
+    for (const unresolved of [run(sink.values, true), run({ ...sink.values, sizes: { w: "DN80" } })]) {
+      expect(proposed(unresolved, "san-K01-1-s1")).toBeUndefined();
+      expect(proposed(unresolved, "san-s4")).toBeUndefined();
+      expect(proposed(unresolved, "san-P01-1-s1")).toBe("3");
+    }
+  });
+
   it("never sizes a drain smaller than a pipe draining into it (704.2)", () => {
     const into = san.proposals.find((p) => p.segmentId === "san-s3")?.proposedIn ?? 0;
     expect(into).toBeGreaterThanOrEqual(3);
