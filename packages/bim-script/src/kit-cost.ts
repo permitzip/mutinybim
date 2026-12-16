@@ -174,13 +174,13 @@ export const cost = {
       if (input.map.assignments.some((row) => row.basis.kind === "model") && sliceOf(ctx)?.complete !== true) {
         throw new ScriptRunError("Include all model kinds before reviewing native quantity and boundary evidence.");
       }
-      return reviewFundingScope(model, structuredClone(estimate), structuredClone(input), structuredClone(approvedBudget));
+      return reviewFundingScope(model, structuredClone(estimate), structuredClone(input), approvedBudget === undefined ? undefined : structuredClone(approvedBudget));
     });
   },
   procurementPlanDigest,
   /** Review the exact sourced phase window and purchase quantity as non-geometric planning evidence. */
   reviewProcurement(budget: PinnedCostReport, estimate: PinnedCostReport, map: PinnedProcurementPlan, previous?: ProcurementLedger) {
-    return reviewProcurementLedger(structuredClone(budget), structuredClone(estimate), structuredClone(map), structuredClone(previous));
+    return reviewProcurementLedger(structuredClone(budget), structuredClone(estimate), structuredClone(map), previous === undefined ? undefined : structuredClone(previous));
   },
   /** Read retained scopes side by side without coalescing local IDs, costs or quantities. */
   reviewProcurementScopeSet(ledgers: readonly ProcurementLedger[]) {
