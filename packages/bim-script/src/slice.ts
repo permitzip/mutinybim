@@ -397,6 +397,15 @@ export function sliceModel(
   // must not pull in every stair in an unrelated script.
   if (!whole) {
     const selected = Object.values(elements).filter(el => el.kind !== "level" || ids.has(el.id) || options.arrivalLevelReaders);
+    // An ordinary service edit revalidates its existing assignments. Keep just those
+    // segments in scope, even when the script only asked for parts and service links.
+    for (const link of selected) {
+      if (link.kind !== "service_link") continue;
+      for (const id of link.realizedBy ?? []) {
+        const span = model.elements[id];
+        if (span?.kind === "run_segment") elements[id] = span;
+      }
+    }
     for (const dep of stairArrivalDependencies(model, selected)) elements[dep.id] = dep;
   }
   const missingArrivalSlabs = new Set<string>();

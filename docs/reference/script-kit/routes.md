@@ -250,7 +250,7 @@ export default defineScript({
 
 ## routes.assignServiceRuns
 
-Assign or replace the physical run segments of a service link, such as a feeder's conduit. Pass distinct run_segment IDs or [] to clear before deleting a segment. Services can share a segment. This does not connect ports or check continuity, capacity or fill.
+Assign or replace the physical run segments of a service link, such as a feeder's conduit. Read the link, its endpoint parts and the run segments. Pass distinct run_segment IDs or [] to clear before deleting a segment. Services can share a segment. This does not connect ports or check continuity, capacity or fill.
 
 ```ts
 assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void
@@ -289,8 +289,12 @@ export default defineScript({
       ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
       return;
     }
-    if (step === "clear") routes.assignServiceRuns(ctx, feeder, []);
-    if (step === "restore") routes.assignServiceRuns(ctx, feeder, [segment]);
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
     ctx.report("Assigned spans only", {
       hp1: routes.serviceRuns(ctx, feeder),
       transformer: routes.serviceRuns(ctx, "fdr-t1"),
@@ -342,8 +346,12 @@ export default defineScript({
       ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
       return;
     }
-    if (step === "clear") routes.assignServiceRuns(ctx, feeder, []);
-    if (step === "restore") routes.assignServiceRuns(ctx, feeder, [segment]);
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
     ctx.report("Assigned spans only", {
       hp1: routes.serviceRuns(ctx, feeder),
       transformer: routes.serviceRuns(ctx, "fdr-t1"),

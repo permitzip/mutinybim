@@ -737,7 +737,7 @@ export default defineScript({
   },
   {
     name: "routes.assignServiceRuns",
-    summary: "Assign or replace the physical run segments of a service link, such as a feeder's conduit. Pass distinct run_segment IDs or [] to clear before deleting a segment. Services can share a segment. This does not connect ports or check continuity, capacity or fill.",
+    summary: "Assign or replace the physical run segments of a service link, such as a feeder's conduit. Read the link, its endpoint parts and the run segments. Pass distinct run_segment IDs or [] to clear before deleting a segment. Services can share a segment. This does not connect ports or check continuity, capacity or fill.",
     signature: "assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void",
     example: KIT_EXAMPLE_SOURCES["service-runs"]!,
     topics: ["service link", "feeder", "circuit", "conduit", "raceway", "assign", "replace", "clear", "realizedBy"],
