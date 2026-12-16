@@ -1,7 +1,7 @@
 import { elementsOfKind, pushTo, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { secondaryBond } from "./transformer";
 import { equipmentRole } from "../connections/equipment-role";
-import { distributionOf } from "../connections/systems";
+import { distributionOf, ratingKva } from "../connections/systems";
 import type { ElectricalOneLineNode, ElectricalOneLineSpec, OneLineEquipmentKind } from "./one-line-layout";
 
 /**
@@ -98,7 +98,8 @@ export function oneLineSpecFromModel(model: ModelState): OneLineFromModel {
           : e.kind;
     const transformer = kind === "transformer" ? distributionOf(model.elements, e.part) : null;
     const bond = transformer ? secondaryBond(e.part, e.type, transformer) : null;
-    const lines = ratings(e.part, e.type, transformer?.kva);
+    const kva = kind === "transformer" ? (transformer ? transformer.kva : ratingKva(e.type, e.part)) : undefined;
+    const lines = ratings(e.part, e.type, kva);
     if (bond?.label) lines.push(bond.label);
     return {
       id: ids.get(e.part.id) ?? e.part.id,

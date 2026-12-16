@@ -53,11 +53,11 @@ test('explicit secondary system takes priority over the winding name in either n
     const t = { ...type, definition: { ...type.definition, typeValues: { ...type.definition.typeValues, secondary_system: secondary } } }
     return oneLineSpecFromModel({ ...model, elements: { [part.id]: part, [type.id]: t } }).spec?.roots.find((r) => r.name === 'T-1')
   }
-  for (const system of ['120/208Y 3PH 4W', '208Y/120V 3PH 4W']) {
+  for (const system of ['120/208Y 3PH 4W', '208Y/120V 3PH 4W', '120/208Y 3 PH 4 W', '208Y/120 V 3 PHASE 4 W']) {
     expect(node(system)?.ground).toBeUndefined()
     expect(node(system)?.ratings).toContain('VERIFY BOND LOCATION')
   }
-  for (const system of ['208V 3PH 3W', '208V 3PH 4W']) {
+  for (const system of ['208V 3PH 3W', '208V 3PH 4W', '208Y/120V 3 PH 3 W', '208Y/127V 3 PH 4 W', '208Y/120Y 3PH 4W']) {
     expect(node(system)).toBeDefined()
     expect(node(system)?.ratings?.join(' ')).not.toMatch(/GEC|BOND/)
   }
@@ -128,14 +128,17 @@ test('an incomplete transformer keeps its symbol without inferring a bond or a s
   const type = model.elements[part.typeId] as PartTypeElement
   const definition = {
     ...type.definition, familyName: 'XFMR', typeName: 'Dry type',
-    typeValues: { ...type.definition.typeValues, primary_system: 'Unknown' },
+    typeValues: { width: 600, height: 900, depth: 500, kva_rating: '112.625', primary_system: 'Unknown', secondary_voltage: 208 },
   }
   const elements = { [part.levelId]: model.elements[part.levelId]!, [part.id]: part, [type.id]: { ...type, definition } }
   expect(distributionOf(elements, part)).toBeNull()
   expect(buildClassIndex(activeClassRegistry(), { elements }).classesOf(part.id)).toContain('electrical.transformer')
-  expect(oneLineSpecFromModel({ ...model, elements }).spec?.roots[0]?.kind).toBe('transformer')
+  const named = oneLineSpecFromModel({ ...model, elements }).spec?.roots[0]
+  expect(named?.kind).toBe('transformer')
+  expect(named?.ratings?.join(' ')).toContain('112.625 kVA')
   const root = electricalDiagramGraph(elements, { detail: 'full' }).roots[0]
   expect(root?.kind).toBe('transformer')
   expect(root?.ground).toBeUndefined()
   expect(root?.lines.map(line => line.text).join(' ')).not.toMatch(/GEC|BOND/)
+  expect(root?.lines.map(line => line.text)).toContain('112.625 KVA')
 })

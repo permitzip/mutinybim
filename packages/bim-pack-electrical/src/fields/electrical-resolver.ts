@@ -10,6 +10,7 @@ import {
   hotConductors,
   phaseOfSlot,
   PHASE_NAMES,
+  ratingKva,
   voltageSystemLabel,
   type DistributionInfo,
   type VoltageSystem,
@@ -288,8 +289,11 @@ function ownDistributionField(elements: Elements, part: PartInstance, info: Dist
       return info?.kind === "transformer" ? `${voltageSystemText(info.supply)}${info.supply.lineToNeutral === null && info.supply.phases === 3 ? " Δ" : ""}` : null;
     case "secondary_system":
       return info?.kind === "transformer" ? voltageSystemText(info.system) : null;
-    case "kva":
-      return info?.kva ?? null;
+    case "kva": {
+      if (info) return info.kva;
+      const type = typeOf(elements, part);
+      return type?.definition.category === "electrical_equipment" ? ratingKva(type, part) : null;
+    }
     case "spaces":
       return info?.spaces ?? null;
     case "kaic": {

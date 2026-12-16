@@ -162,7 +162,8 @@ export function electricalName(elements: Elements, part: PartInstance): string {
   return type.definition.category === "electrical_equipment" ? partName(type, part) : part.mark || type.definition.familyName;
 }
 
-function ratingKva(type: PartTypeElement, part: PartInstance): number | null {
+/** The equipment nameplate is available even when the supply system is incomplete. */
+export function ratingKva(type: PartTypeElement, part: PartInstance): number | null {
   return num(type, part, "kva", "kva_rating");
 }
 

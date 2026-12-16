@@ -1,5 +1,5 @@
 import { paramValue, type PackParameterSet, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
-import type { DistributionInfo } from "../connections/systems";
+import { parseVoltageSystem, type DistributionInfo } from "../connections/systems";
 
 const location = "electrical.secondary_bond";
 const conductor = "electrical.grounding_electrode_conductor";
@@ -39,11 +39,12 @@ export function secondaryBond(part: PartInstance, type: PartTypeElement | null, 
   // In a legacy type name, only the output pair at the end can prompt a location check.
   const named = type ? paramValue(type.definition, part.values, "secondary_system") : part.values.secondary_system;
   const system = typeof named === "string" && named.trim() ? named : type?.definition.typeName;
-  const pair = /\b(\d+(?:\.\d+)?)\s*Y\s*\/\s*(\d+(?:\.\d+)?)\s*V?(?:\s+3(?:PH|Ø)\s+4W)?\s*$/i.exec(String(system));
-  // parseVoltageSystem also accepts the line-to-neutral voltage first.
-  const reverse = /\b(\d{3})\s*\/\s*(\d{3})\s*Y\s*V?(?:\s+3(?:PH|Ø)\s+4W)?\s*$/i.exec(String(system));
-  const { wires, lineToLine, lineToNeutral } = info.system;
-  const namedWye = wires === 4 && Number(pair?.[1] ?? reverse?.[2]) === lineToLine && Number(pair?.[2] ?? reverse?.[1]) === lineToNeutral;
+  // Match only the final winding, then use the common system parser for phase and wire count.
+  // Require one Y, on the line-to-line voltage, and check both explicit values against the secondary.
+  const pair = /\b(\d+(?:\.\d+)?)\s*(Y)?\s*\/\s*(\d+(?:\.\d+)?)\s*(Y)?\s*V?(?:\s+3\s*(?:PH(?:ASE)?|Ø)\s+4\s*W)?\s*$/i.exec(String(system));
+  const winding = pair && parseVoltageSystem(pair[0]);
+  const namedWye = pair && !!pair[2] !== !!pair[4] && winding?.phases === 3 && winding.wires === 4 && info.system.wires === 4 &&
+    Number(pair[pair[2] ? 1 : 3]) === info.system.lineToLine && Number(pair[pair[2] ? 3 : 1]) === info.system.lineToNeutral;
   if (!namedWye && !label) return null;
   return { ground: false, label: [label, "VERIFY BOND LOCATION"].filter(Boolean).join(" - ") };
 }
