@@ -93,7 +93,7 @@
     "fast-xml-parser": "5.12.1",
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
-    "lucide-react": "1.87.0",
+    "lucide-react": "1.91.0",
     "manifold-3d": "3.5.5",
     "nodemailer": "10.6.3",
     "pdf-lib": "1.17.1",
