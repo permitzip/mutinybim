@@ -160,3 +160,33 @@ test('read-only schedules disable catalog and template edits', async () => {
     expect(screen.getByText(action)).toBeDisabled()
   }
 })
+
+test('case and spacing variants of the same linked mark share one editable row and count', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, mark: 'F 225' } })
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { feederType: 'F 225' } })
+  b.ok({ type: 'edit_service_link', linkId: 'f-t1', electrical: { feederType: 'f   225', conductors: override } })
+  await open(b)
+  expect(screen.queryByText(/^Create feeder type/i)).toBeNull()
+  expect(row('F 225').getByText('2')).toBeVisible()
+  fireEvent.click(row('F 225').getByText('Edit feeder type'))
+  expect(screen.getByText(/2 feeders use F 225/)).toBeVisible()
+  change('Description / remarks', 'Revised')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'f   225')?.description).toBe('Revised')
+  expect(b.el('f-t1')).toMatchObject({ electrical: { conductors: override } })
+})
+
+test('a missing type preserves its first linked spelling and shows all equivalent links', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { feederType: 'f 225', conductors: override } })
+  b.ok({ type: 'edit_service_link', linkId: 'f-t1', electrical: { feederType: 'F   225' } })
+  await open(b)
+  fireEvent.click(screen.getByText('Create feeder type f 225'))
+  expect(screen.getByText(/2 feeders use f 225/)).toBeVisible()
+  expect(screen.getByLabelText('Mark')).toHaveValue('f 225')
+  expect(screen.getByLabelText('Phase size')).toHaveValue('250')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F 225')?.mark).toBe('f 225')
+  expect(row('f 225').getByText('2')).toBeVisible()
+})
