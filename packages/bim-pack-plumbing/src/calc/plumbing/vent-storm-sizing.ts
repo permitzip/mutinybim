@@ -272,9 +272,9 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
   let totalVented = 0;
   let longest = 0;
   let noTerminal = false;
-  // Pieces that end at an air admittance valve, and whether any piece ends at open air.
+  // Track all endpoints independently of the sizing root. An open end does not prove outdoor discharge.
   const valveEnds = new Map<string, string>();
-  let anyOpenAir = false;
+  let hasOtherEndpoint = false;
   let anyStack = false;
   for (const start of [...members].sort()) {
     if (covered.has(start)) continue;
@@ -300,6 +300,7 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
       if (seg && seg.systemId === system.id) {
         for (const end of ["start", "end"] as const) {
           if (seg.links[end] || pointsOn.get(seg.id)?.has(end)) continue;
+          hasOtherEndpoint = true;
           const z = absZ(model, seg, seg[end].z);
           if (!root || z > root.z + 0.5) root = { node: n, z };
         }
@@ -308,22 +309,20 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
         const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
         const drains = type?.kind === "part_type" && type.definition.connectors.some((c) => primaryQuantity(c.systemKind) === "dfu" || c.systemKind === "storm");
         if (part?.kind === "part" && !drains) {
+          if (isAirAdmittanceVent(model.elements, n, part.levelId)) valveEnds.set(part.id, part.mark.trim() || "An air admittance valve");
+          else hasOtherEndpoint = true;
           const level = model.elements[part.levelId];
           const z = (level?.kind === "level" ? level.elevationMm : 0) + (part.offsetMm ?? 0);
           if (!root || z > root.z + 0.5) root = { node: n, z };
         }
       }
     }
-    const ended = root !== null;
     if (!root) {
       noTerminal = true;
       const highest = [...nodes].map((n) => segOf(model, n)).filter((s): s is RunSegment => s !== null && s.systemId === system.id).sort((a, b) => Math.max(absZ(model, b, b.start.z), absZ(model, b, b.end.z)) - Math.max(absZ(model, a, a.start.z), absZ(model, a, a.end.z)))[0];
       if (!highest) continue;
       root = { node: highest.id, z: 0 };
     }
-    const rootPart = root.node.includes("#") ? model.elements[pipeNodeId(root.node)] : undefined;
-    if (rootPart?.kind === "part" && isAirAdmittanceVent(model.elements, root.node, rootPart.levelId)) valveEnds.set(rootPart.id, rootPart.mark.trim() || "An air admittance valve");
-    else if (ended) anyOpenAir = true;
     const rootNode = root.node;
     const tree = treeFrom(model, nodes, rootNode, (n) => inSystem(n) || n === rootNode, (n) => pointIdsOn.get(n) ?? []);
     // What each connection beyond the vent brings.
@@ -460,13 +459,13 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
     }
   }
   if (noTerminal) findings.push({ code: "no_vent_terminal", severity: "warning", elementId: system.id, message: `${system.name} has a piece with no open end to the air (a vent through the roof); its developed length is counted from its highest pipe. Run it through the roof or to a vent stack.` });
-  // A valve ends the sizing path, but its installation is not checked here: unknown must not read as a pass.
+  // Report each valve once, even when a different endpoint sets the developed length.
   const basis = ipcCite(ipc, "vent_length");
   for (const [valveId, mark] of [...valveEnds].sort((a, b) => a[0].localeCompare(b[0]))) {
-    findings.push({ code: "aav_not_verified", severity: "info", elementId: valveId, message: `${mark} is an air admittance valve. This sizing counts it as the end of the vent but does not check its installation: its listing, its height above the drain it vents, and an accessible, ventilated location. Check it against ${basis.code} ${basis.edition} Section 918.` });
+    findings.push({ code: "aav_not_verified", severity: "info", elementId: valveId, message: `${mark} is an air admittance valve. This sizing does not check its installation (listing, height above the drain, access and ventilation) and cannot confirm a vent to the outdoors. Check it against ${basis.code} ${basis.edition} Section 918.` });
   }
-  if (valveEnds.size > 0 && !anyOpenAir) {
-    findings.push({ code: "no_vent_to_open_air", severity: "warning", elementId: system.id, message: `${system.name} ends only at air admittance valves, with no vent to the outdoors. A drainage system needs at least one vent to the open air (${basis.code} ${basis.edition} Section 918); run a vent through the roof, or confirm another vent system serves these drains.` });
+  if (valveEnds.size > 0 && !hasOtherEndpoint) {
+    findings.push({ code: "no_vent_to_open_air", severity: "warning", elementId: system.id, message: `The only vent endpoints identified on ${system.name} are air admittance valves. Confirm that at least one vent serving these drains opens to the outdoors (${basis.code} ${basis.edition} Section 918).` });
   }
   steps.push({ label: "Vented", detail: `${round(totalVented, 2)} DFU. The longest developed length is ${round(longest, 1)} ft from the farthest vent connection to the sizing endpoint (906.3).`, cite: [ipcCite(ipc, "vent_length")] });
   if (anyStack) steps.push({ label: "Stack vents and vent stacks", detail: "Table 906.1 by the stack's size, the units vented and the developed length; at least half the stack and 1-1/4 in.", cite: [ipcCite(ipc, "vent_stack")] });
