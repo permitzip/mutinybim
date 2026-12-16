@@ -196,7 +196,7 @@ describe("a drain laid at the nominal slope is sized at that slope's column (#11
 
 describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
   /** A 3 in. stack from Level 3 down to a 3 in. then 4 in. building drain, with one typical load point on a 3 in. branch at Level 2 and one at Level 3. */
-  const riser = (ctx: ScriptContext, template: Parameters<typeof building.loadTemplate>[1]) => {
+  const riser = (ctx: ScriptContext, template: Parameters<typeof building.loadTemplate>[1], apply = false) => {
     building.loadTemplate(ctx, template);
     const drain = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(inch(4), "pvc"), system: SAN, height: ft(-3), slope: { rise: inch(0.125), per: ft(1) }, flow: "with_points", points: [{ x: ft(0), y: ft(10) }, { x: ft(-10), y: ft(10) }] });
     plumbing.setSystemDesign(ctx, SAN.id, { slopes: SLOPES });
@@ -208,7 +208,7 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
       [3, ft(19)] as const,
     ].map(([piece, height]) => routes.branch(ctx, { level: "L1", domain: "pipe", size: routes.pipe(inch(3), "pvc"), system: SAN, trunk: stack.segment(piece), height, slope: { rise: inch(0.25), per: ft(1) }, points: [{ x: ft(10), y: ft(10) }, { x: ft(16), y: ft(10) }] }));
     building.placeTemplateLoads(ctx, { template: template.key, instances: branches.map((b, i) => ({ id: `lp-bath-${i + 2}`, anchor: { kind: "run_end", hostId: b.segment(1), port: "end" }, service: "sanitary", mark: `UNIT-${i + 2}01` })) });
-    report(ctx, "san", plumbing.sizeSystem(ctx, { system: SAN.id, plumbingEdition: "2021" }));
+    report(ctx, "san", plumbing.sizeSystem(ctx, { system: SAN.id, plumbingEdition: "2021", apply }));
   };
   const drainsOf = (model: ModelState) => elementsOfKind(model.elements, "run_segment").filter((s) => s.systemId === SAN.id);
   const sizesOf = (sized: Sized, model: ModelState) => {
@@ -255,8 +255,11 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
 
   it("a typical load that doesn't say whether it holds a water closet is warned about, and the sheet doesn't pass it", async () => {
     // 5 DFU labelled "Closet", waste size in millimetres: neither the name nor the size can be read.
-    const { output, model } = await exec((ctx) => riser(ctx, { key: "BAD-GROUP", name: "Typical group", items: [{ label: "Closet", service: "sanitary", values: { dfu: 5, sizes: { w: "DN80" } } }] }));
+    const { output, model } = await exec((ctx) => riser(ctx, { key: "BAD-GROUP", name: "Typical group", items: [{ label: "Closet", service: "sanitary", values: { dfu: 5, sizes: { w: "DN80" } } }] }, true));
     const sized = reported<Sized>(output, "san");
+    expect(sized.proposals.filter((p) => p.change === "down").map((p) => [p.segmentId, p.proposedIn])).toEqual([]);
+    expect(sized.appliedCount).toBe(0);
+    expect(sized.proposals).toEqual([]);
     const asked = sized.issues.filter((i) => /carries 5 DFU but doesn't say whether it includes a water closet/.test(i.message));
     expect(asked.map((i) => [i.severity, i.elementIds]).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
       ["warning", ["lp-bath-2"]],
@@ -264,7 +267,7 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
     ]);
     const sheet = placeCalcSheet(withPlumbingCode(model), "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
     if ("refused" in sheet) throw new Error(sheet.refused);
-    expect(sheet.evaluation.values).toMatchObject({ dfu: 10, typical_units: 2, not_checked: 2, passes: 0 });
+    expect(sheet.evaluation.values).toMatchObject({ dfu: 10, typical_units: 2, drains: 0, not_checked: 2 + drainsOf(model).length + 1, passes: 0 });
     // Control: the same load that writes its 3 in. connection raises no such warning (the first case above).
     const good = await exec((ctx) => riser(ctx, { key: "SAN-BATH-GROUP", name: "Typical bath group", items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } }] }));
     expect(reported<Sized>(good.output, "san").issues.filter((i) => /doesn't say whether it includes a water closet/.test(i.message))).toEqual([]);

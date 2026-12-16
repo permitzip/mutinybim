@@ -1,7 +1,7 @@
-import { elementsOfKind, loadPointSystemKind, outfallOf, pipeSegmentOf, runEndOf, type MepSystem, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, loadPointSystemKind, pipeSegmentOf, runEndOf, type MepSystem, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { ipcEdition, nominalLabel } from "@permitzip/bim-calc";
-import { sizePipeSystem } from "../calc/plumbing/system-sizing";
+import { isUnknownDrainLoad, sizePipeSystem } from "../calc/plumbing/system-sizing";
 import { adoptedPlumbingCode } from "./outfall-audit";
 
 /**
@@ -42,9 +42,11 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
   const adopted = adoptedPlumbingCode(model);
   if (!adopted) return { refused: "Record the project's plumbing code in the Code Study first: this sheet sizes by the adopted code and names it" };
   const named = `${adopted.code} ${adopted.edition}`.trim();
-  const virginia = /virginia|\bVPC\b/i.test(named);
-  const ipcFamily = virginia || /\bIPC\b|international plumbing code/i.test(named);
-  if (!ipcFamily || !/\b2021\b/.test(named)) {
+  // Match a complete supported title. A separate edition must agree with any year in that title.
+  const title = /^(?:(2021)\s+)?(IPC|International Plumbing Code|VPC|Virginia Plumbing Code)(?:\s+(2021))?$/i.exec(adopted.code);
+  const virginia = title?.[2]?.toUpperCase().startsWith("V") ?? false;
+  const edition = adopted.edition || title?.[1] || title?.[3];
+  if (!title || edition !== "2021" || (title[1] && title[3])) {
     return { refused: `This project's plumbing code is ${adopted.edition && !adopted.code.includes(adopted.edition) ? named : adopted.code}; this sheet holds the 2021 IPC drain tables only, so it can't size by that code` };
   }
   const codeLabel = adopted.edition && !adopted.code.includes(adopted.edition) ? named : adopted.code;
@@ -63,11 +65,7 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
   const level = sizing.findings.filter((f) => f.code === "level_drain" && f.severity === "error");
   const beyond = sizing.findings.filter((f) => f.code === "no_size_fits" && f.severity === "error");
   // Not checked: a load the walk couldn't read (an outfall receives, it isn't a load), a drain left unsized, or nothing sized at all.
-  const unknownLoads = sizing.findings.filter((f) => {
-    if (f.code !== "walk" || f.severity !== "warning") return false;
-    const el = f.elementId ? model.elements[f.elementId] : undefined;
-    return !(el && outfallOf(el, model.elements));
-  });
+  const unknownLoads = sizing.findings.filter((f) => isUnknownDrainLoad(model, f));
   const unsized = sizing.findings.filter((f) => f.severity === "warning" && (f.code === "no_size_fits" || f.code === "not_sized_here"));
   const notChecked = unknownLoads.length + unsized.length + (sizing.proposals.length === 0 ? 1 : 0);
   const notCheckedBasis = [

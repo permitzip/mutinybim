@@ -98,6 +98,40 @@ describe("Showcase sanitary system", () => {
     }
   });
 
+  it.each(["West Virginia Plumbing Code 2021", "IPC 2024"])("refuses unrelated or conflicting adoption %s with edition 2021", (value) => {
+    const study = elementsOfKind(model.elements, "determination").find((d) => d.determination?.key === "code_of_record.plumbing");
+    if (!study?.determination) throw new Error("Showcase records no plumbing code");
+    const other = { ...study, determination: { ...study.determination, value, edition: "2021" } };
+    const result = sanitarySizingSpec({ ...model, elements: { ...model.elements, [study.id]: other } }, { subjectId: asElementId("sys-san") });
+    expect("refused" in result).toBe(true);
+  });
+
+  it.each(["VPC", "2021 Virginia Plumbing Code", "International Plumbing Code 2021"])("recognizes %s with edition 2021", (value) => {
+    const study = model.elements["det-code-plumbing"];
+    if (study?.kind !== "determination" || !study.determination) throw new Error("Showcase records no plumbing code");
+    const other = { ...study, determination: { ...study.determination, value, edition: "2021" } };
+    const result = sanitarySizingSpec({ ...model, elements: { ...model.elements, [study.id]: other } }, { subjectId: asElementId("sys-san") });
+    expect("refused" in result).toBe(false);
+  });
+
+  it("withholds a drain without a matching catalog product and marks P-102 incomplete", () => {
+    const seg = elementsOfKind(model.elements, "run_segment").find((s) => s.id.startsWith("san-stack-"));
+    if (!seg || seg.size.shape !== "pipe") throw new Error("Missing sanitary stack");
+    const unlisted = { ...seg, size: { ...seg.size, spec: "missing-product" } };
+    const changed = { ...model, elements: { ...model.elements, [seg.id]: unlisted } };
+    const r = builtinCalcRegistry().run({ calc: "plumbing.size_system", inputs: { system_id: "sys-san" }, model: changed, plumbingEdition: "2021" });
+    if (!r.ok) throw new Error(r.reason);
+    const sizing = r.run.detail as PipeSystemSizing;
+    expect(sizing.proposals.some((p) => p.segmentId === seg.id)).toBe(false);
+    expect(sizing.findings.some((f) => f.elementId === seg.id && f.code === "not_sized_here")).toBe(true);
+    const spec = sanitarySizingSpec(changed, { subjectId: asElementId("sys-san") });
+    if ("refused" in spec) throw new Error(spec.refused);
+    const evaluated = evaluateCalcSheet(changed, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in evaluated) throw new Error(evaluated.refused);
+    expect(evaluated.values.not_checked).toBeGreaterThan(0);
+    expect(evaluated.values.passes).toBe(0);
+  });
+
   it("a fixture whose fixture units can't be read fails the sheet: its drain is reported, not sized as 0 DFU", () => {
     // The kitchenette sink's part type goes missing, so the walk can read no drainage fixture units for it.
     const sink = elementsOfKind(model.elements, "part").find((p) => p.mark === "KS-1");
@@ -109,7 +143,12 @@ describe("Showcase sanitary system", () => {
     expect(sizing.findings.filter((f) => f.code === "walk" && f.elementId === sink.id)).toHaveLength(1);
     const unsized = sizing.findings.filter((f) => f.code === "not_sized_here");
     expect(unsized.length).toBeGreaterThan(0);
-    expect(unsized.every((f) => f.severity === "warning" && /drains a fixture with no drainage fixture units, so it isn't sized/.test(f.message))).toBe(true);
+    expect(unsized.every((f) => f.severity === "warning")).toBe(true);
+    expect(unsized.some((f) => /drains a fixture with no drainage fixture units, so it isn't sized/.test(f.message))).toBe(true);
+    // The branch meets known loads downstream. Leave that common run alone, but size the unaffected stack.
+    const shared = size().sizing.proposals.filter((p) => parseFloat(p.carries) > 2);
+    expect(unsized.some((f) => shared.some((p) => p.segmentId === f.elementId) && /upstream load/.test(f.message))).toBe(true);
+    expect(sizing.proposals.some((p) => p.segmentId.startsWith("san-stack-"))).toBe(true);
     // None of those drains is proposed a size, up or down.
     expect(sizing.proposals.filter((p) => unsized.some((f) => f.elementId === p.segmentId))).toEqual([]);
 

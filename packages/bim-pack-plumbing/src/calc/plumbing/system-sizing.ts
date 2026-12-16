@@ -1,4 +1,4 @@
-import { connectionSizeIn, elementsOfKind, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
+import { connectionSizeIn, elementsOfKind, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
 import { resolvePlumbingCodeRulesFromEntry, sizingInputs } from "../../routing/pipe/plumbing-settings";
 import {
   branchCappedFlow,
@@ -688,6 +688,13 @@ function drainSize(role: PipeSizingRole, dfu: number, slope: number | null, clos
   return TABLE_710_1_2.find((r) => r.branch >= dfu && (slope === null || slopeMeets(slope, required(r.nominalIn))))?.nominalIn ?? null;
 }
 
+/** Outfalls receive flow. A missing fixture-unit value there is not an unread load. */
+export function isUnknownDrainLoad(model: Pick<ModelState, "elements">, finding: PipeSizingFinding): boolean {
+  if (finding.code !== "walk" || finding.severity !== "warning") return false;
+  const el = finding.elementId ? model.elements[finding.elementId] : undefined;
+  return !(el && outfallOf(el, model.elements));
+}
+
 function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: ReturnType<typeof systemSizingMode>): SizingOutcome {
   const findings: PipeSizingFinding[] = [];
   const steps: CalcStep[] = [];
@@ -708,7 +715,7 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
   };
   const pieces = walks(model, system, findings);
   // Where the walk warned (a fixture with no drainage fixture units): what drains from there is unknown, not zero.
-  const unknownLoadAt = new Set(findings.filter((f) => f.code === "walk" && f.severity === "warning" && f.elementId !== null).map((f) => f.elementId as string));
+  const unknownLoadAt = new Set(findings.filter((f) => f.elementId !== null && isUnknownDrainLoad(model, f)).map((f) => f.elementId as string));
   for (const lw of pieces) {
     const order = lw.walk.order;
     const kids = (n: string) => lw.walk.children.get(n) ?? [];
@@ -717,7 +724,7 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
     const closetBelow = new Map<string, boolean>();
     // The largest waste connection a typical load point upstream writes (in.): the drain it shares is never smaller (704.2).
     const wasteBelow = new Map<string, number>();
-    // Nodes with a fixture upstream whose load the walk couldn't read (no drainage fixture units): its 0 is unknown, not nothing.
+    // An unread load or connection invalidates the shared path to the outfall, even alongside known loads.
     const unknownBelow = new Set<string>();
     for (let i = order.length - 1; i >= 0; i--) {
       const n = order[i];
@@ -728,7 +735,8 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       // language, "DN80"): the 3 in. floor can't be read from it, so say so instead of sizing it silently by fixture units alone.
       const ownDfu = lw.own.get(n) ?? 0;
       if (drains.typical && ownDfu >= TYPICAL_LOAD_CLOSET_DFU && drains.wasteIn <= 0 && !drains.names.some((name) => WATER_CLOSET.test(name))) {
-        findings.push({ code: "walk", severity: "warning", elementId: drains.typical.id, message: `${drains.typical.label} carries ${round(ownDfu, 2)} DFU but doesn't say whether it includes a water closet: its drains are sized by fixture units alone. Name the water closet on it or give its waste connection in inches (sizes.w: '3"'), so no drain below it is sized under 3 in.` });
+        unknownBelow.add(n);
+        findings.push({ code: "walk", severity: "warning", elementId: drains.typical.id, message: `${drains.typical.label} carries ${round(ownDfu, 2)} DFU but doesn't say whether it includes a water closet: its drains are left as drawn. Name the water closet on it or give its waste connection in inches (sizes.w: '3"'), so no drain below it is sized under 3 in.` });
       }
       if (unknownLoadAt.has(n.includes("#") ? pipeNodeId(n) : n)) unknownBelow.add(n);
       else if (kids(n).some((k) => unknownBelow.has(k))) unknownBelow.add(n);
@@ -769,9 +777,9 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
         findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (the model's built-in ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's slopes from Table 704.1 to size them at the code's minimum.` });
       }
       const carries = `${round(dfu, 2)} DFU${slope !== null ? ` at ${round(slope, 3)} in/ft` : ""}`;
-      if (dfu <= 0 && kids(n).some((k) => unknownBelow.has(k))) {
-        // It reads 0 DFU only because a fixture on it has no fixture units: unknown is not sized, and not passed over in silence.
-        findings.push({ code: "not_sized_here", severity: "warning", elementId: seg.id, message: `The ${label} drains a fixture with no drainage fixture units, so it isn't sized. Give the fixture its fixture units, then size again.` });
+      if (unknownBelow.has(n)) {
+        const reason = dfu <= 0 ? "drains a fixture with no drainage fixture units" : "has an upstream load or waste connection that could not be checked";
+        findings.push({ code: "not_sized_here", severity: "warning", elementId: seg.id, message: `The ${label} ${reason}, so it isn't sized. Check the fixture units and waste connections, then size again.` });
         continue;
       }
       if (sizeIn === null) {
@@ -804,7 +812,11 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       if (!seg) continue;
       let inches = finalIn.get(n) ?? own.inches;
       const spec = seg.size.shape === "pipe" ? specOfSize(seg.size) : null;
-      const listed = spec ? [...spec.sizes].map((s) => s.nominalIn).sort((a, b) => a - b).find((s) => s >= inches - 1e-9) : inches;
+      if (!spec) {
+        findings.push({ code: "not_sized_here", severity: "warning", elementId: seg.id, message: `The ${labelOf(model, seg)} has no matching pipe product. Select a listed product before sizing it.` });
+        continue;
+      }
+      const listed = [...spec.sizes].map((s) => s.nominalIn).sort((a, b) => a - b).find((s) => s >= inches - 1e-9);
       if (listed === undefined) {
         findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `${spec?.name ?? "This pipe"} doesn't come as large as ${nominalLabel(inches)}" (the ${labelOf(model, seg)})` });
         continue;
