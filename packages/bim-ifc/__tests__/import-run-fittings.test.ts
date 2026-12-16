@@ -475,6 +475,40 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     expect(runIssues(landed.model)).toEqual([]);
   });
 
+  it("leaves a fitting linked when two opposed pipes share a single source opening", async () => {
+    const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
+    const tee = ofKind(Object.values(model.elements), "run_fitting").find((f) => f.family === "dwv.double_sanitary_tee");
+    if (!tee) throw new Error("missing double sanitary tee");
+    const { text, report } = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
+    const read = readIfcSource(text, READ);
+    const product = read.products.find((p) => p.sourceId === report.globalIds[tee.id]);
+    const a = product?.ports.find((p) => p.name === "branch");
+    const b = product?.ports.find((p) => p.name === "branch_2");
+    if (!a || !b || a.connectedTo.length !== 1 || b.connectedTo.length !== 1) throw new Error("missing branch connections");
+    const control = planIfcImport(read, { model: empty(), ...PLAN });
+    expect(twins(model, report.globalIds, control).twin(tee.id)).toMatchObject({ family: tee.family });
+
+    // Keep both pipes and all positions. Move the second join onto the first opening at both ends.
+    const products = read.products.map((p) => ({
+      ...p,
+      ports: p.ports.filter((port) => port.id !== b.id).map((port) => ({
+        ...port,
+        connectedTo: port.id === a.id ? [...a.connectedTo, ...b.connectedTo] : port.connectedTo.map((id) => id === b.id ? a.id : id),
+      })),
+    }));
+    const plan = planIfcImport({ ...read, products }, { model: empty(), ...PLAN });
+    const { twin } = twins(model, report.globalIds, plan);
+    expect(twin(tee.id)).toBeUndefined();
+    expect(JSON.stringify(fittingLine(plan))).toContain("one of its openings joins more than one thing");
+    for (const port of tee.ports) {
+      const link = port.link;
+      const leg = link && twin(link.elementId);
+      if (!link || leg?.kind !== "run_segment") throw new Error("missing branch pipe");
+      expect(leg.links[link.port === "start" ? "start" : "end"]).toBeUndefined();
+    }
+    expectLinksMutual(plan.records);
+  });
+
   it("leaves perpendicular coincident pipe branches linked instead of inventing an opposite outlet", async () => {
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const fitting = ofKind(Object.values(model.elements), "run_fitting").find((f) => f.family === "dwv.double_sanitary_tee");

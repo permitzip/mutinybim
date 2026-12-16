@@ -1081,6 +1081,8 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const sides: Array<{ readonly meeting: RunMeeting; readonly s: number }> = [];
   const ends: Array<{ readonly port: ImportPort; readonly meeting: RunMeeting }> = [];
   for (const port of p.ports) {
+    // Opposed pipes need separate openings, even when both meet at one point.
+    if (port.connectedTo.length > 1) return fail("one of its openings joins more than one thing");
     for (const far of ctx.joinedTo(port)) {
       const meeting = runMeeting(ctx, level, port, far);
       if (typeof meeting === "string") return fail(meeting);
