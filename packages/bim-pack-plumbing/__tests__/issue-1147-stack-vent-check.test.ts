@@ -13,7 +13,7 @@
  * undersized stack vent.
  */
 import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamDef, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
-import { checkStackVenting, checkTrapVenting } from "../src/checks/venting";
+import { checkCircuitVenting, checkStackVenting, checkTrapVenting } from "../src/checks/venting";
 import { projectPlumbingSettings } from "../src/routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "../src/routing/pipe/plumbing-settings";
 import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
@@ -206,6 +206,37 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     const findings = checkStackVenting(b.head);
     expect(findings.map((f) => f.code)).toEqual(["stack_vent_over_dfu"]);
     expect(findings[0]!.message).toContain("carries 5 DFU");
+  });
+
+  it.each(["circuit", "island"])("the %s tag cannot borrow the vent of another branch 300 mm away", (method) => {
+    // KS-1's branch runs at x = 0 and z = 2 ft. A separate sink and drain run parallel to it.
+    const b = overloadedTwoInchStack(method);
+    const x = 300;
+    const y = 3 * FT;
+    b.ok({ type: "place_part", partId: "other", typeId: "pt-other", partType: fixtureType("Sink", 2, 1.5, FT / 2), levelId: "lvl-1", position: { x, y }, offsetMm: 1.5 * FT, rotationDeg: 0, mark: "OTHER", values: {} });
+    b.ok({ type: "route_run", idPrefix: "other-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: FT, system: SAN, from: { kind: "part", partId: "other", connectorId: "waste" }, points: [{ x, y }, { x, y: 0 }] });
+    // Its own vent connector is at the same elevation as KS-1's branch.
+    b.ok({ type: "route_run", idPrefix: "other-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: 6 * FT, system: VENT, from: { kind: "part", partId: "other", connectorId: "v" }, points: [{ x, y }] });
+    const findings = checkStackVenting(b.head);
+    expect(findings.map((f) => f.code)).toEqual(["stack_vent_over_dfu"]);
+    expect(findings[0]!.message).toContain("carries 5 DFU");
+    expect(checkCircuitVenting(b.head).filter((f) => f.code === "circuit_vent_undersized")).toEqual([]);
+    // Connecting a vent to KS-1 itself removes its 2 DFU, leaving 3 on the stack vent.
+    b.ok({ type: "route_run", idPrefix: "ks-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: 6 * FT, system: VENT, from: { kind: "part", partId: "ks-1", connectorId: "v" }, points: [{ x: 0, y: 4 * FT }] });
+    expect(stackCodes(b.head)).toEqual([]);
+  });
+
+  it.each(["circuit", "island"])("the %s vent foot must land on the fixture's branch, not a parallel drain", (method) => {
+    // At x = 50 the two drains are equidistant. At x = 60 both are within the drawing
+    // tolerance, but the neighbour is closer. A foot 300 mm above the drain misses it.
+    for (const [otherX, x, dz, serves] of [[300, 300, 0, false], [100, 50, 0, false], [100, 60, 0, false], [300, 0, 300, false], [300, 0, 0, true]] as const) {
+      const b = overloadedTwoInchStack(method);
+      b.ok({ type: "route_run", idPrefix: "other-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 2 * FT, system: SAN, points: [{ x: otherX, y: 4 * FT }, { x: otherX, y: 0 }] });
+      b.ok({ type: "route_run", idPrefix: "cv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 2 * FT + dz, system: VENT, points: [{ x, y: 3 * FT, elevationMm: 2 * FT + dz }, { x, y: 3 * FT, elevationMm: 6 * FT }] });
+      const findings = checkStackVenting(b.head);
+      expect(findings.map((f) => f.code)).toEqual(serves ? [] : ["stack_vent_over_dfu"]);
+      if (!serves) expect(findings[0]!.message).toContain("carries 5 DFU");
+    }
   });
 
   it("a circuit-tagged battery counts as vented only with a circuit vent on its branch (IPC 914.2)", () => {

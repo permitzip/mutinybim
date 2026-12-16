@@ -267,18 +267,22 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
     }
     b.ok({ type: "connect_into", from: wcIds, into: hostSeg.id, idPrefix: "cwc" });
 
-    // Single circuit vent between the two most upstream fixtures, undersized at 1.5" (< 2" min) and no relief vent!
+    // Place the undersized circuit vent between the first two fixture connections, on the
+    // pitched branch. Its starting elevation at x = 44 ft would leave a 121 mm gap here.
+    const ventX = 6 * FT;
+    const along = (ventX - hostSeg.start.x) / (hostSeg.end.x - hostSeg.start.x);
+    const ventZ = hostSeg.start.z + along * (hostSeg.end.z - hostSeg.start.z);
     b.ok({
       type: "route_run",
       idPrefix: "cv-1",
       levelId: "lvl-1",
       domain: "pipe",
       size: PVC(1.5),
-      elevationMm: -1000,
+      elevationMm: ventZ,
       system: VENT,
       points: [
-        { x: 6 * FT, y: 0, elevationMm: -1000 },
-        { x: 6 * FT, y: 0, elevationMm: 10 * FT },
+        { x: ventX, y: 0, elevationMm: ventZ },
+        { x: ventX, y: 0, elevationMm: 10 * FT },
       ],
     });
     // Tag the circuit vent segment label so circuit venting check identifies it explicitly

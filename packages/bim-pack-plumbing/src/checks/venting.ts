@@ -18,6 +18,7 @@ import {
   type PartTypeDefinition,
   type RunSegment,
 } from "@permitzip/bim-kernel";
+import { ventPipeIndex } from "./vent-pipe-index";
 import { isCleanoutFitting, isCleanoutPart } from "../drainage/cleanouts";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
@@ -140,6 +141,7 @@ function isVentSegment(els: Elements, el: BimElement | undefined): el is RunSegm
 interface VentEnds {
   /** Every vent pipe, in model order. */
   readonly segs: readonly RunSegment[];
+  readonly byId: ReadonlyMap<string, number>;
   /** Pipe ends by plan cell: the pipe's place in `segs`, and the end's world position. */
   readonly cells: ReadonlyMap<string, readonly { readonly at: number; readonly x: number; readonly y: number; readonly z: number }[]>;
   /** Vent pipes linked to a part at either end, by the part's id. */
@@ -154,13 +156,12 @@ const ventEndsCache = new WeakMap<object, VentEnds>();
 function ventEndsOf(els: Elements): VentEnds {
   const hit = ventEndsCache.get(els);
   if (hit) return hit;
-  const segs: RunSegment[] = [];
+  const segs = ventPipeIndex(els).vents;
+  const byId = new Map<string, number>();
   const cells = new Map<string, { at: number; x: number; y: number; z: number }[]>();
   const byPart = new Map<string, number[]>();
-  for (const seg of elementsOfKind(els, "run_segment")) {
-    if (!isVentSegment(els, seg)) continue;
-    const at = segs.length;
-    segs.push(seg);
+  for (const [at, seg] of segs.entries()) {
+    byId.set(seg.id, at);
     for (const end of ["start", "end"] as const) {
       const p = seg[end];
       const key = `${Math.floor(p.x / VENT_END_CELL_MM)}:${Math.floor(p.y / VENT_END_CELL_MM)}`;
@@ -180,7 +181,7 @@ function ventEndsOf(els: Elements): VentEnds {
   for (const lp of elementsOfKind(els, "load_point")) {
     if (lp.attachedPartId && !loadOfPart.has(lp.attachedPartId)) loadOfPart.set(lp.attachedPartId, lp);
   }
-  const index: VentEnds = { segs, cells, byPart, loadOfPart };
+  const index: VentEnds = { segs, byId, cells, byPart, loadOfPart };
   ventEndsCache.set(els, index);
   return index;
 }
@@ -394,7 +395,7 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
 
     if (branchSegs.length === 0) continue;
     const fixtures = [...fixtureParts.values()];
-    // Also discover any vent segments tapping a fixture's vent connector or starting directly on this horizontal branch (within 600 mm).
+    // Also discover any vent segments tapping a fixture's vent connector or starting directly on this horizontal branch.
     const ventEnds = ventEndsOf(els);
     const found = new Set<number>();
     for (const f of fixtures) for (const at of ventEnds.byPart.get(f.id) ?? []) found.add(at);
@@ -823,27 +824,16 @@ function stackVentsOf(els: Elements, ids: ReadonlySet<string>, stackSegs: readon
   return out;
 }
 
-/** How near (mm, in plan and in height) a vent pipe's end must be to a horizontal branch to vent it, as a branch or circuit vent. */
-const BRANCH_VENT_REACH_MM = 600;
-
-/**
- * The vent pipes (places in the vent-end index) with an end on a horizontal drainage branch: within
- * BRANCH_VENT_REACH_MM of one of its segments in plan and of its height. The circuit check finds a
- * battery's vents this way, and the stack check credits a circuit or island declaration by the same test.
- */
+/** Joined vents are found by walking the links. For unlinked ends, use the same unique
+ * 3D drain tap as the layout check, never the vent of a nearby fixture or parallel branch. */
 function ventEndsAtBranch(els: Elements, branchSegs: readonly RunSegment[]): Set<number> {
-  const ventEnds = ventEndsOf(els);
+  const { tapsOnDrain } = ventPipeIndex(els);
+  const { byId } = ventEndsOf(els);
   const found = new Set<number>();
-  for (const bs of branchSegs) {
-    const bz = worldZ(els, bs.levelId, bs.start.z);
-    const ax = bs.end.x - bs.start.x;
-    const ay = bs.end.y - bs.start.y;
-    const l2 = ax * ax + ay * ay;
-    if (l2 < 1) continue;
-    for (const p of ventEndsNear(ventEnds, Math.min(bs.start.x, bs.end.x), Math.min(bs.start.y, bs.end.y), Math.max(bs.start.x, bs.end.x), Math.max(bs.start.y, bs.end.y), BRANCH_VENT_REACH_MM)) {
-      if (found.has(p.at) || Math.abs(p.z - bz) > BRANCH_VENT_REACH_MM) continue;
-      const t = Math.max(0, Math.min(1, ((p.x - bs.start.x) * ax + (p.y - bs.start.y) * ay) / l2));
-      if (Math.hypot(p.x - (bs.start.x + t * ax), p.y - (bs.start.y + t * ay)) <= BRANCH_VENT_REACH_MM) found.add(p.at);
+  for (const seg of branchSegs) {
+    for (const tap of tapsOnDrain.get(seg.id) ?? []) {
+      const at = byId.get(tap.ventSegId);
+      if (at !== undefined) found.add(at);
     }
   }
   return found;
