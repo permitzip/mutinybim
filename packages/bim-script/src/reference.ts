@@ -1321,11 +1321,12 @@ export interface KitNamespaceQueryResult {
   readonly read_more?: string;
 }
 
-/** Keep long explanations with the full topic while listing every function by name. */
-function compactSummary(summary: string): string {
+/** Namespace listings are discovery aids. Keep whole sentences in a long
+ * preview, signal omissions and keep the full text for ranking and topic lookup. */
+function namespacePreview(summary: string): string {
   if (summary.length <= 240) return summary;
-  const end = summary.indexOf(". ");
-  return end > 0 ? summary.slice(0, end + 1) + " …" : summary;
+  const sentence = summary.match(/^.{1,238}[.!?](?=\s)/u);
+  return sentence ? sentence[0] + " …" : summary;
 }
 
 /**
@@ -1397,7 +1398,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
   const functions = compact
     ? matchedFns.map((e): KitNamespaceFunctionCompact => ({
         name: e.name,
-        summary: compactSummary(e.summary),
+        summary: namespacePreview(e.summary),
       }))
     : matchedFns.map((e): KitNamespaceFunctionFull => ({
         name: e.name,
@@ -1410,7 +1411,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
       ? matchedRecipes.map((r): KitNamespaceRecipeCompact => ({
           name: r.name,
           task: r.task,
-          summary: r.summary,
+          summary: namespacePreview(r.summary),
         }))
       : matchedRecipes.map((r): KitNamespaceRecipeFull => ({
           name: r.name,
