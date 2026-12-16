@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { asElementId, canonicalJson, resolveField, withUpgradePolicy, type ConduitType, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson, renderFieldBlock, resolveField, withUpgradePolicy, type ConduitType, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, activeLintRules } from "@permitzip/bim-lint";
-import { feederTypeByMark } from "../src/fields/feeder-types";
+import { feederTypeByMark, feederTypeRows } from "../src/fields/feeder-types";
 import { feederTypeField } from "../src/fields/electrical-resolver";
 import type { FeederTypeEntry } from "../src/catalog";
 import { referenceDistribution, type Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
@@ -75,6 +75,33 @@ describe("project feeder raceway coordination", () => {
     expect(feederTypeByMark(b.head.elements, "Custom")?.conductors).toEqual(F225.conductors);
     storedLink(b, "f-t1", { adapter: "other" });
     expect(feederTypeByMark(b.head.elements, "Custom")).toBeNull();
+  });
+
+  it("ignores a malformed mark without reviving the legacy catalog dependency", () => {
+    const b = site();
+    const electrical = { feederType: 225, ratingA: 200, extension: "keep" };
+    withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "f-h1", design: { electrical } }));
+    const deps = renderFieldBlock(b.head, { subjectId: asElementId("mdp"), template: "{name}" }).dependsOn;
+    expect(deps).toContain("f-h1");
+    expect(deps).toContain("etype:feeder:F100T");
+    expect(deps).not.toContain("etype:feeder:F225");
+    expect(resolveField(b.head.elements, "f-h1", "type.conduit").text).toBe("");
+    expect(resolveField(b.head.elements, "h1", "supply.feeder_type").text).toBe("");
+    expect(resolveField(b.head.elements, "h1", "supply.breaker_a").value).toBe(200);
+    expect(check(b.head, 2).find((f) => f.elementIds.includes("f-h1"))?.message).toContain("Cannot verify");
+    expect(b.el("f-h1")).toMatchObject({ electrical: { feederType: "F225" }, design: { electrical } });
+  });
+
+  it("uses the catalog spelling for a mixed-case active type and collects its dependency", () => {
+    const b = site();
+    storedLink(b, "f-t1", { design: { electrical: { feederType: " f225 " } } });
+    const rows = feederTypeRows(b.head.elements);
+    expect(rows.map((r) => [r.mark, r.feederIds])).toEqual([["F225", ["f-h1", "f-t1"]]]);
+    expect(resolveField(b.head.elements, "f-t1", "type.conduit").text).toBe("2 in EMT");
+    const deps = renderFieldBlock(b.head, { subjectId: asElementId("mdp"), template: "{name}" }).dependsOn;
+    expect(deps).toContain("etype:feeder:F225");
+    expect(deps).not.toContain("etype:feeder:F100T");
+    expect(check(b.head, 2).find((f) => f.elementIds.includes("f-t1"))?.message).toContain("No raceway linked");
   });
 
   it("uses explicit IDs even with identical marks and geometry, and checks every shared segment", () => {

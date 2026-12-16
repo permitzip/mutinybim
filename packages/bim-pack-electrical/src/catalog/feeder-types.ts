@@ -134,15 +134,35 @@ export interface LinkConstruction {
   readonly missingFeederType: string | null;
 }
 
-/** Electrical adapter data supersedes the original link fields, even when a value has been cleared. */
-export function electricalLinkDesign(link: ServiceLink): ElectricalLinkDesign | undefined {
-  if (linkAdapterId(link) !== "electrical") return undefined;
-  return linkDesign(link, "electrical") as ElectricalLinkDesign | undefined;
+/** Electrical adapter data supersedes the original fields, including after a clear.
+ * Load estimates can also supply just a design, without a stored link. */
+export function electricalLinkDesign(link: ServiceLink | Pick<ServiceLink, "electrical" | "design">): ElectricalLinkDesign | undefined {
+  if ("trade" in link && linkAdapterId(link) !== "electrical") return undefined;
+  const raw = linkDesign(link, "electrical");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  // Adapter records are open. Ignore unreadable values independently so an invalid
+  // mark cannot reach catalogKey or hide an otherwise valid breaker and conductors.
+  const e = raw as ElectricalLinkDesign;
+  const mark = e.feederType;
+  const cls = e.loadClass;
+  const validMark = mark === undefined || (typeof mark === "string" && mark.trim() !== "");
+  const validClass = cls === undefined || typeof cls === "string";
+  const validRating = e.ratingA === undefined || Number.isFinite(e.ratingA);
+  const validFrame = e.frameA === undefined || Number.isFinite(e.frameA);
+  const validLength = e.lengthFt === undefined || Number.isFinite(e.lengthFt);
+  if (validMark && validClass && validRating && validFrame && validLength) return e;
+  const clean = { ...e };
+  if (!validMark) delete clean.feederType;
+  if (!validClass) delete clean.loadClass;
+  if (!validRating) delete clean.ratingA;
+  if (!validFrame) delete clean.frameA;
+  if (!validLength) delete clean.lengthFt;
+  return clean;
 }
 
 export function linkConstruction(elements: Elements, link: ServiceLink): LinkConstruction {
   const e = electricalLinkDesign(link);
-  const mark = typeof e?.feederType === "string" ? e.feederType : null;
+  const mark = e?.feederType ?? null;
   const ft = mark ? feederTypeOf(elements, mark) : null;
   const own = e?.conductors ?? null;
   return {
@@ -159,7 +179,7 @@ function feedersNaming(elements: Elements, key: string): CatalogEntryUse[] {
   for (const el of elementValues(elements)) {
     if (el.kind !== "service_link") continue;
     const mark = electricalLinkDesign(el)?.feederType;
-    if (typeof mark === "string" && catalogKey(mark) === key) out.push({ id: el.id, name: serviceLinkName(elements, el) });
+    if (mark && catalogKey(mark) === key) out.push({ id: el.id, name: serviceLinkName(elements, el) });
   }
   return out;
 }
@@ -183,7 +203,10 @@ export const FEEDER_TYPE_ROW: CatalogEntryTypeRow = {
     find: feedersNaming,
     rename: (el, name) => {
       if (el.kind !== "service_link") return null;
-      const electrical = { ...electricalLinkDesign(el), feederType: name };
+      // Patch the stored record so renaming a mark preserves every other field.
+      const raw = linkDesign(el, "electrical");
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      const electrical = { ...raw, feederType: name };
       return el.design?.["electrical"] !== undefined
         ? { element: { ...el, design: { ...el.design, electrical } } }
         : { element: { ...el, electrical } };

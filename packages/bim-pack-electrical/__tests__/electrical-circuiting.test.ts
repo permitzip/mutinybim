@@ -251,6 +251,39 @@ describe("feeder types", () => {
     expect(engine.report(b.head, "h1")?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
   });
 
+  it("refreshes load and supply caches when the active feeder type changes over a stale legacy mark", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "OLD", ratingA: 100, lengthFt: 10 } });
+    withUpgradePolicy(() => true, () => b.ok({
+      type: "edit_service_link", linkId: "f-h1", design: { electrical: { feederType: "F225", ratingA: 225, lengthFt: 50 } },
+    }));
+    expect(b.el("f-h1")).toMatchObject({ electrical: { feederType: "OLD" }, design: { electrical: { feederType: "F225" } } });
+    const rules: ElectricalRules = { ...CONNECTED_LOAD_ONLY, conductorAmpacity: (c) => ({ amps: c.phaseSize === "4/0" ? 230 : 120, basis: "test", cite: [] }) };
+    const engine = new ElectricalLoadEngine(rules);
+    const feeder = () => engine.loads(b.head, "mdp")?.links.find((l) => l.linkId === "f-h1");
+    const before = engine.report(b.head, "h1");
+    expect(feeder()).toMatchObject({ feederType: "F225", ratingA: 225, lengthFt: 50, conductors: F225.conductors });
+    expect(before?.supplyFrom).toMatchObject({ feederType: "F225", text: "MDP via 225 A 3-pole breaker (F225)" });
+    expect(before?.capacity.limits.find((l) => l.kind === "feeding_breaker")?.amps).toBe(225);
+    expect(before?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(230);
+
+    const conductors = { ...F225.conductors, phaseSize: "1/0" };
+    const change = b.ok({ type: "save_catalog_entry", entry: { ...F225, conductors } });
+    engine.advance(b.head, change.elements.map((el) => el.id));
+    const after = engine.report(b.head, "h1");
+    expect(feeder()?.conductors).toEqual(conductors);
+    expect(after?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
+    expect(after).toEqual(new ElectricalLoadEngine(rules).report(b.head, "h1"));
+
+    const clear = withUpgradePolicy(() => true, () => b.ok({
+      type: "edit_service_link", linkId: "f-h1", electrical: { feederType: null, ratingA: null, lengthFt: null },
+    }));
+    engine.advance(b.head, clear.elements.map((el) => el.id));
+    expect(feeder()).toMatchObject({ feederType: null, ratingA: null, lengthFt: null, conductors: null });
+    expect(engine.report(b.head, "h1")?.supplyFrom).toMatchObject({ feederType: null, ratingA: null, conductors: null, text: "MDP" });
+  });
+
   it("prints as a feeder schedule line and lists in natural order", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: { ...F225, mark: "F1000", ratingA: 1000, conductors: { sets: 3, phaseSize: "400", neutralSize: "400", groundSize: "2/0", material: "cu" } } });
