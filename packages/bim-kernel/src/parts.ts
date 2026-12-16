@@ -145,6 +145,8 @@ export const paramDefSchema = z.object({
   choices: z.array(z.string().min(1).max(80)).min(1).max(50).optional(),
   required: z.boolean().optional(),
   default: paramValueSchema.optional(),
+  /** The editor starts this instance input blank; the default still drives geometry when unset. */
+  showDefaultAsBlank: z.boolean().optional(),
   /** Computed from other parameters (part-model/formula.ts); such a parameter can't be set by type or instance values. */
   formula: z.string().trim().min(1).max(400).optional(),
 });

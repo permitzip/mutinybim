@@ -10,6 +10,7 @@ import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../paramet
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
+import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 
@@ -384,7 +385,24 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   });
   const storeyIds = new Set(all("IFCBUILDINGSTOREY").map((s) => s.id));
   const parent = new Map<number, number>();
-  for (const r of all("IFCRELAGGREGATES")) for (const child of refs(r.args[5])) parent.set(child, refs(r.args[4])[0] ?? -1);
+  const roofParts = new Map<number, Set<string>>();
+  const incompleteRoofs = new Set<number>();
+  for (const r of all("IFCRELAGGREGATES")) {
+    const whole = refs(r.args[4])[0] ?? -1;
+    const related = r.args[5];
+    const ids = refs(related);
+    for (const child of ids) parent.set(child, whole);
+    if (file.entities.get(whole)?.type !== "IFCROOF") continue;
+    // A partial list can turn the remaining half of a gable into a complete shed.
+    const parts = roofParts.get(whole) ?? new Set<string>();
+    roofParts.set(whole, parts);
+    if (related?.kind !== "list" || !ids.length || related.items.length !== ids.length) incompleteRoofs.add(whole);
+    for (const id of ids) {
+      const part = gid(id);
+      if (!part?.trim() || parts.has(part)) incompleteRoofs.add(whole);
+      else parts.add(part);
+    }
+  }
   const container = new Map<number, number>();
   for (const r of all("IFCRELCONTAINEDINSPATIALSTRUCTURE")) for (const child of refs(r.args[4])) container.set(child, refs(r.args[5])[0] ?? -1);
   const storeyOf = (id: number): string | null => {
@@ -974,9 +992,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const placementRef = e.args[5];
     const placement = placementRef?.kind === "ref" ? file.entities.get(placementRef.id) : undefined;
     const placed = placement !== undefined && PLACEMENTS.has(placement.type);
-    const entity = schemaEntity(e.type);
+    const written = schemaEntity(e.type);
     // Without a placement, distinguish product occurrences from types, relationships and properties.
-    if (!placed && entity !== "IfcSpace" && entity !== "IfcGrid" && (entity.endsWith("Type") || !isInstantiableEntity(entity))) continue;
+    if (!placed && written !== "IfcSpace" && written !== "IfcGrid" && (written.endsWith("Type") || !isInstantiableEntity(written))) continue;
     if (checkedIds && isIfcGuid(sourceId)) {
       if (checkedIds.has(sourceId)) duplicateSourceIds?.add(sourceId);
       else checkedIds.add(sourceId);
@@ -984,7 +1002,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (++seen % 2000 === 0 && opts.isCancelled?.()) throw new IfcReadCancelled();
     const spatial = e.type === "IFCSPACE";
     const type = typeOf.get(e.id);
-    const predefinedIndex = spatial ? 9 : ownIndex(entity, "PredefinedType");
+    // An IFC2X3 general entity whose type says what it is (an IfcFlowSegment typed IfcPipeSegmentType) reads as that entity.
+    const specific = specificEntityOf(written, type?.type);
+    const entity = specific ?? written;
+    const predefinedIndex = spatial ? 9 : ownIndex(written, "PredefinedType");
     // What a product is may be said once, on its type: its own PredefinedType wins, and the type's fills in when it is unset.
     const own = predefinedIndex !== null ? enumOf(e.args[predefinedIndex]) : null;
     const typed = unset(own) ? typePredefined(type) : null;
@@ -992,7 +1013,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A user-defined kind named on the type is named in the type's ElementType.
     const objectType = str(e.args[4]) ?? (typed === "USERDEFINED" ? str(type?.args[TYPE_OWN_START - 1]) : null);
     const name = str(e.args[2]);
-    const general = generalEntitiesOf(entity, predefinedType);
+    const general = specific ? [...generalEntitiesOf(entity, predefinedType).filter((g) => g !== written), written] : generalEntitiesOf(entity, predefinedType);
     if (!placed) {
       const label = name ? `${name} (${sourceId})` : sourceId;
       let reason = `${label} has no placement reference in the file`;
@@ -1033,7 +1054,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const local = placement.type === "IFCLOCALPLACEMENT";
     if (!local) shape.unread ??= "placed on a grid or alignment";
     const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
-    if (!hasShape && e.args[6]?.kind !== "ref") {
+    // A roof with no shape of its own is made of its parts (its slabs): the roof rule reads them.
+    const incomplete = !hasShape && incompleteRoofs.has(e.id);
+    if (incomplete) shape.unread ??= "a roof with incomplete or repeated parts";
+    const parts = !hasShape && !incomplete && e.type === "IFCROOF" ? [...(roofParts.get(e.id) ?? [])] : [];
+    if (!hasShape && e.args[6]?.kind !== "ref" && !incomplete && parts.length === 0) {
       shapeless.set(entity, (shapeless.get(entity) ?? 0) + 1);
       if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: noShape });
       continue;
@@ -1122,6 +1147,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
       ...(runSizing ? { runSizing } : {}),
       ports,
+      ...(parts.length > 0 ? { parts } : {}),
     });
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });

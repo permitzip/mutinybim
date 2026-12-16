@@ -20,7 +20,9 @@
  * the sealed box it runs in on the server is script-sandbox.test.ts.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -89,12 +91,12 @@ async function makeModel(cookie: string, name: string): Promise<string> {
 }
 
 /** Registers "Test Assistant", the person allows it, and the code is swapped for an access token. */
-async function signInAssistant(cookie: string): Promise<string> {
+async function signInAssistant(cookie: string, scope = "models"): Promise<string> {
   const registered = (await (await fetch(`${base}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Test Assistant", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" }) })).json()) as { client_id: string };
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const resource = `${base}/mcp`;
-  const params = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "s", scope: "models", resource });
+  const params = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "s", scope, resource });
   const allowed = await post("/oauth/authorize", { request: params.toString(), decision: "allow" }, cookie);
   const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
   const token = await fetch(`${base}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: registered.client_id, code_verifier: verifier, resource }).toString() });
@@ -503,18 +505,7 @@ test("exact private copy exports wait for approval and live only under their own
   await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId: baseId, email: reviewerEmail, role: "view" });
   const principal = (await app!.db.userByEmail(authorEmail))!;
   const reviewAccount = (await app!.db.userByEmail(reviewerEmail))!;
-  const main = await AgentSession.open({
-    url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId: baseId,
-    actor: { id: principal.id, kind: "human", name: principal.display_name }, timeoutMs: 4000,
-    socketFactory: (url, handles) => {
-      const ws = new WebSocket(url, { headers: { cookie: author } });
-      ws.on("open", handles.onOpen);
-      ws.on("message", (data) => handles.onMessage(data.toString()));
-      ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
-      ws.on("error", (error) => handles.onClose(error.message));
-      return ws;
-    },
-  });
+  const main = await openMain(author, baseId, principal);
   const client = await connect(await signInAssistant(author));
   const visitor = await connect(await signInAssistant(reviewer));
   try {
@@ -1305,3 +1296,92 @@ export default defineScript({
     await client.close();
   }
 }, 60_000);
+
+function openMain(author: string, baseId: string, principal: { id: string; display_name: string }) {
+  return AgentSession.open({
+    url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId: baseId,
+    actor: { id: principal.id, kind: "human", name: principal.display_name }, timeoutMs: 4000,
+    socketFactory: (url, handles) => {
+      const ws = new WebSocket(url, { headers: { cookie: author } });
+      ws.on("open", handles.onOpen);
+      ws.on("message", (data) => handles.onMessage(data.toString()));
+      ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+      ws.on("error", (error) => handles.onClose(error.message));
+      return ws;
+    },
+  });
+}
+
+test("CLI saves only to the approved copy or explicitly authorized Main", async () => {
+  const email = "cli@example.test";
+  const author = await signUp(email, "CLI owner");
+  const baseId = await makeModel(author, "Workshop");
+  const principal = await app?.db.userByEmail(email);
+  if (!app || !principal) throw new Error("No signed-in owner");
+  const main = await openMain(author, baseId, principal);
+  const copy = await main.lineageRequest({ type: "lineage_create", name: "Review", role: "private_option" }).finally(() => main.close());
+  if (copy.type !== "lineage_saved") throw new Error("No copy");
+  const branch = copy.lineage.id;
+  for (const onMain of [false, true]) {
+    const target = onMain ? baseId : `${baseId}~${branch}`;
+    const access = await signInAssistant(author, (onMain ? "cli:member:" : "cli:branch:") + target);
+    const id = onMain ? "main-level" : "copy-level";
+    const file = path.join(dataDir, "level.ts");
+    await writeFile(file, LEVEL_SCRIPT(id, id, onMain ? 5000 : 4000));
+    const flags = onMain ? ["--main"] : ["--branch", branch];
+    const run = () => cli(access, "run", file, "--model", baseId, ...flags, "--apply");
+    await expect(run()).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining("not_approved") });
+    expect((await app.models.headFor(baseId, target))?.elements[id]).toBeUndefined();
+    await approveOnPage(author, await waitingApproval(author));
+    expect(await run()).toMatchObject({ status: "saved" });
+    expect((await app.models.headFor(baseId, target))?.elements[id]).toBeDefined();
+    expect((await app.models.head(baseId))?.elements["copy-level"]).toBeUndefined();
+  }
+}, 120000);
+
+async function cli(access: string | undefined, ...argv: string[]) {
+  const { stdout } = await promisify(execFile)(process.execPath, [path.join(REPO_ROOT, "packages/bim-cli/bin/mutiny.mjs"), ...argv, "--json"], {
+    env: { ...process.env, MUTINYBIM_SERVER: base, MUTINYBIM_TOKEN: access },
+  });
+  return JSON.parse(stdout);
+}
+
+test("a read grant exports Showcase IFC and a sheet from the selected model", async () => {
+  const owner = await signUp("exports@example.test", "Exporter");
+  const created = await post("/models", { name: "Sample", start: "sample" }, owner);
+  const id = created.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
+  if (!id) throw new Error("No sample model");
+  const access = await signInAssistant(owner, "cli:read:" + id);
+  await expect(cli(access, "info", "--model", "other")).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(`only covers ${id}`) });
+  const ifc = path.join(dataDir, "sample.ifc");
+  const svg = path.join(dataDir, "sheet.svg");
+  await cli(access, "export", "ifc", "--model", id, "--out", ifc);
+  await cli(access, "render", "sheet", "A-103", "--server", base, "--model", id, "--out", svg);
+  expect(await readFile(ifc, "utf8")).toContain("IFCWALL");
+  expect(await readFile(svg, "utf8")).toContain("A-103");
+}, 90000);
+
+if (process.env.MUTINY_TEST_KEYCHAIN === "1") test("CLI keychain survives a process restart and logout revokes the grant", async () => {
+  const { credential } = await import("../../../packages/bim-cli/src/login");
+  const owner = await signUp("keychain@example.test", "Keychain");
+  if (!app) throw new Error("No server");
+  const registrations = await app.db.countAssistantClients();
+  const approve = async (url: string) => {
+    const allowed = await post("/oauth/authorize", { request: new URL(url).search.slice(1), decision: "allow" }, owner);
+    await fetch(allowed.headers.get("location") ?? "");
+  };
+  try {
+    const token = await credential(base, "login", "cli:read", approve);
+    if (typeof token !== "string") throw new Error(token.message);
+    expect(await cli(undefined, "auth", "status")).toMatchObject({ scope: "cli:read" });
+    const other = await credential(base, "login", "cli:read", approve, async () => null);
+    if (typeof other !== "string") throw new Error(other.message);
+    expect(await app.db.countAssistantClients()).toBe(registrations);
+    await cli(undefined, "auth", "logout");
+    const account = (access: string) => fetch(base + "/cli/account", { headers: { authorization: "Bearer " + access } });
+    expect((await account(token)).status).toBe(401);
+    expect((await account(other)).status).toBe(200);
+  } finally {
+    await credential(base, "logout", "cli:read", () => {});
+  }
+}, 90000);

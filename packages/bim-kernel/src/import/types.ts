@@ -248,6 +248,11 @@ export interface ImportProduct {
   };
   readonly ports: readonly ImportPort[];
   /**
+   * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs.
+   * Set only on a roof that has no shape of its own. Absent: none.
+   */
+  readonly parts?: readonly string[];
+  /**
    * A fitting's make as the file names it (the library family's id) and the values of its settings, each with the
    * setting it is of (`parameter.name` is the family's key, `parameter.unit` the unit it stores a number in). Absent:
    * the file names no make.
@@ -440,7 +445,12 @@ export interface IfcImportPlan {
 
 /** What a rule writes for one product. */
 export type ImportRuleResult =
-  | { readonly ok: true; readonly records: readonly BimElement[] }
+  | {
+      readonly ok: true;
+      readonly records: readonly BimElement[];
+      /** Its parts (`ImportProduct.parts`) these records are made of: they come in with it, not on their own. */
+      readonly madeOf?: readonly string[];
+    }
   | { readonly ok: false; readonly reason: string };
 
 /** A 2D outline helper's answer. */

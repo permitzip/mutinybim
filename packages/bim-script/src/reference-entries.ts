@@ -877,6 +877,27 @@ export default defineScript({
     topics: ["part library", "reload", "new definition", "instance override", "connector", "preview"],
   },
   {
+    name: "acoustics.panel",
+    summary: "Build a rectangular wall absorber, reflector or ceiling cloud for save_part_types. Use a wall face or a mounting plane at the backing. Set ac_gap in mm and ac_backing on each placement. Report bands are absorption coefficients at 125, 250, 500, 1000, 2000 and 4000 Hz, with null for unknowns.",
+    signature: "panel(spec: AcousticPanelSpec): PartTypeDefinition",
+    example: KIT_EXAMPLE_SOURCES["acoustic-treatment"]!,
+    topics: ["acoustic treatment", "panel", "absorber", "reflector", "ceiling cloud", "air gap", "acoustic-treatment"],
+  },
+  {
+    name: "acoustics.schedule",
+    summary: "Create a native model-wide treatment schedule with editable backing and air gap. Source match only checks the declared configuration. Missing or conflicting evidence reads Not proven.",
+    signature: "schedule(ctx: ScriptContext, id: string, name?: string): string",
+    example: KIT_EXAMPLE_SOURCES["acoustic-treatment"]!,
+    topics: ["acoustic treatment", "absorption", "panel schedule", "mounting"],
+  },
+  {
+    name: "acoustics.takeoff",
+    summary: "Read selected panel IDs once each. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.",
+    signature: "takeoff(ctx: ScriptContext, ids: readonly string[]): AcousticTakeoff",
+    example: KIT_EXAMPLE_SOURCES["acoustic-treatment"]!,
+    topics: ["acoustics", "acoustic treatment", "absorption", "cut list", "BOM", "takeoff"],
+  },
+  {
     name: "parts.part",
     summary: "Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.",
     signature: "part(name: string, start: { type: string; category: PartCategory; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[] }): PartBuilder",

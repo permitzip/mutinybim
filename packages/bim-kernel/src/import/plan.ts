@@ -394,7 +394,20 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       linkedEvidence(product, answer.reason);
     }
   }
-  chosen.sort((a, b) => (a.choice.rule.order ?? 10) - (b.choice.rule.order ?? 10));
+  // A product's parts (a roof's slabs) go after it, so they can come in with it.
+  const wholeOrder = new Map<string, number>();
+  for (const c of chosen) for (const part of c.product.parts ?? []) wholeOrder.set(part, c.choice.rule.order ?? 10);
+  const orderOf = (c: (typeof chosen)[number]): readonly [number, number] => {
+    const whole = wholeOrder.get(c.product.sourceId);
+    return whole === undefined ? [c.choice.rule.order ?? 10, 0] : [Math.max(c.choice.rule.order ?? 10, whole), 1];
+  };
+  chosen.sort((a, b) => {
+    const [ao, ap] = orderOf(a);
+    const [bo, bp] = orderOf(b);
+    return ao - bo || ap - bp;
+  });
+  // The file's products by id, read once when a rule first names one.
+  let productOf: Map<string, ImportProduct> | null = null;
   // Doors and windows the file doesn't link to a wall are put in the one wall they sit inside; counted for the report.
   const hostOf = hostFinder(chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("wall") ? [c.product] : [])), levelFor, convertedRecord);
   const hostedByShape = new Set<string>();
@@ -420,8 +433,20 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return found;
   };
 
+  // Parts a product came in with (a roof's slabs), by the part's id: the product's id.
+  const cameWith = new Map<string, string>();
   for (const { product, choice } of chosen) {
     const { cls } = choice;
+    const whole = cameWith.get(product.sourceId);
+    if (whole !== undefined) {
+      // Its record is the one its whole made for it, or else the whole's: it isn't converted a second time.
+      const ownId = importElementId(opts.sourceKey, product.sourceId);
+      const id = byId.has(ownId) ? ownId : converted.get(whole);
+      if (id) converted.set(product.sourceId, id);
+      if (id && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(convertedRows, product, { outcome: "converted", elementId: id, classLabel: evidenceText(cls.label, 120) });
+      line(cls.id, cls.id, cls.label).converted += 1;
+      continue;
+    }
     const ctx: ImportRuleContext = {
       cls,
       fields: choice.fields,
@@ -431,6 +456,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       levelForStorey: (id) => storeyLevel.get(id) ?? null,
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
       converted: convertedRecord,
+      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
       joinedTo,
       sameType,
       group: (sourceId) => groups.get(sourceId) ?? null,
@@ -461,6 +487,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       linkedEvidence(product, result.reason);
       continue;
     }
+    for (const part of result.madeOf ?? []) cameWith.set(part, product.sourceId);
     const made = namedClass(result.records, cls.id, product, registry, planned);
     for (const r of made.records) push(r);
     const own = made.records[made.records.length - 1];
@@ -499,7 +526,6 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
 
   // Groups, after every product: each asks for its class and that class's rule as a product does.
   const whyLeft = new Map<string, string>();
-  let productOf: Map<string, ImportProduct> | null = null;
   for (const group of source.groups) {
     // A product's rule already made a record from it (a run's system).
     if (sourced.has(group.sourceId)) continue;

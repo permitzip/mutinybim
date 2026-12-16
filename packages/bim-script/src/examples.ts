@@ -36,6 +36,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
   { name: "door-schedule-category", title: "Door schedule category", builds: "Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.",
     topics: ["door schedule", "schedule category", "fire rating", "classes", "refusal"] },
+  { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
+    builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
+    topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -223,6 +226,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change equipment type",
     builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
+  },
+  {
+    name: "draco-coffee-table",
+    title: "Draco coffee table",
+    builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
+    fixture: "showcase",
+    topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
   },
   {
     name: "undo-delete-keeps-phase",

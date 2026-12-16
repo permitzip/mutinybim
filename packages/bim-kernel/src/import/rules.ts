@@ -5,6 +5,7 @@ import { withPackParameters } from "../fields/pack-parameters";
 import { MATERIAL_ID_KEY } from "../materials/contract";
 import { materialOf } from "../materials/registry";
 import { lengthText } from "../display-units";
+import { MIN_WALL_MM } from "../validate";
 import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
@@ -33,7 +34,8 @@ import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { importedPipeSize } from "./pipe-size";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
-import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
+import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
+import { unevenLayers } from "./uneven-layers";
 import { cutTop, withoutTopCuts } from "./wall-top";
 import { OUTLINE_WITH_HOLES, TOP_CUTS, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
@@ -135,6 +137,14 @@ export const PIECES_GAP_NOT_FILLED = "it is in pieces, and a gap between them is
 
 const NOT_ONE_PIECE = "it isn't one straight, upright piece";
 
+/**
+ * Why a corner stub stays linked when it is also too short for the model's walls (`MIN_WALL_MM` long at least). A wall
+ * that otherwise converts isn't checked here: landing sets it aside with its own reason.
+ */
+function tooShort(length: number): string {
+  return `it is ${lengthText(length)} long, shorter than the ${lengthText(MIN_WALL_MM, undefined, { round: "up" })} shortest wall the model takes`;
+}
+
 const wall: ImportRuleDef = {
   id: "kernel.wall",
   label: "Straight walls",
@@ -146,24 +156,34 @@ const wall: ImportRuleDef = {
     const uncut = p.geometry.unread === TOP_CUTS ? withoutTopCuts(p.geometry) : null;
     const cuts = uncut?.cuts ?? null;
     const geometry = uncut?.geometry ?? p.geometry;
-    // One solid; or one solid per material layer, side by side, whose footprint together is the wall's.
-    const layers = layerStack(geometry);
+    // One solid; or one solid per material layer, side by side, whose footprint together is the wall's (or, when the
+    // layers don't all end in the same place, nearly is).
+    const layers = layerStack(geometry) ?? unevenLayers(geometry);
     const prism = layers ?? verticalPrism(geometry);
     if (!prism) {
       const run = cuts ? null : pieceRun(geometry);
-      if (!run) return fail(geometry.unread ? `its shape is ${geometry.unread}` : NOT_ONE_PIECE);
+      if (!run) {
+        if (geometry.unread) return fail(`its shape is ${geometry.unread}`);
+        // A wall written with only its axis line (or another representation that isn't a body) gives nothing to build.
+        return fail(geometry.extrusions.length === 0 ? "the file gives it no body to build it from, only other representations (such as its axis line)" : NOT_ONE_PIECE);
+      }
       if (!gapsAreOpenings(run, ctx.openingsIn?.(p) ?? [])) return fail(PIECES_GAP_NOT_FILLED);
-      rememberWall(ctx.joinedTo, p.sourceId, { level });
+      rememberWall(ctx.joinedTo, p.sourceId, { level, ...(run.angledFootprint ? { angled: { label: nameOf(p), footprint: run.angledFootprint } } : {}) });
       return { ok: true, records: [straightWall(ctx, p, level, run.start, run.end, run.thickness, run.bottom, run.top)] };
     }
     // A rectangle; or, read from its corners, a rectangle or a piece whose ends are cut at an angle (a mitred corner).
     // An angled end isn't kept on the wall: the model draws it again where the wall meets its neighbour, and the plan
     // says so when that doesn't come out as the file has it.
     const piece = straightPieceAxis(prism.outline);
-    if (!piece) return fail(layers ? NOT_ONE_PIECE : "its footprint isn't one straight piece of one thickness (it is curved, tapered or stepped, or an end is cut sharper than 30 degrees)");
-    const { axis } = piece;
     // Layers run along the wall: a piece shorter than its layers are thick would read across them.
-    if (layers && !alongLayers(axis, layers.along)) return fail(NOT_ONE_PIECE);
+    if (!piece || (layers && !alongLayers(piece.axis, layers.along))) {
+      // One straight piece but for being shorter than it is thick: when it is also too short for a wall, say that.
+      const stub = shortPiece(prism.outline, layers?.along);
+      const stubLength = stub ? Math.hypot(stub.end.x - stub.start.x, stub.end.y - stub.start.y) : Infinity;
+      if (stubLength < MIN_WALL_MM) return fail(tooShort(stubLength));
+      return fail(layers && !stub ? NOT_ONE_PIECE : "its footprint isn't one straight piece of one thickness (it is curved, tapered or stepped, an end is cut sharper than 30 degrees, or it is shorter than it is thick)");
+    }
+    const { axis } = piece;
     const top = cuts ? cutTop(axis, prism.bottom, prism.top, cuts) : null;
     if (typeof top === "string") return fail(top);
     rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline } } : {}) });
@@ -204,12 +224,44 @@ function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, fr
   };
 }
 
+/**
+ * Project the body along the wall, both to check a gap and to size an opening with no stated width.
+ * Use the actual footprint when possible. On a turned wall one diagonal of the box can project to
+ * zero, and even the whole box can include some of the frame's depth in the width.
+ */
+function openingSpan(geometry: ImportProduct["geometry"], start: Vec2, ux: number, uy: number): { from: number; to: number; top: number } | null {
+  const b = geometry.bounds;
+  if (!b) return null;
+  let from = Infinity;
+  let to = -Infinity;
+  const include = (x: number, y: number) => {
+    const at = (x - start.x) * ux + (y - start.y) * uy;
+    from = Math.min(from, at);
+    to = Math.max(to, at);
+  };
+  // A frame or pair of leaves can have several solids. Project both ends of each extrusion.
+  if (!geometry.unread && geometry.extrusions.length && geometry.extrusions.every((s) => !s.outerBound && s.base.length >= 3)) {
+    for (const { base, along } of geometry.extrusions) {
+      for (const p of base) {
+        include(p.x, p.y);
+        include(p.x + along.x, p.y + along.y);
+      }
+    }
+  } else {
+    include(b.min.x, b.min.y);
+    include(b.max.x, b.max.y);
+    include(b.min.x, b.max.y);
+    include(b.max.x, b.min.y);
+  }
+  return { from, to, top: b.max.z };
+}
+
 /** A door's or window's box may stop this short of covering its gap, mm. */
 const GAP_FILL_MM = 1;
 
 /**
  * Whether the gaps between a wall's pieces are its doors' and windows': as many of them in the wall as gaps, and in
- * each gap exactly one whose middle is in the gap, whose box spans the gap (a frame may lap onto the pieces) and
+ * each gap exactly one whose middle is in the gap, whose footprint (else its box) spans the gap (a frame may lap onto the pieces) and
  * whose top reaches the wall's top. The gap goes the wall's full height, so the door or window has to as well: else
  * converting would put wall above it that the file doesn't have.
  */
@@ -220,10 +272,9 @@ function gapsAreOpenings(run: PieceRun, openings: readonly ImportProduct[]): boo
   const uy = (run.end.y - run.start.y) / l;
   const spans: { from: number; to: number }[] = [];
   for (const o of openings) {
-    const b = o.geometry.bounds;
-    if (!b || b.max.z < run.top - GAP_FILL_MM) return false;
-    const ts = [[b.min.x, b.min.y], [b.max.x, b.max.y], [b.min.x, b.max.y], [b.max.x, b.min.y]].map(([x = 0, y = 0]) => (x - run.start.x) * ux + (y - run.start.y) * uy);
-    spans.push({ from: Math.min(...ts), to: Math.max(...ts) });
+    const span = openingSpan(o.geometry, run.start, ux, uy);
+    if (!span || span.top < run.top - GAP_FILL_MM) return false;
+    spans.push(span);
   }
   return run.gaps.every(([g0, g1]) => {
     const inGap = spans.filter((s) => (s.from + s.to) / 2 > g0 && (s.from + s.to) / 2 < g1);
@@ -534,10 +585,12 @@ const opening: ImportRuleDef = {
     const dx = host.end.x - host.start.x;
     const dy = host.end.y - host.start.y;
     const length = Math.hypot(dx, dy);
-    const centre = { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 };
-    const offset = ((centre.x - host.start.x) * dx + (centre.y - host.start.y) * dy) / length;
-    const across = Math.abs(((b.max.x - b.min.x) * dx + (b.max.y - b.min.y) * dy) / length);
-    const width = p.overall.width ?? across;
+    // The world box centre can shift along a turned wall when the leaves have different depths.
+    // Place the opening at the midpoint of the same span that filled the gap.
+    const span = openingSpan(p.geometry, host.start, dx / length, dy / length);
+    if (!span) return fail("its size couldn't be read");
+    const offset = (span.from + span.to) / 2;
+    const width = p.overall.width ?? span.to - span.from;
     const height = p.overall.height ?? b.max.z - b.min.z;
     if (!(width > 0) || !(height > 0)) return fail("its size couldn't be read");
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");

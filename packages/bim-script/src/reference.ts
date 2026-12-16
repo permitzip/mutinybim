@@ -1767,6 +1767,16 @@ export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type ConduitType = Extract<RunSize, { shape: "conduit" }>["conduitType"];
 export type RouteEnd = NonNullable<Extract<EditCommand, { type: "route_run" }>["from"]>;
+export type AcousticConfiguration = { product: string; role: "absorber" | "reflector"; mount: "wall" | "cloud"; thicknessMm: number };
+export type AcousticBands = [number | null, number | null, number | null, number | null, number | null, number | null];
+export type AcousticReport = AcousticConfiguration & { source: string; revision: string; basis: "catalog" | "lab" | "assumed"; backing: string; gapMm: number; bands: AcousticBands };
+export type AcousticPanelSpec = Omit<AcousticConfiguration, "thicknessMm"> & { width: Measure; length: Measure; thickness: Measure; reports?: AcousticReport[] };
+export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };
+export type AcousticTakeoff = {
+  rows: { id: string; mark: string; typeId: string; product: string; role: string; cut: AcousticCut; mountId: string | null; gapMm: number | null; backing: string | null; basis: string; bands: AcousticBands | null; reports: AcousticReport[] }[];
+  cuts: (AcousticCut & { typeId: string; product: string; count: number })[];
+  faceArea: Measure;
+};
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
@@ -2449,6 +2459,7 @@ export interface CompactClashFinding {
   readonly subject?: string;
 }
 export interface ClashReport {
+  readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
   readonly total: number;

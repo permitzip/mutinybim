@@ -261,6 +261,63 @@ export default defineScript({
 });
 ```
 
+## Acoustic treatment and panel cut list
+
+Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.
+
+Run it: `npm run example -- acoustic-treatment`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/acoustic-treatment.ts`](../../packages/bim-script/examples/acoustic-treatment.ts).
+
+```ts
+/** A neutral panel bay. Coefficients are invented to exercise the review, never room measurements. */
+import { acoustics, building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare an acoustic panel remount with a stock change." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const wall = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(3600), y: units.mm(0) }],
+      thickness: units.mm(120), height: units.mm(2700) }).element(1);
+    const size = { width: units.mm(600), length: units.mm(1200), thickness: units.mm(50) };
+    const fabric = { ...size, product: "Fabric 50", role: "absorber", mount: "wall" } as const;
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "ac.fabric", definition: acoustics.panel({ ...fabric, reports: [{
+        product: fabric.product, role: fabric.role, mount: fabric.mount, thicknessMm: 50,
+        source: "Synthetic example", revision: "A", basis: "assumed", backing: "Board", gapMm: 25,
+        bands: [0.15, 0.45, 0.72, 0.81, 0.86, 0.75],
+      }] }) },
+      { typeId: "ac.timber", definition: acoustics.panel({ ...size, product: "Timber", role: "reflector", mount: "wall" }) },
+      { typeId: "ac.cloud", definition: acoustics.panel({ ...size, product: "Cloud", role: "absorber", mount: "cloud" }) },
+    ] });
+    const ids = ["ac.fabric", "ac.timber", "ac.timber"].map((type, i) => equipment.place(ctx, {
+      level, type, mark: "W0" + (i + 1), height: units.mm(800),
+      onWall: { wall, along: units.mm(900 + i * 800), side: 1 }, values: { ac_gap: 25, ac_backing: "Board" },
+    }).id);
+    ctx.edit({ type: "create_mounting_plane", planeId: "ac.plane", levelId: level, name: "Cloud backing",
+      heightMm: 2600, corner1: { x: 0, y: 0 }, corner2: { x: 3600, y: 3000 } });
+    ctx.edit({ type: "place_part", partId: "ac.c01", typeId: "ac.cloud", levelId: level,
+      planeId: "ac.plane", position: { x: 1800, y: 1500 }, mark: "C01", values: { ac_gap: 80, ac_backing: "Board" } });
+    ids.push("ac.c01");
+    const view = acoustics.schedule(ctx, "ac.schedule", "Panel bay treatment");
+    const before = acoustics.takeoff(ctx, ids);
+    ctx.edit({ type: "set_parameters", id: ids[0]!, scope: "instance", values: { ac_gap: 75 } });
+    const moved = acoustics.takeoff(ctx, ids);
+    if (before.rows[0]?.basis !== "Assumed" || moved.rows[0]?.bands !== null || JSON.stringify(before.cuts) !== JSON.stringify(moved.cuts))
+      throw new Error("A remount should invalidate the source and preserve stock.");
+    equipment.changeType(ctx, { parts: ids[1]!, type: "ac.fabric" });
+    const final = acoustics.takeoff(ctx, ids);
+    if (final.cuts.find((c) => c.typeId === "ac.fabric")?.count !== 2 || final.rows[1]?.basis !== "Assumed")
+      throw new Error("The swap should retain the mount and change the stock count.");
+    const rows = documents.scheduleRows(ctx, view).rows;
+    if (!final.rows.every((p) => rows.some((r) => r.element === p.id && r.cells.treatment_basis === p.basis)))
+      throw new Error("The treatment schedule disagrees with the edited panels.");
+    ctx.report("Acoustic treatment", { before: before.cuts, remount: moved.rows[0], afterSwap: final });
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.
@@ -1848,6 +1905,14 @@ Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connect
  * into a 2 in. vent stack, and tags the building drain with its size,
  * slope and the fixture units it carries towards the outfall.
  *
+ * Reading the numbers: each row in FIXTURES carries two figures that never
+ * cross over. `dfu` is the drainage fixture unit count, and the drain sizing
+ * calc (`plumbing.size_drain`) reads it to pick the floor branch, the stack
+ * and the building drain, in nominal inches. `wsfu` is the water supply
+ * fixture unit count, and it feeds the separate `plumbing.hunter_demand`
+ * calc, whose answer is a water demand in gpm. The two totals are not
+ * interchangeable, and the demand result is in gpm, not fixture units.
+ *
  * The routes in this script are made in the same run. A later script tapping
  * an existing branch should include "run_segment" and "run_fitting" in
  * reads.kinds. Read the branch's level fact, not its area, when interpreting
@@ -2003,6 +2068,10 @@ export default defineScript({
     ctx.editSteps(circuits.command);
 
     // The panel's loads with the code's demand factors, and its schedule on a sheet printed by the same rules.
+    // Two numbers come back for the same loads. `connectedVa` is the panel's total connected load, the plain
+    // sum of what is on it. `demand.demandVa` is what the selected rules (`loads.rules.id`, the NEC 220 demand
+    // factors for the edition asked for) make of those same loads. Both are VA, and the demand figure is not a
+    // second circuit or an extra load to add on top: it is the connected load after the factors.
     const loads = ctx.read<{ connectedVa: number; demand: { demandVa: number }; rules: { id: string } }>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
     const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1 schedule", element: panel.id, rules: loads.rules.id });
     const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel schedules" });
@@ -2053,6 +2122,44 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Draco coffee table
+
+Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.
+
+Run it: `npm run example -- draco-coffee-table --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/draco-coffee-table.ts`](../../packages/bim-script/examples/draco-coffee-table.ts).
+
+```ts
+/**
+ * Inspect the coffee table in Design Studio 104 on A-101. Open the saved
+ * "3D — Studio coffee table" view to see its marble top and brass tripod.
+ * Supply a replacement GLB URI only on a disposable Showcase copy. Both
+ * the studio and mezzanine tables share this type and its plan symbol.
+ */
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+const typeId = "showcase:coffee-table-marble@1";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part_type"] },
+  parameters: {
+    uri: { type: "text", label: "Replacement GLB URI (leave blank to inspect)", default: "", maxLength: 400 },
+  },
+  run(ctx, { uri }) {
+    const table = ctx.model.find(typeId);
+    if (table?.kind !== "part_type") {
+      ctx.report("Coffee table", "Open the Showcase model and look for Design Studio 104 on A-101.");
+      return;
+    }
+    ctx.report("Coffee table", { typeId, format: table.definition.visualAsset?.format, solids: table.definition.geometry.length });
+    if (uri.trim()) {
+      ctx.note({ publicNote: "Replace the shared coffee table mesh and keep its plan symbol and fallback solids." });
+      rendering.attachVisualAsset(ctx, typeId, { uri: uri.trim(), format: "glb" });
+    }
   },
 });
 ```

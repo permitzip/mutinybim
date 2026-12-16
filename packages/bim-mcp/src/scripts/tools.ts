@@ -575,7 +575,8 @@ interface SurfaceReadScope {
   /** A checks script can request the readers of a slab or a specific level. */
   readonly selectedIds?: readonly string[];
 }
-type ReadBoundSurfaces = (model: ModelState, subjects: Iterable<BimElement>, options: SurfaceReadScope) => Promise<ModelState>;
+type ReadBoundSurfaces = (model: ModelState, subjects: Iterable<BimElement>, options: SurfaceReadScope) =>
+  Promise<{ model: ModelState; snapshot?: ModelState }>;
 
 /** A scoped session cannot tell whether an absent surface was deleted or is on another storey. */
 function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: ModelArgs, base: ModelState): ReadBoundSurfaces | undefined {
@@ -659,7 +660,7 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
         }
       }
     });
-    if (!needed.size && !arrivalSubjects.length) return model;
+    if (!needed.size && !arrivalSubjects.length) return { model };
     const dependencies: Record<string, BimElement> = {};
     const add = (dep: BimElement) => {
       if (!model.elements[dep.id] && !base.elements[dep.id]) dependencies[dep.id] = dep;
@@ -743,7 +744,8 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
       if (candidates.has(id) && !related.some(input => touched?.has(input.id))) continue;
       for (const element of related) add(element);
     }
-    return Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
+    const resolved = Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
+    return { model: resolved, snapshot };
   };
 }
 
@@ -767,8 +769,14 @@ async function scriptReadSlice(
     : reads.ids === "selection" ? slice.selection : reads.ids ?? [];
   // A newly created stair can bind a slab before the model has any reverse
   // references. Its material still depends on cutters outside this area.
-  const resolved = await readSurfaces(head, subjects, usesChecks ? { selectedIds, includeSlabSubjects: true } : {});
-  return resolved === head ? slice : build(resolved, levelReaders);
+  const { model, snapshot } = await readSurfaces(head, subjects, usesChecks ? { selectedIds, includeSlabSubjects: true } : {});
+  const scoped = model === head ? slice : build(model, levelReaders);
+  // A level or zone may contain every record we sent without covering the model.
+  // Only certify coverage against an already fetched snapshot at the same revision.
+  if (!scoped.complete || (snapshot && elementCount(scoped.elements) === elementCount(snapshot.elements)
+    && scoped.connections.length === snapshot.connections.length)) return scoped;
+  const { complete: _complete, ...partial } = scoped;
+  return partial;
 }
 
 const MAX_SLICE_LINKED_SOURCES = 32;
@@ -1065,7 +1073,7 @@ async function checked(
               if (run.readSurfaces && (!clashOptions.types?.length || clashOptions.types.includes("junctions"))) {
                 const ids = clashOptions.scope === "touched" ? (clashOptions.ids?.length ? clashOptions.ids : touchedIds) : undefined;
                 const subjects = ids ? ids.flatMap(id => after.elements[id] ?? []) : elementValues(after.elements);
-                model = await run.readSurfaces(after, subjects, { includeSlabSubjects: ids !== undefined, touchedIds });
+                model = (await run.readSurfaces(after, subjects, { includeSlabSubjects: ids !== undefined, touchedIds })).model;
               }
               const linkedForClashes = await resolveClashLinkedSources();
               return withModelStatePacks(model, () => evaluateClashReport(model, clashOptions, touchedIds, run.head, linkedForClashes));
@@ -1082,7 +1090,7 @@ async function checked(
   if (!clashes && clashOptions && output.kind === "edits" && output.steps === 0 && (clashOptions.scope === "all" || clashOptions.scope === "level")) {
     let model = run.head;
     if (run.readSurfaces && (!clashOptions.types?.length || clashOptions.types.includes("junctions"))) {
-      model = await run.readSurfaces(run.head, elementValues(run.head.elements), { includeSlabSubjects: false });
+      model = (await run.readSurfaces(run.head, elementValues(run.head.elements), { includeSlabSubjects: false })).model;
     }
     const linkedForClashes = await resolveClashLinkedSources();
     clashes = withModelStatePacks(model, () => evaluateClashReport(model, clashOptions, [], run.head, linkedForClashes));
