@@ -94,7 +94,7 @@ const ADDED_PLUMBING_DWV_VENTS = [
   "aav-installation-not-verified",
 ];
 
-/** Plumbing venting layout rules (#1128: IPC 904.5, 905.2, 905.4, 905.5, 909.1, 909.2, 912.1, 912.2.1, 918; #1176: 706.3, 908), after the WS-2 code rules. */
+/** Plumbing venting layout rules (#1128: IPC 904.5, 905.2, 905.4, 905.5, 909.1, 909.2, 912.1, 912.2.1, 918; #1176: 706.3, 911), after the WS-2 code rules. */
 const ADDED_PLUMBING_VENT_LAYOUT = [
   "trap-arm-length",
   "trap-arm-fall",

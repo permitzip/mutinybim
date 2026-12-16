@@ -1,4 +1,5 @@
 import type { SystemKind } from "../parts";
+import type { BimElement, PartInstance } from "../types";
 import { defineExtensionPoint } from "../packs/contract";
 import { firstPartyStoredOwner } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
@@ -49,6 +50,15 @@ export interface FittingFamilyRow {
    * be this fitting, in words, or null. Absent: the kernel's checks only.
    */
   readonly mismatch?: (family: FittingFamily, fitting: FittingFitContext) => string | null;
+  /**
+   * Additive, no version bump (#1176): which of this single-branch family's
+   * doubles (`pipe.doubleOf`) a second branch arriving opposite it makes, given
+   * the parts at the far end of each branch (null where a branch doesn't end on
+   * one): an add-on's own choice, such as a long-turn pattern where its code
+   * keeps two of a kind off the short one. Null or absent: the first double in
+   * library order. A double the route names in `fittings` wins over it.
+   */
+  readonly doubleFor?: (single: FittingFamily, ends: readonly (PartInstance | null)[], elements: Readonly<Record<string, BimElement>>) => string | null;
   /** What a placed fitting of this family is called, given its sizes (a reducing tee). Absent: the family's name. */
   readonly label?: (family: FittingFamily, sizes: readonly RunSize[], main: RunSize | undefined) => string;
   /** Contract 1.12.0 (additive): words printed after a hosted branch's name when it leaves its run through `face` ("rise from the top"); null for none. Absent: the name alone. */

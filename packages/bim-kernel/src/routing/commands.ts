@@ -48,7 +48,7 @@ import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
-import { OPPOSITE_BRANCH_PORT, oppositeBranchAt } from "./hosted-double";
+import { OPPOSITE_BRANCH_PORT, oppositeBranchAt, partAtBranchEnd } from "./hosted-double";
 import { withOppositeBranch } from "./hosted-double-commands";
 import { chooseFitting } from "./follow-core";
 import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
@@ -980,7 +980,11 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
           })
         : null;
       if (opposite) {
-        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), Object.values(cmd.fittings ?? {}).filter((c): c is FittingChoice => c !== undefined));
+        // What each branch ends on (this route's far end, and the existing branch walked out), for the add-on's choice of double.
+        const far = which === "start" ? end : start;
+        const farEl = far?.ref ? b.working[far.ref.elementId] : undefined;
+        const ends = [partAtBranchEnd(b.working, opposite.ports[0]?.link), farEl?.kind === "part" ? farEl : null];
+        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), Object.values(cmd.fittings ?? {}).filter((c): c is FittingChoice => c !== undefined), ends, b.working);
         edits.set(doubled.id, doubled);
         linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });
         return;

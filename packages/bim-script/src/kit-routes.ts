@@ -418,7 +418,8 @@ export const routes = {
    * single tee or wye (back-to-back fixtures on one stack) joins it: the one
    * fitting becomes its double (double sanitary tee, double wye, double
    * combination wye, cross), or the double named in `fittings` (e.g.
-   * `{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`). Pass `fittings`
+   * `{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`; the add-on's
+   * default for two water closets). Pass `fittings`
    * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
    * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
    * A branch is on its trunk's system unless an add-on lets the branch's service

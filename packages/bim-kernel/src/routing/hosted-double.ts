@@ -1,4 +1,4 @@
-import type { BimElement } from "../types";
+import type { BimElement, PartInstance } from "../types";
 import { segmentWidthAxis } from "./fittings/geometry";
 import { fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "./fittings/library";
 import { pipeFittingLabel } from "./pipe/families";
@@ -76,6 +76,29 @@ export function hostedPortsAt(elements: Elements, host: RunSegment, h: HostedOn,
 /** The families that are the double of `singleId`, in library order. */
 export function doubleFamiliesOf(singleId: string): readonly FittingFamily[] {
   return fittingFamilies().filter((f) => f.pipe?.doubleOf === singleId);
+}
+
+/**
+ * The part a branch ends on, walking out from `ref` (the branch's first piece)
+ * along straight pieces and two-opening fittings (elbows, transitions); null
+ * when it ends anywhere else, joins another run, or runs past `maxSteps`.
+ */
+export function partAtBranchEnd(elements: Elements, ref: { readonly elementId: string; readonly port: string } | undefined, maxSteps = 64): PartInstance | null {
+  let at = ref;
+  for (let i = 0; at && i < maxSteps; i++) {
+    const el = elements[at.elementId];
+    if (el?.kind === "part") return el;
+    if (el?.kind === "run_segment") {
+      at = at.port === "start" ? el.links.end : at.port === "end" ? el.links.start : undefined;
+      continue;
+    }
+    if (el?.kind === "run_fitting" && !el.host && el.ports.length === 2) {
+      at = el.ports.find((p) => p.id !== at!.port)?.link;
+      continue;
+    }
+    return null;
+  }
+  return null;
 }
 
 /** The double of `singleId`: `preferred` when it is one, else the first in library order; null when none is made. */

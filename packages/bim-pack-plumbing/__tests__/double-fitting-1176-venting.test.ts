@@ -5,13 +5,15 @@
  *
  * Numbers checked by hand (IPC 2021):
  *  - Table 909.1: a 1-1/4 in. trap is at most 5 ft from its vent.
- *  - 908.2: fixture drains that join at the same level share the vent at their interconnection
+ *  - 911.2: fixture drains that join at the same level share the vent at their interconnection
  *    (here the stack continuing up above the double sanitary tee).
  *  - 706.3: a double sanitary tee pattern takes no back-to-back water closets, unless each is at
- *    least 18 in. (horizontal developed length) from it.
+ *    least 18 in. (horizontal developed length) from it (2018 and 2021 editions; a project setting).
+ *  - Table 706.3: sanitary tee patterns turn flow horizontal to vertical only; wyes and
+ *    combination wye & 1/8 bends any way.
  * Synthetic fixtures only.
  */
-import { validateModel, type Command } from "@permitzip/bim-kernel";
+import { commandSchema, validateModel, type Command } from "@permitzip/bim-kernel";
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
 import { analyzeVentLayout, checkVentLayout, PLUMBING_GAS_PACK } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, fixtureType } from "./issue-1128-fixtures";
@@ -74,31 +76,46 @@ describe("#1176 venting sees both fixtures on a double fitting", () => {
     expect(checkVentLayout(b.head).filter((f) => f.rule === "common-vent")).toEqual([]);
   });
 
-  it("back-to-back water closets close to a double sanitary tee are reported (IPC 706.3); a double fixture fitting, or 18 in. each, passes", () => {
+  it("back-to-back water closets get the long-turn double fixture fitting by default; a lavatory opposite one keeps a double sanitary tee", () => {
+    const wcs = new VentBuilding();
+    stack(wcs, 4);
+    // The longer turn needs about 16 1/2 in. of 3 in. arm.
+    backToBack(wcs, "wc-1", "pt-wc", WC, 1.45, 3);
+    backToBack(wcs, "wc-2", "pt-wc", WC, -1.45, 3);
+    const f = wcs.head.elements["wc-1-d-f2"];
+    expect(f?.kind === "run_fitting" && f.family).toBe("dwv.double_fixture_fitting");
+    expect(checkVentLayout(wcs.head).filter((x) => x.rule === "common-vent")).toEqual([]);
+
+    const mixed = new VentBuilding();
+    stack(mixed, 4);
+    backToBack(mixed, "wc-1", "pt-wc", WC, 2, 3);
+    backToBack(mixed, "lav-1", "pt-lav", LAV, -2, 1.5);
+    const g = mixed.head.elements["wc-1-d-f2"];
+    expect(g?.kind === "run_fitting" && g.family).toBe("dwv.double_sanitary_tee");
+  });
+
+  it("back-to-back water closets on a double sanitary tee asked for by name are reported under 18 in. each (IPC 706.3); the project can drop that exception", () => {
+    const santee = { fittings: { drain_branch_hv: { family: "dwv.double_sanitary_tee" } } } as const;
     const near = new VentBuilding();
     stack(near, 4);
     backToBack(near, "wc-1", "pt-wc", WC, 1.3, 3);
-    backToBack(near, "wc-2", "pt-wc", WC, -1.3, 3);
+    backToBack(near, "wc-2", "pt-wc", WC, -1.3, 3, santee);
     const found = checkVentLayout(near.head).filter((f) => f.rule === "common-vent");
     expect(found.map((f) => f.code)).toEqual(["double_sanitary_tee_back_to_back_wc"]);
     expect(found[0]?.elementIds).toEqual(expect.arrayContaining(["wc-1", "wc-2", "wc-1-d-f2"]));
     expect(found[0]?.message).toMatch(/\(IPC 706\.3\)$/);
-    expect(found[0]?.fixHint).toMatch(/double fixture fitting/);
-
-    const fixture = new VentBuilding();
-    stack(fixture, 4);
-    // The longer turn needs a little more arm; still under 18 in., so the family is what clears it.
-    backToBack(fixture, "wc-1", "pt-wc", WC, 1.45, 3);
-    backToBack(fixture, "wc-2", "pt-wc", WC, -1.45, 3, { fittings: { drain_branch_hv: { family: "dwv.double_fixture_fitting" } } });
-    const f = fixture.head.elements["wc-1-d-f2"];
-    expect(f?.kind === "run_fitting" && f.family).toBe("dwv.double_fixture_fitting");
-    expect(checkVentLayout(fixture.head).filter((x) => x.rule === "common-vent")).toEqual([]);
+    expect(found[0]?.fixHint).toMatch(/double fixture fitting.*18 in\./);
 
     const far = new VentBuilding();
     stack(far, 4);
     backToBack(far, "wc-1", "pt-wc", WC, 2, 3);
-    backToBack(far, "wc-2", "pt-wc", WC, -2, 3);
+    backToBack(far, "wc-2", "pt-wc", WC, -2, 3, santee);
     expect(checkVentLayout(far.head).filter((x) => x.rule === "common-vent")).toEqual([]);
+    // A code with no 18 in. exception: the project sets it to 0, and the same pair is reported.
+    far.ok(commandSchema.parse({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { codeBasis: "IPC 2021", venting: { backToBackWcMinIn: 0 } } } }) as Command);
+    const strict = checkVentLayout(far.head).filter((x) => x.rule === "common-vent");
+    expect(strict.map((x) => x.code)).toEqual(["double_sanitary_tee_back_to_back_wc"]);
+    expect(strict[0]?.fixHint).toBe("use a double fixture fitting (long-turn)");
   });
 
   it("a single fixture on a sanitary tee has no common vent", () => {

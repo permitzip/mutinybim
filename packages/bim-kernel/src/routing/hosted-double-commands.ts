@@ -2,6 +2,8 @@ import { refuse } from "../command-core";
 import { familyMismatch, fittingFamily, resolveFitting, resolveParams, type FittingFamily } from "./fittings/library";
 import { OPPOSITE_BRANCH_PORT, doubleFamilyFor } from "./hosted-double";
 import { pipeFittingLabel } from "./pipe/families";
+import { packFittingFamilyRow } from "../registry/fitting-family-point";
+import type { BimElement, PartInstance } from "../types";
 import type { FittingChoice, MepSystem, RunFitting, RunPort, RunSegment } from "./types";
 
 /** Routing's side of double fittings (`hosted-double.ts`): making one when a second branch arrives opposite the first. */
@@ -12,13 +14,15 @@ import type { FittingChoice, MepSystem, RunFitting, RunPort, RunSegment } from "
  * double of it), with `port` as its `branch_2`. Refused, saying why, when
  * no double is made for that family or the double can't take these sizes.
  */
-export function withOppositeBranch(system: MepSystem, host: RunSegment, existing: RunFitting, port: RunPort, preferred: readonly FittingChoice[] = []): RunFitting {
+export function withOppositeBranch(system: MepSystem, host: RunSegment, existing: RunFitting, port: RunPort, preferred: readonly FittingChoice[] = [], ends: readonly (PartInstance | null)[] = [], elements: Readonly<Record<string, BimElement>> = {}): RunFitting {
   const current = resolveFitting(system, existing);
   const single = current?.family;
   const name = single?.name.toLowerCase() ?? existing.label.toLowerCase();
   if (!single) refuse("unsupported_geometry", `A branch already leaves the other side of the run here (${existing.id}), and its ${name} has no double fitting; move one branch along the run`, [existing.id]);
   const asked = preferred.map((c) => fittingFamily(c.family)).find((f): f is FittingFamily => f?.pipe?.doubleOf === single.id);
-  const double = asked ?? doubleFamilyFor(single.id);
+  // The add-on's own pick from the parts each branch ends on (a long-turn pattern for two water closets), else the first double.
+  const picked = packFittingFamilyRow(single.id)?.doubleFor?.(single, ends, elements) ?? undefined;
+  const double = asked ?? doubleFamilyFor(single.id, picked);
   if (!double) {
     refuse("unsupported_geometry", `A branch already leaves the other side of the run here through a ${name} (${existing.id}), and no double ${name} is made to take a second branch at the same point; move one branch along the run`, [existing.id, host.id]);
   }
