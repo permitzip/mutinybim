@@ -251,6 +251,19 @@ describe("feeder types", () => {
     expect(engine.report(b.head, "h1")?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
   });
 
+  it("draws the active transformer primary and secondary feeders even with older electrical fields", () => {
+    const b = referenceDistribution();
+    withUpgradePolicy(() => true, () => {
+      b.ok({ type: "edit_service_link", linkId: "f-t1", design: { electrical: { feederType: "PRI", ratingA: 125, lengthFt: 50 } } });
+      b.ok({ type: "edit_service_link", linkId: "f-l1", design: { electrical: { feederType: "SEC", ratingA: 200, lengthFt: 15 } } });
+    });
+    const graph = electricalDiagramGraph(b.head.elements, { detail: "full" });
+    const transformer = graph.roots.find(r => r.id === "mdp")?.children.find(c => c.id === "t1");
+    expect(transformer?.feed).toMatchObject({ typeMark: "PRI", deviceLabel: "125A/3P", lengthFt: 50 });
+    expect(transformer?.children.find(c => c.id === "l1")?.feed).toMatchObject({ typeMark: "SEC", device: "breaker", deviceLabel: "200A/3P", lengthFt: 15 });
+    expect(graph.warnings).toContainEqual(expect.objectContaining({ elementId: "l1", kind: "bus_above_feeding_breaker" }));
+  });
+
   it("refreshes load and supply caches when the active feeder type changes over a stale legacy mark", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });

@@ -1,4 +1,5 @@
 import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, type ServiceLink, formatFieldTemplate, resolveField, type OneLineTextLine, type BimElement, type ElementId, type PartInstance, type PartTypeElement, DEFAULT_DIAGRAM_LABELS, type DiagramHints, type DiagramLabelKind, type DiagramEdge, type DiagramGraph, type DiagramNode, type DiagramWarning } from "@permitzip/bim-kernel";
+import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
 import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
@@ -108,16 +109,17 @@ function feedEdge(
   lengthMode: FeederLengthMode = "explicit",
   showFeederLoads = false,
 ): DiagramEdge {
-  const rating = link.electrical?.ratingA;
+  const design = electricalLinkDesign(link);
+  const rating = design?.ratingA;
   // A disconnect or fused disconnect already IS its own disconnecting / overcurrent device;
   // never draw a redundant second breaker arc on its outgoing feeder.
   const parentIsDisconnect = parentKind === "disconnect" || parentKind === "fused_disconnect";
   const device: OneLineDevice = parentIsDisconnect ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
   const breaker = parentIsDisconnect ? "" : resolveField(elements, fedId, "supply.breaker").text;
   const conductors = resolveField(elements, fedId, "supply.conductors").text;
-  const mark = link.electrical?.feederType;
+  const mark = design?.feederType;
   const catalog = mark ? feederTypeInfoOf(elements, mark) : null;
-  const explicitLen = link.electrical?.lengthFt;
+  const explicitLen = design?.lengthFt;
   const derivedLen = explicitLen === undefined && lengthMode !== "explicit" ? estimatedFeederLengthFt(elements, link.source.elementId, fedId, lengthMode) : null;
   const lengthFt = explicitLen ?? (derivedLen !== null ? Math.round(derivedLen * 10) / 10 : undefined);
   let load: string | undefined;
@@ -269,13 +271,14 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     const out: DiagramNode[] = [];
     for (const link of linksFedFrom(elements, c.part.id)) {
       if (link.role !== "branch" && !isDisconnect) continue;
+      const rating = electricalLinkDesign(link)?.ratingA;
       for (const m of link.members) {
         const member = elements[m.elementId];
         if (member?.kind !== "part" || candidates.has(member.id) || hidden.has(member.id) || excludeEquipment.has(member.id) || visited.has(member.id) || !drawnLoad(elements, member, m.connector)) continue;
         const pinnedIn = includeEquipment.has(member.id);
         if (!pinnedIn) {
           if (!hints.showLoads) continue;
-          if (minLoadRatingA > 0 && (link.electrical?.ratingA ?? 0) < minLoadRatingA) continue;
+          if (minLoadRatingA > 0 && (rating ?? 0) < minLoadRatingA) continue;
         }
         const memberName = electricalName(elements, member);
         const phaseCheck = partPhaseMatches(member, memberName);
@@ -285,7 +288,6 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
         reads.add(member.id);
         const type = typeOf(elements, member);
         const where = plannedOf(member);
-        const rating = link.electrical?.ratingA;
         const poles = link.source.positions.length;
         const circuit = poles > 0 ? `${c.name}-${[...link.source.positions].sort((a, b) => a - b).join(",")}` : "";
         const loadPhaseStyle = phaseCheck.demo
@@ -340,7 +342,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
     if (c.supply && parent && c.info && c.info.kind !== "transformer" && c.info.busA !== null) {
-      const rating = c.supply.electrical?.ratingA;
+      const rating = electricalLinkDesign(c.supply)?.ratingA;
       if (rating !== undefined && rating < c.info.busA) {
         warnings.push({ kind: "bus_above_feeding_breaker", elementId: c.part.id, short: `${c.info.busA}A BUS FED BY ${rating}A BREAKER`, message: `${c.name}'s ${c.info.busA} A bus is fed by a ${rating} A breaker in ${parent.name}; most of the time the breaker matches the bus. Raise the breaker, or keep it and note why.` });
       } else if (rating !== undefined && rating > c.info.busA) {
