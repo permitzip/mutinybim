@@ -48,6 +48,7 @@ import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
+import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -783,6 +784,15 @@ export const checks = {
       if (!el || !stair) return { status: "unknown", stairId, toleranceMm, reason: "Read a native stair by id or include architecture.stair in reads.kinds." };
       return checkStairArrival(model.elements, stair, toleranceMm, arrivalReadIssue(sliceOf(ctx), model, el));
     });
+  },
+  /**
+   * Building-code geometry for stairs, guards and parking garages (IBC 2021 1011, 1015, 406):
+   * every item measured, each `fail`, `pass` (with the measured value and the limit) or
+   * `unverified` (the model lacks what the check needs). Limits are the rules' parameters in
+   * force, so `checks.configureRules` changes them for a jurisdiction. Needs `reads: { all: true }`.
+   */
+  buildingCode(ctx: ScriptContext, spec: BuildingCodeSpec = {}): BuildingCodeReport {
+    return onCompleteWorking(ctx, "checks.buildingCode", (model) => evaluateBuildingCode(model, spec, (ids) => listCheckRules(model, { ids })));
   },
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
