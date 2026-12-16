@@ -40,6 +40,19 @@ it("connects each grouped callout and a distant freehand note to the final mask"
   expect(extension!.to.y).toBeCloseTo(moved!.at.y > extension!.from.y ? moved!.at.y : moved!.at.y + moved!.height);
 });
 
+it("keeps a sheet label clear of the last digits in a fixed-pitch text style", () => {
+  const [original] = layoutMarkupLabels([mark], paper);
+  // The proportional estimate ends at 437.56 mm. Courier prints through 455.51 mm,
+  // so the nominally clear mask at 442 mm used to hide the end of the value.
+  const value = { kind: "text", anchor: "start", text: "Circuit limit 125 A", at: { x: 392, y: 241.1 }, size: 4 } as const;
+  expect(layoutMarkupLabels([mark], paper, { base: sheet([value]) })[0]!.at).toEqual(original!.at);
+  for (const fontFamily of ["Courier New", "ui-monospace"]) {
+    const [label] = layoutMarkupLabels([mark], paper, { base: sheet([{ ...value, fontFamily }]) });
+    expect(label!.at.y + label!.height < 237.1 || label!.at.y > 241.1 || label!.at.x > 455.51 ||
+      label!.at.x + label!.width < value.at.x).toBe(true);
+  }
+});
+
 it("honours rotated title text, excludes clipped text and reuses the clear shelf", () => {
   const [original] = layoutMarkupLabels([mark], paper);
   const title = { kind: "text", anchor: "start", text: "REVISION", at: { x: 463, y: 250 }, size: 4, rotate: -90 } as const;

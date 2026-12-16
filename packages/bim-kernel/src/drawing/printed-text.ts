@@ -7,9 +7,20 @@ type TextPrim = Extract<Primitive, { kind: "text" }>;
 /** `estimateTextWidthMm` carries a 6 % safety margin for wrapping; overlap uses the plain estimate. */
 const WIDTH_MARGIN = 1.06;
 
+/** Standard sheet faces use the same em size as the PDF writer's default Helvetica. */
+export const STANDARD_SHEET_CAP_RATIO = 0.718;
+
+/** Use the same family selection for Print Proof, review masks and standard PDF text. */
+export function usesCourier(family?: string): boolean {
+  return /courier|mono/i.test(family ?? "");
+}
+
 /** Estimated paper box of a text primitive: glyph-width estimate by cap height, turned with the text. */
-export function estimatedTextBox(t: Pick<TextPrim, "text" | "at" | "size" | "anchor" | "bold" | "rotate" | "vAlign">): Vec2[] {
-  const w = estimateTextWidthMm(t.text, t.size, t.bold === true) / WIDTH_MARGIN;
+export function estimatedTextBox(t: Pick<TextPrim, "text" | "at" | "size" | "anchor" | "bold" | "rotate" | "vAlign" | "fontFamily">): Vec2[] {
+  const estimated = estimateTextWidthMm(t.text, t.size, t.bold === true) / WIDTH_MARGIN;
+  // Courier advances each glyph by 0.6 em. Keep the wider estimate for a
+  // proportional fallback on screen, especially for wide capital letters.
+  const w = usesCourier(t.fontFamily) ? Math.max(estimated, t.text.length * 0.6 * t.size / STANDARD_SHEET_CAP_RATIO) : estimated;
   const x0 = t.anchor === "start" ? 0 : t.anchor === "middle" ? -w / 2 : -w;
   const y0 = t.vAlign === "middle" ? -t.size / 2 : -t.size;
   const local: Vec2[] = [
