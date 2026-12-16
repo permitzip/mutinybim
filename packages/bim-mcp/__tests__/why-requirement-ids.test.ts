@@ -66,3 +66,41 @@ it("reports direct manual citations only on the anchored part and space in the e
   expect(answers.P2?.items).toEqual([]);
   expect(agentWhy(before, ["P1"]).P1?.items).toEqual([]);
 });
+
+function citeOffice(m: ModelState, ruleId: string, stages?: readonly string[]): ModelState {
+  const result = withUpgradePolicy(() => true, () => executeCommand(m, {
+    type: "add_local_rule",
+    rule: {
+      ruleId, title: "Office review", summary: "Check the office layout.", discipline: "architecture",
+      citation: { instrument: "A Code", edition: "2026", section: ruleId },
+      appliesAt: { anchors: [{ kind: "space", id: "S1" }], ...(stages ? { stages } : {}) },
+      reads: [], produces: [], manual: true, verification: { status: "verified" },
+    },
+  } as Command));
+  if (!result.ok) throw new Error(result.error.message);
+  return result.model;
+}
+
+it("keeps the actionable requirement id when five direct citations sort ahead of its title", () => {
+  let m = model();
+  const original = agentWhy(m, ["S1"]).S1!;
+  for (let i = 1; i <= 5; i++) m = citeOffice(m, `office.${i}`);
+  const answer = agentWhy(m, ["S1"]).S1!;
+  expect(answer.items.map((item) => item.requirement_id)).toContain(REQ);
+  expect(answer.items).toHaveLength(5);
+  expect(answer.more).toBe(original.items.length + original.more);
+  expect(answer.items).toContainEqual({ what: "A Code 2026 office.1: Office review", because: "direct code reference (verified)" });
+});
+
+it("shows a permit-only citation at permit and keeps it out of the earlier snapshot", () => {
+  const before = citeOffice(model(), "office.permit", ["permit"]);
+  const result = withUpgradePolicy(() => true, () => executeCommand(before, {
+    type: "set_stage_plan", stageSetId: "default", stageSetVersion: "1", currentStageId: "permit",
+  }));
+  if (!result.ok) throw new Error(result.error.message);
+  const citation = { what: "A Code 2026 office.permit: Office review", because: "direct code reference (verified)" };
+  expect(agentWhy(result.model, ["S1"]).S1?.items).toContainEqual(citation);
+  const earlier = agentWhy(before, ["S1"]).S1!;
+  expect(earlier.items).not.toContainEqual(citation);
+  expect(earlier.items.map((item) => item.requirement_id)).toContain(REQ);
+});

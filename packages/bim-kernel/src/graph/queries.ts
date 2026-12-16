@@ -1,4 +1,5 @@
 import { canonicalJson } from "../canonical";
+import { currentStageIdOf } from "../lifecycle/current";
 import { withModelStatePacks } from "../packs/scope";
 import { applyScenarioOverlayToElements, type ScenarioOverlay } from "../requirements/scenario";
 import { spaceOf, spacesOfZone } from "../spaces/space-index";
@@ -235,12 +236,18 @@ export function why(model: ModelState, asked: NodeRef, options: GraphQueryOption
           const rule = record.rule;
           if (!rule.manual || rule.produces.length || rule.verification.status === "invalidated") continue;
           if (!rule.appliesAt?.anchors?.some((a) => a.id === el.id && (a.kind === "element" || a.kind === el.kind))) continue;
+          const stages = rule.appliesAt.stages;
+          if (stages?.length) {
+            const stage = currentStageIdOf(elements);
+            if (stage === null || !stages.includes(stage)) continue;
+          }
           const { instrument, edition, section } = rule.citation;
           put(`rule:${rule.provider}:${rule.ruleId}`, {
             node: { kind: "rule", id: rule.ruleId, provider: rule.provider },
             label: `${[instrument, edition, section].filter(Boolean).join(" ")}: ${rule.title}`,
             cause: `direct code reference (${rule.verification.status})`,
-            weight: 1,
+            // A citation moves no requirements. Keep their actionable ids ahead of it.
+            weight: 0,
           });
         }
         if (el.kind === "space" || el.kind === "zone") {
