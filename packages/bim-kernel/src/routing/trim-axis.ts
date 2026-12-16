@@ -202,9 +202,9 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
 
   const point = (s: number): RunPoint => round3(add3(seg.start, scale3(axis, s)));
   const shiftHosts = (next: RunSegment, by: number): void => {
-    if (Math.abs(by) < 1e-9) return;
+    // Each cap trial starts from the original stations, even after a longer stub is requested.
     for (const bid of next.branches) {
-      const b = working[bid];
+      const b = model.elements[bid];
       if (b?.kind !== "run_fitting" || !b.host) continue;
       working[b.id] = { ...b, host: { ...b.host, s: r3(b.host.s - by) } };
       touched.add(b.id);
@@ -374,7 +374,8 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     if (seg.domain === "pipe") {
       const layout = hostedPipeLayout(working, next);
       const span = layout.spans.find((sp) => sp.id === f.id);
-      const short = span ? span.s + span.half - layout.hi : 0;
+      if (!span) refuse("unsupported_geometry", "The takeoff is missing from the trimmed pipe", [seg.id, f.id]);
+      const short = end === "start" ? layout.lo - (span.s - span.half) : span.s + span.half - layout.hi;
       if (short > 0.5) {
         stub = Math.ceil(stub + short + 0.5);
         continue;
@@ -391,6 +392,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
   }
   const room = roomForFittings(working, placed, units);
   if (room) refuse("min_straight_length", `No room to plug the ${name}: it ${room}`, [seg.id]);
+  checkHosted(model, working, seg, placed, units);
   const why = typeof elbowWhyNot === "string" ? ` (no elbow: ${elbowWhyNot})` : "";
   summary.push(`Trimmed the ${endName} of the ${name} back to ${lengthText(stub, units)} past the ${runLabel(model.elements, f)} and capped it${why}`);
   return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });

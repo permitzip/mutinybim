@@ -21,6 +21,7 @@ import {
   type RunFitting,
   type RunSegment,
 } from "../src";
+import { hostedPipeLayout } from "../src/routing/pipe/run-checks";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -191,6 +192,24 @@ describe("trim_extend_runs mode axis: a vertical run along its own axis", () => 
     ]);
     expect(m.seg("hdr-s1").links.start).toEqual({ elementId: elbow.id, port: "b" });
     expect(m.fittings().filter((f) => f.fittingType === "cap")).toEqual([]);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it.each([PIPE3, PIPE2])("caps the stored start without moving the $nominalMm mm header", (header) => {
+    const m = vtr("vtr-top-plug", header, false);
+    const before = m.fitting("hdr-f1")!.position;
+    m.ok(axis({ end: "top", toFittingId: "hdr-f1", closeWith: "cap" }));
+    const riser = m.seg("vtr-s1");
+    const tee = m.fitting("hdr-f1")!;
+    const cap = m.fitting(riser.links.start!.elementId)!;
+    const layout = hostedPipeLayout(m.head.elements, riser);
+    const span = layout.spans.find((s) => s.id === tee.id)!;
+    expect(cap.fittingType).toBe("cap");
+    expect(cap.position).toEqual(riser.start);
+    expect(tee.position).toEqual(before);
+    expect(tee.host?.s).toBeCloseTo(riser.start.z - 10 * FT, 3);
+    expect(span.s - span.half).toBeGreaterThanOrEqual(layout.lo - 0.5);
+    expect(riser.end.z).toBeCloseTo(6 * FT, 3);
     expect(validateModel(m.head)).toEqual([]);
   });
 

@@ -480,6 +480,7 @@ export const routes = {
   trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void {
     assertKnownOptions(opts, TRIM_EXTEND_OPTIONS, "routes.trimExtend");
     if (opts.mode === "axis") {
+      if (opts.keepSide !== undefined) throw new ScriptRunError('routes.trimExtend: use end to select the moving end in axis mode. Omit keepSide.');
       if (opts.targetIds && opts.targetIds.length > 0) throw new ScriptRunError("routes.trimExtend mode \"axis\" moves primaryId alone; leave out targetIds.");
       ctx.edit({
         type: "trim_extend_runs",
