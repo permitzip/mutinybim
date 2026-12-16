@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase P-105: a VTR riser whose header tee vents a drain, drawn with a
+ * Showcase P-106: a VTR riser whose header tee vents a drain, drawn with a
  * capped dead leg below the tee and trimmed back to it along its own axis:
  * the tee becomes an elbow and the venting check (IPC 905.2) finds nothing.
  */
@@ -17,7 +17,7 @@ import {
   VENT_DEAD_LEG_TRIMMED,
 } from "../src/seed/showcase-vent-dead-leg";
 
-describe("Showcase P-105: a vent dead leg trimmed back to its tee", () => {
+describe("Showcase P-106: a vent dead leg trimmed back to its tee", () => {
   let m: ModelState;
   beforeAll(() => {
     m = createShowcaseDemoModel();
@@ -54,7 +54,7 @@ describe("Showcase P-105: a vent dead leg trimmed back to its tee", () => {
   });
 
   it("raises no issue on the demo's runs, and is drawn only on its own sheet", () => {
-    const ids = new Set(Object.values(m.elements).filter((el) => el.id.startsWith("p105-")).map((el) => el.id));
+    const ids = new Set(Object.values(m.elements).filter((el) => el.id.startsWith("p106-")).map((el) => el.id));
     expect(validateModel(m).filter((issue) => issue.elementIds.some((id) => ids.has(id)))).toEqual([]);
     expect(m.elements[VENT_DEAD_LEG_SHEET]?.kind).toBe("sheet");
     expect(m.elements[VENT_DEAD_LEG_PLAN]?.kind).toBe("view");

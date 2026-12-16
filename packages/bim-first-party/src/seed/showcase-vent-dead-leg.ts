@@ -8,13 +8,13 @@ const IN = 25.4;
 const X0 = 270_000;
 const Y0 = 274_000;
 
-export const VENT_DEAD_LEG_SYSTEM = "sys-p105-vent-dead-leg";
-export const VENT_DEAD_LEG_DRAIN_SYSTEM = "sys-p105-drain";
+export const VENT_DEAD_LEG_SYSTEM = "sys-p106-vent-dead-leg";
+export const VENT_DEAD_LEG_DRAIN_SYSTEM = "sys-p106-drain";
 /** The riser trimmed back to its tee, now an elbow. */
-export const VENT_DEAD_LEG_TRIMMED = "p105-vtr";
-export const VENT_DEAD_LEG_SHEET = "sheet-p105";
-export const VENT_DEAD_LEG_PLAN = "view-p105-vent-dead-leg";
-export const VENT_DEAD_LEG_ELEVATION = "view-p105-vent-dead-leg-elev";
+export const VENT_DEAD_LEG_TRIMMED = "p106-vtr";
+export const VENT_DEAD_LEG_SHEET = "sheet-p106";
+export const VENT_DEAD_LEG_PLAN = "view-p106-vent-dead-leg";
+export const VENT_DEAD_LEG_ELEVATION = "view-p106-vent-dead-leg-elev";
 /** Heights above Level 2: the header tee, the capped foot of the dead leg and the drain the header vents. */
 export const VENT_DEAD_LEG_TEE_MM = 5 * FT;
 export const VENT_DEAD_LEG_FOOT_MM = 2 * FT;
@@ -27,7 +27,7 @@ const RISERS: readonly (readonly [string, number])[] = [[VENT_DEAD_LEG_TRIMMED, 
 const riserAt = (stationFt: number) => pt(X0 + stationFt * FT, Y0);
 
 /**
- * P-105: a 3" PVC vent-through-roof riser on Level 2 with a header tee 5 ft
+ * P-106: a 3" PVC vent-through-roof riser on Level 2 with a header tee 5 ft
  * up; the header runs 6 ft east and drops to the 3" drain under the floor it
  * vents. As drawn, the riser runs on below the tee as a capped dead leg down
  * to 2 ft with nothing under it. Synthetic, on its own systems, far outside
@@ -65,12 +65,12 @@ export function showcaseVentDeadLegTrim(model: ModelState): readonly Command[] {
 
 /** The sheet, its plan, its elevation and its note, with every piece kept to those views. Run after `showcaseVentDeadLegTrim`. */
 export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-p105-vent-dead-leg";
+  const groupId = "group-p106-vent-dead-leg";
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p105-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p106-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId, name: "P-105 Vent Dead Leg", description: "A VTR riser whose capped dead leg was trimmed back to its header tee; shown only on P-105.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "P-106 Vent Dead Leg", description: "A VTR riser whose capped dead leg was trimmed back to its header tee; shown only on P-106.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
@@ -100,15 +100,15 @@ export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] 
       { id: "header", element: `${VENT_DEAD_LEG_TRIMMED}-header-s3`, at: pt(X0 + 3 * FT, Y0 + 2.5 * FT), t: 0.5, fields: ["pipe.size"] },
       { id: "drain", element: `${VENT_DEAD_LEG_TRIMMED}-drain-s1`, at: pt(X0 + 8 * FT, Y0 - 3.5 * FT), t: 0.25, fields: ["pipe.size", "pipe.slope"] },
     ].map(({ id, element, at, t, fields }): Command => ({
-      type: "add_drawing_item", itemId: `tag-p105-${id}`, ownerId: VENT_DEAD_LEG_PLAN, shape: "tag", points: [at],
+      type: "add_drawing_item", itemId: `tag-p106-${id}`, ownerId: VENT_DEAD_LEG_PLAN, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields, leader: true, anchorT: t, mask: true },
     })),
-    { type: "create_sheet", sheetId: VENT_DEAD_LEG_SHEET, number: "P-105", name: "VENT DEAD LEG TRIMMED BACK TO ITS TEE", discipline: "plumbing", group: "Plumbing", sortOrder: 606 },
-    { type: "place_viewport", viewportId: "vp-p105-vent-dead-leg-elev", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_ELEVATION, center: { x: 330, y: 250 }, scale: 24 },
-    { type: "place_viewport", viewportId: "vp-p105-vent-dead-leg", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_PLAN, center: { x: 330, y: 450 }, scale: 24 },
+    { type: "create_sheet", sheetId: VENT_DEAD_LEG_SHEET, number: "P-106", name: "VENT DEAD LEG TRIMMED BACK TO ITS TEE", discipline: "plumbing", group: "Plumbing", sortOrder: 606 },
+    { type: "place_viewport", viewportId: "vp-p106-vent-dead-leg-elev", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_ELEVATION, center: { x: 330, y: 250 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-p106-vent-dead-leg", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_PLAN, center: { x: 330, y: 450 }, scale: 24 },
     {
       type: "create_text_note",
-      itemId: "note-p105-vent-dead-leg",
+      itemId: "note-p106-vent-dead-leg",
       ownerId: VENT_DEAD_LEG_SHEET,
       at: { x: 45, y: 55 },
       width: 520,
