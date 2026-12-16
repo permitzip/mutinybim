@@ -13,7 +13,7 @@ import { shortestStraightMm } from "./pipe/geometry";
 import { RunPropagator } from "./propagate";
 import { branchFitMessage, systemRules, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { branchClearance, partLabelOf, runLabel } from "./validate";
-import { hostedPipeLayout, hostedSlidePlan, hostedSlideWords } from "./pipe/run-checks";
+import { hostedPipeLayout, hostedSlidePlan, hostedSlideWords, type HostedSlidePlan } from "./pipe/run-checks";
 import { runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 
 /**
@@ -278,6 +278,11 @@ function insertTransition(ctx: Ctx, seg: RunSegment, end: "start" | "end", outsi
   return f;
 }
 
+/** How far a host's fittings have to slide in all to clear (mm); without room for them, more than any slide. */
+function slideNeedMm(plan: HostedSlidePlan): number {
+  return plan.ok ? plan.slides.reduce((sum, sl) => sum + Math.abs(sl.byMm), 0) : Number.POSITIVE_INFINITY;
+}
+
 function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "resize_stretch" }>): ExecuteResult {
   const ctx = newCtx(model, cmd.idPrefix);
   const size = cmd.size;
@@ -466,16 +471,16 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
     const oldName = was?.kind === "run_segment" ? runLabel(model.elements, was) : hostName;
     const layout = hostedPipeLayout(ctx.working, fresh);
     const plan = hostedSlidePlan(layout);
+    // Fittings already too close before this edit are an open issue on the model, not this resize's to refuse,
+    // as long as the resize leaves them needing no more room than they already did.
+    const before = was?.kind === "run_segment" ? hostedSlidePlan(hostedPipeLayout(model.elements, was)) : null;
+    const noWorse = !cmd.slideHosted && before !== null && slideNeedMm(before) > 0 && slideNeedMm(plan) <= slideNeedMm(before) + 0.5;
     if (!plan.ok) {
-      if (!cmd.slideHosted) continue;
+      if (noWorse) continue;
       refuse("outside_host", `The ${oldName} can't be ${sizeLabel(size)}: at that size its ${plural(fresh.branches.length, "hosted fitting")} need ${lengthText(plan.needMm, units, { round: "up" })} of straight pipe and it has ${lengthText(plan.haveMm, units)} between its end fittings. Make the pipe longer, or move a branch off it first`, [fresh.id, ...fresh.branches]);
     }
     if (plan.slides.length === 0) continue;
-    if (!cmd.slideHosted) {
-      // Fittings that were already too close before this edit are an open issue on the model, not this resize's to refuse.
-      const before = was?.kind === "run_segment" ? hostedSlidePlan(hostedPipeLayout(model.elements, was)) : null;
-      if (before && (!before.ok || before.slides.length > 0)) continue;
-    }
+    if (noWorse) continue;
     // Let the same propagation used by slide_branch discover fixed branches.
     // A refused trial leaves no edits. Each retry pins one more fitting, so
     // advice and the opt-in edit both use the same feasible arrangement.

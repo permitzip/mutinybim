@@ -188,13 +188,13 @@ export default defineScript({
 
 ## DWV fitting rules
 
-Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. trap-arm stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance.
+Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance.
 
 Run it: `npm run example -- dwv-fitting-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwv-fitting-rules.ts`](../../packages/bim-script/examples/dwv-fitting-rules.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-// Sanitary details that need real fitting rules: a 45° wye branch, a short trap-arm
+// Sanitary details that need real fitting rules: a 45° wye branch, a short
 // stub, and a trunk resized while its branch fitting slides clear of the elbow.
 import { building, defineScript, routes, units } from "@permitzip/bim-script";
 
@@ -219,9 +219,9 @@ export default defineScript({
     // 1. A 45° wye: the branch pipe heads back upstream at 45°, so the wye enters the trunk pointing downstream.
     routes.branch(ctx, { ...base, id: "demo-dwv-wye", trunk: trunk.segment(1), angleDeg: 45, size: pvc(2), points: [pt(1200, 0), pt(200, -1000)] });
 
-    // 2. A trap arm that turns down 3 1/2" from its start, inside a furring wall: 1-1/2" pipe may be
+    // 2. A short stub that turns down 3 1/2" from its start: 1-1/2" pipe may be
     //    shorter than the model's shortest straight piece, down to what its elbow leaves.
-    routes.along(ctx, { ...base, id: "demo-dwv-trap-arm", size: pvc(1.5), height: units.mm(600),
+    routes.along(ctx, { ...base, id: "demo-dwv-short-stub", size: pvc(1.5), height: units.mm(600),
       points: [pt(0, -2500), pt(90, -2500), { ...pt(90, -2500), height: units.mm(100) }] });
 
     // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
@@ -230,7 +230,7 @@ export default defineScript({
     routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
     routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
 
-    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short trap-arm stub and a trunk resize that slides its branch fitting, on a synthetic sanitary system." });
+    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub and a trunk resize that slides its branch fitting, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide");
   },
 });

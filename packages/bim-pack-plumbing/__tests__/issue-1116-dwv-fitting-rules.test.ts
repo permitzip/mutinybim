@@ -12,6 +12,7 @@ import {
   applyChangeset,
   builtinPartType,
   canonicalJson,
+  draftElements,
   executeCommand,
   hostedPipeLayout,
   hostedSlidePlan,
@@ -195,11 +196,11 @@ describe("#1116 (2) a 45° wye side branch on a sloped 3 in. sanitary trunk", ()
     expect(m.fit(m.seg("main-s1").branches[0] ?? "").family).toBe("dwv.combo_wye_eighth");
   });
 
-  // One metre out from the branch point (2500, 0), back upstream at 45°: (1792.9, 707.1) mm, in the model's units.
-  const AIM = `x ${lengthText(2500 - 1000 * Math.SQRT1_2, "imperial")}, y ${lengthText(1000 * Math.SQRT1_2, "imperial")}`;
+  // Three feet out from the branch point (2500, 0), back upstream at 45°: (1853.4, 646.6) mm, in the model's units.
+  const AIM = `x ${lengthText(2500 - 914.4 * Math.SQRT1_2, "imperial")}, y ${lengthText(914.4 * Math.SQRT1_2, "imperial")}`;
 
   it("prints the aim point in feet and inches, not raw millimetres", () => {
-    expect(AIM).toBe(`x 5'-10 9/16", y 2'-3 13/16"`);
+    expect(AIM).toBe(`x 6'-1", y 2'-1 7/16"`);
   });
 
   it("refuses a 45° leg heading downstream and says which way to draw it", () => {
@@ -227,7 +228,7 @@ describe("#1116 (2) a 45° wye side branch on a sloped 3 in. sanitary trunk", ()
     const m = trunk();
     const r = m.refused(lateral({ x: 2500, y: 1000 }, 45));
     expect(r.code).toBe("unsupported_geometry");
-    expect(r.message).toContain(`put the next point toward ${AIM}`);
+    expect(r.message).toContain(`put the next point toward ${AIM} (3'-0" out from the trunk)`);
     expect(r.message).toMatch(/or leave out angleDeg for a square branch$/);
   });
 });
@@ -414,6 +415,65 @@ describe("#1116 (3) resizing a trunk with hosted branch fittings close to its en
     m.ok({ type: "undo", revision: cs.revision });
     expect(shape()).toBe(before);
     expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("a slide along the pitched trunk leaves its pitched branch falling the same way at the same slope", () => {
+    const m = fixture();
+    /** Inches of fall per foot of plan length, positive when the piece falls from its start to its end. */
+    const fall = (id: string) => {
+      const piece = m.seg(id);
+      return ((piece.start.z - piece.end.z) / Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y)) * 12;
+    };
+    // The trunk falls 1/4" per ft toward its end; both branch pieces rise away from it at the 2" minimum, 1/4" per ft.
+    expect(fall("main-s1")).toBeCloseTo(0.25, 4);
+    const before = [fall("br-s1"), fall("br-s2")];
+    expect(before[0]).toBeCloseTo(-0.25, 4);
+    expect(before[1]).toBeCloseTo(-0.25, 4);
+    const heightBefore = m.fit(takeoff(m, "br")).position.z;
+
+    m.ok(resize(6, true));
+    // The fitting moved up the trunk's slope with its station: about 181 mm at 1/4" per ft is 3.8 mm higher.
+    const slid = m.fit(takeoff(m, "br"));
+    expect(slid.position.z - heightBefore).toBeGreaterThan(3);
+    expect(slid.position.z - heightBefore).toBeLessThan(4.5);
+    // Neither piece is flatter than it was, and neither reversed.
+    expect(fall("br-s1")).toBeCloseTo(before[0]!, 4);
+    expect(fall("br-s2")).toBeCloseTo(before[1]!, 4);
+    expect(fall("br-s2")).toBeLessThanOrEqual(-0.25);
+    expect(fall("main-s1")).toBeCloseTo(0.25, 4);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  describe("fittings that were already too close before the resize", () => {
+    /** The fixture with its branch fitting pushed 150 mm toward the elbow, as an older model might hold it: an open issue. */
+    const overlapped = (): ModelState => {
+      const m = fixture();
+      const id = takeoff(m, "br");
+      const f = m.fit(id);
+      const elements = draftElements(m.head.elements);
+      elements[id] = { ...f, host: { ...f.host!, s: f.host!.s + 150 } };
+      const model = { ...m.head, elements };
+      expect(validateModel(model).map((issue) => issue.code)).toEqual(["outside_host"]);
+      return model;
+    };
+
+    it("without slideHosted, a resize that needs a longer slide than the model already did is refused", () => {
+      const r = executeCommand(overlapped(), resize(4));
+      if (r.ok) throw new Error("expected the resize to be refused");
+      expect(r.error.code).toBe("outside_host");
+      expect(r.error.message).toMatch(/^The 3" PVC sanitary pipe can't be 4" PVC with its fittings where they are.*Slide the Combination wye & 1\/8 bend \(2" PVC\) \([\w-]+\) at least 0'-5 5\/8" toward the start of the pipe/);
+    });
+
+    it("without slideHosted, a resize that leaves them no worse off still goes ahead", () => {
+      const r = executeCommand(overlapped(), resize(2));
+      expect(r.ok).toBe(true);
+    });
+
+    it("with slideHosted, the same resize slides the fitting clear and closes the issue", () => {
+      const r = executeCommand(overlapped(), resize(4, true));
+      if (!r.ok) throw new Error(r.error.message);
+      expect(validateModel(r.model)).toEqual([]);
+    });
   });
 
   it("slideHosted refuses when the pipe is too short for its fittings at the new size", () => {

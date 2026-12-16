@@ -71,6 +71,10 @@ const GENERIC_HUB = { od: 1.3, len: 0.5 } as const;
  * setting and pipe whose diameter reaches it is unchanged. The fittings'
  * own take-outs are a separate check (`straightPiece`) and still refuse a
  * piece too short for them at any size.
+ *
+ * This is a routing default, not a code value: it uses the generic hub
+ * proportion for every joint rather than the run's own joint row, which
+ * errs long for solvent-weld sockets.
  */
 export function shortestStraightMm(settings: { readonly minStraightMm: number }, size: RunSize): number {
   if (size.shape !== "pipe") return settings.minStraightMm;

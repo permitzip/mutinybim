@@ -535,7 +535,8 @@ function lateralHint(elements: Readonly<Record<string, BimElement>>, anchor: Anc
   const outPlan = Math.hypot(out.x, out.y);
   const legPlan = Math.hypot(leg.x, leg.y);
   if (outPlan < 1e-6 || legPlan < 1e-6) return "";
-  const reach = 1000;
+  // A round distance out, in the model's own units: 3'-0" or 1 m.
+  const reach = units === "imperial" ? 3 * MM_PER_FT : 1000;
   // The aim point in the model's units, like every other length a person reads.
   const aim = `x ${lengthText(onTrunk.x + (out.x / outPlan) * reach, units)}, y ${lengthText(onTrunk.y + (out.y / outPlan) * reach, units)}`;
   const words = sign === 1 ? `put the next point toward ${aim}` : `come in from the direction of ${aim}`;

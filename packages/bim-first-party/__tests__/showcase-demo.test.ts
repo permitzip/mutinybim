@@ -132,16 +132,16 @@ describe("createShowcaseDemoModel", () => {
     for (const el of [branch, piece, tee, model.elements["p001-takeoff-main-s1"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-short-takeoff");
   });
 
-  it("shows on P-001 a 45° wye, a short trap arm and a drain resized with its branch fitting slid clear (#1116)", () => {
+  it("shows on P-001 a 45° wye, a short stub and a drain resized with its branch fitting slid clear (#1116)", () => {
     const trunk = model.elements["p001-dwv-trunk-s1"];
-    const arm = model.elements["p001-dwv-trap-arm-s1"];
+    const arm = model.elements["p001-dwv-short-stub-s1"];
     if (trunk?.kind !== "run_segment" || arm?.kind !== "run_segment") throw new Error("the P-001 sanitary fitting rules were not seeded");
     const hosted = trunk.branches.map((id) => model.elements[id]).filter((f) => f?.kind === "run_fitting");
     // The 45° wye, placed with angleDeg: 45 on the sloped drain.
     const wye = hosted.find((f) => f.id.startsWith("p001-dwv-wye-"));
     expect(wye?.family).toBe("dwv.wye");
     expect(wye?.host?.angleDeg).toBe(45);
-    // The trap arm: 90 mm of 1-1/2" pipe, under the model's shortest straight piece, with its elbow fitting.
+    // The short stub: 90 mm of 1-1/2" pipe, under the model's shortest straight piece, with its elbow fitting.
     const armLength = Math.hypot(arm.end.x - arm.start.x, arm.end.y - arm.start.y);
     expect(armLength).toBeCloseTo(90, 0);
     expect(armLength).toBeLessThan(model.settings.minStraightMm);

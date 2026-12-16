@@ -11,7 +11,7 @@ const pvc = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * I
 export const DWV_RULES_SYSTEM = "sys-p001-dwv-rules";
 export const DWV_RULES_TRUNK = "p001-dwv-trunk";
 export const DWV_RULES_WYE = "p001-dwv-wye";
-export const DWV_RULES_TRAP_ARM = "p001-dwv-trap-arm";
+export const DWV_RULES_SHORT_STUB = "p001-dwv-short-stub";
 export const DWV_RULES_BRANCH = "p001-dwv-branch";
 export const DWV_RULES_RESIZE = "p001-dwv-resize";
 export const DWV_RULES_VIEW = "view-p001-dwv-rules";
@@ -21,7 +21,7 @@ export const DWV_RULES_GROUP = "group-p001-dwv-rules";
 /**
  * P-001: three sanitary details that rest on real fitting rules, made with the
  * same commands a script sends (`routes.branch`, `routes.along`, `routes.resize`):
- * a 45° wye into a sloped 3" drain, a 1-1/2" trap arm that turns down 3 1/2"
+ * a 45° wye into a sloped 3" drain, a 1-1/2" stub that turns down 3 1/2"
  * from its start, and the drain resized to 6" with `slideHosted`, which slides
  * the branch fitting beside the elbow the least it needs. Synthetic, on its
  * own system, far outside the campus and hidden in every other view.
@@ -32,7 +32,7 @@ export function showcaseDwvFittingRuleRuns(): readonly Command[] {
   return [
     { type: "route_run", ...base, idPrefix: DWV_RULES_TRUNK, size: pvc(3), elevationMm: 1000, slopeInPerFt: 0.25, points: [pt(X0, Y0), pt(X0 + 3000, Y0), pt(X0 + 3000, Y0 + 1700)] },
     { type: "route_run", ...base, idPrefix: DWV_RULES_WYE, size: pvc(2), from: { kind: "run_branch", segmentId: `${DWV_RULES_TRUNK}-s1`, angleDeg: 45 }, points: [pt(X0 + 1200, Y0), pt(X0 + 200, Y0 - 1000)] },
-    { type: "route_run", ...base, idPrefix: DWV_RULES_TRAP_ARM, size: pvc(1.5), elevationMm: 600, points: [pt(X0 + 1800, Y0 - 1200), pt(X0 + 1890, Y0 - 1200), { ...pt(X0 + 1890, Y0 - 1200), elevationMm: 100 }] },
+    { type: "route_run", ...base, idPrefix: DWV_RULES_SHORT_STUB, size: pvc(1.5), elevationMm: 600, points: [pt(X0 + 1800, Y0 - 1200), pt(X0 + 1890, Y0 - 1200), { ...pt(X0 + 1890, Y0 - 1200), elevationMm: 100 }] },
     { type: "route_run", ...base, idPrefix: DWV_RULES_BRANCH, size: pvc(2), from: { kind: "run_branch", segmentId: `${DWV_RULES_TRUNK}-s1` }, points: [pt(X0 + 2550, Y0), pt(X0 + 2550, Y0 + 1500), pt(X0 + 1000, Y0 + 1500)] },
     { type: "resize_stretch", idPrefix: DWV_RULES_RESIZE, segmentIds: [`${DWV_RULES_TRUNK}-s1`, `${DWV_RULES_TRUNK}-s2`], size: pvc(6), slideHosted: true },
   ];
@@ -44,7 +44,7 @@ export function showcaseDwvFittingRuleSheet(model: ModelState): readonly Command
     .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p001-dwv-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId: DWV_RULES_GROUP, name: "P-001 Sanitary Fitting Rules", description: "The wye, the short trap arm and the resized drain, shown only on P-001.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: DWV_RULES_GROUP, name: "P-001 Sanitary Fitting Rules", description: "The wye, the short stub and the resized drain, shown only on P-001.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: DWV_RULES_GROUP },
     {
       type: "create_text_note",
@@ -55,7 +55,7 @@ export function showcaseDwvFittingRuleSheet(model: ModelState): readonly Command
       paragraphs: [
         { runs: [{ text: "SHOWCASE: SANITARY FITTING RULES (VIEW BELOW)", bold: true }] },
         { runs: [{ text: "1. 45° WYE. The 2\" branch at the left joins the sloped drain through a 45° wye (routes.branch with angleDeg: 45). The wye enters the drain pointing downstream, so its pipe heads back upstream at 45°. A leg aimed the other way is refused with the point to aim at." }] },
-        { runs: [{ text: "2. SHORT TRAP ARM. The 1-1/2\" pipe at the lower right turns down 3 1/2\" from its start, as inside a furring wall. Pipe may be shorter than the model's 5 15/16\" shortest straight piece, down to one pipe diameter, when the fittings at its ends fit. Duct and 6\" and larger pipe keep the model's limit." }] },
+        { runs: [{ text: "2. SHORT STUB (CLOSE-NIPPLE LEG). The 1-1/2\" pipe at the lower right turns down 3 1/2\" from its start. It shows the shortest piece routing takes, not a complete fixture connection: a real trap arm needs its vent before it drops. Pipe may be shorter than the model's 5 15/16\" shortest straight piece, down to one pipe diameter, when the fittings at its ends fit. Duct and 6\" and larger pipe keep the model's limit." }] },
         { runs: [{ text: "3. RESIZE WITH A BRANCH BESIDE THE ELBOW. The drain was drawn 3\" and resized to 6\" (routes.resize with slideHosted: true). At 6\" the elbow and the branch fitting are longer and would overlap, so the fitting slid toward the start of the pipe by the least it needed and its branch followed. Without slideHosted the resize is refused and names the fitting, the direction and the distance." }] },
         { runs: [{ text: "The dwv-fitting-rules script does the same in a demo copy." }] },
       ],
