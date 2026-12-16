@@ -63,7 +63,12 @@ it("checks hub envelopes against standard diameters without treating an upper bo
     hubs: ll.hubs.map((hub) => ({ ...hub, diameterMm: hub.face === "left" ? 20 : 30 })),
   };
   // The supplied OD fits inside 20 mm, but the same 3/4-inch EMT drawn by the router cannot.
-  expect(() => racewayProductDefinition(small)).toThrow(/left hub.*23.419 mm.*EMT/);
+  expect(() => racewayProductDefinition(small)).toThrow(/left hub.*standard outside diameter for 3\/4" EMT/);
+  const atDiameter = (diameterMm: number) => racewayProductDefinition({
+    ...small, hubs: small.hubs.map((hub) => hub.face === "left" ? { ...hub, diameterMm } : hub),
+  });
+  expect(() => atDiameter(23.418)).toThrow(/left hub/);
+  expect(() => atDiameter(23.419)).not.toThrow();
   expect(() => racewayProductDefinition({ ...small, conduitType: "fmc" })).not.toThrow();
   expect(() => racewayProductDefinition({ ...small, conduitType: "imc" })).not.toThrow();
   // A supplied diameter above the standard must still fit the actual hub.
