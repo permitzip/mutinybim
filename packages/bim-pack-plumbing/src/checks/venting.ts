@@ -5,6 +5,7 @@ import {
   loadPointTotals,
   nominalInOf,
   paramValue,
+  primaryQuantity,
   resolveConnectors,
   runLabel,
   runNeighbours as systemRunNeighbours,
@@ -1052,14 +1053,34 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
  *    meet IPC 918. Unknown is reported, not passed.
  */
 export function checkVentConnections(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
-  const els = model.elements;
+  // One scan per model state: the lint rules ask once per vent system and per rule.
+  if (rulesOverride === undefined) {
+    const cached = VENT_CONNECTIONS.get(model.elements);
+    if (cached) return cached;
+    const found = scanVentConnections(model.elements, undefined);
+    VENT_CONNECTIONS.set(model.elements, found);
+    return found;
+  }
+  return scanVentConnections(model.elements, rulesOverride);
+}
+
+const VENT_CONNECTIONS = new WeakMap<Elements, readonly VentingFinding[]>();
+
+/** A drain a vent may be taken off: one whose service counts in drainage fixture units (sanitary, grease waste, indirect waste). */
+function isVentedDrain(els: Elements, el: BimElement | undefined): el is RunSegment {
+  if (el?.kind !== "run_segment" || el.domain !== "pipe") return false;
+  const sys = els[el.systemId];
+  return sys?.kind === "mep_system" && primaryQuantity(sys.systemKind) === "dfu";
+}
+
+function scanVentConnections(els: Elements, rulesOverride: ResolvedPlumbingCodeRules | undefined): readonly VentingFinding[] {
   const code = codeRulesFor(els, rulesOverride).codeBasis;
   const findings: VentingFinding[] = [];
   for (const fitting of elementsOfKind(els, "run_fitting")) {
     const host = fitting.host ? els[fitting.host.segmentId] : undefined;
     const ventSystem = els[fitting.systemId];
     if (!fitting.host || ventSystem?.kind !== "mep_system" || serviceOf(ventSystem.systemKind) !== "vent") continue;
-    if (!isDrainSegment(els, host) || isVertical(host) || fitting.host.face === "top") continue;
+    if (!isVentedDrain(els, host) || isVertical(host) || fitting.host.face === "top") continue;
     const where = fitting.host.face === "bottom" ? "bottom" : "side";
     findings.push({
       kind: "vent_connection",

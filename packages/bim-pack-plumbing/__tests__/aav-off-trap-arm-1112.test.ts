@@ -325,6 +325,10 @@ describe("how a vent meets its drain, and what ends it (#1112 review)", () => {
     const flagged = checkVentConnections(side);
     expect(flagged.map((f) => [f.code, f.severity, f.anchorId])).toEqual([["vent_takeoff_below_centerline", "warning", "sidev-f1"]]);
     expect(flagged[0]?.message).toMatch(/leaves .+ from its side\. A dry vent joins a horizontal drain above the drain's centreline/);
+    // Indirect waste is a drain a vent may leave, so the same takeoff is judged there too.
+    const indirect = sinkAndValve("indirect_waste");
+    const indirectSide = commit(indirect, { type: "route_run", idPrefix: "sidev", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 1.5 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(indirect) }, points: [{ x: 4 * FT, y: 0 }, { x: 4 * FT, y: 3 * FT }] });
+    expect(checkVentConnections(indirectSide).map((f) => f.code)).toEqual(["vent_takeoff_below_centerline"]);
     const top = commit(before, { type: "route_run", idPrefix: "topv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 4 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(before), face: "top" }, points: [{ x: 4 * FT, y: 0 }, { x: 4 * FT, y: 3 * FT }] });
     expect(checkVentConnections(top)).toEqual([]);
   });
