@@ -1,6 +1,6 @@
 import { activeClassRegistry, asRevision, classSolidsOf, hasClassSolids, landImport, listDisciplines, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, type IfcExportOptions, type IfcExportReport } from "./export";
-import { importIfc, schemaEntity } from "./import";
+import { GeometryReader, importIfc, schemaEntity } from "./import";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "./read";
 import { isInstantiableEntity } from "./schema-ifc4x3";
 
@@ -101,10 +101,10 @@ function refIds(t: StepToken | undefined): number[] {
 export function representedRoofAssemblies(step: StepFile): ReadonlySet<number> {
   const seen = new Set<number>();
   const complete = new Set<number>();
-  const deref = (t: StepToken | undefined) => t?.kind === "ref" ? step.entities.get(t.id) : undefined;
+  const geo = new GeometryReader(step, 1);
   for (const rel of step.entities.values()) {
     if (rel.type !== "IFCRELAGGREGATES") continue;
-    const roof = deref(rel.args[4]);
+    const roof = geo.entity(rel.args[4]);
     if (roof?.type !== "IFCROOF" || roof.args[6]?.kind !== "null") continue;
     if (seen.has(roof.id)) {
       complete.delete(roof.id);
@@ -113,25 +113,13 @@ export function representedRoofAssemblies(step: StepFile): ReadonlySet<number> {
     seen.add(roof.id);
     const parts = rel.args[5];
     if (parts?.kind !== "list" || parts.items.length !== 1) continue;
-    const slab = deref(parts.items[0]);
+    const slab = geo.entity(parts.items[0]);
     if (slab?.type !== "IFCSLAB" || enumOf(slab.args[8]) !== "ROOF") continue;
-    const ownerPlace = deref(roof.args[5]);
-    const place = deref(slab.args[5]);
-    if (ownerPlace?.type !== "IFCLOCALPLACEMENT" || place?.type !== "IFCLOCALPLACEMENT" || deref(place.args[0]) !== ownerPlace) continue;
-    const shape = deref(slab.args[6]);
-    if (shape?.type !== "IFCPRODUCTDEFINITIONSHAPE") continue;
-    const represented = refIds(shape.args[2]).some((id) => {
-      const rep = step.entities.get(id);
-      const items = rep?.args[3];
-      return rep?.type === "IFCSHAPEREPRESENTATION" && str(rep.args[1]) === "Body" &&
-        items?.kind === "list" && items.items.length > 0 && items.items.every((item) => {
-          const solid = deref(item);
-          const depth = solid?.args[3];
-          return solid?.type === "IFCEXTRUDEDAREASOLID" && !!deref(solid.args[0]) && !!deref(solid.args[2]) &&
-            depth?.kind === "number" && depth.value > 0;
-        });
-    });
-    if (represented) complete.add(roof.id);
+    const ownerPlace = geo.entity(roof.args[5]);
+    const place = geo.entity(slab.args[5]);
+    if (!ownerPlace || !place || geo.entity(place.args[0]) !== ownerPlace || !geo.readsLocalPlacement(slab.args[5])) continue;
+    const items = geo.bodyItems(slab.args[6]);
+    if (items.length > 0 && items.every((item) => geo.readsPolygonalExtrusion(item))) complete.add(roof.id);
   }
   return complete;
 }

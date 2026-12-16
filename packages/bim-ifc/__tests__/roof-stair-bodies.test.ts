@@ -13,7 +13,7 @@
  */
 import { kindRowOf, tiltedZ, type ModelState } from "@permitzip/bim-kernel";
 import { asRoof, asStair } from "@permitzip/bim-pack-architecture";
-import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep, type ReadEntity, type StepFile } from "../src";
+import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep, type ReadEntity, type StepFile, type StepToken } from "../src";
 import { representedRoofAssemblies } from "../src/export-score";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { ofType, ref, refs, text } from "./a13a-ifc-support";
@@ -106,8 +106,9 @@ describe("roofs and stairs in the exported file", () => {
     ["hip", { "architecture.roof_form": "hip" }],
   ] as const)("a %s roof keeps its slope: each piece is its sloped face pushed straight up", (form, values) => {
     const model = building(values);
-    const { text: ifc, warnings } = exported(model);
+    const { text: ifc, warnings, file, entityOf } = exported(model);
     expect(warnings).toEqual([]);
+    expect(representedRoofAssemblies(file).has(entityOf("r").id)).toBe(true);
     const written = writtenCorners(ifc, "IfcSlab");
     expect(written).toEqual(drawnCorners(model, "r"));
     const plan = importIfc(ifc, { model: hostModel(LEVELS), referenceId: "ref", sourceKey: "v1", sourceId: "ver-1", label: "Round trip", disciplines: ["architecture"] });
@@ -150,11 +151,25 @@ describe("roofs and stairs in the exported file", () => {
     const rep = get(file, refs(get(file, ref(slab, 6)), 2)[0] ?? -1);
     const aggregate = ofType(file, "IFCRELAGGREGATES").find((e) => ref(e, 4) === roof.id);
     if (!aggregate) throw new Error("missing aggregation");
-    for (const [entity, index] of [[slab, 5], [slab, 6], [slab, 8], [get(file, ref(slab, 5)), 0], [rep, 3], [get(file, refs(rep, 3)[0] ?? -1), 3], [aggregate, 5]] as const) {
+    const placement = get(file, ref(slab, 5));
+    const axis = get(file, ref(placement, 1));
+    const solid = get(file, refs(rep, 3)[0] ?? -1);
+    const profile = get(file, ref(solid, 0));
+    const curve = get(file, ref(profile, 2));
+    const corrupt = (entity: ReadEntity, index: number, replacement: StepToken = { kind: "null" }) => {
       const entities = new Map(file.entities);
-      entities.set(entity.id, { ...entity, args: entity.args.map((arg, i) => i === index ? { kind: "null" } : arg) });
-      expect(representedRoofAssemblies({ ...file, entities }).has(roof.id)).toBe(false);
-    }
+      entities.set(entity.id, { ...entity, args: entity.args.map((arg, i) => i === index ? replacement : arg) });
+      return representedRoofAssemblies({ ...file, entities }).has(roof.id);
+    };
+    for (const [entity, index] of [
+      [slab, 5], [slab, 6], [slab, 8], [placement, 0], [placement, 1], [axis, 0], [rep, 3],
+      [solid, 0], [solid, 2], [solid, 3], [profile, 2], [curve, 0], [aggregate, 5],
+    ] as const) expect(corrupt(entity, index)).toBe(false);
+    expect(corrupt(solid, 0, { kind: "ref", id: slab.id })).toBe(false);
+    const points = curve.args[0];
+    if (points?.kind !== "list") throw new Error("missing roof outline");
+    expect(corrupt(curve, 0, { kind: "list", items: points.items.slice(0, -1) })).toBe(false);
+    expect(corrupt(curve, 0, { kind: "list", items: points.items.map(() => points.items[0]!) })).toBe(false);
     const duplicated = new Map(file.entities);
     duplicated.set(-1, { ...aggregate, id: -1 });
     expect(representedRoofAssemblies({ ...file, entities: duplicated }).has(roof.id)).toBe(false);
