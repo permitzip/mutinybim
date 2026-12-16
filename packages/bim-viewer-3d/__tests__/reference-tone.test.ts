@@ -31,6 +31,47 @@ describe("plan cuts through linked solids", () => {
     expect(ray.intersectObject(wall)).toHaveLength(0);
   });
 
+  it("blends an uncut tile once without dropping a single-sided underlay or changing depth order", () => {
+    const material = new THREE.MeshLambertMaterial();
+    const before = jest.fn();
+    material.onBeforeRender = before;
+    const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.2);
+    const renderer = { clippingPlanes: [cut] } as THREE.WebGLRenderer;
+    const tile = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+    const draw = (mesh: THREE.Mesh) => {
+      mesh.updateMatrixWorld();
+      material.onBeforeRender(renderer, new THREE.Scene(), new THREE.OrthographicCamera(), mesh.geometry, mesh, new THREE.Group());
+    };
+    tile.geometry.computeBoundingBox();
+    setReferencePlanFaces(material, true);
+    toneMaterial(material, { halftone: false, opacity: 0.4, depthWrite: false });
+    draw(tile);
+    expect(material.side).toBe(THREE.FrontSide);
+    const version = material.version;
+    draw(tile);
+    expect(material.version).toBe(version);
+
+    // A second tile with the same geometry and material, lifted through the cut.
+    const raised = tile.clone();
+    raised.position.y = 1;
+    draw(raised);
+    expect(material.side).toBe(THREE.DoubleSide);
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material);
+    pane.geometry.computeBoundingBox();
+    draw(pane);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.1, 1, 0), new THREE.Vector3(0, -1, 0));
+    expect(ray.intersectObject(pane)).toHaveLength(1);
+    expect(material).toMatchObject({ side: THREE.FrontSide, opacity: 0.4, transparent: true, depthWrite: false });
+
+    cut.constant = 0.25;
+    draw(tile);
+    expect(material.side).toBe(THREE.DoubleSide);
+    expect(before).toHaveBeenCalledTimes(5);
+    setReferencePlanFaces(material, false);
+    expect(material.onBeforeRender).toBe(before);
+    expect(material.side).toBe(THREE.FrontSide);
+  });
+
   it("leaves two-sided sources and LOD lines alone", () => {
     const original = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const lod = Object.assign(new THREE.ShaderMaterial(), { isLodMaterial: true });
