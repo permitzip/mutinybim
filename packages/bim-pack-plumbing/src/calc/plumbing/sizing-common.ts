@@ -1,4 +1,4 @@
-import { nominalInOf, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { nominalInOf, slopeAssessment, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { nominalLabel } from "@permitzip/bim-calc";
 import type { PipeSizeProposal, PipeSizingFinding, PipeSizingRole } from "./system-sizing";
 
@@ -39,6 +39,15 @@ export function proposalOf(
   const current = nominalInOf(seg.size);
   const change = proposedIn > current + 1e-6 ? "up" : proposedIn < current - 1e-6 ? "down" : "same";
   return { segmentId: seg.id, label, role, currentIn: current, proposedIn, current: nominalLabel(current), proposed: nominalLabel(proposedIn), change, carries, governs, ...extra };
+}
+
+/** Flag a table boundary only when endpoint precision cannot establish the steeper grade. */
+export function checkSlopePrecision(seg: RunSegment, label: string, columns: readonly number[], findings: PipeSizingFinding[]): void {
+  const uncertain = columns.find((grade) => slopeAssessment(seg, grade) === "ambiguous");
+  if (uncertain !== undefined) findings.push({
+    code: "slope_precision", severity: "warning", elementId: seg.id,
+    message: `The stored endpoints of the ${label} cannot confirm ${uncertain} in/ft. Verify its fall before using that grade.`,
+  });
 }
 
 /** Undersized pipe as errors, pipe larger than needed as notes. */

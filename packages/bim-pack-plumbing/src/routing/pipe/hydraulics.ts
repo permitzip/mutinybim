@@ -906,7 +906,7 @@ function drainage(elements: Elements, system: MepSystem, walk: Walk, load: Reado
       velocity = manningVelocityAt(q, idIn, s, nMan).velocityFps;
     }
     const table = design.capacityTable ?? [];
-    const rows = table.filter((t) => Math.abs(t.nominalIn - nominal) < 1e-3 && (vertical ? t.inPerFt === undefined : t.inPerFt !== undefined && slope !== null && slopeMeets(slope, t.inPerFt)));
+    const rows = table.filter((t) => Math.abs(t.nominalIn - nominal) < 1e-3 && (vertical ? t.inPerFt === undefined : t.inPerFt !== undefined && slope !== null && slopeMeets(el, t.inPerFt)));
     const tableMax = rows.length > 0 ? Math.max(...rows.map((t) => t.maxDfu)) : null;
     const utilisation = capacity > 0 ? q / capacity : q > 0 ? Number.POSITIVE_INFINITY : 0;
     const ok = (capacity > 0 || q === 0) && utilisation <= 1 + 1e-9 && (tableMax === null || dfu <= tableMax);

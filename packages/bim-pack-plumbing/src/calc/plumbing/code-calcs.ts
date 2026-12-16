@@ -390,7 +390,8 @@ export const sizeDrainCalc = defineCalc({
       cite = [ipcCite(ed, "building_drain"), ipcCite(ed, "drain_slope")];
       for (const row of TABLE_710_1_1) {
         if (input.serves_water_closet && row.nominalIn < BUILDING_DRAIN_MIN_WITH_WC_IN) continue;
-        const slope = Math.max(input.slope_in_per_ft ?? 0, minSlope(row.nominalIn));
+        const slope = input.slope_in_per_ft ?? minSlope(row.nominalIn);
+        if (!slopeMeets(slope, minSlope(row.nominalIn))) continue;
         const col = slopeColumn(TABLE_710_1_1_SLOPES, slope);
         const idx = col < 0 ? undefined : col;
         const max = idx === undefined ? null : row.maxDfu[idx];
@@ -401,7 +402,6 @@ export const sizeDrainCalc = defineCalc({
           break;
         }
       }
-      if (input.slope_in_per_ft !== undefined && size !== null && !slopeMeets(input.slope_in_per_ft, minSlope(size))) issues.push({ severity: "error", message: `${input.slope_in_per_ft} in/ft is below Table 704.1's ${minSlope(size)} in/ft for ${nominalLabel(size)} in.`, cite: [ipcCite(ed, "drain_slope")] });
     } else if (input.role === "horizontal_branch") {
       cite = [ipcCite(ed, "branch_stack")];
       const row = TABLE_710_1_2.find((r) => r.branch >= dfu);

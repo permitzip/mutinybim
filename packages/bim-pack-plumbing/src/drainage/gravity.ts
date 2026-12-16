@@ -1,5 +1,5 @@
 import type { LoadPointElement, BimElement, ElementId } from "@permitzip/bim-kernel";
-import { loadIndexOf, requirementsEngineOf, slopeColumn, sourceFiguresOf } from "@permitzip/bim-kernel";
+import { loadIndexOf, requirementsEngineOf, slopeColumn, type SlopeInput, sourceFiguresOf } from "@permitzip/bim-kernel";
 import { coversDemand, type BalanceTolerance, type DemandCoverage } from "./balance";
 import { drainageLoadsByFloor, drainageParts, drainageProtectionOf, sewagePumpOf } from "./read";
 import type { BackwaterVerdict, FloorAgainstSewer, GravityVerdict, SewerConnection } from "./types";
@@ -104,7 +104,7 @@ export interface GravityCapacity {
 }
 
 /** What a drain of this size carries at this slope, from the table (no interpolation: the column at or below the slope). */
-export function gravityDrainCapacity(table: GravityCapacityTable, nominalIn: number, slopeInPerFt: number): GravityCapacity {
+export function gravityDrainCapacity(table: GravityCapacityTable, nominalIn: number, slopeInPerFt: SlopeInput): GravityCapacity {
   const row = table.rows.find((r) => Math.abs(r.nominalIn - nominalIn) < 1e-6);
   const col = slopeColumn(table.slopes, slopeInPerFt);
   if (!row || col < 0) return { maxDfu: null, tableSlope: col < 0 ? null : (table.slopes[col] ?? null) };
@@ -112,7 +112,7 @@ export function gravityDrainCapacity(table: GravityCapacityTable, nominalIn: num
 }
 
 /** The smallest size in the table that carries `dfu` at this slope, never under `minIn`; null when none does. */
-export function smallestGravityDrain(table: GravityCapacityTable, dfu: number, slopeInPerFt: number, minIn = 0): { readonly nominalIn: number; readonly maxDfu: number } | null {
+export function smallestGravityDrain(table: GravityCapacityTable, dfu: number, slopeInPerFt: SlopeInput, minIn = 0): { readonly nominalIn: number; readonly maxDfu: number } | null {
   for (const row of table.rows) {
     if (row.nominalIn < minIn - 1e-9) continue;
     const c = gravityDrainCapacity(table, row.nominalIn, slopeInPerFt);
