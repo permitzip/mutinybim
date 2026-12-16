@@ -3363,6 +3363,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Review pinned synthetic site constraints");
+    ctx.note({ publicNote: "Set a synthetic site datum and build sample terrain, grading limits and utilities to check site constraints." });
     const level = building.level(ctx, { name: "Synthetic utility datum", elevation: ft(90) });
     building.setSiteCrs(ctx, { crsCode: "LOCAL:SYNTHETIC", verticalDatum: "Synthetic datum", linearUnit: "ft" });
     civil.importLandXml(ctx, { landXml: FLAT_TIN, level, roles: { "Review ground": "proposed" } });
@@ -4698,6 +4699,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Prepare a synthetic EnergyPlus design-day basis");
+    ctx.note({ publicNote: "Create a synthetic zone and set the site location and design days to review thermal inputs before a solver run." });
     const level = building.level(ctx, { name: "Synthetic thermal test level", elevation: ft(0) });
     const outside = [xy(0, 0), xy(20, 0), xy(20, 16), xy(0, 16)];
     building.walls(ctx, { level, points: outside, closed: true, thickness: units.in(8), height: ft(10) });

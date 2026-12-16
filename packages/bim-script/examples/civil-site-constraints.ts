@@ -17,6 +17,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Review pinned synthetic site constraints");
+    ctx.note({ publicNote: "Set a synthetic site datum and build sample terrain, grading limits and utilities to check site constraints." });
     const level = building.level(ctx, { name: "Synthetic utility datum", elevation: ft(90) });
     building.setSiteCrs(ctx, { crsCode: "LOCAL:SYNTHETIC", verticalDatum: "Synthetic datum", linearUnit: "ft" });
     civil.importLandXml(ctx, { landXml: FLAT_TIN, level, roles: { "Review ground": "proposed" } });
