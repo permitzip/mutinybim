@@ -4,6 +4,7 @@ import { memo, useImperativeHandle, useMemo, useRef, type Ref } from 'react'
 import {
   DEFAULT_HIGHLIGHTER_OPACITY,
   DEFAULT_MARKER_OPACITY,
+  markupLabel,
   markupToPrimitives,
   smoothStrokeSvgPath,
   type DrawingItem,
@@ -35,6 +36,7 @@ export interface LiveMarkupHandle {
 }
 
 interface StrokeProps {
+  readonly paper: Vec2
   readonly item: DrawingItem
   readonly includeResolved: boolean
   readonly faded: boolean
@@ -48,7 +50,7 @@ type RenderedMarkupShape =
   | { readonly kind: 'dot'; readonly key: number; readonly cx: number; readonly cy: number; readonly r: number; readonly color: string; readonly opacity: number }
   | { readonly kind: 'path'; readonly key: number; readonly d: string; readonly color: string; readonly widthMm: number; readonly opacity: number }
 
-const SavedMarkupStroke = memo(function SavedMarkupStroke({ item, includeResolved, faded }: StrokeProps) {
+const SavedMarkupStroke = memo(function SavedMarkupStroke({ paper, item, includeResolved, faded }: StrokeProps) {
   const rendered = useMemo<RenderedMarkupShape[]>(() => {
     const prims = markupToPrimitives(item, { includeResolved })
     const out: RenderedMarkupShape[] = []
@@ -74,6 +76,7 @@ const SavedMarkupStroke = memo(function SavedMarkupStroke({ item, includeResolve
   }, [item, includeResolved, faded])
 
   if (rendered.length === 0) return null
+  const label = markupLabel(item, paper)
   return (
     <g data-markup-id={item.id}>
       {rendered.map((shape) =>
@@ -99,6 +102,14 @@ const SavedMarkupStroke = memo(function SavedMarkupStroke({ item, includeResolve
             strokeLinejoin="round"
           />
         ),
+      )}
+      {label && (
+        <g pointerEvents="none" opacity={faded ? 0.5 : 1} fontFamily="Courier,monospace" fontSize={label.fontSize} fill="#841818" stroke="none">
+          <rect x={label.at.x} y={label.at.y} width={label.width} height={label.height} fill="white" />
+          {label.lines.map((line, i) => (
+            <text key={i} x={label.at.x + label.pad} y={label.at.y + label.pad + label.fontSize + i * label.step}>{line}</text>
+          ))}
+        </g>
       )}
     </g>
   )
@@ -250,6 +261,7 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
         {showMarkups &&
           markups.map((item) => (
             <SavedMarkupStroke
+              paper={paper}
               key={item.id}
               item={item}
               includeResolved={showResolved}

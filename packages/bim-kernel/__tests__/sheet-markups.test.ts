@@ -108,21 +108,21 @@ describe("sheet review markups", () => {
       itemId: "mk-red",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 120 }, { x: 220, y: 160 }],
-      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
+      markup: { markupKind: "callout", note: "Review A & B <test>", tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
     });
     m = run(m, {
       type: "add_sheet_markup",
       itemId: "mk-yellow",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 190 }, { x: 220, y: 210 }],
-      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "addressed" },
+      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "addressed", note: "Cloud note", markupKind: "cloud" },
     });
     m = run(m, {
       type: "add_sheet_markup",
       itemId: "mk-done",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 240 }, { x: 220, y: 250 }],
-      markup: { tool: "marker", color: "#9333ea", widthMm: 2.4, status: "resolved" },
+      markup: { tool: "marker", color: "#9333ea", widthMm: 2.4, status: "resolved", note: "Done note", markupKind: "comment" },
     });
 
     // Default permit scene omits all review markups.
@@ -141,9 +141,14 @@ describe("sheet review markups", () => {
     const monoSvg = sceneToSvg(reviewScene, { monochrome: true });
     expect(monoSvg).toContain("#dc2626");
     expect(monoSvg).toContain("#facc15");
+    expect(sceneToSvg(permitScene)).not.toContain("Review A");
+    expect(monoSvg).toContain("Review A &amp; B &lt;test&gt;");
+    expect(monoSvg.match(/Cloud note/g)).toHaveLength(1);
+    expect(monoSvg).not.toContain("Done note");
 
     // Opting into resolved markups shows the purple stroke too.
     const allScene = buildSheetSceneFor(m, "sheet-m101", { projectName: "Test", includeMarkups: true, includeResolvedMarkups: true });
+    expect(sceneToSvg(allScene)).toContain("Done note");
     expect(allScene.primitives.some((p) => p.kind === "stroke" && p.color === "#9333ea")).toBe(true);
   });
 

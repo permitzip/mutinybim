@@ -226,13 +226,67 @@ export function smoothStrokeSvgPath(points: readonly Vec2[], closed = false): st
   return segs.join(" ");
 }
 
+/** Shared paper layout. Courier advances 0.6 em in both PDF and SVG. */
+export interface MarkupLabel {
+  readonly at: Vec2;
+  readonly width: number;
+  readonly height: number;
+  readonly fontSize: number;
+  readonly lines: readonly string[];
+  readonly step: number;
+  readonly pad: number;
+}
+
+export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undefined {
+  const text = item.markup?.note?.trim();
+  if (!text) return undefined;
+  const bounds = markupBounds(item);
+  const first = item.points[0];
+  if (!bounds || !first) return undefined;
+  const pad = 1.5;
+  const fontSize = 3.6;
+  const step = 4.5;
+  const advance = fontSize * 0.6;
+  const columns = Math.max(1, Math.min(48, Math.floor((paper.x - 2 * pad - 4) / advance)));
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + 1 + word.length > columns) {
+      lines.push(line);
+      line = "";
+    }
+    if (line) line += " ";
+    for (const ch of word) {
+      if (line.length + ch.length > columns && line) {
+        lines.push(line);
+        line = "";
+      }
+      line += ch;
+    }
+  }
+  if (line) lines.push(line);
+  const width = Math.max(...lines.map(l => l.length)) * advance + 2 * pad;
+  const height = lines.length * step + 2 * pad;
+  // Script callouts start at the free shelf end. Other shapes label outside the ink.
+  const shelf = item.markup?.markupKind === "callout";
+  const edge = shelf ? first : bounds.max;
+  const left = shelf && first.x < (item.points[1]?.x ?? first.x);
+  const x = left ? edge.x - width - 2 : edge.x + 2;
+  const y = shelf ? first.y - height - 2 : bounds.min.y;
+  const fit = (v: number, limit: number) => Math.max(2, Math.min(v, limit - 2));
+  return {
+    at: { x: fit(x, paper.x - width), y: fit(y < 2 ? edge.y + 2 : y, paper.y - height) },
+    width, height, lines, fontSize, step, pad,
+  };
+}
+
 /**
  * Emit `SheetScene` primitives for one sheet markup item.
  * Resolved markups are omitted unless `includeResolved` is true.
  * Addressed markups receive a classic translucent yellow-line under-glow so
  * the human can backcheck completed redlines at a glance.
  */
-export function markupToPrimitives(item: DrawingItem, opts: { readonly includeResolved?: boolean } = {}): Primitive[] {
+export function markupToPrimitives(item: DrawingItem, opts: { readonly includeResolved?: boolean; readonly paper?: Vec2 } = {}): Primitive[] {
   if (item.deleted || item.shape !== "markup" || !item.markup || item.points.length === 0) return [];
   const spec = item.markup;
   if (spec.status === "resolved" && !opts.includeResolved) return [];
@@ -262,6 +316,7 @@ export function markupToPrimitives(item: DrawingItem, opts: { readonly includeRe
     ...(sharp ? { sharp: true } : {}),
     preserveColor: true,
     markupId: item.id,
+    ...(opts.paper && spec.note ? { markupLabel: markupLabel(item, opts.paper) } : {}),
   });
   return out;
 }
