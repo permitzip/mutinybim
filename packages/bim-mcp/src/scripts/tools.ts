@@ -2071,7 +2071,9 @@ interface LandingAccess {
 
 interface LandedPreviewLedger {
   get(key: string): { result: ToolResult; access: LandingAccess } | undefined;
-  record(key: string, result: ToolResult, access: LandingAccess): void;
+  record(key: string, result: ToolResult, access: LandingAccess, kind?: "analysis" | "edit"): void;
+  readonly analysisOverflow: symbol | undefined;
+  needsAnalysisPreview(key: string, advanced: boolean, overflowAtStart: symbol | undefined): boolean;
 }
 
 function scriptLandingAccess(run: RunOnModel, callerId: string): LandingAccess {
@@ -2109,8 +2111,18 @@ function isSavedToolResult(result: ToolResult): boolean {
 }
 
 function createLandedPreviewLedger(): LandedPreviewLedger {
-  const landed = new Map<string, { result: ToolResult; access: LandingAccess }>();
+  const landed = new Map<string, { result: ToolResult; access: LandingAccess; kind: "analysis" | "edit" }>();
+  // A zero-step analysis has no edit targets to detect its own previous save.
+  // Retain only its digest when the full result leaves the shared receipt cache.
+  const evictedAnalyses = new Set<string>();
+  let overflow: symbol | undefined;
   return {
+    get analysisOverflow() { return overflow; },
+    needsAnalysisPreview(key, advanced, overflowAtStart) {
+      // Once even a digest has been lost, an old base may already have landed.
+      // Also refuse if a digest was lost while this caller was checking the script.
+      return evictedAnalyses.has(key) || (advanced && overflow !== undefined) || overflow !== overflowAtStart;
+    },
     get(key) {
       const hit = landed.get(key);
       if (!hit) return undefined;
@@ -2118,14 +2130,21 @@ function createLandedPreviewLedger(): LandedPreviewLedger {
       landed.set(key, hit);
       return hit;
     },
-    record(key, result, access) {
+    record(key, result, access, kind = "edit") {
       if (!isSavedToolResult(result)) return;
       landed.delete(key);
-      landed.set(key, { result, access });
-      if (landed.size > MAX_LANDED_PREVIEWS) {
-        const oldest = landed.keys().next().value;
-        if (oldest !== undefined) landed.delete(oldest);
+      landed.set(key, { result, access, kind });
+      if (landed.size <= MAX_LANDED_PREVIEWS) return;
+      const oldest = landed.keys().next().value;
+      if (oldest === undefined) return;
+      if (landed.get(oldest)?.kind === "analysis") {
+        evictedAnalyses.add(oldest);
+        if (evictedAnalyses.size > MAX_LANDED_PREVIEWS) {
+          evictedAnalyses.delete(evictedAnalyses.values().next().value!);
+          overflow = Symbol();
+        }
       }
+      landed.delete(oldest);
     },
   };
 }
@@ -2970,6 +2989,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const strictRevision = Boolean(pin || args.action_receipt_id || helpers.approvals.pinBaseRevision);
         const alreadyLanded = strictRevision ? undefined : landedPreviews.get(landingKey);
         if (alreadyLanded) return await replayLanding(helpers, extra, normArgs, lib.callerId, alreadyLanded);
+        const overflowAtStart = landedPreviews.analysisOverflow;
         const target = { ...pinnedArgs, selection: bound.selection, baseRevision: args.base_revision, ...(!strictRevision ? { seedRevision: args.base_revision } : {}) };
         const run = await runScriptFor(helpers, extra, target, resolved.script, bound.values);
         if (pin && !run.slice.features.includes(PROTOCOL_FEATURES.exactBatchRevision))
@@ -3129,6 +3149,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             if (pending) await pending;
             const saved = landedPreviews.get(landingKey);
             if (saved) return await replayLanding(helpers, extra, normArgs, lib.callerId, saved);
+            if (landedPreviews.needsAnalysisPreview(landingKey, revision > args.base_revision, overflowAtStart)) {
+              return json({
+                status: "stale_preview",
+                message: "This analysis may already have been saved. Its original result is no longer available.",
+                next: "Check the model. If another analysis is needed, run bim_run_script again and review the new preview.",
+                nothing_changed: true,
+              });
+            }
             if (pending) return json({ status: "not_saved_yet", message: "No saved result was confirmed for the other analysis. Check the model before retrying." });
             if (pendingWritebacks.size >= MAX_LANDED_PREVIEWS) return json({ status: "refused", message: "Too many analysis writebacks in progress. Try again later.", nothing_changed: true });
             const { promise, resolve } = Promise.withResolvers<void>();
@@ -3176,7 +3204,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               message: `Saved ${totalWritten} external analysis writeback command${totalWritten === 1 ? "" : "s"}${lastRev !== undefined ? ` at Rev ${lastRev}` : ""}.`,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });
-            if (!strictRevision) landedPreviews.record(landingKey, result, scriptLandingAccess(run, lib.callerId));
+            if (!strictRevision) landedPreviews.record(landingKey, result, scriptLandingAccess(run, lib.callerId), "analysis");
             return result;
           }
           return json({

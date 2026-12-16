@@ -141,6 +141,46 @@ describe("Wave 8 (#838.4): concurrent MCP bim_apply_output ergonomics", () => {
     return { call, runCount };
   }
 
+  it("requires a fresh analysis preview after its saved receipt leaves the session cache (#1186)", async () => {
+    let executions = 0;
+    const { call } = await connect({
+      output: { kind: "edits", label: "Analyze", steps: 0, batches: [], analyses: [{ engine: "mock-energy", writeback: true }] },
+      wrapHost: () => ({
+        runAnalyses: async ({ dryRun }) => [{
+          engine: "mock-energy", status: "completed",
+          writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Analyzed-${dryRun ? 1 : ++executions}` }],
+        }],
+      }),
+    });
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.analyze({ engine: "mock-energy", writeback: true });
+      } });`;
+    const preview = async () => argsOf(await call("bim_run_script", { model_id: "demo", script: { source } }));
+    const first = await preview();
+    const apply = (args: Body) => call("bim_apply_output", args);
+    expect(await apply(first)).toMatchObject({ status: "saved", revision: 1 });
+
+    // Fill the 256-result cache, then overflow the bounded history of evicted analysis keys.
+    for (const count of [257, 513]) {
+      for (let revision = executions + 1; revision <= count; revision++) {
+        expect(await apply(await preview())).toMatchObject({ status: "saved", revision });
+      }
+      const retries = await Promise.all([apply(first), apply(first)]);
+      for (const result of retries) {
+        expect(result).toMatchObject({ status: "stale_preview", nothing_changed: true });
+        expect(result.next).toContain("bim_run_script");
+      }
+      expect(executions).toBe(count);
+      expect((await models.head("demo"))?.revision).toBe(count);
+    }
+    const fresh = await preview();
+    const saved = await apply(fresh);
+    expect(saved).toMatchObject({ status: "saved", revision: 514 });
+    expect(await apply(fresh)).toEqual(saved);
+    expect(executions).toBe(514);
+  }, 120_000);
+
   it("(a) auto-retries once cleanly when non-strict head advances between runScriptFor and helpers.edit", async () => {
     const { call, runCount } = await connect({ output: DISJOINT_OUTPUT });
     const baseRev = (await models.head("demo"))!.revision;
