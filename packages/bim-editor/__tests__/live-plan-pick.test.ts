@@ -22,11 +22,11 @@ const wall = (id: string): Wall => ({
   partition: { level: 'Level 1', zone: 'A', discipline: 'architecture' },
   start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, thickness: 100, height: 3000, wallType: 'Partition',
 })
-const modelWith = (...walls: Wall[]): ModelState => {
+const modelWith = (...elements: BimElement[]): ModelState => {
   const level: BimElement = { id: asElementId('L1'), version: 1, authoredRev: {}, kind: 'level', elevationMm: 0, name: 'Level 1' }
   return {
     modelId: 'live-plan-pick-test', settings: DEFAULT_SETTINGS, revision: asRevision(0), connections: [],
-    elements: Object.fromEntries([...walls, level].map((el) => [el.id, el])),
+    elements: Object.fromEntries([...elements, level].map((el) => [el.id, el])),
   }
 }
 
@@ -64,6 +64,40 @@ it('uses the exact previewed overlap on click and cannot select a now-hidden can
   pickPlanOverlaps.mockReturnValueOnce([nearHit])
   expect(await session.selectAt(100, 100)).toBeNull()
   expect(selectElement).toHaveBeenCalledTimes(1)
+})
+
+it('cannot start a slide on the front tap while confirming a wall behind it', async () => {
+  const tap: BimElement = {
+    id: asElementId('tap'), version: 1, authoredRev: {}, kind: 'tap', systemClass: 'supply',
+    hostId: asElementId('duct'), s: 1000, side: 1, position: { x: 1000, y: 0 },
+    profile: { shape: 'rect', width: 200, height: 150 },
+  }
+  const back = wall('back')
+  const nearHit = { elementId: tap.id, source: 'native', distance: 1, point: {} }
+  const farHit = { elementId: back.id, source: 'native', distance: 2, point: {} }
+  const viewer = {
+    getMode: () => 'plan', pickNativeInFront: () => nearHit, pickNative: () => nearHit,
+    pickPlanOverlaps: () => [nearHit, farHit], selectElement: jest.fn(),
+    setGroupSelection: jest.fn(), setHighlight: jest.fn(),
+  }
+  const session = new ModelSession(document.createElement('div'), { kind: 'human', id: 'editor', name: 'Editor' }, { onSelection: jest.fn() } as unknown as ConstructorParameters<typeof ModelSession>[2], async () => null)
+  const internal = session as unknown as { kernel: unknown; view: ModelState; viewer: typeof viewer; canEdit: () => boolean }
+  internal.view = modelWith(tap, back)
+  internal.kernel = { selectionScopes: (_: ModelState, id: string) => [{ kind: 'element', ids: [id] }] }
+  internal.viewer = viewer
+  internal.canEdit = () => true
+  const slide = jest.spyOn(session, 'beginSlide').mockImplementation((tapId) => ({ tapId, elevationMm: 3200 }))
+
+  session.hoverAt(100, 100)
+  expect(session.tabCycle(1)).toMatch(/2 of 2.*back/)
+  expect(session.beginSlideAt(101, 100)).toBeNull()
+  expect(slide).not.toHaveBeenCalled()
+  expect(await session.selectAt(101, 100)).toBe(farHit)
+  expect(viewer.selectElement).toHaveBeenCalledWith(back.id)
+
+  session.clearHover()
+  expect(session.beginSlideAt(100, 100)).toMatchObject({ tapId: tap.id })
+  expect(slide).toHaveBeenCalledTimes(1)
 })
 
 it('reports the actual snap winner without changing the existing endpoint and grid priority', () => {

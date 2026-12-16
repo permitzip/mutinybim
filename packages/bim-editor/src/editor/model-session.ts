@@ -2627,6 +2627,7 @@ export class ModelSession {
   /** Start sliding a branch if the pointer is on one and editing is live; null otherwise (the camera moves instead). */
   beginSlideAt(clientX: number, clientY: number): SlideDrag | null {
     if (!this.viewer || !this.canEdit()) return null
+    if (this.planPick && staysAtPick(this.planPick.at, { x: clientX, y: clientY })) return null
     const hit = this.viewer.pickNative(clientX, clientY)
     const tapId = hit ? this.tapFor(hit.elementId) : null
     return tapId ? this.beginSlide(tapId) : null
