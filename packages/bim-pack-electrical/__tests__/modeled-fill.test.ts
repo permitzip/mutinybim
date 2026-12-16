@@ -121,6 +121,21 @@ describe("fill of a shared physical raceway", () => {
     }
   });
 
+  it("withholds fill at exactly 24 inches, including after a change of origin", () => {
+    const { model, segment } = fixture();
+    const check = (origin: number, length: number) => {
+      const start = { ...segment.start, x: origin };
+      const span = { ...segment, start, end: { ...start, x: origin + length }, links: {} };
+      return conduitFillReader({ elements: { ...model.elements, [id]: span } })(id);
+    };
+    for (const origin of [0, 10_000]) {
+      const limit = check(origin, 609.6);
+      expect(limit).toMatchObject({ status: "unverified", reason: expect.stringContaining("24 inches") });
+      expect(limit).not.toHaveProperty("areaIn2");
+      expect(check(origin, 609.601).status).toBe("over_limit");
+    }
+  });
+
   it("does not issue a partial number on incomplete inventory, parallel sets, exceptions or missing table rows", () => {
     const { model, segment, c3 } = fixture();
     const check = (changes: ModelState["elements"]) => {

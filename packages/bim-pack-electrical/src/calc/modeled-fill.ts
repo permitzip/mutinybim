@@ -73,7 +73,8 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
     const { start, end } = segment;
     const lengthMm = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
     if (!Number.isFinite(lengthMm) || lengthMm <= 0) return unknown("Confirm the modeled segment length.");
-    if (lengthMm <= 24 * 25.4) {
+    // Unit conversion and subtracting model coordinates can put exactly 609.6 mm just over the limit.
+    if (lengthMm <= 24 * 25.4 + 1e-6) {
       return unknown("For segments up to 24 inches, check possible nipple exceptions separately.");
     }
     const conductors: FillConductor[] = [];
