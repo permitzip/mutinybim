@@ -247,6 +247,21 @@ describe("trim_extend_runs mode axis: a vertical run along its own axis", () => 
     expect(validateModel(m.head)).toEqual([]);
   });
 
+  it.each(["start", "end"] as const)("leaves the required duct tap clearance when plugging the %s", (end) => {
+    const m = new TestModel("duct-tap");
+    const base = { type: "route_run" as const, levelId: "lvl-1", domain: "duct" as const, elevationMm: 10 * FT, system: { id: "sys-sa", kind: "supply_air" as const, name: "Supply Air" } };
+    m.ok({ ...base, idPrefix: "main", size: { shape: "rect", width: 14 * IN, height: 10 * IN }, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }] });
+    m.ok({ ...base, idPrefix: "side", size: { shape: "round", diameter: 8 * IN }, from: { kind: "run_branch", segmentId: "main-s1" }, points: [{ x: 2000, y: 0 }, { x: 2000, y: 2000 }] });
+    const tap = m.seg("main-s1").branches[0]!;
+    const before = m.fitting(tap)!.position;
+    m.ok(axis({ primaryId: "main-s1", end, toFittingId: tap, closeWith: "cap" }));
+    const main = m.seg("main-s1");
+    expect(Math.abs(main[end].x - before.x)).toBeCloseTo(m.head.settings.tapEndClearanceMm, 3);
+    expect(m.fitting(tap)!.position).toEqual(before);
+    expect(m.fitting(main.links[end]!.elementId)?.fittingType).toBe("cap");
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
   it("undoes as one step: the leg, the cap and the tee come back", () => {
     const m = vtr("vtr-undo");
     // Undo restores every field; only the version stamps move on.

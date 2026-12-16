@@ -14,7 +14,7 @@ import { pipeTurnAngles } from "./pipe/turn-angles";
 import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
 import { fittingLabel, sameSize, sizeLabel, systemRules } from "./rules";
 import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment } from "./types";
-import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
+import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
 
 /**
  * `trim_extend_runs` with `mode: "axis"`: one straight run grows or shrinks
@@ -353,7 +353,9 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     return linked;
   };
   const across = seg.size.shape === "pipe" ? seg.size.nominalMm : branchPort.size.shape === "pipe" ? branchPort.size.nominalMm : 0;
-  let stub = Math.max(shortestStraightMm(model.settings, seg.size) / 2, across / 2);
+  // Non-pipe hosts use the same end clearance as the segment validator.
+  const endClearance = seg.domain === "pipe" ? 0 : branchClearance(seg.domain, model.settings).end;
+  let stub = Math.max(shortestStraightMm(model.settings, seg.size) / 2, across / 2, endClearance);
   let placed: RunSegment | null = null;
   for (let i = 0; i < 8; i++) {
     const next = capAt(stub);
