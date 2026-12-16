@@ -122,7 +122,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-bank",
     title: "Duct bank and conduit",
-    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-102.",
+    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
     topics: ["conduit", "duct bank", "ductbank", "emt", "pvc", "rmc", "raceway", "bend radius", "stub-up", "site electric", "underground", "below grade"],
   },
   {
