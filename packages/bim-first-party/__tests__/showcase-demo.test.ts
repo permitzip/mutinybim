@@ -728,6 +728,7 @@ describe("createShowcaseDemoModel", () => {
       "S-151",
       "S-201",
       "S-301",
+      "S-501",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -996,6 +997,13 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("STRUCTURAL BEAM FRAMING SCHEDULE");
         expect(svg).toContain("W10×33");
         expect(svg).toContain("W16×26");
+      }
+      if (sh.number === "S-501") {
+        // The live struct.prestressed_member block (#1224): the 12DT34-like tee's checks, each with its ACI 318-19 clause.
+        expect(svg).toContain("DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)");
+        expect(svg).toContain("Strength: Mu ≤ phi Mn");
+        expect(svg).toContain("Table 24.5.3.1");
+        expect(svg.replace(/\u00a0/g, " ")).toContain("NEEDS LICENSED REVIEW");
       }
     }
   });
