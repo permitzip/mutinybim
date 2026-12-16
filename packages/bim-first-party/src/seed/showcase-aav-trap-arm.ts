@@ -103,7 +103,7 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       viewId: AAV_RISER_VIEW,
       name: "Air admittance valve vent riser",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["vent"], hidden: [...otherVentSystems], pipeLabels: [] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["vent"], hidden: [...otherVentSystems], pipeLabels: [], maxWidthMm: 120 } } },
     },
     {
       type: "create_text_note",
@@ -118,7 +118,7 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
         { runs: [{ text: "A sanitary run onto the valve's vent connector is refused, and so is any other system branching off the drain." }] },
       ],
     },
-    { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 455, y: 300 }, scale: 25 },
-    { type: "place_viewport", viewportId: AAV_RISER_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_RISER_VIEW, center: { x: 726, y: 255 } },
+    { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 445, y: 525 }, scale: 25 },
+    { type: "place_viewport", viewportId: AAV_RISER_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_RISER_VIEW, center: { x: 451, y: 265 } },
   ];
 }

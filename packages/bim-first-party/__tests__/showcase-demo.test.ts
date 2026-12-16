@@ -195,12 +195,14 @@ describe("createShowcaseDemoModel", () => {
     const words = (buildViewScene(model, "view-p001-aav-riser").scene.textBlocks ?? []).map((b) => b.layout.lines.map((l) => l.pieces.map((piece) => piece.text).join("").trim()).join(" "));
     expect(words).toEqual(expect.arrayContaining(["AAV-1 VENT (AAV)", "TO DRAIN"]));
     expect(words.join(" ")).not.toMatch(/NO SOURCE CONNECTED|OPEN END/);
-    // Leave the centre of P-001 clear for the sanitary fittings detail (#1116).
-    // Its rightmost pipe is at 651 mm. Check the printed labels, including the level datums.
+    // Leave the sanitary fittings detail (#1116) clear: every printed riser label, level datums included, sits outside that view's box.
     const sheet = buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
     const riserLabels = (sheet.textBlocks ?? []).filter((block) => block.itemId.startsWith("view-p001-aav-riser~"));
     expect(riserLabels.length).toBeGreaterThan(0);
-    for (const block of riserLabels) expect(block.origin.x).toBeGreaterThan(656);
+    const fittings = model.elements["vp-p001-dwv-rules"];
+    if (fittings?.kind !== "viewport") throw new Error("the P-001 sanitary fittings detail was not seeded");
+    const [left, right] = [fittings.center.x - fittings.size.x / 2, fittings.center.x + fittings.size.x / 2];
+    for (const block of riserLabels) expect(block.origin.x + block.layout.width <= left || block.origin.x >= right).toBe(true);
     const proof = sheetProof(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
     expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
     expect(validateModel(model).filter((i) => i.elementIds.some((id) => id.startsWith("p001-aav-")))).toEqual([]);
