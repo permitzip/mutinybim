@@ -100,6 +100,27 @@ describe("fill of a shared physical raceway", () => {
     expect(conduitFillReader({ elements: { ...model.elements, [id]: larger } })(id)).toMatchObject({ status: "within_limit", allowedIn2: 0.213 });
   });
 
+  it("keeps conflicting conductor units unverified in both the read and lint", () => {
+    const { model, c3 } = fixture();
+    const withSize = (size: string) => {
+      const link = { ...c3, electrical: { feederType: "LT", conductors: conductorSet(size) } };
+      return { ...model, elements: { ...model.elements, c3: link } };
+    };
+    for (const size of ["12 kcmil", "12MCM", "250 AWG"]) {
+      const result = conduitFillReader(withSize(size))(id);
+      expect(result.status).toBe("unverified");
+      expect(result).not.toHaveProperty("areaIn2");
+    }
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(withSize("12 kcmil"), []);
+    const findings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-fill");
+    expect(findings).toMatchObject([{ elementIds: [id], message: expect.stringContaining("Fill unverified") }]);
+    expect(conduitFillReader(withSize("12 AWG"))(id).status).toBe("within_limit");
+    for (const size of ["250 kcmil", "250MCM"]) {
+      expect(conduitFillReader(withSize(size))(id).status).toBe("over_limit");
+    }
+  });
+
   it("does not issue a partial number on incomplete inventory, parallel sets, exceptions or missing table rows", () => {
     const { model, segment, c3 } = fixture();
     const check = (changes: ModelState["elements"]) => {
