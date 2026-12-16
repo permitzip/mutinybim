@@ -1,18 +1,15 @@
 /**
  * @jest-environment node
  *
- * Showcase P-105: two identical VTR risers whose header tee vents a drain,
- * with a capped dead leg below the tee. One is left as found (the control:
- * the venting check flags the leg, IPC 905.2); the other is trimmed back to
- * its tee along its own axis, the tee becomes an elbow and the check clears.
+ * Showcase P-105: a VTR riser whose header tee vents a drain, drawn with a
+ * capped dead leg below the tee and trimmed back to it along its own axis:
+ * the tee becomes an elbow and the venting check (IPC 905.2) finds nothing.
  */
 import { validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { analyzeVentLayout } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
-  VENT_DEAD_LEG_AS_FOUND,
   VENT_DEAD_LEG_ELEVATION,
-  VENT_DEAD_LEG_FOOT_MM,
   VENT_DEAD_LEG_PLAN,
   VENT_DEAD_LEG_SHEET,
   VENT_DEAD_LEG_SYSTEM,
@@ -39,14 +36,6 @@ describe("Showcase P-105: a vent dead leg trimmed back to its tee", () => {
   };
   const riser = (prefix: string) => seg(`${prefix}-riser-s1`);
 
-  it("the control is as found: a capped dead leg below its header tee", () => {
-    const r = riser(VENT_DEAD_LEG_AS_FOUND);
-    expect(r.start.z).toBeCloseTo(VENT_DEAD_LEG_TOP_MM, 3);
-    expect(r.end.z).toBeCloseTo(VENT_DEAD_LEG_FOOT_MM, 3);
-    expect(fit(r.links.end!.elementId).fittingType).toBe("cap");
-    expect(r.branches).toHaveLength(1);
-  });
-
   it("the trimmed riser ends at its old tee, now a 90° elbow into the header, with no cap left", () => {
     const r = riser(VENT_DEAD_LEG_TRIMMED);
     expect(r.start.z).toBeCloseTo(VENT_DEAD_LEG_TOP_MM, 3);
@@ -60,9 +49,9 @@ describe("Showcase P-105: a vent dead leg trimmed back to its tee", () => {
     expect(caps).toEqual([]);
   });
 
-  it("the venting check flags the control's dead leg and is clear on the trimmed riser (IPC 905.2)", () => {
+  it("the venting check finds nothing on the trimmed riser (IPC 905.2)", () => {
     const ours = analyzeVentLayout(m).findings.filter((f) => f.systemId === VENT_DEAD_LEG_SYSTEM);
-    expect(ours.map((f) => [f.code, f.anchorId])).toEqual([["vent_cannot_drain", `${VENT_DEAD_LEG_AS_FOUND}-riser-s1`]]);
+    expect(ours).toEqual([]);
   });
 
   it("raises no issue on the demo's runs, and is drawn only on its own sheet", () => {

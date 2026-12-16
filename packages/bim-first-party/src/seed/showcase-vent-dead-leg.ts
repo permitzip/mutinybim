@@ -10,9 +10,8 @@ const Y0 = 274_000;
 
 export const VENT_DEAD_LEG_SYSTEM = "sys-p105-vent-dead-leg";
 export const VENT_DEAD_LEG_DRAIN_SYSTEM = "sys-p105-drain";
-/** The riser left as found (the control) and the one trimmed back to its tee, now an elbow. */
-export const VENT_DEAD_LEG_AS_FOUND = "p105-vtr-a";
-export const VENT_DEAD_LEG_TRIMMED = "p105-vtr-b";
+/** The riser trimmed back to its tee, now an elbow. */
+export const VENT_DEAD_LEG_TRIMMED = "p105-vtr";
 export const VENT_DEAD_LEG_SHEET = "sheet-p105";
 export const VENT_DEAD_LEG_PLAN = "view-p105-vent-dead-leg";
 export const VENT_DEAD_LEG_ELEVATION = "view-p105-vent-dead-leg-elev";
@@ -25,19 +24,18 @@ const DRAIN_MM = -1 * FT;
 const VENT = { id: VENT_DEAD_LEG_SYSTEM, kind: "vent" as const, name: "Vent dead leg demo" };
 const DRAIN = { id: VENT_DEAD_LEG_DRAIN_SYSTEM, kind: "sanitary" as const, name: "Vent dead leg demo drain" };
 const pipe = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "pvc" as const });
-const RISERS: readonly (readonly [string, number])[] = [
-  [VENT_DEAD_LEG_AS_FOUND, 0],
-  [VENT_DEAD_LEG_TRIMMED, 12],
-];
+const RISERS: readonly (readonly [string, number])[] = [[VENT_DEAD_LEG_TRIMMED, 0]];
 const riserAt = (stationFt: number) => pt(X0 + stationFt * FT, Y0);
 
 /**
- * P-105: two identical 3" PVC vent-through-roof risers on Level 2. Each has a
- * header tee 5 ft up; the header runs 6 ft east and drops to a 3" drain under
- * the floor, the one it vents. Below the tee each riser runs on as a capped
- * dead leg down to 2 ft with nothing under it. Synthetic, on its own systems,
- * far outside the campus and hidden in every other view. This step draws
- * them as found.
+ * P-105: a 3" PVC vent-through-roof riser on Level 2 with a header tee 5 ft
+ * up; the header runs 6 ft east and drops to the 3" drain under the floor it
+ * vents. As drawn, the riser runs on below the tee as a capped dead leg down
+ * to 2 ft with nothing under it. Synthetic, on its own systems, far outside
+ * the campus and hidden in every other view. This step draws it as found;
+ * `showcaseVentDeadLegTrim` fixes it in the next edit, so the Showcase only
+ * ever shows the trimmed result (the as-found leg lives in the example and
+ * the kernel tests).
  */
 export function showcaseVentDeadLegRuns(): readonly Command[] {
   return RISERS.flatMap(([prefix, station]): Command[] => {
@@ -54,9 +52,9 @@ export function showcaseVentDeadLegRuns(): readonly Command[] {
 
 /**
  * The fix, with the kernel's own command (what `routes.trimExtend` with
- * `mode: "axis"` and `toFitting` sends): riser B is trimmed back to its tee,
- * which becomes an elbow, and the leg's cap goes. Riser A is the control,
- * untouched. Run after `showcaseVentDeadLegRuns`.
+ * `mode: "axis"` and `toFitting` sends): the riser is trimmed back to its
+ * tee, which becomes an elbow, and the leg's cap goes. Run after
+ * `showcaseVentDeadLegRuns`.
  */
 export function showcaseVentDeadLegTrim(model: ModelState): readonly Command[] {
   const riser = model.elements[`${VENT_DEAD_LEG_TRIMMED}-riser-s1`];
@@ -72,30 +70,38 @@ export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] 
     .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p105-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId, name: "P-105 Vent Dead Leg", description: "Two VTR risers: a capped dead leg as found, and one trimmed back to its tee; shown only on P-105.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "P-105 Vent Dead Leg", description: "A VTR riser whose capped dead leg was trimmed back to its header tee; shown only on P-105.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
       viewId: VENT_DEAD_LEG_PLAN,
-      name: "Vent risers and headers",
+      name: "Vent riser, header and drain",
       viewType: "floor_plan",
-      crop: { min: pt(X0 - 3 * FT, Y0 - 5 * FT), max: pt(X0 + 21 * FT, Y0 + 5 * FT) },
-      props: { level: "Level 2", discipline: "plumbing", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+      crop: { min: pt(X0 - 3 * FT, Y0 - 5 * FT), max: pt(X0 + 9 * FT, Y0 + 5 * FT) },
+      props: { level: "Level 2", discipline: "plumbing", scale: 24, viewBottomMm: Math.round(-2 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
-    // Looking north at both risers: the dead leg and the elbow that replaced it read in elevation.
+    // Looking north at the riser: the elbow that replaced the tee, with no leg below it, reads in elevation.
     {
       type: "create_view",
       viewId: VENT_DEAD_LEG_ELEVATION,
-      name: "Vent risers, looking north",
+      name: "Vent riser, looking north",
       viewType: "elevation",
-      crop: { min: pt(1 * FT, 12 * FT + DRAIN_MM - 1 * FT), max: pt(25 * FT, 12 * FT + VENT_DEAD_LEG_TOP_MM + 1 * FT) },
+      crop: { min: pt(1 * FT, 12 * FT + DRAIN_MM - 1 * FT), max: pt(13 * FT, 12 * FT + VENT_DEAD_LEG_TOP_MM + 1 * FT) },
       props: {
         scale: 24,
         discipline: "plumbing",
         groupDisplay: { [groupId]: "show" },
-        section: { start: pt(X0 - 4 * FT, Y0 - 4 * FT), end: pt(X0 + 22 * FT, Y0 - 4 * FT), depthMm: Math.round(8 * FT), direction: 1 },
+        section: { start: pt(X0 - 4 * FT, Y0 - 4 * FT), end: pt(X0 + 10 * FT, Y0 - 4 * FT), depthMm: Math.round(8 * FT), direction: 1 },
       },
     },
+    // Size (and the drain's slope) read from the pipes.
+    ...[
+      { id: "header", element: `${VENT_DEAD_LEG_TRIMMED}-header-s3`, at: pt(X0 + 3 * FT, Y0 + 2.5 * FT), t: 0.5, fields: ["pipe.size"] },
+      { id: "drain", element: `${VENT_DEAD_LEG_TRIMMED}-drain-s1`, at: pt(X0 + 8 * FT, Y0 - 3.5 * FT), t: 0.25, fields: ["pipe.size", "pipe.slope"] },
+    ].map(({ id, element, at, t, fields }): Command => ({
+      type: "add_drawing_item", itemId: `tag-p105-${id}`, ownerId: VENT_DEAD_LEG_PLAN, shape: "tag", points: [at],
+      tag: { elementId: element, template: "fields", fields, leader: true, anchorT: t, mask: true },
+    })),
     { type: "create_sheet", sheetId: VENT_DEAD_LEG_SHEET, number: "P-105", name: "VENT DEAD LEG TRIMMED BACK TO ITS TEE", discipline: "plumbing", group: "Plumbing", sortOrder: 606 },
     { type: "place_viewport", viewportId: "vp-p105-vent-dead-leg-elev", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_ELEVATION, center: { x: 330, y: 250 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-p105-vent-dead-leg", sheetId: VENT_DEAD_LEG_SHEET, viewId: VENT_DEAD_LEG_PLAN, center: { x: 330, y: 450 }, scale: 24 },
@@ -107,9 +113,9 @@ export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] 
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENT DEAD LEG TRIMMED BACK TO ITS TEE (ELEVATION AND PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "Two identical 3\" PVC vent-through-roof risers on Level 2. Each has a header tee 5 ft up; the header runs 6 ft east and drops to the 3\" drain it vents. Below the tee each riser ran on as a capped dead leg down to 2 ft with nothing under it, where water stands. A vent has to drain back by gravity (IPC 905.2)." }] },
-        { runs: [{ text: "Left (A): as found, the control. The plumbing check flags its dead leg: it cannot drain back. Right (B): trimmed back to its tee in one edit along the riser's own axis (routes.trimExtend, mode \"axis\", toFitting). The leg and its cap are gone, the tee is now a 90° elbow into the header, and the check is clear." }] },
-        { runs: [{ text: "The vent-dead-leg-trim script does the same in a demo copy, then raises the terminal 12\" above the roof. Where no elbow fits (a smaller header), the tee stays and the riser is plugged just under it. A trim that would cut through another takeoff, pass the riser's other end, or move an end joined to an elbow is refused and says why." }] },
+        { runs: [{ text: "A 3\" PVC vent-through-roof riser on Level 2. Its header tee is 5 ft up; the header runs 6 ft east and drops to the 3\" drain it vents. As drawn, the riser ran on below the tee as a capped dead leg down to 2 ft with nothing under it, where water would stand; a vent has to drain back by gravity (IPC 905.2)." }] },
+        { runs: [{ text: "It was trimmed back to its tee in one edit along the riser's own axis (routes.trimExtend, mode \"axis\", toFitting). The leg and its cap are gone, the tee is now a 90° elbow into the header, and the venting check finds nothing." }] },
+        { runs: [{ text: "The vent-dead-leg-trim script draws the leg as found and trims it in a demo copy, then raises the terminal 12\" above the roof. Where no elbow fits (a smaller header), the tee stays and the riser is plugged just under it. A trim that would cut through another takeoff, pass the riser's other end, or move an end joined to an elbow is refused and says why." }] },
       ],
     },
   ];
