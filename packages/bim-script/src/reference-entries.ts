@@ -4105,7 +4105,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "Enter a verified size and material separately in electrical.grounding_electrode_conductor. The symbol does not size a conductor or establish a physical connection.",
     ],
     uses: ["ctx.edit", "documents.renderView"],
-    topics: ["transformer", "transformer grounding", "secondary bond", "system bonding jumper", "GEC", "X0", "grounding electrode conductor", "one-line"],
+    topics: ["transformer", "transformer grounding", "secondary bond", "bond at first disconnect", "system bonding jumper", "GEC", "X0", "grounding electrode conductor", "one-line"],
     needsModelContent: true,
     example: layout(`    ctx.note({ publicNote: "Check the secondary bond location at T-1 on the live one-line." });
     const current = ctx.model.get("t-1").values;

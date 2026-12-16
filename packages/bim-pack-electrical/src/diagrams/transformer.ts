@@ -1,4 +1,4 @@
-import type { PackParameterSet, PartInstance, PartTypeElement } from "@permitzip/bim-kernel";
+import { paramValue, type PackParameterSet, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import type { DistributionInfo } from "../connections/systems";
 
 const location = "electrical.secondary_bond";
@@ -37,10 +37,13 @@ export function secondaryBond(part: PartInstance, type: PartTypeElement | null, 
 
   // A winding description cannot establish where the system bonding jumper is installed.
   // In a legacy type name, only the output pair at the end can prompt a location check.
-  const system = part.values.secondary_system ?? type?.definition.typeValues.secondary_system ?? type?.definition.typeName;
+  const named = type ? paramValue(type.definition, part.values, "secondary_system") : part.values.secondary_system;
+  const system = typeof named === "string" && named.trim() ? named : type?.definition.typeName;
   const pair = /\b(\d+(?:\.\d+)?)\s*Y\s*\/\s*(\d+(?:\.\d+)?)\s*V?(?:\s+3(?:PH|Ø)\s+4W)?\s*$/i.exec(String(system));
+  // parseVoltageSystem also accepts the line-to-neutral voltage first.
+  const reverse = /\b(\d{3})\s*\/\s*(\d{3})\s*Y\s*V?(?:\s+3(?:PH|Ø)\s+4W)?\s*$/i.exec(String(system));
   const { wires, lineToLine, lineToNeutral } = info.system;
-  const namedWye = wires === 4 && pair && Number(pair[1]) === lineToLine && Number(pair[2]) === lineToNeutral;
+  const namedWye = wires === 4 && Number(pair?.[1] ?? reverse?.[2]) === lineToLine && Number(pair?.[2] ?? reverse?.[1]) === lineToNeutral;
   if (!namedWye && !label) return null;
   return { ground: false, label: [label, "VERIFY BOND LOCATION"].filter(Boolean).join(" - ") };
 }

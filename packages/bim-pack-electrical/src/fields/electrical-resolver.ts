@@ -333,6 +333,8 @@ function ownField(elements: Elements, part: PartInstance, path: string): Resolve
   if (d === undefined) return undefined;
   // A distribution field on something that isn't distribution equipment reads its parameter of that name, if any.
   if (d === null && !info) return undefined;
+  // A nameplate rating is an entered value, unlike calculated demand.
+  if (path === "kva" && typeof d === "number") return out(d, String(d));
   return out(d);
 }
 
