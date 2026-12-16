@@ -95,9 +95,9 @@ const trapFlags = (model: ModelState): string[] => checkTrapVenting(model).filte
  * 1-1/2" individual vent rises from its vent port just beside the top of that drop; two water closets
  * drain into the same building drain with no vent of their own (horizontal wet vent, IPC 912).
  */
-function toiletRoom({ lavVent = true } = {}): OneStoreyBuilding {
+function toiletRoom({ lavVent = true, drainFt = 20 } = {}): OneStoreyBuilding {
   const b = new OneStoreyBuilding();
-  b.ok({ type: "route_run", idPrefix: "bd", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -3 * FT, system: SAN, points: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }] });
+  b.ok({ type: "route_run", idPrefix: "bd", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -3 * FT, system: SAN, points: [{ x: 0, y: 0 }, { x: drainFt * FT, y: 0 }] });
   b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: fixtureType("Lavatory", 1, 1.25, 200), levelId: "lvl-1", position: { x: 5 * FT, y: 2 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
   b.ok({
     type: "route_run", idPrefix: "lav-d", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 500, system: SAN,
@@ -121,6 +121,21 @@ describe("#1147 stack-vent-check: a fixture's drain is not a stack", () => {
     expect(stackCodes(b.head)).toEqual([]);
     // The room is vented: the lavatory by its own vent, the water closets by the horizontal wet vent (IPC 912).
     expect(trapFlags(b.head)).toEqual([]);
+  });
+
+  it("a drop into the top of a pitched drain does not serve fixtures farther up the drain", () => {
+    const b = toiletRoom({ lavVent: false, drainFt: 100 });
+    // Both closets join the same main well above the low tap, but neither flows through this lavatory drop.
+    const x = 90 * FT;
+    b.ok({ type: "place_part", partId: "lav-2", typeId: "pt-lav", levelId: "lvl-1", position: { x, y: 2 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-2", values: {} });
+    b.ok({
+      type: "route_run", idPrefix: "lav2-d", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 500, system: SAN,
+      from: { kind: "part", partId: "lav-2", connectorId: "waste" },
+      points: [{ x, y: 2 * FT }, { x, y: 0 }],
+      to: { kind: "run_branch", segmentId: "bd-s1", face: "top" },
+    });
+    expect(stackCodes(b.head)).toEqual([]);
+    expect(trapFlags(b.head)).toEqual(["lav-1", "lav-2", "wc-1", "wc-2"]);
   });
 
   it("the same room with no vent on the lavatory: still no stack finding on its drop, and the trap check flags all three fixtures", () => {
