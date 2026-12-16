@@ -58,6 +58,7 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
   let models: LocalModelServer;
   let client: Client;
   let analysisRuns = 0;
+  let failAnalysis = false;
   let revoked: "read" | "script" | null = null;
   let disposeHost: (() => void) | undefined;
 
@@ -73,7 +74,9 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       server: models,
       repoRoot: REPO_ROOT,
       approve: "auto",
-      runAnalyses: async ({ dryRun }) => [{
+      runAnalyses: async ({ dryRun }) => !dryRun && failAnalysis ? [
+        { engine: "mock-energy", status: "failed", error: "Analysis unavailable" },
+      ] : [{
         engine: "mock-energy",
         status: "completed",
         writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Analyzed-${dryRun ? 1 : ++analysisRuns}` }],
@@ -159,17 +162,36 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
     });
   }, 120_000);
 
-  it("remembers a successful zero-step analysis writeback on retry (#1186)", async () => {
+  async function previewWriteback(model_id: string) {
     analysisRuns = 0;
-    const model_id = "writeback";
     await models.seed(starterModel(model_id));
     const source = `import { defineScript } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
         ctx.analyze({ engine: "mock-energy", writeback: true });
       } });`;
     const preview = await call("bim_run_script", { model_id, script: { source } });
-    const args = (preview.apply_with as { args: Body }).args;
-    const saved = await call("bim_apply_output", args);
+    return (preview.apply_with as { args: Body }).args;
+  }
+
+  it("releases the pending analysis when no writeback was saved (#1186)", async () => {
+    const model_id = "failed-writeback";
+    const args = await previewWriteback(model_id);
+    failAnalysis = true;
+    try {
+      expect(await call("bim_apply_output", args)).toMatchObject({ status: "has_issues", nothing_changed: true });
+      expect((await models.head(model_id))?.revision).toBe(0);
+    } finally {
+      failAnalysis = false;
+    }
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "saved", revision: 1 });
+  }, 60_000);
+
+  it("shares a zero-step writeback across concurrent and sequential retries (#1186)", async () => {
+    const model_id = "writeback";
+    const args = await previewWriteback(model_id);
+    const [saved, concurrent] = await Promise.all([call("bim_apply_output", args), call("bim_apply_output", args)]);
+    expect(analysisRuns).toBe(1);
+    expect(concurrent).toEqual(saved);
     expect(saved).toMatchObject({ status: "saved", revision: 1, written_back_count: 1 });
     expect(await call("bim_apply_output", args)).toEqual(saved);
     try {

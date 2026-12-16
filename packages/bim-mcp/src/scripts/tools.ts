@@ -2166,6 +2166,7 @@ function conflictingElementsSinceBase(
 export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
   const helpers = withBranchRouting(rawHelpers);
   const landedPreviews = createLandedPreviewLedger();
+  const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
   server.registerTool(
     "bim_script_reference",
@@ -2929,6 +2930,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     async (args, extra) => {
       const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
       let sendingReviewedAction = false;
+      let finishWriteback: (() => void) | undefined;
       try {
         if (args.output && args.selection_context) return json({ status: "refused", message: "An attached selection must use the script preview's apply_with.args. Nothing changed.", nothing_changed: true });
         if (args.output && args.action_receipt_id) return json({
@@ -3119,6 +3121,22 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (got.output.steps === 0 && hasAnalysisWriteback && !action) {
           if (!helpers.runAnalyses) {
             return json({ status: "refused", message: NO_ANALYSIS_RUNNER_WORDS, nothing_changed: true, ...unattempted });
+          }
+          if (!strictRevision) {
+            // Another apply may have started or landed while we checked the script.
+            // Wait for its receipt, never share the first caller's raw response.
+            const pending = pendingWritebacks.get(landingKey);
+            if (pending) await pending;
+            const saved = landedPreviews.get(landingKey);
+            if (saved) return await replayLanding(helpers, extra, normArgs, lib.callerId, saved);
+            if (pending) return json({ status: "not_saved_yet", message: "No saved result was confirmed for the other analysis. Check the model before retrying." });
+            if (pendingWritebacks.size >= MAX_LANDED_PREVIEWS) return json({ status: "refused", message: "Too many analysis writebacks in progress. Try again later.", nothing_changed: true });
+            const { promise, resolve } = Promise.withResolvers<void>();
+            pendingWritebacks.set(landingKey, promise);
+            finishWriteback = () => {
+              pendingWritebacks.delete(landingKey);
+              resolve();
+            };
           }
           const previewHash = hashApprovalPreview({
             kind: "verified-script-run", scriptId: resolved.script.kept?.id ?? null, sourceHash: resolved.script.seed,
@@ -3341,6 +3359,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           action_receipt: { id: args.action_receipt_id, status: "unconfirmed", actual: { model: "unconfirmed", file_writes: [] } },
         });
         return failure(`Not applied: ${err instanceof Error ? err.message : String(err)}. Nothing changed.`);
+      } finally {
+        finishWriteback?.();
       }
     },
   );
