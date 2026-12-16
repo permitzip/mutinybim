@@ -601,6 +601,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Create a sample wall and plan to review overlapping picks." });
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     ctx.report("Plan picks", documents.planPicks(ctx, { view: plan, at: { x: units.ft(15), y: units.ft(0) } }));

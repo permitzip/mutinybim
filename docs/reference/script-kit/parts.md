@@ -276,6 +276,7 @@ export default defineScript({
   reads: { kinds: ["part_type"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Set up a sample part to compare portable parameter definitions." });
     const typeId = "demo.portable_box";
     const make = (unit: "kw" | "w") => {
       const box = parts.part("Portable box", { type: "Standard", category: "generic" });

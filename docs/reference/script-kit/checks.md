@@ -475,6 +475,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const size = routes.rect(units.in(20), units.in(12));
