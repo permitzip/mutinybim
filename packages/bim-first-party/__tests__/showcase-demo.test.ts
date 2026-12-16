@@ -22,7 +22,7 @@ import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
-import { technicalRoomFitSchedule } from "@permitzip/bim-kernel";
+import { highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
@@ -192,8 +192,10 @@ describe("createShowcaseDemoModel", () => {
       expect(viewport?.kind === "viewport" && viewport.viewId).toBe(viewId);
     }
     // The vent riser starts at the valve and ends on the drain; it no longer reads as a vent with no source.
+    // Beside it, the stack vent goes from the top of the drainage stack through the roof (IPC 918.7).
     const words = (buildViewScene(model, "view-p001-aav-riser").scene.textBlocks ?? []).map((b) => b.layout.lines.map((l) => l.pieces.map((piece) => piece.text).join("").trim()).join(" "));
-    expect(words).toEqual(expect.arrayContaining(["AAV-1 VENT (AAV)", "TO DRAIN"]));
+    expect(words).toEqual(expect.arrayContaining(["AAV-1 VENT (AAV)", "VENT (AAV) THRU ROOF", "TO DRAIN"]));
+    expect(words.filter((w) => w === "TO DRAIN")).toHaveLength(2);
     expect(words.join(" ")).not.toMatch(/NO SOURCE CONNECTED|OPEN END/);
     // Leave the sanitary fittings detail (#1116) clear: every printed riser label, level datums included, sits outside that view's box.
     const sheet = buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
@@ -214,23 +216,41 @@ describe("createShowcaseDemoModel", () => {
     const group = model.elements["group-p001-aav"];
     expect(group?.kind === "organization" && group.entry.type === "group" && group.entry.defaultVisibility).toBe("hide");
     for (const el of [arm, takeoff, riserPipe, valve, model.elements["p001-aav-sink"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-aav");
+    // The vent to the open air: the arm drains to a stack whose upright top continues on the vent system, up through a roof.
+    const stackTop = model.elements["p001-aav-stack-s2"];
+    const stackVent = model.elements["p001-aav-stack-vent-s1"];
+    const roof = model.elements["p001-aav-roof"];
+    if (stackTop?.kind !== "run_segment" || stackVent?.kind !== "run_segment" || roof === undefined) throw new Error("the P-001 stack vent was not seeded");
+    expect(stackVent).toMatchObject({ systemId: "sys-p001-aav-vent", links: { start: { elementId: stackTop.id, port: "end" } } });
+    const ventPipes = Object.values(model.elements).filter((el) => el.kind === "run_segment" && el.id.startsWith("p001-aav-stack-vent-s"));
+    const ventTop = Math.max(...ventPipes.flatMap((el) => (el.kind === "run_segment" ? [el.start.z, el.end.z] : [])));
+    const roofTop = highestRoofTopAt(model, { x: stackVent.start.x, y: stackVent.start.y });
+    expect(roofTop).not.toBeNull();
+    expect(ventTop).toBeGreaterThan(roofTop as number);
+    for (const el of [stackTop, stackVent, roof, model.elements["p001-aav-co"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-aav");
   });
 
   it("shows on P-001 an air admittance valve straight on the open top of a lavatory riser, through a reducer", () => {
-    const riser = model.elements["p001-aav-lav-s1"];
+    const branch = model.elements["p001-aav-lav-s1"];
+    const riser = model.elements["p001-aav-lav-s2"];
     const reducer = model.elements["p001-aav-top-vent-f1"];
     const vent = model.elements["p001-aav-top-vent-s1"];
     const valve = model.elements["p001-aav-valve-top"];
     if (riser?.kind !== "run_segment" || reducer?.kind !== "run_fitting" || vent?.kind !== "run_segment" || valve?.kind !== "part") throw new Error("the P-001 riser-top valve was not seeded");
-    expect(riser).toMatchObject({ systemId: "sys-p001-aav-top-sanitary", size: { nominalMm: 2 * 25.4 } });
+    if (branch?.kind !== "run_segment" || !branch.links.start || !branch.links.end) throw new Error("missing lavatory drain branch");
+    expect(branch.systemId).toBe("sys-p001-aav-sanitary");
+    expect(model.elements[branch.links.start.elementId]).toMatchObject({ host: { segmentId: "p001-aav-stack-s2" } });
+    expect(branch.end.z - branch.start.z).toBeCloseTo(10, 3);
+    expect(riser).toMatchObject({ systemId: branch.systemId, links: { start: { elementId: branch.links.end.elementId } }, size: { nominalMm: 2 * 25.4 } });
+    expect(riser.start).toEqual(branch.end);
     // One plumb piece of 1½" vent from the riser's top to the valve, 4" above it; the reducer sits on the riser's top.
     expect(vent).toMatchObject({ systemId: "sys-p001-aav-top-vent", size: { nominalMm: 1.5 * 25.4 }, links: { start: { elementId: reducer.id, port: "b" }, end: { elementId: valve.id, port: "vent_in" } } });
     expect([vent.start.x - riser.end.x, vent.start.y - riser.end.y, vent.start.z - riser.end.z, vent.end.x - vent.start.x, vent.end.y - vent.start.y]).toEqual([0, 0, 0, 0, 0]);
     expect(vent.end.z - vent.start.z).toBeCloseTo(4 * 25.4, 3);
     expect(reducer).toMatchObject({ fittingType: "transition", ports: [{ link: { elementId: riser.id, port: "end" } }, { link: { elementId: vent.id, port: "start" } }] });
     expect(openEndsOf(model.elements, { ids: [valve.id] })).toEqual([]);
-    for (const el of [riser, reducer, vent, valve]) expect("groupId" in el && el.groupId).toBe("group-p001-aav");
-    // Drawn on the P-001 plan of the detail, inside its crop; kept off the trap arm's vent riser diagram (its own systems).
+    for (const el of [branch, riser, reducer, vent, valve]) expect("groupId" in el && el.groupId).toBe("group-p001-aav");
+    // Drawn on the P-001 plan of the detail, inside its crop; kept off the trap arm's vent riser diagram (its own vent system).
     const plan = model.elements["view-p001-aav"];
     if (plan?.kind !== "view") throw new Error("the P-001 AAV plan was not seeded");
     expect(vent.start.x > plan.cropMin.x && vent.start.x < plan.cropMax.x && vent.start.y > plan.cropMin.y && vent.start.y < plan.cropMax.y).toBe(true);
@@ -428,7 +448,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(19);
     expect(count("grid")).toBe(17);
-    expect(count("architecture.roof")).toBe(3);
+    // Three building roofs and the small roof the P-001 air admittance valve detail's stack vent goes through.
+    expect(count("architecture.roof")).toBe(4);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
