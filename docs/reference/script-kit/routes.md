@@ -803,7 +803,9 @@ export default defineScript({
     const R = { x: 6000, y: -1500 };
     const vent = { id: ctx.id("dwv-rules-vent"), kind: "vent" as const, name: "Fitting rules vent" };
     const riser = routes.along(ctx, { ...base, id: "demo-dwv-riser", size: pvc(2), height: units.ft(-4), points: [{ ...pt(R.x, R.y), height: units.ft(-4) }, { ...pt(R.x, R.y), height: units.ft(3) }] });
-    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(3), points: [{ ...pt(R.x, R.y), height: units.ft(3) }, { ...pt(R.x, R.y), height: units.ft(12) }] });
+    // Continue the vent from the actual open end so both systems share a joint.
+    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(12),
+      from: routes.atRunEnd(riser.segment(1), "end"), points: [{ ...pt(R.x, R.y), height: units.ft(12) }] });
     // The starter lavatory's waste is 20 mm behind its centre: each is set 20 mm off the line to put both wastes on it.
     const lav = (id: string, dx: number, behind: number, rotationDeg: number, mark: string) =>
       equipment.place(ctx, { id, level, type: "builtin:plumbing-lavatory@1", at: pt(R.x + dx, R.y + behind), rotationDeg, mark });
@@ -887,7 +889,9 @@ export default defineScript({
     const R = { x: 6000, y: -1500 };
     const vent = { id: ctx.id("dwv-rules-vent"), kind: "vent" as const, name: "Fitting rules vent" };
     const riser = routes.along(ctx, { ...base, id: "demo-dwv-riser", size: pvc(2), height: units.ft(-4), points: [{ ...pt(R.x, R.y), height: units.ft(-4) }, { ...pt(R.x, R.y), height: units.ft(3) }] });
-    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(3), points: [{ ...pt(R.x, R.y), height: units.ft(3) }, { ...pt(R.x, R.y), height: units.ft(12) }] });
+    // Continue the vent from the actual open end so both systems share a joint.
+    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(12),
+      from: routes.atRunEnd(riser.segment(1), "end"), points: [{ ...pt(R.x, R.y), height: units.ft(12) }] });
     // The starter lavatory's waste is 20 mm behind its centre: each is set 20 mm off the line to put both wastes on it.
     const lav = (id: string, dx: number, behind: number, rotationDeg: number, mark: string) =>
       equipment.place(ctx, { id, level, type: "builtin:plumbing-lavatory@1", at: pt(R.x + dx, R.y + behind), rotationDeg, mark });

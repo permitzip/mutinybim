@@ -170,6 +170,16 @@ describe("#1176 venting sees both fixtures on a double fitting", () => {
     expect(strict[0]?.fixHint).toBe("use a double fixture fitting (long-turn)");
   });
 
+  it.each([[-0.5, 1], [0, 0], [0.5, 0]] as const)("checks each closet against the full horizontal minimum (18 in. plus %s mm)", (offsetMm, count) => {
+    const b = new VentBuilding();
+    stack(b, 4, false);
+    backToBack(b, "wc-1", "pt-wc", WC, (18 * IN + offsetMm) / FT, 3);
+    backToBack(b, "wc-2", "pt-wc", WC, -2, 3, { fittings: { drain_branch_hv: { family: "dwv.double_sanitary_tee" } } });
+    const findings = checkVentLayout(b.head).filter((f) => f.rule === "common-vent");
+    expect(findings).toHaveLength(count);
+    if (offsetMm < 0) expect(findings[0]?.message).toContain("WC-1 under 18 in.");
+  });
+
   it("a single fixture on a sanitary tee has no common vent", () => {
     const b = new VentBuilding();
     stack(b, 2);

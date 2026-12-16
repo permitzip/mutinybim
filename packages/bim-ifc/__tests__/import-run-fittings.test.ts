@@ -530,6 +530,8 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { plan, fittings, twin, twinRef } = roundTrip(model);
     const branches = fittings.filter((f) => f.host);
+    expect(model.elements["demo-dwv-riser-s1"]).toMatchObject({ links: { end: { elementId: "demo-dwv-vtr-s1", port: "start" } } });
+    expect(model.elements["demo-dwv-vtr-s1"]).toMatchObject({ links: { start: { elementId: "demo-dwv-riser-s1", port: "end" } } });
     // The example's back-to-back lavatories add a double sanitary tee on their riser (#1176): both openings come back.
     expect(branches.map((f) => f.family).sort()).toEqual(["dwv.combo_wye_eighth", "dwv.double_sanitary_tee", "dwv.wye"]);
     for (const f of branches) {

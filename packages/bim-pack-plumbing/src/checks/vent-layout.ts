@@ -1746,8 +1746,14 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
     const closets = group.filter((f) => f.cls === "water_closet");
     // IPC 706.3 exception: closets each this far (horizontal developed length) from the fitting may share it (project setting; 0: no exception).
     const minMm = net.rules.venting.backToBackWcMinIn * MM_PER_IN;
-    const near = minMm <= 0 ? closets : closets.filter((f) => (f.doubleEntry?.planMm ?? 0) < minMm - 1);
+    const near = minMm <= 0 ? closets : closets.filter((f) => (f.doubleEntry?.planMm ?? 0) < minMm - 1e-6);
     if (shortSanitaryTee && closets.length >= 2 && near.length > 0) {
+      const distances = near.map((f) => {
+        const length = net.len(f.doubleEntry?.planMm ?? 0);
+        // A short arm can round up to the minimum in drawing units.
+        const shown = minMm > 0 && length === net.len(minMm) ? `under ${net.rules.venting.backToBackWcMinIn} in.` : length;
+        return `${f.name} ${shown} from it`;
+      });
       out.push({
         rule: "common-vent",
         code: "double_sanitary_tee_back_to_back_wc",
@@ -1756,7 +1762,7 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
         anchorId: fittingId,
         systemId: fit.systemId,
         at: net.fittingAt(fit),
-        message: `Water closets ${closets.map((f) => f.name).join(" and ")} join back to back at the ${family?.name.toLowerCase() ?? "double sanitary tee"}, ${near.map((f) => `${f.name} ${net.len(f.doubleEntry?.planMm ?? 0)} from it`).join(", ")} (IPC 706.3)`,
+        message: `Water closets ${closets.map((f) => f.name).join(" and ")} join back to back at the ${family?.name.toLowerCase() ?? "double sanitary tee"}, ${distances.join(", ")} (IPC 706.3)`,
         cite: `${net.rules.codeBasis} / IPC 706.3`,
         fixHint: minMm > 0 ? `use a double fixture fitting (long-turn), or give each water closet at least ${net.rules.venting.backToBackWcMinIn} in. of horizontal drain to the double sanitary tee` : "use a double fixture fitting (long-turn)",
       });
