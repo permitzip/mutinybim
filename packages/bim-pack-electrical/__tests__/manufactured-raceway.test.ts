@@ -5,7 +5,9 @@ import {
 } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
-import { powerPickable, racewayProductDefinition, type RacewayProduct } from "@permitzip/bim-pack-electrical";
+import {
+  CONNECTED_LOAD_ONLY, ElectricalLoadEngine, electricalCheck, powerPickable, racewayProductDefinition, uncircuitedLoads, type RacewayProduct,
+} from "@permitzip/bim-pack-electrical";
 
 // Synthetic fixtures exercise the drawing and routing contract. These are not catalog records.
 const sample = {
@@ -110,6 +112,9 @@ it("connects a reversed sweep, refuses wrong material and size, reads quantities
   expect(partConnector(bend, type, "outlet")?.position).toEqual({ x: -1687, y: -207, z: 1000 });
   expect(powerPickable(e, bend)).toBe(false);
   expect(powerPickable(e, ll)).toBe(false);
+  expect(uncircuitedLoads(reopened)).toEqual([]);
+  const checks = electricalCheck(new ElectricalLoadEngine(CONNECTED_LOAD_ONLY), reopened);
+  expect(checks.some((item) => item.kind === "uncircuited")).toBe(false);
   expect(bend.links?.inlet?.elementId).toBeDefined();
   expect(bend.links?.inlet?.elementId).toBe(ll.links?.left?.elementId);
   expect(type.definition.source).toEqual({ kind: "cut_sheet", fileName: sweep.source });
