@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { necEdition } from "@permitzip/bim-calc";
-import { GLOBAL_PARTITION, asElementId, withUpgradePolicy, type DeterminationElement, type ModelState, type RunSize } from "@permitzip/bim-kernel";
+import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, withUpgradePolicy, type DeterminationElement, type ModelState, type RunSize } from "@permitzip/bim-kernel";
 import { activePackSet, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { conduitFill, conduitFillReader, conduitRules, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
@@ -119,6 +119,39 @@ describe("fill of a shared physical raceway", () => {
     for (const size of ["250 kcmil", "250MCM"]) {
       expect(conduitFillReader(withSize(size))(id).status).toBe("over_limit");
     }
+  });
+
+  it("accepts a single code decision and withholds a base-table verdict on amended or inconsistent records", () => {
+    const { model } = fixture();
+    const nec = { discipline: "electrical", instrument: "NEC", edition: "2023" };
+    const recorded = codeOfRecordDecision(nec);
+    const using = (patch: Partial<DeterminationElement["determination"]>) => ({
+      ...model, elements: { ...model.elements, nec: { ...code, determination: { ...code.determination, ...patch } } },
+    });
+    // A single assigned circuit ordinarily fits this segment.
+    const segmentId = "raceway-s2";
+    const read = (patch: Partial<DeterminationElement["determination"]>) => conduitFillReader(using(patch))(segmentId);
+    expect(read(recorded)).toMatchObject({ status: "within_limit", edition: "2023" });
+    expect(read({ value: "NFPA 70", edition: "2020" })).toMatchObject({ status: "within_limit", edition: "2020" });
+    expect(read({ value: "National Electrical Code 2023" })).toMatchObject({ status: "within_limit", edition: "2023" });
+    expect(read({ inputs: [{ key: "source", value: "project record" }] }).status).toBe("within_limit");
+    const amended = codeOfRecordDecision({ ...nec, amendment: { id: "local", version: "1" } });
+    for (const patch of [
+      amended,
+      { ...recorded, inputs: [...recorded.inputs, { key: "edition", value: "2020" }] },
+      { inputs: [{ key: "amendment", value: "local@1" }] },
+      { ...recorded, inputs: codeOfRecordDecision({ ...nec, edition: "2020" }).inputs },
+      { ...recorded, inputs: codeOfRecordDecision({ ...nec, instrument: "Other" }).inputs },
+      { edition: "2023 with amendments" },
+    ]) {
+      const result = read(patch);
+      expect(result).toMatchObject({ status: "unverified", edition: null });
+      expect(result).not.toHaveProperty("allowedIn2");
+    }
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(using(amended), []);
+    const findings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-fill");
+    expect(findings).toContainEqual(expect.objectContaining({ elementIds: [segmentId], message: expect.stringMatching(/amend/i) }));
   });
 
   it("withholds fill at exactly 24 inches, including after a change of origin", () => {

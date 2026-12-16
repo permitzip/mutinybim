@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseConductorSize, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
-import { elementsOfKind, isKnownServiceRole, linkAdapterId, serviceLinksByRun, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { isKnownServiceRole, linkAdapterId, readRecordedCode, segmentLength3, serviceLinksByRun, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
 import { linkConstruction } from "../catalog/feeder-types";
 import { conduitProduct, conduitTradeSize } from "../conduit/products";
@@ -11,14 +11,28 @@ type Elements = ModelState["elements"];
 // A jurisdiction alone does not identify the adopted local amendments. Do not
 // promote draft, superseded, ambiguous or non-NEC records to governing editions.
 function recordedNec(elements: Elements): NecEdition | null {
-  const records = elementsOfKind(elements, "determination").filter(({ determination: d }) =>
-    d.subject.kind === "model" && d.status === "recorded" && d.key === "code_of_record.electrical");
-  if (records.length !== 1) return null;
-  const { value, edition } = records[0]!.determination;
-  const name = String(value).trim();
-  const years = new Set(`${name} ${edition ?? ""}`.match(/\b(?:19|20)\d\d\b/g));
-  if (years.size !== 1 || !/^(?:NEC|NFPA\s*70|National Electrical Code)(?:\s+\d{4})?$/i.test(name)) return null;
-  const resolved = resolveNecEdition({ projectAdoption: { codeName: name, edition: edition ?? name, status: "confirmed" } });
+  const record = readRecordedCode(elements, "electrical");
+  // The printable label omits local amendments. Built-in tables cover only
+  // the base code, and both the label and structured inputs must agree.
+  if (!record || record.code?.amendment) return null;
+  const { label: name, edition, code } = record;
+  const family = /^(?:NEC|NFPA\s*70|National Electrical Code)(?:\s+((?:19|20)\d{2}))?$/i;
+  const years = new Set<string>();
+  for (const instrument of [name, code?.instrument]) {
+    if (instrument === undefined) continue;
+    const match = family.exec(instrument);
+    if (!match) return null;
+    if (match[1]) years.add(match[1]);
+  }
+  for (const text of [edition, code?.edition]) {
+    if (text === undefined) continue;
+    const label = text.trim();
+    const year = /^(?:19|20)\d{2}$/.test(label) ? label : family.exec(label)?.[1];
+    if (!year) return null;
+    years.add(year);
+  }
+  if (years.size !== 1) return null;
+  const resolved = resolveNecEdition({ projectAdoption: { codeName: name, edition: code?.edition ?? edition ?? name, status: "confirmed" } });
   return resolved.ok ? resolved.edition : null;
 }
 
@@ -69,9 +83,8 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
     const trade = conduitTradeSize(tradeSizeMm);
     if (!trade) return unknown("Unlisted trade size.");
     if (!links.length) return unknown("No circuits or feeders assigned to this segment.");
-    if (!nec) return unknown("Record one supported model NEC edition in the Code Study.");
-    const { start, end } = segment;
-    const lengthMm = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+    if (!nec) return unknown("Confirm one supported NEC edition in the Code Study. Check local amendments separately.");
+    const lengthMm = segmentLength3(segment);
     if (!Number.isFinite(lengthMm) || lengthMm <= 0) return unknown("Confirm the modeled segment length.");
     // Unit conversion and subtracting model coordinates can put exactly 609.6 mm just over the limit.
     if (lengthMm <= 24 * 25.4 + 1e-6) {
