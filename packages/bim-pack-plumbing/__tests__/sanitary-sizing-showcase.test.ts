@@ -7,14 +7,15 @@
  * stored a hair under it (0.24998, 0.24999). The sizing reports no drain as
  * beyond the table or needing a size up, holds the stack at 3 in., and the
  * block on sheet P-102 says so. Its typical 1-bedroom unit (load template
- * UNIT-1BR) carries its water closet's 3 in. waste connection.
+ * UNIT-1BR) carries its water closet's 3 in. waste connection, and one of
+ * its sanitary load points is piped to the Level 2 header above the stack.
  */
-import { asElementId, elementsOfKind, loadPointQuantities, loadTemplateNames, resolveLoadTemplate, slopeInPerFt } from "@permitzip/bim-kernel";
+import { asElementId, elementsOfKind, loadPointQuantities, runEndOf, loadTemplateNames, resolveLoadTemplate, slopeInPerFt } from "@permitzip/bim-kernel";
 import { evaluateCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { sanitarySizingSpec, SANITARY_SIZING_TEMPLATE_ID, type PipeSystemSizing } from "../src";
+import { plumbingDiagramGraph, sanitarySizingSpec, SANITARY_SIZING_TEMPLATE_ID, type PipeSystemSizing } from "../src";
 
 installFirstPartyAddOns();
 
@@ -46,11 +47,14 @@ describe("Showcase sanitary system", () => {
     expect(loadTemplateNames(model.elements, "UNIT-1BR", "sanitary")).toContain("Water closet waste");
 
     const { sizing } = size();
-    // 2 water closets and 2 lavatories on each floor (10 DFU each) and the kitchen sink's 2.
-    expect(sizing.totalLoad).toBe(22);
+    // 2 water closets and 2 lavatories on each floor (10 DFU each), the kitchen sink's 2, and the typical unit's 6 on the Level 2 header.
+    expect(sizing.totalLoad).toBe(28);
+    expect(runEndOf(lp)).toEqual({ elementId: "san-stack-s4", port: "end" });
     const stack = sizing.proposals.filter((p) => p.segmentId.startsWith("san-stack-"));
     expect(stack.length).toBeGreaterThan(0);
     expect(stack.map((p) => [p.proposedIn, p.change])).toEqual(stack.map(() => [3, "same"]));
+    // Every piece of the stack below the Level 2 header carries the header's 10 DFU of fixtures and the unit's 6.
+    expect(stack.every((p) => p.carries.startsWith("16 DFU"))).toBe(true);
   });
 
   it("the live block on sheet P-102 passes", () => {
@@ -62,9 +66,9 @@ describe("Showcase sanitary system", () => {
     const evaluated = evaluateCalcSheet(model, spec, { tables: { table: () => null }, limits: {} });
     if ("refused" in evaluated) throw new Error(evaluated.refused);
     expect(evaluated.missing).toEqual([]);
-    // The UNIT-1BR load points are unhosted rows in Showcase, so none is counted on this system's pipe.
+    // One UNIT-1BR load point (U-201) is piped to the Level 2 header; the other is still an unhosted row.
     // The manhole the system drains to has no fixture units of its own; an outfall receives, so that is not an unread load.
-    expect(evaluated.values).toMatchObject({ dfu: 22, typical_units: 0, min_below_wc: 3, undersized: 0, beyond_table: 0, not_checked: 0, passes: 1 });
+    expect(evaluated.values).toMatchObject({ dfu: 28, typical_units: 1, min_below_wc: 3, undersized: 0, beyond_table: 0, not_checked: 0, passes: 1 });
   });
 
   it("a level drain fails the sheet even when every pipe is large enough", () => {
@@ -158,6 +162,21 @@ describe("Showcase sanitary system", () => {
     if ("refused" in evaluated) throw new Error(evaluated.refused);
     expect(evaluated.values.not_checked).toBe(1 + unsized.length);
     expect(evaluated.values).toMatchObject({ undersized: 0, level_drains: 0, beyond_table: 0, passes: 0 });
+  });
+
+  it("the riser diagram draws the piped typical unit as one fixture with its load, not as an open end", () => {
+    const graph = plumbingDiagramGraph(model.elements, { systemKinds: ["sanitary", "vent"] });
+    const all: (typeof graph.roots)[number][] = [];
+    const walk = (n: (typeof graph.roots)[number]) => {
+      all.push(n);
+      n.children.forEach(walk);
+    };
+    graph.roots.forEach(walk);
+    const unit = all.filter((n) => n.id === "lp-typical-unit-201-san");
+    expect(unit.map((n) => [n.role, n.name, (n.lines ?? []).map((l) => l.text)])).toEqual([["terminal", "U-201", ["U-201", "6 DFU"]]]);
+    // The header's end is the unit, so no "OPEN END" stands there, and nothing is left as an unnamed branch.
+    expect(all.filter((n) => n.name === "OPEN END" && n.id.startsWith("san-stack-"))).toEqual([]);
+    expect(all.filter((n) => n.name === "BRANCH")).toEqual([]);
   });
 
   it("control: the block refuses a system that isn't sanitary", () => {

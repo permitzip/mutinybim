@@ -257,7 +257,11 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   // A load on a drawn part is that fixture's own: the part has the waste connector, and the sizer has always read such a fixture by name alone.
   if (lp?.kind !== "load_point" || lp.attachedPartId || loadAnchorOf(lp).kind === "part") return { names, wasteIn: 0 };
   names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind));
-  return { names, wasteIn: connectionSizeIn(loadPointQuantities(model.elements, lp).sizes?.w) ?? 0, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id } };
+  // A load point whose own connection type says what it is (a floor sink, a floor drain) is identified by that name. Only a
+  // typical unit (a template) or a point with no named type leaves open whether a water closet is in it.
+  const identified = !lp.templateKey && own !== null && own.trim() !== "";
+  const wasteIn = connectionSizeIn(loadPointQuantities(model.elements, lp).sizes?.w) ?? 0;
+  return identified ? { names, wasteIn } : { names, wasteIn, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id } };
 }
 
 export type SizingOutcome ={ ok: true; sizing: PipeSystemSizing; steps: CalcStep[]; cites: Citation[] } | { ok: false; reason: string };
