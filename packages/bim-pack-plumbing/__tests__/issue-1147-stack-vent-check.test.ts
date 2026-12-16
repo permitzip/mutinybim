@@ -204,6 +204,17 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     }
   });
 
+  it("one fixture into a 3\" stack with a 2\" continuation: an explicit \"Stack Vent\" mark is judged (undersized), an unmarked one is that fixture's drain", () => {
+    for (const named of [true, false]) {
+      const b = new OneStoreyBuilding();
+      b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 6 * FT, flow: "with_points", system: SAN, points: [{ x: 0, y: 0, elevationMm: 6 * FT }, { x: 0, y: 0, elevationMm: -2 * FT }, { x: 20 * FT, y: 0, elevationMm: -2 * FT }] });
+      const ventSystem = named ? { id: "sys-stack-vent", kind: "vent" as const, name: "Stack Vent" } : VENT;
+      b.ok({ type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 6 * FT, system: ventSystem, points: [{ x: 0, y: 0, elevationMm: 6 * FT }, { x: 0, y: 0, elevationMm: 16 * FT }] });
+      joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1.5, branchIn: 1.5 });
+      expect(stackCodes(b.head)).toEqual(named ? ["stack_vent_undersized"] : []);
+    }
+  });
+
   it("water closets on a branch into a stack, wet vented by a dry-vented lavatory on the same branch (IPC 912), do not count toward its DFU", () => {
     for (const lavVent of [false, true]) {
       const b = new OneStoreyBuilding();

@@ -919,15 +919,18 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
     if (isFixtureTail(els, localStack, stackSegs)) continue;
 
     // Only fixtures whose flow passes through the stack (their branches join it above its foot) count toward its
-    // fixture units and levels. One such fixture makes the vertical drain that fixture's own drain, however many
-    // segments lie between them (#1147).
+    // fixture units and levels.
     const upstream = fixturesDrainingIntoStack(els, localStack, stackSegs);
-    if (upstream.size === 1) continue;
-
     const stackVentSegs = stackVentsOf(els, localStack, stackSegs);
     const sys = systemOf(els, stackSegs[0]!.systemId);
     let explicitStackVent = Boolean(sys && STACK_VENT_NAME_RE.test(sys.name)) ||
       [...stackVentSegs.values()].some((vs) => STACK_VENT_NAME_RE.test(systemOf(els, vs.systemId)?.name ?? "") || STACK_VENT_NAME_RE.test(segmentLabelOf(vs)));
+    // One such fixture makes the vertical drain that fixture's own drain, however many segments lie between them
+    // (#1147), unless the stack is marked stack-vented: its system, its vent continuation, or the fixture says so.
+    if (upstream.size === 1 && !explicitStackVent) {
+      const only = els[[...upstream.keys()][0]!];
+      if (only?.kind !== "part" || partVentMethod(els, only) !== "stack") continue;
+    }
 
     // A fixture vented some other way (its own vent or AAV, a branch or circuit vent, a horizontal wet vent) does not rely on the stack vent.
     const unventedFixtures = new Map<string, PartInstance>();
