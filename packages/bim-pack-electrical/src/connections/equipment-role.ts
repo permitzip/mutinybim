@@ -23,6 +23,6 @@ export function equipmentRole(part: PartInstance, type: PartTypeElement, info?: 
   const words = `${type.definition.familyName} ${type.definition.typeName}`;
   const named = KIND_WORDS.find(([re]) => re.test(words))?.[1];
   if (named) return named;
-  const kind = info === undefined ? distributionKindOf(type, part) : info?.kind;
+  const kind = info?.kind ?? distributionKindOf(type, part);
   return kind === "transformer" ? kind : undefined;
 }

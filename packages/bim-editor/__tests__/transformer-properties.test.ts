@@ -122,3 +122,20 @@ test('an invalid rating formula cannot block class indexing or identify a transf
   const elements = { [part.id]: part, [type.id]: { ...type, definition } }
   expect(buildClassIndex(activeClassRegistry(), { elements }).classesOf(part.id)).not.toContain('electrical.transformer')
 })
+
+test('an incomplete transformer keeps its symbol without inferring a bond or a supply', () => {
+  const part = { ...(model.elements['t-1'] as PartInstance), served: {}, feeds: [] }
+  const type = model.elements[part.typeId] as PartTypeElement
+  const definition = {
+    ...type.definition, familyName: 'XFMR', typeName: 'Dry type',
+    typeValues: { ...type.definition.typeValues, primary_system: 'Unknown' },
+  }
+  const elements = { [part.levelId]: model.elements[part.levelId]!, [part.id]: part, [type.id]: { ...type, definition } }
+  expect(distributionOf(elements, part)).toBeNull()
+  expect(buildClassIndex(activeClassRegistry(), { elements }).classesOf(part.id)).toContain('electrical.transformer')
+  expect(oneLineSpecFromModel({ ...model, elements }).spec?.roots[0]?.kind).toBe('transformer')
+  const root = electricalDiagramGraph(elements, { detail: 'full' }).roots[0]
+  expect(root?.kind).toBe('transformer')
+  expect(root?.ground).toBeUndefined()
+  expect(root?.lines.map(line => line.text).join(' ')).not.toMatch(/GEC|BOND/)
+})
