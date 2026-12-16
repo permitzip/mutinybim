@@ -95,7 +95,7 @@
     "jest-environment-jsdom": "30.5.2",
     "lucide-react": "1.87.0",
     "manifold-3d": "3.5.5",
-    "nodemailer": "10.6.3",
+    "nodemailer": "10.6.6",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "postcss": "8.5.34",
