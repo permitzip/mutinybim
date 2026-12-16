@@ -297,9 +297,15 @@ function measure(node: ElectricalOneLineNode, metrics: LayoutMetrics): Measured 
   const contPadLeft = leftStub ? contPad : 0;
   const contPadRight = rightStub ? contPad : 0;
   const kids = children.reduce((s, c) => s + c.width, 0);
+  let column = columnWidth(metrics);
+  if (metrics.horizontal && !isBus) {
+    // After the quarter turn the label sits above the symbol. Tall notes need room before the next bus.
+    const top = sym(KIND_SYMBOL[node.kind]).w / 2 + 3 + textHeight(labelLines(node), metrics.labelWidth);
+    if (top > column / 2) column = 2 * (top + metrics.gap);
+  }
   return {
     node,
-    width: Math.max(columnWidth(metrics), kids) + accessories * metrics.accessory + contPadLeft + contPadRight + (emergency ? emergency.width : 0),
+    width: Math.max(column, kids) + accessories * metrics.accessory + contPadLeft + contPadRight + (emergency ? emergency.width : 0),
     children,
     emergency,
     accessories,
@@ -438,7 +444,7 @@ function round(p: Vec2): Vec2 {
 function accessories(b: Builder, node: ElectricalOneLineNode, from: Vec2, start: number, step: number): void {
   let x = start;
   for (const kind of ["spd", "ground"] as const) {
-    if (!node[kind]) continue;
+    if (!node[kind] || (kind === "ground" && node.kind === "transformer")) continue;
     b.polyline([from, { x, y: from.y }, { x, y: from.y - 6 }], node.id, "thin");
     b.component(kind === "spd" ? "elec_surge_protector" : "elec_ground", "line", { x, y: from.y - 6 }, node.id);
     x += step;

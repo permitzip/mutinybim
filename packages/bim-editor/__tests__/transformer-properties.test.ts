@@ -29,8 +29,13 @@ test('the model-based one-line does not infer a secondary bond from a primary wy
     ...model,
     elements: { [part.id]: part, [type.id]: { ...type, definition: { ...type.definition, typeName } } },
   })
-  const ground = (name: string) => oneLineSpecFromModel(state(name)).spec?.roots.find((r) => r.name === 'T-1')?.ground
-  expect(ground('480D-208Y/120V')).toBe(true)
-  expect(ground('480Y/277V-208V')).toBeUndefined()
-  expect(ground('480V-208V')).toBeUndefined()
+  const node = (name: string) => oneLineSpecFromModel(state(name)).spec?.roots.find((r) => r.name === 'T-1')
+  expect(node('480D-208Y/120V')?.ground).toBeUndefined()
+  expect(node('480D-208Y/120V')?.ratings).toContain('VERIFY BOND LOCATION')
+  for (const name of ['480Y/277V-208V', '480V-208V', '208Y/120V primary - 208 delta secondary']) {
+    const transformer = node(name)
+    expect(transformer).toBeDefined()
+    expect(transformer?.ground).toBeUndefined()
+    expect(transformer?.ratings?.join(' ')).not.toMatch(/GEC|BOND/)
+  }
 })

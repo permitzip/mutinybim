@@ -4101,14 +4101,17 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "Set the secondary bond location and optional grounding electrode conductor (GEC) callout on a transformer. The live diagram reads the same equipment values as Properties.",
     steps: [
       "On Showcase, select T-1 or replace t-1 with a transformer ID. Confirm the secondary system and intended bonding point.",
-      "Automatic shows a source bond for a named four-wire wye secondary. At transformer draws the branch at the secondary. At first disconnect prints the alternate location. Hide omits both the branch and the GEC label.",
+      "Automatic asks you to verify the bond location for a named four-wire wye or an entered GEC. At transformer draws the branch. At first disconnect prints the location. Hide omits generated annotations. Check custom labels for conflicting grounding notes.",
       "Enter a verified size and material separately in electrical.grounding_electrode_conductor. The symbol does not size a conductor or establish a physical connection.",
     ],
     uses: ["ctx.edit", "documents.renderView"],
     topics: ["transformer", "transformer grounding", "secondary bond", "system bonding jumper", "GEC", "X0", "grounding electrode conductor", "one-line"],
     needsModelContent: true,
-    example: layout(`    ctx.note({ publicNote: "Show the selected secondary bond at T-1 on the live one-line." });
-    ctx.edit({ type: "set_element_values", elementIds: ["t-1"], values: { "electrical.secondary_bond": "At transformer" } });
+    example: layout(`    ctx.note({ publicNote: "Check the secondary bond location at T-1 on the live one-line." });
+    const current = ctx.model.get("t-1").values;
+    if (current && typeof current === "object" && !("electrical.secondary_bond" in current)) {
+      ctx.edit({ type: "set_element_values", elementIds: ["t-1"], values: { "electrical.secondary_bond": "Automatic" } });
+    }
     documents.renderView(ctx, "view-oneline", { maxPx: 1200 });`, "{ all: true }"),
   },
   {

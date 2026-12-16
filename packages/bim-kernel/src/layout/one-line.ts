@@ -1,3 +1,4 @@
+import { emForCapHeight, layoutNote, textWidth } from "../annotation/text-layout";
 import type { ViewCommand } from "../commands/views";
 import type { Pen } from "../drawing/sheet";
 import { isPackRefusal } from "../packs/points";
@@ -118,6 +119,12 @@ export function oneLineTextHeight(lines: readonly OneLineTextLine[], width = LAB
   if (lines.length === 0) return 0;
   const perLine = Math.max(1, Math.floor(width / CHAR_MM));
   const rows = lines.reduce((s, l) => s + Math.max(1, Math.ceil(l.text.length / perLine)), 0);
+  // A word carried to the next line can make the printed note taller than the character estimate.
+  const em = emForCapHeight(ONE_LINE_TEXT_MM);
+  if (lines.some((line) => textWidth(line.bold ? "bold" : "regular", line.text, em) > width)) {
+    const printed = layoutNote(lines.map((line) => ({ runs: [line] })), { width, height: null, size: ONE_LINE_TEXT_MM });
+    return Math.max(rows, printed.lines.length) * LINE_PITCH + 1;
+  }
   return rows * LINE_PITCH + 1;
 }
 const textHeight = oneLineTextHeight;

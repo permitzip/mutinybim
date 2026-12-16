@@ -14,7 +14,7 @@ export const TRANSFORMER_PARAMETERS: PackParameterSet = {
     {
       key: location, label: "Secondary bond on one-line", classes, group,
       valueType: "choice", choices: ["Automatic", "At transformer", "At first disconnect", "Hide"],
-      description: "Automatic shows a source bond for a named wye secondary. Confirm the actual bonding point before issue.",
+      description: "Automatic flags a four-wire wye for verification. Only an explicit selection places the bond.",
     },
     {
       key: conductor, label: "GEC size and material", classes, group, valueType: "text", maxLength: 24,
@@ -27,17 +27,20 @@ export const TRANSFORMER_PARAMETERS: PackParameterSet = {
 export function secondaryBond(part: PartInstance, type: PartTypeElement | null, info: DistributionInfo | null) {
   const choice = part.values[location] ?? "Automatic";
   if (choice === "Hide" || info?.kind !== "transformer" || info.system.lineToNeutral === null) return null;
-  const system = part.values.secondary_system ?? type?.definition.typeValues?.secondary_system ?? type?.definition.typeName;
-  if (choice === "Automatic") {
-    const { wires, lineToLine, lineToNeutral } = info.system;
-    // Match the output pair. A wye on the primary alone does not identify the secondary.
-    const pairs = String(system).matchAll(/(\d+(?:\.\d+)?)\s*Y\s*\/\s*(\d+(?:\.\d+)?)/gi);
-    if (wires !== 4 || !Array.from(pairs).some(([, ll, ln]) => Number(ll) === lineToLine && Number(ln) === lineToNeutral)) return null;
-  }
   const raw = part.values[conductor];
   const size = typeof raw === "string" ? raw.trim().toUpperCase() : "";
-  const label = size ? size + " GEC" : "";
-  return choice === "At first disconnect"
-    ? { ground: false, label: [label, "BOND AT FIRST DISCONNECT"].filter(Boolean).join(" - ") }
-    : { ground: true, label };
+  const label = !size || /\bGEC$/.test(size) ? size : size + " GEC";
+  if (choice === "At transformer") return { ground: true, label };
+  if (choice === "At first disconnect") {
+    return { ground: false, label: [label, "BOND AT FIRST DISCONNECT"].filter(Boolean).join(" - ") };
+  }
+
+  // A winding description cannot establish where the system bonding jumper is installed.
+  // In a legacy type name, only the output pair at the end can prompt a location check.
+  const system = part.values.secondary_system ?? type?.definition.typeValues.secondary_system ?? type?.definition.typeName;
+  const pair = /\b(\d+(?:\.\d+)?)\s*Y\s*\/\s*(\d+(?:\.\d+)?)\s*V?(?:\s+3(?:PH|Ø)\s+4W)?\s*$/i.exec(String(system));
+  const { wires, lineToLine, lineToNeutral } = info.system;
+  const namedWye = wires === 4 && pair && Number(pair[1]) === lineToLine && Number(pair[2]) === lineToNeutral;
+  if (!namedWye && !label) return null;
+  return { ground: false, label: [label, "VERIFY BOND LOCATION"].filter(Boolean).join(" - ") };
 }
