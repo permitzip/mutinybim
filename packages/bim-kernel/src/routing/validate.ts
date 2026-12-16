@@ -15,7 +15,7 @@ import { isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWord
 import { isPitchedOrLevel } from "./pipe/gravity";
 import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { pipeRoutingIssues } from "./pipe/run-checks";
-import { OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "./hosted-double";
+import { isDoubleBranch, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "./hosted-double";
 import type { MepSystem, PortRef, RunFitting, RunSegment } from "./types";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import { runLabel } from "./run-label";
@@ -316,7 +316,8 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
     case "tee":
     case "wye": {
       // One branch, or two from opposite sides of a double fitting (`hosted-double.ts`).
-      const openings = el.ports.length === 1 || (el.ports.length === 2 && b?.id === OPPOSITE_BRANCH_PORT && a?.id !== OPPOSITE_BRANCH_PORT);
+      const double = isDoubleBranch(el);
+      const openings = el.ports.length === 1 || double;
       if (!el.host || !host || host.kind !== "run_segment" || !host.branches.includes(el.id) || !openings || !a) {
         issues.push({ code: "disconnected", message: `${el.label} isn't on a trunk`, elementIds: [el.id] });
         return;
@@ -331,7 +332,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
       }
       const rules = systemRules(system.systemKind);
       for (const p of el.ports) {
-        const on = p.id === OPPOSITE_BRANCH_PORT ? oppositeHostedOn(host, el.host) : el.host;
+        const on = double && p.id === OPPOSITE_BRANCH_PORT ? oppositeHostedOn(host, el.host) : el.host;
         const riserTarget = on.dir ? riserBranchFitTarget(host.size, on.dir, segmentWidthAxis(elements, host)) : null;
         const fitProblem = branchFitMessage(p.size, riserTarget?.trunk ?? host.size, riserTarget?.face ?? on.face, rules.branchMayEqualTrunk, "its", on.t);
         if (fitProblem) {

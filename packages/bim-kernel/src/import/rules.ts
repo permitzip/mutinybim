@@ -13,7 +13,7 @@ import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, t
 import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
-import { OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
+import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
 import { branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDomain, systemRules, transitionReason } from "../routing/rules";
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
@@ -1069,7 +1069,7 @@ function oppositeAt(host: RunSegment, hosted: HostedOn, outward: RunPoint): { re
  * measuring angles in plan so an allowed pipe pitch doesn't change the heading. */
 function leavesOpening(branch: JoinedEnd, direction: RunPoint): boolean {
   if (branch.segment.domain !== "pipe") return angleBetween(branch.away, direction) <= 1;
-  return isPitchedOrLevel(branch.segment) && angleBetween({ ...branch.away, z: 0 }, { ...direction, z: 0 }) <= 1;
+  return isPitchedOrLevel(branch.segment) && matchesBranchHeading(branch.away, direction);
 }
 
 /**

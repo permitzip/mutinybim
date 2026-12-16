@@ -991,10 +991,13 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
           orientation: !isPumpedSegment(hostNow) ? branchOrientation(segmentAxis(hostNow), a.outward) : undefined,
           angleDeg: a.branch.angleDeg,
         });
-        // What each branch ends on (this route's far end, and the existing branch walked out), for the add-on's choice of double.
+        // Either arm may continue through a pre-existing run. Track the links and
+        // part types the family choice depends on, including the older arm.
+        b.reader.get(opposite.id);
+        const find = (id: string) => b.reader.find(asElementId(id));
         const far = which === "start" ? end : start;
-        const farEl = far?.ref ? b.working[far.ref.elementId] : undefined;
-        const ends = [partAtBranchEnd(b.working, opposite.ports[0]?.link), farEl?.kind === "part" ? farEl : null];
+        const ends = [partAtBranchEnd(find, opposite.ports[0]?.link), partAtBranchEnd(find, far?.ref ?? undefined)];
+        for (const part of ends) if (part) b.reader.find(part.typeId);
         const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), cmd.fittings?.[slot], ends, b.working);
         edits.set(doubled.id, doubled);
         linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });

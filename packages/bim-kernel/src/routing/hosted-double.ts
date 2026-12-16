@@ -2,7 +2,7 @@ import type { BimElement, PartInstance } from "../types";
 import { segmentWidthAxis } from "./fittings/geometry";
 import { fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "./fittings/library";
 import { pipeFittingLabel } from "./pipe/families";
-import { hostedPoints, segmentAxis } from "./geometry";
+import { angleBetween, hostedPoints, segmentAxis } from "./geometry";
 import type { HostedOn, RunFitting, RunPoint, RunPort, RunSegment } from "./types";
 
 /**
@@ -30,7 +30,13 @@ export const DOUBLE_STATION_TOL_MM = 0.5;
 type Elements = Readonly<Record<string, BimElement>>;
 
 export function isDoubleBranch(f: Pick<RunFitting, "host" | "ports">): boolean {
-  return f.host !== undefined && f.ports.some((p) => p.id === OPPOSITE_BRANCH_PORT);
+  // Imported single openings may have any valid port name, including "branch_2".
+  return f.host !== undefined && f.ports.length === 2 && f.ports[0]?.id !== OPPOSITE_BRANCH_PORT && f.ports[1]?.id === OPPOSITE_BRANCH_PORT;
+}
+
+/** Compare the plan headings of a pipe and its opening, independent of pitch. */
+export function matchesBranchHeading(a: Pick<RunPoint, "x" | "y">, b: Pick<RunPoint, "x" | "y">): boolean {
+  return angleBetween({ ...a, z: 0 }, { ...b, z: 0 }) <= 1;
 }
 
 function isRiser(host: RunSegment): boolean {
@@ -60,7 +66,7 @@ export function oppositeHostedOn(host: RunSegment, h: HostedOn): HostedOn {
 export function hostedPortsAt(elements: Elements, host: RunSegment, h: HostedOn, ports: readonly RunPort[]): { readonly onAxis: RunPoint; readonly branch: RunPoint; readonly ports: RunPort[] } {
   const wAxis = h.dir ? segmentWidthAxis(elements, host) : undefined;
   const at = hostedPoints(host, h.s, h.side, h.dir, h.face, h.t, wAxis, h);
-  const two = ports.some((p) => p.id === OPPOSITE_BRANCH_PORT);
+  const two = isDoubleBranch({ host: h, ports });
   const o = two ? oppositeHostedOn(host, h) : null;
   const at2 = o ? hostedPoints(host, o.s, o.side, o.dir, o.face, o.t, wAxis, o) : null;
   return {
@@ -83,10 +89,10 @@ export function doubleFamiliesOf(singleId: string): readonly FittingFamily[] {
  * along straight pieces and two-opening fittings (elbows, transitions); null
  * when it ends anywhere else, joins another run, or runs past `maxSteps`.
  */
-export function partAtBranchEnd(elements: Elements, ref: { readonly elementId: string; readonly port: string } | undefined, maxSteps = 64): PartInstance | null {
+export function partAtBranchEnd(find: (id: string) => BimElement | undefined, ref: { readonly elementId: string; readonly port: string } | undefined, maxSteps = 64): PartInstance | null {
   let at = ref;
   for (let i = 0; at && i < maxSteps; i++) {
-    const el = elements[at.elementId];
+    const el = find(at.elementId);
     if (el?.kind === "part") return el;
     if (el?.kind === "run_segment") {
       at = at.port === "start" ? el.links.end : at.port === "end" ? el.links.start : undefined;
@@ -132,7 +138,7 @@ export function oppositeBranchAt(elements: Elements, host: RunSegment, h: Hosted
     if (angle(h) !== 90 && (e.host.downstreamSign ?? 1) !== (h.downstreamSign ?? 1)) continue;
     if (isRiser(host)) {
       if (!e.host.dir || !h.dir) continue;
-      if (e.host.dir.x * h.dir.x + e.host.dir.y * h.dir.y > -0.999) continue;
+      if (!matchesBranchHeading(e.host.dir, { x: -h.dir.x, y: -h.dir.y })) continue;
     } else if (e.host.side === h.side) continue;
     return e;
   }

@@ -11,7 +11,7 @@ import type { RunIssue } from "../validate";
 import { isGravity } from "./design";
 import { jointIssue } from "./families";
 import { hostedHalfLength } from "./geometry";
-import { doubleFamiliesOf } from "../hosted-double";
+import { doubleFamiliesOf, matchesBranchHeading } from "../hosted-double";
 import { isPumpedRunElement, isVerticalLeg } from "./gravity";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -223,7 +223,7 @@ function doubleHint(elements: Elements, seg: RunSegment, aId: string, bId: strin
   if (a?.kind !== "run_fitting" || b?.kind !== "run_fitting" || !a.host || !b.host || a.host.face || b.host.face) return "";
   if (a.ports.length !== 1 || b.ports.length !== 1) return "";
   const riser = Math.hypot(segmentAxis(seg).x, segmentAxis(seg).y) < 1e-6;
-  const opposite = riser ? !!a.host.dir && !!b.host.dir && a.host.dir.x * b.host.dir.x + a.host.dir.y * b.host.dir.y < -0.999 : a.host.side !== b.host.side;
+  const opposite = riser ? !!a.host.dir && !!b.host.dir && matchesBranchHeading(a.host.dir, { x: -b.host.dir.x, y: -b.host.dir.y }) : a.host.side !== b.host.side;
   if (!opposite) return "";
   const system = systemOf(elements, a);
   const single = resolveFitting(system, a)?.family;

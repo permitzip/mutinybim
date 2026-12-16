@@ -13,7 +13,7 @@
  *    combination wye & 1/8 bends any way.
  * Synthetic fixtures only.
  */
-import { commandSchema, validateModel, type Command } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, readSetStillValid, validateModel, withUpgradePolicy, type Command } from "@permitzip/bim-kernel";
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
 import { analyzeVentLayout, checkVentLayout, PLUMBING_GAS_PACK } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, fixtureType } from "./issue-1128-fixtures";
@@ -108,6 +108,42 @@ describe("#1176 venting sees both fixtures on a double fitting", () => {
     backToBack(mixed, "lav-1", "pt-lav", LAV, -2, 1.5);
     const g = mixed.head.elements["wc-1-d-f2"];
     expect(g?.kind === "run_fitting" && g.family).toBe("dwv.double_sanitary_tee");
+  });
+
+  it.each([true, false])("follows a split closet arm through its open end (stack first: %s)", (stackFirst) => {
+    const b = new VentBuilding();
+    stack(b, 4);
+    backToBack(b, "wc-1", "pt-east", WC, 4, 3);
+    b.place("wc-2", "pt-west", WC, { x: -4 * FT, y: 0 }, 0);
+    // Both arms are 4 ft long at 1/4 in. per ft. Stop the west arm halfway.
+    const pipe = { type: "route_run", levelId: "lvl-1", domain: "pipe", size: PVC(3), system: SAN, slopeInPerFt: 0.25 } as const;
+    b.ok({
+      ...pipe, idPrefix: "stub", elevationMm: ARM_Z + IN,
+      from: { kind: "part", partId: "wc-2", connectorId: "waste" },
+      points: [{ x: -2 * FT, y: 0 }],
+    });
+    const branch = { kind: "run_branch", segmentId: "stack-s1" } as const;
+    const stub = { kind: "run_end", elementId: "stub-s2", port: "end" } as const;
+    const join: Command = {
+      ...pipe, idPrefix: "join", elevationMm: ARM_Z + 0.5 * IN,
+      from: stackFirst ? branch : stub, to: stackFirst ? stub : branch,
+      points: [{ x: 0, y: 0 }],
+    };
+    const before = b.head;
+    const preview = withUpgradePolicy(() => true, () => executeCommand(before, join));
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(preview.model.elements["wc-1-d-f2"]).toMatchObject({ family: "dwv.double_fixture_fitting" });
+    expect(readSetStillValid(before, preview.readSet)).toBe(true);
+    for (const id of ["wc-1-d-f2", "wc-1-d-s1", "wc-1-d-f1", "wc-1-d-s2", "wc-1", "pt-east", "stub-s2", "stub-f1", "stub-s1", "wc-2", "pt-west"]) {
+      const el = before.elements[id];
+      if (!el) throw new Error(`missing fixture dependency ${id}`);
+      const changed = { ...before, elements: { ...before.elements, [id]: { ...el, version: el.version + 1 } } };
+      expect(readSetStillValid(changed, preview.readSet)).toBe(false);
+    }
+    b.ok(join);
+    expect(b.head.elements["wc-1-d-f2"]).toMatchObject({ family: "dwv.double_fixture_fitting" });
+    expect(b.head.elements["stub-s2"]).toMatchObject({ links: { end: { elementId: "join-s1", port: stackFirst ? "end" : "start" } } });
+    expect(validateModel(b.head)).toEqual([]);
   });
 
   it("back-to-back water closets on a double sanitary tee asked for by name are reported under 18 in. each (IPC 706.3); the project can drop that exception", () => {

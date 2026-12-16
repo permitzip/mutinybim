@@ -11,7 +11,7 @@
  * model with its reason, and a join that can't be made is listed in the
  * report.
  */
-import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, importChunks, landImport, planIfcImport, validateModel, type BimElement, type IfcImportPlan, type ImportPort, type ImportProduct, type ImportSource, type ModelState, type PortRef, type RunSegment } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, importChunks, isDoubleBranch, landImport, planIfcImport, validateModel, type BimElement, type IfcImportPlan, type ImportPort, type ImportProduct, type ImportSource, type ModelState, type PortRef, type RunSegment } from "@permitzip/bim-kernel";
 import { building, defineScript, equipment, parts, routes, runScript, sliceModel, units, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, importIfc, readIfcSource } from "../src";
@@ -451,6 +451,28 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
       expect(landed.dropped).toEqual([]);
       expect(runIssues(landed.model)).toEqual([]);
     }
+  });
+
+  it("preserves the side of a single imported tap whose only opening is named branch_2", async () => {
+    const { model, tap } = await withBranches();
+    const { text, report } = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
+    const read = readIfcSource(text, READ);
+    const products = read.products.map((p) => p.sourceId !== report.globalIds[tap.id] ? p : {
+      ...p, ports: p.ports.map((port) => port.name === "branch" ? { ...port, name: "branch_2" } : port),
+    });
+    const plan = planIfcImport({ ...read, products }, { model: empty(), ...PLAN });
+    const got = twins(model, report.globalIds, plan).twin(tap.id);
+    if (got?.kind !== "run_fitting") throw new Error("missing imported tap");
+    expect(got.ports.map((p) => p.id)).toEqual(["branch_2"]);
+    expect(isDoubleBranch(got)).toBe(false);
+    const landed = landImport(empty(), plan.records);
+    expect(landed.dropped).toEqual([]);
+    const saved = landed.model.elements[got.id];
+    if (saved?.kind !== "run_fitting") throw new Error("missing saved tap");
+    expect(saved.ports[0]?.direction).toEqual(tap.ports[0]?.direction);
+    expect(saved.ports[0]?.position).toEqual(tap.ports[0]?.position);
+    expectLinksMutual(Object.values(landed.model.elements));
+    expect(runIssues(landed.model)).toEqual([]);
   });
 
   it("leaves perpendicular coincident pipe branches linked instead of inventing an opposite outlet", async () => {

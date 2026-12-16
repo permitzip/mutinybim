@@ -206,6 +206,19 @@ describe("#1176 double fittings: back-to-back branches share one point on a run"
     expect(validateModel(m.head)).toEqual([]);
   });
 
+  it("requires opposite riser headings even when both plan grids allow the arms", () => {
+    const m = riserWithOneArm("dbl-grid");
+    // Model east and working west differ from an opposite pair by 1.91 degrees.
+    m.ok({ type: "set_working_angle", from: { x: 0, y: 0 }, to: { x: -300, y: 10 } });
+    const before = m.head;
+    const reason = m.run(westArm({ points: [{ x: 0, y: 0 }, { x: -300, y: 10 }] }));
+    expect(reason).toMatch(/overlap/);
+    expect(reason).not.toMatch(/bring both branches/);
+    expect(m.head).toBe(before);
+    m.ok(westArm());
+    expect(m.fitting("lav1-f1").family).toBe("dwv.double_sanitary_tee");
+  });
+
   it("still refuses a second branch on the same side, or one a little along the riser", () => {
     const same = riserWithOneArm("dbl-same-side");
     expect(same.run({ ...westArm(), points: [{ x: 0, y: 0 }, { x: 600, y: 0 }] } as Command)).toMatch(/overlap/);
