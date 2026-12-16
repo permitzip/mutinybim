@@ -162,7 +162,7 @@ describe("agent ergonomics on a large model (#1117)", () => {
         const preview = await call(env.client, "bim_run_script", { model_id: env.modelId, script: { reads: { levels: true, kinds: KINDS }, source: editRpz } });
         expect(preview.body.status).toBe("previewed");
 
-        // Counts and every id; no titles or notes; and how to read the detail.
+        // Counts and every id, the first ten not-superseded by title, no notes; and how to read the detail.
         expect(preview.body.decision_impacts).toBeUndefined();
         expect(preview.body.governance_notices).toBeUndefined();
         const governance = preview.body.governance as { decisions: { total: number; not_superseded: number; superseded: number; not_superseded_ids: string[]; superseded_ids: string[]; subject_ids: string[] }; full_with: string };
@@ -171,6 +171,10 @@ describe("agent ergonomics on a large model (#1117)", () => {
         expect(governance.decisions.superseded).toBe(0);
         expect(governance.decisions.not_superseded_ids).toHaveLength(governance.decisions.total);
         expect(governance.decisions.not_superseded_ids).toEqual(expect.arrayContaining(["det-rpz-selection", "det-many-0", `det-many-${MANY - 1}`]));
+        const titled = (governance.decisions as { not_superseded_titles?: { id: string; title: string }[]; more_not_superseded_titles?: number });
+        expect(titled.not_superseded_titles).toHaveLength(10);
+        expect(titled.not_superseded_titles?.every((d) => d.title.length > 0 && governance.decisions.not_superseded_ids.includes(d.id))).toBe(true);
+        expect(titled.more_not_superseded_titles).toBe(governance.decisions.not_superseded_ids.length - 10);
         expect(governance.decisions.subject_ids).toContain("rpz-1");
         expect(governance.full_with).toContain("ctx.decisions.query({ elementIds: subject_ids })");
         expect(preview.text).not.toContain("Synthetic public note");
@@ -361,6 +365,23 @@ export default defineScript({
     expect(bounded).not.toHaveProperty("total");
     expect(bounded.not_superseded_ids).toEqual(rows.map((r) => r.id));
     expect(compactDecisionImpacts(rows.slice(1))).toMatchObject({ total: rows.length - 1 });
+  });
+
+  it("names the first not-superseded decisions by title, so an approver reads what the change overrides", () => {
+    const row = { kind: "determination" as const, subjectId: "rpz-1", key: "demo", status: "recorded", publicNote: "A note the preview leaves to a read." };
+    const open = Array.from({ length: 13 }, (_, i) => ({ ...row, id: "open-" + i, title: "Open basis " + i, superseded: false }));
+    const replaced = [{ ...row, id: "old-1", title: "Replaced basis", superseded: true, supersededBy: "new-1" }];
+    const some = compactDecisionImpacts([...replaced, ...open]);
+    expect(some.not_superseded_titles).toEqual(open.slice(0, 10).map((d) => ({ id: d.id, title: d.title })));
+    expect(some.more_not_superseded_titles).toBe(3);
+    expect(some.not_superseded_ids).toHaveLength(13);
+    expect(JSON.stringify(some)).not.toContain("A note the preview leaves");
+    expect(JSON.stringify(some)).not.toContain("Replaced basis");
+    // Few enough to title them all: no remainder. None open: no titles.
+    const few = compactDecisionImpacts(open.slice(0, 2));
+    expect(few.not_superseded_titles).toHaveLength(2);
+    expect(few).not.toHaveProperty("more_not_superseded_titles");
+    expect(compactDecisionImpacts(replaced)).not.toHaveProperty("not_superseded_titles");
   });
 
   it("the approval rule is unchanged: more than 50 changes in one result asks every time", () => {

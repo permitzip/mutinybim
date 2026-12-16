@@ -43,6 +43,16 @@ describe("queryKitNamespace narrows a namespace by search (#1117)", () => {
     expect(leaked).toEqual([]);
   });
 
+  it("a namespace that lists a second prefix keeps that prefix's word as a search word (parts and PartBuilder)", () => {
+    const whole = names("parts");
+    const builder = names("parts", "builder");
+    expect(whole.some((n) => n.startsWith("PartBuilder.")) && whole.some((n) => n.startsWith("parts."))).toBe(true);
+    expect(builder.length).toBeGreaterThan(0);
+    expect(builder.length).toBeLessThan(whole.length);
+    expect(names("parts", "parts builder")).toEqual(builder);
+    expect(names("parts", "parts zzzqqx")).toEqual([]);
+  });
+
   it("controls: the namespace's word alone still lists it, a plain search is unchanged, and no match stays empty", () => {
     expect(names("routes", "routes")).toEqual(names("routes"));
     expect(names("routes", "branch")).toEqual(expect.arrayContaining(["routes.branch", "routes.removeBranch"]));

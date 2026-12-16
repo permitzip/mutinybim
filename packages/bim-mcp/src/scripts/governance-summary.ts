@@ -21,6 +21,13 @@ export interface CompactDecisionImpacts {
   readonly not_superseded: number;
   readonly superseded: number;
   readonly not_superseded_ids: readonly string[];
+  /**
+   * The first few not-superseded decisions by title, so the person approving reads what the change overrides
+   * without another run. Their notes and the rest stay one script read away.
+   */
+  readonly not_superseded_titles?: readonly { readonly id: string; readonly title: string }[];
+  /** Not-superseded decisions listed by id only, beyond those titled. */
+  readonly more_not_superseded_titles?: number;
   readonly superseded_ids: readonly string[];
   /** The elements, systems or spaces the decisions were made on: what `ctx.decisions.query` takes. */
   readonly subject_ids: readonly string[];
@@ -30,9 +37,14 @@ export interface CompactDecisionImpacts {
 export const GOVERNANCE_FULL_WITH =
   'Counts cover listed decisions only. Before applying, read a few decision ids at a time with reads.ids and ctx.model.get(id). For subject summaries include determination, rule and requirement_state in reads.kinds and use ctx.decisions.query({ elementIds: subject_ids }).';
 
+/** How many not-superseded decisions a preview names by title. */
+export const TITLED_DECISIONS = 10;
+
 /** Impacted decisions by count and id. At the kernel limit only the number returned is known. */
 export function compactDecisionImpacts(impacts: readonly ScriptDecisionImpact[]): CompactDecisionImpacts {
-  const open = impacts.filter((d) => !d.superseded).map((d) => d.id);
+  const notSuperseded = impacts.filter((d) => !d.superseded);
+  const open = notSuperseded.map((d) => d.id);
+  const titled = notSuperseded.slice(0, TITLED_DECISIONS).map((d) => ({ id: d.id, title: d.title }));
   const superseded = impacts.filter((d) => d.superseded).map((d) => d.id);
   return {
     ...(impacts.length >= DEFAULT_DECISION_IMPACT_LIMIT
@@ -41,6 +53,8 @@ export function compactDecisionImpacts(impacts: readonly ScriptDecisionImpact[])
     not_superseded: open.length,
     superseded: superseded.length,
     not_superseded_ids: open,
+    ...(titled.length > 0 ? { not_superseded_titles: titled } : {}),
+    ...(open.length > titled.length ? { more_not_superseded_titles: open.length - titled.length } : {}),
     superseded_ids: superseded,
     subject_ids: [...new Set(impacts.map((d) => d.subjectId))],
   };

@@ -1346,7 +1346,10 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
   // The namespace is already chosen, and every entry carries its word in its name (`routes.branch`): a search that
   // repeats it ("route a drain") would match every entry and answer with the whole namespace again. Leave the
   // namespace's own words out of the match; a search of nothing else narrows nothing and lists the namespace.
-  const ownWords = new Set(allFns.flatMap((e) => words(e.name.slice(0, e.name.indexOf(".")))));
+  // `parts` also lists `PartBuilder.*`: only a word every entry's prefix shares is the namespace's own ("part"), so
+  // "builder" still narrows to the builder's entries.
+  const prefixWords = [...new Set(allFns.map((e) => e.name.slice(0, e.name.indexOf("."))))].map((prefix) => new Set(words(prefix)));
+  const ownWords = new Set([...(prefixWords[0] ?? [])].filter((w) => prefixWords.every((set) => set.has(w))));
   const q = (search ? words(search) : []).filter((w) => !ownWords.has(w));
   const phrase = search && q.length > 0 ? normalizeSearchPhrase(search) : "";
   const matchedFns = q.length > 0
