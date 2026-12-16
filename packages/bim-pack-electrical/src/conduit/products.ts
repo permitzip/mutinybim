@@ -190,12 +190,20 @@ function sizedProduct(size: RunSize) {
   return { trade, dimensions: product.dimensions };
 }
 
-/** Outside diameter in millimetres (an upper bound for IMC), or null for an unsupported product or size. */
-export function conduitOutsideDiameterMm(size: RunSize): number | null {
+/** Routed outside diameter and its evidence. A clearance bound cannot establish physical fit. */
+export function conduitEnvelope(size: RunSize): { readonly diameterMm: number; readonly basis: "standard" | "upper_bound" } | null {
   const row = sizedProduct(size);
   if (!row) return null;
-  const od = row.dimensions.outsideInches[row.trade.inches];
-  return od === undefined ? null : Math.round(od * MM_PER_IN * 1000) / 1000;
+  const { outsideInches, basis } = row.dimensions;
+  const od = outsideInches[row.trade.inches];
+  if (od === undefined || (basis !== "standard" && basis !== "upper_bound")) return null;
+  const diameterMm = Math.round(od * MM_PER_IN * 1000) / 1000;
+  return Number.isFinite(diameterMm) && diameterMm > 0 ? { diameterMm, basis } : null;
+}
+
+/** The spacing envelope, including conservative bounds where supported. */
+export function conduitOutsideDiameterMm(size: RunSize): number | null {
+  return conduitEnvelope(size)?.diameterMm ?? null;
 }
 
 /** Full tabulated areas in square inches. These are neither allowed fill nor a manufacturer's measured bore. */

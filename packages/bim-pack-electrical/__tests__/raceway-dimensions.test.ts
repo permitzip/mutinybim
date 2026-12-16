@@ -3,7 +3,7 @@ import { necTables } from "@permitzip/bim-calc";
 import { asRevision, DEFAULT_SETTINGS, type ConduitType, type ModelState, type RunSize } from "@permitzip/bim-kernel";
 import {
   CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, ELECTRICAL_SCRIPT_READS,
-  conduitInternalAreas, conduitOutsideDiameterMm, conduitSizeIssue, conduitTradeSize,
+  conduitEnvelope, conduitInternalAreas, conduitOutsideDiameterMm, conduitSizeIssue, conduitTradeSize,
 } from "@permitzip/bim-pack-electrical";
 
 const site: ModelState = { modelId: "raceway-products", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -12,10 +12,15 @@ const read = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.conduit_pr
 
 test("all supported area profiles use matching trade rows and full areas, independent of nominal size and OD", () => {
   let areaCount = 0;
+  const counts = { standard: 0, upper_bound: 0, unknown: 0 };
   for (const product of CONDUIT_PRODUCTS) {
     for (const trade of CONDUIT_TRADE_SIZES) {
       const s = size(product.type, trade.inches);
       const areas = conduitInternalAreas(s);
+      const envelope = conduitEnvelope(s);
+      const diameterMm = conduitOutsideDiameterMm(s);
+      expect(envelope).toEqual(diameterMm === null ? null : { diameterMm, basis: product.dimensions?.basis });
+      counts[envelope?.basis ?? "unknown"]++;
       if (conduitSizeIssue(s)) {
         expect(conduitOutsideDiameterMm(s)).toBeNull();
         expect(areas).toEqual([]);
@@ -29,6 +34,7 @@ test("all supported area profiles use matching trade rows and full areas, indepe
     }
   }
   expect(areaCount).toBe(34);
+  expect(counts).toEqual({ standard: 34, upper_bound: 10, unknown: 40 });
   expect(conduitTradeSize(19.05)?.metric).toBe(21);
   expect(conduitTradeSize(19.6)).toBeNull();
   expect(conduitInternalAreas(size("emt", 0.75))).toEqual([{ type: "emt", totalIn2: 0.533 }]);
@@ -61,4 +67,15 @@ test("IMC uses a conservative envelope and untabulated sizes never substitute a 
       sizes: expect.arrayContaining([expect.objectContaining({ outsideDiameterMm: null, internalAreas: [] })]),
     }] });
   }
+});
+
+test("only a listed supported trade size has a sourced spacing envelope", () => {
+  expect(conduitEnvelope(size("emt", 0.75))).toEqual({ diameterMm: 23.419, basis: "standard" });
+  expect(conduitEnvelope(size("rmc", 4))).toEqual({ diameterMm: 114.3, basis: "standard" });
+  expect(conduitEnvelope(size("pvc", 4))).toEqual({ diameterMm: 114.3, basis: "standard" });
+  expect(conduitEnvelope(size("imc", 4))).toEqual({ diameterMm: 114.3, basis: "upper_bound" });
+  expect(conduitEnvelope(size("imc", 5))).toBeNull();
+  expect(conduitEnvelope(size("pvc", 4.25))).toBeNull();
+  expect(conduitEnvelope(size("emt", NaN))).toBeNull();
+  expect(conduitEnvelope({ shape: "round", diameter: 114.3 })).toBeNull();
 });
