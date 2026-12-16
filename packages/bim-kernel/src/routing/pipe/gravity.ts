@@ -2,7 +2,7 @@ import { PUMPED_SEGMENT_KEY } from "../../connections/regimes/from-model";
 import { paramValue, type PartConnector, type PartTypeDefinition } from "../../parts";
 import type { BimElement, PartInstance } from "../../types";
 import { connectorRoleOf } from "../derive";
-import { unit3 } from "../geometry";
+import { RUN_POINT_UNITS_PER_MM, unit3 } from "../geometry";
 import type { RunFitting, RunPoint, RunSegment } from "../types";
 import { MAX_PITCH_IN_PER_FT } from "./design";
 import type { FlowTurn } from "./families";
@@ -51,36 +51,51 @@ export function slopeInPerFt(seg: Pick<RunSegment, "start" | "end">): number {
   return (Math.abs(seg.end.z - seg.start.z) / plan) * 12;
 }
 
-/**
- * How far under a slope a pipe's drawn fall may read and still be that slope
- * (in/ft). Run points are stored to the thousandth of a millimetre, so a pipe
- * laid at exactly 1/8 in/ft reads back a hair off (0.124998 on an 11 ft run,
- * further on a short one). One figure for every reader, so a route check, a
- * sizing table and a capacity check never disagree about the same pipe.
- *
- * It is a modelling tolerance, not a code allowance: the figure the route
- * check has always used, and wider than point rounding needs on a long run
- * (about 0.000002 in/ft over 10 ft), so a pipe drawn at 0.124 in/ft reads as
- * 1/8. A pipe meant to be flatter than a listed slope should be drawn
- * clearly flatter than it.
- */
-export const SLOPE_TOLERANCE_IN_PER_FT = 0.001;
+/** A specified grade (in/ft) or the two endpoints of a drawn run. */
+export type SlopeInput = number | Pick<RunSegment, "start" | "end">;
 
-/** True when a drawn slope meets a required one, within the stored-point tolerance. */
-export function slopeMeets(slopeInPerFt: number, needInPerFt: number): boolean {
-  // Written as the route check always compared it (drawn + tolerance against the need), so no pipe on that edge changes sides.
-  return slopeInPerFt + SLOPE_TOLERANCE_IN_PER_FT >= needInPerFt;
+/**
+ * A typed grade has no coordinate rounding allowance. For a drawing compare
+ * the required fall over the actual plan length with the stored elevations.
+ * A nominal fall rounded once can lose half a coordinate unit. Two endpoints
+ * rounded separately can lose up to a whole unit, but that is also consistent
+ * with a flatter run. Flag that interval for review and keep the lower column.
+ */
+export function slopeAssessment(slope: SlopeInput, needInPerFt: number): "meets" | "rounded" | "ambiguous" | "below" {
+  if (!Number.isFinite(needInPerFt)) return "below";
+  if (typeof slope === "number") return Number.isFinite(slope) && slope >= needInPerFt ? "meets" : "below";
+  const { start, end } = slope;
+  const plan = Math.hypot(end.x - start.x, end.y - start.y);
+  if (!Number.isFinite(plan) || plan < 0.01) return "below";
+  const need = (plan * needInPerFt) / 12;
+  const fall = Math.abs(end.z - start.z);
+  if (!Number.isFinite(fall)) return "below";
+  if (fall >= need) return "meets";
+  if (fall === 0) return "below";
+
+  // Only elevations on the storage grid carry evidence of rounding. Subtract
+  // in whole storage units to avoid cancellation at a large level offset.
+  const units = RUN_POINT_UNITS_PER_MM;
+  const z0 = Math.round(start.z * units);
+  const z1 = Math.round(end.z * units);
+  if (z0 / units !== start.z || z1 / units !== end.z || !Number.isSafeInteger(z0) || !Number.isSafeInteger(z1)) return "below";
+  const shortfall = need * units - Math.abs(z1 - z0);
+  const arithmetic = Number.EPSILON * Math.max(1, need * units) * 4;
+  if (shortfall <= 0.5 + arithmetic) return "rounded";
+  return shortfall <= 1 + arithmetic ? "ambiguous" : "below";
 }
 
-/**
- * The column of a by-slope table a drawn slope reads: the steepest listed
- * slope it meets (`slopeMeets`), or -1 when it is flatter than every column.
- * `columns` ascend (1/16, 1/8, 1/4, 1/2 in/ft).
- */
-export function slopeColumn(columns: readonly number[], slopeInPerFt: number): number {
+/** Only supported nominal rounding may qualify a drawn pipe for a higher grade. */
+export function slopeMeets(slope: SlopeInput, needInPerFt: number): boolean {
+  const evidence = slopeAssessment(slope, needInPerFt);
+  return evidence === "meets" || evidence === "rounded";
+}
+
+/** The steepest qualifying column of an ascending in/ft table, or -1. */
+export function slopeColumn(columns: readonly number[], slope: SlopeInput): number {
   let at = -1;
   columns.forEach((c, i) => {
-    if (slopeMeets(slopeInPerFt, c)) at = i;
+    if (slopeMeets(slope, c)) at = i;
   });
   return at;
 }
