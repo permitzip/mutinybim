@@ -15,6 +15,7 @@ import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bi
 type Elements = Readonly<Record<string, BimElement>>;
 
 export interface FeederTypeRecord {
+  readonly poles?: 1 | 2 | 3;
   readonly mark: string;
   readonly description?: string;
   readonly conductors?: ConductorSet;

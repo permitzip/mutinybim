@@ -152,6 +152,17 @@ test('add and rename cannot overwrite another mark, even with different case or 
   expect(feederTypeOf(b.head.elements, 'F 225')).toEqual(original)
 })
 
+test('clearing the above-grade trade size leaves the below-grade raceway in its own column', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  await open(b)
+  fireEvent.click(row('F225').getByText('Edit feeder type'))
+  change('Trade size (in)', '')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F225')).toEqual({ ...type, conduit: null })
+  expect(row('F225').getAllByText('3 in PVC Sch 80')).toHaveLength(1)
+})
+
 test('read-only schedules disable catalog and template edits', async () => {
   const b = referenceDistribution()
   b.ok({ type: 'save_catalog_entry', entry: type })

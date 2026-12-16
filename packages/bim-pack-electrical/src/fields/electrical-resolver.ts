@@ -632,7 +632,7 @@ function ftypeField(r: FeederTypeRow, field: string): FieldValue {
     case "description":
       return { text: r.description ?? "" };
     case "conductors":
-      return r.conductors ? { text: scheduleConductorText(r.conductors, 3, Boolean(r.conductors.neutralSize)) } : EMPTY;
+      return r.conductors ? { text: scheduleConductorText(r.conductors, r.poles ?? 3, Boolean(r.conductors.neutralSize)) } : EMPTY;
     case "material":
       return r.conductors ? { text: r.conductors.material.toUpperCase() } : EMPTY;
     case "sets":
@@ -642,6 +642,7 @@ function ftypeField(r: FeederTypeRow, field: string): FieldValue {
     case "conduit_below_grade":
       return { text: r.conduitBelowGrade ?? "" };
     case "conduit_above_grade":
+      return { text: r.conduitAboveGrade ?? "" };
     case "conduit":
       return { text: r.conduitAboveGrade ?? r.conduitBelowGrade ?? "" };
     case "feeders":

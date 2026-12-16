@@ -9,7 +9,7 @@
  */
 import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
 import { feederTypeText, feederTypes, linkConstruction, type CircuitTemplateEntry, type FeederTypeEntry } from "../src/catalog";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeByMark, feederTypeField, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const positionsOf = (b: Building, id: string) => {
@@ -197,6 +197,23 @@ describe("connection types", () => {
 });
 
 describe("feeder types", () => {
+  it("looks up a feeder row by catalog key before and after creating its type", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "edit_service_link", linkId: "f-t1", electrical: { feederType: "f225" } });
+    expect(feederTypeByMark(b.head.elements, "F225")?.feederIds).toHaveLength(2);
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    expect(feederTypeByMark(b.head.elements, "f225")).toMatchObject({ from: "catalog", mark: "F225", conductors: F225.conductors });
+    expect(feederTypeByMark(b.head.elements, "F225A")).toBeNull();
+  });
+
+  it("prints the saved pole count plus the same-size neutral in a feeder schedule", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    expect(feederTypeField(b.head.elements, "F225", "conductors").text).toBe("4#4/0, #4 G");
+    b.ok({ type: "save_catalog_entry", entry: { ...F225, poles: 2 } });
+    expect(feederTypeField(b.head.elements, "F225", "conductors").text).toBe("3#4/0, #4 G");
+  });
+
   it("a feeder naming F225 gets its conductors from the catalog, which set a capacity limit; editing F225 updates the report", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });
