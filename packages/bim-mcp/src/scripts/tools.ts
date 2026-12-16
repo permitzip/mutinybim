@@ -1690,7 +1690,7 @@ const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
     parts: "parts.part + ctx.parts.define -> equipment.place",
     reads: "walls for spaces, segments/fittings/systems for routes",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff, not hand-drawn schematics/tables",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff over manual graphics",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
