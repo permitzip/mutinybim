@@ -27,20 +27,20 @@ export default defineScript({
     for (let i = 0; i < 4; i++) {
       const y = 6 + 12 * i;
       building.beam(ctx, {
-        id: `ramp-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
+        id: `pr-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
         startOffset: ft(0), endOffset: ft(RISE_FT), mark: `DT-R${i + 1}`,
       });
     }
     // Spandrels along both edges follow the same slope, 3 ft above the tees' tops.
     for (const [side, y] of [["S", -0.33], ["N", 48.33]] as const) {
       building.beam(ctx, {
-        id: `ramp-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
+        id: `pr-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
         startOffset: ft(3), endOffset: ft(3 + RISE_FT), mark: `SP-${side}`,
       });
     }
     // The topping: 3 in over the tees along its low (west) edge, rising 5% toward east (0°).
     building.floor(ctx, {
-      id: "ramp-topping", level, thickness: inch(3), baseOffset: inch(3),
+      id: "pr-topping", level, thickness: inch(3), baseOffset: inch(3),
       points: [p(0, 0), p(RAMP_FT, 0), p(RAMP_FT, 48), p(0, 48)],
       slope: { directionDeg: 0, pitch: PITCH }, mark: "RAMP TOPPING",
     });
