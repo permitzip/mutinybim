@@ -203,6 +203,29 @@ describe("IFC -> plan background", () => {
     expect(frame.derivation.originsContained).toBe(frame.derivation.originChecks);
   });
 
+  it("uses a directly placed filling to verify a clipped wall without a calibration object", () => {
+    const clipped = IFC.replace("#47=IFCSHAPEREPRESENTATION(#15,'Body','SweptSolid',(#46));", `
+#80=IFCCARTESIANPOINT((0.,0.,8.));
+#81=IFCAXIS2PLACEMENT3D(#80,#11,#12);
+#82=IFCPLANE(#81);
+#83=IFCHALFSPACESOLID(#82,.F.);
+#84=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#46,#83);
+#47=IFCSHAPEREPRESENTATION(#15,'Body','Clipping',(#84));`);
+    const check = (step: string) => {
+      const id = api.OpenModel(new TextEncoder().encode(step), { COORDINATE_TO_ORIGIN: false });
+      try {
+        return deriveModelFrame(api, id).derivation;
+      } finally {
+        api.CloseModel(id);
+      }
+    };
+    expect(check(clipped)).toMatchObject({ samples: 2, agreeing: 2, originChecks: 1, originsContained: 1 });
+    // A footprint is not evidence for the model's translation.
+    expect(() => check(clipped.replace("(#67,#73)", "(#73)"))).toThrow(/No direct extrusion origins/);
+    // A plausible scale cannot rescue a misplaced body.
+    expect(() => check(clipped.replace("((1.5,0.1))", "((20.,0.1))"))).toThrow(/Mesh positions do not match/);
+  });
+
   it("reads arc vs line segment kinds from the STEP text", () => {
     expect(indexPolyCurveSegments(bytes).get(69)).toEqual(["arc"]);
   });
