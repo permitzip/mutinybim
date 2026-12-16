@@ -2098,10 +2098,15 @@ export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly 
 export interface MovedRiser extends RiserCollection { readonly movedIds: readonly string[]; readonly delta: { readonly x: number; readonly y: number } }
 export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
 export interface TrimExtendRunsOptions {
-  readonly mode: "corner" | "single" | "multiple";
+  readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
-  readonly targetIds: readonly string[];
+  readonly targetIds?: readonly string[];
   readonly keepSide?: "auto" | "start" | "end";
+  readonly end?: "start" | "end" | "top" | "bottom";
+  readonly toHeight?: Measure;
+  readonly by?: Measure;
+  readonly toFitting?: string;
+  readonly closeWith?: "auto" | "elbow" | "cap";
   readonly id?: string;
 }
 export interface ResizeRunsOptions {
