@@ -78,7 +78,13 @@ export function slopeAssessment(slope: SlopeInput, needInPerFt: number): "meets"
   const units = RUN_POINT_UNITS_PER_MM;
   const z0 = Math.round(start.z * units);
   const z1 = Math.round(end.z * units);
-  if (z0 / units !== start.z || z1 / units !== end.z || !Number.isSafeInteger(z0) || !Number.isSafeInteger(z1)) return "below";
+  if (!Number.isSafeInteger(z0) || !Number.isSafeInteger(z1)) return "below";
+  if (z0 / units !== start.z || z1 / units !== end.z) {
+    // Computed endpoints can lose low bits when subtracting two nearby
+    // elevations. Allow only their arithmetic error, never a grid allowance.
+    const roundoff = Number.EPSILON * Math.max(Math.abs(start.z), Math.abs(end.z), need);
+    return roundoff < 0.5 / units && need - fall <= roundoff ? "meets" : "below";
+  }
   const shortfall = need * units - Math.abs(z1 - z0);
   const arithmetic = Number.EPSILON * Math.max(1, need * units) * 4;
   if (shortfall <= 0.5 + arithmetic) return "rounded";

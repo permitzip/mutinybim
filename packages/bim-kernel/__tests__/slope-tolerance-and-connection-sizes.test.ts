@@ -25,6 +25,17 @@ describe("slope reading", () => {
     expect(slopeColumn(COLUMNS, stored)).toBe(0);
   });
 
+  it("accounts only for cancellation in an unrounded computed fall (#1116)", () => {
+    const start = { x: 0, y: 0, z: 1000 };
+    const end = { x: 140, y: 0, z: start.z - 140 / 48 };
+    expect(start.z - end.z).toBeLessThan(140 / 48);
+    expect(slopeAssessment({ start, end }, 0.25)).toBe("meets");
+    expect(slopeColumn(COLUMNS, { start: end, end: start })).toBe(2);
+    expect(slopeAssessment({ start, end: { ...end, z: end.z + 1e-10 } }, 0.25)).toBe("below");
+    expect(slopeColumn(COLUMNS, { start, end: { ...end, z: start.z - 140 * 0.249 / 12 } })).toBe(1);
+    expect(slopeMeets(0.25 - Number.EPSILON, 0.25)).toBe(false);
+  });
+
   it.each([11, 100])("a drawn 0.249 in/ft over %i ft cannot use the quarter-inch column", (ft) => {
     const run = { start: { x: 0, y: 0, z: 0 }, end: { x: ft * 304.8, y: 0, z: -Math.round(0.249 * ft * 25.4 * 1000) / 1000 } };
     expect(slopeAssessment(run, 0.25)).toBe("below");
