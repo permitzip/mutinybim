@@ -17,7 +17,21 @@ const bend: FittingFamilyRow = {
   runEnvelope: () => ({ diameterMm: 23.419, basis: "standard" }),
 };
 
-it("refreshes a free straight's diameter when only the model's fitting families change", () => {
+const independent: FittingFamilyRow = { family: bend.family, runEnvelope: bend.runEnvelope };
+const other: FittingFamilyRow = {
+  family: { ...bend.family, id: "zzod.second" },
+  runEnvelope: () => ({ diameterMm: 26, basis: "upper_bound" }),
+};
+const nominal = 0.01905;
+
+it.each<[string, FittingFamilyRow[], number]>([
+  ["default bend", [bend], 0.023419],
+  ["catalog without a bend default", [independent], 0.023419],
+  ["disjoint catalogs", [independent, { ...other, runEnvelope: () => null }], 0.023419],
+  ["conflicting catalogs", [bend, other], nominal],
+  ["conflicting catalogs in reverse order", [other, bend], nominal],
+  ["non-finite answer", [{ ...bend, runEnvelope: () => ({ diameterMm: Infinity, basis: "standard" }) }], nominal],
+])("refreshes the same straight after a pack change with %s", (_label, rows, expected) => {
   const seg: RunSegment = {
     id: asElementId("way"), kind: "run_segment", version: 1, authoredRev: {},
     domain: "conduit", levelId: asElementId("L1"), systemId: asElementId("power"),
@@ -27,13 +41,13 @@ it("refreshes a free straight's diameter when only the model's fitting families 
   const model: ModelState = {
     modelId: "conduit-cache", revision: asRevision(0), settings: DEFAULT_SETTINGS, elements: { [seg.id]: seg }, connections: [],
   };
-  const pack = definePack({ id: "zzod", name: "Test diameters", version: "1.0.0", kernel: "^1.14.0" }, [contribute(FITTING_FAMILY_POINT, [bend])]);
+  const pack = definePack({ id: "zzod", name: "Test diameters", version: "1.0.0", kernel: "^1.14.0" }, [contribute(FITTING_FAMILY_POINT, rows)]);
   const width = () => modelSolids(model)[0]?.size[1];
   expect(width()).toBeCloseTo(0.01905, 6);
   bindModelPacks(model.modelId, PackSet.create([pack]));
   try {
     const fresh = elementSolids(seg, undefined, model)[0];
-    expect(fresh?.size[1]).toBeCloseTo(0.023419, 6);
+    expect(fresh?.size[1]).toBeCloseTo(expected, 6);
     expect(width()).toBe(fresh?.size[1]);
   } finally {
     unbindModelPacks(model.modelId);

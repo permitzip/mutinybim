@@ -1,4 +1,4 @@
-import { packFittingDefault, packFittingFamilyRow, type FittingFamilyRow } from "../../registry/fitting-family-point";
+import { packRunEnvelope } from "../../registry/fitting-family-point";
 import type { BimElement } from "../../types";
 import type { ConnectorFace, FittingBody, Plate, Ring, Tube } from "../fittings/geometry";
 import type { FittingFamily, ResolvedFitting } from "../fittings/library";
@@ -51,11 +51,8 @@ function num(params: Readonly<Record<string, number | string>>, key: string, fal
 }
 
 /** The active product envelope for a trade size. Null means the drawn width is nominal. */
-export function tradeSizeEnvelope(size: RunSize): ReturnType<NonNullable<FittingFamilyRow["runEnvelope"]>> {
-  if (!("tradeSizeMm" in size)) return null;
-  const choice = packFittingDefault(size.shape, "elbow_round");
-  const envelope = choice && packFittingFamilyRow(choice.family)?.runEnvelope?.(size);
-  return envelope && Number.isFinite(envelope.diameterMm) && envelope.diameterMm > 0 ? envelope : null;
+export function tradeSizeEnvelope(size: RunSize): ReturnType<typeof packRunEnvelope> {
+  return "tradeSizeMm" in size ? packRunEnvelope(size) : null;
 }
 
 export function odOf(size: RunSize): number {
