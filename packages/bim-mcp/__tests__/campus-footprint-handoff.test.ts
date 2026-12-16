@@ -48,6 +48,13 @@ test("reuses actual Showcase studio and hall footprints on a clean shared datum 
   const editedTarget = await runScriptThroughCoreTools(datum, editUnits(scenario, datum), { ...options, apply: false,
     values: { target_model: datum.modelId, target_revision: String(datum.revision) } });
   expect(report(editedTarget)).toMatchObject({ state: "refused", reason: expect.stringMatching(/edits already/) });
+  const strict = { ...datum, settings: { ...datum.settings, strictProvenance: true } };
+  const staged = await run(strict);
+  expect(report(staged)).toMatchObject({ state: "staged" });
+  expect(staged.applied).toMatchObject({ status: "saved" });
+  expect(Object.values(staged.model.elements).filter(el => el.kind === "determination")).toMatchObject([
+    { determination: { publicNote: expect.stringContaining("campus footprints") } },
+  ]);
   const landed = await run(datum);
   expect(report(landed)).toMatchObject({ state: "staged", buildings: [
     { buildingId: "data-hall", levelId: "campus-data-hall-l1", slabId: "campus-data-hall-slab" },
@@ -63,7 +70,11 @@ test("reuses actual Showcase studio and hall footprints on a clean shared datum 
       thickness: old.thickness, placement: { kind: "area", levelId } });
   }
   expect(landed.model.elements["level-1"]).toEqual(datum.elements["level-1"]);
-  expect(Object.keys(landed.model.elements)).toHaveLength(5);
+  const elements = Object.values(landed.model.elements);
+  expect(elements.filter(el => el.kind !== "determination")).toHaveLength(5);
+  expect(elements.filter(el => el.kind === "determination")).toMatchObject([
+    { determination: { publicNote: expect.stringContaining("campus footprints") } },
+  ]);
   expect(landed.model.connections).toEqual(datum.connections);
   const repeated = await run(landed.model, scaffoldSource([...handoff.footprints].reverse()));
   expect(report(repeated)).toMatchObject({ state: "already_present" });
