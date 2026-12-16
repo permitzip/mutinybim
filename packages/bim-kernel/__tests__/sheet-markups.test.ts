@@ -362,6 +362,28 @@ describe("sheet review markups", () => {
       expect(layoutMarkupLabels(sheetItems(m), paper, { includeResolved: true }).map((l) => l.markupIds)).toEqual([["near"], ["far"], ["done"]]);
     });
 
+    it("keeps distinct notes on two parallel strokes over 42 mm apart even when their bounds overlap", () => {
+      let m = modelWithSheet();
+      for (const y of [100, 160]) {
+        m = run(m, { type: "add_sheet_markup", itemId: "line-" + y, sheetId: "sheet-m101", points: [{ x: 100, y }, { x: 200, y: y + 100 }], markup: { ...red, note: "Check" } });
+      }
+      expect(layoutMarkupLabels(sheetItems(m), paper)).toHaveLength(2);
+    });
+
+    it("keeps two different notes at the lower right clear of the ink and each other", () => {
+      let m = modelWithSheet();
+      m = run(m, { type: "add_sheet_markup", itemId: "down", sheetId: "sheet-m101", points: [{ x: 911, y: 606 }, { x: 912, y: 607 }], markup: { ...red, note: "Check" } });
+      m = run(m, { type: "add_sheet_markup", itemId: "up", sheetId: "sheet-m101", points: [{ x: 912, y: 606 }, { x: 911, y: 607 }], markup: { ...red, note: "Shift" } });
+      const labels = layoutMarkupLabels(sheetItems(m), paper).map(box);
+      expect(labels).toHaveLength(2);
+      expect(touch(labels[0]!, labels[1]!)).toBe(false);
+      for (const label of labels) {
+        expect(label.x1).toBeLessThanOrEqual(paper.x - 2);
+        expect(label.y1).toBeLessThanOrEqual(paper.y - 2);
+        expect(label.x1 < 909.56 || label.y1 < 604.56).toBe(true);
+      }
+    });
+
     it("pulls a note back onto the paper at the sheet edge and adds no label where there is no note", () => {
       let m = modelWithSheet();
       m = run(m, { type: "add_sheet_markup", itemId: "edge", sheetId: "sheet-m101", points: [{ x: 890, y: 590 }, { x: 910, y: 605 }], markup: { ...red, note: "Check the title block revision date against the issue log." } });

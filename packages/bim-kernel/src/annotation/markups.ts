@@ -371,6 +371,28 @@ function rectGap(a: Rect, b: Rect): number {
   return Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
 }
 
+// Overlapping bounds alone can join distant diagonal strokes. For disjoint
+// segments the minimum distance is attained at an endpoint of one of them.
+function strokesInReach(a: DrawingItem, b: DrawingItem): boolean {
+  const radius = (s: DrawingItem) => (s.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) / 2;
+  const reachSq = (MARKUP_LABEL_GROUP_GAP_MM + radius(a) + radius(b)) ** 2;
+  const count = (s: DrawingItem) =>
+    s.markup?.smartShape === "rect" || s.markup?.smartShape === "circle" ? s.points.length : Math.max(1, s.points.length - 1);
+  const side = (p: Vec2, q: Vec2, v: Vec2) => (q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x);
+  for (let i = 0; i < count(a); i++) {
+    const p = a.points[i]!;
+    const q = a.points[(i + 1) % a.points.length]!;
+    for (let j = 0; j < count(b); j++) {
+      const r = b.points[j]!;
+      const s = b.points[(j + 1) % b.points.length]!;
+      if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return true;
+      if (pointToSegmentDistSq(p, r, s) <= reachSq || pointToSegmentDistSq(q, r, s) <= reachSq ||
+          pointToSegmentDistSq(r, p, q) <= reachSq || pointToSegmentDistSq(s, p, q) <= reachSq) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * One label per review mark on a sheet, in paper mm, for every writer of that sheet
  * (editor overlay, SVG/PNG, PDF) so they all put the same words in the same place.
@@ -427,7 +449,8 @@ export function layoutMarkupLabels(
     };
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
-        if (find(i) !== find(j) && rectGap(list[i]!.rect, list[j]!.rect) <= MARKUP_LABEL_GROUP_GAP_MM) parent[find(j)] = find(i);
+        if (find(i) !== find(j) && rectGap(list[i]!.rect, list[j]!.rect) <= MARKUP_LABEL_GROUP_GAP_MM &&
+            strokesInReach(list[i]!.item, list[j]!.item)) parent[find(j)] = find(i);
       }
     }
     const byRoot = new Map<number, Noted[]>();
@@ -467,10 +490,14 @@ export function layoutMarkupLabels(
     const { width: w, height: h } = box;
     const at = (x: number, y: number): Rect => ({ x0: x, y0: y, x1: x + w, y1: y + h });
     const spots: Rect[] = [];
-    const shelf = group.length === 1 ? calloutShelfSpot(first.item, box) : undefined;
-    if (shelf) spots.push(at(shelf.x, shelf.y));
-    const ys = [y0, (y0 + y1 - h) / 2, y1 - h];
-    const xs = [x0, (x0 + x1 - w) / 2, x1 - w];
+    if (group.length === 1 && first.item.markup?.markupKind === "callout") {
+      const single = markupLabel(first.item, paper)!;
+      spots.push(at(single.at.x, single.at.y));
+    }
+    // Keep the mask frame inside the printable margin when sliding along a sheet edge.
+    const align = (v: number, limit: number) => fitOnPaper(v - MARKUP_LABEL_FRAME_MM / 2, limit - MARKUP_LABEL_FRAME_MM) + MARKUP_LABEL_FRAME_MM / 2;
+    const ys = [y0, (y0 + y1 - h) / 2, y1 - h].map(y => align(y, paper.y - h));
+    const xs = [x0, (x0 + x1 - w) / 2, x1 - w].map(x => align(x, paper.x - w));
     for (let ring = 0; ring < MARKUP_LABEL_RINGS; ring++) {
       const e = MARKUP_LABEL_GAP_MM + ring * MARKUP_LABEL_RING_STEP_MM;
       for (const y of ys) spots.push(at(x1 + e, y));

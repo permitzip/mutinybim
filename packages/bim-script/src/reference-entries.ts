@@ -2289,7 +2289,7 @@ export default defineScript({
     summary: "Writes the note on one or more sheet review markups (null removes it). The note prints beside the mark, black on white with capitals about 2.5 mm tall, in the editor sheet view, sheet images and check-set PDFs (wherever markups are included; issued sheets leave markups off). Strokes within 15 mm that share a note are one hand-drawn mark and print it once, in the nearest spot clear of other marks and notes. Use markups.list to find strokes with no note.",
     signature: "setNote(ctx: ScriptContext, markupIds: string | readonly string[], note: string | null): void",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    const a = markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 160, y: 160 }] });\n    const b = markups.add(ctx, sh, { points: [{ x: 160, y: 140 }, { x: 140, y: 160 }] });\n    markups.setNote(ctx, [a, b], "This grille has no mark. Tag it so it can be scheduled.");\n    markups.renderSheet(ctx, sh, { focusMarkupIds: [a, b] });`),
-    topics: ["markups", "note", "markup note", "sheet markup note", "note on sheet markup", "caption", "print note", "check set", "printed markup", "redline text", "review", "label"],
+    topics: ["markups", "note", "markup note", "sheet markup note", "note on sheet markup", "caption", "print note", "check set", "printed markup", "redline text", "add text to a redline", "add note to markup", "review", "label"],
   },
   {
     name: "markups.reopen",
