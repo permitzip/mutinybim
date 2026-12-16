@@ -1,6 +1,6 @@
-import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
+import { asStair, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE, type DoorLandingBasis, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { ALL_RULES, findingOnLevel, LintEngine, activeLintRules, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { ALL_RULES, findingOnLevel, LintEngine, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   ROUTING_ZONE_KINDS,
@@ -58,7 +58,7 @@ import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit
  * are checked by default (`includeLinked: false` disables them).
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "door_clearance"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 /** An absent stair has no marker. */
@@ -80,6 +80,9 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
   junctions: ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-end-junction"],
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch"],
+  // Contributed by the Architecture add-on (coordinationGroup "door_clearance"): MEP and components in a door's swing or landing
+  // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing).
+  door_clearance: [],
 };
 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1, info: 2 };
@@ -87,7 +90,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "door_clearance"). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -115,6 +118,31 @@ export interface ClashCheckSpec {
    * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
    */
   readonly onlyRules?: readonly string[];
+  /**
+   * Parameters for this check only, by rule id, over the firm's and the project's stored values (`checks.rules`
+   * lists each rule's parameters). For example `{ "architecture.door_clearance": { code_basis: "IBC 1010.1.6" } }`.
+   * A rule or parameter that doesn't exist, or a value of the wrong type or out of range, is refused.
+   */
+  readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, RuleParamValue>>>>;
+}
+
+/** `checks.doorClearance`: which doors' clear floor to check, and how deep the landing is. */
+export interface DoorClearanceSpec {
+  /** Where the landing depth comes from: "IRC R311.3" (36 in., dwelling-unit doors; the default) or "IBC 1010.1.6" (44 in.). */
+  readonly codeBasis?: DoorLandingBasis;
+  /** A landing depth of the project's own, from the wall face in the direction of travel (over the code basis's). */
+  readonly landingDepth?: Measure;
+  /** How far the landing reaches past each jamb beyond the door's width (default 3 in.). */
+  readonly widthAllowance?: Measure;
+  /** "touched" (what this script edited), "level" or "all" (default). */
+  readonly scope?: ClashScope;
+  readonly level?: string;
+  readonly ids?: readonly string[];
+  /** Check doors in attached linked IFC models too (default true when any is attached). */
+  readonly includeLinked?: boolean;
+  readonly minSeverity?: Severity;
+  /** Maximum findings to return (default all, max 100). */
+  readonly maxFindings?: number;
 }
 
 export interface ClashReportSpec extends ClashCheckSpec {
@@ -137,6 +165,7 @@ export interface RawClashReportOptions {
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
   readonly onlyRules?: readonly string[];
+  readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, RuleParamValue>>>>;
 }
 
 /** One check rule as `checks.rules` lists it: what it is, what it ships with, and what is in force on this model. */
@@ -274,6 +303,26 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
   return out;
 }
 
+/** `ruleParams` as the session layer of rule settings: every rule named, every parameter declared and in range. */
+function sessionRuleParams(params: RawClashReportOptions["ruleParams"]): Record<string, { readonly params: Readonly<Record<string, RuleParamValue>> }> | undefined {
+  if (params === undefined) return undefined;
+  const rules = new Map(activeLintRules().map((r) => [r.id, r]));
+  const out: Record<string, { readonly params: Readonly<Record<string, RuleParamValue>> }> = {};
+  for (const [id, values] of Object.entries(params)) {
+    const rule = rules.get(id);
+    if (!rule) throw new ScriptBuildError(`ruleParams names "${id}", which is no check rule. checks.rules(ctx, { search }) lists the rule ids.`);
+    const declared = Object.keys(rule.params ?? {});
+    const unknown = Object.keys(values).find((k) => !declared.includes(k));
+    if (unknown !== undefined) {
+      throw new ScriptBuildError(`${id} has no parameter "${unknown}". ${declared.length > 0 ? `It takes ${declared.join(", ")}.` : "It takes none."}`);
+    }
+    const problems = ruleOverrideProblems(rule, { params: values });
+    if (problems.length > 0) throw new ScriptBuildError(`ruleParams for ${id}: ${problems[0]}`);
+    out[id] = { params: { ...values } };
+  }
+  return out;
+}
+
 /** `onlyRules` as the check takes it: every name a rule this rule set runs, or a refusal that says which name is wrong and what is close. */
 function namedRules(model: ModelState, only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
   if (only === undefined) return null;
@@ -368,6 +417,7 @@ export function evaluateClashes(
     ...(options.softClearanceIn !== undefined ? { soft_clearance_in: options.softClearanceIn } : {}),
     ...(options.structureClearanceIn !== undefined ? { structure_clearance_in: options.structureClearanceIn } : {}),
     ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}),
+    ...(options.ruleParams ? { rule_overrides: sessionRuleParams(options.ruleParams) } : {}),
   });
   const rules = allowedRules(options.types);
   const idSet = ids?.length ? new Set(ids) : null;
@@ -522,6 +572,7 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
     ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
     ...(spec.skipRules ? { skipRules: spec.skipRules } : {}),
     ...(spec.onlyRules ? { onlyRules: spec.onlyRules } : {}),
+    ...(spec.ruleParams ? { ruleParams: spec.ruleParams } : {}),
   };
 }
 
@@ -815,6 +866,29 @@ export const checks = {
         }
       }
       return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
+    });
+  },
+  /**
+   * Pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
+   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. The
+   * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
+   * parameters for this check only.
+   */
+  doorClearance(ctx: ScriptContext, spec: DoorClearanceSpec = {}): readonly Finding[] {
+    const params: Record<string, RuleParamValue> = {
+      ...(spec.codeBasis !== undefined ? { code_basis: spec.codeBasis } : {}),
+      ...(spec.landingDepth ? { landing_depth_in: inches(spec.landingDepth, "Landing depth") } : {}),
+      ...(spec.widthAllowance ? { width_allowance_in: inches(spec.widthAllowance, "Width allowance") } : {}),
+    };
+    return checks.clashes(ctx, {
+      onlyRules: DOOR_CLEARANCE_RULES,
+      scope: spec.scope ?? "all",
+      maxFindings: spec.maxFindings ?? 100,
+      ...(Object.keys(params).length > 0 ? { ruleParams: Object.fromEntries(DOOR_CLEARANCE_RULES.map((id) => [id, params])) } : {}),
+      ...(spec.level !== undefined ? { level: spec.level } : {}),
+      ...(spec.ids !== undefined ? { ids: spec.ids } : {}),
+      ...(spec.includeLinked !== undefined ? { includeLinked: spec.includeLinked } : {}),
+      ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
     });
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */

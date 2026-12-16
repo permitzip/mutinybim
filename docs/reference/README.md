@@ -6,9 +6,9 @@ Generated from the code on every change, for people and for agents. For guides a
 
 ## Writing scripts
 
-- [Example scripts](examples.md): 76 whole scripts to copy
+- [Example scripts](examples.md): 75 whole scripts to copy
 - [Recipes](recipes.md): 61 worked tasks
-- Script kit: 520 functions
+- Script kit: 513 functions
   - [ctx: the script context](script-kit/ctx.md): 33 functions
   - [units](script-kit/units.md): 11 functions
   - [building](script-kit/building.md): 62 functions
@@ -16,11 +16,11 @@ Generated from the code on every change, for people and for agents. For guides a
   - [equipment](script-kit/equipment.md): 5 functions
   - [parts](script-kit/parts.md): 12 functions
   - [PartBuilder](script-kit/part-builder.md): 25 functions
-  - [documents](script-kit/documents.md): 142 functions
+  - [documents](script-kit/documents.md): 140 functions
   - [markups](script-kit/markups.md): 18 functions
   - [drafting](script-kit/drafting.md): 25 functions
-  - [checks](script-kit/checks.md): 13 functions
-  - [cost](script-kit/cost.md): 18 functions
+  - [checks](script-kit/checks.md): 14 functions
+  - [cost](script-kit/cost.md): 12 functions
   - [schedule](script-kit/schedule.md): 8 functions
   - [electrical](script-kit/electrical.md): 13 functions
   - [plumbing](script-kit/plumbing.md): 13 functions
@@ -31,7 +31,7 @@ Generated from the code on every change, for people and for agents. For guides a
   - [rendering](script-kit/rendering.md): 25 functions
   - [branches](script-kit/branches.md): 6 functions
   - [defineScript](script-kit/define-script.md): 2 functions
-- [Edit commands](commands.md): 240 commands `ctx.edit` takes
+- [Edit commands](commands.md): 239 commands `ctx.edit` takes
 - [Calcs](calcs.md): 55 calculations `ctx.calc` runs
 - [Pack reads](reads.md): 30 reads `ctx.read` runs
 - TypeScript declarations: the whole kit as one `script-kit.d.ts`, for an agent or editor that type-checks scripts. The docs site builds it; `kitDeclarations()` in `@permitzip/bim-script` returns it.
@@ -39,5 +39,5 @@ Generated from the code on every change, for people and for agents. For guides a
 ## The platform
 
 - [Add-ons](add-ons.md): 10 add-ons and what each contributes
-- [Check rules](check-rules.md): 138 check rules with their default severity and parameters
+- [Check rules](check-rules.md): 140 check rules with their default severity and parameters
 - [Tool server tools](mcp-tools.md): core MCP server (at most 10 tools) + 168 total tools across 12 families (non-core MCP servers/families deprecated in favor of scripting)

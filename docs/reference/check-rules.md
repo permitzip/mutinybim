@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 138 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 140 rules in 10 packs, 4 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -29,11 +29,13 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## architecture
 
-1 rule, from an add-on.
+3 rules, from an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | none | Check the stair exit against its named upper slab |
+| `architecture.door_clearance` | warning | 1 | `default`, `coordination`, `issue` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.6) |
+| `architecture.exterior_door_landing` | error | 1 | `default`, `coordination`, `issue` | [`code_basis`](#architectureexterior_door_landing), [`landing_depth_in`](#architectureexterior_door_landing), [`width_allowance_in`](#architectureexterior_door_landing); limits: Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.6) |
 
 ## civil
 
@@ -238,6 +240,26 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 ## Parameters
 
 The parameters each rule declares, with the value it uses when nobody has set one.
+
+### architecture.door_clearance
+
+Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.6). Pack `architecture`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., dwelling-unit doors) or IBC 1010.1.6 / VCC (44 in., where a landing is required). |
+| `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
+| `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
+
+### architecture.exterior_door_landing
+
+Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.6). Pack `architecture`, error.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., dwelling-unit doors) or IBC 1010.1.6 / VCC (44 in., where a landing is required). |
+| `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
+| `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
 
 ### feeder-raceway
 

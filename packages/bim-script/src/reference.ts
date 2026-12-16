@@ -2728,7 +2728,7 @@ export interface StairArrivalCheck {
   readonly uncoveredWidthMm?: number;
   readonly gapMm?: number;
 }
-export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
+export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "door_clearance";
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */
@@ -2752,6 +2752,23 @@ export interface ClashCheckSpec {
   readonly skipRules?: readonly string[];
   /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. */
   readonly onlyRules?: readonly string[];
+  /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.6" } }. Unknown rules, parameters or bad values are refused. */
+  readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
+}
+/** checks.doorClearance: the landing's code basis and size, and which doors' findings to return. */
+export interface DoorClearanceSpec {
+  /** "IRC R311.3" (36 in. landing, dwelling-unit doors; default) or "IBC 1010.1.6" (44 in.). */
+  readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.6";
+  /** The project's own landing depth from the wall face, over the code basis's. */
+  readonly landingDepth?: Measure;
+  /** How far the landing reaches past each jamb (default 3 in.). */
+  readonly widthAllowance?: Measure;
+  readonly scope?: "touched" | "level" | "all";
+  readonly level?: string;
+  readonly ids?: readonly string[];
+  readonly includeLinked?: boolean;
+  readonly minSeverity?: "error" | "warning" | "info";
+  readonly maxFindings?: number;
 }
 /** One check rule as checks.rules lists it: the id onlyRules takes, what it flags (with its code clause), and the rule sets that run it. */
 export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly defaultSeverity: "error" | "warning" | "info"; readonly version: number; readonly pack: string; readonly source: "kernel" | "addon"; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue")[]; readonly inRuleset: boolean; readonly enabled: boolean; readonly setBy: readonly ("firm" | "project" | "session")[]; readonly parameters: readonly RuleParamEntry[]; }
