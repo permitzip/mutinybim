@@ -1,3 +1,4 @@
+import { moveTrimEnd } from "./trim-end";
 import { finish, refuse, type ExecuteResult } from "../command-core";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { TrackedReader } from "../model";
@@ -44,7 +45,6 @@ export interface AxisTrimCommand {
 
 type End = "start" | "end";
 
-const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const other = (end: End): End => (end === "start" ? "end" : "start");
 
 function systemOf(model: ModelState, seg: RunSegment): MepSystem {
@@ -201,22 +201,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
   }
 
   const point = (s: number): RunPoint => round3(add3(seg.start, scale3(axis, s)));
-  const shiftHosts = (next: RunSegment, by: number): void => {
-    // Each cap trial starts from the original stations, even after a longer stub is requested.
-    for (const bid of next.branches) {
-      const b = model.elements[bid];
-      if (b?.kind !== "run_fitting" || !b.host) continue;
-      working[b.id] = { ...b, host: { ...b.host, s: r3(b.host.s - by) } };
-      touched.add(b.id);
-    }
-  };
-  /** `seg` with `end` moved to station `s` (hosted stations kept in place). */
-  const moved = (s: number): RunSegment => {
-    const at = point(s);
-    const next: RunSegment = end === "start" ? { ...seg, start: at } : { ...seg, end: at };
-    if (end === "start") shiftHosts(next, s);
-    return next;
-  };
+  const moved = (s: number): RunSegment => moveTrimEnd(reader, working, touched, seg, end, point(s));
   const moveCap = (cap: RunFitting, at: RunPoint): void => {
     working[cap.id] = { ...cap, position: at, ports: cap.ports.map((p) => ({ ...p, position: at })) };
     touched.add(cap.id);
@@ -283,7 +268,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
       if (len3(sub3(off, scale3(bAxis, dot3(off, bAxis)))) > Math.max(tol, 1)) {
         refuse("unsupported_geometry", `The ${runLabel(model.elements, branch)} doesn't meet the ${name}'s centreline; trim with closeWith: "cap" instead`, [seg.id, f.id, branch.id]);
       }
-      branch = bEnd === "start" ? { ...branch, start: corner } : { ...branch, end: corner };
+      branch = moveTrimEnd(reader, working, touched, branch, bEnd, corner);
     }
     branch = withLink(branch, bEnd, { elementId: elbowId, port: "b" }) as RunSegment;
     const next = withLink({ ...next0, branches: next0.branches.filter((b) => b !== f.id) }, end, { elementId: elbowId, port: "a" }) as RunSegment;
@@ -325,6 +310,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
       if (room) refuse("min_straight_length", `No room for the elbow on the ${runLabel(working, piece)}: it ${room}`, [piece.id]);
     }
     checkHosted(model, working, seg, next, units);
+    checkHosted(model, working, branchEl, branch, units);
     summary.push(`Trimmed the ${endName} of the ${name} back to the ${runLabel(model.elements, f)} (${lengthText(length - keptLength, units)} removed)`);
     summary.push(`The ${runLabel(model.elements, f)} is now a ${elbowDeg}° elbow (${elbowId})${state.kind === "cap" ? "; the trimmed leg's cap is gone" : ""}`);
     return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });

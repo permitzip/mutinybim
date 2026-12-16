@@ -12,7 +12,6 @@ import {
   add3,
   angleBetween,
   dir3,
-  dot3,
   isVertical,
   len3,
   p3,
@@ -29,6 +28,7 @@ import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
 import { fittingLabel, sameSize, systemRules, transitionReason } from "./rules";
 import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
+import { moveTrimEnd } from "./trim-end";
 import { executeAxisTrimExtend } from "./trim-axis";
 
 /**
@@ -256,22 +256,8 @@ export function joinSegmentsAtCorner(
     const working = draftElements(model.elements);
     const touched = new Set<ElementId>([segA.id, segB.id]);
 
-    const applyMoveEnd = (seg: RunSegment, moveEnd: "start" | "end"): RunSegment => {
-      if (moveEnd === "start") {
-        const along = dot3(sub3(c, seg.start), segmentAxis(seg));
-        for (const bid of seg.branches) {
-          const b = reader.find(bid);
-          if (b?.kind !== "run_fitting" || !b.host) continue;
-          working[b.id] = { ...b, host: { ...b.host, s: r3(b.host.s - along) } };
-          touched.add(b.id);
-        }
-        return { ...seg, start: c };
-      }
-      return { ...seg, end: c };
-    };
-
-    const nextA = applyMoveEnd(segA, moveEndA);
-    const nextB = applyMoveEnd(segB, moveEndB);
+    const nextA = moveTrimEnd(reader, working, touched, segA, moveEndA, c);
+    const nextB = moveTrimEnd(reader, working, touched, segB, moveEndB, c);
 
     const gravity = isPipe && isGravity(sys.systemKind) && !isPumpedSegment(segA) && !isPumpedSegment(segB);
     const orientation = gravity ? turnOrientation(dirIntoA, dirIntoB) : undefined;
