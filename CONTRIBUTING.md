@@ -171,8 +171,11 @@ white. Details for coding agents: [AGENTS.md](AGENTS.md).
 
 A change that adds or changes an engineering calculation, a code rule, a
 sizing method or a design default gets the `needs licensed review` label.
-The label gives a licensed professional in that discipline the chance to look
-it over and give input before it merges. It is a courtesy technical review:
+The label invites a licensed professional in that discipline to look it over
+and give input before it merges. The invitation is not a gate: a maintainer
+decides when the pull request can proceed, with or without a response, and
+gives the reviewer a fair chance to answer first. It is a courtesy technical
+review:
 
 - it is not a seal, a stamp, a certification or a sign-off;
 - nobody who reviews takes on professional responsibility for the code, a
