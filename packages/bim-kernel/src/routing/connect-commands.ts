@@ -13,9 +13,12 @@ import { riserWidthAxis } from "./fittings/geometry";
 import { ROUTING_TAP_FACES_FEATURE } from "../connections/connector-faces";
 import { peerReads } from "../elements/feature";
 import { serviceOf } from "./pipe/design";
-import { isPitchedOrLevel } from "./pipe/gravity";
+import { branchOrientation, isPitchedOrLevel, isPumpedSegment } from "./pipe/gravity";
+import { chooseFitting } from "./follow-core";
+import { resolveFitting } from "./fittings/library";
+import { odOf, teeProportions } from "./pipe/geometry";
 import { pipeTurnAngles } from "./pipe/turn-angles";
-import { sizeLabel } from "./rules";
+import { sizeLabel, systemRules } from "./rules";
 import type { RunPoint, RunSegment, RunSize } from "./types";
 import { branchClearance, runLabel } from "./validate";
 import { systemKindLabelOf } from "./system-label";
@@ -79,7 +82,7 @@ export const connectCommandSchemas = [
     idPrefix: z.string().min(1).max(80),
     /** A level leg and a leg that rises (`top`) or drops (`bottom`) from it: the rising or dropping leg joins the level one's top or bottom (feature `routing:tap_faces`). Absent: both legs level. */
     face: z.enum(["top", "bottom"]).optional(),
-    /** `"shortest"`: the leg run on through the corner stops at the branch's clearance from a run's end (pipe: 100 mm), so whatever continues from its open end can start close above (or below) the tee (feature `routing:tee_run_on`). Absent: a straight piece past the branch. */
+    /** `"shortest"`: the leg run on through the corner stops at the branch's clearance from a run's end (pipe minimum 100 mm, more for a larger riser tee), so whatever continues from its open end can start close above (or below) the tee (feature `routing:tee_run_on`). Absent: a straight piece past the branch. */
     runOn: z.enum(["shortest"]).optional(),
   }),
   z.object({ type: z.literal("auto_connect_runs"), a: portRefSchema, b: portRefSchema, idPrefix: z.string().min(1).max(80) }),
@@ -207,8 +210,19 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     }, `Preserving the ${runLabel(model.elements, trunk)}'s section orientation`);
   }
   // The trunk runs on through the corner, past where the branch leaves, and stays open there.
-  // `runOn: "shortest"`: only as far as a branch has to stay from a run's end.
-  const stub = cmd.runOn === "shortest" ? branchClearance(trunk.domain, model.settings).end : Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
+  let stub = cmd.runOn === "shortest" ? branchClearance(trunk.domain, model.settings).end : Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
+  // A riser's square branch must also clear the end by the actual tee body.
+  // Use route_run's system choice, including the gravity branch orientation.
+  if (cmd.runOn === "shortest" && trunk.domain === "pipe" && isVertical(through.direction)) {
+    const sys = model.elements[trunk.systemId];
+    if (sys?.kind === "mep_system") {
+      const fittingType = systemRules(sys.systemKind).branch;
+      const orientation = serviceOf(sys.systemKind) === "drainage" && !isPumpedSegment(trunk) ? branchOrientation(through.direction, other.direction) : undefined;
+      const choice = chooseFitting(sys, fittingType, trunk.domain, [branchSize], undefined, trunk.size, orientation);
+      const rf = resolveFitting(null, { fittingType, ports: [], domain: trunk.domain, ...choice.fields });
+      if (rf?.family.pipe) stub = Math.max(stub, teeProportions(rf.family, rf.params, odOf(trunk.size), odOf(branchSize)).runHalf);
+    }
+  }
   // A pitched drain runs on at its own fall.
   const onward = { x: -through.direction.x, y: -through.direction.y, z: -through.direction.z };
   const trunkNow = segment(chain.current, trunk.id, "The trunk");

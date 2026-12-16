@@ -1,6 +1,7 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
+  catalogKey,
   collectBranchElements,
   collectRiserElements,
   collectRunElements,
@@ -8,6 +9,8 @@ import {
   isPlumbLeg,
   legalRunAngles,
   lengthText,
+  linkAdapterId,
+  linkDesign,
   planOrthogonalLRoute,
   sub3,
   unitSystemOf,
@@ -347,6 +350,12 @@ function riserSeed(ctx: ScriptContext, ref: RiserRef, helper: string): RiserColl
   return collected;
 }
 
+function serviceLink(ctx: ScriptContext, linkId: string) {
+  const link = ctx.model.get(linkId);
+  if (link.kind !== "service_link") throw new ScriptRunError(`Expected a service link ID, got ${link.kind} ${linkId}.`);
+  return link;
+}
+
 export const routes = {
   /**
    * Every part, segment and fitting reachable from `seeds`, and the segments
@@ -365,9 +374,14 @@ export const routes = {
   },
   /** Read the current assignment, including this script's edits. A partial route may be assigned. */
   serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
-    const link = ctx.model.get(linkId);
-    if (link.kind !== "service_link") throw new ScriptRunError(`Expected a service link ID, got ${link.kind} ${linkId}.`);
-    return [...(link.realizedBy ?? [])];
+    return [...(serviceLink(ctx, linkId).realizedBy ?? [])];
+  },
+  /** Compare service catalogue names with the same rules as the model. */
+  catalogKey,
+  /** Read only the active adapter's design, applying the kernel's legacy fallback. */
+  serviceDesign(ctx: ScriptContext, linkId: string, adapter: string): unknown {
+    const link = serviceLink(ctx, linkId);
+    return linkAdapterId(link) === adapter ? linkDesign(link, adapter) : undefined;
   },
   /** Review the selected native graph without modifying it or assuming its open ends are faults. */
   reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {

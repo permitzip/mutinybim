@@ -4,7 +4,7 @@
  * `elbow_to_tee` with `runOn: "shortest"` (feature `routing:tee_run_on`): an
  * elbow on a riser's top, where the riser turns into a level arm, becomes the
  * system's tee with the riser running on only as far as a branch has to stay
- * from a run's end (pipe: 100 mm). A connector facing down close above the
+ * from a run's end (100 mm for this 2 in. pipe). A connector facing down close above the
  * corner is then reached straight up from the riser's new open top. Without
  * `runOn` the riser runs on a straight piece past the branch (~175 mm for
  * 2 in. pipe), as before.
@@ -13,6 +13,7 @@
  * connector below the riser's new top is refused with both heights.
  */
 import { DEFAULT_SETTINGS, ROUTING_TEE_RUN_ON_FEATURE, executeCommand, validateModel, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment, type RunSize } from "../src";
+import { hostedPipeLayout } from "../src/routing/pipe/run-checks";
 
 const IN = 25.4;
 const FT = 304.8;
@@ -72,6 +73,26 @@ describe("elbow_to_tee runOn: \"shortest\" on a riser's top", () => {
     expect(done.elements["v-s1"]).toMatchObject({ start: { x: 0, y: 0, z: CORNER + 100 }, end: { x: 0, y: 0, z: CORNER + 6 * IN }, links: { end: { elementId: "aav-1", port: "vent_in" } } });
     expect(done.elements["v-f1"]).toMatchObject({ fittingType: "transition" });
     expect(validateModel(done)).toEqual([]);
+  });
+
+  it("clears a large riser's tee body when it extends beyond the 100 mm end clearance", () => {
+    let m: ModelState = { modelId: "large-tee", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const corner = 8 * FT;
+    m = commit(m, { type: "route_run", idPrefix: "r", levelId: "lvl-1", domain: "pipe", size: PVC(6), elevationMm: FT, system: SYS, points: [{ x: 0, y: 0 }, { x: 0, y: 0, elevationMm: corner }, { x: 8 * FT, y: 0 }] });
+    const elbow = m.elements["r-f1"];
+    if (elbow?.kind !== "run_fitting" || elbow.fittingType !== "elbow") throw new Error("missing riser elbow");
+    const teed = commit(m, toTee(elbow, "shortest"));
+    const riser = teed.elements["r-s1"] as RunSegment;
+    const { spans } = hostedPipeLayout(teed.elements, riser);
+    expect(spans).toHaveLength(1);
+    const [tee] = spans;
+    if (!tee) throw new Error("missing hosted tee");
+    expect(tee.s).toBeCloseTo(corner - FT, 3);
+    expect(tee.half).toBeGreaterThan(100);
+    expect(riser.end.z - corner).toBeCloseTo(tee.half, 2);
+    expect(teed.elements[elbow.id]).toBeUndefined();
+    expect(validateModel(teed)).toEqual([]);
   });
 
   it("without runOn, the riser runs on a straight piece past the branch, as before", () => {
