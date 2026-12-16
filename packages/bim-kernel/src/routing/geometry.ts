@@ -78,16 +78,24 @@ export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldC
 /** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
 export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
 
-export function connectorMaterialIssue(c: ResolvedConnector, size: RunSize): string | null {
+/** Only a dimensional mismatch may be resolved by the router's ordinary transition. */
+export function connectorRunFit(c: ResolvedConnector, size: RunSize): "direct" | "transition" | { refused: string } {
   const required = c.values?.[CONNECTOR_RUN_MATERIAL];
-  if (required === undefined) return null;
-  const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
-  return actual === required ? null : `${c.label} requires ${String(required).toUpperCase()} and cannot take ${(actual ?? size.shape).toUpperCase()}`;
+  if (required !== undefined) {
+    const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
+    if (actual !== required) {
+      return { refused: `${c.label} requires ${String(required).toUpperCase()} and cannot take ${(actual ?? size.shape).toUpperCase()}` };
+    }
+  }
+  return connectorDimensionsFit(c, size) ? "direct" : "transition";
 }
 
-/** Does a part connector take a run of this size? Rectangular connectors take either orientation. */
 export function connectorAccepts(c: ResolvedConnector, size: RunSize): boolean {
-  if (connectorMaterialIssue(c, size)) return false;
+  return connectorRunFit(c, size) === "direct";
+}
+
+/** Rectangular connectors take either orientation. */
+function connectorDimensionsFit(c: ResolvedConnector, size: RunSize): boolean {
   const close = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.5;
   switch (c.shape) {
     case "none":

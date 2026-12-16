@@ -105,6 +105,8 @@ it("connects a reversed sweep, refuses wrong material and size, reads quantities
   edit({ ...route, size: { shape: "conduit", conduitType: "pvc", tradeSizeMm: 19.05 } }, /requires EMT/);
   edit({ ...route, size: { shape: "conduit", conduitType: "emt", tradeSizeMm: 25.4 } }, /size|transition|fit/);
   edit(route);
+  edit({ type: "resize_stretch", segmentIds: ["wire-s1"], idPrefix: "resize",
+    size: { shape: "conduit", conduitType: "pvc", tradeSizeMm: 19.05 } }, /requires EMT.*PVC/);
   const reopened: ModelState = JSON.parse(canonicalJson(model));
   const e = reopened.elements;
   const type = e["type-bend"], bend = e.bend, ll = e.ll;
