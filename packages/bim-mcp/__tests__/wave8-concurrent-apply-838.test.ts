@@ -81,11 +81,11 @@ describe("Wave 8 (#838.4): concurrent MCP bim_apply_output ergonomics", () => {
     await models.close();
   });
 
-  async function concurrentCommit(levelId: string, elevationMm: number, key: string) {
+  async function concurrentCommit(levelId: string, elevationMm: number, key: string, modelId = "demo") {
     const session = await AgentSession.open({
       url: models.url,
       token: "local",
-      modelId: "demo",
+      modelId,
       actor: agentActor("other-user", "concurrent-run", "Other agent"),
       socketFactory: models.socketFactory,
     });
@@ -156,7 +156,7 @@ describe("Wave 8 (#838.4): concurrent MCP bim_apply_output ergonomics", () => {
       export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
         ctx.analyze({ engine: "mock-energy", writeback: true });
       } });`;
-    const preview = async () => argsOf(await call("bim_run_script", { model_id: "demo", script: { source } }));
+    const preview = async (model_id = "demo") => argsOf(await call("bim_run_script", { model_id, script: { source } }));
     const first = await preview();
     const apply = (args: Body) => call("bim_apply_output", args);
     expect(await apply(first)).toMatchObject({ status: "saved", revision: 1 });
@@ -179,6 +179,19 @@ describe("Wave 8 (#838.4): concurrent MCP bim_apply_output ergonomics", () => {
     expect(saved).toMatchObject({ status: "saved", revision: 514 });
     expect(await apply(fresh)).toEqual(saved);
     expect(executions).toBe(514);
+
+    // The discarded digest only covered an old base in demo. Unrelated
+    // edits cannot turn unused previews here or in a second model into retries.
+    await models.seed(starterModel("other"));
+    for (const [modelId, revision] of [["demo", 514], ["other", 0]] as const) {
+      const pending = await preview(modelId);
+      await concurrentCommit("peer", 4200, "after-overflow-" + modelId, modelId);
+      const landed = await apply(pending);
+      expect(landed).toMatchObject({ status: "saved", rebased_from_revision: revision, revision: revision + 2 });
+      expect(await apply(pending)).toEqual(landed);
+    }
+    expect(await apply(first)).toMatchObject({ status: "stale_preview", nothing_changed: true });
+    expect(executions).toBe(516);
   }, 120_000);
 
   it("(a) auto-retries once cleanly when non-strict head advances between runScriptFor and helpers.edit", async () => {
