@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, paragraphsFromPlain, type ElementId, type ModelState 
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer } from "@permitzip/bim-mcp/local";
 
-it("queries note, mask and tag facts without expanding an entire drawing (#1144)", async () => {
+it("queries note, schedule, mask and tag facts without expanding an entire drawing (#1144)", async () => {
   const base = { kind: "drawing_item", ownerId: "detail" as ElementId, version: 1, authoredRev: {}, points: [{ x: 12, y: 7 }] } as const;
   const model: ModelState = {
     modelId: "review", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS, connections: [],
@@ -14,6 +14,13 @@ it("queries note, mask and tag facts without expanding an entire drawing (#1144)
       note: { ...base, id: "note" as ElementId, shape: "text", note: {
         space: "model", box: { width: 50, height: null, rotation: 0 }, lineSpacing: 1,
         paragraphs: paragraphsFromPlain("Verify\n" + "load ".repeat(80)),
+      } },
+      plain: { ...base, id: "plain" as ElementId, shape: "text", text: "Keep clear" },
+      vent: { ...base, id: "vent" as ElementId, ownerId: "sheet" as ElementId, shape: "field_block", block: {
+        template: "Ventilation schedule", table: { kind: "ventilation", scope: { kind: "model" } },
+      } },
+      loads: { ...base, id: "loads" as ElementId, ownerId: "sheet" as ElementId, shape: "field_block", block: {
+        template: "L".repeat(159) + "📌 loads", table: { kind: "mech.thermal_loads_table", scope: { kind: "level", levelId: "level-1" as ElementId } },
       } },
       mask: { ...base, id: "mask" as ElementId, shape: "region", fill: { pattern: "solid", masking: true }, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] },
       tag: { ...base, id: "tag" as ElementId, shape: "tag", tag: { elementId: "panel", template: "mark", leader: false } },
@@ -34,6 +41,11 @@ it("queries note, mask and tag facts without expanding an entire drawing (#1144)
     expect(facts.note).toMatchObject({ shape: "text", owner_id: "detail", anchor_x_mm: 12, anchor_y_mm: 7, text_truncated: true });
     expect(facts.note?.text).toMatch(/^Verify\nload/);
     expect(facts.note?.text).toHaveLength(160);
+    expect(facts.plain).toMatchObject({ text: "Keep clear", text_truncated: false });
+    expect(facts.plain).not.toHaveProperty("table_kind");
+    expect(facts.vent).toMatchObject({ shape: "field_block", owner_id: "sheet", table_kind: "ventilation", table_scope: "model", text: "Ventilation schedule", text_truncated: false });
+    expect(facts.vent).not.toHaveProperty("table_scope_id");
+    expect(facts.loads).toMatchObject({ table_kind: "mech.thermal_loads_table", table_scope: "level", table_scope_id: "level-1", text: "L".repeat(159), text_truncated: true });
     expect(facts.mask).toMatchObject({ shape: "region", fill_pattern: "solid", masking: true });
     expect(facts.mask).not.toHaveProperty("text");
     expect(facts.tag).toMatchObject({ shape: "tag", tagged_element_id: "panel" });
