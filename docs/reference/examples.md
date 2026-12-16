@@ -2557,7 +2557,7 @@ export default defineScript({
 });
 ```
 
-## Mechanical details sheet
+## Mechanical details
 
 Two permit-ready CAD mechanical details (RTU on 14 in insulated roof curb with concentric diffuser dog-leg, and ceiling toilet exhaust fan with 6 in hooded exterior wall cap) using halftone/screened hatches, mechanical 2D components, break lines, CAD dimensions, aligned callout stacks, and automated overlap QA on sheet M-501.
 

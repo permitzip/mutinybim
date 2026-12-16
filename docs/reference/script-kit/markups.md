@@ -420,7 +420,7 @@ Writes the note on one or more sheet review markups (null removes it). The note 
 setNote(ctx: ScriptContext, markupIds: string | readonly string[], note: string | null): void
 ```
 
-Topics: markups, note, markup note, sheet markup note, note on sheet markup, caption, print note, check set, printed markup, redline text, add text to a redline, add note to markup, review, label
+Topics: markups, markup note, markup caption, print markup note, check set, printed markup, redline text, add text to a redline, review markup
 
 <details><summary>Example script</summary>
 
