@@ -363,6 +363,24 @@ describe("edges a reviewer asked to pin (#1115)", () => {
     expect(refusal(m, { type: "move_elements", ids, delta: { x: delta.x, y: delta.y + 1 } })).toContain("can only slide along its trunk");
   });
 
+  it("on a riser with an offset, the position is the lowest piece's and not the named piece's", () => {
+    // The pieces from Level 2 up stand 50 mm east and 20 mm north of the ones below: joined end to end, not coaxial.
+    const upper = new Set(["stk2-s1", "vtr-s1"]);
+    const shift = <P extends { x: number; y: number }>(p: P): P => ({ ...p, x: p.x + 50, y: p.y + 20 });
+    const elements = Object.fromEntries(
+      Object.entries(before.elements).map(([id, el]) => [id, el.kind === "run_segment" && upper.has(id) ? { ...el, start: shift(el.start), end: shift(el.end) } : el]),
+    ) as ModelState["elements"];
+    const low = seg(before, "lat-s2").start;
+    for (const seed of ["vtr-s1", "stk2-s1", "stub2-s1", "stk1-s1", "lat-s2"]) {
+      const r = collectRiserElements(elements, seed as never);
+      expect(r.segmentIds).toEqual(STACK);
+      expect(r.position).toEqual({ x: low.x, y: low.y });
+    }
+    // The named upper piece really is somewhere else, so reading its own start would have failed above.
+    const named = elements["vtr-s1"];
+    expect(named?.kind === "run_segment" && named.start.x).toBe(low.x + 50);
+  });
+
   it("a riser's position is its lowest piece's, whichever piece names it", () => {
     for (const seed of ["vtr-s1", "stub2-s1", "lat-s2"]) {
       const r = collectRiserElements(before.elements, seed as never);
