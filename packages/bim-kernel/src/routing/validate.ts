@@ -118,7 +118,11 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
   }
 }
 
-/** Two runs on different systems may meet end to end when an add-on lets one's service leave the other's (`SERVICE_BRANCH_POINT`). */
+/**
+ * Two runs on different systems may meet end to end when an add-on lets one's service leave the other's
+ * (`SERVICE_BRANCH_POINT`). Either order passes: a stored joint has no direction, so the same two linked ends
+ * result whichever run was drawn second. `route_run` is stricter only about which system the new run is on.
+ */
 function joinsAcrossSystems(elements: Elements, a: RunSegment | RunFitting, b: RunSegment | RunFitting): boolean {
   const sa = elements[a.systemId];
   const sb = elements[b.systemId];

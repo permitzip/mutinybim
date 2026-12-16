@@ -141,4 +141,18 @@ describe("a branch onto another service's run (#1112)", () => {
       expect(m.refused({ ...onward(MAIN, "back", "rl-s1"), points: [{ x: 30 * FT, y: 20 * FT }, { x: 40 * FT, y: 20 * FT }] })).toMatch(/is on Relief; continue it on that system$/);
     });
   });
+
+  it("without the add-on's row, the same two joints are validation issues", () => {
+    // The joints were made while the row was in force; read back without it (an add-on switched off, or a link that arrived by import or a hand edit).
+    const m = withPackSet(PackSet.create([ADDON]), () => {
+      const built = main();
+      built.ok({ type: "route_run", idPrefix: "rl", levelId: "lvl-1", domain: "pipe", size: COPPER(2), elevationMm: 10 * FT, system: RELIEF, from: { kind: "run_end", elementId: "main-s1", port: "end" }, points: [{ x: 30 * FT, y: 0 }, { x: 40 * FT, y: 0 }] });
+      expect(validateModel(built.head)).toEqual([]);
+      return built.head;
+    });
+    const issues = validateModel(m);
+    expect(issues.map((i) => i.message)).toEqual(expect.arrayContaining([expect.stringMatching(/are on different systems$/)]));
+    // The walk still stops at the joint, row or no row.
+    expect(runNeighbours(m.elements, "main-s1")).toEqual([]);
+  });
 });
