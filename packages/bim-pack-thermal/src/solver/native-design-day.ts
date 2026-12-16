@@ -2,7 +2,7 @@
 
 import { canonicalBytes, payloadDigest, siteOf, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Kind, type UnitFor } from "@permitzip/bim-units";
-import { compileModelToEpJson, EPJSON_VERSION, type EpJsonCompileResult } from "../epjson/compiler";
+import { compileModelToEpJson, type EpJsonCompileResult } from "../epjson/compiler";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import { resolveSpaceInternalLoads, type LoadAssumptionSource } from "../internal-loads";
 
@@ -53,6 +53,12 @@ export function thermalDesignDayBasis(
   model: ModelState,
   compiled: EpJsonCompileResult = compileModelToEpJson(model),
 ): ThermalDesignDayBasis {
+  // Compile options can override the default. Bind the receipt to the version in the hashed document.
+  const versions = compiled.epJson.Version;
+  const entries: unknown[] = versions && typeof versions === "object" ? Object.values(versions) : [];
+  const version = entries.length === 1 ? entries[0] : undefined;
+  const epJsonVersion = version && typeof version === "object" && "version_identifier" in version
+    && typeof version.version_identifier === "string" ? version.version_identifier : "";
   const site = siteOf(model);
   const designSource = site.designConditions?.length ? "authored" : "compiler_default";
   const missingFacts: { fact: string; spaceId?: string }[] = [];
@@ -84,7 +90,7 @@ export function thermalDesignDayBasis(
   if (expectedZones.length === 0) missingFacts.push({ fact: "thermal_zones" });
   return {
     schema: "thermal-design-day-basis/1", method: "energyplus_design_day_zone_sensible_sizing",
-    modelId: model.modelId, modelRevision: model.revision, epJsonVersion: EPJSON_VERSION, epJsonDigest: compiled.digest,
+    modelId: model.modelId, modelRevision: model.revision, epJsonVersion, epJsonDigest: compiled.digest,
     expectedZones, siteLocation: site.location ? "authored" : "compiler_default", zones, missingFacts,
     designDays: compiled.designConditions.map((day) => ({
       id: day.id, source: designSource, dryBulb: reading("temperature", day.dryBulbC, "degC"),

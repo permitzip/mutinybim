@@ -42,6 +42,17 @@ it("reports exact authored SI basis and the agreed epJSON bytes without dispatch
   expect(basis.schemaErrors).toEqual([]);
 });
 
+it("compares the native build with the version in the compiled document", () => {
+  const compiled = compileModelToEpJson(model, { version: "26.2" });
+  const other = thermalDesignDayBasis(model, compiled);
+  expect(other.epJsonVersion).toBe("26.2");
+  const run = output({ inputDigest: compiled.digest });
+  expect(nativeDesignDayReceipt(other, run).state).toBe("unresolved");
+  expect(nativeDesignDayReceipt(other, {
+    ...run, engineVersion: "26.2.0", errText: SUCCESS_LOG.replace("26.1.0", "26.2.0"),
+  }).state).toBe("read_back");
+});
+
 it("marks defaults and no zones as missing on a model with no authored inputs", () => {
   const blank = { modelId: "blank", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const blankBasis = thermalDesignDayBasis(blank);
