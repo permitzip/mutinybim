@@ -86,6 +86,13 @@ describe("kit reference declarations and examples", () => {
     [...KIT_ENTRIES, ...KIT_RECIPES].forEach((e, i) =>
       files.set(`/ex/${i}-${e.name.replace(/\W/g, "_")}.ts`, e.example),
     );
+    // The stored script schema requires labeled options, unlike a part parameter.
+    files.set("/ex/script-choice.ts", `
+      import type { ParameterDecl } from "@permitzip/bim-script";
+      const step: ParameterDecl = { type: "choice", label: "Step", choices: [{ value: "clear", label: "Clear" }] };
+      // @ts-expect-error A bare string cannot be saved as a script choice.
+      const invalid: ParameterDecl = { type: "choice", label: "Step", choices: ["clear"] };
+    `);
     const errors = typeCheck(files);
     expect(Object.fromEntries(errors)).toEqual({});
   }, 120_000);

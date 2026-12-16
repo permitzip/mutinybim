@@ -1975,7 +1975,7 @@ export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
   | { type: "number"; label: string; default?: number; min?: number; max?: number; integer?: boolean }
-  | { type: "choice"; label: string; choices: readonly string[]; default?: string }
+  | { type: "choice"; label: string; description?: string; choices: readonly { value: string; label: string }[]; default?: string }
   | { type: "boolean"; label: string; default?: boolean }
   | { type: "text"; label: string; default?: string }
   | { type: "part_type"; label: string; default?: string };
