@@ -843,10 +843,13 @@ export default defineScript({
   kind: "route",
   reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
   parameters: {
-    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the level (12 in. over a 16 ft roof)", default: units.ft(17) },
+    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the demo base (12 in. over a 16 ft reference roof)", default: units.ft(17) },
   },
   run(ctx, v) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the run above or below the header tee.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     // Outside the building in the Showcase demo, on its own synthetic system.
     const at = (x: number, y: number) => ({ x: units.mm(240000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
     const vent = { id: ctx.id("vtr-vent"), kind: "vent" as const, name: "VTR dead leg exercise" };
@@ -861,7 +864,7 @@ export default defineScript({
 
     // Trim the dead leg back to the tee: the leg and its cap go, the tee becomes an elbow.
     routes.trimExtend(ctx, { mode: "axis", primaryId: piece, toFitting: tee, id: "demo-vtr-trim" });
-    // Raise the terminal to 12 in. above the 16 ft roof (the top is the riser's open end).
+    // Raise the terminal to 12 in. above the 16 ft reference roof (the top is the riser's open end).
     routes.trimExtend(ctx, { mode: "axis", primaryId: piece, end: "top", toHeight: v.terminal, id: "demo-vtr-raise" });
 
     ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
