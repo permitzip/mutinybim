@@ -429,6 +429,16 @@ export class GeometryWriter {
     return solid ? this.shape(solid) : null;
   }
 
+  /** A sloping beam has plumb ends and vertical depth. Sweep the upright end section along its axis. */
+  slopedBeam(start: Vec3, end: Vec3, width: number, depth: number): StepRef | null {
+    const dx = end.x - start.x, dy = end.y - start.y, rise = end.z - start.z;
+    const run = Math.hypot(dx, dy), length = Math.hypot(run, rise);
+    if (!(run > EPS && width > EPS && depth > EPS)) return null;
+    // In this section's frame local y is vertical and local z follows the plan run.
+    const frame = this.axis(start, { x: dx / run, y: dy / run, z: 0 }, { x: -dy / run, y: dx / run, z: 0 });
+    return this.shape(this.extrude(this.rectangle(width, depth), frame, length, { x: 0, y: rise / length, z: run / length }));
+  }
+
   /** One open rectangular section extruded along a level path, with no top lid. */
   sweepOpenSection(start: Vec3, end: Vec3, width: number, height: number, wall: number): StepRef | null {
     const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy);

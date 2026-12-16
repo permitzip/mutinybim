@@ -326,6 +326,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "rafter-insulation",
+    title: "Insulate one rafter bay",
+    builds: "Places a 600 × 2000 mm field between two parallel rafters. Its 160 mm thickness perpendicular to the roof gives 0.192 m³. Set resize to change it to 120 mm.",
+    topics: ["rafter insulation", "roof insulation", "batt insulation", "rafter bay", "parallel rafters"],
+  },
+  {
     name: "stair-arrival",
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",

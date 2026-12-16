@@ -11,6 +11,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
 - [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces.
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) with optional `form`, `slopeRise`, `slopeDirectionDeg`, `baseOffset`, and `material`; returns its id.
+- [`building.rafterInsulation`](#buildingrafterinsulation): Place insulation between two straight parallel beams, flush with their undersides.
+- [`building.setRafterInsulationThickness`](#buildingsetrafterinsulationthickness): Change the thickness of one rafter insulation field perpendicular to its roof plane.
 - [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings.
 - [`building.setStairArrival`](#buildingsetstairarrival): Set or replace the native slab whose top should meet the upper stair exit.
 - [`building.railing`](#buildingrailing): A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id.
@@ -203,6 +205,122 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.roof(ctx, { level: "L2", form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8), material: "architecture.asphalt_shingle" });
+  },
+});
+```
+
+</details>
+
+## building.rafterInsulation
+
+Place insulation between two straight parallel beams, flush with their undersides. Read levels, beams and element types for the overlap check. Give each plumb cut as two plan points on the inner rafter faces, a registered material and thickness perpendicular to the roof. Supply a zero-based facetIndex for a roof with multiple faces. The field keeps its footprint if the framing moves. Returns the field id.
+
+```ts
+rafterInsulation(ctx: ScriptContext, spec: { readonly id?: string; readonly roof: string; readonly facetIndex?: number; readonly rafters: readonly [string, string]; readonly startEdge: readonly [PlanPoint, PlanPoint]; readonly endEdge: readonly [PlanPoint, PlanPoint]; readonly material: string; readonly thickness: Measure }): string
+```
+
+Topics: rafter insulation, insulate a rafter bay, insulation between rafters, roof insulation, parallel rafters, batt insulation, insulation thickness
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- rafter-insulation`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "element_type", "architecture.roof", "architecture.rafter_insulation"] },
+  parameters: { resize: { type: "boolean", label: "Change the same field to 120 mm", default: false } },
+  run(ctx, { resize }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const roof = building.roof(ctx, {
+      level, form: "shed", slopeRise: 0.75, slopeDirectionDeg: 90, baseOffset: mm(650),
+      points: [point(29800, 0), point(30800, 0), point(30800, 2400), point(29800, 2400)],
+    });
+    const rafter = (x: number) => {
+      const elementId = building.beam(ctx, {
+        level, from: point(x, 0), to: point(x, 2400), width: mm(80), depth: mm(250),
+      });
+      ctx.edit({ type: "set_element_placement", elementId, placement: {
+        kind: "line", levelId: level, start: { x, y: 0 }, end: { x, y: 2400 },
+        startOffsetMm: 500, endOffsetMm: 2300, lateral: "center", vertical: "top",
+      } });
+      return elementId;
+    };
+
+    // A 1600 mm run with 1200 mm rise gives 2000 mm along the roof plane.
+    const field = building.rafterInsulation(ctx, {
+      id: "bay-insulation", roof, rafters: [rafter(29960), rafter(30640)],
+      startEdge: [point(30000, 400), point(30600, 400)],
+      endEdge: [point(30000, 2000), point(30600, 2000)],
+      thickness: mm(160), material: "architecture.batt_insulation",
+    });
+    if (resize) building.setRafterInsulationThickness(ctx, field, mm(120));
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Placed one synthetic insulation field flush with the rafter undersides." });
+    }
+    ctx.label("Insulate one 600 × 2000 mm rafter bay");
+  },
+});
+```
+
+</details>
+
+## building.setRafterInsulationThickness
+
+Change the thickness of one rafter insulation field perpendicular to its roof plane. The underside stays in place. Use building.setMaterial to change the material.
+
+```ts
+setRafterInsulationThickness(ctx: ScriptContext, elementId: string, thickness: Measure): void
+```
+
+Topics: edit rafter insulation, change insulation thickness, resize insulation
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- rafter-insulation`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "element_type", "architecture.roof", "architecture.rafter_insulation"] },
+  parameters: { resize: { type: "boolean", label: "Change the same field to 120 mm", default: false } },
+  run(ctx, { resize }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const roof = building.roof(ctx, {
+      level, form: "shed", slopeRise: 0.75, slopeDirectionDeg: 90, baseOffset: mm(650),
+      points: [point(29800, 0), point(30800, 0), point(30800, 2400), point(29800, 2400)],
+    });
+    const rafter = (x: number) => {
+      const elementId = building.beam(ctx, {
+        level, from: point(x, 0), to: point(x, 2400), width: mm(80), depth: mm(250),
+      });
+      ctx.edit({ type: "set_element_placement", elementId, placement: {
+        kind: "line", levelId: level, start: { x, y: 0 }, end: { x, y: 2400 },
+        startOffsetMm: 500, endOffsetMm: 2300, lateral: "center", vertical: "top",
+      } });
+      return elementId;
+    };
+
+    // A 1600 mm run with 1200 mm rise gives 2000 mm along the roof plane.
+    const field = building.rafterInsulation(ctx, {
+      id: "bay-insulation", roof, rafters: [rafter(29960), rafter(30640)],
+      startEdge: [point(30000, 400), point(30600, 400)],
+      endEdge: [point(30000, 2000), point(30600, 2000)],
+      thickness: mm(160), material: "architecture.batt_insulation",
+    });
+    if (resize) building.setRafterInsulationThickness(ctx, field, mm(120));
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Placed one synthetic insulation field flush with the rafter undersides." });
+    }
+    ctx.label("Insulate one 600 × 2000 mm rafter bay");
   },
 });
 ```

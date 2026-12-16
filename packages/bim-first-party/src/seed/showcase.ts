@@ -127,7 +127,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE, sectionById } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
 import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
@@ -570,6 +570,8 @@ function addShowcasePacks(model: ModelState, packs: readonly Pack[]): ModelState
 }
 
 function buildShowcase(modelId: string): ModelState {
+  const halfFlange = to(sectionById("W12x26")!.flangeWidth, "mm") / 2;
+  const bayLeft = Math.round(W_MAIN) + halfFlange, bayRight = Math.round(W_ALL) - halfFlange;
   const wall = (
     elementId: string,
     levelId: string,
@@ -1023,6 +1025,14 @@ function buildShowcase(modelId: string): ModelState {
       placement: { kind: "area", outline: [pt(-2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, D_ALL + 2.5 * FT), pt(-2.5 * FT, D_ALL + 2.5 * FT)] },
       size: { thicknessMm: Math.round(10 * IN) },
       values: { "architecture.assembly_name": 'Standing-Seam Metal Shed Roof — 10" Polyiso (R-33)', "architecture.roof_form": "shed", "architecture.slope_rise": 2.0 / 12, "architecture.slope_direction_deg": 90, "material.layer_set": "architecture.roof_standing_seam_r30", "material.id": "architecture.standing_seam_metal", "architecture.thermal_transmittance": 0.17, "architecture.r_value": 5.71 },
+    },
+
+    // A-201 east-west section through one bay between the existing W12×26 roof beams.
+    {
+      type: "create_element", kind: "architecture.rafter_insulation", elementId: "east-bay-insulation", levelId: "L2",
+      placement: { kind: "area", outline: [{ x: bayLeft, y: 400 }, { x: bayRight, y: 400 }, { x: bayRight, y: 3800 }, { x: bayLeft, y: 3800 }] },
+      values: { "architecture.roof_id": "roof-east-flat", "architecture.rafter_a": "bm-l2-3s", "architecture.rafter_b": "bm-l2-4s",
+        "architecture.insulation_thickness_mm": 160, "material.id": "architecture.batt_insulation" },
     },
 
     // Level 2 Walls (main volume attached to sloped roof + East Studio 3'-0" parapet walls screening RTU-1 + Balcony glass guardrail!)

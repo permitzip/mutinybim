@@ -29,6 +29,7 @@ import {
   linkAdapterId,
   loadAnchorOf,
   materialOf,
+  resolveElementMaterial,
   hostedPoints,
   localBounds,
   mountPoint,
@@ -1409,10 +1410,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const body =
         len > 0
           ? isSloped
-            ? geo.sweep(
+            ? geo.slopedBeam(
                 { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
                 { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
-                { width, height: depth },
+                width, depth,
               )
             : // Its section swept along its axis (local x), as a beam is: an importer reads the sweep as the beam's line.
               geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, { width, height: depth })
@@ -1490,6 +1491,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const material = pipeMaterialOf(el.size);
       const spec = specOfSize(el.size);
       materialName = spec?.materialId === material.id ? spec.name : material.label;
+    } else if (cls.entity === "IfcCovering" && cls.predefinedType === "INSULATION") {
+      materialName = resolveElementMaterial(model, el)?.name;
     } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && el.category === "footing")) {
       const materialId = elementTypeValue(els, el, MATERIAL_ID_KEY);
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
