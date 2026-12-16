@@ -3,7 +3,7 @@ import type { BimElement, PartInstance } from "../types";
 import { defineExtensionPoint } from "../packs/contract";
 import { firstPartyStoredOwner } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
-import { firstPartyBaseRevision, packNotLoadedMessage, packSetReadsRecorded, type PackSet } from "../packs/set";
+import { packNotLoadedMessage, packScopeEpoch, packSetReadsRecorded, type PackSet } from "../packs/set";
 import type { FittingFamily } from "../routing/fittings/library";
 import type { FittingChoice, FittingSlot, FittingType, RunDomain, RunSize } from "../routing/types";
 
@@ -152,15 +152,13 @@ const tableOf = (set: PackSet): FamilyTable => {
 
 const TABLE_KEY = "kernel.fitting_family#table";
 
-/** The last set's table (a family is resolved per fitting on hot paths); a recorded pass goes through `memo` so its reads are noted. */
-let last: { readonly set: PackSet; readonly revision: number; readonly table: FamilyTable } | null = null;
+/** The last set's table (a family is resolved per fitting on hot paths), good while the pack scope's epoch holds; never kept while reads are recorded, so a recorded pass goes through `memo` and its reads are noted. */
+let last: { readonly epoch: number; readonly table: FamilyTable } | null = null;
 
 function familyTable(): FamilyTable {
-  const set = activePackSet();
-  const revision = firstPartyBaseRevision();
-  if (last !== null && last.set === set && last.revision === revision && !packSetReadsRecorded()) return last.table;
-  const table = set.memo(TABLE_KEY, tableOf);
-  last = { set, revision, table };
+  if (last !== null && last.epoch === packScopeEpoch.value) return last.table;
+  const table = activePackSet().memo(TABLE_KEY, tableOf);
+  last = packSetReadsRecorded() ? null : { epoch: packScopeEpoch.value, table };
   return table;
 }
 
