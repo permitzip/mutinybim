@@ -2,11 +2,12 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { documentIndex, formScheduleKinds, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
-import { feederTypeRows } from '@permitzip/bim-pack-electrical'
+import { feederCellEdit, feederTypeRows } from '@permitzip/bim-pack-electrical'
 import type { FormScheduleEditors } from '../../schedules/FormScheduleViewer'
 import type { SubmitCommand } from '../../views-sheets/types'
 import type { NewScheduleFormSlot } from '../../schedules/new-schedule-plan'
 import type { NecRules } from '../use-nec-rules'
+import { distributionCell } from './distribution-cell'
 import { electricalFormSlot } from './FormScheduleFields'
 import { isBoundKind, type ScheduleChoice } from './schedule-plan'
 import { ScheduleProperties } from './ScheduleProperties'
@@ -84,6 +85,20 @@ export function useScheduleWorkflow(input: ScheduleWorkflowInput): ScheduleWorkf
   return {
     editors: {
       editTemplate,
+      cell: (snapshot, form, index, col, field) => {
+        if (form.kind === 'panel' || form.kind === 'switchboard') return distributionCell(snapshot, form, index, col)
+        if (form.kind !== 'feeder' || !field) return null
+        const row = feederTypeRows(snapshot.elements)[index]
+        if (!row) return null
+        const edit = feederCellEdit(snapshot.elements, row.mark, field)
+        if (!edit) return null
+        const count = row.feederIds.length
+        return {
+          ...edit,
+          source: JSON.stringify([row.mark, field]),
+          impact: `Feeder type ${row.mark} · Used by ${count} feeder${count === 1 ? '' : 's'}`,
+        }
+      },
       rows: (snapshot, kind) => {
         if (kind !== 'feeder') return null
         // The same cached, mark-sorted rows as evaluateFeeders, before the viewer filters them.
