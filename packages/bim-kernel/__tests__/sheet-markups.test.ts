@@ -19,6 +19,7 @@ import {
   type ModelState,
   type Revision,
 } from "../src/index";
+import { textWidth } from "../src/annotation/text-layout";
 
 function run(model: ModelState, cmd: Command): ModelState {
   const r = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () =>
@@ -38,6 +39,35 @@ function modelWithSheet(): ModelState {
 }
 
 describe("sheet review markups", () => {
+  it("wraps wide PNG glyphs inside the mask and keeps edge labels off their own ink", () => {
+    const paper = { x: 210, y: 297 };
+    let m = modelWithSheet();
+    for (const [id, note, xy] of [
+      ["callout", "WWW WW WWW WW WWW WW WWW WW WWW WW WWW WW WWW", [[207, 45], [191, 45], [161, 72]]],
+      ["corner", "Review at the corner", [[207, 3], [191, 3], [161, 23]]],
+      ["cloud", "Route B around vent", [[180, 165], [205, 165], [205, 189], [180, 189]]],
+    ] as const) {
+      m = run(m, {
+        type: "add_sheet_markup", itemId: id, sheetId: "sheet-m101", points: xy.map(([x, y]) => ({ x, y })),
+        markup: { tool: "marker", color: "#dc2626", widthMm: 1.8, status: id === "callout" ? "addressed" : "open", note, markupKind: id === "corner" ? "callout" : id },
+      });
+      const item = m.elements[id];
+      if (item?.kind !== "drawing_item") throw new Error(id);
+      const label = markupLabel(item, paper)!;
+      const bounds = markupBounds(item)!;
+      expect(label.lines.join(" ")).toBe(note);
+      for (const line of label.lines) {
+        expect(textWidth("regular", line, label.fontSize) + 2 * label.pad).toBeLessThanOrEqual(label.width);
+      }
+      const right = label.at.x + label.width;
+      const bottom = label.at.y + label.height;
+      if (id === "callout") expect(right).toBeCloseTo(paper.x - 2);
+      expect(right).toBeLessThanOrEqual(paper.x - 2);
+      expect(bottom).toBeLessThanOrEqual(paper.y - 2);
+      expect(right <= bounds.min.x || bottom <= bounds.min.y || label.at.x >= bounds.max.x || label.at.y >= bounds.max.y).toBe(true);
+    }
+  });
+
   it("stores felt-tip and highlighter strokes in markupsBySheet separately from CAD itemsByOwner", () => {
     let m = modelWithSheet();
     m = run(m, {

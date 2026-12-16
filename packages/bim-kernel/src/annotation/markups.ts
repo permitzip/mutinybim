@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { textWidth } from "./text-layout";
 import { registerSchemaStep, schemaSteps, type SchemaStep } from "../schema-version/registry";
 import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
@@ -226,7 +227,7 @@ export function smoothStrokeSvgPath(points: readonly Vec2[], closed = false): st
   return segs.join(" ");
 }
 
-/** Shared paper layout. Courier advances 0.6 em in both PDF and SVG. */
+/** Shared paper layout for review ink on the editor, print and raster paths. */
 export interface MarkupLabel {
   readonly at: Vec2;
   readonly width: number;
@@ -246,18 +247,21 @@ export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undef
   const pad = 1.5;
   const fontSize = 3.6;
   const step = 4.5;
+  // Courier has a fixed advance. The PNG renderer maps monospace to
+  // Liberation Sans, where a wide letter can extend well past that advance.
   const advance = fontSize * 0.6;
-  const columns = Math.max(1, Math.min(48, Math.floor((paper.x - 2 * pad - 4) / advance)));
+  const measure = (s: string) => Math.max(s.length * advance, textWidth("regular", s, fontSize));
+  const available = Math.min(48 * advance, paper.x - 2 * pad - 4);
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/)) {
-    if (line && line.length + 1 + word.length > columns) {
+    if (line && measure(line + " " + word) > available) {
       lines.push(line);
       line = "";
     }
     if (line) line += " ";
     for (const ch of word) {
-      if (line.length + ch.length > columns && line) {
+      if (line && measure(line + ch) > available) {
         lines.push(line);
         line = "";
       }
@@ -265,7 +269,7 @@ export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undef
     }
   }
   if (line) lines.push(line);
-  const width = Math.max(...lines.map(l => l.length)) * advance + 2 * pad;
+  const width = Math.max(...lines.map(measure)) + 2 * pad;
   const height = lines.length * step + 2 * pad;
   // Script callouts start at the free shelf end. Other shapes label outside the ink.
   const shelf = item.markup?.markupKind === "callout";
@@ -273,6 +277,12 @@ export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undef
   const left = shelf && first.x < (item.points[1]?.x ?? first.x);
   let x = left ? edge.x - width - 2 : edge.x + 2;
   let y = shelf ? first.y - height - 2 : bounds.min.y;
+  // If the shelf runs out of paper, keep its label above or below the
+  // complete leader, including the wider glow on addressed callouts.
+  if (shelf && (x < 2 || x + width > paper.x - 2)) {
+    const above = bounds.min.y - height - 2;
+    y = above >= 2 ? above : bounds.max.y + 2;
+  }
   // Clamping a right-hand label can hide its own pin. Try the other edges first.
   if (!shelf && x + width > paper.x - 2) {
     const beside = bounds.min.x - width - 2;
