@@ -12,40 +12,64 @@ import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-s
 import { exportScriptRequests } from "../src/scripts/export-files";
 import { localScriptFileExporter } from "../src/local/export-files";
 
-/** Decode the entire exported scene. The importer caps a single part, so for a
- * larger model also check the refusal and read every root in disjoint groups.
- * Only the scene root list changes. Accessors, offsets and binary bytes stay intact. */
-function glbTriangleCount(glb: Uint8Array): number {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  expect(view.getUint32(0, true)).toBe(0x46546c67);
-  expect(view.getUint32(8, true)).toBe(glb.byteLength);
+/**
+ * Decode the writer's flat default scene and check its binary geometry.
+ * A mesh left in the file but absent from the scene is invisible to the viewer.
+ */
+function glbTriangles(file: Uint8Array): { objects: number; vertices: number; triangles: number; badIndices: number; badPositions: number } {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) throw new Error("not a glTF 2 binary file");
+  if (view.getUint32(8, true) !== file.byteLength) throw new Error("the .glb length field doesn't match the file");
   const jsonLength = view.getUint32(12, true);
-  expect(view.getUint32(16, true)).toBe(0x4e4f534a);
-  const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as {
-    scene: number;
+  if (view.getUint32(16, true) !== 0x4e4f534a) throw new Error("the first .glb chunk isn't JSON");
+  const doc = JSON.parse(new TextDecoder().decode(file.subarray(20, 20 + jsonLength))) as {
+    scene?: number;
     scenes: { nodes: number[] }[];
     nodes: { mesh: number }[];
-    accessors: { count: number; min?: number[] }[];
-    meshes: { primitives: { indices?: number; mode?: number; attributes: { POSITION: number } }[] }[];
+    meshes: { primitives: { mode?: number; indices: number; attributes: { POSITION: number } }[] }[];
+    accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; min?: number[] }[];
+    bufferViews: { byteOffset?: number }[];
   };
-  let triangles = 0;
-  for (const mesh of doc.meshes) {
-    for (const prim of mesh.primitives) {
-      expect(prim.mode ?? 4).toBe(4);
-      triangles += (doc.accessors[prim.indices ?? prim.attributes.POSITION]?.count ?? 0) / 3;
-    }
-  }
-  const options = { mmPerUnit: 1000, upAxis: "y" } as const;
-  const scene = doc.scenes[doc.scene];
+  const binStart = 20 + jsonLength + 8;
+  if (view.getUint32(20 + jsonLength + 4, true) !== 0x004e4942) throw new Error("the second .glb chunk isn't binary");
+  const at = (accessor: number) => {
+    const a = doc.accessors[accessor]!;
+    return { ...a, offset: binStart + (doc.bufferViews[a.bufferView]!.byteOffset ?? 0) + (a.byteOffset ?? 0) };
+  };
+  const scene = doc.scenes[doc.scene ?? 0];
   if (!scene) throw new Error("No active scene");
   const roots = scene.nodes;
   expect(roots.map((id) => doc.nodes[id]?.mesh)).toEqual(doc.meshes.map((_, i) => i));
-  if (triangles <= IMPORT_LIMITS.triangles) {
-    expect(readGltf(glb, options).indices.length).toBe(triangles * 3);
-    return triangles;
+  let vertices = 0;
+  let triangles = 0;
+  let badIndices = 0;
+  let badPositions = 0;
+  for (const root of roots) {
+    const mesh = doc.meshes[doc.nodes[root]!.mesh]!;
+    for (const primitive of mesh.primitives) {
+      const index = at(primitive.indices);
+      const position = at(primitive.attributes.POSITION);
+      if ((primitive.mode ?? 4) !== 4 || index.count % 3 !== 0) throw new Error("expected a triangle list");
+      vertices += position.count;
+      triangles += index.count / 3;
+      for (let i = 0; i < index.count; i++) {
+        const v = index.componentType === 5125 ? view.getUint32(index.offset + i * 4, true) : index.componentType === 5123 ? view.getUint16(index.offset + i * 2, true) : view.getUint8(index.offset + i);
+        if (v >= position.count) badIndices += 1;
+      }
+      for (let i = 0; i < position.count * 3; i++) if (!Number.isFinite(view.getFloat32(position.offset + i * 4, true))) badPositions += 1;
+    }
   }
-  expect(() => readGltf(glb, options)).toThrow("more than " + IMPORT_LIMITS.triangles + " triangles");
-  const batch = glb.slice();
+
+  // For an oversized scene, verify the part limit and decode every root
+  // in disjoint groups. The binary data and accessors stay unchanged.
+  const counts = { objects: roots.length, vertices, triangles, badIndices, badPositions };
+  const options = { mmPerUnit: 1000, upAxis: "y" } as const;
+  if (triangles <= IMPORT_LIMITS.triangles) {
+    expect(readGltf(file, options).indices.length).toBe(triangles * 3);
+    return counts;
+  }
+  expect(() => readGltf(file, options)).toThrow("more than " + IMPORT_LIMITS.triangles + " triangles");
+  const batch = file.slice();
   let decoded = 0;
   // The separate demonstration areas can also be more than one part's
   // maximum extent apart. Group nearby meshes using their metre coordinates.
@@ -68,7 +92,7 @@ function glbTriangleCount(glb: Uint8Array): number {
     decoded += readGltf(batch, options).indices.length;
   }
   expect(decoded).toBe(triangles * 3);
-  return decoded / 3;
+  return counts;
 }
 
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
@@ -166,10 +190,15 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
       expect(glbFull.mime).toBe("model/gltf-binary");
       expect(glbFull.sizeBytes).toBeGreaterThan(glbSingle.sizeBytes);
       const fullGlbBytes = new Uint8Array(await readFile(glbFull.filePath!));
+      // The whole building is read as the file it is. `readGltf` reads one part's body and refuses more than
+      // IMPORT_LIMITS.triangles, which the Showcase model reached (299,998 of 300,000 before #1116 added a sheet).
+      const full = glbTriangles(fullGlbBytes);
+      expect(glbFull.metadata?.counts).toMatchObject({ objects: full.objects, vertices: full.vertices, triangles: full.triangles });
+      expect(full.triangles).toBeGreaterThan(parsedGlb.indices.length / 3);
+      expect(full.triangles).toBeGreaterThan(IMPORT_LIMITS.triangles / 2);
+      expect(full.badIndices).toBe(0);
+      expect(full.badPositions).toBe(0);
       expect(() => readGltf(fullGlbBytes.subarray(0, -1), { mmPerUnit: 1000, upAxis: "y" })).toThrow("cut short");
-      const fullTriangles = glbTriangleCount(fullGlbBytes);
-      expect(fullTriangles).toBeGreaterThan(parsedGlb.indices.length / 3);
-      expect(fullTriangles).toBeGreaterThan(100_000);
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }

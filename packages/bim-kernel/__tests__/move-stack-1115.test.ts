@@ -266,7 +266,7 @@ describe("a lateral's takeoff follows its sloped trunk (#1115)", () => {
 
     it("a slide past the drain's end, in the kernel's own words", () => {
       expect(refusal(before, { type: "move_elements", ids: WHOLE, delta: { x: -12 * FT, y: 0 } })).toBe(
-        "The Combination wye & 1/8 bend (3\" PVC) needs 0'-9 1/2\" of straight 4\" PVC sanitary pipe; it runs into the fitting at the end. Slide it along",
+        "The Combination wye & 1/8 bend (3\" PVC) needs 0'-9 1/2\" of straight 4\" PVC sanitary pipe; it runs into the fitting at the start. Slide it (lat-f2) at least 2'-4 3/4\" toward the end of the pipe (to 0'-4 3/4\" from its start)",
       );
     });
   });
@@ -319,7 +319,7 @@ describe("edges a reviewer asked to pin (#1115)", () => {
 
   it("a move toward the drain that leaves the lateral shorter than a straight piece is refused, naming the length", () => {
     expect(refusal(before, { type: "move_elements", ids: WHOLE, delta: { x: 0, y: -5.9 * FT } })).toBe(
-      "3\" PVC sanitary pipe would be 0'-1 3/16\" long, shorter than the 0'-5 15/16\" minimum straight piece",
+      "3\" PVC sanitary pipe would be 0'-1 3/16\" long, shorter than the 0'-3 1/2\" minimum straight piece",
     );
   });
 
@@ -330,11 +330,11 @@ describe("edges a reviewer asked to pin (#1115)", () => {
   });
 
   it("a slide upstream that raises the lateral by more than the foot piece can give is refused, and a shorter one is not", () => {
-    // The foot piece is 300 mm. 30 ft upstream raises the lateral 7 1/2 in., leaving it under a straight piece's minimum.
+    // The foot piece is 300 mm. 30 ft upstream raises the lateral 7 1/2 in., leaving less room than its two fittings require.
     const m = angledModel(0, 60, 300);
     const ids = [...collectRiserElements(m.elements, "stk-s1" as never).elementIds];
     expect(refusal(m, { type: "move_elements", ids, delta: { x: -30 * FT, y: 0 } })).toBe(
-      "3\" PVC sanitary pipe would be 0'-4 5/16\" long, shorter than the 0'-5 15/16\" minimum straight piece",
+      "3\" PVC sanitary pipe would be 0'-4 5/16\" long, but the fittings at its ends need 0'-10 5/16\"; make it longer or choose tighter fittings",
     );
     const ok = apply(m, [{ type: "move_elements", ids, delta: { x: -10 * FT, y: 0 } }]);
     expect(seg(ok, "lat-s2").end.z - seg(ok, "lat-s2").start.z).toBeCloseTo(300 - 10 * 0.25 * IN, 2);
