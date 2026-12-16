@@ -160,7 +160,8 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
 
   it("lands every showcase beam with its section, its top and its bottom where they were", () => {
     const showcase = createShowcaseDemoModel("beam-height-showcase");
-    const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam");
+    // The campus's steel framing; the sloped precast ramp on S-202 (#1208) is not steel.
+    const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId === "struct.beam_steel");
     expect(originals).toHaveLength(72);
     const { back, after, of } = landed(showcase, exported(showcase));
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });

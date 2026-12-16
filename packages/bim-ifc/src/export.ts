@@ -22,6 +22,7 @@ import {
   columnVerticalSpan,
   wallBaseAtMm,
   flatSlabTopOffsetMm,
+  slabTop,
   fittingBody,
   fittingMesh,
   flexPoints,
@@ -1238,8 +1239,17 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       product = writeElement(el, cls, el.wallType || null, null, placement, geo.strip(Math.hypot(dx, dy), el.thickness, el.height));
       if (cls.typeEntity && el.wallType && !elementTypeOf(els, el)) writeType(`wall:${el.wallType}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
     } else if (el.kind === "slab") {
-      const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: flatSlabTopOffsetMm(el) }));
-      product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, el.placement?.kind === "area" ? el.placement.holes : undefined));
+      const plane = slabTop(el);
+      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
+      if (plane.tilt) {
+        // A sloped floor (a ramp): its sloped underside pushed straight up, as a pitched roof's block is; measured in its storey's frame.
+        if (holes && holes.length > 0) warn(`${el.id}: a sloped floor's holes are left out of its IFC body`);
+        const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }));
+        product = writeElement(el, cls, null, null, placement, geo.blocks([{ outline: el.outline, z0: plane.topMm - el.thickness, z1: plane.topMm, tilt0: plane.tilt, tilt1: plane.tilt }]));
+      } else {
+        const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: flatSlabTopOffsetMm(el) }));
+        product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, holes));
+      }
     } else if (el.kind === "opening") {
       // Turned with its host and boxed through it, from its sill to its head, so a reader sees the door's own shape.
       const hostEl = els[el.hostId];

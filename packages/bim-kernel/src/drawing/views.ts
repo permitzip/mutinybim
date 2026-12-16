@@ -99,7 +99,7 @@ import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
-import { flatSlabTopOffsetMm } from "../placement/slab-top";
+import { slabSlopeGradient, slabTopAt } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
@@ -266,6 +266,32 @@ function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], f
 interface RunLineMeta {
   readonly group: string;
   readonly elevationMm: number;
+}
+
+/** A sloped floor's plan arrow: from its middle uphill, with "UP" and the grade (a ramp's 5.0%). Sized on paper, kept inside the outline's extent. */
+function drawSlabSlopeArrow(p: Painter, outline: readonly Vec2[], gradient: Vec2, tone: Tone): void {
+  const rise = Math.hypot(gradient.x, gradient.y);
+  if (!(rise > 0)) return;
+  const u = { x: gradient.x / rise, y: gradient.y / rise };
+  const n = { x: -u.y, y: u.x };
+  const c = centroidOf(outline);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const q of outline) {
+    const s = (q.x - c.x) * u.x + (q.y - c.y) * u.y;
+    if (s < lo) lo = s;
+    if (s > hi) hi = s;
+  }
+  const half = Math.min(12 * p.scale, Math.max(0, Math.min(-lo, hi)) * 0.8);
+  if (!(half > 0)) return;
+  const tail = { x: c.x - u.x * half, y: c.y - u.y * half };
+  const tip = { x: c.x + u.x * half, y: c.y + u.y * half };
+  const head = Math.min(2 * p.scale, half / 2);
+  lineIn(p, tail, tip, "thin", tone);
+  lineIn(p, { x: tip.x - u.x * head + n.x * head * 0.5, y: tip.y - u.y * head + n.y * head * 0.5 }, tip, "thin", tone);
+  lineIn(p, { x: tip.x - u.x * head - n.x * head * 0.5, y: tip.y - u.y * head - n.y * head * 0.5 }, tip, "thin", tone);
+  const label = { x: c.x + n.x * 2.5 * p.scale, y: c.y + n.y * 2.5 * p.scale };
+  textIn(p, label, `UP ${(Math.round(rise * 1000) / 10).toFixed(1)}%`, 2.5, "middle", tone, { mask: true });
 }
 
 function lineIn(p: Painter, a: Vec2, b: Vec2, pen: Pen, tone: Tone, explicitDash?: readonly number[], runMeta?: RunLineMeta): void {
@@ -1394,6 +1420,8 @@ function drawPlan(
               if (hole.length >= 3) polygonIn(p, hole, "thin", tone, p.dash);
             }
           }
+          const gradient = slabSlopeGradient(el);
+          if (gradient) drawSlabSlopeArrow(p, el.outline, gradient, tone);
         }
         break;
       }
@@ -2154,9 +2182,13 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     const shown = shownAs(el);
     if (!shown.visible) continue;
     if (el.kind === "slab") {
-      const top = ownFloor(model, el, floor) + flatSlabTopOffsetMm(el);
+      // A sloped floor (a ramp) cuts as a sloped band: its top is read from the one plane at each end of the cut.
+      const slabFloor = ownFloor(model, el, floor);
+      const topAt = (s: number): number => slabFloor + slabTopAt(el, add(cut.start, scale(axis, s)));
       for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end)) {
-        slabCuts.push({ poly: [{ x: s0, y: top - el.thickness }, { x: s1, y: top - el.thickness }, { x: s1, y: top }, { x: s0, y: top }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
+        const t0 = topAt(s0);
+        const t1 = topAt(s1);
+        slabCuts.push({ poly: [{ x: s0, y: t0 - el.thickness }, { x: s1, y: t1 - el.thickness }, { x: s1, y: t1 }, { x: s0, y: t0 }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       }
       continue;
     }

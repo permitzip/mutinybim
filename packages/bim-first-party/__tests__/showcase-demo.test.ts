@@ -717,6 +717,7 @@ describe("createShowcaseDemoModel", () => {
       "S-102",
       "S-151",
       "S-201",
+      "S-202",
       "S-301",
     ]);
 
@@ -1008,8 +1009,12 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
-    expect(lp.unsupportedBeamEnds).toEqual([]);
-    expect(lp.problems).toEqual([]);
+    // The campus frame bears on columns everywhere. The S-202 ramp (#1208) shows sloped framing only: its supports aren't modeled, and the walk says so.
+    expect(lp.unsupportedBeamEnds.filter((u) => !u.beamId.startsWith("ramp-"))).toEqual([]);
+    expect(new Set(lp.unsupportedBeamEnds.map((u) => u.beamId))).toEqual(new Set(["ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"]));
+    // Precast members have no steel catalogue section, so the walk names the ramp's four and counts no self-weight for them.
+    expect(lp.problems.filter((p) => !/^(DT-R\d|SP-[SN])'s section/.test(p))).toEqual([]);
+    expect(lp.problems).toHaveLength(4);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.length).toBe(48);
     expect(lp.footings.length).toBe(39);
