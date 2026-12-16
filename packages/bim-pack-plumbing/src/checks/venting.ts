@@ -398,20 +398,7 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
     const ventEnds = ventEndsOf(els);
     const found = new Set<number>();
     for (const f of fixtures) for (const at of ventEnds.byPart.get(f.id) ?? []) found.add(at);
-    for (const bs of branchSegs) {
-      const bz = worldZ(els, bs.levelId, bs.start.z);
-      const ax = bs.end.x - bs.start.x;
-      const ay = bs.end.y - bs.start.y;
-      const l2 = ax * ax + ay * ay;
-      if (l2 < 1) continue;
-      for (const p of ventEndsNear(ventEnds, Math.min(bs.start.x, bs.end.x), Math.min(bs.start.y, bs.end.y), Math.max(bs.start.x, bs.end.x), Math.max(bs.start.y, bs.end.y), 600)) {
-        if (found.has(p.at) || Math.abs(p.z - bz) > 600) continue;
-        const t = Math.max(0, Math.min(1, ((p.x - bs.start.x) * ax + (p.y - bs.start.y) * ay) / l2));
-        const px = bs.start.x + t * ax;
-        const py = bs.start.y + t * ay;
-        if (Math.hypot(p.x - px, p.y - py) <= 600) found.add(p.at);
-      }
-    }
+    for (const at of ventEndsAtBranch(els, branchSegs)) found.add(at);
     // In model order, as a scan of every pipe would add them.
     for (const at of [...found].sort((a, b) => a - b)) {
       const seg = ventEnds.segs[at] as RunSegment;
@@ -836,18 +823,44 @@ function stackVentsOf(els: Elements, ids: ReadonlySet<string>, stackSegs: readon
   return out;
 }
 
+/** How near (mm, in plan and in height) a vent pipe's end must be to a horizontal branch to vent it, as a branch or circuit vent. */
+const BRANCH_VENT_REACH_MM = 600;
+
+/**
+ * The vent pipes (places in the vent-end index) with an end on a horizontal drainage branch: within
+ * BRANCH_VENT_REACH_MM of one of its segments in plan and of its height. The circuit check finds a
+ * battery's vents this way, and the stack check credits a circuit or island declaration by the same test.
+ */
+function ventEndsAtBranch(els: Elements, branchSegs: readonly RunSegment[]): Set<number> {
+  const ventEnds = ventEndsOf(els);
+  const found = new Set<number>();
+  for (const bs of branchSegs) {
+    const bz = worldZ(els, bs.levelId, bs.start.z);
+    const ax = bs.end.x - bs.start.x;
+    const ay = bs.end.y - bs.start.y;
+    const l2 = ax * ax + ay * ay;
+    if (l2 < 1) continue;
+    for (const p of ventEndsNear(ventEnds, Math.min(bs.start.x, bs.end.x), Math.min(bs.start.y, bs.end.y), Math.max(bs.start.x, bs.end.x), Math.max(bs.start.y, bs.end.y), BRANCH_VENT_REACH_MM)) {
+      if (found.has(p.at) || Math.abs(p.z - bz) > BRANCH_VENT_REACH_MM) continue;
+      const t = Math.max(0, Math.min(1, ((p.x - bs.start.x) * ax + (p.y - bs.start.y) * ay) / l2));
+      if (Math.hypot(p.x - (bs.start.x + t * ax), p.y - (bs.start.y + t * ay)) <= BRANCH_VENT_REACH_MM) found.add(p.at);
+    }
+  }
+  return found;
+}
+
 /**
  * A fixture draining into a stack is vented apart from the stack's own vent: by its own vent or air
  * admittance valve (IPC 918), by a vent on its branch before the branch reaches the stack (branch
  * or circuit vent, IPC 914), by a horizontal wet vent from a dry-vented lavatory on the same branch and
- * level (IPC 912), or by a declared circuit or island method.
+ * level (IPC 912). A declared circuit or island method counts only with a vent on its branch: a vent
+ * pipe joined to it, or one whose end stands on it as the circuit check reads a circuit vent (IPC 914.2 / 916).
  */
 function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: ReadonlySet<string>): boolean {
   if (fixtureHasOwnVent(els, part, true)) return true;
+  // A declared method is no vent by itself (#1166 review): a circuit or island fixture needs a vent on its
+  // branch. Where a circuit vent sits along the battery (IPC 914.2) is the circuit check's to judge.
   const method = partVentMethod(els, part);
-  // Only declarations handled by the circuit and island checks count on their own.
-  // Free text such as "TBD" must still go through the physical vent checks below.
-  if (method === "circuit" || method === "island") return true;
   const def = partDefOf(els, part);
   if (!def) return false;
   const seeds: string[] = [];
@@ -859,6 +872,7 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
   const seen = new Set<string>([part.id, ...stackIds, ...seeds]);
   const queue = seeds.filter((id) => !stackIds.has(id));
   const branchFixtures: PartInstance[] = [];
+  const horizontalBranch: RunSegment[] = [];
   while (queue.length > 0) {
     const node = queue.shift() as string;
     const hash = node.indexOf("#");
@@ -874,6 +888,7 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
       const drain: boolean = isDrainSegment(els, el);
       if (!drain) continue;
       if (isVertical(el) && Math.abs(worldZ(els, el.levelId, el.end.z) - worldZ(els, el.levelId, el.start.z)) >= STACK_MIN_RISE_MM) continue;
+      if (!isVertical(el)) horizontalBranch.push(el);
     } else if (el?.kind !== "run_fitting") {
       continue;
     }
@@ -883,6 +898,7 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
       queue.push(nb);
     }
   }
+  if ((method === "circuit" || method === "island") && ventEndsAtBranch(els, horizontalBranch).size > 0) return true;
   if (!BATHROOM_GROUP_WET_VENT_RE.test(readPartText(def, part))) return false;
   return branchFixtures.some((other) => {
     if (other.levelId !== part.levelId || !fixtureHasOwnVent(els, other)) return false;
