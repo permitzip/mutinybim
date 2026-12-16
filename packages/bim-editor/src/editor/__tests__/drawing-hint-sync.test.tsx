@@ -7,13 +7,13 @@
 import '@testing-library/jest-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { asElementId, type SourceCandidates } from '@permitzip/bim-kernel'
 import { EditorHostProvider } from '../../host'
 import { createLocalEditorHost } from '../../host/local'
 import { PlanConnectGrip } from '../connect-grip/PlanConnectGrip'
-import { useDedupedHint } from '../view-input/use-deduped-hint'
+import { useDedupedHint, useHintRef } from '../view-input/use-deduped-hint'
 
 const ANSWER: SourceCandidates = {
   sourceWord: 'run',
@@ -29,7 +29,7 @@ function Harness({ sink }: { readonly sink: (msg: string | null) => void }) {
   const [hovered, setHovered] = useState(false)
   const [tool, setTool] = useState<'select' | 'route'>('select')
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
-  const emitHint = useDedupedHint(sink, tool, selectedIds)
+  const { emitHint, hoverHint } = useDedupedHint(sink, tool, selectedIds)
 
   return (
     <EditorHostProvider host={host}>
@@ -38,7 +38,7 @@ function Harness({ sink }: { readonly sink: (msg: string | null) => void }) {
           type="button"
           onClick={() => {
             setHovered(true)
-            emitHint('Click to select it.')
+            hoverHint('Click to select it.')
           }}
         >
           hover-part
@@ -52,6 +52,9 @@ function Harness({ sink }: { readonly sink: (msg: string | null) => void }) {
         <button type="button" onClick={() => setTool('route')}>
           switch-tool
         </button>
+        <button type="button" onClick={() => emitHint(null)}>
+          hide
+        </button>
         <svg>
           {hovered && (
             <PlanConnectGrip
@@ -64,6 +67,7 @@ function Harness({ sink }: { readonly sink: (msg: string | null) => void }) {
               outlineOf={() => null}
               onDrop={() => null}
               hint={emitHint}
+              firstUseHint={hoverHint}
             />
           )}
         </svg>
@@ -133,6 +137,57 @@ describe('useDedupedHint + PlanConnectGrip synchronization', () => {
     })
     expect(emitted.length).toBe(countBeforeClear + 1)
     expect(emitted[emitted.length - 1]).toBe('Click to select it.')
+  })
+
+  it.each(['select-duct', 'switch-tool'])('forwards the first hide after %s and deduplicates later hides', (change) => {
+    const sink = jest.fn()
+    render(<Harness sink={sink} />)
+    fireEvent.click(screen.getByText('hover-part'))
+    expect(sink).toHaveBeenLastCalledWith('Drag the + to a run')
+    fireEvent.click(screen.getByText(change))
+    sink.mockClear()
+    fireEvent.click(screen.getByText('hide'))
+    fireEvent.click(screen.getByText('hide'))
+    expect(sink.mock.calls).toEqual([[null]])
+  })
+
+  it('forwards the same message to a replacement host', () => {
+    const first = jest.fn()
+    const next = jest.fn()
+    const { rerender } = render(<Harness sink={first} />)
+    fireEvent.click(screen.getByText('hover-part'))
+    expect(first).toHaveBeenLastCalledWith('Drag the + to a run')
+    rerender(<Harness sink={next} />)
+    expect(next).toHaveBeenCalledWith('Drag the + to a run')
+  })
+
+  it('resumes after a host clear and only hides the current hover, preserving a newer host result', () => {
+    const ids: string[] = []
+    const sink = jest.fn()
+    const { result, rerender } = renderHook(({ text }: { text: string | null }) => {
+      const shared = useHintRef(text)
+      return useDedupedHint(sink, 'select', ids, shared)
+    }, { initialProps: { text: null as string | null } })
+    const { hoverHint, clearHoverHint, emitHint } = result.current
+    act(() => hoverHint('Continue from this end'))
+    rerender({ text: 'Continue from this end' })
+    act(() => hoverHint('Continue from this end'))
+    expect(sink).toHaveBeenCalledTimes(1)
+    rerender({ text: null })
+    act(() => hoverHint('Continue from this end'))
+    expect(sink).toHaveBeenCalledTimes(2)
+    rerender({ text: 'Saved by another layer' })
+    act(() => clearHoverHint())
+    expect(sink).toHaveBeenCalledTimes(2)
+    act(() => {
+      hoverHint('Continue from this end')
+      clearHoverHint()
+      clearHoverHint()
+      emitHint('Connection cancelled')
+      clearHoverHint()
+    })
+    expect(sink.mock.calls.slice(2)).toEqual([['Continue from this end'], [null], ['Connection cancelled']])
+    expect(result.current.hoverHint).toBe(hoverHint)
   })
 
   it('routes every hint write in ModelDrawingLayer through emitHint (no direct bridge.hint bypass)', () => {

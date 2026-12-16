@@ -507,7 +507,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   const latestToolHoverRef = useRef<(p: Vec2, free: boolean) => void>(() => {})
   const trimAlignRef = useRef<TrimExtendSession | AlignSession | null>(null)
   const [trimAlignPrimaryId, setTrimAlignPrimaryId] = useState<string | null>(null)
-  const emitHint = useDedupedHint(bridge.hint, bridge.tool, bridge.selectedIds)
+  const { emitHint, hoverHint, clearHoverHint } = useDedupedHint(bridge.hint, bridge.tool, bridge.selectedIds, bridge.hintRef)
   useEffect(() => {
     return () => {
       if (runDragRafRef.current !== null) cancelAnimationFrame(runDragRafRef.current)
@@ -788,7 +788,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverMark(null)
         setHoverJoin(vh.join)
-        emitHint(`${vh.join.kind === 'switch_leg' ? vh.join.name : `Circuit ${vh.join.name}`}: drag spline vertex to reshape, right-click to add or remove vertices.`)
+        hoverHint(`${vh.join.kind === 'switch_leg' ? vh.join.name : `Circuit ${vh.join.name}`}: drag spline vertex to reshape, right-click to add or remove vertices.`)
         return
       }
       const hr = homeRunAt(p)
@@ -798,7 +798,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverJoin(null)
         setHoverMark(null)
         setHoverHomeRun(hr)
-        emitHint(
+        hoverHint(
           hr.part === 'tip'
             ? `Home run ${hr.homeRun.name}: drag tip to aim or resize arrow; right-click to reset.`
             : `Home run label ${hr.homeRun.label}: drag to move label; right-click to reset.`,
@@ -813,7 +813,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverMark(null)
         setHoverSwitchLabel(sw)
-        emitHint(`Switch leg "${sw.text}": drag to reposition letter; right-click to reset.`)
+        hoverHint(`Switch leg "${sw.text}": drag to reposition letter; right-click to reset.`)
         return
       }
       const mark = autoMarkAt(p)
@@ -824,7 +824,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverSwitchLabel(null)
         setHoverMark(mark)
-        emitHint(`Mark ${mark.text}: drag to reposition as a movable tag (pull away for a leader).`)
+        hoverHint(`Mark ${mark.text}: drag to reposition as a movable tag (pull away for a leader).`)
         return
       }
     }
@@ -841,7 +841,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       const hint = bridge.hover(id)
       setHoverJoin(null)
       setHoverHomeRun(null)
-      emitHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
+      hoverHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
       setHover(sameStack && idx > 0 && id ? [id] : (bridge.highlighted() ?? (id ? [id] : null)))
       return
     }
@@ -852,7 +852,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         bridge.hover(null)
         setHoverJoin(null)
         setHoverHomeRun(hr)
-        emitHint(`Home run ${hr.homeRun.name}: drag tip to aim/resize, drag shaft to curve, drag label to move; right-click to reset.`)
+        hoverHint(`Home run ${hr.homeRun.name}: drag tip to aim/resize, drag shaft to curve, drag label to move; right-click to reset.`)
         setHover(null)
         return
       }
@@ -861,7 +861,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         bridge.hover(null)
         setHoverHomeRun(null)
         setHoverJoin(join)
-        emitHint(`${join.kind === 'switch_leg' ? join.name : `Circuit ${join.name}`}: drag to bend, right-click to insert/remove spline vertices or flip arc.`)
+        hoverHint(`${join.kind === 'switch_leg' ? join.name : `Circuit ${join.name}`}: drag to bend, right-click to insert/remove spline vertices or flip arc.`)
         setHover(null)
         return
       }
@@ -869,7 +869,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     const hint = bridge.hover(id)
     setHoverHomeRun(null)
     setHoverJoin(null)
-    emitHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
+    hoverHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
     setHover(sameStack && idx > 0 && id ? [id] : (bridge.highlighted() ?? (id ? [id] : null)))
   }
 
@@ -1513,7 +1513,27 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   const gripDrop = (d: GripDrop): string | null => submitGripDrop(model, d, newElementId('lnk'), bridge.submit)
 
   return (
-    <g data-testid="model-drawing-layer" data-view-id={view.view.id} data-pickable={index.footprints.size}>
+    <g
+      data-testid="model-drawing-layer"
+      data-view-id={view.view.id}
+      data-pickable={index.footprints.size}
+      // The hit rectangle and the grip are siblings. Crossing onto the grip stays inside this drawing.
+      onPointerLeave={() => {
+        pointerAt.current = null
+        if (toolHoverRafRef.current !== null) {
+          cancelAnimationFrame(toolHoverRafRef.current)
+          toolHoverRafRef.current = null
+        }
+        pendingToolHoverRef.current = null
+        if (drag) return
+        clearHoverHint()
+        bridge.hover(null)
+        setHover(null)
+        setHoverJoin(null)
+        setHoverHomeRun(null)
+        setHoverMark(null)
+      }}
+    >
       <defs>
         <clipPath id={clipId}>
           <rect x={r.min.x} y={r.min.y} width={r.max.x - r.min.x} height={r.max.y - r.min.y} />
@@ -1847,20 +1867,6 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           if (drag?.kind === 'run') bridge.runDrag.end(false)
           setDrag(null)
         }}
-        onPointerLeave={() => {
-          pointerAt.current = null
-          if (toolHoverRafRef.current !== null) {
-            cancelAnimationFrame(toolHoverRafRef.current)
-            toolHoverRafRef.current = null
-          }
-          pendingToolHoverRef.current = null
-          if (drag) return
-          bridge.hover(null)
-          setHover(null)
-          setHoverJoin(null)
-          setHoverHomeRun(null)
-          setHoverMark(null)
-        }}
         data-testid="model-drawing-hit"
       >
         <title>{`${view.view.name}: click to select, drag devices by their symbol, drag any mark to reposition as a tag, drag wires or home run tips/labels to reshape, right-click wires for spline vertices.`}</title>
@@ -1877,7 +1883,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         />
       )}
       {bridge.canEdit && bridge.plus && !drag && !routing && (
-        <DrawingPlusSpots model={model} view={view} selectedIds={bridge.selectedIds} serverFeatures={bridge.serverFeatures ?? []} paperMmPerPx={paperMmPerPx} onPick={bridge.plus} hint={emitHint} />
+        <DrawingPlusSpots model={model} view={view} selectedIds={bridge.selectedIds} serverFeatures={bridge.serverFeatures ?? []} paperMmPerPx={paperMmPerPx} onPick={bridge.plus} hint={hoverHint} />
       )}
       {(() => {
         // Printed-plan Revit-style wall end grips when 1 editable wall is selected on a floor plan.
@@ -1996,6 +2002,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
             outlineOf={(id) => outlineOnPaper(index, view, id)}
             onDrop={gripDrop}
             hint={emitHint}
+            firstUseHint={hoverHint}
           />
         </Suspense>
       )}
