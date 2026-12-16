@@ -79,6 +79,40 @@ test('one save edits a shared mark while preserving individual overrides, below 
   expect(printed()).not.toContainEqual(expect.stringContaining('350'))
 })
 
+test('an uncatalogued two-pole feeder prints the same three conductors before and after saving its type', async () => {
+  const b = referenceDistribution()
+  b.place('p1', 'panel480single', { panel_name: 'P1' })
+  b.ok({ type: 'create_service_link', linkId: 'f-p1', sourceId: 'mdp', positions: [7, 9], members: [{ elementId: 'p1' }],
+    electrical: { feederType: 'F100S', ratingA: 100, conductors: type.conductors } })
+  await open(b)
+  b.ok({ type: 'create_sheet', sheetId: 'sheet', number: 'E-1', name: 'Distribution' })
+  b.ok({ type: 'place_viewport', viewportId: 'vp', sheetId: 'sheet', viewId: 'view', center: { x: 300, y: 250 } })
+  const checkCount = () => {
+    expect(row('F100S').getByText(/3#4\/0/)).toBeVisible()
+    const printed = buildSheetSceneFor(b.head, 'sheet', { projectName: 'Sample' }).primitives
+    expect(printed.some(p => p.kind === 'text' && p.text.includes('3#4/0'))).toBe(true)
+  }
+  checkCount()
+  fireEvent.click(screen.getByText('Create feeder type F100S'))
+  expect(screen.getByLabelText('Poles')).toHaveTextContent('2')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F100S')?.poles).toBe(2)
+  checkCount()
+})
+
+test('a mark shared by two- and three-pole feeders requires an explicit pole choice', async () => {
+  const b = referenceDistribution()
+  b.place('p1', 'panel480single', { panel_name: 'P1' })
+  const electrical = { feederType: 'TEMP', ratingA: 100, conductors: type.conductors }
+  b.ok({ type: 'create_service_link', linkId: 'f-p1', sourceId: 'mdp', positions: [7, 9], members: [{ elementId: 'p1' }], electrical })
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical })
+  await open(b)
+  expect(row('TEMP').getByText('Check feeder poles')).toBeVisible()
+  fireEvent.click(screen.getByText('Create feeder type TEMP'))
+  expect(screen.getByText(/missing or conflicting pole counts/)).toBeVisible()
+  expect(screen.getByTestId('ft-save')).toBeDisabled()
+})
+
 test('a filtered single-feeder row with no mark column opens its own custom raceway', async () => {
   const b = referenceDistribution()
   const entry = { ...type, conduit: { type: 'Custom', tradeSize: '2' } }

@@ -206,6 +206,16 @@ describe("feeder types", () => {
     expect(feederTypeByMark(b.head.elements, "F225A")).toBeNull();
   });
 
+  it("counts the actual breaker poles for a mark without a catalog entry and flags mixed poles", () => {
+    const b = referenceDistribution();
+    b.place("p1", "panel480single", { panel_name: "P1" });
+    b.ok({ type: "create_service_link", linkId: "f-p1", sourceId: "mdp", positions: [7, 9], members: [{ elementId: "p1" }],
+      electrical: { feederType: "TEMP", conductors: F225.conductors } });
+    expect(feederTypeField(b.head.elements, "TEMP", "conductors").text).toBe("3#4/0, #4 G");
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "temp", conductors: F225.conductors } });
+    expect(feederTypeField(b.head.elements, "TEMP", "conductors").text).toBe("Check feeder poles");
+  });
+
   it("prints the saved pole count plus the same-size neutral in a feeder schedule", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });

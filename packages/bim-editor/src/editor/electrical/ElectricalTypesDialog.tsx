@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { PERMITZIP_DESIGN_CRITERIA, type NecEdition } from '@permitzip/bim-calc'
-import { proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, feederPolesFor, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
+import { proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
 import { ELECTRICAL_LOAD_CLASSES, connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ElectricalLoadClass, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -244,12 +244,11 @@ function formFromLinks(model: ModelState, mark: string): typeof EMPTY_FT {
   const row = feederTypeByMark(model.elements, mark)
   const first = row?.feederIds[0]
   const link = first ? model.elements[first] : null
-  if (link?.kind !== 'service_link') return { ...EMPTY_FT, mark }
-  const member = link.members[0]
-  const poles = member && feederPolesFor(model.elements, member.elementId)
+  if (!row || link?.kind !== 'service_link') return { ...EMPTY_FT, mark }
+  const poles = feederRowPoles(model.elements, row)
   return {
-    ...EMPTY_FT, mark, ...row?.conductors, sets: String(row?.conductors?.sets ?? 1),
-    ratingA: String(link.electrical?.ratingA ?? ''), poles: String(poles ?? EMPTY_FT.poles),
+    ...EMPTY_FT, mark, ...row.conductors, sets: String(row.conductors?.sets ?? 1),
+    ratingA: String(link.electrical?.ratingA ?? ''), poles: String(poles ?? ''),
   }
 }
 
@@ -318,7 +317,8 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
     setForm(EMPTY_FT)
     onSaved?.()
   }
-  const saveBlocked = editBlocked ?? duplicate ?? (form.mark.trim() === '' ? 'Give it a mark (F225).' : form.phaseSize.trim() === '' ? 'Give the phase conductor size (4/0), or size it from a panel.' : null)
+  const poleWarning = form.poles === '' ? 'Check feeder poles. The linked feeders have missing or conflicting pole counts. Choose a pole count before saving.' : null
+  const saveBlocked = editBlocked ?? duplicate ?? poleWarning ?? (form.mark.trim() === '' ? 'Give it a mark (F225).' : form.phaseSize.trim() === '' ? 'Give the phase conductor size (4/0), or size it from a panel.' : null)
   return (
     <div className="flex flex-col gap-3">
       {initialMark === undefined && records.length > 0 && (
@@ -380,6 +380,7 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
           {count} {count === 1 ? 'feeder uses' : 'feeders use'} {sourceMark}. Individual conductor overrides are kept.
         </FieldDescription>
       )}
+      {poleWarning && <FieldDescription role="alert">{poleWarning}</FieldDescription>}
       {sizing && <FieldDescription data-testid="ft-sizing">{sizing}</FieldDescription>}
       <FieldGroup className="grid grid-cols-4 gap-2">
         <TextField id="ft-mark" label="Mark" value={form.mark} placeholder="F225" onChange={(v) => set({ mark: v })} />
