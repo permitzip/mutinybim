@@ -1880,7 +1880,9 @@ export default defineScript({
     const moved = "Move this diffuser clear of the light fixture.";
     markups.add(ctx, sheet, { id: "note-x-1", points: [{ x: 120, y: 120 }, { x: 140, y: 140 }], note: moved });
     markups.add(ctx, sheet, { id: "note-x-2", points: [{ x: 140, y: 120 }, { x: 120, y: 140 }], note: moved });
-    // A callout: its words sit on the shelf end of the leader.
+    // The shelf would cover the drawing note. The label moves and keeps its tip.
+    ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "grille-note", at: { x: 306, y: 175 },
+      width: 100, paragraphs: [{ runs: [{ text: "Grille G-01" }] }] });
     markups.callout(ctx, sheet, { id: "note-callout", at: { x: 260, y: 200 }, text: "Tag this grille so it can be scheduled." });
     // A circle and an arrow drawn with no words yet.
     markups.add(ctx, sheet, { id: "note-bare-circle", points: [{ x: 170, y: 126 }, { x: 180, y: 120 }, { x: 190, y: 126 }, { x: 190, y: 136 }, { x: 180, y: 142 }, { x: 170, y: 136 }], smartShape: "circle" });
@@ -2577,6 +2579,55 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Service runs
+
+Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.
+
+Run it: `npm run example -- service-runs --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/service-runs.ts`](../../packages/bim-script/examples/service-runs.ts).
+
+```ts
+/**
+ * Run npm run example -- service-runs --showcase on a disposable Showcase.
+ * Inspect first, then preview clearing or restoring the overhead EMT span.
+ * No drops, complete route, fill or code compliance are inferred.
+ */
+import { defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Feeder assignment", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Inspect assigned segments" },
+        { value: "clear", label: "Clear the HP-1 assignment" },
+        { value: "restore", label: "Assign the HP-1 span" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const feeder = "fdr-hp1";
+    const segment = "hp1-raceway-s1";
+    if (!ctx.model.find(feeder) || !ctx.model.find(segment) || !ctx.model.find("fdr-t1")) {
+      if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
+      ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
+      return;
+    }
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
+    ctx.report("Assigned spans only", {
+      hp1: routes.serviceRuns(ctx, feeder),
+      transformer: routes.serviceRuns(ctx, "fdr-t1"),
+    });
   },
 });
 ```
