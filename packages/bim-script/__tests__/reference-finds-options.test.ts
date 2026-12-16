@@ -20,6 +20,15 @@ const optionsOf =(hits: readonly ReferenceHit[], name: string) => {
 describe("reference-finds-options", () => {
   beforeAll(() => installFirstPartyAddOns());
 
+  it.each([
+    ["edit feeder type", "feeder-schedule"],
+    ["feet and inches", "units.parse"],
+    ["grouped numbers", "grouped-lengths"],
+    ["window schedule", "documents.scheduleRows"],
+  ])('"%s" finds %s in the first three results', (query, target) => {
+    expect(names(searchReference(query, 3))).toContain(target);
+  });
+
   it.each(["calculate drain size", "plumbing edition", "code edition", "NEC edition", "fuel gas edition"])('"%s" finds ctx.calc in the first three results', (query) => {
     expect(names(searchReference(query, 3))).toContain("ctx.calc");
   });
@@ -29,6 +38,9 @@ describe("reference-finds-options", () => {
     ["fixture units", "plumbing.sizeSystem"],
     ["unconnected fixtures", "checks.openEnds"],
     ["draw a pipe", "routes.along"],
+    ["vertical connector", "routes.along"],
+    ["run height", "routes.along"],
+    ["vent riser", "aav-trap-arm"],
     ["pipe size", "routes.pipe"],
   ])('"%s" finds %s in the first three results', (query, target) => {
     expect(names(searchReference(query, 3))).toContain(target);
