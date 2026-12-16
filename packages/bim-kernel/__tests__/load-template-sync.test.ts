@@ -334,6 +334,13 @@ describe("a load template keeps what its connections are, not only what they add
     expect(loadPointTotals(h.head.elements, h.head.elements["lp-san"] as never).dfu).toBe(8);
   });
 
+  it("pairs each sanitary size with its own quantity before multiplying by the item count", () => {
+    const h = build();
+    const rows: [string | undefined, number][] = [];
+    loadTemplateNames(h.head.elements, "BATH", "sanitary", (sizes, values) => rows.push([sizes?.w, values.dfu]));
+    expect(rows).toEqual([['3"', 4], ['1-1/4"', 1], ['1-1/2"', 2]]);
+  });
+
   it("names what it stands for on a service: item labels and connection type descriptions", () => {
     const h = build();
     expect(loadTemplateNames(h.head.elements, "BATH", "sanitary")).toEqual(["Water closet, flush tank", "Lavatory", "Tub waste"]);

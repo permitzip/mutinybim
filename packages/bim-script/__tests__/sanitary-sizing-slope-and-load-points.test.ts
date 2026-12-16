@@ -301,6 +301,29 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
     expect(reported<Sized>(good.output, "san").issues.filter((i) => /doesn't say whether it includes a water closet/.test(i.message))).toEqual([]);
   });
 
+  it("a lavatory size cannot establish a separate 5 DFU group's missing minimum", async () => {
+    const lav = { label: "Lavatory", service: "sanitary", values: { dfu: 1, sizes: { w: '1-1/4"' } } } as const;
+    const { output, model } = await exec((ctx) => riser(ctx, {
+      key: "MIXED", name: "Typical group",
+      items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5 } }, lav],
+    }, true));
+    const sized = reported<Sized>(output, "san");
+    expect(sized.proposals).toEqual([]);
+    expect(sized.appliedCount).toBe(0);
+    expect(sized.issues.filter((i) => i.message.includes("doesn't say whether it includes a water closet"))).toHaveLength(2);
+    const sheet = placeCalcSheet(withPlumbingCode(model), "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.evaluation.values).toMatchObject({ dfu: 12, typical_units: 2, drains: 0, passes: 0 });
+
+    const known = await exec((ctx) => riser(ctx, {
+      key: "KNOWN", name: "Typical group",
+      items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } }, lav],
+    }));
+    const proposals = reported<Sized>(known.output, "san").proposals;
+    expect(proposals.length).toBeGreaterThan(0);
+    expect(proposals.every((p) => p.proposedIn >= 3)).toBe(true);
+  });
+
   it("a readable lavatory connection cannot hide an unreadable waste size in the same group", async () => {
     const { output, model } = await exec((ctx) => riser(ctx, {
       key: "BAD-GROUP", name: "Typical group",

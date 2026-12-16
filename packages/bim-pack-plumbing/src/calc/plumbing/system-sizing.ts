@@ -257,7 +257,7 @@ function soleFixtureOf(lw: PipeLoadWalk): Map<string, string | null> {
  * its connection type or its template; 0 when none). A fixture drawn as a
  * part has a waste connector of its own, so only its name is read.
  */
-function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { readonly names: readonly string[]; readonly wasteIn: number; readonly typical?: { readonly id: string; readonly label: string; readonly unreadableWaste?: string } } {
+function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { readonly names: readonly string[]; readonly wasteIn: number; readonly typical?: { readonly id: string; readonly label: string; readonly unreadableWaste?: string; readonly missingWaste: boolean } } {
   const names: string[] = [];
   const own = partNameOf(model, n);
   if (own !== null) names.push(own);
@@ -266,7 +266,10 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   if (lp?.kind !== "load_point" || lp.attachedPartId || loadAnchorOf(lp).kind === "part") return { names, wasteIn: 0 };
   // The largest readable connection cannot certify another member's written minimum.
   let unreadableWaste: string | undefined;
-  names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind, (sizes) => {
+  let missingWaste = false;
+  names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind, (sizes, quantities) => {
+    // A smaller fixture in the group cannot supply this member's missing minimum.
+    if (!sizes?.w && quantities.dfu >= TYPICAL_LOAD_CLOSET_DFU) missingWaste = true;
     if (sizes?.w && connectionSizeIn(sizes.w) === null) unreadableWaste ??= sizes.w;
   }));
   // An arbitrary connection name does not establish a single fixture.
@@ -275,7 +278,7 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   const wasteIn = connectionSizeIn(waste) ?? 0;
   if (waste && !wasteIn) unreadableWaste ??= waste;
   const identified = !lp.templateKey && !lp.schematic && own !== null && SINGLE_DRAIN_FIXTURES.has(own.trim().toLowerCase()) && (!waste || wasteIn > 0);
-  return identified ? { names, wasteIn } : { names, wasteIn, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id, unreadableWaste } };
+  return identified ? { names, wasteIn } : { names, wasteIn, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id, unreadableWaste, missingWaste } };
 }
 
 export type SizingOutcome ={ ok: true; sizing: PipeSystemSizing; steps: CalcStep[]; cites: Citation[] } | { ok: false; reason: string };
@@ -752,7 +755,8 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       // The DFU threshold applies only to missing closet information.
       // An explicit minimum that cannot be read blocks sizing independently.
       const ownDfu = lw.own.get(n) ?? 0;
-      const unclear = ownDfu >= TYPICAL_LOAD_CLOSET_DFU && drains.wasteIn <= 0 && !drains.names.some((name) => WATER_CLOSET.test(name));
+      const missingMinimum = drains.wasteIn <= 0 || (drains.typical?.missingWaste && drains.wasteIn < DRAIN_MIN_WITH_WC_IN);
+      const unclear = ownDfu >= TYPICAL_LOAD_CLOSET_DFU && missingMinimum && !drains.names.some((name) => WATER_CLOSET.test(name));
       if (drains.typical?.unreadableWaste) {
         unknownBelow.add(n);
         const load = unclear ? ` carries ${round(ownDfu, 2)} DFU but doesn't say whether it includes a water closet and` : "";

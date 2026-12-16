@@ -203,8 +203,9 @@ export function resolveLoadTemplate(
  * here, so a typical unit is read the same as the devices it is made of.
  * A reader that needs to check individual sizes can inspect the effective
  * values of each counted connection before the largest sizes are selected.
+ * The quantities are for one instance, before applying the item count.
  */
-export function loadTemplateNames(elements: Elements, templateKey: string | undefined, service?: string | null, visitSizes?: (sizes: QuantityBag["sizes"]) => void): readonly string[] {
+export function loadTemplateNames(elements: Elements, templateKey: string | undefined, service?: string | null, visitSizes?: (sizes: QuantityBag["sizes"], quantities: QuantityTotals) => void): readonly string[] {
   const entry = templateKey ? loadTemplateOf(elements, templateKey) : null;
   if (!entry) return [];
   const on = (svc: string | undefined) => !service || !svc || serviceMatches(svc, service);
@@ -213,12 +214,18 @@ export function loadTemplateNames(elements: Elements, templateKey: string | unde
     const t = (name ?? "").trim();
     if (t !== "" && !out.includes(t)) out.push(t);
   };
+  const visit = (ct: ReturnType<typeof connectionTypeOf>, values: QuantityBag | undefined) => {
+    if (!visitSizes) return;
+    const bag = mergeBags(ct?.quantities, values);
+    const totals = totalsOf(bag);
+    visitSizes(bag.sizes, ct ? withConnectionStandIns(ct, totals) : totals);
+  };
   for (const item of entry.items) {
     if (!on(item.service)) continue;
     add(item.label);
     const ct = item.connectionType ? connectionTypeOf(elements, item.connectionType) : null;
     add(ct?.description);
-    visitSizes?.(mergeBags(ct?.quantities, item.values).sizes);
+    visit(ct, item.values);
   }
   if (entry.sourceGroupId) {
     for (const lp of elementsOfKind(elements, "load_point")) {
@@ -227,7 +234,7 @@ export function loadTemplateNames(elements: Elements, templateKey: string | unde
       if (lp.groupId !== entry.sourceGroupId && part?.groupId !== entry.sourceGroupId) continue;
       const ct = lp.connectionType ? connectionTypeOf(elements, lp.connectionType) : null;
       add(ct?.description);
-      visitSizes?.(mergeBags(ct?.quantities, lp.values).sizes);
+      visit(ct, lp.values);
     }
   }
   return out;
