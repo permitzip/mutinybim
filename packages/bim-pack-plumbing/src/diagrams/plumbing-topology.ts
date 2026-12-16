@@ -1,4 +1,4 @@
-import { loadPointLoad, runEndOf, feetText, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting, resolveConnectors } from "@permitzip/bim-kernel";
+import { loadPointLoad, runEndOf, feetText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
 import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
@@ -796,13 +796,13 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
         }
         if (farPos !== null) advance(farPos);
         if (next === null) {
-          // A load point on the far end (a typical unit, an estimate) is what the line ends at; it is drawn by its own node, not as an open end.
+          // A load point on that end (a typical unit, an estimate) is what the line ends at; it is drawn by its own node, not as an open end.
           const loadOnEnd = kids.some((k) => {
             const lp = elements[idOf(k)];
             const on = lp?.kind === "load_point" ? runEndOf(lp) : null;
             return on !== null && on !== undefined && on.elementId === seg.id && on.port === farEnd;
           });
-          if (terminal && !(terminal === "OPEN END" && loadOnEnd)) {
+          if (terminal && !loadOnEnd) {
             const id = `${seg.id}:${farEnd}`;
             if (!hidden.has(id)) stations.push(node(uniqueId(id), seg.id, "terminal", terminal, [{ text: terminal }], seg.levelId, abs3(elements, seg.levelId, seg[farEnd]), edgeOf(close()), []));
           }

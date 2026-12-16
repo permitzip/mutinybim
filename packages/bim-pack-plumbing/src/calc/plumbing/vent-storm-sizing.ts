@@ -1,4 +1,4 @@
-import { elementsOfKind, isVerticalLeg, loadPointQuantities, loadPointTotals, mergePipeDesign, nominalInOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type RunSegment, runEndOf, primaryQuantity, runNeighbours as systemRunNeighbours } from "@permitzip/bim-kernel";
+import { elementsOfKind, isVerticalLeg, loadPointQuantities, loadPointTotals, mergePipeDesign, nominalInOf, primaryQuantity, runNeighbours as systemRunNeighbours, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type RunSegment, runEndOf } from "@permitzip/bim-kernel";
 import { pipeLoadWalk, pipeNodeId, type PipeLoadWalk, type PipeWarning } from "../../routing/pipe/hydraulics";
 import { nominalLabel, methodCite, ipcCite, type IpcEdition, round, ipcTables } from "@permitzip/bim-calc";
 import type { CalcStep, Citation } from "@permitzip/bim-calc";
