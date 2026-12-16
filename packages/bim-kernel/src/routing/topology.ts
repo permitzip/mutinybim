@@ -549,6 +549,7 @@ export function collectRiserElements(elements: Elements, seed: ElementId): Riser
     takeoffIds,
     stubIds,
     connectedTakeoffIds,
-    position: { x: first.start.x, y: first.start.y },
+    // The lowest piece's centreline, so a riser with an offset reads the same whichever piece named it.
+    position: { x: (ordered[0] ?? first).start.x, y: (ordered[0] ?? first).start.y },
   };
 }

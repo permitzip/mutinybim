@@ -77,6 +77,29 @@ function stackModel(station = 10, pitch = 0.25): ModelState {
   ] as Command[]);
 }
 
+/**
+ * One level: a 100 ft drain from the origin at `angleDeg` in plan, falling 1/4 in. per foot, and a stack 6 ft
+ * off it at `stationFt` on a square lateral. `footMm` is how long the plumb piece between the lateral's elbow
+ * and the stack's first joint is.
+ */
+function angledModel(angleDeg: number, stationFt: number, footMm: number): ModelState {
+  const system = { id: "san-1", kind: "sanitary", name: "Sanitary" } as const;
+  const pipe = (inches: number) => ({ shape: "pipe", nominalMm: inches * IN, material: "pvc" }) as const;
+  const rad = (angleDeg * Math.PI) / 180;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const along = (feet: number, off = 0) => ({ x: r3(feet * FT * Math.cos(rad) - off * FT * Math.sin(rad)), y: r3(feet * FT * Math.sin(rad) + off * FT * Math.cos(rad)) });
+  const at = along(stationFt, 6);
+  // The lateral leaves the drain at the drain's height there and rises 1/4 in. per foot over 6 ft.
+  const lateralTop = -3 * FT - stationFt * 0.25 * IN + 6 * 0.25 * IN;
+  const base = { domain: "pipe", system } as const;
+  return apply({ modelId: "move-stack-angled", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "route_run", ...base, idPrefix: "bd", levelId: "L1", size: pipe(4), elevationMm: -3 * FT, points: [along(0), along(100)], slopeInPerFt: 0.25, flow: "with_points" },
+    { type: "route_run", ...base, idPrefix: "stk", levelId: "L1", size: pipe(3), elevationMm: r3(lateralTop + footMm), points: [at, { ...at, elevationMm: 4 * FT }] },
+    { type: "route_run", ...base, idPrefix: "lat", levelId: "L1", size: pipe(3), points: [along(stationFt), at], from: { kind: "run_branch", segmentId: "bd-s1" }, to: { kind: "run_end", elementId: "stk-s1", port: "start" }, slopeInPerFt: 0.25 },
+  ] as Command[]);
+}
+
 const STACK = ["lat-s2", "stk1-s1", "stk1-s2", "stk2-s1", "vtr-s1"];
 const TAKEOFFS = ["stub1-f1", "stub2-f1"];
 const STUBS = ["stub1-s1", "stub2-s1"];
@@ -278,5 +301,63 @@ describe("collectRiserElements: a whole riser from any one piece (#1115)", () =>
     const r = collectRiserElements(m.elements, "stub2-s1" as never);
     const moved = apply(m, [{ type: "move_elements", ids: [...r.elementIds], delta: { x: FT, y: 0 } }]);
     expectFitted(moved, m, { x: ft(11), y: ft(6) });
+  });
+});
+
+describe("edges a reviewer asked to pin (#1115)", () => {
+  const before = stackModel();
+
+  it("a move toward the drain that leaves the lateral shorter than a straight piece is refused, naming the length", () => {
+    expect(refusal(before, { type: "move_elements", ids: WHOLE, delta: { x: 0, y: -5.9 * FT } })).toBe(
+      "3\" PVC sanitary pipe would be 0'-1 3/16\" long, shorter than the 0'-5 15/16\" minimum straight piece",
+    );
+  });
+
+  it("a move past the drain is refused: the lateral would fold over its wye", () => {
+    expect(refusal(before, { type: "move_elements", ids: WHOLE, delta: { x: 0, y: -7 * FT } })).toBe(
+      "3\" PVC sanitary pipe doubles back on Combination wye & 1/8 bend (3\" PVC) where they join; the run would fold over itself",
+    );
+  });
+
+  it("a slide upstream that raises the lateral by more than the foot piece can give is refused, and a shorter one is not", () => {
+    // The foot piece is 300 mm. 30 ft upstream raises the lateral 7 1/2 in., leaving it under a straight piece's minimum.
+    const m = angledModel(0, 60, 300);
+    const ids = [...collectRiserElements(m.elements, "stk-s1" as never).elementIds];
+    expect(refusal(m, { type: "move_elements", ids, delta: { x: -30 * FT, y: 0 } })).toBe(
+      "3\" PVC sanitary pipe would be 0'-4 5/16\" long, shorter than the 0'-5 15/16\" minimum straight piece",
+    );
+    const ok = apply(m, [{ type: "move_elements", ids, delta: { x: -10 * FT, y: 0 } }]);
+    expect(seg(ok, "lat-s2").end.z - seg(ok, "lat-s2").start.z).toBeCloseTo(300 - 10 * 0.25 * IN, 2);
+    expect(validateModel(ok)).toEqual([]);
+  });
+
+  it("a short move along a drain that runs at 30 degrees in plan slides the wye, with the wye in the selection", () => {
+    // The delta is rounded to 0.001 mm, as the kit sends it, so it is never exactly on the drain's line:
+    // 100 mm at 30 degrees misses it by 0.0002 mm, which the old angular test read as leaving the trunk.
+    const m = angledModel(30, 60, 400);
+    const r3 = (n: number) => Math.round(n * 1000) / 1000;
+    const delta = { x: r3(100 * Math.cos(Math.PI / 6)), y: r3(100 * Math.sin(Math.PI / 6)) };
+    const ids = [...collectRiserElements(m.elements, "stk-s1" as never).elementIds, ...LATERAL];
+    const moved = apply(m, [{ type: "move_elements", ids, delta }]);
+    const wye = fit(moved, "lat-f2");
+    const drain = seg(moved, "bd-s1");
+    // Still on the drain: its distance along the trunk grew by the move's length along the slope, and it dropped with it.
+    expect((wye.host?.s ?? 0) - (fit(m, "lat-f2").host?.s ?? 0)).toBeCloseTo(100 / Math.cos(Math.atan(SLOPE)), 2);
+    expect(wye.position.z - fit(m, "lat-f2").position.z).toBeCloseTo(-100 * SLOPE, 2);
+    const t = wye.host ? wye.host.s / Math.hypot(drain.end.x - drain.start.x, drain.end.y - drain.start.y, drain.end.z - drain.start.z) : 0;
+    expect(wye.position.x).toBeCloseTo(drain.start.x + t * (drain.end.x - drain.start.x), 2);
+    expect(wye.position.y).toBeCloseTo(drain.start.y + t * (drain.end.y - drain.start.y), 2);
+    expect(fall(seg(moved, "lat-s1"))).toBeCloseTo(SLOPE, 5);
+    expect(validateModel(moved)).toEqual([]);
+    // A push that really leaves the line is still refused.
+    expect(refusal(m, { type: "move_elements", ids, delta: { x: delta.x, y: delta.y + 1 } })).toContain("can only slide along its trunk");
+  });
+
+  it("a riser's position is its lowest piece's, whichever piece names it", () => {
+    for (const seed of ["vtr-s1", "stub2-s1", "lat-s2"]) {
+      const r = collectRiserElements(before.elements, seed as never);
+      const lowest = seg(before, r.segmentIds[0] ?? "");
+      expect(r.position).toEqual({ x: lowest.start.x, y: lowest.start.y });
+    }
   });
 });
