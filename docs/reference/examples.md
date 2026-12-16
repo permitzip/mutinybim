@@ -2456,7 +2456,11 @@ export default defineScript({
       value && typeof value === "object" && "type" in value && value.type === "feeder_type" && "mark" in value && value.mark === mark
     );
     const feeders = ctx.model.ofKind("service_link").filter((link) => {
-      const data = link.electrical;
+      if ((link.adapter ?? link.trade) !== "electrical") return false;
+      // Match the kernel's linkDesign precedence, including an empty replacement.
+      const design = link.design;
+      const current = design && typeof design === "object" && "electrical" in design ? design.electrical : undefined;
+      const data = current === undefined ? link.electrical : current;
       return link.role === "feeder" && data && typeof data === "object" && "feederType" in data && data.feederType === mark;
     });
     ctx.report("Feeders using " + mark, feeders.map((link) => link.id));
