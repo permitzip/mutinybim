@@ -42,19 +42,20 @@ describe("Showcase sanitary system", () => {
   it("the typical 1BR unit's template keeps its water closet's 3 in. waste connection, and the stack is 3 in.", () => {
     const lp = model.elements["lp-typical-unit-201-san"];
     if (lp?.kind !== "load_point") throw new Error("lp-typical-unit-201-san is missing");
-    expect(resolveLoadTemplate(model.elements, "UNIT-1BR", { service: "sanitary" })?.bag).toEqual({ dfu: 6, sizes: { w: '3"' } });
-    expect(loadPointQuantities(model.elements, lp)).toMatchObject({ dfu: 6, sizes: { w: '3"' } });
-    expect(loadTemplateNames(model.elements, "UNIT-1BR", "sanitary")).toContain("Water closet waste");
+    expect(resolveLoadTemplate(model.elements, "UNIT-1BR", { service: "sanitary" })?.bag).toEqual({ dfu: 7, sizes: { w: '3"' } });
+    expect(loadPointQuantities(model.elements, lp)).toMatchObject({ dfu: 7, sizes: { w: '3"' } });
+    // IPC Table 709.1: a bathroom group with a 1.6 gpf water closet is 5 DFU, and the kitchen sink 2.
+    expect(loadTemplateNames(model.elements, "UNIT-1BR", "sanitary")).toContain("Bathroom group waste (water closet 1.6 gpf, lavatory, shower)");
 
     const { sizing } = size();
-    // 2 water closets and 2 lavatories on each floor (10 DFU each), the kitchen sink's 2, and the typical unit's 6 on the Level 2 header.
-    expect(sizing.totalLoad).toBe(28);
+    // 2 water closets and 2 lavatories on each floor (10 DFU each), the kitchen sink's 2, and the typical unit's 7 on the Level 2 header.
+    expect(sizing.totalLoad).toBe(29);
     expect(runEndOf(lp)).toEqual({ elementId: "san-stack-s4", port: "end" });
     const stack = sizing.proposals.filter((p) => p.segmentId.startsWith("san-stack-"));
     expect(stack.length).toBeGreaterThan(0);
     expect(stack.map((p) => [p.proposedIn, p.change])).toEqual(stack.map(() => [3, "same"]));
-    // Every piece of the stack below the Level 2 header carries the header's 10 DFU of fixtures and the unit's 6.
-    expect(stack.every((p) => p.carries.startsWith("16 DFU"))).toBe(true);
+    // Every piece of the stack below the Level 2 header carries the header's 10 DFU of fixtures and the unit's 7.
+    expect(stack.every((p) => p.carries.startsWith("17 DFU"))).toBe(true);
   });
 
   it("the live block on sheet P-102 passes", () => {
@@ -68,7 +69,7 @@ describe("Showcase sanitary system", () => {
     expect(evaluated.missing).toEqual([]);
     // One UNIT-1BR load point (U-201) is piped to the Level 2 header; the other is still an unhosted row.
     // The manhole the system drains to has no fixture units of its own; an outfall receives, so that is not an unread load.
-    expect(evaluated.values).toMatchObject({ dfu: 28, typical_units: 1, min_below_wc: 3, undersized: 0, beyond_table: 0, not_checked: 0, passes: 1 });
+    expect(evaluated.values).toMatchObject({ dfu: 29, typical_units: 1, min_below_wc: 3, undersized: 0, beyond_table: 0, not_checked: 0, passes: 1 });
   });
 
   it("a level drain fails the sheet even when every pipe is large enough", () => {
@@ -173,7 +174,7 @@ describe("Showcase sanitary system", () => {
     };
     graph.roots.forEach(walk);
     const unit = all.filter((n) => n.id === "lp-typical-unit-201-san");
-    expect(unit.map((n) => [n.role, n.name, (n.lines ?? []).map((l) => l.text)])).toEqual([["terminal", "U-201", ["U-201", "6 DFU"]]]);
+    expect(unit.map((n) => [n.role, n.name, (n.lines ?? []).map((l) => l.text)])).toEqual([["terminal", "U-201", ["U-201", "7 DFU"]]]);
     // The header's end is the unit, so no "OPEN END" stands there, and nothing is left as an unnamed branch.
     expect(all.filter((n) => n.name === "OPEN END" && n.id.startsWith("san-stack-"))).toEqual([]);
     // The one unnamed junction is the vent stack's foot, where it starts at the Level 1 branch vent (IPC 905.2): no sanitary node is one.

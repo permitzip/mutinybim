@@ -239,6 +239,9 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
     expect(sized.proposals.filter((p) => p.proposedIn < 3)).toEqual([]);
     expect(stack.every((p) => p.proposedIn === 3)).toBe(true);
     expect(sized.proposals.some((p) => /3 in\. with a water closet/.test(p.governs ?? ""))).toBe(true);
+    // Table 710.1(2) has no water-closet rule: a stack or branch is held to 3 in. by 704.2, and says so.
+    expect(stack.some((p) => p.governs === "Table 710.1(2), stack; 3 in. below a water closet (704.2)")).toBe(true);
+    expect(sized.proposals.filter((p) => /Table 710\.1\(2\).*water closet/.test(p.governs ?? "") && !/\(704\.2\)$/.test(p.governs ?? ""))).toEqual([]);
   });
 
   it("a template that only names its water closet", async () => {

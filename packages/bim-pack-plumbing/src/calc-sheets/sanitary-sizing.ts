@@ -76,7 +76,7 @@ export function sanitarySizingSpec(model: Pick<ModelState, "elements">, request:
   const names = (ids: readonly (string | null)[]) => ids.filter((id): id is string => id !== null).slice(0, 4).join(", ");
 
   const inputs: CalcSheetInput[] = [
-    { key: "dfu", label: "Drainage fixture units at the outfall", unit: "1", bind: { from: "typed", value: sizing.totalLoad }, basis: "Fixtures and typical unit load points" },
+    { key: "dfu", label: "Drainage fixture units at the outfall", unit: "DFU", bind: { from: "typed", value: sizing.totalLoad }, basis: "Fixtures and typical unit load points" },
     { key: "drains", label: "Drains sized", unit: "ea", bind: { from: "typed", value: sizing.proposals.length }, basis: "Each at the column its drawn slope meets" },
     {
       key: "typical_units",

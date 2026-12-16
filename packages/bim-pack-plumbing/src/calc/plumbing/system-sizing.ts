@@ -812,7 +812,9 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       const withCloset = closet && role !== "building_drain" ? Math.max(sizeIn, DRAIN_MIN_WITH_WC_IN) : sizeIn;
       // Nor is the waste connection a typical load point writes (a bath group's 3 in.).
       const inches = Math.max(withCloset, wasteIn);
-      const table = role === "building_drain" ? `Table 710.1(1)${closet ? ", 3 in. with a water closet" : ""}` : role === "stack" ? `Table 710.1(2), stack${withCloset > sizeIn ? ", 3 in. with a water closet" : ""}` : `Table 710.1(2), horizontal branch${withCloset > sizeIn ? ", 3 in. with a water closet" : ""}`;
+      // Table 710.1(1) note a holds a building drain to 3 in. with a water closet; Table 710.1(2) has no such rule, so a branch or stack is held by 704.2.
+      const belowCloset = withCloset > sizeIn ? "; 3 in. below a water closet (704.2)" : "";
+      const table = role === "building_drain" ? `Table 710.1(1)${closet ? ", 3 in. with a water closet" : ""}` : role === "stack" ? `Table 710.1(2), stack${belowCloset}` : `Table 710.1(2), horizontal branch${belowCloset}`;
       const governs = inches > withCloset + 1e-9 ? `a ${nominalLabel(wasteIn)} in. waste connection drains into it (704.2)` : table;
       required.set(n, { inches, role, carries, governs });
     }
