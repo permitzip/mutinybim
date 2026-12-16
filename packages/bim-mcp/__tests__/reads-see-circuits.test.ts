@@ -8,6 +8,7 @@
  * gives its source, positions and members. Built from the electrical-room
  * example, as an agent finds it after running it.
  */
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -86,6 +87,26 @@ describe("core reads see circuits (#302)", () => {
     const [row] = await rows({ ids: [panel()?.id ?? ""] });
     expect(row?.facts.feeds).toBe("LP-1-1, LP-1-3");
   }, 60_000);
+
+  it("discovers the inventory recipe by missing-load terms and reports incomplete Showcase feeders (#1161)", async () => {
+    const name = "What is on each circuit of a panel";
+    const recipe = KIT_RECIPES.find((r) => r.name === name);
+    if (!recipe) throw new Error("no circuit recipe");
+    const model_id = "showcase-load-evidence";
+    await models.seed(createShowcaseDemoModel(model_id));
+    const source = recipe.example.replaceAll("LP-1", "MDP");
+    const answer = await call("bim_run_script", { model_id, script: { source, reads: declaredReads(source) } });
+    expect(answer).toMatchObject({ status: "reported", nothing_changed: true });
+    const [rows, total] = answer.report as { label: string; value: unknown }[];
+    expect(rows?.value).toEqual(expect.arrayContaining([
+      expect.objectContaining({ linkId: "fdr-sd1e", connectedVa: null, unquantified_loads: 1, connected_load_complete: false }),
+    ]));
+    expect(total?.label).toContain("incomplete");
+    for (const search of ["unquantified_loads", "connected_load_complete", "electrical.element_row_facts"]) {
+      const result = await call("bim_script_reference", { search });
+      expect((result.hits as { name: string }[])[0]?.name).toBe(name);
+    }
+  }, 120_000);
 
   it("the reference's worked example lists the devices on each circuit of LP-1 through ctx.model, changing nothing", async () => {
     const recipe = KIT_RECIPES.find((r) => r.name === "What is on each circuit of a panel");

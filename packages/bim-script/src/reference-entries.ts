@@ -3831,16 +3831,40 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "What is on each circuit of a panel",
     task: "electrical",
-    example: layout(`    type Circuit = { id: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string; connector: string }[] };\n    const panel = ctx.model.ofKind("part").find((p) => p.mark === "LP-1");\n    if (!panel) throw new Error("No panel LP-1 in this model.");\n    const circuits = (ctx.model.ofKind("service_link") as unknown as Circuit[]).filter((l) => l.source.elementId === panel.id);\n    const loads = ctx.read<{ connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.report("LP-1 circuits", circuits.map((c) => ({ slots: c.source.positions.join(", "), description: c.description, devices: c.members.length, deviceIds: c.members.map((m) => m.elementId), connectedVa: Math.round(loads.links.find((x) => x.linkId === c.id)?.inventory.va ?? 0) })));\n    ctx.report("LP-1 connected load, VA", Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog"] }'),
+    example: layout(`    const mark = "LP-1"; // Use "MDP" on Showcase to see incomplete feeders.
+    const panel = ctx.model.ofKind("part").find((p) => p.mark === mark);
+    if (!panel) throw new Error("No panel " + mark + " in this model.");
+    type Circuit = { id: string; trade: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string }[] };
+    const links = ctx.model.ofKind("service_link") as unknown as Circuit[];
+    const circuits = links.filter((l) => l.source.elementId === panel.id && l.trade === "electrical");
+    const loads = ctx.read<{ connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: mark });
+    const inventory = new Map(loads.links.map((l) => [l.linkId, l.inventory.va] as const));
+    type Row = { facts: { connected_load_complete?: boolean; unquantified_loads?: number; connected_load?: string } };
+    const rows = circuits.map((c) => {
+      const facts = ctx.read<Row | null>("electrical.element_row_facts", { elementId: c.id })?.facts;
+      const va = inventory.get(c.id);
+      const complete = facts?.connected_load_complete === true && va !== undefined;
+      return {
+        linkId: c.id, slots: c.source.positions.join(", "), description: c.description,
+        devices: c.members.length, deviceIds: c.members.map((m) => m.elementId),
+        connected_load_complete: complete, unquantified_loads: facts?.unquantified_loads,
+        connectedVa: complete ? Math.round(va) : null,
+        reason: complete ? undefined : facts?.connected_load ?? "Missing load evidence",
+      };
+    });
+    ctx.report(mark + " circuits", rows);
+    const complete = rows.length > 0 && rows.every((r) => r.connected_load_complete);
+    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point"] }'),
     needsModelContent: true,
-    summary: "A read-only script: the circuits a panel feeds, the devices on each (by id), and each circuit's connected load. Nothing changes.",
+    summary: "List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.",
     steps: [
-      "A circuit is a service link: source.elementId is the panel, source.positions its slots, members the devices it serves. Read them with reads: { kinds: [\"part\", \"service_link\", \"service_catalog\"] } and ctx.model.ofKind(\"service_link\") (include service_catalog so catalog-backed loads resolve).",
-      "ctx.read(\"electrical.loads\", { panel }) gives each circuit's connected load (links[].inventory.va) and the panel's (connectedVa); nec_edition is optional when code_of_record.electrical or jurisdiction is recorded on the model (falls back to connected-only otherwise).",
-      "ctx.report each answer; with no edits the run reports and changes nothing. Without a script, bim_model_summary lists the same circuits under serviceLinks and bim_query_elements reads one circuit's members.",
+      "Read part, service_link, service_catalog and load_point together so catalog entries and assigned loads are available. Set mark to your panel mark.",
+      "Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.",
+      "For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.",
+      "This script only reports. Compare the same links in bim_model_summary and bim_query_elements.",
     ],
     uses: ["ctx.model", "ctx.read", "ctx.report"],
-    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link"],
+    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link", "branch circuit", "electrical.element_row_facts", "connected_load_complete", "unquantified_loads", "unknown circuit loads", "missing load data", "panel load completeness", "incomplete feeder load"],
   },
   {
     name: "Drains with slope",
