@@ -250,6 +250,7 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
             title={view.name}
             height={640}
             units={gridUnits}
+            editBlocked={editBlocked}
             onShowInModel={onShowInModel}
             onOpenBuilder={editBlocked || !definition ? undefined : (section) => setBuilder({ section, definition })}
             onOpenColumns={definition ? () => setColumnsOpen(true) : undefined}
