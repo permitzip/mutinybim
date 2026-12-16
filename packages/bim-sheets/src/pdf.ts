@@ -43,7 +43,7 @@ export const FIRM_FONTS_DIR = path.join(process.cwd(), "public", "mutinybim", "f
  * Scene fonts (a title block's faces) read from the host's own folders, by the
  * served path the title block names:
  *
- * - a firm face (`/mutinybim/firm/…/Jost-600.ttf`) from `FIRM_FONTS_DIR`;
+ * - a firm face (`/mutinybim/firm/…/Jost-Bold.ttf`) from `FIRM_FONTS_DIR`;
  * - a built-in face (`/mutinybim/fonts/LiberationSans-Bold.ttf`) from the note
  *   fonts folder: `noteFontsDir`, this package's `fonts/` by default. Bundled
  *   servers pass the traced copy's path, as they do to `nodeNoteFonts`.
@@ -61,19 +61,22 @@ export function nodeSceneFonts(noteFontsDir: string = NOTE_FONTS_DIR): SceneFont
       if (served.startsWith(FIRM_FONTS_URL_PREFIX)) {
         const full = path.join(FIRM_FONTS_DIR, served.slice(FIRM_FONTS_URL_PREFIX.length));
         if (!full.startsWith(FIRM_FONTS_DIR + path.sep)) throw outside();
-        load = async () => new Uint8Array(await readFile(full));
+        load = () => readFile(full);
       } else if (served.startsWith(NOTE_FONT_URL_BASE)) {
         // The note fonts folder is flat: only a plain file name directly inside it.
+        // Mark the runtime-chosen folder ignored for bundler file tracing so a dynamic
+        // `noteFontsDir` never pulls the whole checkout into serverless functions.
         const name = served.slice(NOTE_FONT_URL_BASE.length);
         if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") throw outside();
-        // Reuse the flat note-font reader; resolving a runtime folder against cwd
-        // would make server bundlers trace the whole checkout.
-        load = () => nodeNoteFonts(noteFontsDir).load(name);
+        const dir = path.resolve(/*turbopackIgnore: true*/ noteFontsDir);
+        const full = path.join(/*turbopackIgnore: true*/ dir, name);
+        if (path.dirname(full) !== dir) throw outside();
+        load = () => readFile(/*turbopackIgnore: true*/ full);
       } else {
         throw outside();
       }
       try {
-        return await load();
+        return new Uint8Array(await load());
       } catch (err) {
         throw new Error(`Couldn't read the title block font ${file}, so this sheet can't be printed: ${err instanceof Error ? err.message : String(err)}`);
       }
