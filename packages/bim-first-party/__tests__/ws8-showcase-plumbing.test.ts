@@ -98,10 +98,11 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       ...VENT_LAYOUT_RULES,
     ]);
     const plumbingHits = findings.filter((f) => plumbingRuleIds.has(f.rule));
-    // One finding per valve is intended: the P-001 air admittance valve detail (AAV-1 on the trap arm, AAV-2 on the
-    // lavatory riser's top) is a connection detail on its own demo drain with no outdoor vent, and its note says so
+    // One finding per valve is intended: the P-001 air admittance valve detail (AAV-1 on the trap arm, AAV-2 on a
+    // lavatory riser's top, AAV-3 over a riser's top tee) is a connection detail on its own demo drain with no outdoor vent, and its note says so
     // (IPC 918.7). Anything else is a regression.
     expect(plumbingHits.map((f) => [f.rule, f.severity, f.subject, f.elementIds])).toEqual([
+      ["air-admittance-valve-check", "error", "aav_no_open_air_vent", ["p001-aav-valve-tee"]],
       ["air-admittance-valve-check", "error", "aav_no_open_air_vent", ["p001-aav-valve-top"]],
       ["air-admittance-valve-check", "error", "aav_no_open_air_vent", ["p001-aav-valve"]],
     ]);
@@ -473,6 +474,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     expect(venting.findings.map((f) => [f.code, f.anchorId, f.systemId])).toEqual([
       ["aav_no_open_air_vent", "p001-aav-valve", "sys-p001-aav-vent"],
       ["aav_no_open_air_vent", "p001-aav-valve-top", "sys-p001-aav-top-vent"],
+      ["aav_no_open_air_vent", "p001-aav-valve-tee", "sys-p001-aav-top-vent"],
     ]);
     expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry" });
     // The kitchenette sink joins the building drain downstream of the last wet-vented fixture on Level 1 (IPC 912.1): WC-1 at 4'-0", KS-1 at 3'-1".

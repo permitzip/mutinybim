@@ -17,7 +17,7 @@ import { isPitchedOrLevel } from "./pipe/gravity";
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { sizeLabel } from "./rules";
 import type { RunPoint, RunSegment, RunSize } from "./types";
-import { runLabel } from "./validate";
+import { branchClearance, runLabel } from "./validate";
 import { systemKindLabelOf } from "./system-label";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import { routingCommandSchemas } from "./commands";
@@ -55,6 +55,15 @@ import { joinSegmentsAtCorner } from "./trim-align-commands";
  */
 export const ROUTING_PLUS_EVERY_RUN_FEATURE = "routing:plus_every_run";
 
+/**
+ * `elbow_to_tee`'s `runOn: "shortest"`: the leg that runs on through the
+ * corner stops as soon as the branch's clearance from a run's end allows,
+ * instead of a fixed straight piece past the branch. Nothing new is stored; a
+ * client sends it only to a model server that advertises it, and an older one
+ * would otherwise drop the field and run the leg on at the old length.
+ */
+export const ROUTING_TEE_RUN_ON_FEATURE = "routing:tee_run_on";
+
 const routeRunSchema = routingCommandSchemas[0].omit({ type: true, to: true, capEnd: true });
 
 const idSchema = z.string().min(1).max(200);
@@ -70,6 +79,8 @@ export const connectCommandSchemas = [
     idPrefix: z.string().min(1).max(80),
     /** A level leg and a leg that rises (`top`) or drops (`bottom`) from it: the rising or dropping leg joins the level one's top or bottom (feature `routing:tap_faces`). Absent: both legs level. */
     face: z.enum(["top", "bottom"]).optional(),
+    /** `"shortest"`: the leg run on through the corner stops at the branch's clearance from a run's end (pipe: 100 mm), so whatever continues from its open end can start close above (or below) the tee (feature `routing:tee_run_on`). Absent: a straight piece past the branch. */
+    runOn: z.enum(["shortest"]).optional(),
   }),
   z.object({ type: z.literal("auto_connect_runs"), a: portRefSchema, b: portRefSchema, idPrefix: z.string().min(1).max(80) }),
   z.object({
@@ -156,6 +167,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     // An elbow that turns up or down may run its vertical leg on through the corner (a riser or stack): the level leg joins it as a branch.
     refuse("unsupported_geometry", `Only a level elbow turns into a tee (or an elbow whose riser runs on up or down through the corner); the ${name} turns up or down`, [elbow.id]);
   }
+  if (cmd.runOn && !peerReads(ROUTING_TEE_RUN_ON_FEATURE)) refuse("unsupported_geometry", `The ${name} can't become a tee with its run stopping just past the branch yet: the model server this model is open on is an older version. Leave out runOn, or try again once the server is updated`, [elbow.id]);
   if (!through.link || !other.link) refuse("unsupported_geometry", `Both openings of the ${name} have to be connected to make a tee there`, [elbow.id]);
   const trunk = segment(model, through.link.elementId, `What runs on through the ${name}`);
   // The branch leg may meet a straight piece, another fitting (a transition) or a part's connector: the branch is routed to whatever it met.
@@ -195,7 +207,8 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     }, `Preserving the ${runLabel(model.elements, trunk)}'s section orientation`);
   }
   // The trunk runs on through the corner, past where the branch leaves, and stays open there.
-  const stub = Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
+  // `runOn: "shortest"`: only as far as a branch has to stay from a run's end.
+  const stub = cmd.runOn === "shortest" ? branchClearance(trunk.domain, model.settings).end : Math.max(minStraight, across(branchSize)) + across(trunk.size) / 2;
   // A pitched drain runs on at its own fall.
   const onward = { x: -through.direction.x, y: -through.direction.y, z: -through.direction.z };
   const trunkNow = segment(chain.current, trunk.id, "The trunk");
