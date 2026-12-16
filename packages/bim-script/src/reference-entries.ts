@@ -1501,7 +1501,7 @@ export default defineScript({
   },
   {
     name: "ctx.calcs",
-    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams. Each has an id, a title and whether it reads the model.",
+    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams, concrete spread and wall footings and tied columns (ACI 318-19). Each has an id, a title and whether it reads the model.",
     signature: "calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean }[]",
     example: layout(`    const duct = ctx.calcs().find((c) => c.id === "mech.duct_friction");\n    if (!duct) throw new Error("No duct friction calc here.");\n    ctx.label(duct.title);\n    building.level(ctx, { name: "Roof", elevation: units.ft(30) });`),
     topics: ["calculation", "calcs", "list calculations", "engineering calc", "code calc"],
@@ -4255,6 +4255,21 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["ctx.calcs", "ctx.calc", "ctx.label"],
     topics: ["calculation", "calc", "size", "voltage drop", "service size", "pressure", "friction"],
     example: route(DRAIN),
+  },
+  {
+    name: "Concrete footings and columns (ACI 318-19)",
+    task: "structural design",
+    summary: "Check a spread footing, a wall footing or a tied concrete column to ACI 318-19 with ctx.calc, and read pass or fail, the governing check and each value with its clause. Report only: nothing is edited.",
+    steps: [
+      "struct.spread_footing: plan size (width_x_ft, width_y_ft), thickness_in, column size and column_type (concrete, masonry, steel_base_plate), service dead_kip and live_kip (or pu_kip), allowable_bearing_psf from the geotechnical report, bottom bars_x (and bars_y). Checks soil bearing, punching and one-way shear, flexure and minimum steel, spacing, development and column bearing.",
+      "struct.wall_footing: width_ft, thickness_in, wall_thickness_in, dead_klf and live_klf per foot of wall, allowable_bearing_psf, transverse_bars { size, spacing_in }, optional longitudinal_bars.",
+      "struct.rc_column: b_in, h_in, f'c, bar_size, bars_per_b_face, bars_per_h_face, pu_kip and mu_kip_ft (or dead_kip and live_kip), optional mu_minor_kip_ft (Bresler) and unsupported_length_ft (slenderness flag).",
+      "Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues (every failure is an error; an info says a licensed engineer must review). Loads combine only D and L (the larger of 1.4D and 1.2D + 1.6L).",
+      "Footing loads from the model: the Pad Footing Schedule's gravity_dead, gravity_live and gravity_equipment columns (documents.scheduleRows). A live sheet: add_field_block with calc { template: \"struct.spread_footing\" } on a pad footing.",
+    ],
+    uses: ["ctx.calc", "ctx.calcs", "documents.scheduleRows", "ctx.report"],
+    topics: ["spread footing", "isolated footing", "pad footing", "footing design", "wall footing", "strip footing", "punching shear", "two-way shear", "soil bearing", "concrete column", "tied column", "interaction diagram", "ACI 318", "rebar", "foundation design", "structural calc"],
+    example: KIT_EXAMPLE_SOURCES["concrete-foundation-design"]!,
   },
   {
     name: "Receptacles by code spacing",

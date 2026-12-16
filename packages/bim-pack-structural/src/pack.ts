@@ -1,4 +1,6 @@
+import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import {
+  BLOCK_DEPENDENCY_POINT,
   CALC_POINT,
   CLASS_PLAN_GRAPHICS_POINT,
   CLASS_POINT,
@@ -24,6 +26,10 @@ import {
 import { STRUCTURAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { STRUCTURAL_BODIES } from "./bodies";
 import { SIMPLE_BEAM_CALC } from "./calc";
+import { FOOTING_BLOCK_DEPENDENCY, SPREAD_FOOTING_SHEET } from "./footing-sheet";
+import { RC_COLUMN_CALC } from "./rc-column";
+import { SPREAD_FOOTING_CALC } from "./spread-footing";
+import { WALL_FOOTING_CALC } from "./wall-footing";
 import { GRAVITY_LOAD_SERVICE, STRUCT_CLASSES, STRUCT_PARAMETER_SET } from "./catalog";
 import { STRUCTURAL_CLASSES } from "./classes";
 import { STRUCTURAL_FIELD_PROVIDER } from "./fields";
@@ -76,6 +82,10 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(SPACE_USE_RATE_VALUE_POINT, STRUCT_RATE_VALUES),
   contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE]),
   contribute(CALC_POINT, [SIMPLE_BEAM_CALC]),
+  // ACI 318-19 concrete foundation and column checks (#1225).
+  contribute(CALC_POINT, [SPREAD_FOOTING_CALC, WALL_FOOTING_CALC, RC_COLUMN_CALC]),
+  contribute(CALC_SHEET_POINT, [SPREAD_FOOTING_SHEET]),
+  contribute(BLOCK_DEPENDENCY_POINT, [FOOTING_BLOCK_DEPENDENCY]),
   contribute(LIBRARY_ROWS_POINT, [...STRUCT_LIBRARY_ROWS, ...STRUCTURAL_SCHEDULE_TEMPLATES]),
   contribute(CLASS_PLAN_GRAPHICS_POINT, STRUCTURAL_PLAN_GRAPHICS),
   contribute(CLASS_SOLIDS_POINT, STRUCTURAL_BODIES),
