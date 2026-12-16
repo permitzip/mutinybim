@@ -97,3 +97,25 @@ describe("ELECTRICAL_ELEMENT_ROW_FACTS load completeness (#310)", () => {
     expect(feederFacts?.connected_load).toBe("2400 VA + 15 hp motor load (pass nec_edition to electrical.loads for motor table VA)");
   });
 });
+
+describe("connected load evidence (#1145)", () => {
+  it("propagates empty scheduled branches to a feeder even with other known loads", () => {
+    const b = referenceDistribution();
+    b.place("r", "receptacle", { voltage: 120, load_va: 180 });
+    b.ok({ type: "create_service_link", linkId: "known", sourceId: "l1", positions: [1], members: [{ elementId: "r" }] });
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [3], members: [] });
+    expect(factsOf(b.head, "known")).toMatchObject({ connected_load_complete: true, connected_load_va: 180 });
+    for (const id of ["unknown", "f-l1"]) {
+      const facts = factsOf(b.head, id);
+      expect(facts).toMatchObject({ connected_load_complete: false, unquantified_loads: 1 });
+      expect(facts?.connected_load_va).toBeUndefined();
+    }
+  });
+
+  it("retains an explicitly entered zero", () => {
+    const b = referenceDistribution();
+    b.place("r", "receptacle", { voltage: 120, load_va: 0 });
+    b.ok({ type: "create_service_link", linkId: "c", sourceId: "l1", positions: [1], members: [{ elementId: "r" }] });
+    expect(factsOf(b.head, "c")).toMatchObject({ connected_load_complete: true, connected_load_va: 0 });
+  });
+});
