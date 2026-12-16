@@ -128,7 +128,7 @@ jobs:
       MUTINYBIM_TEST_S3_SECRET: &s3secret testsecret123
     services:
       rustfs:
-        image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        image: quay.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         ports: ["127.0.0.1:19000:9000"]
         env:
           RUSTFS_ACCESS_KEY: *s3key
