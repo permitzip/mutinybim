@@ -70,6 +70,31 @@ it("groups the same actual lint instances by rule and level without changing sev
   }
 });
 
+it("reports a stored rule as disabled until the project restores it, even with targets", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const report = (label: string) => {
+        const result = checks.groupedClashReport(ctx);
+        ctx.report(label, {
+          coverage: result.coverage.rules.find((r) => r.rule === "clash-hard"),
+          findings: result.groups.filter((g) => g.rule === "clash-hard").length,
+        });
+      };
+      checks.configureRules(ctx, { layer: "firm", rules: { "clash-hard": { enabled: false } } });
+      report("Firm disabled");
+      checks.configureRules(ctx, { layer: "project", rules: { "clash-hard": { enabled: true } } });
+      report("Project restored");
+    },
+  });
+  const output = await execute(model, script);
+  if (output.kind !== "edits") throw new Error("Expected settings edits.");
+  expect(output.report).toMatchObject([
+    { value: { coverage: { status: "skipped", reason: "disabled" }, findings: 0 } },
+    { value: { coverage: { status: "checked", subjects: 4 }, findings: 2 } },
+  ]);
+});
+
 it("distinguishes actual invocations from skipped and unavailable rules", async () => {
   const result = await run(model, Object.keys(model.elements), { skipRules: ["clash-hard"] });
   expect(result.groups.some((g) => g.rule === "clash-hard")).toBe(false);

@@ -1,4 +1,4 @@
-import { LintEngine, activeLintRules, inspectLintRules, readLintConfig, type Finding, type RuleDef, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { LintEngine, activeLintRules, effectiveLintConfig, inspectLintRules, readLintConfig, type Finding, type RuleDef, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { jsonBytes } from "./output";
 
@@ -126,12 +126,13 @@ export function evaluateGroupedLint(model: ModelState, options: GroupedLintOptio
 
   const checked: LintRuleCheck[] = [], skipped: LintRuleCheck[] = [], disabledChecks: LintRuleCheck[] = [], unsupported: LintRuleCheck[] = [];
   const disabled = new Set(config.disabled_rules);
-  for (const { id, enabled } of inspectLintRules(sourceRules, config)) {
+  // Inspect the same firm, project and session settings that the engine ran.
+  for (const { id, inRuleset, enabled } of inspectLintRules(sourceRules, effectiveLintConfig(model, config))) {
     const reason = unavailable.get(id);
     const subjects = ran.get(id);
     if (reason !== undefined) unsupported.push({ rule: id, status: "unsupported", reason });
     else if (subjects) checked.push({ rule: id, status: "checked", subjects });
-    else if (!enabled && disabled.has(id)) disabledChecks.push({ rule: id, status: "skipped", reason: "disabled" });
+    else if (!enabled && (inRuleset || disabled.has(id))) disabledChecks.push({ rule: id, status: "skipped", reason: "disabled" });
     else skipped.push({ rule: id, status: "skipped", reason: enabled ? "no_targets" : "outside_ruleset" });
   }
   const rules = bounded([...unsupported, ...disabledChecks, ...checked, ...skipped], MAX_RULE_DETAILS, COVERAGE_BYTES);
