@@ -120,6 +120,13 @@ describe("#1116 (1) a short trap-arm stub is as short as the pipe and its fittin
     expect(validateModel(m.head)).toEqual([]);
   });
 
+  it("the 1-1/2 in. PVC stub must clear the elbow as well as the diameter minimum", () => {
+    const m = new Model("stub-takeout");
+    const r = m.refused(stub(pvc(1.5), 2 * IN));
+    expect(r.code).toBe("min_straight_length");
+    expect(r.message).toMatch(/the elbow there needs/);
+  });
+
   it("still refuses a stub too short for its elbow, in the fitting's own numbers", () => {
     const m = new Model("stub-elbow");
     // Longer than a 2" close nipple (2.375"), shorter than the elbow's take-out.
@@ -473,6 +480,50 @@ describe("#1116 (3) resizing a trunk with hosted branch fittings close to its en
       const r = executeCommand(overlapped(), resize(4, true));
       if (!r.ok) throw new Error(r.error.message);
       expect(validateModel(r.model)).toEqual([]);
+    });
+  });
+
+  describe("a host already too short for its fitting at any station", () => {
+    const shortHost = (): Model => {
+      const m = new Model("resize-short-host");
+      const base = { type: "route_run" as const, levelId: "lvl-1", domain: "pipe" as const, system: SAN };
+      m.ok({ ...base, idPrefix: "main", size: pvc(3), elevationMm: 1000, slopeInPerFt: 0.25, points: [{ x: 0, y: 0 }, { x: 240, y: 0 }] });
+      m.ok({ ...base, idPrefix: "br", size: pvc(2), from: { kind: "run_branch", segmentId: "main-s1" }, points: [{ x: 120, y: 0 }, { x: 120, y: 1500 }] });
+      // An older model with the open end cut back along the same 1:48 slope.
+      const host = m.seg("main-s1");
+      const elements = draftElements(m.head.elements);
+      elements[host.id] = { ...host, end: { x: 140, y: 0, z: host.start.z - 140 / 48 } };
+      m.head = { ...m.head, elements };
+      expect(validateModel(m.head).map((issue) => issue.code)).toEqual(["outside_host"]);
+      const plan = hostedSlidePlan(hostedPipeLayout(elements, m.seg(host.id)));
+      if (plan.ok) throw new Error("expected no room even after sliding");
+      expect(plan.haveMm).toBeCloseTo(140, 0);
+      expect(plan.needMm).toBeCloseTo(174, 0);
+      return m;
+    };
+    const command = (size: RunSegment["size"], slideHosted?: boolean): Command => ({
+      type: "resize_stretch", idPrefix: "rz", segmentIds: ["main-s1"], size, ...(slideHosted !== undefined ? { slideHosted } : {}),
+    });
+
+    it("gives the resize refusal when a larger fitting increases the shortfall", () => {
+      const m = shortHost();
+      const before = canonicalJson(m.head);
+      const r = m.refused(command(pvc(4)));
+      expect(r.code).toBe("outside_host");
+      expect(r.message).toMatch(/^The 3" PVC sanitary pipe can't be 4" PVC: .*between its end fittings/);
+      expect(r.elementIds).toEqual(["main-s1", takeoff(m, "br")]);
+      expect(canonicalJson(m.head)).toBe(before);
+    });
+
+    it("leaves an equal or smaller shortfall to the existing open-issue check", () => {
+      const m = shortHost();
+      // ABS has the same OD. Even the 2" PVC combination still needs about 146 mm.
+      for (const size of [{ ...pvc(3), material: "abs" as const }, pvc(2)]) {
+        const r = m.refused(command(size));
+        expect(r.code).toBe("outside_host");
+        expect(r.message).toMatch(/^This edit changes an element with an open issue/);
+      }
+      expect(m.refused(command(pvc(2), true)).message).toMatch(/^The 3" PVC sanitary pipe can't be 2" PVC: .*between its end fittings/);
     });
   });
 

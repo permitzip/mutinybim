@@ -13,7 +13,7 @@ import { shortestStraightMm } from "./pipe/geometry";
 import { RunPropagator } from "./propagate";
 import { branchFitMessage, systemRules, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { branchClearance, partLabelOf, runLabel } from "./validate";
-import { hostedPipeLayout, hostedSlidePlan, hostedSlideWords, type HostedSlidePlan } from "./pipe/run-checks";
+import { hostedPipeLayout, hostedSlidePlan, hostedSlideWords, type HostedPipeSlide, type HostedSlidePlan } from "./pipe/run-checks";
 import { runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 
 /**
@@ -278,9 +278,12 @@ function insertTransition(ctx: Ctx, seg: RunSegment, end: "start" | "end", outsi
   return f;
 }
 
-/** How far a host's fittings have to slide in all to clear (mm); without room for them, more than any slide. */
-function slideNeedMm(plan: HostedSlidePlan): number {
-  return plan.ok ? plan.slides.reduce((sum, sl) => sum + Math.abs(sl.byMm), 0) : Number.POSITIVE_INFINITY;
+/** A possible slide beats any shortfall. When neither layout fits, compare the missing straight pipe. */
+function noWorseThanBefore(before: HostedSlidePlan, plan: HostedSlidePlan): boolean {
+  if (!before.ok) return plan.ok || plan.needMm - plan.haveMm <= before.needMm - before.haveMm + 0.5;
+  if (!plan.ok || before.slides.length === 0) return false;
+  const travel = (slides: readonly HostedPipeSlide[]) => slides.reduce((sum, sl) => sum + Math.abs(sl.byMm), 0);
+  return travel(plan.slides) <= travel(before.slides) + 0.5;
 }
 
 function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "resize_stretch" }>): ExecuteResult {
@@ -471,10 +474,8 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
     const oldName = was?.kind === "run_segment" ? runLabel(model.elements, was) : hostName;
     const layout = hostedPipeLayout(ctx.working, fresh);
     const plan = hostedSlidePlan(layout);
-    // Fittings already too close before this edit are an open issue on the model, not this resize's to refuse,
-    // as long as the resize leaves them needing no more room than they already did.
-    const before = was?.kind === "run_segment" ? hostedSlidePlan(hostedPipeLayout(model.elements, was)) : null;
-    const noWorse = !cmd.slideHosted && before !== null && slideNeedMm(before) > 0 && slideNeedMm(plan) <= slideNeedMm(before) + 0.5;
+    // Leave an existing overlap that hasn't worsened to the final open-issue check.
+    const noWorse = !cmd.slideHosted && was?.kind === "run_segment" && noWorseThanBefore(hostedSlidePlan(hostedPipeLayout(model.elements, was)), plan);
     if (!plan.ok) {
       if (noWorse) continue;
       refuse("outside_host", `The ${oldName} can't be ${sizeLabel(size)}: at that size its ${plural(fresh.branches.length, "hosted fitting")} need ${lengthText(plan.needMm, units, { round: "up" })} of straight pipe and it has ${lengthText(plan.haveMm, units)} between its end fittings. Make the pipe longer, or move a branch off it first`, [fresh.id, ...fresh.branches]);
