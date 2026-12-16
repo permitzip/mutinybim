@@ -2201,6 +2201,13 @@ export default defineScript({
     topics: ["survey", "underlay", "control points", "benchmark", "datum", "alignment"],
   },
   {
+    name: "markups.orphaned",
+    summary: "Preflight orphaned review markups before printing a check set or after branch rebase. Find callouts omitted because the owner sheet is missing, deleted or no longer a sheet. Requires a complete model (reads.all). Never changes notes.",
+    signature: 'orphaned(ctx: ScriptContext): readonly { readonly code: "orphaned_markup"; readonly markupId: string; readonly ownerId: string; readonly status: MarkupStatus; readonly reason: "missing" | "deleted" | "not_sheet"; readonly elementIds: readonly string[]; readonly message: string }[]',
+    example: layout(`    const missing = markups.orphaned(ctx);\n    ctx.report("Review markup owners", { count: missing.length, first: missing.slice(0, 10) });`, "{ all: true }"),
+    topics: ["orphaned markups", "missing sheet", "retired sheet", "orphan callouts", "unprinted notes", "review preflight", "markup owners", "deleted sheet", "omitted markups"],
+  },
+  {
     name: "markups.sheetsWithMarkups",
     summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports.",
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",
@@ -2335,10 +2342,10 @@ export default defineScript({
   },
   {
     name: "ctx.read",
-    summary: "Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>). For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's active `code_of_record.electrical` (or `jurisdiction` adoption, else connected-load-only fallback); passing an explicit `nec_edition` that differs from the model's recorded code appends a concise override note. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.",
+    summary: "Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>). For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's active `code_of_record.electrical` (or `jurisdiction` adoption, else connected-load-only fallback); passing an explicit `nec_edition` that differs from the model's recorded code appends a concise override note. Check modeled EMT conduit fill with `ctx.read(\"electrical.conduit_fill\", { segmentId })`. Read complete run_segment, service_link, service_catalog and determination kinds. The check needs recorded NEC, assigned individual conductors and licensed review. An unverified result gives the missing evidence. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.",
     signature: "read<T = unknown>(id: string, input?: unknown): T",
     example: route(`    const advice = ctx.read<{ suggested: { size: { width: number; height: number } } }>("mechanical.duct_size", { cfm: 1200, shape: "rect", height_mm: 305 });\n    const { width, height } = advice.suggested.size;\n    ctx.label(\`Supply main \${Math.round(width / 25.4)}x\${Math.round(height / 25.4)} for 1200 CFM\`);\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.mm(width), units.mm(height)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(30), y: units.ft(10) }] });`),
-    topics: ["duct size", "suggest duct size", "panel loads", "phase totals", "read", "computed", "catalogue", "feeder size", "electrical.loads", "electrical.check", "electrical.feeder_proposal", "code_of_record", "nec_edition"],
+    topics: ["duct size", "suggest duct size", "panel loads", "phase totals", "read", "computed", "catalogue", "feeder size", "electrical.loads", "electrical.check", "electrical.feeder_proposal", "code_of_record", "nec_edition", "conduit fill", "raceway fill", "installed conduit", "electrical.conduit_fill", "conductor area", "shared raceway", "NEC Chapter 9", "EMT fill"],
   },
   {
     name: "ctx.proposers",
@@ -2398,10 +2405,10 @@ export default defineScript({
   },
   {
     name: "documents.proofSheet",
-    summary: "Print Proof: check one sheet against the model that printed it. Reports labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, and lengths a metric model prints in feet and inches. Read-only; needs reads: { all: true }.",
+    summary: "Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, and lengths a metric model prints in feet and inches. Read-only; needs reads: { all: true }.",
     signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; maxFindings?: number }): ProofSheetReport",
     example: KIT_EXAMPLE_SOURCES["print-proof"]!,
-    topics: ["sheets", "print proof", "labels", "collisions", "units", "checks"],
+    topics: ["sheets", "print proof", "labels", "collisions", "review label overlap", "markup covers text", "hidden schedule values", "units", "checks"],
   },
   {
     name: "documents.sealProjectTemplate",
@@ -4273,6 +4280,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read exact model coordinates for every overlapped viewport, and yellow-line markups as addressed once modeled.",
     steps: [
       "Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: [\"sheet\", \"viewport\", \"view\", \"drawing_item\"] }).",
+      "Before printing or after rebasing, run markups.orphaned(ctx) with reads: { all: true } to identify review notes that have lost their sheet.",
       "Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for exact viewport model coordinates (ft).",
       "Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).",
       "Each markup's note prints beside it in black wherever markups are drawn (editor, sheet image, check-set PDF). A stroke with no note prints as bare ink: find those with markups.list(ctx, sheetId).filter((m) => !m.note) and write plain words with markups.setNote(ctx, ids, note), giving every stroke of one hand-drawn mark the same note.",

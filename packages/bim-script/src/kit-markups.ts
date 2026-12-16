@@ -3,9 +3,12 @@ import {
   DEFAULT_HIGHLIGHTER_WIDTH_MM,
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
+  buildSheetBaseScene,
   documentIndex,
   layoutMarkupLabels,
   markupBounds,
+  orphanedMarkups,
+  markupOwnerWarning,
   markupViewportContext,
   sheetPaperSize,
   type DrawingItem,
@@ -22,9 +25,9 @@ import {
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
+import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
 import { ScriptReadError } from "./slice";
-import { onWorking, queueWorkingRender, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, queueWorkingRender, sliceOf } from "./working";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -416,6 +419,11 @@ function assertMarkupSliceReadable(ctx: ScriptContext, helper: string, sheetRef?
  * coordinates, then `markups.markAddressed` to yellow-line them after modelling.
  */
 export const markups = {
+  /** Whole-model preflight. Orphans cannot be found by enumerating active sheets. */
+  orphaned(ctx: ScriptContext) {
+    return onCompleteWorking(ctx, "markups.orphaned", model => orphanedMarkups(model, "whole-model"));
+  },
+
   /** Lists every sheet in the set that has review markups matching `status` (default "open"). */
   sheetsWithMarkups(ctx: ScriptContext, opts: { readonly status?: MarkupStatus | "all" } = {}): readonly MarkedSheetSummary[] {
     assertMarkupSliceReadable(ctx, "markups.sheetsWithMarkups");
@@ -527,6 +535,7 @@ export const markups = {
     let crop: ((model: ModelState) => ScriptRenderRequest["regionMm"]) | undefined;
     const req = onWorking(ctx, "markups.renderSheet", (model): ScriptRenderRequest => {
       const sheet = resolveSheet(model, sheetRef);
+      let markupCrop: ScriptRenderRequest["markupCrop"];
       let regionMm = opts.regionMm;
       if (!regionMm && opts.regionIn) {
         regionMm = {
@@ -548,10 +557,18 @@ export const markups = {
           const items = documentIndex(current).markupsBySheet.get(sheetId) ?? [];
           const matched = items.filter((item) => ids.has(item.id));
           if (!matched.length) return undefined;
-          const bounds = unionBounds(matched, layoutMarkupLabels(items, paper, { includeResolved }));
+          // Match the printable scene used by the host. A label may have
+          // moved past a table beyond the crop of the original strokes.
+          const base = buildSheetBaseScene(current, sheetId, { projectName: current.modelId || "Building Model", projectNumber: "", firmName: "" });
+          const bounds = unionBounds(matched, layoutMarkupLabels(items, paper, { includeResolved, base }));
           return bounds ? paddedRegion(bounds, paper, pad) : undefined;
         };
         regionMm = crop(model);
+        // Only the render host has the final sheet, including text outside this script's reads.
+        if (regionMm && opts.includeMarkups !== false) {
+          const selected = (documentIndex(model).markupsBySheet.get(sheetId) ?? []).filter(item => ids.has(item.id));
+          if (selected.length <= MAX_MARKUP_CROP_IDS) markupCrop = { ids: selected.map(item => item.id), padMm: Math.max(5, pad) };
+        }
       }
       const label =
         opts.label ??
@@ -561,6 +578,7 @@ export const markups = {
         targetId: sheet.id,
         label,
         ...(regionMm ? { regionMm } : {}),
+        ...(markupCrop ? { markupCrop } : {}),
         includeMarkups: opts.includeMarkups ?? true,
         ...(opts.includeResolvedMarkups ? { includeResolvedMarkups: true } : {}),
         monochromeSheet: opts.monochromeSheet ?? true,
@@ -581,6 +599,10 @@ export const markups = {
     const status = opts.status ?? "open";
     const maxImages = Math.max(1, Math.min(MAX_SCRIPT_RENDERS, opts.maxImages ?? MAX_SCRIPT_RENDERS));
     const sheets = markups.sheetsWithMarkups(ctx, { status });
+    if (sliceOf(ctx)?.complete) {
+      const warning = markupOwnerWarning(markups.orphaned(ctx).filter(m => status === "all" || m.status === status));
+      if (warning) ctx.report("Omitted review markups", warning);
+    }
     const queued: ScriptRenderRequest[] = [];
     const wantBoth = (opts.mode ?? "both") === "both" && sheets.length * 2 <= maxImages;
     const effectiveMode = opts.mode === "crop" ? "crop" : opts.mode === "full" ? "full" : wantBoth ? "both" : "full";
