@@ -170,6 +170,27 @@ describe("a drain laid at the nominal slope is sized at that slope's column (#11
     expect(twoInch.map((p) => [p.proposedIn <= 2, p.change !== "up", p.governs])).toEqual(twoInch.map(() => [true, true, "Table 710.1(1)"]));
   });
 
+  it.each([11, 100])("a 200 DFU load needs a larger drain at 0.249 than at 0.250 in/ft over %i ft", async (length) => {
+    const { output, model } = await exec((ctx) => {
+      building.loadTemplate(ctx, { key: "LOAD-200", name: "Group", items: [{ label: "Waste", service: "sanitary", values: { dfu: 200, sizes: { w: '4"' } } }] });
+      for (const [i, grade] of [0.249, 0.25].entries()) {
+        const system = { ...SAN, id: `grade-${i}`, name: `Drain ${i}` };
+        const drain = routes.along(ctx, {
+          level: "L1", domain: "pipe", size: routes.pipe(inch(4), "pvc"), system, height: ft(-2), flow: "with_points",
+          // Ten feet keeps both specified rises on the unit conversion grid.
+          slope: { rise: inch(grade * 10), per: ft(10) }, points: [{ x: ft(0), y: ft(5 * i) }, { x: ft(length), y: ft(5 * i) }],
+        });
+        building.placeTemplateLoads(ctx, { template: "LOAD-200", instances: [{ id: `lp-${i}`, anchor: { kind: "run_end", hostId: drain.segment(1), port: "start" }, service: "sanitary", mark: `G-${i}` }] });
+        report(ctx, system.id, plumbing.sizeSystem(ctx, { system: system.id, plumbingEdition: "2021" }));
+      }
+    });
+    const flat = reported<Sized>(output, "grade-0");
+    const nominal = reported<Sized>(output, "grade-1");
+    expect(flat.proposals).toMatchObject([{ currentIn: 4, proposedIn: 5, change: "up" }]);
+    expect(nominal.proposals).toMatchObject([{ currentIn: 4, proposedIn: 4, change: "same" }]);
+    expect(slopeInPerFt(seg(model, flat.proposals[0]!.segmentId))).toBeCloseTo(0.249, 5);
+  });
+
   it("a pipe nothing drains through is not a finding and gets no proposal", async () => {
     const { output } = await exec((ctx) => lay(ctx, { plumbingEdition: "2021" }));
     const dead = reported<Sized>(output, "dead");

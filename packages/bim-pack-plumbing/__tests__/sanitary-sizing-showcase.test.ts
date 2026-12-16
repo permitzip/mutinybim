@@ -39,6 +39,14 @@ describe("Showcase sanitary system", () => {
     expect(sizing.proposals.filter((p) => p.change === "up")).toEqual([]);
   });
 
+  it("preserves a nominal quarter-inch fall over the stack offset after a vertical leg", () => {
+    const offset = model.elements["san-stack-s3"];
+    if (offset?.kind !== "run_segment") throw new Error("stack offset missing");
+    expect(offset.end.z - offset.start.z).toBeCloseTo(10.167, 6);
+    const { sizing } = size();
+    expect(sizing.findings.filter((f) => f.code === "slope_precision" && f.elementId === offset.id)).toEqual([]);
+  });
+
   it("the typical 1BR unit's template keeps its water closet's 3 in. waste connection, and the stack is 3 in.", () => {
     const lp = model.elements["lp-typical-unit-201-san"];
     if (lp?.kind !== "load_point") throw new Error("lp-typical-unit-201-san is missing");

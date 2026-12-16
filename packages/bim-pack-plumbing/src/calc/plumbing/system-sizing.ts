@@ -1,4 +1,4 @@
-import { connectionSizeIn, elementsOfKind, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
+import { connectionSizeIn, elementsOfKind, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, nominalInOf, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
 import { resolvePlumbingCodeRulesFromEntry, sizingInputs } from "../../routing/pipe/plumbing-settings";
 import {
   branchCappedFlow,
@@ -32,7 +32,7 @@ import { nominalLabel, methodCite, ipcCite, isIpcEdition, type IpcEdition, defin
 import { readCurve, type DemandCurve } from "../packs/hunter/curves";
 import type { ProjectCodeAdoption, CalcIssue, CalcStep, CalcValue, Citation } from "@permitzip/bim-calc";
 import { resolveDemandCurve, resolveSizingMode, type PlumbingSettings, type SizingMode } from "./settings";
-import { absZ, changeFindings, labelOf, lengthFt, MM_PER_FT, MM_PER_IN, proposalOf, segOf } from "./sizing-common";
+import { absZ, changeFindings, checkSlopePrecision, labelOf, lengthFt, MM_PER_FT, MM_PER_IN, proposalOf, segOf } from "./sizing-common";
 import { sizeStormSystem, sizeVentSystem } from "./vent-storm-sizing";
 
 const { BUILDING_DRAIN_MIN_WITH_WC_IN, DRAIN_MIN_WITH_WC_IN, findFixtureRow, TABLE_604_3, TABLE_604_5, TABLE_704_1, TABLE_710_1_1, TABLE_710_1_1_SLOPES, TABLE_710_1_2 } = ipcTables;
@@ -78,6 +78,7 @@ export type PipeSizingFindingCode =
   | "critical_fixture_pressure_assumed"
   | "level_drain"
   | "system_slope_rule"
+  | "slope_precision"
   | "beyond_curve"
   | "not_sized_here"
   | "no_rainfall_rate"
@@ -688,21 +689,21 @@ const minSlope = (nominalIn: number) => TABLE_704_1.find((b) => nominalIn <= b.m
  * (null slope: level, so each size at its Table 704.1 minimum). A size whose
  * minimum slope is steeper than the drawn fall doesn't qualify.
  */
-function drainSize(role: PipeSizingRole, dfu: number, slope: number | null, closet: boolean, systemMinSlope: (nominalIn: number) => number = () => 0): number | null {
+function drainSize(role: PipeSizingRole, dfu: number, slope: RunSegment | null, closet: boolean, systemMinSlope: (nominalIn: number) => number = () => 0): number | null {
   const required = (nominalIn: number) => Math.max(minSlope(nominalIn), systemMinSlope(nominalIn));
+  const eligible = (size: number) => slope === null || slopeMeets(slope, required(size));
   if (role === "building_drain") {
     for (const row of TABLE_710_1_1) {
       if (closet && row.nominalIn < BUILDING_DRAIN_MIN_WITH_WC_IN) continue;
-      const need = required(row.nominalIn);
-      if (slope !== null && !slopeMeets(slope, need)) continue;
-      const idx = slopeColumn(TABLE_710_1_1_SLOPES, slope ?? need);
+      if (!eligible(row.nominalIn)) continue;
+      const idx = slopeColumn(TABLE_710_1_1_SLOPES, slope ?? required(row.nominalIn));
       const max = idx < 0 ? null : row.maxDfu[idx];
       if (max !== null && max !== undefined && max >= dfu) return row.nominalIn;
     }
     return null;
   }
   if (role === "stack") return TABLE_710_1_2.find((r) => r.stackUpTo3 !== null && r.stackUpTo3 >= dfu)?.nominalIn ?? null;
-  return TABLE_710_1_2.find((r) => r.branch >= dfu && (slope === null || slopeMeets(slope, required(r.nominalIn))))?.nominalIn ?? null;
+  return TABLE_710_1_2.find((r) => r.branch >= dfu && eligible(r.nominalIn))?.nominalIn ?? null;
 }
 
 /** Outfalls receive flow. A missing fixture-unit value there is not an unread load. */
@@ -791,7 +792,8 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       }
       const closet = closetBelow.get(n) === true;
       const wasteIn = wasteBelow.get(n) ?? 0;
-      const drawnSlope = slope !== null && slope > 0 ? slope : null;
+      const drawnSlope = slope !== null && slope > 0 ? seg : null;
+      if (drawnSlope && dfu > 0) checkSlopePrecision(seg, label, [...TABLE_710_1_1_SLOPES, effectiveSystemMinSlope(nominalInOf(seg.size))], findings);
       const sizeIn = drainSize(role, dfu, drawnSlope, closet, effectiveSystemMinSlope);
       const byCodeAlone = drainSize(role, dfu, drawnSlope, closet);
       if (sizeIn !== null && byCodeAlone !== null && sizeIn > byCodeAlone + 1e-9 && !stricterNoted) {
