@@ -195,8 +195,12 @@ describe("Showcase sanitary system", () => {
     expect(unit.map((n) => [n.role, n.name, (n.lines ?? []).map((l) => l.text)])).toEqual([["terminal", "U-201", ["U-201", "7 DFU"]]]);
     // The header's end is the unit, so no "OPEN END" stands there, and nothing is left as an unnamed branch.
     expect(all.filter((n) => n.name === "OPEN END" && n.id.startsWith("san-stack-"))).toEqual([]);
-    // The one unnamed junction is the vent stack's foot, where it starts at the Level 1 branch vent (IPC 905.2): no sanitary node is one.
-    expect(all.filter((n) => n.name === "BRANCH").map((n) => n.id)).toEqual(["vent-stack-s2"]);
+    expect(all.filter((n) => n.name === "BRANCH")).toEqual([]);
+  });
+
+  it("roots the fully connected vent at its declared roof outlet, even with no free pipe ends", () => {
+    const graph = plumbingDiagramGraph(model.elements, { systemKinds: ["vent"] });
+    expect(graph.roots.find((n) => n.elementId === "vtr-1")).toMatchObject({ name: "VTR-1", role: "source" });
   });
 
   it("control: the block refuses a system that isn't sanitary", () => {

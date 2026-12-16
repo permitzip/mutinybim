@@ -2835,10 +2835,8 @@ function buildShowcase(modelId: string): ModelState {
   // The Level 2 sanitary header's open east end (x = 16 ft), where the typical unit's sanitary load point ties in.
   const sanL2HeaderEastEnd = findSeg(m, "san-stack", (s) => s.start.z > H1 - 600 && Math.abs(s.end.x - Math.round(16.0 * FT)) < 2 && Math.abs(s.end.x - s.start.x) > 100);
   const stormLeader = findSeg(m, "storm-rd1", (s) => s.start.z > H1 / 2 && s.end.z < H1 / 2);
-  const kitchenDrain = findSeg(m, "san-ks1", (s) => s.start.z < 0 && s.end.z < 0);
-  // The sink drain's run north to the building drain under the slab, and the Level 1 branch vent between the lavatories.
-  const kitchenDrainNorth = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500);
-  const lavatoryBranchVent = findSeg(m, "vent-l1-east", (s) => Math.abs(s.end.z - s.start.z) < 2 && Math.abs(s.end.x - s.start.x) > 5 * FT);
+  const kitchenDrain = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.x - s.start.x) > 500);
+  const kitchenDrainTurn = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500);
 
   m = runCmds(m, [
     // ---- First-Class View Templates (Kernel Bedrock — live-bound across discipline plans) ----
@@ -4448,6 +4446,10 @@ function buildShowcase(modelId: string): ModelState {
       type: "add_drawing_item", itemId: "tag-dwv-storm", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(-6 * FT, 11.5 * FT)],
       tag: { elementId: stormLeader, template: "pipe_size", leader: true, mask: true },
     },
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-vent", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(16.5 * FT, 26.5 * FT)],
+      tag: { elementId: ventL1EastSeg, template: "pipe_size", leader: true, mask: true },
+    },
     // At 1:48 the automatic pipe labels cover the heater clearance and SAN line text.
     {
       type: "add_drawing_item", itemId: "tag-dwv-enlarged-storm", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(4.7 * FT, 15.7 * FT)],
@@ -4457,15 +4459,9 @@ function buildShowcase(modelId: string): ModelState {
       type: "add_drawing_item", itemId: "tag-dwv-enlarged-san", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(15 * FT, 16.6 * FT)],
       tag: { elementId: kitchenDrain, template: "pipe_size", leader: true, mask: true },
     },
-    // The sink drain now joins the building drain past WC-1: lead its label west, off the SAN line text.
     {
-      type: "add_drawing_item", itemId: "tag-dwv-enlarged-ks-north", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(1.2 * FT, 17.5 * FT)],
-      tag: { elementId: kitchenDrainNorth, template: "pipe_size", leader: true, mask: true },
-    },
-    // At 1:96 the branch vent's automatic label lands on the L-1 and L-2 marks: lead it south of the lavatories.
-    {
-      type: "add_drawing_item", itemId: "tag-dwv-l1-branch-vent", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(12.8 * FT, 19 * FT)],
-      tag: { elementId: lavatoryBranchVent, template: "pipe_size", leader: true, mask: true },
+      type: "add_drawing_item", itemId: "tag-dwv-enlarged-san-turn", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(5.5 * FT, 17.75 * FT)],
+      tag: { elementId: kitchenDrainTurn, template: "pipe_size", leader: true, mask: true },
     },
     { type: "add_drawing_item", itemId: "tag-san-outfall", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(-7 * FT, 25 * FT)], tag: { elementId: sanSeg(), template: "fields", fields: ["pipe.flow"], leader: true, anchorT: 0.92, mask: true } },
     // Live callout box on Overall Sanitary & Vent Plan pointing to Enlarged Sanitary & Vent Wet Core

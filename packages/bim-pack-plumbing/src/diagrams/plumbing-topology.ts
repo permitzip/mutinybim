@@ -1,4 +1,5 @@
 import { loadPointLoad, runEndOf, feetText, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
 import { pipeSystemReportOf, type PipeSystemReport } from "../routing/pipe/hydraulics";
@@ -526,10 +527,14 @@ function rootNode(elements: Elements, system: MepSystem, report: PipeSystemRepor
     if (el?.kind === "part") return nodes.find((n) => n.startsWith(`${rootId}#`)) ?? null;
     if (nodes.includes(rootId)) return rootId;
   }
-  // Vent and other uncalculated piping: the highest open end (the vent through the roof), else the system's entry run.
+  // A connected roof outlet closes the pipe end. Include it alongside open ends before falling back to the entry run.
   let best: { n: Node; z: number } | null = null;
   for (const n of nodes) {
-    const el = elements[n];
+    const el = elements[idOf(n)];
+    if (system.systemKind === "vent" && el?.kind === "part" && isDeclaredVentThroughRoof(elements, el)) {
+      const z = runHeightMm(elements, el.levelId, el.offsetMm ?? 0);
+      if (!best || z > best.z + 0.5) best = { n, z };
+    }
     if (el?.kind !== "run_segment") continue;
     for (const end of ["start", "end"] as const) {
       if (adjacencyOf(elements).endLink(el, end)) continue;
