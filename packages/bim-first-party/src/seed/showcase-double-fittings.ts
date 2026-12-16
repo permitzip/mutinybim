@@ -125,7 +125,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
       crop: { min: pt(X0 - 2.6 * FT, Y0 - 1.4 * FT), max: pt(X0 + 2.6 * FT, Y0 + 1.4 * FT) },
       props: { level: "Level 1", discipline: "plumbing", scale: 6, viewBottomMm: Math.round(-5 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [DOUBLE_FITTINGS_GROUP]: "show" } },
     },
-    { type: "place_viewport", viewportId: `${DOUBLE_FITTINGS_VIEWPORT}-lav`, sheetId: DOUBLE_FITTINGS_SHEET, viewId: `${DOUBLE_FITTINGS_VIEW}-lav`, center: { x: 720, y: 330 }, scale: 6 },
+    { type: "place_viewport", viewportId: `${DOUBLE_FITTINGS_VIEWPORT}-lav`, sheetId: DOUBLE_FITTINGS_SHEET, viewId: `${DOUBLE_FITTINGS_VIEW}-lav`, center: { x: 625, y: 330 }, scale: 6 },
     {
       type: "create_text_note",
       itemId: "note-p105-double-fittings",
