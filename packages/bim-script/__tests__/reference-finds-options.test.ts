@@ -26,6 +26,19 @@ describe("reference-finds-options", () => {
       expect(names(searchReference(query, 3))).toContain("documents.reviewComponentRatings");
     },
   );
+  it.each(["calculate drain size", "plumbing edition", "code edition", "NEC edition", "fuel gas edition"])('"%s" finds ctx.calc in the first three results', (query) => {
+    expect(names(searchReference(query, 3))).toContain("ctx.calc");
+  });
+
+  it.each([
+    ["size a drain", "plumbing.sizeSystem"],
+    ["fixture units", "plumbing.sizeSystem"],
+    ["unconnected fixtures", "checks.openEnds"],
+    ["draw a pipe", "routes.along"],
+    ["pipe size", "routes.pipe"],
+  ])('"%s" finds %s in the first three results', (query, target) => {
+    expect(names(searchReference(query, 3))).toContain(target);
+  });
 
   it('"cap" finds the capEnd option on routes.along and route_run, and says which option matched', () => {
     const hits = searchReference("cap");
