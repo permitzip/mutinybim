@@ -7,7 +7,7 @@
  * nameplates, and the Check list. The reference building is the analysis's
  * "small commercial building" (fixtures/electrical-building.ts).
  */
-import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
+import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, withUpgradePolicy, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
 import { feederTypeText, feederTypes, linkConstruction, type CircuitTemplateEntry, type FeederTypeEntry } from "../src/catalog";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
@@ -197,6 +197,19 @@ describe("connection types", () => {
 });
 
 describe("feeder types", () => {
+  it("resolves, protects and renames the adapter's feeder type ahead of legacy data", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    const link = b.el("f-h1");
+    if (link.kind !== "service_link") throw Error("Missing feeder");
+    const active = { ...link, electrical: { feederType: "OLD" }, design: { electrical: { feederType: "F225" } } };
+    b.head = { ...b.head, elements: { ...b.head.elements, [link.id]: active } };
+    expect(linkConstruction(b.head.elements, active)).toMatchObject({ conductorsFrom: "feeder_type", feederType: F225 });
+    expect(b.refused({ type: "delete_catalog_entry", entryType: "feeder_type", name: "F225" })).toMatch(/is used by/);
+    withUpgradePolicy(() => true, () => b.ok({ type: "save_catalog_entry", entry: { ...F225, mark: "NEW" }, replaces: "F225" }));
+    expect(b.el(link.id)).toMatchObject({ electrical: { feederType: "OLD" }, design: { electrical: { feederType: "NEW" } } });
+  });
+
   it("a feeder naming F225 gets its conductors from the catalog, which set a capacity limit; editing F225 updates the report", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });

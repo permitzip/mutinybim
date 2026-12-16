@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONDUCTOR_MATERIALS, catalogEntryOf, catalogKey, catalogRecords, elementValues, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { CONDUCTOR_MATERIALS, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
  * Feeder types (moved from the kernel's catalog in round 12, stored bytes
@@ -134,9 +134,13 @@ export interface LinkConstruction {
   readonly missingFeederType: string | null;
 }
 
+function feederDesign(link: ServiceLink) {
+  return linkDesign(link, "electrical") as ElectricalLinkDesign | undefined;
+}
+
 export function linkConstruction(elements: Elements, link: ServiceLink): LinkConstruction {
-  const e = link.electrical;
-  const mark = e?.feederType ?? null;
+  const e = feederDesign(link);
+  const mark = typeof e?.feederType === "string" ? e.feederType : null;
   const ft = mark ? feederTypeOf(elements, mark) : null;
   const own = e?.conductors ?? null;
   return {
@@ -151,7 +155,9 @@ export function linkConstruction(elements: Elements, link: ServiceLink): LinkCon
 function feedersNaming(elements: Elements, key: string): CatalogEntryUse[] {
   const out: CatalogEntryUse[] = [];
   for (const el of elementValues(elements)) {
-    if (el.kind === "service_link" && el.electrical?.feederType && catalogKey(el.electrical.feederType) === key) out.push({ id: el.id, name: serviceLinkName(elements, el) });
+    if (el.kind !== "service_link") continue;
+    const mark = feederDesign(el)?.feederType;
+    if (typeof mark === "string" && catalogKey(mark) === key) out.push({ id: el.id, name: serviceLinkName(elements, el) });
   }
   return out;
 }
@@ -173,6 +179,12 @@ export const FEEDER_TYPE_ROW: CatalogEntryTypeRow = {
   references: {
     plural: "feeders",
     find: feedersNaming,
-    rename: (el, name) => (el.kind === "service_link" && el.electrical ? { element: { ...el, electrical: { ...el.electrical, feederType: name } } } : null),
+    rename: (el, name) => {
+      if (el.kind !== "service_link") return null;
+      const electrical = { ...feederDesign(el), feederType: name };
+      return el.design?.["electrical"] !== undefined
+        ? { element: { ...el, design: { ...el.design, electrical } } }
+        : { element: { ...el, electrical } };
+    },
   },
 };
