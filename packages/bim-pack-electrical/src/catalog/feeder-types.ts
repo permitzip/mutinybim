@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONDUCTOR_MATERIALS, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { CONDUCTOR_MATERIALS, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkAdapterId, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
  * Feeder types (moved from the kernel's catalog in round 12, stored bytes
@@ -134,12 +134,14 @@ export interface LinkConstruction {
   readonly missingFeederType: string | null;
 }
 
-function feederDesign(link: ServiceLink) {
+/** Electrical adapter data supersedes the original link fields, even when a value has been cleared. */
+export function electricalLinkDesign(link: ServiceLink): ElectricalLinkDesign | undefined {
+  if (linkAdapterId(link) !== "electrical") return undefined;
   return linkDesign(link, "electrical") as ElectricalLinkDesign | undefined;
 }
 
 export function linkConstruction(elements: Elements, link: ServiceLink): LinkConstruction {
-  const e = feederDesign(link);
+  const e = electricalLinkDesign(link);
   const mark = typeof e?.feederType === "string" ? e.feederType : null;
   const ft = mark ? feederTypeOf(elements, mark) : null;
   const own = e?.conductors ?? null;
@@ -156,7 +158,7 @@ function feedersNaming(elements: Elements, key: string): CatalogEntryUse[] {
   const out: CatalogEntryUse[] = [];
   for (const el of elementValues(elements)) {
     if (el.kind !== "service_link") continue;
-    const mark = feederDesign(el)?.feederType;
+    const mark = electricalLinkDesign(el)?.feederType;
     if (typeof mark === "string" && catalogKey(mark) === key) out.push({ id: el.id, name: serviceLinkName(elements, el) });
   }
   return out;
@@ -181,7 +183,7 @@ export const FEEDER_TYPE_ROW: CatalogEntryTypeRow = {
     find: feedersNaming,
     rename: (el, name) => {
       if (el.kind !== "service_link") return null;
-      const electrical = { ...feederDesign(el), feederType: name };
+      const electrical = { ...electricalLinkDesign(el), feederType: name };
       return el.design?.["electrical"] !== undefined
         ? { element: { ...el, design: { ...el.design, electrical } } }
         : { element: { ...el, electrical } };

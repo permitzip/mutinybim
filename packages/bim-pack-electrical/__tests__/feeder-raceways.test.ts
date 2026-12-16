@@ -1,6 +1,8 @@
 /** @jest-environment node */
-import { asElementId, canonicalJson, withUpgradePolicy, type ConduitType, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson, resolveField, withUpgradePolicy, type ConduitType, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, activeLintRules } from "@permitzip/bim-lint";
+import { feederTypeByMark } from "../src/fields/feeder-types";
+import { feederTypeField } from "../src/fields/electrical-resolver";
 import type { FeederTypeEntry } from "../src/catalog";
 import { referenceDistribution, type Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -54,6 +56,25 @@ describe("project feeder raceway coordination", () => {
     expect(missing(2)).toBe(tradeSize.startsWith("2"));
     expect(missing(1.5)).toBe(true);
     expect(missing(3)).toBe(false);
+  });
+
+  it("counts only active feeder marks in the schedule, type edit preview and linked fields", () => {
+    const b = site();
+    storedLink(b, "f-t1", { design: { electrical: { feederType: "F225" } } });
+    const linked = b.head.elements;
+    expect(feederTypeByMark(linked, "F225")?.feederIds).toEqual(["f-h1", "f-t1"]);
+    expect(feederTypeByMark(linked, "F100T")).toBeNull();
+    expect(feederTypeField(linked, "F225", "feeders").value).toBe(2);
+    expect(resolveField(linked, "t1", "supply.feeder_type").text).toBe("F225");
+    expect(resolveField(linked, "f-t1", "feeder_type").text).toBe("F225");
+    expect(resolveField(linked, "f-t1", "type.conduit").text).toBe("2 in EMT");
+    storedLink(b, "f-t1", { design: { electrical: {} } });
+    expect(feederTypeField(b.head.elements, "F225", "feeders").value).toBe(1);
+    expect(feederTypeByMark(b.head.elements, "F100T")).toBeNull();
+    storedLink(b, "f-t1", { design: { electrical: { feederType: "Custom", conductors: F225.conductors } } });
+    expect(feederTypeByMark(b.head.elements, "Custom")?.conductors).toEqual(F225.conductors);
+    storedLink(b, "f-t1", { adapter: "other" });
+    expect(feederTypeByMark(b.head.elements, "Custom")).toBeNull();
   });
 
   it("uses explicit IDs even with identical marks and geometry, and checks every shared segment", () => {
