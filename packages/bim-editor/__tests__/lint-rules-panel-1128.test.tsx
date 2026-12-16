@@ -276,6 +276,22 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     expect(toggle).toHaveAttribute('title', 'Ask a model manager')
   })
 
+  it('shows the saved parameter when the manager role changes during an open edit', () => {
+    const harness: { current: Harness | null } = { current: null }
+    const start = emptyModel()
+    const view = render(<Mounted start={start} harness={harness} />)
+    fireEvent.click(screen.getByTestId(`lint-rule-edit-${DRIFT}`))
+    const input = () => screen.getByTestId(`lint-rule-param-input-${DRIFT}-numericRelativeTolerance`)
+    fireEvent.change(input(), { target: { value: '0.09' } })
+    view.rerender(<Mounted start={start} harness={harness} manageBlocked="Ask the model manager" />)
+    expect(input()).toBeDisabled()
+    expect(input()).toHaveValue('0.0001')
+    view.rerender(<Mounted start={start} harness={harness} />)
+    expect(input()).toBeEnabled()
+    expect(input()).toHaveValue('0.0001')
+    expect(harness.current?.submitted).toEqual([])
+  })
+
   it('a manager sees no manager-only note', () => {
     mount({ manageBlocked: null })
     expect(screen.queryByTestId('lint-rules-manager-only')).not.toBeInTheDocument()
