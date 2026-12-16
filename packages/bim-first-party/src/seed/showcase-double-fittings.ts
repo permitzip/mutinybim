@@ -104,16 +104,17 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
     },
     // Size and slope on every arm and lateral, read from the pipes.
     ...[
-      { id: "lav-e", element: "p105-lav-e-s1", at: pt(X0 + 1.2 * FT, Y0 + 1.6 * FT) },
+      // East tags sit out past the arm, mirroring the west ones, clear of the stack's "PVC UP" label.
+      { id: "lav-e", element: "p105-lav-e-s1", at: pt(X0 + 2.8 * FT, Y0 + 1.6 * FT), t: 0.85 },
       { id: "lav-w", element: "p105-lav-w-s1", at: pt(X0 - 2.8 * FT, Y0 + 1.6 * FT) },
-      { id: "wc-e", element: "p105-wc-e-s1", at: pt(X0 + 11.2 * FT, Y0 + 1.6 * FT) },
+      { id: "wc-e", element: "p105-wc-e-s1", at: pt(X0 + 12.8 * FT, Y0 + 1.6 * FT), t: 0.85 },
       { id: "wc-w", element: "p105-wc-w-s1", at: pt(X0 + 7.2 * FT, Y0 + 1.6 * FT) },
       { id: "lat-n", element: "p105-lat-n-s1", at: pt(X0 + 0.5 * FT, Y0 - 4.5 * FT) },
       { id: "lat-s", element: "p105-lat-s-s1", at: pt(X0 + 0.5 * FT, Y0 - 11.5 * FT) },
       { id: "drain", element: `${DOUBLE_DRAIN}-s1`, at: pt(X0 + 9 * FT, Y0 - 10 * FT) },
-    ].map(({ id, element, at }): Command => ({
+    ].map(({ id, element, at, t }: { id: string; element: string; at: { x: number; y: number }; t?: number }): Command => ({
       type: "add_drawing_item", itemId: `tag-p105-${id}`, ownerId: DOUBLE_FITTINGS_VIEW, shape: "tag", points: [at],
-      tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: 0.6, mask: true },
+      tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: t ?? 0.6, mask: true },
     })),
     { type: "place_viewport", viewportId: DOUBLE_FITTINGS_VIEWPORT, sheetId: DOUBLE_FITTINGS_SHEET, viewId: DOUBLE_FITTINGS_VIEW, center: { x: 330, y: 330 }, scale: 24 },
     // The lavatory pair close up: the double sanitary tee on its stack, both arms and their caps.
@@ -139,6 +140,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
         { runs: [{ text: "2. WATER CLOSETS (RIGHT). Two 3\" arms reach the 4\" stack through a double fixture fitting, the long-turn pattern asked for with fittings. The short-pattern double sanitary tee exception requires at least 18 in. of horizontal developed length from each closet outlet (IPC 706.3)." }] },
         { runs: [{ text: "3. DOUBLE WYE (BELOW). Two 2\" laterals join the sloped 4\" drain at one point from opposite sides, both at 45° in the direction of flow." }] },
         { runs: [{ text: "A second branch on the same side, a third, or one a little higher is still refused as an overlap, and the refusal says how far apart they are. Taking one arm off leaves the single fitting the other needs." }] },
+        { runs: [{ text: "Each stack has a cleanout tee 1 ft above its base (IPC 708.1.5), below this plan's view range, so it is not drawn here." }] },
       ],
     },
   ];
