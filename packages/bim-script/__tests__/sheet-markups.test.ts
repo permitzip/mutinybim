@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { DEFAULT_SETTINGS, SHEET_MARKUPS_FEATURE, documentIndex, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, SHEET_MARKUPS_FEATURE, buildSheetSceneFor, documentIndex, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { MAX_SCRIPT_RENDERS, checkScriptSource, defineScript, markups, runScript, searchReference, sliceModel } from "../src/index";
 
 const FEATURES = [SHEET_MARKUPS_FEATURE] as const;
@@ -90,6 +90,45 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(list).toHaveLength(2);
     expect(list.find((i) => i.id === "mk-1")?.markup?.status).toBe("addressed");
     expect(list.find((i) => i.id === "mk-1")?.markup?.addressedNote).toBe("Moved branch duct 18 inches north");
+  });
+
+  it("writes and removes a markup note with markups.setNote, and finds it by search", async () => {
+    let model = makeModel();
+    // A second stroke of the same hand-drawn mark, drawn with no words.
+    model = runCmd(model, { type: "add_sheet_markup", itemId: "mk-bare", sheetId: "sheet-m101", points: [{ x: 320, y: 230 }, { x: 280, y: 270 }] });
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        ctx.label("Put words on the bare stroke");
+        const bare = markups.list(ctx, "M-101").filter((m) => !m.note).map((m) => m.id);
+        ctx.report("bare", bare);
+        markups.setNote(ctx, bare, "  Shift branch duct  ");
+        expect(() => markups.setNote(ctx, bare, "   ")).toThrow(/needs some words/);
+        expect(() => markups.setNote(ctx, bare, "x".repeat(501))).toThrow(/up to 500 characters/);
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "test-note" });
+    expect(output.kind).toBe("edits");
+    if (output.kind !== "edits") return;
+    expect(output.report?.find((r) => r.label === "bare")?.value).toEqual(["mk-bare"]);
+    const applied = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () => executeCommand(model, output.batches[0]!));
+    if (!applied.ok) throw new Error(applied.error.message);
+    const items = documentIndex(applied.model).markupsBySheet.get("sheet-m101") ?? [];
+    expect(items.map((i) => i.markup?.note)).toEqual(["Shift branch duct", "Shift branch duct"]);
+    // Both strokes now share the note, so the check set prints it once, on the first stroke.
+    const scene = buildSheetSceneFor(applied.model, "sheet-m101", { projectName: "Test", includeMarkups: true });
+    const labels = scene.primitives.flatMap((p) => (p.kind === "stroke" && p.markupLabel ? [p.markupLabel] : []));
+    expect(labels.map((l) => [l.lines.join(" "), l.markupIds])).toEqual([["Shift branch duct", ["mk-1", "mk-bare"]]]);
+
+    const cleared = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () => executeCommand(applied.model, { type: "update_sheet_markup", itemId: "mk-bare", note: null }));
+    if (!cleared.ok) throw new Error(cleared.error.message);
+    expect(documentIndex(cleared.model).markupsBySheet.get("sheet-m101")!.find((i) => i.id === "mk-bare")?.markup?.note).toBeUndefined();
+
+    for (const query of ["markup note", "print note beside markup", "check set markup words"]) {
+      expect(searchReference(query).slice(0, 3).map((hit) => hit.name)).toContain("markups.setNote");
+    }
   });
 
   it("caps render requests per script run at MAX_SCRIPT_RENDERS", async () => {

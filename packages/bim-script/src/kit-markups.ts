@@ -4,11 +4,12 @@ import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
   documentIndex,
+  layoutMarkupLabels,
   markupBounds,
-  markupLabel,
   markupViewportContext,
   sheetPaperSize,
   type DrawingItem,
+  type MarkupLabel,
   type MarkupKind,
   type MarkupRevisionSpec,
   type MarkupRevisionStatus,
@@ -58,7 +59,7 @@ function sheetMarkupsOf(model: ModelState, sheetId: string, status: MarkupStatus
   return items.filter((item) => (item.markup?.status ?? "open") === status);
 }
 
-function unionBounds(items: readonly DrawingItem[], paper?: Vec2): { readonly min: Vec2; readonly max: Vec2 } | null {
+function unionBounds(items: readonly DrawingItem[], labels: readonly MarkupLabel[] = []): { readonly min: Vec2; readonly max: Vec2 } | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -66,20 +67,21 @@ function unionBounds(items: readonly DrawingItem[], paper?: Vec2): { readonly mi
   for (const item of items) {
     const b = markupBounds(item);
     if (!b) continue;
-    // Include labels only for image crops. Keep the physical hit bounds unchanged.
-    const label = paper && markupLabel(item, paper);
-    if (label) {
-      minX = Math.min(minX, label.at.x);
-      minY = Math.min(minY, label.at.y);
-      maxX = Math.max(maxX, label.at.x + label.width);
-      maxY = Math.max(maxY, label.at.y + label.height);
-    }
     if (b.min.x < minX) minX = b.min.x;
     if (b.min.y < minY) minY = b.min.y;
     if (b.max.x > maxX) maxX = b.max.x;
     if (b.max.y > maxY) maxY = b.max.y;
   }
   if (!Number.isFinite(minX)) return null;
+  // Image crops also take in the printed note of each framed mark. Physical hit bounds stay ink-only.
+  const ids = new Set<string>(items.map((item) => item.id));
+  for (const label of labels) {
+    if (!label.markupIds?.some((id) => ids.has(id))) continue;
+    minX = Math.min(minX, label.at.x);
+    minY = Math.min(minY, label.at.y);
+    maxX = Math.max(maxX, label.at.x + label.width);
+    maxY = Math.max(maxY, label.at.y + label.height);
+  }
   return { min: { x: r1(minX), y: r1(minY) }, max: { x: r1(maxX), y: r1(maxY) } };
 }
 
@@ -525,6 +527,9 @@ export const markups = {
     const req = onWorking(ctx, "markups.renderSheet", (model): ScriptRenderRequest => {
       const sheet = resolveSheet(model, sheetRef);
       const paper = sheetPaperSize(sheet);
+      // The same layout the render draws, so a close-up frames each note where it prints.
+      const sheetLabels = () =>
+        layoutMarkupLabels(documentIndex(model).markupsBySheet.get(sheet.id) ?? [], paper, { includeResolved: opts.includeResolvedMarkups });
       let regionMm = opts.regionMm;
       if (!regionMm && opts.regionIn) {
         regionMm = {
@@ -535,11 +540,11 @@ export const markups = {
       if (!regionMm && opts.focusMarkupIds && opts.focusMarkupIds.length > 0) {
         const wanted = new Set(opts.focusMarkupIds);
         const matched = (documentIndex(model).markupsBySheet.get(sheet.id) ?? []).filter((item) => wanted.has(item.id));
-        const b = unionBounds(matched, paper);
+        const b = unionBounds(matched, sheetLabels());
         if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
       } else if (!regionMm && opts.focusStatus) {
         const matched = sheetMarkupsOf(model, sheet.id, opts.focusStatus);
-        const b = unionBounds(matched, paper);
+        const b = unionBounds(matched, sheetLabels());
         if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
       }
       const label =
@@ -808,6 +813,20 @@ export const markups = {
         ...(opts.note ? { addressedNote: opts.note } : {}),
       });
     }
+  },
+
+  /**
+   * Writes (or with `null` removes) the note on one or more review markups: the plain words that
+   * print beside the mark on a check set, so a person reading the paper knows what it asks for.
+   * Give every stroke of one hand-drawn mark (both strokes of an X, the letters of a word) the same
+   * note: strokes within 15 mm that share a note print it once.
+   */
+  setNote(ctx: ScriptContext, markupIds: string | readonly string[], note: string | null): void {
+    const ids = typeof markupIds === "string" ? [markupIds] : markupIds;
+    const text = note === null ? null : note.trim();
+    if (text !== null && text.length === 0) throw new Error("markups.setNote needs some words for the note. Pass null to remove a note.");
+    if (text !== null && text.length > 500) throw new Error(`A markup note holds up to 500 characters, and this one is ${text.length}. Shorten it.`);
+    for (const itemId of ids) ctx.edit({ type: "update_sheet_markup", itemId, note: text });
   },
 
   /** Reopens one or more review markups back to "open" redline status. */
