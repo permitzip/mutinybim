@@ -3832,12 +3832,15 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     name: "What is on each circuit of a panel",
     task: "electrical",
     example: layout(`    const mark = "LP-1"; // Use "MDP" on Showcase to see incomplete feeders.
-    const panel = ctx.model.ofKind("part").find((p) => p.mark === mark);
+    const matches = ctx.model.ofKind("part").filter((p) => p.mark === mark);
+    if (matches.length > 1) throw new Error("Multiple parts have mark " + mark + ". Choose a unique panel mark.");
+    const panel = matches[0];
     if (!panel) throw new Error("No panel " + mark + " in this model.");
-    type Circuit = { id: string; trade: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string }[] };
+    type Circuit = { id: string; trade: string; adapter?: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string }[] };
     const links = ctx.model.ofKind("service_link") as unknown as Circuit[];
-    const circuits = links.filter((l) => l.source.elementId === panel.id && l.trade === "electrical");
-    const loads = ctx.read<{ connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: mark });
+    const circuits = links.filter((l) => l.source.elementId === panel.id && (l.adapter ?? l.trade) === "electrical");
+    const loads = ctx.read<{ nodeId: string; connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: panel.id });
+    if (loads.nodeId !== panel.id) throw new Error("The load report belongs to a different panel. Check the panel name and ID.");
     const inventory = new Map(loads.links.map((l) => [l.linkId, l.inventory.va] as const));
     type Row = { facts: { connected_load_complete?: boolean; unquantified_loads?: number; connected_load?: string } };
     const rows = circuits.map((c) => {
@@ -3853,12 +3856,12 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       };
     });
     ctx.report(mark + " circuits", rows);
-    const complete = rows.length > 0 && rows.every((r) => r.connected_load_complete);
-    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point"] }'),
+    const complete = rows.length > 0 && rows.length === inventory.size && rows.every((r) => r.connected_load_complete);
+    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point", "organization", "space", "zone", "room"] }'),
     needsModelContent: true,
     summary: "List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.",
     steps: [
-      "Read part, service_link, service_catalog and load_point together so catalog entries and assigned loads are available. Set mark to your panel mark.",
+      "Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.",
       "Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.",
       "For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.",
       "This script only reports. Compare the same links in bim_model_summary and bim_query_elements.",
