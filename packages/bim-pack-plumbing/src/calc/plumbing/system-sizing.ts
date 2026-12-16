@@ -25,6 +25,7 @@ import {
   type PipeWarning,
 } from "../../routing/pipe/hydraulics";
 import { buildDhwrPumpMetadata } from "../../routing/pipe/hydraulics-extras";
+import { PLUMBING_STARTER_CONNECTION_TYPES } from "../../library/plumbing";
 import { projectPlumbingSettings } from "../../routing/pipe/plumbing-catalog";
 import { z } from "zod";
 import { nominalLabel, methodCite, ipcCite, isIpcEdition, type IpcEdition, defineCalc, round, ipcTables } from "@permitzip/bim-calc";
@@ -154,6 +155,10 @@ const LEAST_FIXTURE_PSI = Math.min(...TABLE_604_3.map((r) => r.psi));
 const WATER_CLOSET = /water\s*closet|toilet|\bw\.?c\.?\b/i;
 /** A typical load at or above this many DFU may hold a water closet (Table 709.1 lists a 1.6 gpf water closet at 3 or 4): the least load the sizer asks about. */
 const TYPICAL_LOAD_CLOSET_DFU = 3;
+/** Only a whole, known fixture description identifies a single non-closet drain. Never borrow the starter's load or size. */
+const SINGLE_DRAIN_FIXTURES = new Set(PLUMBING_STARTER_CONNECTION_TYPES
+  .filter((entry) => (entry.quantities?.dfu ?? 0) > 0 && !WATER_CLOSET.test(entry.description))
+  .map((entry) => entry.description.toLowerCase()));
 /** Table 604.5's usual fixture supply minimum, for a fixture the table can't be read for by name. */
 const USUAL_FIXTURE_MIN_IN = 0.5;
 const SIZED_WATER: ReadonlySet<SystemKind> = new Set(["domestic_cold_water", "domestic_hot_water"]);
@@ -257,12 +262,11 @@ function drainConnectionOf(model: ModelState, system: MepSystem, n: string): { r
   // A load on a drawn part is that fixture's own: the part has the waste connector, and the sizer has always read such a fixture by name alone.
   if (lp?.kind !== "load_point" || lp.attachedPartId || loadAnchorOf(lp).kind === "part") return { names, wasteIn: 0 };
   names.push(...loadTemplateNames(model.elements, lp.templateKey, lp.service ?? system.systemKind));
-  // A load point whose own connection type says what it is (a floor sink, a floor drain) is identified by that name. Only a
-  // typical unit (a template) or a point with no named type leaves open whether a water closet is in it.
+  // An arbitrary connection name does not establish a single fixture.
   // A schematic group or an unreadable minimum still leaves the connection unresolved.
   const waste = loadPointQuantities(model.elements, lp).sizes?.w;
   const wasteIn = connectionSizeIn(waste) ?? 0;
-  const identified = !lp.templateKey && !lp.schematic && own !== null && own.trim() !== "" && (!waste || wasteIn > 0);
+  const identified = !lp.templateKey && !lp.schematic && own !== null && SINGLE_DRAIN_FIXTURES.has(own.trim().toLowerCase()) && (!waste || wasteIn > 0);
   return identified ? { names, wasteIn } : { names, wasteIn, typical: { id: lp.id, label: lp.mark || lp.templateKey || lp.id } };
 }
 
