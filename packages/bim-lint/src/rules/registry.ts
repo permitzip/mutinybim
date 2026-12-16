@@ -94,8 +94,8 @@ export interface RuleDef {
   readonly id: string;
   readonly version: number;
   readonly pack: RulePack;
-  /** Include this add-on rule in coordination checks and their named category. */
-  readonly coordinationGroup?: "junctions";
+  /** Include this add-on rule in coordination checks and their named category (`checks.clashes` `types`). */
+  readonly coordinationGroup?: "junctions" | "door_clearance";
   readonly severity: Severity;
   /** Plain words: what it flags. */
   readonly title: string;

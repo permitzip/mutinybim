@@ -8,7 +8,9 @@
  *
  * Not assessed, so never flagged: doors that slide, fold, lift, roll or revolve (no sweep), a pair whose leaves swing
  * opposite ways (which leaf goes which way isn't stored), and an operation that doesn't read or doesn't say how the
- * door moves. Only furniture and casework count: a run, a part or a wall in the sweep is the clash rules' business.
+ * door moves. Only furniture and casework count: a run or a part in the sweep or the landing is the Architecture
+ * add-on's door clearance rule's business (`architecture.door_clearance`, which reads the sweep from the drawing this
+ * one mirrors), and a wall is the clash rules'.
  */
 import { hostLineOf, type BimElement, type Component, type Vec2 } from "@permitzip/bim-kernel";
 import type { RuleDef } from "@permitzip/bim-pack/runtime";
