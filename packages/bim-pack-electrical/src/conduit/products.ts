@@ -1,3 +1,4 @@
+import { necTables, type ConduitType as AreaTable } from "@permitzip/bim-calc";
 import type { ConduitType, RunSize } from "@permitzip/bim-kernel";
 
 /**
@@ -72,6 +73,8 @@ interface RacewayDimensions {
   readonly outsideInches: Readonly<Record<number, number>>;
   readonly basis: "standard" | "upper_bound";
   readonly source: string;
+  /** Chapter 9 Table 4 profiles, without choosing a schedule for an unspecified PVC run. */
+  readonly areaTables: readonly AreaTable[];
 }
 
 export interface ConduitProduct {
@@ -93,16 +96,16 @@ export interface ConduitProduct {
 
 export const CONDUIT_PRODUCTS: readonly ConduitProduct[] = [
   { type: "emt", name: "Electrical metallic tubing (EMT)", article: "358", minInches: 0.5, maxInches: 4, ductBank: false,
-    dimensions: { outsideInches: EMT_OD_IN, basis: "standard", source: "ANSI C80.3" },
+    dimensions: { outsideInches: EMT_OD_IN, basis: "standard", source: "ANSI C80.3", areaTables: ["emt"] },
   },
   { type: "rmc", name: "Rigid metal conduit (RMC)", article: "344", minInches: 0.5, maxInches: 6, ductBank: true,
-    dimensions: { outsideInches: NPS_OD_IN, basis: "standard", source: "ANSI C80.1" },
+    dimensions: { outsideInches: NPS_OD_IN, basis: "standard", source: "ANSI C80.1", areaTables: [] },
   },
   { type: "imc", name: "Intermediate metal conduit (IMC)", article: "342", minInches: 0.5, maxInches: 4, ductBank: true,
-    dimensions: { outsideInches: NPS_OD_IN, basis: "upper_bound", source: "ANSI C80.1 RMC envelope for IMC clearance only" },
+    dimensions: { outsideInches: NPS_OD_IN, basis: "upper_bound", source: "ANSI C80.1 RMC envelope for IMC clearance only", areaTables: [] },
   },
   { type: "pvc", name: "Rigid PVC conduit (PVC)", article: "352", minInches: 0.5, maxInches: 6, ductBank: true,
-    dimensions: { outsideInches: NPS_OD_IN, basis: "standard", source: "NEMA TC 2 Schedule 40 PVC" },
+    dimensions: { outsideInches: NPS_OD_IN, basis: "standard", source: "NEMA TC 2 Schedule 40 PVC", areaTables: ["pvc40", "pvc80"] },
   },
   { type: "fmc", name: "Flexible metal conduit (FMC)", article: "348", minInches: 0.5, maxInches: 4, ductBank: false },
   { type: "ser", name: "Service-entrance cable, round (Type SER)", article: "338", minInches: 0.75, maxInches: 3, ductBank: false, isCable: true, minBendMultiple: 5.5 },
@@ -201,6 +204,16 @@ export function conduitEnvelope(size: RunSize): { readonly diameterMm: number; r
 /** The spacing envelope, including conservative bounds where supported. */
 export function conduitOutsideDiameterMm(size: RunSize): number | null {
   return conduitEnvelope(size)?.diameterMm ?? null;
+}
+
+/** Full tabulated areas in square inches. These are neither allowed fill nor a manufacturer's measured bore. */
+export function conduitInternalAreas(size: RunSize): readonly { readonly type: AreaTable; readonly totalIn2: number }[] {
+  const row = sizedProduct(size);
+  if (!row) return [];
+  return row.dimensions.areaTables.flatMap((type) => {
+    const area = necTables.CONDUIT_AREAS[type].find((candidate) => candidate.metric === row.trade.metric);
+    return area ? [{ type, totalIn2: area.totalIn2 }] : [];
+  });
 }
 
 /** The most bending a run may have between pull points, degrees. */
