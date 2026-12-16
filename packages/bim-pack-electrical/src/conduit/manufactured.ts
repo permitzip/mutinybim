@@ -136,7 +136,7 @@ export function racewayProductDefinition(record: RacewayProduct): PartTypeDefini
     const diameterMm = conduitOutsideDiameterMm(size);
     if (diameterMm !== null) {
       const small = p.hubs.find((hub) => hub.diameterMm < diameterMm);
-      if (small) throw new Error(`The ${small.face} hub is smaller than the ${diameterMm} mm standard outside diameter of this ${p.conduitType.toUpperCase()} run. Check the hub and trade size against the drawing.`);
+      if (small) throw new Error(`The ${small.face} hub is smaller than the standard outside diameter for ${trade.label} ${p.conduitType.toUpperCase()}. Check the hub and trade size against the drawing.`);
     }
   }
   if (p.internalAreaMm2 >= Math.PI * (p.outsideDiameterMm / 2) ** 2) throw new Error("Internal area must fit inside the outside diameter");
