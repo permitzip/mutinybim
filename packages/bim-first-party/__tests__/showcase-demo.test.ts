@@ -313,13 +313,20 @@ describe("createShowcaseDemoModel", () => {
     const scale = view?.kind === "view" ? view.props?.scale : undefined;
     if (!cut || !scale) throw new Error("the Showcase has no partial section");
     const cutOnPaper = Math.hypot(cut.end.x - cut.start.x, cut.end.y - cut.start.y) / scale;
-    // The Level 1 slab, the Level 2 slab and the west roof deck all lie under the whole cut line.
-    const fullWidthCuts = buildViewScene(model, "view-sec-partial-west").scene.primitives.filter((p) => {
-      if (p.kind !== "fill" || p.grey <= 0 || p.grey >= 1) return false;
+    // The Level 1 slab and the west roof deck lie under the whole cut line. The cut ends inside the Level 2 stair
+    // opening, so the Level 2 slab is cut from the start of the line to the opening's edge and no floor is drawn across the hole.
+    const l2 = model.elements["slab-l2-main"];
+    const stairHole = l2?.kind === "slab" && l2.placement?.kind === "area" ? l2.placement.holes?.find((h) => h.some((q) => q.x > cut.start.x && q.x < cut.end.x) && Math.min(...h.map((q) => q.y)) < cut.start.y && Math.max(...h.map((q) => q.y)) > cut.start.y && h.length === 4) : undefined;
+    if (!stairHole) throw new Error("the Showcase's Level 2 stair opening no longer crosses the partial section");
+    const toOpeningOnPaper = (Math.min(...stairHole.map((q) => q.x)) - cut.start.x) / scale;
+    const widths = buildViewScene(model, "view-sec-partial-west").scene.primitives.flatMap((p) => {
+      if (p.kind !== "fill" || p.grey <= 0 || p.grey >= 1) return [];
       const xs = p.points.map((q) => q.x);
-      return Math.abs(Math.max(...xs) - Math.min(...xs) - cutOnPaper) < 0.5;
+      return [Math.max(...xs) - Math.min(...xs)];
     });
-    expect(fullWidthCuts.length).toBeGreaterThanOrEqual(3);
+    expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5).length).toBeGreaterThanOrEqual(2);
+    expect(widths.filter((w) => Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(1);
+    expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5 || Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(3);
     expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
