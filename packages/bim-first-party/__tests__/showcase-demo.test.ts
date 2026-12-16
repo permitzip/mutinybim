@@ -22,6 +22,7 @@ import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
+import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
 import { highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
@@ -718,6 +719,7 @@ describe("createShowcaseDemoModel", () => {
       "S-151",
       "S-201",
       "S-301",
+      "S-601",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -1008,12 +1010,16 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
-    expect(lp.unsupportedBeamEnds).toEqual([]);
-    expect(lp.problems).toEqual([]);
+    // S-601's precast bay (#1226) is left out: the load path doesn't yet follow a tee onto a girder's ledge (#1214),
+    // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
+    const bay = new Set<string>(Object.values(SHOWCASE_PRECAST_BAY_IDS).flat());
+    const marks = ["IT-1", "IT-2", "DT-1", "DT-2", "PC-1", "PC-2", "PC-3", "PC-4", "PF-1", "PF-2", "PF-3", "PF-4"];
+    expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId))).toEqual([]);
+    expect(lp.problems.filter((p) => !marks.some((m) => p.includes(m)))).toEqual([]);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.length).toBe(48);
-    expect(lp.footings.length).toBe(39);
-    for (const f of lp.footings) {
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(48);
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(39);
+    for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
     }
     // RTU-1 (620 lb operating weight on East Roof) transfers into East Studio footings

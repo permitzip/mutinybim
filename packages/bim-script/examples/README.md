@@ -24,6 +24,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`wall-end-attachments.ts`](wall-end-attachments.ts) | Checks an intended tee after its receiving wall becomes thinner. Clears the attachment when the gap is intentional. |
 | [`wall-floor-junctions.ts`](wall-floor-junctions.ts) | Checks a wall whose base could not follow its named slab after the slab was raised. Restores the wall's intended height with its 40 mm offset preserved. |
 | [`wall-top-slab-clearance.ts`](wall-top-slab-clearance.ts) | Lowers the slab over a wall, measures the wall top against the underside, then restores the designed 20 mm clearance. For a flush attachment, see the core wall at grid 2 on [Showcase sheet A-201](../../../docs/guide/images/showcase-wall-top-slab.png). |
+| [`precast-bearing-check.ts`](precast-bearing-check.ts) | Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping) and checks structure against structure with `checks.clashReport({ types: ["structure"] })`: a 1 in. tee seat and a beam through a column are reported, then fixed. For the passing bay, see Showcase sheet S-601. |
 | [`stair-arrival.ts`](stair-arrival.ts) | Binds a stair to its upper slab, opens a 500 mm gap and restores the original opening. Compares `checks.stairArrival` with the junction findings at each step. See Showcase sheet A-102 for the U-stair arrival. |
 
 ## Run one with an assistant
