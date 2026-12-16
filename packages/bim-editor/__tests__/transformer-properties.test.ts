@@ -1,13 +1,18 @@
 /** @jest-environment node */
-import { oneLineSpecFromModel } from '@permitzip/bim-pack-electrical'
+import { distributionOf, electricalDiagramGraph, oneLineKindOf, oneLineSpecFromModel } from '@permitzip/bim-pack-electrical'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
-import { formatParam, previewPartReloadImpact, resolveField, type PartInstance, type PartTypeElement } from '@permitzip/bim-kernel'
+import { activeClassRegistry, buildClassIndex, elementClass, executeCommand, withUpgradePolicy, formatParam, previewPartReloadImpact, resolveField, type PartInstance, type PartTypeElement } from '@permitzip/bim-kernel'
 import { displayText, inspectorSections, planParameterEdit } from '../src/editor/inspector/parameter-model'
 
-test('the live transformer offers grounding controls, keeps kVA precision and saves only edited values', () => {
+let model: ReturnType<typeof createShowcaseDemoModel>
+beforeAll(() => {
   installFirstPartyAddOns()
-  const { elements } = createShowcaseDemoModel()
+  model = createShowcaseDemoModel()
+})
+
+test('the live transformer offers grounding controls, keeps kVA precision and saves only edited values', () => {
+  const { elements } = model
   const part = elements['t-1'] as PartInstance
   const { definition } = elements[part.typeId] as PartTypeElement
   const fields = inspectorSections(definition, [], { part, elements }).flatMap((s) => s.parameters)
@@ -24,8 +29,6 @@ test('the live transformer offers grounding controls, keeps kVA precision and sa
 })
 
 test('the model-based one-line does not infer a secondary bond from a primary wye or voltage alone', () => {
-  installFirstPartyAddOns()
-  const model = createShowcaseDemoModel()
   const part = model.elements['t-1'] as PartInstance
   const type = model.elements[part.typeId] as PartTypeElement
   const state = (typeName: string) => ({
@@ -44,8 +47,6 @@ test('the model-based one-line does not infer a secondary bond from a primary wy
 })
 
 test('explicit secondary system takes priority over the winding name in either notation', () => {
-  installFirstPartyAddOns()
-  const model = createShowcaseDemoModel()
   const part = model.elements['t-1'] as PartInstance
   const type = model.elements[part.typeId] as PartTypeElement
   const node = (secondary: string) => {
@@ -63,11 +64,61 @@ test('explicit secondary system takes priority over the winding name in either n
 })
 
 test('reloading the legacy transformer rating as kVA preserves its default', () => {
-  installFirstPartyAddOns()
-  const model = createShowcaseDemoModel()
   const part = model.elements['t-1'] as PartInstance
   const { definition } = model.elements[part.typeId] as PartTypeElement
   const typeParams = definition.typeParams.map(p => p.name === 'kva' ? { ...p, unit: 'kVA' as const } : p)
   const impact = previewPartReloadImpact(model, part.typeId, part.id, { ...definition, typeParams })
   expect(impact).toMatchObject({ status: 'review', defaults: { total: 0 } })
+})
+
+test('electrical equipment class, editable grounding fields and one-line agree after type changes', () => {
+  const part = { ...(model.elements['t-1'] as PartInstance), served: {}, feeds: [] }
+  const type = model.elements[part.typeId] as PartTypeElement
+  const registry = activeClassRegistry()
+  const field = 'electrical.secondary_bond'
+  const probe = (familyName: string, typeName: string, rating: Record<string, number | string> = {}) => {
+    const definition = { ...type.definition, familyName, typeName, typeValues: { ...rating, width: 600, height: 900, depth: 500, voltage: 208, phases: 3, primary_voltage: 480, secondary_voltage: 208 } }
+    const elements = { [part.levelId]: model.elements[part.levelId]!, [part.id]: part, [type.id]: { ...type, definition } }
+    const state = { ...model, elements }
+    const command = withUpgradePolicy(() => true, () => executeCommand(state, {
+      type: 'set_element_values', elementIds: [part.id], values: { [field]: 'At transformer' },
+    }))
+    if (!command.ok) expect(command.error.message).toContain("isn't a parameter")
+    const root = oneLineSpecFromModel(state).spec?.roots[0]
+    const diagram = root?.kind
+    if (diagram === 'transformer') {
+      for (const detail of ['full', 'schematic'] as const) {
+        const lines = electricalDiagramGraph(elements, { detail }).roots[0]!.lines.map(line => line.text)
+        expect(lines).not.toContain('KVA')
+        if (rating.kva_rating) expect(lines).toContain('112.625 KVA')
+      }
+      if (rating.kva_rating) expect(root?.ratings?.join(' ')).toContain('112.625 kVA')
+    }
+    expect(oneLineKindOf(elements, part, distributionOf(elements, part))).toBe(diagram)
+    return {
+      editable: command.ok,
+      visible: inspectorSections(definition, [], { part, elements }).some((s) => s.parameters.some(f => f.name === field)),
+      indexed: buildClassIndex(registry, state).classesOf(part.id).includes('electrical.transformer'),
+      classified: elementClass(elements, part) === 'electrical.transformer',
+      diagram,
+    }
+  }
+  const xfmr = { editable: true, visible: true, indexed: true, classified: true, diagram: 'transformer' }
+  const other = { editable: false, visible: false, indexed: false, classified: false }
+  expect(probe('XFMR', 'Dry type')).toEqual(xfmr)
+  expect(probe('Current Transformer Cabinet', 'CT', { kva: 75 })).toEqual({ ...other, diagram: 'ct_cabinet' })
+  expect(probe('UPS', 'Standby', { kva: 75 })).toEqual({ ...other, diagram: 'ups' })
+  expect(probe('Electrical equipment', 'XY', { kva_rating: '112.625' })).toEqual(xfmr)
+  expect(probe('Generator', 'XFMR', { kva: 75 })).toEqual({ ...other, diagram: 'generator' })
+  expect(probe('Equipment', 'Transformer')).toEqual(xfmr)
+  expect(probe('Panel', 'Distribution')).toEqual({ ...other, diagram: 'panelboard' })
+})
+
+test('an invalid rating formula cannot block class indexing or identify a transformer', () => {
+  const part = model.elements['t-1'] as PartInstance
+  const type = model.elements[part.typeId] as PartTypeElement
+  const typeParams = type.definition.typeParams.map(p => p.name === 'kva' ? { ...p, formula: 'missing_rating' } : p)
+  const definition = { ...type.definition, familyName: 'Equipment', typeName: 'Unit', typeParams }
+  const elements = { [part.id]: part, [type.id]: { ...type, definition } }
+  expect(buildClassIndex(activeClassRegistry(), { elements }).classesOf(part.id)).not.toContain('electrical.transformer')
 })

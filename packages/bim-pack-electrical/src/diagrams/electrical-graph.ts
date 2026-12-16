@@ -4,6 +4,7 @@ import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { voltageSystemText } from "../fields/electrical-resolver";
+import { equipmentRole } from "../connections/equipment-role";
 import { secondaryBond } from "./transformer";
 import { feederTypeInfoOf } from "./feeder-types";
 
@@ -16,22 +17,6 @@ import { feederTypeInfoOf } from "./feeder-types";
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
-
-const KIND_WORDS: ReadonlyArray<readonly [RegExp, OneLineKind]> = [
-  [/utility/i, "utility"],
-  [/\bct\b|current transformer|ct cabinet/i, "ct_cabinet"],
-  [/meter[\s_-]*(stack|center|bank)|multi-?meter/i, "switchboard"],
-  [/meter/i, "meter"],
-  [/transfer switch|\bats\b/i, "ats"],
-  [/generator|genset/i, "generator"],
-  [/fire pump controller|jockey pump controller|controller/i, "equipment"],
-  [/fused/i, "fused_disconnect"],
-  [/disconnect|safety switch/i, "disconnect"],
-  [/variable frequency|\bvfd\b/i, "vfd"],
-  [/\bups\b|uninterruptible/i, "ups"],
-  [/motor control|\bmcc\b/i, "mcc"],
-  [/tap box|tap can|wireway|gutter|splice/i, "switchboard"],
-];
 
 const BUS: ReadonlySet<OneLineKind> = new Set(["switchboard", "panelboard", "mcc"]);
 /** Equipment that may start a service (no warning when nothing feeds it). */
@@ -53,10 +38,8 @@ export function oneLineKindOf(elements: Elements, part: PartInstance, info: Dist
     if (hit) return hit;
   }
   const type = typeOf(elements, part);
-  const words = type ? `${type.definition.familyName} ${type.definition.typeName}` : "";
-  const byWords = KIND_WORDS.find(([re]) => re.test(words))?.[1];
-  if (byWords) return byWords;
-  if (info?.kind === "transformer") return "transformer";
+  const role = type && equipmentRole(part, type, info);
+  if (role) return role;
   if (info?.kind === "switchboard") return "switchboard";
   if (info?.kind === "panelboard") return "panelboard";
   return type?.definition.category === "mechanical_equipment" ? "motor" : "equipment";

@@ -1,4 +1,5 @@
-import type { PackClass } from "@permitzip/bim-pack/runtime";
+import { partRecognitionCondition, type PackClass } from "@permitzip/bim-pack/runtime";
+import { equipmentRole } from "./connections/equipment-role";
 
 /**
  * First-party Electrical device subclasses under `mep.electrical_device` so
@@ -14,7 +15,7 @@ export const ELECTRICAL_CLASSES: readonly PackClass[] = [
     discipline: "electrical",
     recognize: {
       partCategories: ["electrical_equipment"],
-      where: [{ path: "family", op: "contains", value: "transformer" }],
+      where: [partRecognitionCondition("electrical.transformer", (part, type) => equipmentRole(part, type) === "transformer")],
     },
   },
   {
