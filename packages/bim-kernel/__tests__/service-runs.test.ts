@@ -100,3 +100,13 @@ test("two branches choosing different run assignments cannot silently combine", 
   const merge = threeWayMerge(() => base, () => main, () => branch, [id], [id]);
   expect(merge.conflicts).toHaveLength(1);
 });
+
+test("a mixed route and description edit leaves the selected source port intact", () => {
+  const b = site();
+  b.ok({ type: "edit_service_link", linkId: "f-h1", sourcePort: "custom-out" });
+  const before = link(b);
+  expect(before.source.port).toBe("custom-out");
+  b.ok({ type: "edit_service_link", linkId: "f-h1", description: "Shared", realizedBy: [north] });
+  expect(link(b)).toMatchObject({ description: "Shared", source: before.source, members: before.members, realizedBy: [north] });
+  b.valid();
+});

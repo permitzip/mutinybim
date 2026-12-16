@@ -13,6 +13,7 @@ import {
   isLiveElement,
   ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
+  serviceLinksByRun,
   slabCutKinds,
   snapToLinkedWallFace,
   surfaceBoundPlacement,
@@ -376,6 +377,16 @@ export function sliceModel(
         // Moving a part can also edit its attached run. Include it before the
         // one-hop pass below so validation can see the run's far connection.
         for (const link of Object.values(el.links ?? {})) addNeighbor(link.elementId);
+      }
+    }
+    // A run-only deletion must see its logical owners before the kernel validates
+    // the edit. Reuse the same reverse index as full-model validation.
+    if (!whole) {
+      let owners: ReturnType<typeof serviceLinksByRun> | undefined;
+      for (const span of Object.values(elements)) {
+        if (span.kind !== "run_segment") continue;
+        owners ??= serviceLinksByRun(model.elements);
+        for (const link of owners.get(span.id) ?? []) elements[link.id] = link;
       }
     }
     // Snapshot the runs after adding the selected parts' connections. Their

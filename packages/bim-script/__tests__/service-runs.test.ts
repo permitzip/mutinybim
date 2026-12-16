@@ -44,3 +44,13 @@ test("an existing partial service edit keeps its assigned span", async () => {
   }));
   expect(result).toMatchObject({ kind: "edits", report: [{ label: "retained", value: ["span-s1"] }] });
 });
+
+test("a run-only preview refuses to delete an assigned span but allows a free one", async () => {
+  const run = site();
+  const remove = (prefix: string) => run(defineScript({
+    kind: "layout", reads: { kinds: ["run_segment", "run_fitting", "mep_system"], levels: true }, parameters: {},
+    run(ctx) { routes.deleteRun(ctx, { prefix }); },
+  }));
+  await expect(remove("span")).rejects.toThrow(/assignment on f-h1/);
+  await expect(remove("other")).resolves.toMatchObject({ kind: "edits" });
+});

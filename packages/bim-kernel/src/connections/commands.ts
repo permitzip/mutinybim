@@ -517,7 +517,7 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
   const { electrical: _old, ...rest } = link;
   const next: ServiceLink = {
     ...rest,
-    source: { elementId: ctx.part.id, port: command.sourcePort ?? ctx.info.port, positions },
+    source: { elementId: ctx.part.id, port: command.sourcePort ?? (moving ? ctx.info.port : link.source.port), positions },
     ...(command.description !== undefined ? { description: command.description } : {}),
     ...(electrical ? { electrical } : {}),
     ...(nextDesign ? { design: nextDesign } : {}),
