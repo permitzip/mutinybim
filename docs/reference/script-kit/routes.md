@@ -18,6 +18,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.conduit`](#routesconduit): A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`).
 - [`routes.ductBank`](#routesductbank): A duct bank: `rows` x `columns` conduits of one size at `spacing` centre to centre, routed side by side along a level centreline at `height` (negative: below grade).
 - [`routes.branch`](#routesbranch): The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser).
+- [`routes.hostedOn`](#routeshostedon): Which fittings are on a pipe or duct: the fittings hosted on a straight piece of a run (branch tees and wyes, valves, cleanouts), in order from its start: id, family, label, `stationMm` along the piece, and each opening (`port`) with what it is joined to.
 - [`routes.resize`](#routesresize): Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size.
 - [`routes.trimExtend`](#routestrimextend): Trim or extend co-planar pipe, duct, or conduit runs cleanly. `mode: "corner"` joins two runs at their exact 2D centerline intersection with a single elbow (or a branch takeoff when one aims into the interior of the other); `mode: "single" | "multiple"` trims or extends target open ends to meet `primaryId` (a run segment, wall, grid line, or reference plane).
 - [`routes.align`](#routesalign): Align parallel run segments, parts, or walls to a reference element's centerline (`axis: "center"`, default), X/Y coordinate (`"x" | "y"`), or elevation (`"elevation"`).
@@ -487,13 +488,13 @@ export default defineScript({
 
 ## routes.branch
 
-The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Two plumbing checks report on the result: a vent taken off the side or bottom of a horizontal drain is flagged (take it off the top), and every connected air admittance valve is listed as not verified. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
+The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. Back-to-back fixtures: a pipe branch leaving the opposite side of the trunk at the same point as an existing single tee or wye merges into it, and the one fitting becomes its double (sanitary tee → double sanitary tee, wye → double wye, combination wye → double combination wye, water tee → cross), or the double named in `fittings` (`{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`, the long-turn pattern); its openings are `branch` and `branch_2` (`routes.hostedOn`). A second branch on the same side, a third, or one a little along the trunk is still refused as an overlap, and the refusal says how far apart the two are; taking one branch off leaves the single fitting the other needs. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Two plumbing checks report on the result: a vent taken off the side or bottom of a horizontal drain is flagged (take it off the top), and every connected air admittance valve is listed as not verified. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
 
 ```ts
 branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
 ```
 
-Topics: branch, tee, tap, wye, combo wye, 45 degree, angleDeg, takeoff, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main, vent off sanitary, vent off sanitary pipe, vent takeoff, air admittance valve, AAV, trap arm, island sink vent, branch it on that system, continue it on that system, stack vent, vent_in, NO SOURCE CONNECTED
+Topics: branch, tee, tap, wye, combo wye, 45 degree, angleDeg, takeoff, double sanitary tee, double fixture fitting, double wye, cross, back to back, back-to-back fixtures, opposite branch, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main, vent off sanitary, vent off sanitary pipe, vent takeoff, air admittance valve, AAV, trap arm, island sink vent, branch it on that system, continue it on that system, stack vent, vent_in, NO SOURCE CONNECTED
 
 <details><summary>Example script</summary>
 
@@ -512,29 +513,33 @@ export default defineScript({
 
 </details>
 
-## routes.resize
+## routes.hostedOn
 
-Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size. If a hosted pipe fitting (a branch tee or wye, a valve, a cleanout) would end up too close to the fitting beside it, the edit is refused and names the fitting id, which way to slide it and how far; `slideHosted: true` slides it that least distance with its branch following, and refuses when the branch runs straight to a fixture or the pipe is too short. `from` / `to` resize only a stretch of one segment.
+Which fittings are on a pipe or duct: the fittings hosted on a straight piece of a run (branch tees and wyes, valves, cleanouts), in order from its start: id, family, label, `stationMm` along the piece, and each opening (`port`) with what it is joined to. A double fitting (`double: true`: double sanitary tee, double fixture fitting, double wye, double combination wye, cross) has two openings, `branch` and `branch_2`, on opposite sides at one station; `routes.branch` makes one when a second branch arrives opposite the first at the same point. Reads `run_segment` and `run_fitting`, and sees the script's own edits.
 
 ```ts
-resize(ctx: ScriptContext, opts: ResizeRunsOptions): void
+hostedOn(ctx: ScriptContext, segmentId: string): readonly HostedFittingInfo[]
 ```
 
-Topics: resize, resize run, resize trunk, change pipe size, upsize, resize_stretch, slideHosted, slide hosted fittings, slide branch, branch too close, runs into the fitting, outside_host, transition, reducer, pipe, duct, sanitary, drain
+Topics: hosted fittings, which fittings are on a pipe, fittings on a pipe, list fittings on a run, what is on this pipe, branches on a trunk, double sanitary tee, double fixture fitting, double wye, cross, back to back, back-to-back fixtures, openings, branch_2, station, riser, stack
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Sanitary details that need real fitting rules: a 45° wye branch, a short
-// stub, and a trunk resized while its branch fitting slides clear of the elbow.
-import { building, defineScript, routes, units } from "@permitzip/bim-script";
+// stub, a trunk resized while its branch fitting slides clear of the elbow,
+// and back-to-back lavatories sharing one riser through a double sanitary tee.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
-  parameters: { slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true } },
-  run(ctx, { slide_hosted }) {
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {
+    slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true },
+    long_turn: { type: "boolean", label: "Back-to-back lavatories share a long-turn double fixture fitting (else a double sanitary tee)", default: false },
+  },
+  run(ctx, { slide_hosted, long_turn }) {
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     // Outside the building in the Showcase demo, on a separate synthetic system.
     const X = 210_000;
@@ -562,8 +567,114 @@ export default defineScript({
     routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
     routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
 
-    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub and a trunk resize that slides its branch fitting, on a synthetic sanitary system." });
-    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide");
+    // 4. Back-to-back lavatories (#1176). Their drains reach a 2" riser in the wall from opposite sides at the
+    //    same height: the first routes.branch places a sanitary tee, and the second, opposite it at the same
+    //    point, makes that tee one double sanitary tee (or the double named in `fittings`: long_turn asks for the double fixture fitting). A branch on the
+    //    same side, or a little higher, is still refused as an overlap, saying how far apart the two are.
+    //    Two laterals from opposite sides at one point of a level drain make a double wye the same way.
+    const R = { x: 6000, y: -1500 };
+    const vent = { id: ctx.id("dwv-rules-vent"), kind: "vent" as const, name: "Fitting rules vent" };
+    const riser = routes.along(ctx, { ...base, id: "demo-dwv-riser", size: pvc(2), height: units.ft(-4), points: [{ ...pt(R.x, R.y), height: units.ft(-4) }, { ...pt(R.x, R.y), height: units.ft(3) }] });
+    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(3), points: [{ ...pt(R.x, R.y), height: units.ft(3) }, { ...pt(R.x, R.y), height: units.ft(12) }] });
+    // The starter lavatory's waste is 20 mm behind its centre: each is set 20 mm off the line to put both wastes on it.
+    const lav = (id: string, dx: number, behind: number, rotationDeg: number, mark: string) =>
+      equipment.place(ctx, { id, level, type: "builtin:plumbing-lavatory@1", at: pt(R.x + dx, R.y + behind), rotationDeg, mark });
+    const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
+    const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
+    const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
+    const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
+    const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
+    ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
+
+    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
+    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
+  },
+});
+```
+
+</details>
+
+## routes.resize
+
+Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size. If a hosted pipe fitting (a branch tee or wye, a valve, a cleanout) would end up too close to the fitting beside it, the edit is refused and names the fitting id, which way to slide it and how far; `slideHosted: true` slides it that least distance with its branch following, and refuses when the branch runs straight to a fixture or the pipe is too short. `from` / `to` resize only a stretch of one segment.
+
+```ts
+resize(ctx: ScriptContext, opts: ResizeRunsOptions): void
+```
+
+Topics: resize, resize run, resize trunk, change pipe size, upsize, resize_stretch, slideHosted, slide hosted fittings, slide branch, branch too close, runs into the fitting, outside_host, transition, reducer, pipe, duct, sanitary, drain
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Sanitary details that need real fitting rules: a 45° wye branch, a short
+// stub, a trunk resized while its branch fitting slides clear of the elbow,
+// and back-to-back lavatories sharing one riser through a double sanitary tee.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {
+    slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true },
+    long_turn: { type: "boolean", label: "Back-to-back lavatories share a long-turn double fixture fitting (else a double sanitary tee)", default: false },
+  },
+  run(ctx, { slide_hosted, long_turn }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Outside the building in the Showcase demo, on a separate synthetic system.
+    const X = 210_000;
+    const Y = 210_000;
+    const pt = (x: number, y: number) => ({ x: units.mm(X + x), y: units.mm(Y + y) });
+    const pvc = (inches: number) => routes.pipe(units.in(inches), "pvc");
+    const system = { id: ctx.id("dwv-rules-sanitary"), kind: "sanitary" as const, name: "Fitting rules exercise" };
+    const base = { level, domain: "pipe" as const, system };
+
+    // A 3" drain falling east at 1/4" per ft, turning north at an elbow.
+    const trunk = routes.along(ctx, { ...base, id: "demo-dwv-trunk", size: pvc(3), height: units.mm(1000), slope: { rise: units.in(0.25), per: units.ft(1) },
+      points: [pt(0, 0), pt(3000, 0), pt(3000, 3000)] });
+
+    // 1. A 45° wye: the branch pipe heads back upstream at 45°, so the wye enters the trunk pointing downstream.
+    routes.branch(ctx, { ...base, id: "demo-dwv-wye", trunk: trunk.segment(1), angleDeg: 45, size: pvc(2), points: [pt(1200, 0), pt(200, -1000)] });
+
+    // 2. A short stub that turns down 3 1/2" from its start: 1-1/2" pipe may be
+    //    shorter than the model's shortest straight piece, down to what its elbow leaves.
+    routes.along(ctx, { ...base, id: "demo-dwv-short-stub", size: pvc(1.5), height: units.mm(600),
+      points: [pt(0, -2500), pt(90, -2500), { ...pt(90, -2500), height: units.mm(100) }] });
+
+    // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
+    //    longer and would overlap: slideHosted moves the fitting the least it needs, and its branch follows.
+    //    Without it the edit is refused, naming the fitting, the direction and the distance.
+    routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
+    routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
+
+    // 4. Back-to-back lavatories (#1176). Their drains reach a 2" riser in the wall from opposite sides at the
+    //    same height: the first routes.branch places a sanitary tee, and the second, opposite it at the same
+    //    point, makes that tee one double sanitary tee (or the double named in `fittings`: long_turn asks for the double fixture fitting). A branch on the
+    //    same side, or a little higher, is still refused as an overlap, saying how far apart the two are.
+    //    Two laterals from opposite sides at one point of a level drain make a double wye the same way.
+    const R = { x: 6000, y: -1500 };
+    const vent = { id: ctx.id("dwv-rules-vent"), kind: "vent" as const, name: "Fitting rules vent" };
+    const riser = routes.along(ctx, { ...base, id: "demo-dwv-riser", size: pvc(2), height: units.ft(-4), points: [{ ...pt(R.x, R.y), height: units.ft(-4) }, { ...pt(R.x, R.y), height: units.ft(3) }] });
+    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(3), points: [{ ...pt(R.x, R.y), height: units.ft(3) }, { ...pt(R.x, R.y), height: units.ft(12) }] });
+    // The starter lavatory's waste is 20 mm behind its centre: each is set 20 mm off the line to put both wastes on it.
+    const lav = (id: string, dx: number, behind: number, rotationDeg: number, mark: string) =>
+      equipment.place(ctx, { id, level, type: "builtin:plumbing-lavatory@1", at: pt(R.x + dx, R.y + behind), rotationDeg, mark });
+    const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
+    const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
+    const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
+    const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
+    const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
+    ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
+
+    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
+    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
   },
 });
 ```

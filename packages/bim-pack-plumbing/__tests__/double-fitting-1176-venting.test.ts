@@ -1,0 +1,111 @@
+/**
+ * @jest-environment node
+ *
+ * #1176: the venting checks see both fixtures on a double fitting.
+ *
+ * Numbers checked by hand (IPC 2021):
+ *  - Table 909.1: a 1-1/4 in. trap is at most 5 ft from its vent.
+ *  - 908.2: fixture drains that join at the same level share the vent at their interconnection
+ *    (here the stack continuing up above the double sanitary tee).
+ *  - 706.3: a double sanitary tee pattern takes no back-to-back water closets, unless each is at
+ *    least 18 in. (horizontal developed length) from it.
+ * Synthetic fixtures only.
+ */
+import { validateModel, type Command } from "@permitzip/bim-kernel";
+import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
+import { analyzeVentLayout, checkVentLayout, PLUMBING_GAS_PACK } from "../src";
+import { FT, IN, PVC, SAN, VENT, VentBuilding, fixtureType } from "./issue-1128-fixtures";
+
+const LAV = fixtureType("Lavatory", { dfu: 1, wasteIn: 1.25 });
+const WC = fixtureType("Water Closet", { dfu: 4, wasteIn: 3 });
+const ARM_Z = -1 * FT;
+
+/** A sanitary stack at the origin from 4 ft below the floor to 2 ft above it, vented above by a vent pipe through the roof. */
+function stack(b: VentBuilding, sizeIn: number): void {
+  b.ok({ type: "route_run", idPrefix: "stack", levelId: "lvl-1", domain: "pipe", size: PVC(sizeIn), system: SAN, elevationMm: -4 * FT, points: [{ x: 0, y: 0, elevationMm: -4 * FT }, { x: 0, y: 0, elevationMm: 2 * FT }] });
+  b.ok({ type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: PVC(sizeIn), system: VENT, elevationMm: 2 * FT, points: [{ x: 0, y: 0, elevationMm: 2 * FT }, { x: 0, y: 0, elevationMm: 9 * FT }] });
+}
+
+/** A fixture `armFt` from the stack along x (east when positive); its drain falls 1/4 in. per ft into the stack, joining it at ARM_Z whatever its length. */
+function backToBack(b: VentBuilding, id: string, typeId: string, type: ReturnType<typeof fixtureType>, armFt: number, sizeIn: number, extra: Partial<Extract<Command, { type: "route_run" }>> = {}): void {
+  b.place(id, typeId, type, { x: armFt * FT, y: 0 }, 0);
+  b.ok({
+    type: "route_run",
+    idPrefix: `${id}-d`,
+    levelId: "lvl-1",
+    domain: "pipe",
+    size: PVC(sizeIn),
+    system: SAN,
+    elevationMm: ARM_Z + Math.abs(armFt) * 0.25 * IN,
+    from: { kind: "run_branch", segmentId: "stack-s1" },
+    points: [{ x: 0, y: 0 }, { x: armFt * FT, y: 0 }],
+    to: { kind: "part", partId: id, connectorId: "waste" },
+    ...extra,
+  } as Command);
+}
+
+describe("#1176 venting sees both fixtures on a double fitting", () => {
+  beforeAll(() => installFirstPartyPacks([PLUMBING_GAS_PACK]));
+
+  it("two lavatories on a double sanitary tee share the stack's vent; each trap is measured to it", () => {
+    const b = new VentBuilding();
+    stack(b, 2);
+    backToBack(b, "lav-1", "pt-lav", LAV, 2, 1.25);
+    backToBack(b, "lav-2", "pt-lav", LAV, -7, 1.25);
+    const tee = b.head.elements["lav-1-d-f2"];
+    expect(tee?.kind === "run_fitting" && tee.family).toBe("dwv.double_sanitary_tee");
+
+    const a = analyzeVentLayout(b.head);
+    const lav1 = a.fixtures.find((f) => f.fixtureId === "lav-1");
+    const lav2 = a.fixtures.find((f) => f.fixtureId === "lav-2");
+    expect(lav1?.ventedBy).toBe("stack");
+    expect(lav2?.ventedBy).toBe("stack");
+    expect(lav1?.commonVent).toEqual({ fittingId: "lav-1-d-f2", withFixtureIds: ["lav-2"] });
+    expect(lav2?.commonVent).toEqual({ fittingId: "lav-1-d-f2", withFixtureIds: ["lav-1"] });
+    // Trap arms measured from each trap to the common vent at the double tee (an elbow's worth of the rise under each fixture included).
+    expect((lav1?.trapArmMm ?? 0) / FT).toBeGreaterThan(2);
+    expect((lav1?.trapArmMm ?? 0) / FT).toBeLessThan(3.5);
+    expect((lav2?.trapArmMm ?? 0) / FT).toBeGreaterThan(7);
+
+    // Only the far lavatory is beyond Table 909.1's 5 ft, and it says whose vent it shares.
+    const arms = checkVentLayout(b.head).filter((f) => f.rule === "trap-arm-length");
+    expect(arms.map((f) => f.elementIds[0])).toEqual(["lav-2"]);
+    expect(arms[0]?.message).toMatch(/common vent with LAV-1; a 1-1\/4 in\. trap allows 5 ft/);
+    expect(checkVentLayout(b.head).filter((f) => f.rule === "common-vent")).toEqual([]);
+  });
+
+  it("back-to-back water closets close to a double sanitary tee are reported (IPC 706.3); a double fixture fitting, or 18 in. each, passes", () => {
+    const near = new VentBuilding();
+    stack(near, 4);
+    backToBack(near, "wc-1", "pt-wc", WC, 1.3, 3);
+    backToBack(near, "wc-2", "pt-wc", WC, -1.3, 3);
+    const found = checkVentLayout(near.head).filter((f) => f.rule === "common-vent");
+    expect(found.map((f) => f.code)).toEqual(["double_sanitary_tee_back_to_back_wc"]);
+    expect(found[0]?.elementIds).toEqual(expect.arrayContaining(["wc-1", "wc-2", "wc-1-d-f2"]));
+    expect(found[0]?.message).toMatch(/\(IPC 706\.3\)$/);
+    expect(found[0]?.fixHint).toMatch(/double fixture fitting/);
+
+    const fixture = new VentBuilding();
+    stack(fixture, 4);
+    // The longer turn needs a little more arm; still under 18 in., so the family is what clears it.
+    backToBack(fixture, "wc-1", "pt-wc", WC, 1.45, 3);
+    backToBack(fixture, "wc-2", "pt-wc", WC, -1.45, 3, { fittings: { drain_branch_hv: { family: "dwv.double_fixture_fitting" } } });
+    const f = fixture.head.elements["wc-1-d-f2"];
+    expect(f?.kind === "run_fitting" && f.family).toBe("dwv.double_fixture_fitting");
+    expect(checkVentLayout(fixture.head).filter((x) => x.rule === "common-vent")).toEqual([]);
+
+    const far = new VentBuilding();
+    stack(far, 4);
+    backToBack(far, "wc-1", "pt-wc", WC, 2, 3);
+    backToBack(far, "wc-2", "pt-wc", WC, -2, 3);
+    expect(checkVentLayout(far.head).filter((x) => x.rule === "common-vent")).toEqual([]);
+  });
+
+  it("a single fixture on a sanitary tee has no common vent", () => {
+    const b = new VentBuilding();
+    stack(b, 2);
+    backToBack(b, "lav-1", "pt-lav", LAV, 2, 1.25);
+    expect(analyzeVentLayout(b.head).fixtures.find((f) => f.fixtureId === "lav-1")?.commonVent).toBeNull();
+    expect(validateModel(b.head).filter((i) => i.elementIds.some((id) => id === "lav-1-d-f2"))).toEqual([]);
+  });
+});

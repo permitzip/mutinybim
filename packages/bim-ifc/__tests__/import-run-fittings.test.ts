@@ -457,7 +457,8 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { plan, fittings, twin, twinRef } = roundTrip(model);
     const branches = fittings.filter((f) => f.host);
-    expect(branches.map((f) => f.family).sort()).toEqual(["dwv.combo_wye_eighth", "dwv.wye"]);
+    // The example's back-to-back lavatories add a double sanitary tee on their riser (#1176): both openings come back.
+    expect(branches.map((f) => f.family).sort()).toEqual(["dwv.combo_wye_eighth", "dwv.double_sanitary_tee", "dwv.wye"]);
     for (const f of branches) {
       const got = twin(f.id);
       if (!f.host || got?.kind !== "run_fitting") throw new Error(`${f.label} did not come back as a hosted fitting`);
@@ -478,7 +479,8 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { text, report } = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
     const read = readIfcSource(text, READ);
-    const branches = ofKind(Object.values(model.elements), "run_fitting").filter((fit) => fit.host);
+    // The 45° lateral and the square branch on the sloped drain (the example's riser carries a double sanitary tee as well).
+    const branches = ofKind(Object.values(model.elements), "run_fitting").filter((fit) => fit.host?.segmentId === "demo-dwv-trunk-s1");
     expect(branches).toHaveLength(2);
     for (const f of branches) {
       const trunkPort = read.products.find((p) => p.sourceId === report.globalIds[f.id])?.ports.find((p) => p.name === "Trunk");

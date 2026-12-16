@@ -1,6 +1,7 @@
 import { ipcTables, nominalLabel } from "@permitzip/bim-calc";
 import {
   elementsOfKind,
+  fittingFamily,
   highestRoofTopAt,
   lengthText,
   nominalInOf,
@@ -82,7 +83,8 @@ export type VentLayoutRule =
   | "dry-vent-rise"
   | "vent-drain-back"
   | "air-admittance-valve-check"
-  | "vent-header-sizing";
+  | "vent-header-sizing"
+  | "common-vent";
 
 export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
   "trap-arm-length",
@@ -94,6 +96,7 @@ export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-header-sizing",
+  "common-vent",
 ];
 
 export type VentLayoutCode =
@@ -115,7 +118,8 @@ export type VentLayoutCode =
   | "aav_open_air_unverified"
   | "aav_no_open_air_vent"
   | "vent_header_limit_unknown"
-  | "vent_header_undersized";
+  | "vent_header_undersized"
+  | "double_sanitary_tee_back_to_back_wc";
 
 export interface VentLayoutFinding {
   readonly rule: VentLayoutRule;
@@ -146,6 +150,13 @@ export interface FixtureVenting {
   readonly verticalDropMm: number;
   /** The project limit for this trap size, mm. Null for self-siphoning fixtures or missing rows (reported for vented traps). */
   readonly limitMm: number | null;
+  /**
+   * Two fixture drains joined at one double fitting (back-to-back fixtures on a
+   * double sanitary tee, double fixture fitting or double wye) share their vent
+   * at that interconnection or downstream of it (IPC 908.1 / 908.2): the
+   * fitting, and the other fixtures on it. Null: no double fitting.
+   */
+  readonly commonVent: { readonly fittingId: string; readonly withFixtureIds: readonly string[] } | null;
 }
 
 export interface VentLayoutAnalysis {
@@ -244,6 +255,10 @@ interface Fixture {
   /** Vented at its own vent connector: where the vent turns up (the dry vent proper), and the level piece before it. */
   ownRise: string[];
   ownLead: string[];
+  /** The double fitting the fixture drain first joins another drain through, and the plan length of drain from the fixture to it. */
+  doubleEntry: { readonly fittingId: string; readonly planMm: number } | null;
+  /** The other fixtures on that double fitting. */
+  commonWith: Fixture[];
 }
 
 interface BranchInfo {
@@ -502,6 +517,8 @@ class Dwv {
           armIds: [],
           ownRise: [],
           ownLead: [],
+          doubleEntry: null,
+          commonWith: [],
         };
         this.fixtures.push(f);
         this.fixtureByDrainNode.set(node, f);
@@ -1540,7 +1557,7 @@ function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentL
         elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
         message: own
           ? `Estimated trap arm from the vent connector is ${net.len(f.armMm)} at ${f.name}, above ${maxFt} ft. Verify the trap weir location (${source})`
-          : `${what} is ${net.len(f.armMm)} from its vent; a ${inchText(f.trapIn)} trap allows ${maxFt} ft (${source})`,
+          : `${what} is ${net.len(f.armMm)} from its ${f.commonWith.length > 0 ? `common vent with ${f.commonWith.map((o) => o.name).join(", ")}` : "vent"}; a ${inchText(f.trapIn)} trap allows ${maxFt} ft (${source})`,
         cite: `${net.rules.codeBasis} / ${source}`,
         fixHint: own ? "verify the developed length from the trap weir to the vent fitting" : `move the vent within ${maxFt} ft of the trap`,
       });
@@ -1677,6 +1694,69 @@ function keepClause(message: string): string {
   return `${(m[1] as string).slice(0, MESSAGE_MAX - clause.length - 2).trimEnd()}… ${clause}`;
 }
 
+// ------------------------------------------------------------------ common vents (#1176)
+
+/** IPC 706.3 exception: a water closet this far (horizontal developed length) from a double sanitary tee may join it back to back. */
+const BACK_TO_BACK_WC_MIN_MM = 18 * MM_PER_IN;
+
+/** The hosted double fitting (two branches from opposite sides) a fixture drain first joins another drain through, if any. */
+function doubleEntryOf(net: Dwv, f: Fixture): { readonly fittingId: string; readonly planMm: number } | null {
+  let planMm = 0;
+  let node = net.parent.get(f.drainNode) ?? null;
+  for (let steps = 0; node !== null && steps < 10_000; steps++) {
+    const info = net.segs.get(node);
+    if (info) planMm += Math.hypot(info.b.x - info.a.x, info.b.y - info.a.y);
+    else if (!node.includes("#")) {
+      const el = net.els[node];
+      if (el?.kind === "run_fitting" && el.host) return el.ports.length === 2 && el.ports.some((p) => p.id === "branch_2") ? { fittingId: el.id, planMm } : null;
+    }
+    node = net.parent.get(node) ?? null;
+  }
+  return null;
+}
+
+/**
+ * Back-to-back fixtures on one double fitting (IPC 908.1 / 908.2): both fixture
+ * drains join at the same level, so they share the vent at that interconnection
+ * or downstream of it, and each trap is measured to it (Table 909.1). A
+ * short-pattern double sanitary tee may not take back-to-back water closets
+ * unless each is at least 18 in. (horizontal developed length) away (IPC 706.3).
+ */
+function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
+  const byFitting = new Map<string, Fixture[]>();
+  for (const f of net.fixtures) {
+    f.doubleEntry = doubleEntryOf(net, f);
+    if (!f.doubleEntry) continue;
+    const list = byFitting.get(f.doubleEntry.fittingId);
+    if (list) list.push(f);
+    else byFitting.set(f.doubleEntry.fittingId, [f]);
+  }
+  for (const [fittingId, group] of byFitting) {
+    if (group.length < 2) continue;
+    for (const f of group) f.commonWith = group.filter((o) => o !== f);
+    const fit = net.els[fittingId];
+    if (fit?.kind !== "run_fitting") continue;
+    const family = fit.family ? fittingFamily(fit.family) : null;
+    const shortSanitaryTee = family?.pipe?.doubleOf === "dwv.sanitary_tee" && family.pipe.branch?.longTurn !== true;
+    const closets = group.filter((f) => f.cls === "water_closet");
+    const near = closets.filter((f) => (f.doubleEntry?.planMm ?? 0) < BACK_TO_BACK_WC_MIN_MM - 1);
+    if (shortSanitaryTee && closets.length >= 2 && near.length > 0) {
+      out.push({
+        rule: "common-vent",
+        code: "double_sanitary_tee_back_to_back_wc",
+        severity: "error",
+        elementIds: [fittingId, ...closets.map((f) => f.part.id)],
+        anchorId: fittingId,
+        systemId: fit.systemId,
+        at: net.fittingAt(fit),
+        message: `Water closets ${closets.map((f) => f.name).join(" and ")} join back to back at the ${family?.name.toLowerCase() ?? "double sanitary tee"}, ${near.map((f) => `${f.name} ${net.len(f.doubleEntry?.planMm ?? 0)} from it`).join(", ")} (IPC 706.3)`,
+        cite: `${net.rules.codeBasis} / IPC 706.3`,
+        fixHint: "use a double fixture fitting (long-turn), or give each water closet at least 18 in. of horizontal drain to the double sanitary tee",
+      });
+    }
+  }
+}
+
 /** Every venting layout check, from one walk of the model's drainage and vent piping. */
 export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules): VentLayoutAnalysis {
   const els = model.elements;
@@ -1701,6 +1781,7 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
 
   const { list: comps, of } = ventComponents(net);
   const limits = trapLimits(rules);
+  checkCommonVents(net, findings);
   checkTrapArms(net, limits, findings);
   checkWetVents(net, findings);
   checkDryVentRise(net, of, findings);
@@ -1720,6 +1801,7 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
       fallMm: Math.round(f.fallMm),
       verticalDropMm: Math.round(f.verticalDropMm),
       limitMm: f.selfSiphoning || maxFt === undefined ? null : Math.round(maxFt * MM_PER_FT),
+      commonVent: f.doubleEntry && f.commonWith.length > 0 ? { fittingId: f.doubleEntry.fittingId, withFixtureIds: f.commonWith.map((o) => o.part.id) } : null,
     };
   });
 

@@ -5,6 +5,7 @@ import {
   collectRiserElements,
   collectRunElements,
   fittingFamilies,
+  isDoubleBranch,
   legalRunAngles,
   lengthText,
   planOrthogonalLRoute,
@@ -107,6 +108,18 @@ export function slopeInPerFt(slope: Slope): number {
 }
 
 /** What a helper routed: its id prefix and the kernel's ids for its pieces. */
+/** One fitting hosted on a straight piece (`routes.hostedOn`). */
+export interface HostedFittingInfo {
+  readonly id: string;
+  readonly family: string | null;
+  readonly label: string;
+  /** Distance along the piece from its start, mm. */
+  readonly stationMm: number;
+  /** Two branches from opposite sides at one point (`branch` and `branch_2`). */
+  readonly double: boolean;
+  readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[];
+}
+
 export interface RouteHandle {
   readonly prefix: string;
   /** The kernel names segments `<prefix>-s1`, `-s2`, …: the first one is the start of the run. */
@@ -341,6 +354,35 @@ export const routes = {
   fittingTypes(ctx: ScriptContext, filter: { readonly domain?: RunDomain; readonly service?: "water" | "drainage" | "vent" | "gas" } = {}): readonly FittingFamily[] {
     return onWorking(ctx, "routes.fittingTypes", () => fittingFamilies().filter((f) => (!filter.domain || f.domain === filter.domain) && (!filter.service || (f.pipe?.services ?? []).includes(filter.service))));
   },
+  /**
+   * The fittings hosted on a straight piece (branch tees and wyes, valves,
+   * cleanouts), in order along it from its start: each one's id, family,
+   * label, station (mm from the piece's start) and openings with what each
+   * is joined to. A double fitting (`double: true`: a double sanitary tee,
+   * double fixture fitting, double wye or cross) has two openings,
+   * `branch` and `branch_2`, on opposite sides at one station: `routes.branch`
+   * makes one when a second branch arrives opposite the first at the same point.
+   */
+  hostedOn(ctx: ScriptContext, segmentId: string): readonly HostedFittingInfo[] {
+    return onWorking(ctx, "routes.hostedOn", (model) => {
+      const seg = model.elements[segmentId];
+      if (seg?.kind !== "run_segment") throw new ScriptRunError(`routes.hostedOn: ${segmentId} is not a straight piece of a run`);
+      const out: HostedFittingInfo[] = [];
+      for (const id of seg.branches) {
+        const f = model.elements[id];
+        if (f?.kind !== "run_fitting" || !f.host) continue;
+        out.push({
+          id: f.id,
+          family: f.family ?? null,
+          label: f.label,
+          stationMm: f.host.s,
+          double: isDoubleBranch(f),
+          openings: f.ports.map((p) => ({ port: p.id, joinedTo: p.link ? { elementId: p.link.elementId, port: p.link.port } : null })),
+        });
+      }
+      return out.sort((a, b) => a.stationMm - b.stationMm || (a.id < b.id ? -1 : 1));
+    });
+  },
   /** Sizes as the kernel stores them. */
   rect: (width: Measure, height: Measure): RunSize => ({ shape: "rect", width: mm(width, "Width"), height: mm(height, "Height") }),
   openRect: (width: Measure, height: Measure, wall: Measure): RunSize => ({
@@ -371,7 +413,12 @@ export const routes = {
    * drop/rise and turn with a 90° elbow, or omit `points` when dropping/rising
    * straight into a vertically aligned connector. Pass `offset` with `face` to
    * shift the tap across the trunk face from its centreline. On a pipe side
-   * branch, `angleDeg` selects a 45° lateral or a square takeoff. Pass `fittings`
+   * branch, `angleDeg` selects a 45° lateral or a square takeoff. A pipe branch
+   * that leaves the opposite side of the trunk at the same point as an existing
+   * single tee or wye (back-to-back fixtures on one stack) joins it: the one
+   * fitting becomes its double (double sanitary tee, double wye, double
+   * combination wye, cross), or the double named in `fittings` (e.g.
+   * `{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`). Pass `fittings`
    * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
    * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
    * A branch is on its trunk's system unless an add-on lets the branch's service

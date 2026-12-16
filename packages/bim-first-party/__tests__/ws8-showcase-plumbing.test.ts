@@ -462,7 +462,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const ventNote = model.elements["note-p102-venting-check"];
     const ventNoteText = ventNote?.kind === "drawing_item" ? JSON.stringify(ventNote) : "";
     expect(ventNoteText).toContain("VENTING CHECK (IPC CHAPTER 9)");
-    expect(ventNoteText).toContain("9 fixtures, 9 venting layout rules, no findings.");
+    expect(ventNoteText).toContain("9 fixtures, 10 venting layout rules, no findings.");
     expect(ventNoteText).toMatch(/Horizontal wet vent \(912\): WC-1, WC-2, WC-3, WC-4/);
     const venting = analyzeVentLayout(model);
     // The same single intended finding as the lint above: the P-001 demo drain has no outdoor vent (IPC 918.7). The building's own venting has none.

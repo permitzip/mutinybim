@@ -42,12 +42,14 @@ import { pipeBranchForAngle } from "./pipe/families";
 import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, turnOrientation } from "./pipe/gravity";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { shortestStraightMm } from "./pipe/geometry";
-import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
+import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type FittingChoice, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
 import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
+import { OPPOSITE_BRANCH_PORT, oppositeBranchAt } from "./hosted-double";
+import { withOppositeBranch } from "./hosted-double-commands";
 import { chooseFitting } from "./follow-core";
 import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
 import { anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor } from "./route-angles";
@@ -965,6 +967,24 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       const wAxis = a.branch.dir && hasSides(a.branch.host.size) ? segmentWidthAxis(b.working, a.branch.host) : undefined;
       const angled = a.branch.angleDeg !== undefined && Math.abs(a.branch.angleDeg - 90) > 1;
       const atPts = hostedPoints(a.branch.host, a.branch.s, a.branch.side, a.branch.dir, a.branch.face, a.branch.t, wAxis, a.branch);
+      // A branch at the same point as one leaving the other side (back to back on one riser): one double fitting takes both (#1176).
+      const hostNow = (edits.get(a.branch.host.id) ?? b.working[a.branch.host.id]) as RunSegment;
+      const opposite = pipe
+        ? oppositeBranchAt(b.working, hostNow, {
+            segmentId: hostNow.id,
+            s: a.branch.s,
+            side: a.branch.side,
+            ...(a.branch.dir ? { dir: a.branch.dir } : angled ? { dir: { x: atPts.outward.x, y: atPts.outward.y } } : {}),
+            ...(a.branch.face ? { face: a.branch.face } : {}),
+            ...(angled ? { angleDeg: a.branch.angleDeg, downstreamSign: a.branch.downstreamSign } : {}),
+          })
+        : null;
+      if (opposite) {
+        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), Object.values(cmd.fittings ?? {}).filter((c): c is FittingChoice => c !== undefined));
+        edits.set(doubled.id, doubled);
+        linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });
+        return;
+      }
       const f = fitting({
         fittingType: type,
         label: fittingLabel(type, rules, cmd.size),

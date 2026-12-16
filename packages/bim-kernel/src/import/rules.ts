@@ -13,6 +13,7 @@ import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, t
 import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
+import { OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
 import { branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDomain, systemRules, transitionReason } from "../routing/rules";
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
@@ -1055,6 +1056,14 @@ function hostedOn(host: RunSegment, s: number, out: RunPoint, off: RunPoint): Ho
   return { ...placement, angleDeg, downstreamSign: forward < 0 ? 1 : -1 };
 }
 
+/** Where a double fitting's second opening sits: the same place on the run, turned to the other side (`hosted-double.ts`). */
+function oppositeAt(host: RunSegment, hosted: HostedOn, outward: RunPoint): { readonly branch: RunPoint; readonly outward: RunPoint } {
+  const stored = hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: outward.x, y: outward.y } };
+  const o = oppositeHostedOn(host, stored);
+  const at = hostedPoints(host, o.s, o.side, o.dir, o.face, o.t, undefined, o);
+  return { branch: at.branch, outward: at.outward };
+}
+
 /**
  * A fitting where a branch leaves the side of a run. The file says which run and where by a connection point on that
  * run between its ends, joined to the fitting: the run it is on is the host, and the point's place along it is the
@@ -1075,9 +1084,11 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const [on] = sides;
   if (!on) return fail(ends.length > 1 ? RUN_SPLIT_AT_IT : NO_PLACE_ON_RUN);
   if (sides.length > 1) return fail("the file puts it on the side of more than one run");
-  const [out] = ends;
+  // One branch; or two from opposite sides at one point, a double fitting (`hosted-double.ts`), the second named `branch_2` when the file names it.
+  const ordered = ends.length === 2 && ends[0]?.port.name?.trim() === OPPOSITE_BRANCH_PORT ? [ends[1]!, ends[0]!] : ends;
+  const [out, out2] = ordered;
   if (!out) return fail("the file joins nothing to its branch");
-  if (ends.length > 1) return fail("it has more than one branch, and a branch fitting here has one");
+  if (ends.length > 2) return fail("it has more than two branches, and a branch fitting here has one, or two from opposite sides");
   const host = on.meeting.segment;
   // A branch fitting's place follows its host, so it is on the host's level and its heights are from that floor.
   const hostLevel = ctx.level(on.meeting.product) ?? level;
@@ -1098,7 +1109,8 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const axis = segmentAxis(host);
   const { here, floor, facing } = on.meeting;
   const off = sub3({ x: here.x, y: here.y, z: here.z - floor }, { x: host.start.x + axis.x * on.s, y: host.start.y + axis.y * on.s, z: host.start.z + axis.z * on.s });
-  const hosted = hostedOn(host, on.s, facing ? dir3(facing) : branch.away, off);
+  // A double fitting's run connection point faces neither branch: its first branch says which way out.
+  const hosted = hostedOn(host, on.s, facing && !out2 ? dir3(facing) : branch.away, off);
   if (typeof hosted === "string") return fail(hosted);
   if (!branchFitsTrunk(branch.segment.size, host.size, hosted.face, rules.branchMayEqualTrunk, hosted.t).ok) {
     return fail(rules.branchMayEqualTrunk ? "its branch is larger than the run it leaves" : "its branch does not fit on the face of the run it leaves");
@@ -1106,17 +1118,29 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const at = hostedPoints(host, hosted.s, hosted.side, hosted.dir, hosted.face, hosted.t, undefined, hosted);
   const angle = hosted.angleDeg === undefined ? {} : { angleDeg: hosted.angleDeg };
   if (dist3(at.branch, branch.at) > MEET_MM) return fail("its branch doesn't start on the face of the run it leaves");
+  const branch2 = out2 ? endAt(out2.meeting, hostLevel.elevationMm) : null;
+  if (out2) {
+    if (!branch2) return fail("its second branch doesn't meet the end of the run joined to it");
+    if (branch2.segment.id === host.id || branch2.segment.systemId !== host.systemId) return fail("its second branch joins the run it sits on, or a run of another system");
+    if (hosted.face) return fail("it has two branches, and only branches from the sides of a run share one fitting");
+    const second = oppositeAt(host, hosted, at.outward);
+    if (dist3(second.branch, branch2.at) > MEET_MM) return fail("it has two branches that don't leave opposite sides of the run at one point");
+  }
   const name = p.name?.trim() ?? "";
   // The file has one type for every branch fitting: its name says which when it is one of this system's own words, else the system's usual one.
   const shape = BRANCH_SHAPES.find((type) => fittingLabel(type, rules, branch.segment.size).toLowerCase() === name.toLowerCase()) ?? rules.branch;
   const portName = out.port.name?.trim() ?? "";
-  const make = fileMake(p, { fittingType: shape, domain: host.domain, sizes: [branch.segment.size], main: host.size, systemKind: system.systemKind, ...angle });
+  const sizes = branch2 ? [branch.segment.size, branch2.segment.size] : [branch.segment.size];
+  const make = fileMake(p, { fittingType: shape, domain: host.domain, sizes, main: host.size, systemKind: system.systemKind, ...angle });
   const record: RunFitting = {
     ...fittingBase(ctx, p, hostLevel, host, system),
     fittingType: shape,
     label: (name || fittingLabel(shape, rules, branch.segment.size)).slice(0, 120),
     position: at.onAxis,
-    ports: [{ id: ID_WORD.test(portName) ? portName : "branch", position: at.branch, direction: at.outward, size: branch.segment.size, link: { elementId: branch.segment.id, port: branch.end } }],
+    ports: [
+      { id: branch2 ? "branch" : ID_WORD.test(portName) ? portName : "branch", position: at.branch, direction: at.outward, size: branch.segment.size, link: { elementId: branch.segment.id, port: branch.end } },
+      ...(branch2 ? [{ id: OPPOSITE_BRANCH_PORT, position: oppositeAt(host, hosted, at.outward).branch, direction: oppositeAt(host, hosted, at.outward).outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
+    ],
     ...angle,
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
