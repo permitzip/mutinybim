@@ -1,6 +1,6 @@
 import {
   MATERIAL_ID_KEY, activeClassRegistry, classSolidsOf, clipPolygonToPieces, decomposePolygonConvex,
-  distance, dot, elementsOfKind, hostVoidsOf, isParallel, materialOf, perp, rectangularBeamPrism,
+  distance, dot, elementsOfKind, hostVoidsOf, isParallel, levelOf, materialOf, perp, rectangularBeamPrism,
   scale, signedPolygonArea, sub, tiltedZ, unit, type BimElement, type ElementKindItem, type Vec2,
 } from "@permitzip/bim-kernel";
 import { elementShape, loftConvex, penetration } from "@permitzip/bim-lint";
@@ -125,7 +125,7 @@ function fit(elements: Elements, levelId: string, outline: readonly Vec2[], valu
   // Check other framing at commit time too, including a beam added since preview.
   const solid = loftConvex(bottom, top);
   for (const beam of elementsOfKind(elements, "beam")) {
-    const shape = elementShape(elements, beam, () => null);
+    const shape = elementShape(elements, beam, () => levelOf(elements, beam)?.elevationMm ?? null);
     if (shape?.pieces().some(piece => penetration(solid, piece) > EPS)) return `Insulation would overlap beam ${beam.id}. Check the rafters and edges.`;
   }
   return field;

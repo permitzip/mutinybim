@@ -154,3 +154,32 @@ it("rejects inconsistent framing and a third intersecting beam, allowing a separ
   expect(m.refused(batch)).toMatch(/obstruction/);
   expect(canonicalJson(m.head)).toBe(before);
 });
+
+it("checks legacy obstructions on the level named in their partition", async () => {
+  const m = fixture();
+  const add = (ctx: ScriptContext) => { building.rafterInsulation(ctx, bay); };
+  const batch = await preview(m, add);
+  m.ok({ type: "create_level", levelId: "L3", name: "Level 3", elevationMm: 5000 });
+  beam(m, "legacy", 300);
+  const beamRecord = element(m.head, "legacy");
+  if (beamRecord.kind !== "beam") throw new Error("Missing legacy beam");
+  const legacy = { ...beamRecord, partition: { level: "Level 3", zone: "Z1", discipline: "structural" } };
+  delete legacy.placement;
+  m.head = { ...m.head, elements: { ...m.head.elements, legacy } };
+  // At y=800 the insulation spans 4850..5050 and the beam spans 4750..5000.
+  const before = canonicalJson(m.head);
+  await expect(preview(m, add)).rejects.toThrow(/legacy/);
+  expect(m.refused(batch)).toMatch(/legacy/);
+  expect(canonicalJson(m.head)).toBe(before);
+});
+
+it("writes the normal thickness as an IFC length before and after resizing", async () => {
+  const m = fixture();
+  m.ok(await preview(m, ctx => { building.rafterInsulation(ctx, bay); }));
+  for (const thickness of [160, 120]) {
+    if (thickness === 120) m.ok(await preview(m, ctx => building.setRafterInsulationThickness(ctx, bay.id, mm(thickness))));
+    const { text } = exportIfc({ model: m.head, timeStamp: "2026-11-25T00:00:00", project: { id: "5d0c1a7e-93b4-4c68-8f21-6e4b7a9d2c35", name: "Synthetic bay" } });
+    const property = text.split("\n").find(line => line.includes("IFCPROPERTYSINGLEVALUE('architecture.insulation_thickness_mm'"));
+    expect(property).toContain(`IFCLENGTHMEASURE(${thickness}.)`);
+  }
+});
