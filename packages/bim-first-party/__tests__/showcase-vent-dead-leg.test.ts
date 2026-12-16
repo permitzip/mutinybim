@@ -5,7 +5,7 @@
  * capped dead leg below the tee and trimmed back to it along its own axis:
  * the tee becomes an elbow and the venting check (IPC 905.2) finds nothing.
  */
-import { validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { levelElevationOf, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { analyzeVentLayout } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
@@ -14,7 +14,6 @@ import {
   VENT_DEAD_LEG_SHEET,
   VENT_DEAD_LEG_SYSTEM,
   VENT_DEAD_LEG_TEE_MM,
-  VENT_DEAD_LEG_TOP_MM,
   VENT_DEAD_LEG_TRIMMED,
 } from "../src/seed/showcase-vent-dead-leg";
 
@@ -38,7 +37,7 @@ describe("Showcase P-105: a vent dead leg trimmed back to its tee", () => {
 
   it("the trimmed riser ends at its old tee, now a 90° elbow into the header, with no cap left", () => {
     const r = riser(VENT_DEAD_LEG_TRIMMED);
-    expect(r.start.z).toBeCloseTo(VENT_DEAD_LEG_TOP_MM, 3);
+    expect(levelElevationOf(m.elements, r.levelId) + r.start.z).toBeCloseTo(levelElevationOf(m.elements, "ROOF") + 304.8, 3);
     expect(r.end.z).toBeCloseTo(VENT_DEAD_LEG_TEE_MM, 3);
     expect(r.branches).toEqual([]);
     const elbow = fit(r.links.end!.elementId);

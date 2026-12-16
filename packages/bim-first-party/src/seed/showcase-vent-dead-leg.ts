@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { frameShiftMm, levelElevationOf, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -15,8 +15,7 @@ export const VENT_DEAD_LEG_TRIMMED = "p105-vtr";
 export const VENT_DEAD_LEG_SHEET = "sheet-p105";
 export const VENT_DEAD_LEG_PLAN = "view-p105-vent-dead-leg";
 export const VENT_DEAD_LEG_ELEVATION = "view-p105-vent-dead-leg-elev";
-/** Heights above Level 2: the riser's top, the header tee, the capped foot of the dead leg and the drain the header vents. */
-export const VENT_DEAD_LEG_TOP_MM = 9 * FT;
+/** Heights above Level 2: the header tee, the capped foot of the dead leg and the drain the header vents. */
 export const VENT_DEAD_LEG_TEE_MM = 5 * FT;
 export const VENT_DEAD_LEG_FOOT_MM = 2 * FT;
 const DRAIN_MM = -1 * FT;
@@ -37,12 +36,13 @@ const riserAt = (stationFt: number) => pt(X0 + stationFt * FT, Y0);
  * ever shows the trimmed result (the as-found leg lives in the example and
  * the kernel tests).
  */
-export function showcaseVentDeadLegRuns(): readonly Command[] {
+export function showcaseVentDeadLegRuns(model: ModelState): readonly Command[] {
+  const top = frameShiftMm(model.elements, "ROOF", "L2") + FT;
   return RISERS.flatMap(([prefix, station]): Command[] => {
     const at = riserAt(station);
     const drainX = at.x + 6 * FT;
     return [
-      { type: "route_run", idPrefix: `${prefix}-riser`, levelId: "L2", domain: "pipe", size: pipe(3), system: VENT, elevationMm: VENT_DEAD_LEG_TOP_MM, points: [{ ...at, elevationMm: VENT_DEAD_LEG_TOP_MM }, { ...at, elevationMm: VENT_DEAD_LEG_FOOT_MM }], capEnd: true },
+      { type: "route_run", idPrefix: `${prefix}-riser`, levelId: "L2", domain: "pipe", size: pipe(3), system: VENT, elevationMm: top, points: [{ ...at, elevationMm: top }, { ...at, elevationMm: VENT_DEAD_LEG_FOOT_MM }], capEnd: true },
       { type: "route_run", idPrefix: `${prefix}-drain`, levelId: "L2", domain: "pipe", size: pipe(3), system: DRAIN, elevationMm: DRAIN_MM, slopeInPerFt: 0.25, flow: "with_points", points: [pt(drainX, at.y + 3 * FT), pt(drainX, at.y - 3 * FT)] },
       // The header: up off the drain's top, then west into the riser, where it takes a tee.
       { type: "route_run", idPrefix: `${prefix}-header`, levelId: "L2", domain: "pipe", size: pipe(3), system: VENT, elevationMm: VENT_DEAD_LEG_TEE_MM, from: { kind: "run_branch", segmentId: `${prefix}-drain-s1`, face: "top" }, points: [pt(drainX, at.y), at], to: { kind: "run_branch", segmentId: `${prefix}-riser-s1` } },
@@ -86,7 +86,8 @@ export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] 
       viewId: VENT_DEAD_LEG_ELEVATION,
       name: "Vent riser, looking north",
       viewType: "elevation",
-      crop: { min: pt(1 * FT, 12 * FT + DRAIN_MM - 1 * FT), max: pt(13 * FT, 12 * FT + VENT_DEAD_LEG_TOP_MM + 1 * FT) },
+      // Include the lower datum so its line clears the printed view title.
+      crop: { min: pt(FT, levelElevationOf(model.elements, "L1_CLG") - FT), max: pt(13 * FT, levelElevationOf(model.elements, "ROOF") + 2 * FT) },
       props: {
         scale: 24,
         discipline: "plumbing",
@@ -115,7 +116,7 @@ export function showcaseVentDeadLegSheet(model: ModelState): readonly Command[] 
         { runs: [{ text: "SHOWCASE: VENT DEAD LEG TRIMMED BACK TO ITS TEE (ELEVATION AND PLAN BELOW)", bold: true }] },
         { runs: [{ text: "A 3\" PVC vent-through-roof riser on Level 2. Its header tee is 5 ft up; the header runs 6 ft east and drops to the 3\" drain it vents. As drawn, the riser ran on below the tee as a capped dead leg down to 2 ft with nothing under it, where water would stand; a vent has to drain back by gravity (IPC 905.2)." }] },
         { runs: [{ text: "It was trimmed back to its tee in one edit along the riser's own axis (routes.trimExtend, mode \"axis\", toFitting). The leg and its cap are gone, the tee is now a 90° elbow into the header, and the venting check finds nothing." }] },
-        { runs: [{ text: "The vent-dead-leg-trim script draws the leg as found and trims it in a demo copy, then raises the terminal 12\" above the roof. Where no elbow fits (a smaller header), the tee stays and the riser is plugged just under it. A trim that would cut through another takeoff, pass the riser's other end, or move an end joined to an elbow is refused and says why." }] },
+        { runs: [{ text: "The terminal is shown 12\" above the Roof datum. The vent-dead-leg-trim script demonstrates both edits. A cap below a smaller header leaves a short pocket where water can collect. Check drainage again. A trim that would cut through another takeoff, pass the riser's other end, or move an end joined to an elbow is refused and says why." }] },
       ],
     },
   ];

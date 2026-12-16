@@ -7182,7 +7182,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMovedStackBranches(m));
   m = runCmds(m, showcaseMovedStackMove(m));
   m = runCmds(m, showcaseMovedStackSheet(m));
-  m = runCmds(m, showcaseVentDeadLegRuns());
+  m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
   m = runCmds(m, showcaseAcoustics());
