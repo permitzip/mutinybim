@@ -11,11 +11,14 @@ it("prints P-102 room, fixture and stack labels once without collisions and keep
   }
   for (const plan of [overall, labels("view-plumb-dwv-enlarged")]) {
     expect(plan).not.toContain('4" Ductile iron pipe (DIP)');
+    expect(plan).not.toContain("U-201");
   }
+  expect(labels("view-plumb-dwv-l2").filter((s) => s === "U-201")).toHaveLength(1);
   const sheet = buildSheetSceneFor(model, "sheet-p102", { projectName: "Showcase" });
   const scales = sheet.primitives.flatMap((p) => p.kind === "text" && p.text === "SCALE: NONE" ? [p.at.y] : []);
   expect(scales).toHaveLength(2);
   // The riser and isometric captions must clear the half-inch sheet border.
   expect(Math.max(...scales)).toBeLessThan(sheet.paper.y - 12.7);
-  expect(sheetProof(model, "sheet-p102").findings.filter((f) => f.kind === "collision")).toEqual([]);
+  // Even a tight overlap can let a room or pipe tag's white mask erase a fixture mark in the PDF.
+  expect(sheetProof(model, "sheet-p102").findings.filter((f) => f.kind === "collision" || f.kind === "tight")).toEqual([]);
 });
