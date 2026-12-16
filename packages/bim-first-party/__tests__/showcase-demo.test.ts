@@ -29,6 +29,16 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
+  it("keeps both M-303 schedules visible below the design-day evidence note", () => {
+    const scene = buildSheetSceneFor(model, "sheet-m303", { projectName: "Showcase" });
+    expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN-DAY EVIDENCE");
+    const envelope = scene.itemBounds?.["blk-m303-envelope"];
+    const loads = scene.itemBounds?.["blk-m303-assumptions"];
+    if (!envelope || !loads) throw new Error("Missing M-303 schedule bounds");
+    expect(envelope.y + envelope.h).toBeLessThan(loads.y);
+    expect(loads.y + loads.h).toBeLessThan(scene.paper.y);
+  });
+
   it("checks ground contact and the specified finish grade on the south face of the north lawn wall on C-101", () => {
     const sheet = buildSheetSceneFor(model, "sheet-c101", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("along the middle 8 ft of its south face");
@@ -228,6 +238,34 @@ describe("createShowcaseDemoModel", () => {
     expect(roofTop).not.toBeNull();
     expect(ventTop).toBeGreaterThan(roofTop as number);
     for (const el of [stackTop, stackVent, roof, model.elements["p001-aav-co"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-aav");
+  });
+
+  it("shows on P-001 an air admittance valve straight on the open top of a lavatory riser, through a reducer", () => {
+    const branch = model.elements["p001-aav-lav-s1"];
+    const riser = model.elements["p001-aav-lav-s2"];
+    const reducer = model.elements["p001-aav-top-vent-f1"];
+    const vent = model.elements["p001-aav-top-vent-s1"];
+    const valve = model.elements["p001-aav-valve-top"];
+    if (riser?.kind !== "run_segment" || reducer?.kind !== "run_fitting" || vent?.kind !== "run_segment" || valve?.kind !== "part") throw new Error("the P-001 riser-top valve was not seeded");
+    if (branch?.kind !== "run_segment" || !branch.links.start || !branch.links.end) throw new Error("missing lavatory drain branch");
+    expect(branch.systemId).toBe("sys-p001-aav-sanitary");
+    expect(model.elements[branch.links.start.elementId]).toMatchObject({ host: { segmentId: "p001-aav-stack-s2" } });
+    expect(branch.end.z - branch.start.z).toBeCloseTo(10, 3);
+    expect(riser).toMatchObject({ systemId: branch.systemId, links: { start: { elementId: branch.links.end.elementId } }, size: { nominalMm: 2 * 25.4 } });
+    expect(riser.start).toEqual(branch.end);
+    // One plumb piece of 1½" vent from the riser's top to the valve, 4" above it; the reducer sits on the riser's top.
+    expect(vent).toMatchObject({ systemId: "sys-p001-aav-top-vent", size: { nominalMm: 1.5 * 25.4 }, links: { start: { elementId: reducer.id, port: "b" }, end: { elementId: valve.id, port: "vent_in" } } });
+    expect([vent.start.x - riser.end.x, vent.start.y - riser.end.y, vent.start.z - riser.end.z, vent.end.x - vent.start.x, vent.end.y - vent.start.y]).toEqual([0, 0, 0, 0, 0]);
+    expect(vent.end.z - vent.start.z).toBeCloseTo(4 * 25.4, 3);
+    expect(reducer).toMatchObject({ fittingType: "transition", ports: [{ link: { elementId: riser.id, port: "end" } }, { link: { elementId: vent.id, port: "start" } }] });
+    expect(openEndsOf(model.elements, { ids: [valve.id] })).toEqual([]);
+    for (const el of [branch, riser, reducer, vent, valve]) expect("groupId" in el && el.groupId).toBe("group-p001-aav");
+    // Drawn on the P-001 plan of the detail, inside its crop; kept off the trap arm's vent riser diagram (its own vent system).
+    const plan = model.elements["view-p001-aav"];
+    if (plan?.kind !== "view") throw new Error("the P-001 AAV plan was not seeded");
+    expect(vent.start.x > plan.cropMin.x && vent.start.x < plan.cropMax.x && vent.start.y > plan.cropMin.y && vent.start.y < plan.cropMax.y).toBe(true);
+    const riserView = model.elements["view-p001-aav-riser"];
+    expect(riserView?.kind === "view" && riserView.props?.diagram?.hints?.hidden).toEqual(expect.arrayContaining(["sys-p001-aav-top-vent"]));
   });
 
   it("prints the A-105 overview labels clear of nearby marks and section cuts", () => {
@@ -850,6 +888,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("EARTHWORK CUT &amp; FILL SUMMARY");
         expect(plainSvg).toContain("Existing Grade");
         expect(plainSvg).toContain("Proposed Pad");
+        expect(plainSvg).toContain("SITE CONSTRAINT REVIEW: 1 meets supplied criteria, 1 unresolved. Not a design approval.");
         expect(plainSvg).toContain("C-1 South Apron &amp; Roof");
         expect(plainSvg).toContain("CI-1");
         expect(plainSvg).toContain("SMH-1");
