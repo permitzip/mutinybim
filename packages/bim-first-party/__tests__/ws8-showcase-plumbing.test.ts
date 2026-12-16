@@ -55,6 +55,17 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     ]);
   });
 
+  it("flags only AAV-3 when its branch loses the physical connection to the stack", () => {
+    const disconnected = withUpgradePolicy(() => true, () =>
+      executeCommand(model, { type: "delete_elements", ids: ["p001-aav-lav2-f3"], policy: "disconnect" }),
+    );
+    if (!disconnected.ok) throw new Error(disconnected.error.message);
+    const findings = analyzeVentLayout(disconnected.model).findings.filter((f) => f.rule === "air-admittance-valve-check");
+    expect(findings.map((f) => [f.code, f.elementIds])).toEqual([
+      ["aav_no_open_air_vent", ["p001-aav-valve-tee"]],
+    ]);
+  });
+
   it("passes kernel validation with 0 plumbing hard/self/soft run clashes and 0 structural pipe clashes", () => {
     expect(validateModel(model)).toEqual([]);
 

@@ -32,7 +32,7 @@ export const AAV_VIEW = "view-p001-aav";
 export const AAV_VIEWPORT = "vp-p001-aav";
 export const AAV_RISER_VIEW = "view-p001-aav-riser";
 export const AAV_RISER_VIEWPORT = "vp-p001-aav-riser";
-/** Keep the second valve off the trap arm's vent diagram. Both drains join the same stack. */
+/** Keep both lavatory valves off the trap arm's vent diagram. All three drains join the same stack. */
 export const AAV_TOP_VENT_SYSTEM = "sys-p001-aav-top-vent";
 /** The demo systems: hide them on the building's own risers. */
 export const AAV_SYSTEMS: readonly string[] = [AAV_SANITARY_SYSTEM, AAV_VENT_SYSTEM, AAV_TOP_VENT_SYSTEM];
@@ -89,7 +89,7 @@ export const SHOWCASE_AAV_PART_TYPES = [
  * `route_run` on the vent system that branches off the top of the sanitary trap arm and ends on
  * the valve's vent inlet (what `routes.branch` sends). The arm drains to a 3" stack whose upright
  * top continues as a stack vent through a roof to the open air, so the drainage system the valve
- * serves has its vent to the outdoors (IPC 918.7). The lavatory riser drains to the same stack, outside
+ * serves has its vent to the outdoors (IPC 918.7). Both lavatory risers drain to the same stack, outside
  * the campus and hidden in every other view.
  */
 export function showcaseAavTrapArmRuns(): readonly Command[] {
@@ -102,6 +102,11 @@ export function showcaseAavTrapArmRuns(): readonly Command[] {
   const topVent = { id: AAV_TOP_VENT_SYSTEM, kind: "vent" as const, name: "Vent (AAV on riser top)" };
   const lav = pt(stackX, Y + 480);
   const lav2 = pt(stackX, Y - 480);
+  const teeHeight = 2 * FT;
+  const armLength = Math.round(1.5 * FT);
+  const armSlopeInPerFt = 0.25;
+  // A branch into a stack pitches back from its free end. Set that end high enough for the tee to land at 2 ft.
+  const armEndHeight = teeHeight + armLength * armSlopeInPerFt / 12;
   return [
     {
       type: "create_element",
@@ -130,10 +135,10 @@ export function showcaseAavTrapArmRuns(): readonly Command[] {
     { type: "place_part", partId: AAV_TOP_VALVE, typeId: valve15.id, partType: valve15.definition, levelId: "L1", position: lav, offsetMm: LAV_TOP + 4 * IN, rotationDeg: 0, mark: "AAV-2" },
     // Straight up from the riser's open top into the valve: no height, no points; a 2" x 1½" reducer at the top (what `routes.along` sends).
     { type: "route_run", idPrefix: AAV_TOP_VENT, levelId: "L1", domain: "pipe", size: pvc(1.5), system: topVent, points: [], from: { kind: "run_end", elementId: `${AAV_LAV_RISER}-s2`, port: "end" }, to: { kind: "part", partId: AAV_TOP_VALVE, connectorId: "vent_in" } },
-    // A second lavatory: its 2" branch joins the stack below the first lavatory and rises to the 2 ft elbow with an 18" trap arm falling 1/4" per ft back to it; a 1½" valve 6" above that elbow.
-    // Pitch is anchored at the far end of the 18 in. arm. Allow its rise so the tee stays at 2 ft.
-    { type: "route_run", idPrefix: AAV_ELBOW_RISER, levelId: "L1", domain: "pipe", size: pvc(2), elevationMm: -6 * IN, slopeInPerFt: 0.25, flow: "against_points", system: sanitary, from: { kind: "run_branch", segmentId: AAV_STACK + "-s2" }, points: [pt(stackX, Y), { ...lav2, elevationMm: 2 * FT + Math.round(1.5 * FT) * 0.25 / 12 }, pt(lav2.x + Math.round(1.5 * FT), lav2.y)] },
-    { type: "place_part", partId: AAV_ELBOW_VALVE, typeId: valve15.id, partType: valve15.definition, levelId: "L1", position: lav2, offsetMm: Math.round(2 * FT) + 6 * IN, rotationDeg: 0, mark: "AAV-3" },
+    // On the opposite side of the shared stack, the branch falls 10 mm in 480 mm.
+    // Its riser turns at 2 ft into an 18 in trap arm. The valve sits 6 in above the turn.
+    { type: "route_run", idPrefix: AAV_ELBOW_RISER, levelId: "L1", domain: "pipe", size: pvc(2), elevationMm: -6 * IN, slopeInPerFt: armSlopeInPerFt, flow: "against_points", system: sanitary, from: { kind: "run_branch", segmentId: AAV_STACK + "-s2" }, points: [pt(stackX, Y), { ...lav2, elevationMm: armEndHeight }, pt(lav2.x - armLength, lav2.y)] },
+    { type: "place_part", partId: AAV_ELBOW_VALVE, typeId: valve15.id, partType: valve15.definition, levelId: "L1", position: lav2, offsetMm: teeHeight + 6 * IN, rotationDeg: 0, mark: "AAV-3" },
     // What `routes.branch({ trunk: <riser>, face: "top", to })` sends: the top elbow becomes the sanitary tee, the riser running on just past the arm's branch, then the vent rises straight into the valve.
     { type: "elbow_to_tee", fittingId: `${AAV_ELBOW_RISER}-f2`, through: "a", idPrefix: `${AAV_ELBOW_VENT}-t`, runOn: "shortest" },
     { type: "route_run", idPrefix: AAV_ELBOW_VENT, levelId: "L1", domain: "pipe", size: pvc(1.5), system: topVent, points: [], from: { kind: "run_end", elementId: `${AAV_ELBOW_RISER}-s2`, port: "end" }, to: { kind: "part", partId: AAV_ELBOW_VALVE, connectorId: "vent_in" } },
@@ -173,9 +178,9 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       paragraphs: [
         { runs: [{ text: "SHOWCASE: AIR ADMITTANCE VALVE ON A TRAP ARM (VIEWS AT RIGHT)", bold: true }] },
         { runs: [{ text: "Island sink KS-AAV has no vent port. Valve AAV-1 is joined to its 2\" sanitary trap arm: a 2\" vent riser branches off the top of the arm (routes.branch on the vent system) and ends on the valve's vent inlet. The takeoff is a vent fitting hosted on the sanitary pipe." }] },
-        { runs: [{ text: "AAV-1 vents 2 DFU. AAV-2 sits 4\" above a 2\" lavatory riser. One routes.along call joins the valve through a 2\" x 1-1/2\" reducer without a height or points. The aav-trap-arm example shows both connections." }] },
+        { runs: [{ text: "AAV-1 vents 2 DFU. AAV-2 sits 4\" above a 2\" lavatory riser. One routes.along call joins the valve through a 2\" x 1-1/2\" reducer without a height or points. The aav-trap-arm example shows all three connections." }] },
+        { runs: [{ text: 'AAV-3 sits 6" above the tee on the second lavatory riser. The routes.branch call replaces the elbow with a sanitary tee and continues the vent straight up to the valve.' }] },
         { runs: [{ text: "All three drains join a 3\" stack vented through the roof (IPC 918.7). Check valve listing, access and location (918.1, 918.5, 918.8)." }] },
-        { runs: [{ text: "Valve AAV-3 sits 6\" above the elbow where a second lavatory riser turns into its trap arm: routes.branch on the riser's top makes that elbow a sanitary tee and rises straight up into the valve." }] },
       ],
     },
     { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 445, y: 525 }, scale: 25 },
