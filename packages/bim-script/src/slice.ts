@@ -379,16 +379,6 @@ export function sliceModel(
         for (const link of Object.values(el.links ?? {})) addNeighbor(link.elementId);
       }
     }
-    // A run-only deletion must see its logical owners before the kernel validates
-    // the edit. Reuse the same reverse index as full-model validation.
-    if (!whole) {
-      let owners: ReturnType<typeof serviceLinksByRun> | undefined;
-      for (const span of Object.values(elements)) {
-        if (span.kind !== "run_segment") continue;
-        owners ??= serviceLinksByRun(model.elements);
-        for (const link of owners.get(span.id) ?? []) elements[link.id] = link;
-      }
-    }
     // Snapshot the runs after adding the selected parts' connections. Their
     // immediate neighbors can be parts, fittings or segments. Stop there.
     for (const el of Object.values(elements)) {
@@ -407,6 +397,14 @@ export function sliceModel(
   // Walk explicit references even across storeys. A levels catalogue alone
   // must not pull in every stair in an unrelated script.
   if (!whole) {
+    // A fitting or a service link can bring a segment into the slice even
+    // when the script never named the segment. Its owners still guard deletion.
+    let owners: ReturnType<typeof serviceLinksByRun> | undefined;
+    const addRunOwners = (span: Extract<BimElement, { kind: "run_segment" }>) => {
+      owners ??= serviceLinksByRun(model.elements);
+      for (const link of owners.get(span.id) ?? []) elements[link.id] = link;
+    };
+    for (const span of Object.values(elements)) if (span.kind === "run_segment") addRunOwners(span);
     const selected = Object.values(elements).filter(el => el.kind !== "level" || ids.has(el.id) || options.arrivalLevelReaders);
     // An ordinary service edit revalidates its existing assignments. Keep just those
     // segments in scope, even when the script only asked for parts and service links.
@@ -414,7 +412,10 @@ export function sliceModel(
       if (link.kind !== "service_link") continue;
       for (const id of link.realizedBy ?? []) {
         const span = model.elements[id];
-        if (span?.kind === "run_segment") elements[id] = span;
+        if (span?.kind === "run_segment" && !elements[id]) {
+          elements[id] = span;
+          addRunOwners(span);
+        }
       }
     }
     for (const dep of stairArrivalDependencies(model, selected)) elements[dep.id] = dep;
