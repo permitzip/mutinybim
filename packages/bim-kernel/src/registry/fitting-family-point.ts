@@ -66,6 +66,12 @@ export interface FittingFamilyRow {
    */
   readonly sizeIssue?: (size: RunSize) => string | null;
   /**
+   * Contract 1.14.0 (additive): outside diameter of the run body made
+   * at a trade size. Consulted on the domain's default round bend, even
+   * for straight runs. Null or absent leaves a nominal representation.
+   */
+  readonly runEnvelope?: (size: RunSize) => { readonly diameterMm: number; readonly basis: "standard" | "upper_bound" } | null;
+  /**
    * Contract 1.14.0 (additive): the most a run made with this family may turn
    * in all, counting every one of its turns, and why, in words that end in
    * what to do instead. Absent: no limit. When `appliesTo` is supplied, the

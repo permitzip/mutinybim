@@ -7,6 +7,7 @@ import {
   activeServiceRegistry,
   classSolidsOf,
   drawnWidth,
+  tradeSizeEnvelope,
   fieldProviderRegistry,
   hostLineOf,
   hostVoidsOf,
@@ -202,7 +203,7 @@ function sectionOf(s: RunSize): Section {
 
 /** The section a run's body is swept with: as the 3D view draws it, so a pipe at its outside diameter, not its nominal size. */
 function bodySectionOf(s: RunSize): Section {
-  return s.shape === "pipe" ? { diameter: drawnWidth(s) } : sectionOf(s);
+  return s.shape === "pipe" || s.shape === "conduit" ? { diameter: drawnWidth(s) } : sectionOf(s);
 }
 
 const hasFlatSides = (size: RunSize | undefined): boolean => size?.shape === "rect" || size?.shape === "oval";
@@ -1278,7 +1279,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const dimensions = `${Object.values(section).map((value) => Math.round(value * 10) / 10).join("x")} mm`;
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
-      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
+      if (s.shape === "conduit") {
+        const envelope = tradeSizeEnvelope(s);
+        if (!envelope) warn(`${el.id}: the outside diameter is unknown. The body uses the trade size. Verify clearances against the selected product.`);
+        else if (envelope.basis === "upper_bound") warn(`${el.id}: the body uses an upper bound for outside diameter. Verify the selected product before fabrication.`);
+      }
+      const bounds = el.domain === "profile" || s.shape === "conduit" ? straightPiece(els, el) : el;
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
       const body = el.flex
         ? (() => {

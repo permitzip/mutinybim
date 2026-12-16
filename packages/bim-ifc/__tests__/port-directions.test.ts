@@ -373,8 +373,37 @@ describe("standard port property sets", () => {
     const { x } = withRuns(conduit);
     const [start] = x.portsOf("conduit-run");
     if (!start) throw new Error("no port");
+    // The body is 0.922 in OD, while the name still describes 3/4 in trade size.
+    const product = x.entityOf(conduit.id);
+    expect(text(product, 2)).toMatch(/^19.1 mm/);
+    const body = get(x.file, refs(get(x.file, refs(get(x.file, ref(product, 6)), 2)[0] ?? -1), 3)[0] ?? -1);
+    const profile = get(x.file, ref(body, 0));
+    expect(profile.type).toBe("IFCCIRCLEPROFILEDEF");
+    expect(profile.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(23.419 / 2, 4) });
     expect(text(start, 8)).toBe("CABLECARRIER");
     expect(x.setsOf(start)).toEqual({});
+  });
+
+  it("ends the conduit solid at the physical bend and discloses approximate envelopes", () => {
+    const m = new Log({ modelId: "body", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+    m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    for (const [i, conduitType] of (["pvc", "fmc", "imc"] as const).entries()) {
+      const y = i * 20 * FT;
+      m.ok({
+        type: "route_run", idPrefix: conduitType, levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 4 * IN, conduitType },
+        elevationMm: 9 * FT, system: { id: "sys-pw", kind: "power", name: "Power" },
+        points: [{ x: 0, y }, { x: 20 * FT, y }, { x: 20 * FT, y: y + 10 * FT }],
+      });
+    }
+    const x = exported(m.head);
+    const product = x.entityOf("pvc-s1");
+    const body = get(x.file, refs(get(x.file, refs(get(x.file, ref(product, 6)), 2)[0] ?? -1), 3)[0] ?? -1);
+    expect(body.type).toBe("IFCEXTRUDEDAREASOLID");
+    expect(body.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(20 * FT - 24 * IN, 3) });
+    expect(get(x.file, ref(body, 0)).args[3]).toMatchObject({ kind: "number", value: expect.closeTo(114.3 / 2, 4) });
+    expect(x.warnings).toContainEqual(expect.stringMatching(/fmc-s1.*outside diameter is unknown/));
+    expect(x.warnings).toContainEqual(expect.stringMatching(/imc-s1.*upper bound/));
+    expect(x.warnings).not.toContainEqual(expect.stringMatching(/pvc-s1.*outside diameter/));
   });
 
   it("a part's connectors: a duct opening's size, an electrical one's voltage, and its design flow where the type states one", async () => {
