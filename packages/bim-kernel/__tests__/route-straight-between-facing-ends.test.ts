@@ -190,6 +190,20 @@ describe("straight vertical duct joins", () => {
     expect(validateModel(made)).toEqual([]);
   });
 
+  it("uses the stored piece's plumb tolerance before normalizing the port direction", () => {
+    const m = lowerRiser();
+    const lowerPiece = m.elements["lower-s1"] as RunSegment;
+    const start = { ...lowerPiece.start, x: 2500.009 };
+    const stored = { ...m, elements: { ...m.elements, [lowerPiece.id]: { ...lowerPiece, start } } };
+    expect(validateModel(stored)).toEqual([]);
+    const x = 2500.25;
+    const both = commit(stored, { ...route, idPrefix: "upper", elevationMm: 2650, points: [{ x, y: 0 }, { x, y: 0, elevationMm: 2200 }] });
+    const made = commit(both, join);
+    expect(made.elements["join-s1"]).toMatchObject({ start: lowerPiece.end, end: { x: 2500, y: 0, z: 2200 } });
+    expect(made.elements["lower-s1"]).toMatchObject({ start, end: lowerPiece.end });
+    expect(validateModel(made)).toEqual([]);
+  });
+
   it("keeps a straight join plumb up to the connector tolerance without moving either existing end", () => {
     const m = lowerRiser();
     const tol = m.settings.connectorToleranceMm;
