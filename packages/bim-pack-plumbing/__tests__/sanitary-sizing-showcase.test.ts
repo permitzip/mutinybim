@@ -197,6 +197,11 @@ describe("Showcase sanitary system", () => {
     expect(all.filter((n) => n.name === "BRANCH")).toEqual([]);
   });
 
+  it("roots the fully connected vent at its declared roof outlet, even with no free pipe ends", () => {
+    const graph = plumbingDiagramGraph(model.elements, { systemKinds: ["vent"] });
+    expect(graph.roots.find((n) => n.elementId === "vtr-1")).toMatchObject({ name: "VTR-1", role: "source" });
+  });
+
   it("control: the block refuses a system that isn't sanitary", () => {
     const water = elementsOfKind(model.elements, "mep_system").find((s) => s.systemKind === "domestic_cold_water");
     if (!water) throw new Error("Showcase has no cold water system");
