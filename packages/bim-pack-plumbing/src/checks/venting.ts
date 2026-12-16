@@ -701,22 +701,25 @@ export const STACK_VENT_AXIS_TOL_MM = 50;
  * as two runs meeting at the same point). A fixture's own vent rising beside its trap-arm drop is
  * not this: it stands off the drop's axis.
  */
-function stackContinuesAsFullSizeVent(els: Elements, stackSegs: readonly RunSegment[]): boolean {
-  const top = stackTop(els, stackSegs);
-  const stackSizeIn = Math.max(...stackSegs.map((s) => nominalInOf(s.size)));
+function stackVentsOnAxis(els: Elements, top: ReturnType<typeof stackTop>): RunSegment[] {
   const ventEnds = ventEndsOf(els);
-  // Only a vent pipe with an end at the stack's top can be its continuation.
   const near = new Set(ventEndsNear(ventEnds, top.x, top.y, top.x, top.y, STACK_VENT_AXIS_TOL_MM).map((p) => p.at));
-  return [...near].some((at) => {
+  const out: RunSegment[] = [];
+  for (const at of [...near].sort((a, b) => a - b)) {
     const vs = ventEnds.segs[at] as RunSegment;
-    if (!isVertical(vs)) return false;
-    if (nominalInOf(vs.size) + 1e-6 < stackSizeIn) return false;
+    if (!isVertical(vs)) continue;
     const zStart = worldZ(els, vs.levelId, vs.start.z);
     const zEnd = worldZ(els, vs.levelId, vs.end.z);
     const foot = zStart <= zEnd ? { x: vs.start.x, y: vs.start.y, z: zStart } : { x: vs.end.x, y: vs.end.y, z: zEnd };
-    if (Math.max(zStart, zEnd) <= top.z) return false;
-    return Math.hypot(foot.x - top.x, foot.y - top.y) <= STACK_VENT_AXIS_TOL_MM && Math.abs(foot.z - top.z) <= STACK_VENT_AXIS_TOL_MM;
-  });
+    if (Math.max(zStart, zEnd) <= top.z) continue;
+    if (Math.hypot(foot.x - top.x, foot.y - top.y) <= STACK_VENT_AXIS_TOL_MM && Math.abs(foot.z - top.z) <= STACK_VENT_AXIS_TOL_MM) out.push(vs);
+  }
+  return out;
+}
+
+function stackContinuesAsFullSizeVent(els: Elements, stackSegs: readonly RunSegment[]): boolean {
+  const stackSizeIn = Math.max(...stackSegs.map((s) => nominalInOf(s.size)));
+  return stackVentsOnAxis(els, stackTop(els, stackSegs)).some((vs) => nominalInOf(vs.size) + 1e-6 >= stackSizeIn);
 }
 
 /**
@@ -821,18 +824,7 @@ function stackVentsOf(els: Elements, ids: ReadonlySet<string>, stackSegs: readon
       if (isVentSegment(els, vs) && lowZ(vs) >= top.z - STACK_VENT_AXIS_TOL_MM) out.set(vs.id, vs);
     }
   }
-  // Only a vent pipe with an end at the stack's top can carry it on up (the vent-end index, read once per model).
-  const ventEnds = ventEndsOf(els);
-  const near = new Set(ventEndsNear(ventEnds, top.x, top.y, top.x, top.y, STACK_VENT_AXIS_TOL_MM).map((p) => p.at));
-  for (const at of [...near].sort((x, y) => x - y)) {
-    const vs = ventEnds.segs[at] as RunSegment;
-    if (out.has(vs.id) || !isVertical(vs)) continue;
-    const zStart = worldZ(els, vs.levelId, vs.start.z);
-    const zEnd = worldZ(els, vs.levelId, vs.end.z);
-    const foot = zStart <= zEnd ? { x: vs.start.x, y: vs.start.y, z: zStart } : { x: vs.end.x, y: vs.end.y, z: zEnd };
-    if (Math.max(zStart, zEnd) <= top.z) continue;
-    if (Math.hypot(foot.x - top.x, foot.y - top.y) <= STACK_VENT_AXIS_TOL_MM && Math.abs(foot.z - top.z) <= STACK_VENT_AXIS_TOL_MM) out.set(vs.id, vs);
-  }
+  for (const vs of stackVentsOnAxis(els, top)) out.set(vs.id, vs);
   return out;
 }
 
@@ -840,12 +832,14 @@ function stackVentsOf(els: Elements, ids: ReadonlySet<string>, stackSegs: readon
  * A fixture draining into a stack is vented apart from the stack's own vent: by its own vent or air
  * admittance valve (IPC 917 / 918), by a vent on its branch before the branch reaches the stack (branch
  * or circuit vent, IPC 914), by a horizontal wet vent from a dry-vented lavatory on the same branch and
- * level (IPC 912), or by a vent method set on the fixture other than stack venting.
+ * level (IPC 912), or by a declared circuit or island method.
  */
 function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: ReadonlySet<string>): boolean {
   if (fixtureHasOwnVent(els, part, true)) return true;
   const method = partVentMethod(els, part);
-  if (method && !/^(none|unvented)$/.test(method)) return true;
+  // Only declarations handled by the circuit and island checks count on their own.
+  // Free text such as "TBD" must still go through the physical vent checks below.
+  if (method === "circuit" || method === "island") return true;
   const def = partDefOf(els, part);
   if (!def) return false;
   const seeds: string[] = [];

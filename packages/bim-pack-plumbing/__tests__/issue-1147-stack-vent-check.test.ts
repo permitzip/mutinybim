@@ -143,10 +143,16 @@ function joinStack(b: Builder, id: string, typeId: string, def: PartTypeDefiniti
 }
 
 /** Three unvented fixtures on Level 1 draining into a 2" stack that goes on up full size: 2 + 2 + 1 = 5 DFU. */
-function overloadedTwoInchStack(): OneStoreyBuilding {
+function overloadedTwoInchStack(ventMethod?: string): OneStoreyBuilding {
   const b = new OneStoreyBuilding();
   stack(b, { stackIn: 2, ventIn: 2, topFt: 6 });
-  joinStack(b, "ks-1", "pt-ks", fixtureType("Kitchen Sink", 2, 1.5), { levelId: "lvl-1", x: 0, y: 4, offsetFt: 3, joinFt: 2, branchIn: 1.5 });
+  const sink = fixtureType("Kitchen Sink", 2, 1.5);
+  const tagged: PartTypeDefinition = ventMethod === undefined ? sink : {
+    ...sink,
+    typeParams: [...sink.typeParams, { name: "vent_method", label: "Vent method", kind: "text" }],
+    typeValues: { ...sink.typeValues, vent_method: ventMethod },
+  };
+  joinStack(b, "ks-1", "pt-ks", tagged, { levelId: "lvl-1", x: 0, y: 4, offsetFt: 3, joinFt: 2, branchIn: 1.5 });
   joinStack(b, "ks-2", "pt-ks", null, { levelId: "lvl-1", x: 0, y: -4, offsetFt: 3, joinFt: 1.5, branchIn: 1.5 });
   joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1, branchIn: 1.5 });
   return b;
@@ -159,6 +165,17 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     expect(findings.map((f) => f.code)).toEqual(["stack_vent_over_dfu"]);
     expect(findings[0]!.message).toMatch(/carries 5 DFU, exceeding the 4 DFU limit/);
     expect([...findings[0]!.elementIds].sort()).toEqual(["ks-1", "ks-2", "lav-1", "stk-s1"]);
+  });
+
+  it.each(["TBD", "not set", "circut", "none", "unvented", "stack"])("keeps all 5 DFU when the sinks' vent method is %s", (method) => {
+    const b = overloadedTwoInchStack(method);
+    const findings = checkStackVenting(b.head);
+    expect(findings.map((f) => f.code)).toEqual(["stack_vent_over_dfu"]);
+    expect(findings[0]!.message).toContain("carries 5 DFU");
+  });
+
+  it.each([" Circuit ", "ISLAND"])("honors the recognized %s declaration on the sinks", (method) => {
+    expect(stackCodes(overloadedTwoInchStack(method).head)).toEqual([]);
   });
 
   it("the same stack with an air admittance valve on each fixture: the fixtures are vented and the stack is not judged as stack-vented", () => {
