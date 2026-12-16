@@ -57,10 +57,10 @@ function Grid({ b, editBlocked }: { b: Building; editBlocked: string | null }) {
 
 async function openGrid(b: Building, template = builtinFormTemplate('feeder'), editBlocked: string | null = null) {
   b.ok({ type: 'create_view', viewId: 'view', viewType: 'schedule', name: 'Feeders', props: { formSchedule: { kind: 'feeder', template } } })
-  const grid = () => <EditorHostProvider host={host}><Grid b={b} editBlocked={editBlocked} /></EditorHostProvider>
+  const grid = (blocked = editBlocked) => <EditorHostProvider host={host}><Grid b={b} editBlocked={blocked} /></EditorHostProvider>
   const { rerender } = render(grid())
   await act(async () => {})
-  return () => rerender(grid())
+  return (blocked = editBlocked) => rerender(grid(blocked))
 }
 
 function edit(row: number, col: number) {
@@ -176,4 +176,32 @@ test('a read-only grid permits no inline or dialog changes', async () => {
   expect(screen.queryByTestId(/form-cell-input-/)).toBeNull()
   expect(screen.getByText('Edit feeder type')).toBeDisabled()
   expect(b.head.revision).toBe(revision)
+})
+
+test('restoring write access does not reopen or submit a partial draft', async () => {
+  const b = sharedMark()
+  const refresh = await openGrid(b)
+  const revision = b.head.revision
+  fireEvent.keyDown(screen.getByTestId('form-cell-edit-0-1'), { key: '1' })
+  change(screen.getByTestId('form-cell-input-0-1'), '120')
+  refresh('Read only')
+  expect(screen.queryByTestId('form-cell-input-0-1')).toBeNull()
+  refresh()
+  expect(screen.queryByTestId('form-cell-input-0-1')).toBeNull()
+  expect(b.head.revision).toBe(revision)
+})
+
+test('Tab opens the updated value when the next column shares the source', async () => {
+  const b = sharedMark()
+  await openGrid(b, { ...builtinFormTemplate('feeder'), body: { layout: 'rows', columns: [
+    { heading: 'NOTES', value: '{description}' }, { heading: 'REPEAT', value: '{description}' },
+  ] } })
+  const input = edit(0, 0)
+  change(input, 'First revision')
+  fireEvent.keyDown(input, { key: 'Tab' })
+  const next = await screen.findByTestId('form-cell-input-0-1')
+  expect(next).toHaveValue('First revision')
+  change(next, 'Next revision')
+  fireEvent.keyDown(next, { key: 'Enter' })
+  expect(feederTypeOf(b.head.elements, 'F225')?.description).toBe('Next revision')
 })

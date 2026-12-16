@@ -107,8 +107,14 @@ function CellInput({ active, cellKey, writer, label, activate, submit, viewName,
     finished.current = true
     const next = e.key !== 'Escape' && neighbor(e.currentTarget, e.key, e.shiftKey)
     const parent = e.currentTarget.parentElement
-    if (next) next.click()
-    else {
+    if (next) {
+      // Resolve the next writer after React commits the edit. The next cell may
+      // read the same type parameter or a value derived from this one.
+      activate(null)
+      requestAnimationFrame(() => {
+        if (next.isConnected && document.activeElement === document.body) next.click()
+      })
+    } else {
       activate(null)
       requestAnimationFrame(() => parent?.querySelector('button')?.focus())
     }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { ArrowLeft, Crosshair, FileText, Pencil, Plus, Printer, Search, SlidersHorizontal } from 'lucide-react'
 import {
   documentIndex,
@@ -177,6 +177,9 @@ export function FormScheduleViewer({
   const [query, setQuery] = useState('')
   const [selectedRow, setSelectedRow] = useState<number | null>(null)
   const [active, activate] = useState<ActiveFormCell | null>(null)
+  useEffect(() => {
+    if (editBlocked !== null) activate(null)
+  }, [editBlocked])
   const statusId = useId()
   const typeId = active?.typeId
   // The count covers the entire model, not just the rows left by a filter.
