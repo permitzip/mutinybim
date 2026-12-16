@@ -829,7 +829,7 @@ Compare exact site evidence to authored criteria. Report met, unmet and unresolv
 siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport
 ```
 
-Topics: civil, site constraints, elevation, check access grade, cross slope, drainage grade, utility cover
+Topics: civil, site constraints, elevation, parcel footprint, check access grade, cross slope, drainage grade, utility cover
 
 <details><summary>Example script</summary>
 

@@ -27,7 +27,7 @@ const DEMO_LANDXML = `<?xml version="1.0"?>
 </LandXML>`;
 
 describe("civil LandXML grading in bim-script", () => {
-  it.each(["check access grade", "drainage grade", "utility cover"])("finds the site constraint check for '%s'", (query) => {
+  it.each(["check access grade", "drainage grade", "utility cover", "parcel footprint"])("finds the site constraint check for '%s'", (query) => {
     expect(searchReference(query, 3).map((hit) => hit.name)).toContain("civil.siteConstraints");
   });
 
