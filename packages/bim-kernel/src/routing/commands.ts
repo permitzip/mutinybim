@@ -21,6 +21,7 @@ import {
   dot3,
   hostHalfWidth,
   hostedPoints,
+  isPlumbLeg,
   isVertical,
   len3,
   linksOf,
@@ -570,7 +571,7 @@ function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pip
   const geometry = (message: string): LegIssue => ({ code: "unsupported_geometry", message });
   // Pipe may be pitched off level up to MAX_PITCH_IN_PER_FT (a sloped drain).
   const flat = Math.abs(v.z) < 0.01 || (pipe && Math.abs(v.z) <= (Math.hypot(v.x, v.y) * MAX_PITCH_IN_PER_FT) / 12 + 0.01);
-  const plumb = Math.hypot(v.x, v.y) < 0.01;
+  const plumb = isPlumbLeg(v);
   const slopes = riseSlopes ?? (pipe && pipeAngles ? pipeAngles.filter((a) => a < 90) : [45]);
   if (!flat && !plumb && !isSlope45(v) && !isSlopeAt(v, slopes)) {
     const at = `at a ${turnAnglesWords(slopes.length > 0 ? slopes : [45])} slope`;
