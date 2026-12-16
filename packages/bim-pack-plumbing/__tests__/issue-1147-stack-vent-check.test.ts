@@ -81,6 +81,11 @@ class TwoStoreyBuilding extends DrainageBuilding {
 
 type Builder = { ok(command: Command): ModelState; head: ModelState };
 
+/** The project's code rules with a firm or jurisdiction story limit of 1 on waste stack vents (not an IPC rule). */
+const oneStoryRule = (model: ModelState): Parameters<typeof checkStackVenting>[1] => {
+  const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(model.elements));
+  return { ...rules, venting: { ...rules.venting, stackVentMaxStories: 1 } };
+};
 const stackCodes = (model: ModelState, rules?: Parameters<typeof checkStackVenting>[1]): string[] => checkStackVenting(model, rules).map((f) => f.code).sort();
 const trapFlags = (model: ModelState): string[] => checkTrapVenting(model).filter((f) => f.code === "unvented_fixture_trap").map((f) => f.anchorId).sort();
 
@@ -167,6 +172,20 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     expect([...findings[0]!.elementIds].sort()).toEqual(["ks-1", "ks-2", "lav-1", "stk-s1"]);
   });
 
+  it("IPC Table 913.4's 2-1/2\" row: 10 DFU on a 2-1/2\" waste stack vented full size is over its 8 DFU; 8 DFU fits", () => {
+    for (const [dfus, expected] of [[[4, 4, 2], ["stack_vent_over_dfu"]], [[4, 2, 2], []]] as const) {
+      const b = new OneStoreyBuilding();
+      stack(b, { stackIn: 2.5, ventIn: 2.5, topFt: 6 });
+      const at = [{ x: 0, y: 4, joinFt: 2 }, { x: 0, y: -4, joinFt: 1.5 }, { x: -4, y: 0, joinFt: 1 }];
+      dfus.forEach((dfu, i) => {
+        joinStack(b, `fx-${i + 1}`, `pt-fx-${i + 1}`, fixtureType("Floor Sink", dfu, 1.5), { levelId: "lvl-1", x: at[i]!.x, y: at[i]!.y, offsetFt: 3, joinFt: at[i]!.joinFt, branchIn: 1.5 });
+      });
+      const findings = checkStackVenting(b.head);
+      expect(findings.map((f) => f.code)).toEqual(expected);
+      if (expected.length > 0) expect(findings[0]!.message).toMatch(/carries 10 DFU, exceeding the 8 DFU limit/);
+    }
+  });
+
   it.each(["TBD", "not set", "circut", "none", "unvented", "stack"])("keeps all 5 DFU when the sinks' vent method is %s", (method) => {
     const b = overloadedTwoInchStack(method);
     const findings = checkStackVenting(b.head);
@@ -189,12 +208,18 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     expect(stackCodes(b.head)).toEqual([]);
   });
 
-  it("too many stories: unvented lavatories on Level 1 and Level 2 draining through one 3\" stack vented full size (IPC 910.1)", () => {
+  it("two stories: lavatories on Level 1 and Level 2 draining through one 3\" stack vented full size meet IPC 913 (2 DFU <= 24); a project story limit of 1 flags them", () => {
     const b = new TwoStoreyBuilding();
     stack(b, { stackIn: 3, ventIn: 3, topFt: 10, ventTopFt: 24 });
     joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1.5, branchIn: 1.5 });
     joinStack(b, "lav-2", "pt-lav", null, { levelId: "lvl-2", x: -4, y: 0, offsetFt: 0, joinFt: 9, branchIn: 1.5 });
-    expect(stackCodes(b.head)).toEqual(["stack_vent_too_many_stories"]);
+    // The IPC sets no story limit on a waste stack vent: no finding by default.
+    expect(stackCodes(b.head)).toEqual([]);
+    // A firm or jurisdiction story limit is a project rule, and its finding says so.
+    const findings = checkStackVenting(b.head, oneStoryRule(b.head));
+    expect(findings.map((f) => f.code)).toEqual(["stack_vent_too_many_stories"]);
+    expect(findings[0]!.cite).toBe("Project plumbing settings (venting.stackVentMaxStories)");
+    expect(findings[0]!.message).not.toMatch(/IPC 910/);
   });
 
   it("a fixture joining the building drain past the stack's foot does not drain through the stack and does not add a story", () => {
@@ -208,10 +233,11 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     if (drain?.kind !== "run_segment") throw new Error("building drain");
     const z = drain.start.z + ((drain.end.z - drain.start.z) * (10 * FT - drain.start.x)) / (drain.end.x - drain.start.x);
     b.ok({ type: "route_run", idPrefix: "lav-1-br", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: z, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: 10 * FT, y: 4 * FT, elevationMm: z }, { x: 10 * FT, y: 0, elevationMm: z }], to: { kind: "run_branch", segmentId: drain.id } });
-    expect(stackCodes(b.head)).toEqual([]);
+    // Even under a project story limit of 1, L-1 adds no second story: its flow never passes through the stack.
+    expect(stackCodes(b.head, oneStoryRule(b.head))).toEqual([]);
   });
 
-  it("undersized: a 2\" stack vent carrying on a 3\" stack two unvented fixtures drain into (IPC 910.4); full size passes", () => {
+  it("undersized: a 2\" stack vent carrying on a 3\" stack two unvented fixtures drain into (IPC 913.3); full size passes", () => {
     for (const [ventIn, expected] of [[2, ["stack_vent_undersized"]], [3, []]] as const) {
       const b = new OneStoreyBuilding();
       stack(b, { stackIn: 3, ventIn, topFt: 6 });
@@ -236,18 +262,19 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     for (const lavVent of [false, true]) {
       const b = new OneStoreyBuilding();
       stack(b, { stackIn: 3, ventIn: 3, topFt: 6 });
-      // A horizontal branch 1 ft above the floor joining the stack, with two water closets and a lavatory on it.
+      // A horizontal branch 1 ft above the floor joining the stack: the dry-vented lavatory is its most upstream
+      // fixture and the two water closets are downstream of it (IPC 912.2.1).
       b.ok({ type: "route_run", idPrefix: "br", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, points: [{ x: -16 * FT, y: 0, elevationMm: 1 * FT }, { x: 0, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: "stk-s1" } });
       const branch = Object.values(b.head.elements).find((el) => el.kind === "run_segment" && el.id.startsWith("br-") && el.start.x < -10 * FT);
       if (branch?.kind !== "run_segment") throw new Error("branch");
-      for (const [i, x] of [-14, -10].entries()) {
+      for (const [i, x] of [-10, -6].entries()) {
         b.ok({ type: "place_part", partId: `wc-${i + 1}`, typeId: "pt-wc", ...(i === 0 ? { partType: fixtureType("Water Closet", 4, 3) } : {}), levelId: "lvl-1", position: { x: x * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: `WC-${i + 1}`, values: {} });
         b.ok({ type: "route_run", idPrefix: `wc${i + 1}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: `wc-${i + 1}`, connectorId: "waste" }, points: [{ x: x * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: x * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
       }
-      b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: fixtureType("Lavatory", 1, 1.25), levelId: "lvl-1", position: { x: -6 * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
-      b.ok({ type: "route_run", idPrefix: "lav-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: -6 * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: -6 * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
+      b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: fixtureType("Lavatory", 1, 1.25), levelId: "lvl-1", position: { x: -14 * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
+      b.ok({ type: "route_run", idPrefix: "lav-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: -14 * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: -14 * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
       if (lavVent) {
-        b.ok({ type: "route_run", idPrefix: "lav-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 6 * FT, system: VENT, from: { kind: "part", partId: "lav-1", connectorId: "v" }, points: [{ x: -6 * FT, y: 3 * FT, elevationMm: 6 * FT }, { x: -3 * FT, y: 3 * FT, elevationMm: 6 * FT }] });
+        b.ok({ type: "route_run", idPrefix: "lav-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 6 * FT, system: VENT, from: { kind: "part", partId: "lav-1", connectorId: "v" }, points: [{ x: -14 * FT, y: 3 * FT, elevationMm: 6 * FT }, { x: -11 * FT, y: 3 * FT, elevationMm: 6 * FT }] });
       }
       // A 4 DFU stack-vent limit: without the lavatory's vent the branch's 9 DFU rely on the stack vent.
       const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(b.head.elements));

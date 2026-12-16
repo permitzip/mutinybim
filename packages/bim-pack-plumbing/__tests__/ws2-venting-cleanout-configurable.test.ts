@@ -506,8 +506,16 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
 
     const findings = checkStackVenting(b.head);
     expect(findings.some((f) => f.code === "stack_vent_undersized")).toBe(true);
-    expect(findings.some((f) => f.code === "stack_vent_too_many_stories")).toBe(true);
+    // IPC 913 sets no story limit on a waste stack vent: two stories give no story finding by default.
+    expect(findings.some((f) => f.code === "stack_vent_too_many_stories")).toBe(false);
     expect(runLint(b.head).some((f) => f.rule === "stack-vent-check")).toBe(true);
+
+    // A firm or jurisdiction story limit of 1, set in the project's code rules, flags the two stories.
+    b.ok({
+      type: "save_catalog_entry",
+      entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting: { stackVentMaxStories: 1 } } },
+    });
+    expect(checkStackVenting(b.head).some((f) => f.code === "stack_vent_too_many_stories")).toBe(true);
 
     // Allow 2 stories via configurable code rules
     b.ok({
