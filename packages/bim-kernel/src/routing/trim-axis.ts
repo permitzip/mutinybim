@@ -39,7 +39,7 @@ export interface AxisTrimCommand {
   readonly toHeightMm?: number | undefined;
   readonly byMm?: number | undefined;
   readonly toFittingId?: string | undefined;
-  readonly closeWith?: "auto" | "elbow" | "cap" | undefined;
+  readonly closeWith?: "auto" | typeof ELBOW_FITTING | "cap" | undefined;
   readonly idPrefix: string;
 }
 
@@ -244,7 +244,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     return elbow;
   })();
 
-  if (closeWith === "elbow" && typeof elbowWhyNot === "string") {
+  if (closeWith === ELBOW_FITTING && typeof elbowWhyNot === "string") {
     refuse("unsupported_geometry", `The ${runLabel(model.elements, f)} can't become an elbow: ${elbowWhyNot}. Trim with closeWith: "cap" to plug the run past it`, [seg.id, f.id]);
   }
 

@@ -73,7 +73,7 @@ export const trimAlignCommandSchemas = [
     /** `axis`: trim back to this takeoff hosted on the run; it becomes an elbow, or the run is capped just past it. */
     toFittingId: idSchema.optional(),
     /** `axis` with `toFittingId`: `elbow`, `cap` (plug the run past the takeoff), or `auto` (an elbow where one fits). */
-    closeWith: z.enum(["auto", "elbow", "cap"]).optional(),
+    closeWith: z.enum(["auto", ELBOW_FITTING, "cap"]).optional(),
   }),
   z.object({
     type: z.literal("align_elements"),
