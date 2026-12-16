@@ -151,9 +151,11 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       return saved;
     };
     await apply('ctx.edit({ type: "create_sheet", sheetId: "owner-sheet", number: "M-809", name: "Review" });', "main");
+    await apply('ctx.edit({ type: "create_sheet", sheetId: "next-sheet", number: "A-809", name: "Review" });', "main");
     const created = await apply('branches.create(ctx, { name: "Owner review" });', "main");
     const id = (created.branch as { id: string }).id;
     await apply('ctx.edit({ type: "add_sheet_markup", itemId: "owner-callout", sheetId: "owner-sheet", points: [{x:100,y:100},{x:80,y:120}], markup: {tool:"marker",status:"open",widthMm:2,color:"#dc2626",markupKind:"callout",note:"Keep this note"} });', id);
+    await apply('ctx.edit({ type: "add_sheet_markup", itemId: "next-callout", sheetId: "next-sheet", points: [{x:100,y:100},{x:80,y:120}], markup: {tool:"marker",status:"open",widthMm:2,color:"#dc2626",markupKind:"callout",note:"Another private note"} });', id);
     const rebase = "branches.rebaseFromMain(ctx);";
     expect((await preview(rebase, id)).markup_warning).toBeUndefined();
     await apply('ctx.edit({ type: "delete_sheet", sheetId: "owner-sheet" });', "main");
@@ -166,6 +168,22 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
     const check = await call("bim_validation_issues", { model_id, branch: id });
     expect(check.issues).toContainEqual(expect.objectContaining({ markupId: "owner-callout", ownerId: "owner-sheet" }));
     expect((await models.head(model_id + "~" + id))?.elements["owner-callout"]).toMatchObject({ markup: { note: "Keep this note" } });
+    // An earlier orphan must not mask the loss of another sheet on the next rebase.
+    await apply('ctx.edit({ type: "delete_sheet", sheetId: "next-sheet" });', "main");
+    const second = await preview(rebase, id);
+    expect(second.markup_warning).toContain("owner-callout");
+    expect(second.markup_warning).toContain("next-callout");
+    expect(second.markup_warning).toContain("next-sheet");
+    expect(second.markup_warning).toContain("at risk of being omitted: 1.");
+    expect(second.markup_warning).not.toMatch(/Keep this note|Another private note/);
+    const updated = await call("bim_apply_output", (second.apply_with as { args: Body }).args);
+    expect(updated.status).toBe("saved");
+    const after = await call("bim_validation_issues", { model_id, branch: id });
+    expect(after.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ markupId: "owner-callout", ownerId: "owner-sheet" }),
+      expect.objectContaining({ markupId: "next-callout", ownerId: "next-sheet" }),
+    ]));
+    expect((await models.head(model_id + "~" + id))?.elements["next-callout"]).toMatchObject({ markup: { note: "Another private note" } });
   }, 120_000);
 
   it("stays within the 10-tool core budget and documents branches via bim_script_reference", async () => {

@@ -1225,24 +1225,26 @@ async function rebaseMarkupWarning(helpers: ScriptToolHelpers, extra: unknown, p
   const branch = run.branchRef;
   if (!branch) return undefined;
   const existing = orphanedMarkups(run.head, "whole-model");
-  if (existing.length) return markupOwnerWarning(existing);
-  const marks = elementsOfKind(run.head.elements, "drawing_item").filter(item => !item.deleted && item.shape === "markup");
-  if (!marks.length) return undefined;
+  const previous = markupOwnerWarning(existing);
+  const excluded = new Set(existing.map(finding => finding.markupId));
+  const combine = (warning: string) => previous ? previous + " " + warning : warning;
+  const marks = elementsOfKind(run.head.elements, "drawing_item").filter(item => !item.deleted && item.shape === "markup" && !excluded.has(item.id));
+  if (!marks.length) return previous || undefined;
   const unknown = "Could not compare markup owners with Main. Run markups.orphaned(ctx) after rebasing.";
   try {
     return await helpers.withModel(extra, { project_id: projectId, model_id: branch.baseModelId, branch: "main" }, async session => {
       const main = session.model();
-      if (main.modelId !== branch.baseModelId) return unknown;
+      if (main.modelId !== branch.baseModelId) return combine(unknown);
       const affected = marks.filter(item => {
         const owner = main.elements[item.ownerId];
         return owner?.kind === "sheet" && owner.deleted;
       });
       const first = affected[0];
-      if (!first) return undefined;
-      return `Main Rev ${main.revision} retired sheet ${first.ownerId}. Check ${first.id} (${first.markup?.status ?? "open"}) before rebasing. Markups at risk of being omitted: ${affected.length}.`;
+      if (!first) return previous || undefined;
+      return combine(`Main Rev ${main.revision} retired sheet ${first.ownerId}. Check ${first.id} (${first.markup?.status ?? "open"}) before rebasing. Markups at risk of being omitted: ${affected.length}.`);
     });
   } catch {
-    return unknown;
+    return combine(unknown);
   }
 }
 
