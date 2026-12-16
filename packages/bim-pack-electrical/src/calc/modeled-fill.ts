@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseConductorSize, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
 import { elementsOfKind, isKnownServiceRole, linkAdapterId, serviceLinksByRun, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
-import type { PackReadDef } from "@permitzip/bim-kernel/packs";
+import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
 import { linkConstruction } from "../catalog/feeder-types";
 import { conduitProduct, conduitTradeSize } from "../conduit/products";
 import { installedConduitFill, type FillConductor } from "./nec";
@@ -90,14 +90,19 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
 const fillInput = z.object({ segmentId: z.string().trim().min(1).max(200) }).strict();
 
 /** A slice without all service links could mistake a shared conduit for an empty one. */
+export function conduitFillReadIssue(scope?: PackReadScope): string | null {
+  const missing = ["run_segment", "service_link", "service_catalog", "determination"].filter((kind) => !scope?.holdsAll(kind));
+  return missing.length ? `Conduit fill needs complete reads of ${missing.join(", ")}. Include them in reads.kinds or use reads.all.` : null;
+}
+
 export const MODELED_CONDUIT_FILL_READ: PackReadDef = {
   id: "electrical.conduit_fill",
   label: "Check conductor fill of a modeled conduit by segmentId (NEC Chapter 9, needs licensed review)",
   run(model, input, scope) {
     const parsed = fillInput.safeParse(input);
     if (!parsed.success) return { refused: "Provide one conduit segmentId." };
-    const missing = ["run_segment", "service_link", "service_catalog", "determination"].filter((kind) => !scope?.holdsAll(kind));
-    if (missing.length) return { refused: `Conduit fill needs complete reads of ${missing.join(", ")}.` };
+    const issue = conduitFillReadIssue(scope);
+    if (issue) return { refused: issue };
     return conduitFillReader(model)(parsed.data.segmentId);
   },
 };

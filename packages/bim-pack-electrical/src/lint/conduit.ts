@@ -1,6 +1,6 @@
 import { fineLengthText, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
-import { conduitFillReader } from "../calc/modeled-fill";
+import { conduitFillReader, conduitFillReadIssue } from "../calc/modeled-fill";
 import { undersizedBendMessage } from "../conduit/fittings";
 import { conduitProduct, conduitSizeIssue, racewayBendCodeCitation, racewayMinBendRadiusMm, type ConduitBendMethod } from "../conduit/products";
 
@@ -119,6 +119,7 @@ export const conduitRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment"],
     reads: ["service_link", "service_catalog", "determination"],
+    partialModelReadIssue: (_model, scope) => conduitFillReadIssue(scope),
     run(ctx, el) {
       if (el.kind !== "run_segment" || el.domain !== "conduit") return;
       let read = fillReaders.get(ctx);

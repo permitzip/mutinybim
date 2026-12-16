@@ -123,6 +123,17 @@ describe("fill of a shared physical raceway", () => {
     check({ duplicate: { ...code, id: asElementId("duplicate") } });
   });
 
+  it.each(["run_segment", "service_link", "service_catalog", "determination"])("refuses the named lint check and the fill read when %s is incomplete", (missing) => {
+    const { model } = fixture();
+    const check = conduitRules.find((r) => r.id === "conduit-fill")!;
+    const read = activePackSet().items(PACK_READ_POINT).find((r) => r.id === "electrical.conduit_fill")!;
+    const scope = { holdsAll: (kind: string) => kind !== missing };
+    const issue = check.partialModelReadIssue?.(model, scope);
+    expect(issue).toContain(missing);
+    expect(read.run(model, { segmentId: id }, scope)).toEqual({ refused: issue });
+    expect(check.partialModelReadIssue?.(model, WHOLE_MODEL_READ_SCOPE)).toBeNull();
+  });
+
   it("uses the same verdict for lint and the scoped script read, refusing incomplete coverage", () => {
     const { model, c3 } = fixture();
     const read = activePackSet().items(PACK_READ_POINT).find((r) => r.id === "electrical.conduit_fill")!;
