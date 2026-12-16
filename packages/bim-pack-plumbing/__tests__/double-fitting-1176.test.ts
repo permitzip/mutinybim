@@ -23,7 +23,7 @@ import {
   type RunSegment,
 } from "@permitzip/bim-kernel";
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
-import { PLUMBING_GAS_PACK } from "../src";
+import { PLUMBING_GAS_PACK, plumbingDiagramGraph } from "../src";
 
 const IN = 25.4;
 const NOW = () => "2026-12-16T00:00:00.000Z";
@@ -120,6 +120,21 @@ describe("#1176 double fittings: back-to-back branches share one point on a run"
     expect(m.head).toBe(before);
     m.ok(westArm({ fittings: { drain_branch_hh: { family: "dwv.double_fixture_fitting" } } }));
     expect(m.fitting("lav1-f1").family).toBe("dwv.double_sanitary_tee");
+  });
+
+  it("the riser diagram names both arms of a double fitting by the fitting, leaving no unnamed branch", () => {
+    const m = riserWithOneArm("dbl-diagram");
+    m.ok(westArm());
+    const graph = plumbingDiagramGraph(m.head.elements, { systemKinds: ["sanitary"] });
+    type N = (typeof graph.roots)[number];
+    const all: N[] = [];
+    const walk = (n: N) => {
+      all.push(n);
+      n.children.forEach(walk);
+    };
+    graph.roots.forEach(walk);
+    expect(all.filter((n) => n.name === "BRANCH")).toEqual([]);
+    expect(all.some((n) => n.name === "Double sanitary tee")).toBe(true);
   });
 
   it("the route can ask for the long-turn double fixture fitting instead", () => {
