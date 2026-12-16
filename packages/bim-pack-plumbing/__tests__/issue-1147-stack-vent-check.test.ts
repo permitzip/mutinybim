@@ -1,0 +1,230 @@
+/**
+ * @jest-environment node
+ *
+ * #1147: stack-vent-check judged individually vented fixture drops and wet-vented water closets as
+ * stack-vented (seven false findings on the Showcase model).
+ *  - A vertical drain that only one fixture drains through is that fixture's drain, however many
+ *    segments lie between the fixture and the drop.
+ *  - Only fixtures whose flow passes through a stack count toward its fixture units and levels.
+ *  - A fixture vented some other way (its own vent or AAV, a branch or circuit vent, a horizontal wet
+ *    vent) does not rely on the stack vent.
+ *  - A fixture's individual vent beside the top of its drop is not a stack vent.
+ * A real stack-vented stack is still checked: over its DFU, across too many stories and with an
+ * undersized stack vent.
+ */
+import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamDef, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
+import { checkStackVenting, checkTrapVenting } from "../src/checks/venting";
+import { projectPlumbingSettings } from "../src/routing/pipe/plumbing-catalog";
+import { resolvePlumbingCodeRulesFromEntry } from "../src/routing/pipe/plumbing-settings";
+import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
+
+const IN = 25.4;
+const PVC = (inches: number): RunSize => ({ shape: "pipe", nominalMm: inches * IN, material: "pvc" });
+const SAN = { id: "sys-san", kind: "sanitary" as const, name: "Sanitary" };
+const VENT = { id: "sys-vent", kind: "vent" as const, name: "Vent" };
+const numParam = (name: string, label: string): ParamDef => ({ name, label, kind: "number", unit: "none" });
+const NOW = "2026-12-01T00:00:00.000Z";
+
+/** A fixture: waste straight down at its centre, vent port `ventUpMm` above it. */
+function fixtureType(familyName: string, dfu: number, wasteIn: number, ventUpMm = 400): PartTypeDefinition {
+  return {
+    familyName,
+    typeName: "Standard",
+    category: "plumbing_fixture",
+    typeParams: [numParam("dfu", "DFU")],
+    typeValues: { dfu },
+    instanceParams: [],
+    tagFields: ["mark"],
+    connectors: [
+      { id: "waste", label: "Waste", domain: "pipe", systemKind: "sanitary", position: [0, 0, 0], direction: [0, 0, -1], shape: "round", diameter: wasteIn * IN, flowDirection: "out" },
+      { id: "v", label: "Vent", domain: "pipe", systemKind: "vent", position: [0, 0, ventUpMm], direction: [0, 0, 1], shape: "round", diameter: 1.25 * IN, flowDirection: "out" },
+    ],
+    geometry: [{ kind: "box", center: [0, 0, 200], size: [400, 400, 400] }],
+    symbol: [{ kind: "rect", center: [0, 0], size: [400, 400] }],
+    source: { kind: "builtin", libraryVersion: "test" },
+  };
+}
+
+const AAV: PartTypeDefinition = {
+  ...fixtureType("Air Admittance Valve", 0, 1.25),
+  category: "generic",
+  typeParams: [],
+  typeValues: {},
+  connectors: [{ id: "inlet", label: "Vent inlet", domain: "pipe", systemKind: "vent", position: [0, 0, 0], direction: [0, 0, -1], shape: "round", diameter: 1.25 * IN, flowDirection: "in" }],
+};
+
+let seq = 0;
+
+/** A one-storey building: a single level at 0. */
+class OneStoreyBuilding {
+  head: ModelState = { modelId: "issue-1147", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  constructor() {
+    this.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+  }
+  ok(command: Command): ModelState {
+    seq += 1;
+    const d = withUpgradePolicy(() => true, () =>
+      planCommit(this.head, [], { idempotencyKey: `issue-1147-${seq}-key`, baseRevision: this.head.revision, actor: { id: "agent:test", name: "Test", kind: "agent" }, command }, () => NOW),
+    );
+    if (!d.ok) throw new Error(`expected ${command.type} to commit: ${d.error.message}`);
+    this.head = d.model;
+    return this.head;
+  }
+}
+
+/** Levels at -10 ft, 0 and 12 ft. */
+class TwoStoreyBuilding extends DrainageBuilding {
+  override ok(command: Command): ModelState {
+    return withUpgradePolicy(() => true, () => super.ok(command));
+  }
+}
+
+type Builder = { ok(command: Command): ModelState; head: ModelState };
+
+const stackCodes = (model: ModelState, rules?: Parameters<typeof checkStackVenting>[1]): string[] => checkStackVenting(model, rules).map((f) => f.code).sort();
+const trapFlags = (model: ModelState): string[] => checkTrapVenting(model).filter((f) => f.code === "unvented_fixture_trap").map((f) => f.anchorId).sort();
+
+/**
+ * The Showcase toilet room on its own: a 3" building drain 3 ft under the floor; a lavatory whose 2" drain
+ * drops a little from its trap, runs back 1 ft and drops again 4 ft to a short arm into the drain; its
+ * 1-1/2" individual vent rises from its vent port just beside the top of that drop; two water closets
+ * drain into the same building drain with no vent of their own (horizontal wet vent, IPC 912).
+ */
+function toiletRoom({ lavVent = true } = {}): OneStoreyBuilding {
+  const b = new OneStoreyBuilding();
+  b.ok({ type: "route_run", idPrefix: "bd", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -3 * FT, system: SAN, points: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }] });
+  b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: fixtureType("Lavatory", 1, 1.25, 200), levelId: "lvl-1", position: { x: 5 * FT, y: 2 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
+  b.ok({
+    type: "route_run", idPrefix: "lav-d", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 500, system: SAN,
+    from: { kind: "part", partId: "lav-1", connectorId: "waste" },
+    points: [{ x: 5 * FT, y: 2 * FT, elevationMm: 500 }, { x: 5 * FT, y: 1 * FT, elevationMm: 500 }, { x: 5 * FT, y: 1 * FT, elevationMm: -3 * FT }, { x: 5 * FT, y: 0, elevationMm: -3 * FT }],
+    to: { kind: "run_branch", segmentId: "bd-s1" },
+  });
+  if (lavVent) {
+    b.ok({ type: "route_run", idPrefix: "lav-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 5 * FT, system: VENT, from: { kind: "part", partId: "lav-1", connectorId: "v" }, points: [{ x: 5 * FT, y: 2 * FT, elevationMm: 5 * FT }, { x: 8 * FT, y: 2 * FT, elevationMm: 5 * FT }] });
+  }
+  for (const [i, x] of [12, 16].entries()) {
+    b.ok({ type: "place_part", partId: `wc-${i + 1}`, typeId: "pt-wc", ...(i === 0 ? { partType: fixtureType("Water Closet", 3, 3) } : {}), levelId: "lvl-1", position: { x: x * FT, y: 2 * FT }, offsetMm: 0, rotationDeg: 0, mark: `WC-${i + 1}`, values: {} });
+    b.ok({ type: "route_run", idPrefix: `wc${i + 1}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -3 * FT, system: SAN, from: { kind: "part", partId: `wc-${i + 1}`, connectorId: "waste" }, points: [{ x: x * FT, y: 2 * FT, elevationMm: -3 * FT }, { x: x * FT, y: 0, elevationMm: -3 * FT }], to: { kind: "run_branch", segmentId: "bd-s1" } });
+  }
+  return b;
+}
+
+describe("#1147 stack-vent-check: a fixture's drain is not a stack", () => {
+  it("an individually vented lavatory's drop, several segments from its trap, with wet-vented water closets on the drain: no stack finding", () => {
+    const b = toiletRoom();
+    expect(stackCodes(b.head)).toEqual([]);
+    // The room is vented: the lavatory by its own vent, the water closets by the horizontal wet vent (IPC 912).
+    expect(trapFlags(b.head)).toEqual([]);
+  });
+
+  it("the same room with no vent on the lavatory: still no stack finding on its drop, and the trap check flags all three fixtures", () => {
+    const b = toiletRoom({ lavVent: false });
+    expect(stackCodes(b.head)).toEqual([]);
+    expect(trapFlags(b.head)).toEqual(["lav-1", "wc-1", "wc-2"]);
+  });
+});
+
+/**
+ * A stack-vented stack: a sanitary stack at x = 0 from `topFt` down to the building drain 2 ft under the
+ * floor, the drain leaving its foot, and (unless `ventIn` is null) a vent going on up from its top.
+ */
+function stack(b: Builder, { stackIn, ventIn, topFt, ventTopFt = 16 }: { stackIn: number; ventIn: number | null; topFt: number; ventTopFt?: number }): void {
+  b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(stackIn), elevationMm: topFt * FT, flow: "with_points", system: SAN, points: [{ x: 0, y: 0, elevationMm: topFt * FT }, { x: 0, y: 0, elevationMm: -2 * FT }, { x: 20 * FT, y: 0, elevationMm: -2 * FT }] });
+  if (ventIn !== null) {
+    b.ok({ type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(ventIn), elevationMm: topFt * FT, system: VENT, points: [{ x: 0, y: 0, elevationMm: topFt * FT }, { x: 0, y: 0, elevationMm: ventTopFt * FT }] });
+  }
+}
+
+/** A fixture with no vent pipe, on `levelId`, whose branch runs in from (x, y) and joins the stack at `joinFt`. */
+function joinStack(b: Builder, id: string, typeId: string, def: PartTypeDefinition | null, at: { levelId: string; x: number; y: number; offsetFt: number; joinFt: number; branchIn: number }): void {
+  b.ok({ type: "place_part", partId: id, typeId, ...(def ? { partType: def } : {}), levelId: at.levelId, position: { x: at.x * FT, y: at.y * FT }, offsetMm: at.offsetFt * FT, rotationDeg: 0, mark: id.toUpperCase(), values: {} });
+  b.ok({ type: "route_run", idPrefix: `${id}-br`, levelId: "lvl-1", domain: "pipe", size: PVC(at.branchIn), elevationMm: at.joinFt * FT, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, points: [{ x: at.x * FT, y: at.y * FT, elevationMm: at.joinFt * FT }, { x: 0, y: 0, elevationMm: at.joinFt * FT }], to: { kind: "run_branch", segmentId: "stk-s1" } });
+}
+
+/** Three unvented fixtures on Level 1 draining into a 2" stack that goes on up full size: 2 + 2 + 1 = 5 DFU. */
+function overloadedTwoInchStack(): OneStoreyBuilding {
+  const b = new OneStoreyBuilding();
+  stack(b, { stackIn: 2, ventIn: 2, topFt: 6 });
+  joinStack(b, "ks-1", "pt-ks", fixtureType("Kitchen Sink", 2, 1.5), { levelId: "lvl-1", x: 0, y: 4, offsetFt: 3, joinFt: 2, branchIn: 1.5 });
+  joinStack(b, "ks-2", "pt-ks", null, { levelId: "lvl-1", x: 0, y: -4, offsetFt: 3, joinFt: 1.5, branchIn: 1.5 });
+  joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1, branchIn: 1.5 });
+  return b;
+}
+
+describe("#1147 stack-vent-check: a real stack-vented stack is still checked", () => {
+  it("over its DFU: three unvented fixtures (5 DFU) on a 2\" stack vented full size (IPC Table 913.4: 4 DFU)", () => {
+    const b = overloadedTwoInchStack();
+    const findings = checkStackVenting(b.head);
+    expect(findings.map((f) => f.code)).toEqual(["stack_vent_over_dfu"]);
+    expect(findings[0]!.message).toMatch(/carries 5 DFU, exceeding the 4 DFU limit/);
+    expect([...findings[0]!.elementIds].sort()).toEqual(["ks-1", "ks-2", "lav-1", "stk-s1"]);
+  });
+
+  it("the same stack with an air admittance valve on each fixture: the fixtures are vented and the stack is not judged as stack-vented", () => {
+    const b = overloadedTwoInchStack();
+    for (const [i, id] of ["ks-1", "ks-2", "lav-1"].entries()) {
+      const part = b.head.elements[id];
+      if (part?.kind !== "part") throw new Error(id);
+      b.ok({ type: "place_part", partId: `aav-${i + 1}`, typeId: "pt-aav", ...(i === 0 ? { partType: AAV } : {}), levelId: "lvl-1", position: { x: part.position.x, y: part.position.y }, offsetMm: part.offsetMm + 400, rotationDeg: 0, mark: `AAV-${i + 1}`, values: {} });
+      b.ok({ type: "connect_runs", a: { elementId: id, port: "v" }, b: { elementId: `aav-${i + 1}`, port: "inlet" } });
+    }
+    expect(stackCodes(b.head)).toEqual([]);
+  });
+
+  it("too many stories: unvented lavatories on Level 1 and Level 2 draining through one 3\" stack vented full size (IPC 910.1)", () => {
+    const b = new TwoStoreyBuilding();
+    stack(b, { stackIn: 3, ventIn: 3, topFt: 10, ventTopFt: 24 });
+    joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1.5, branchIn: 1.5 });
+    joinStack(b, "lav-2", "pt-lav", null, { levelId: "lvl-2", x: -4, y: 0, offsetFt: 0, joinFt: 9, branchIn: 1.5 });
+    expect(stackCodes(b.head)).toEqual(["stack_vent_too_many_stories"]);
+  });
+
+  it("a fixture joining the building drain past the stack's foot does not drain through the stack and does not add a story", () => {
+    const b = new TwoStoreyBuilding();
+    stack(b, { stackIn: 3, ventIn: 3, topFt: 10, ventTopFt: 24 });
+    joinStack(b, "lav-2", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-2", x: -4, y: 0, offsetFt: 0, joinFt: 9, branchIn: 1.5 });
+    joinStack(b, "lav-3", "pt-lav", null, { levelId: "lvl-2", x: 0, y: -4, offsetFt: 0, joinFt: 8.5, branchIn: 1.5 });
+    b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", levelId: "lvl-1", position: { x: 10 * FT, y: 4 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
+    // The building drain leaving the stack's foot, sloping away from it; L-1's branch joins it 10 ft along.
+    const drain = Object.values(b.head.elements).find((el) => el.kind === "run_segment" && el.id.startsWith("stk-") && el.end.x - el.start.x > 5 * FT);
+    if (drain?.kind !== "run_segment") throw new Error("building drain");
+    const z = drain.start.z + ((drain.end.z - drain.start.z) * (10 * FT - drain.start.x)) / (drain.end.x - drain.start.x);
+    b.ok({ type: "route_run", idPrefix: "lav-1-br", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: z, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: 10 * FT, y: 4 * FT, elevationMm: z }, { x: 10 * FT, y: 0, elevationMm: z }], to: { kind: "run_branch", segmentId: drain.id } });
+    expect(stackCodes(b.head)).toEqual([]);
+  });
+
+  it("undersized: a 2\" stack vent carrying on a 3\" stack two unvented fixtures drain into (IPC 910.4); full size passes", () => {
+    for (const [ventIn, expected] of [[2, ["stack_vent_undersized"]], [3, []]] as const) {
+      const b = new OneStoreyBuilding();
+      stack(b, { stackIn: 3, ventIn, topFt: 6 });
+      joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1.5, branchIn: 1.5 });
+      joinStack(b, "ks-1", "pt-ks", fixtureType("Kitchen Sink", 2, 1.5), { levelId: "lvl-1", x: 0, y: 4, offsetFt: 2.5, joinFt: 1, branchIn: 2 });
+      expect(stackCodes(b.head)).toEqual(expected);
+    }
+  });
+
+  it("water closets on a branch into a stack, wet vented by a dry-vented lavatory on the same branch (IPC 912), do not count toward its DFU", () => {
+    for (const lavVent of [false, true]) {
+      const b = new OneStoreyBuilding();
+      stack(b, { stackIn: 3, ventIn: 3, topFt: 6 });
+      // A horizontal branch 1 ft above the floor joining the stack, with two water closets and a lavatory on it.
+      b.ok({ type: "route_run", idPrefix: "br", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, points: [{ x: -16 * FT, y: 0, elevationMm: 1 * FT }, { x: 0, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: "stk-s1" } });
+      const branch = Object.values(b.head.elements).find((el) => el.kind === "run_segment" && el.id.startsWith("br-") && el.start.x < -10 * FT);
+      if (branch?.kind !== "run_segment") throw new Error("branch");
+      for (const [i, x] of [-14, -10].entries()) {
+        b.ok({ type: "place_part", partId: `wc-${i + 1}`, typeId: "pt-wc", ...(i === 0 ? { partType: fixtureType("Water Closet", 4, 3) } : {}), levelId: "lvl-1", position: { x: x * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: `WC-${i + 1}`, values: {} });
+        b.ok({ type: "route_run", idPrefix: `wc${i + 1}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: `wc-${i + 1}`, connectorId: "waste" }, points: [{ x: x * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: x * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
+      }
+      b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: fixtureType("Lavatory", 1, 1.25), levelId: "lvl-1", position: { x: -6 * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
+      b.ok({ type: "route_run", idPrefix: "lav-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: -6 * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: -6 * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
+      if (lavVent) {
+        b.ok({ type: "route_run", idPrefix: "lav-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 6 * FT, system: VENT, from: { kind: "part", partId: "lav-1", connectorId: "v" }, points: [{ x: -6 * FT, y: 3 * FT, elevationMm: 6 * FT }, { x: -3 * FT, y: 3 * FT, elevationMm: 6 * FT }] });
+      }
+      // A 4 DFU stack-vent limit: without the lavatory's vent the branch's 9 DFU rely on the stack vent.
+      const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(b.head.elements));
+      const tight = { ...rules, venting: { ...rules.venting, stackVentMaxDfu: 4 } };
+      expect(stackCodes(b.head, tight)).toEqual(lavVent ? [] : ["stack_vent_over_dfu"]);
+    }
+  });
+});

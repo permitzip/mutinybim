@@ -451,9 +451,6 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
     const stackSeg = elementsOfKind(b.head.elements, "run_segment").find(
       (s) => s.systemId === SAN.id && Math.abs(s.end.z - s.start.z) > 6 * FT,
     )!;
-    const l1DrainSeg = elementsOfKind(b.head.elements, "run_segment").find(
-      (s) => s.systemId === SAN.id && Math.abs(s.end.x - s.start.x) > 5 * FT && s.start.z < 0,
-    )!;
     const l2DrainSeg = elementsOfKind(b.head.elements, "run_segment").find(
       (s) => s.systemId === SAN.id && Math.abs(s.end.x - s.start.x) > 5 * FT && s.start.z > 5 * FT,
     )!;
@@ -477,8 +474,10 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
       b.head = { ...b.head, elements: { ...b.head.elements, [vs.id]: { ...vs, label: "Stack Vent Extension" } as unknown as typeof vs } };
     }
 
-    // Fixtures on lvl-1 and lvl-2 tying into the L1 and L2 stack headers without individual vents
-    b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: lavDef, levelId: "lvl-1", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 0, rotationDeg: 0, mark: "LAV-1", values: {} });
+    // Fixtures on lvl-1 and lvl-2 draining through the stack without individual vents: LAV-2 into the L2 header at
+    // the stack's top, LAV-1 into the stack itself above its foot. A fixture joining the L1 drain past the foot does
+    // not drain through the stack and does not count toward its stories (#1147).
+    b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: lavDef, levelId: "lvl-1", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "LAV-1", values: {} });
     b.ok({ type: "place_part", partId: "lav-2", typeId: "pt-lav", levelId: "lvl-2", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 0, rotationDeg: 0, mark: "LAV-2", values: {} });
     b.ok({
       type: "route_run",
@@ -486,11 +485,11 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
       levelId: "lvl-1",
       domain: "pipe",
       size: PVC(2),
-      elevationMm: l1DrainSeg.start.z,
+      elevationMm: 1 * FT,
       system: SAN,
       from: { kind: "part", partId: "lav-1", connectorId: "waste" },
-      points: [{ x: 5 * FT, y: 0, elevationMm: l1DrainSeg.start.z }],
-      to: { kind: "run_branch", segmentId: l1DrainSeg.id },
+      points: [{ x: 5 * FT, y: 0, elevationMm: 1 * FT }, { x: 0, y: 0, elevationMm: 1 * FT }],
+      to: { kind: "run_branch", segmentId: stackSeg.id },
     });
     b.ok({
       type: "route_run",

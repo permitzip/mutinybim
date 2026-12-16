@@ -69,11 +69,12 @@ describe("stack-vent-check: a fixture's tail is not a stack", () => {
     b.ok({ type: "route_run", idPrefix: "stack", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 10 * FT, flow: "with_points", system: SAN, points: [{ x: 10 * FT, y: 0, elevationMm: 10 * FT }, { x: 0, y: 0, elevationMm: 10 * FT }, { x: 0, y: 0, elevationMm: -2 * FT }, { x: 10 * FT, y: 0, elevationMm: -2 * FT }] });
     const segs = elementsOfKind(b.head.elements, "run_segment");
     const upper = segs.find((s) => s.start.z > 5 * FT && s.end.z > 5 * FT);
-    const lower = segs.find((s) => s.start.z < 0 && s.end.z < 0);
     const lav = fixtureType("Lavatory", 1, 1.25);
-    b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: lav, levelId: "lvl-1", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 0, rotationDeg: 0, mark: "L-1", values: {} });
+    b.ok({ type: "place_part", partId: "lav-1", typeId: "pt-lav", partType: lav, levelId: "lvl-1", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: "L-1", values: {} });
     b.ok({ type: "place_part", partId: "lav-2", typeId: "pt-lav", levelId: "lvl-2", position: { x: 5 * FT, y: 4 * FT }, offsetMm: 0, rotationDeg: 0, mark: "L-2", values: {} });
-    b.ok({ type: "route_run", idPrefix: "t1", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: -2 * FT, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: 5 * FT, y: 0, elevationMm: -2 * FT }], to: { kind: "run_branch", segmentId: lower!.id } });
+    // L-1's branch joins the stack above its foot, so its flow passes through the stack (#1147).
+    const stack = segs.find((s) => Math.abs(s.end.z - s.start.z) > 6 * FT);
+    b.ok({ type: "route_run", idPrefix: "t1", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: "lav-1", connectorId: "waste" }, points: [{ x: 5 * FT, y: 0, elevationMm: 1 * FT }, { x: 0, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: stack!.id } });
     b.ok({ type: "route_run", idPrefix: "t2", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: 10 * FT, system: SAN, from: { kind: "part", partId: "lav-2", connectorId: "waste" }, points: [{ x: 5 * FT, y: 0, elevationMm: 10 * FT }], to: { kind: "run_branch", segmentId: upper!.id } });
 
     const findings = checkStackVenting(b.head);
