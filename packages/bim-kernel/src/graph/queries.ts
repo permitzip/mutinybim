@@ -228,6 +228,21 @@ export function why(model: ModelState, asked: NodeRef, options: GraphQueryOption
       default: {
         const el = elements[node.id];
         if (!el) break;
+        // documents.addCodeReference anchors a manual citation without producing
+        // a requirement. Keep it distinct from a fulfilled or verified obligation.
+        for (const record of elementsOfKind(elements, "rule")) {
+          if (!isRuleRecordElement(record)) continue;
+          const rule = record.rule;
+          if (!rule.manual || rule.produces.length || rule.verification.status === "invalidated") continue;
+          if (!rule.appliesAt?.anchors?.some((a) => a.id === el.id && (a.kind === "element" || a.kind === el.kind))) continue;
+          const { instrument, edition, section } = rule.citation;
+          put(`rule:${rule.provider}:${rule.ruleId}`, {
+            node: { kind: "rule", id: rule.ruleId, provider: rule.provider },
+            label: `${[instrument, edition, section].filter(Boolean).join(" ")}: ${rule.title}`,
+            cause: `direct code reference (${rule.verification.status})`,
+            weight: 1,
+          });
+        }
         if (el.kind === "space" || el.kind === "zone") {
           for (const r of state.requirementsAt({ kind: el.kind, id: el.id })) explain(r, null);
           break;

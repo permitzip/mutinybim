@@ -41,3 +41,28 @@ describe("bim_query_elements why: requirement ids", () => {
     expect(why["rule:firm.exit_count"]?.items.flatMap((i) => (i.requirement_id ? [i.requirement_id] : []))).toEqual([REQ]);
   });
 });
+
+it("reports direct manual citations only on the anchored part and space in the edited snapshot (#1146)", () => {
+  const base = model();
+  const part = (id: string) => ({ id, kind: "part", version: 1, authoredRev: {}, typeId: "pt", levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, values: {}, mark: id }) as BimElement;
+  const before = { ...base, elements: { ...base.elements, P1: part("P1"), P2: part("P2") } };
+  const add = (m: ModelState, status: "unverified" | "invalidated") => {
+    const result = withUpgradePolicy(() => true, () => executeCommand(m, {
+      type: "add_local_rule",
+      rule: {
+        ruleId: status, title: "Load review", summary: "Check actual demand.", discipline: "electrical",
+        citation: { instrument: "Synthetic Code", edition: "2020", section: "2.3" },
+        appliesAt: { anchors: [{ kind: "element", id: "P1" }, { kind: "space", id: "S1" }] },
+        reads: [], produces: [], manual: true, verification: { status },
+      },
+    } as Command));
+    if (!result.ok) throw new Error(result.error.message);
+    return result.model;
+  };
+  const after = add(add(before, "invalidated"), "unverified");
+  const answers = agentWhy(after, ["P1", "P2", "S1"]);
+  expect(answers.P1?.items).toEqual([{ what: "Synthetic Code 2020 2.3: Load review", because: "direct code reference (unverified)" }]);
+  expect(answers.S1?.items).toContainEqual(answers.P1?.items[0]);
+  expect(answers.P2?.items).toEqual([]);
+  expect(agentWhy(before, ["P1"]).P1?.items).toEqual([]);
+});
