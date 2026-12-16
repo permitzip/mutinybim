@@ -11,7 +11,7 @@ import { libraryPortFrom } from '../../contracts/bim/library/http-library-port'
 import type { SubmitCommand } from '../views-sheets/types'
 import { registryCatalog } from './registry-catalog'
 import { viewScheduleDefinition } from './schedule-planner'
-import { documentIndex, unitSystemOf, type Command, type ModelState, type ScheduleDefinitionV2, type ViewElement } from '@permitzip/bim-kernel'
+import { documentIndex, scheduleV2Form, unitSystemOf, type Command, type ModelState, type ScheduleDefinitionV2, type ViewElement } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '../../ui/empty'
 import { Button } from '../../ui/button'
@@ -178,8 +178,10 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
   // Unified interactive schedule viewer: form schedules (panel, gas equipment/connections, lighting controls, etc.)
   // render directly in the center pane from the live model with inline editing + print preview toggle, never forcing
   // users out to a sheet first.
-  const formSchedule = view.props?.formSchedule
-  if (formSchedule && !view.props?.schedule && (!view.props?.scheduleV2 || view.props.scheduleV2.presentation.kind === 'form')) {
+  // Match the printed presentation, including a V2 form naming a built-in template.
+  const v2 = view.props?.scheduleV2
+  const formSchedule = useMemo(() => v2 ? scheduleV2Form(v2) : view.props?.formSchedule, [v2, view.props?.formSchedule])
+  if (formSchedule && !view.props?.schedule) {
     if (!model) {
       return (
         <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground" data-testid="model-schedule-connecting">
