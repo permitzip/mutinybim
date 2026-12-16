@@ -220,6 +220,13 @@ describe("IFC -> plan background", () => {
       }
     };
     expect(check(clipped)).toMatchObject({ samples: 2, agreeing: 2, originChecks: 1, originsContained: 1 });
+    // One product may supply more geometries than the entire sampling budget.
+    const solids = Array.from({ length: 100 }, (_, i) => `#${100 + i}`);
+    const many = clipped.replace("#67=IFCSHAPEREPRESENTATION", [
+      ...solids.map((id, i) => `${id}=IFCEXTRUDEDAREASOLID(#65,#13,#11,${i + 1}.);`),
+      "#67=IFCSHAPEREPRESENTATION",
+    ].join("\n")).replace("(#66)", `(${solids.join(",")})`);
+    expect(check(many)).toMatchObject({ samples: 61, agreeing: 61, originChecks: 60, originsContained: 60 });
     // A footprint is not evidence for the model's translation.
     expect(() => check(clipped.replace("(#67,#73)", "(#73)"))).toThrow(/No direct extrusion origins/);
     // A plausible scale cannot rescue a misplaced body.

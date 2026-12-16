@@ -297,7 +297,7 @@ export function deriveModelFrame(api: IfcApi, modelId: number): IfcModelFrame {
       if (body?.size === 0) continue;
       const world = mat4(api.GetWorldTransformMatrix(modelId, placement));
       const mesh = api.GetFlatMesh(modelId, id);
-      for (let g = 0; g < mesh.geometries.size(); g++) {
+      for (let g = 0; g < mesh.geometries.size() && samples.length < limit; g++) {
         const pg = mesh.geometries.get(g);
         const item = pg.geometryExpressID;
         const isExtrusion = typeName(api, modelId, item) === "IFCEXTRUDEDAREASOLID";
