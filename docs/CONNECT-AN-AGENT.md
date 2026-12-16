@@ -50,6 +50,15 @@ assistant learns the kit instead of a hundred tools.
 | `bim_inspect_network` | One element's connected system, up to its equipment. |
 | `bim_validation_issues` | Open validation issues with the elements involved. |
 
+For sheet review, query `kinds: ["drawing_item"]`. Each row identifies its
+shape and owner (sheet or detail view). The first point is in paper mm on a
+sheet or model mm in a detail view. A note preview is limited to 160 UTF-16
+code units. If `text_truncated` is true, use a script with
+`reads: { kinds: ["drawing_item"] }` and select the row by id on the same
+branch and revision. Read `item.note.paragraphs` from
+`ctx.model.ofKind("drawing_item").find(item => item.id === id)` or use
+`item.text` for plain text. Report long notes in slices to fit report limits.
+
 Add-on packs register more tools on the same server through the extension
 point (`BimToolPack` in `packages/bim-mcp/src/server.ts`), without touching
 the core. Pack membership lives in one place, the `packages/bim-plugin`

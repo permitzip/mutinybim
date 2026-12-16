@@ -1,5 +1,6 @@
 import {
   headlineKindValue,
+  noteText,
   builtinPartTypes,
   PART_CATEGORY_LABELS,
   ductAirway,
@@ -371,6 +372,21 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         };
       }
       return { entry_type: el.entry.type };
+    }
+    case "drawing_item": {
+      // Owner coordinates are paper mm on sheets and model mm in detail views.
+      // Keep the query compact; scripts can read full paragraphs by item id.
+      const anchor = el.points[0];
+      const text = el.note ? noteText(el.note.paragraphs) : el.text;
+      const preview = text?.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
+      return {
+        shape: el.shape,
+        owner_id: el.ownerId,
+        ...(anchor && { anchor_x_mm: anchor.x, anchor_y_mm: anchor.y }),
+        ...(preview !== undefined && { text: preview, text_truncated: preview !== text }),
+        ...(el.fill && { fill_pattern: el.fill.pattern, masking: el.fill.masking === true }),
+        ...(el.tag && { tagged_element_id: el.tag.elementId }),
+      };
     }
     case "sheet":
       return {
