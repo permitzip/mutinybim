@@ -743,6 +743,10 @@ function fixturesDrainingIntoStack(els: Elements, ids: ReadonlySet<string>, stac
     queue.push(nb);
   };
   for (const id of ids) {
+    // A bottom tap belongs to the vertical group. Its pitched host can rise above
+    // the foot far upstream, but no flow from that host enters this stack.
+    const junction = els[id];
+    if (junction?.kind === "run_fitting" && atFoot(junction)) continue;
     for (const nb of runNeighbours(els, id)) {
       const nbEl = els[nb];
       if (nbEl && atFoot(nbEl)) continue;
