@@ -23,7 +23,7 @@ import { useSchedulePrefsFrom } from './use-schedule-prefs'
 import { isTakeoffSchedule, PriceWith } from './PriceWith'
 import { ShowMainBeside } from '../branches/ShowMainBeside'
 import type { BranchChannel } from '../branches/useBranches'
-import { FormScheduleViewer } from './FormScheduleViewer'
+import { FormScheduleViewer, type FormScheduleEditors } from './FormScheduleViewer'
 import { createLocalScheduleConnection, wrapGridConnectionWithFallback } from './local-schedule-connection'
 import { QuantityHandoffButton } from './QuantityHandoff'
 
@@ -101,6 +101,7 @@ interface Props {
   readonly branchChannel?: BranchChannel | null
   /** Open a sheet (a form schedule is read and edited where it is drawn). */
   readonly onOpenSheet?: (sheetId: string) => void
+  readonly formEditors?: FormScheduleEditors
   /** Open the interactive editor for a form schedule whose add-on provides one. */
   readonly onOpenFormEditor?: (kind: string, elementId: string) => boolean
   /** One-click toggle into the printed drawing preview of this schedule. */
@@ -114,7 +115,7 @@ interface Props {
  * Rows come from the model server for the whole building; a cell edit goes
  * through the kernel's field writer and saves as one undoable change.
  */
-export function ModelSchedulePane({ projectId, session, connected, view, actor, model, onShowInModel, onUndo, onRedo, submit, editBlocked, branchChannel = null, onOpenSheet, onOpenFormEditor, onTogglePrintPreview, backSheet = null }: Props) {
+export function ModelSchedulePane({ projectId, session, connected, view, actor, model, onShowInModel, onUndo, onRedo, submit, editBlocked, branchChannel = null, onOpenSheet, formEditors, onOpenFormEditor, onTogglePrintPreview, backSheet = null }: Props) {
   const client = connected ? session?.scheduleClient() ?? null : null
   const modelRef = useLatest(model)
   const submitRef = useLatest(submit)
@@ -196,6 +197,7 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
         editBlocked={editBlocked}
         onShowInModel={onShowInModel}
         onOpenSheet={onOpenSheet}
+        formEditors={formEditors}
         onOpenFormEditor={onOpenFormEditor}
         onTogglePrintPreview={onTogglePrintPreview}
         backSheet={backSheet}

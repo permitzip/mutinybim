@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Crosshair, FileText, Pencil, Printer, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Crosshair, FileText, Pencil, Plus, Printer, Search, SlidersHorizontal } from 'lucide-react'
 import {
   documentIndex,
   evaluateFormSchedule,
@@ -103,6 +103,20 @@ export function formCellEditCommand(binding: EditableFormBinding, draft: string)
   }
 }
 
+interface FormAction {
+  readonly label: string
+  readonly run: () => void
+}
+
+/** Add-on editors for a form and its source rows, independent of the visible columns. */
+export interface FormScheduleEditors {
+  readonly editTemplate: (viewId: string) => void
+  readonly rows: (model: ModelState, kind: string) => {
+    readonly add: FormAction
+    readonly forRow: (index: number) => FormAction | null
+  } | null
+}
+
 interface Props {
   readonly view: ViewElement
   readonly form: FormScheduleDefinition
@@ -111,6 +125,7 @@ interface Props {
   readonly editBlocked: string | null
   readonly onShowInModel: (elementIds: readonly string[]) => void
   readonly onOpenSheet?: (sheetId: string) => void
+  readonly formEditors?: FormScheduleEditors
   readonly onOpenFormEditor?: (kind: string, elementId: string) => boolean
   readonly onTogglePrintPreview?: () => void
   readonly backSheet?: { readonly number: string; readonly onBack: () => void } | null
@@ -131,6 +146,7 @@ export function FormScheduleViewer({
   editBlocked,
   onShowInModel,
   onOpenSheet,
+  formEditors,
   onOpenFormEditor,
   onTogglePrintPreview,
   backSheet = null,
@@ -145,6 +161,7 @@ export function FormScheduleViewer({
   const sheet = useMemo(() => (viewport ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined), [model, viewport])
   const canOpenFormEditor = Boolean(form.kind && form.elementId && onOpenFormEditor)
 
+  const rowEditors = formEditors?.rows(model, form.kind)
   const rowTemplates = form.template.body.layout === 'rows' ? form.template.body.columns : null
   const headerTemplates = form.template.header.fields
 
@@ -210,6 +227,18 @@ export function FormScheduleViewer({
               data-testid="form-schedule-filter"
             />
           </div>
+          {rowEditors && (
+            <Button size="sm" disabled={editBlocked !== null} title={editBlocked ?? undefined} onClick={rowEditors.add.run}>
+              <Plus data-icon="inline-start" />
+              {rowEditors.add.label}
+            </Button>
+          )}
+          {formEditors && (
+            <Button size="sm" variant="outline" disabled={editBlocked !== null} title={editBlocked ?? undefined} onClick={() => formEditors.editTemplate(view.id)}>
+              <SlidersHorizontal data-icon="inline-start" />
+              Edit template…
+            </Button>
+          )}
           {canOpenFormEditor && (
             <Button size="sm" variant="default" onClick={() => onOpenFormEditor!(form.kind, form.elementId!)} data-testid="model-schedule-open-form">
               <SlidersHorizontal data-icon="inline-start" />
@@ -303,7 +332,7 @@ export function FormScheduleViewer({
                       </TableHead>
                     ))}
                     <TableHead className="h-auto w-10 px-2 py-2 text-right">
-                      <span className="sr-only">Locate</span>
+                      <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -319,6 +348,7 @@ export function FormScheduleViewer({
                   visibleRowIndices.map((rowIdx) => {
                     const cells = evaluated.grid.rows[rowIdx]!
                     const rowIds = evaluated.grid.rowIds[rowIdx] ?? []
+                    const rowEditor = rowEditors?.forRow(rowIdx)
                     const singleId = rowIds.length === 1 ? rowIds[0] : undefined
                     const isSelected = selectedRow === rowIdx
                     return (
@@ -381,6 +411,12 @@ export function FormScheduleViewer({
                           )
                         })}
                         <TableCell className="px-2 py-1 text-right">
+                          {rowEditor && (
+                            <Button size="xs" variant="outline" disabled={editBlocked !== null} title={editBlocked ?? undefined} onClick={rowEditor.run}>
+                              <Pencil data-icon="inline-start" />
+                              {rowEditor.label}
+                            </Button>
+                          )}
                           {rowIds.length > 0 && (
                             <Button
                               size="icon-xs"
