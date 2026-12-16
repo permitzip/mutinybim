@@ -201,8 +201,10 @@ export function resolveLoadTemplate(
  * and the connection types of its source group's load points. A reader that
  * treats a kind of connection specially (a code minimum for one device) asks
  * here, so a typical unit is read the same as the devices it is made of.
+ * A reader that needs to check individual sizes can inspect the effective
+ * values of each counted connection before the largest sizes are selected.
  */
-export function loadTemplateNames(elements: Elements, templateKey: string | undefined, service?: string | null): readonly string[] {
+export function loadTemplateNames(elements: Elements, templateKey: string | undefined, service?: string | null, visitSizes?: (sizes: QuantityBag["sizes"]) => void): readonly string[] {
   const entry = templateKey ? loadTemplateOf(elements, templateKey) : null;
   if (!entry) return [];
   const on = (svc: string | undefined) => !service || !svc || serviceMatches(svc, service);
@@ -214,14 +216,18 @@ export function loadTemplateNames(elements: Elements, templateKey: string | unde
   for (const item of entry.items) {
     if (!on(item.service)) continue;
     add(item.label);
-    if (item.connectionType) add(connectionTypeOf(elements, item.connectionType)?.description);
+    const ct = item.connectionType ? connectionTypeOf(elements, item.connectionType) : null;
+    add(ct?.description);
+    visitSizes?.(mergeBags(ct?.quantities, item.values).sizes);
   }
   if (entry.sourceGroupId) {
     for (const lp of elementsOfKind(elements, "load_point")) {
       if (lp.templateKey || !on(lp.service)) continue;
       const part = lp.attachedPartId ? elements[lp.attachedPartId] : undefined;
       if (lp.groupId !== entry.sourceGroupId && part?.groupId !== entry.sourceGroupId) continue;
-      if (lp.connectionType) add(connectionTypeOf(elements, lp.connectionType)?.description);
+      const ct = lp.connectionType ? connectionTypeOf(elements, lp.connectionType) : null;
+      add(ct?.description);
+      visitSizes?.(mergeBags(ct?.quantities, lp.values).sizes);
     }
   }
   return out;

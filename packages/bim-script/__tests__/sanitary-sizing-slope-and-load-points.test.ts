@@ -17,7 +17,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { placeCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, executeCommand, isVerticalLeg, slopeInPerFt, withUpgradePolicy, type ModelState, type Revision, type RunSegment } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementsOfKind, executeCommand, frameForViewport, isVerticalLeg, sheetDrawingArea, slopeInPerFt, withUpgradePolicy, type ModelState, type Revision, type RunSegment } from "@permitzip/bim-kernel";
 import { building, defineScript, equipment, kitDeclarations, plumbing, routes, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 
 installFirstPartyAddOns();
@@ -62,6 +62,10 @@ async function exec(run: (ctx: ScriptContext) => void): Promise<{ readonly outpu
   const script: ScriptDefinition = defineScript({ kind: "layout", parameters: {}, reads: { kinds: ["level", "mep_system", "run_segment", "run_fitting", "part", "part_type", "service_catalog", "load_point"] }, run });
   const start = emptyModel();
   const output = await runScript(script, { slice: sliceModel(start, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:test" });
+  return { output, model: applyOutput(start, output) };
+}
+
+function applyOutput(start: ModelState, output: ScriptOutput): ModelState {
   let current = start;
   if (output.kind === "edits") {
     withUpgradePolicy(
@@ -77,7 +81,7 @@ async function exec(run: (ctx: ScriptContext) => void): Promise<{ readonly outpu
       },
     );
   }
-  return { output, model: current };
+  return current;
 }
 
 const reported = <T,>(output: ScriptOutput, label: string): T => output.report?.find((r) => r.label === label)?.value as T;
@@ -273,6 +277,23 @@ describe("a stack below typical bath groups is held at 3 in. (#1114)", () => {
     expect(reported<Sized>(good.output, "san").issues.filter((i) => /doesn't say whether it includes a water closet/.test(i.message))).toEqual([]);
   });
 
+  it("a readable lavatory connection cannot hide an unreadable waste size in the same group", async () => {
+    const { output, model } = await exec((ctx) => riser(ctx, {
+      key: "BAD-GROUP", name: "Typical group",
+      items: [
+        { label: "Closet", service: "sanitary", values: { dfu: 5, sizes: { w: "DN80" } } },
+        { label: "Lavatory", service: "sanitary", values: { dfu: 1, sizes: { w: '1-1/4"' } } },
+      ],
+    }, true));
+    const sized = reported<Sized>(output, "san");
+    expect(sized.proposals).toEqual([]);
+    expect(sized.appliedCount).toBe(0);
+    expect(sized.issues.filter((i) => i.severity === "warning" && i.message.includes("DN80")).flatMap((i) => i.elementIds).sort()).toEqual(["lp-bath-2", "lp-bath-3"]);
+    const sheet = placeCalcSheet(withPlumbingCode(model), "sanitary_sizing", { subjectId: asElementId(SAN.id) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.evaluation.values).toMatchObject({ dfu: 12, typical_units: 2, drains: 0, not_checked: 2 + drainsOf(model).length + 1, passes: 0 });
+  });
+
   it("control: a lavatory-only template is still sized by its fixture units, under 3 in.", async () => {
     const { output, model } = await exec((ctx) => riser(ctx, { key: "LAV-PAIR", name: "Typical lavatory pair", items: [{ connectionType: "LAV", count: 2, service: "sanitary" }] }));
     const sized = reported<Sized>(output, "san");
@@ -292,4 +313,19 @@ it("runs the published bath group example on Showcase without adding levels or m
   const heights = commands.flatMap((cmd) => cmd.type === "route_run" && cmd.from?.kind === "run_branch" ? [cmd.elevationMm] : []);
   expect(heights).toEqual([3353.2, 6401.2]);
   expect(reported(output, "Typical bath-group stack")).toMatchObject({ errors: [], smallestProposedIn: 3 });
+
+  // Live diagrams grow to the right of their original top-left corner after an edit.
+  const riser = (model: ModelState) => {
+    const vp = model.elements["vp-riser-dwv"];
+    const sheet = model.elements["sheet-p102"];
+    if (vp?.kind !== "viewport" || sheet?.kind !== "sheet" || vp.sheetId !== sheet.id) throw new Error("Missing P-102 riser viewport");
+    const view = model.elements[vp.viewId];
+    if (view?.kind !== "view") throw new Error("Missing DWV riser view");
+    const frame = frameForViewport(model, vp, view);
+    expect(frame.center.x + frame.size.x / 2).toBeLessThanOrEqual(sheetDrawingArea(sheet).max.x);
+    return frame;
+  };
+  const before = riser(start);
+  const after = riser(applyOutput(start, output));
+  expect(after.size.x).toBeGreaterThan(before.size.x);
 });
