@@ -3,6 +3,17 @@
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: sign-off, setup, tests and the
 bedrock rule apply to agents exactly as to people.
 
+## Commits are signed by the person, not the agent
+
+Every commit an agent makes, in every session and sub-agent, is authored,
+committed and signed off by the person it works for, under their own GitHub
+identity: `git config user.name` / `user.email` are theirs, and the
+`Signed-off-by` line is theirs (see CONTRIBUTING.md). Never author or commit as
+`Claude` or `noreply@anthropic.com`, and add no `Co-Authored-By: Claude …` or
+`Claude-Session:` trailers. A pull request body may say it was generated with
+Claude Code. `.claude/settings.json` turns the commit attribution off for every
+Claude Code session in this repository.
+
 ## Developer workflows
 
 Use [Kernel Lens](.agents/skills/kernel-lens/SKILL.md) before cross-package
