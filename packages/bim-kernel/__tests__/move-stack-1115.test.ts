@@ -307,6 +307,16 @@ describe("collectRiserElements: a whole riser from any one piece (#1115)", () =>
 describe("edges a reviewer asked to pin (#1115)", () => {
   const before = stackModel();
 
+  it.each([
+    { selection: "wye", ids: ["lat-f2"], x: 0, y: 0.009 },
+    { selection: "whole lateral", ids: [...WHOLE, ...LATERAL], x: 0, y: 0.009 },
+    { selection: "whole lateral", ids: [...WHOLE, ...LATERAL], x: 100, y: 0.009 },
+    { selection: "whole lateral", ids: [...WHOLE, ...LATERAL], x: 0, y: 0.011 },
+  ])("refuses a transverse push on the $selection (x=$x, y=$y mm)", ({ ids, x, y }) => {
+    // This drain lies on the x axis. Rounding a slide along it cannot produce a y component.
+    expect(refusal(before, { type: "move_elements", ids, delta: { x, y } })).toContain("can only slide along its trunk");
+  });
+
   it("a move toward the drain that leaves the lateral shorter than a straight piece is refused, naming the length", () => {
     expect(refusal(before, { type: "move_elements", ids: WHOLE, delta: { x: 0, y: -5.9 * FT } })).toBe(
       "3\" PVC sanitary pipe would be 0'-1 3/16\" long, shorter than the 0'-5 15/16\" minimum straight piece",

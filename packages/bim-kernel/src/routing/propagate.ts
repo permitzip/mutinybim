@@ -32,8 +32,8 @@ function nearlySquare(seg: RunSegment, d: RunPoint, axis: RunPoint): boolean {
   return seg.domain === "pipe" && Math.abs(dot3(unit3(d), unit3(axis))) <= PITCH_SIN;
 }
 
-/** How far off a trunk's plan line a level push may land and still be a slide along it, mm. */
-const ON_LINE_MM = 0.01;
+/** A move rounded to 0.001 mm can miss by at most half a step per plan coordinate. */
+const HALF_STEP_MM = 0.0005;
 
 /**
  * How far along its pitched trunk a takeoff slides under a level push `d` that
@@ -47,11 +47,12 @@ function alongPitchedTrunk(host: RunSegment, d: RunPoint, axis: RunPoint): numbe
   const plan = Math.hypot(axis.x, axis.y);
   const push = Math.hypot(d.x, d.y);
   if (plan < EPS || push < EPS) return null;
-  // On the trunk's line when the push misses it by less than a stored length's grain can explain: a delta
-  // rounded to 0.001 mm along a trunk that is diagonal in plan is never exactly on it.
+  // Project the coordinate rounding errors onto the plan normal. Keep the angular tolerance for long slides.
   const offLine = Math.abs(d.x * axis.y - d.y * axis.x) / plan;
-  if (offLine > ON_LINE_MM && offLine / push > EPS) return null;
-  return (d.x * axis.x + d.y * axis.y) / (plan * plan);
+  const rounding = (HALF_STEP_MM * (Math.abs(axis.x) + Math.abs(axis.y))) / plan;
+  if (offLine > rounding && offLine / push > EPS) return null;
+  const along = (d.x * axis.x + d.y * axis.y) / (plan * plan);
+  return Math.abs(along) < HALF_STEP_MM ? null : along;
 }
 
 /**
