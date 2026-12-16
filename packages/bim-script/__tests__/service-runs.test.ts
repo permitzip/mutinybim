@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { asElementId } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import feederSchedule from "../examples/feeder-schedule";
@@ -89,4 +90,31 @@ test("the feeder schedule changes only F225 remarks and leaves individual runs a
 test("the feeder example proposes no edits when its target feeders are missing", async () => {
   const out = await site()(feederSchedule);
   expect(out).toMatchObject({ kind: "edits", steps: 0, batches: [] });
+});
+
+test("service designs respect the active adapter, replacement and script read scope", async () => {
+  const { head } = referenceDistribution();
+  const link = head.elements["f-h1"];
+  if (link?.kind !== "service_link") throw new Error("Missing feeder");
+  const model = { ...head, elements: {
+    ...head.elements,
+    replaced: { ...link, id: asElementId("replaced"), design: { electrical: {} } },
+    custom: { ...link, id: asElementId("custom"), adapter: "vendor.power", design: { "vendor.power": { mode: "backup" } } },
+  } };
+  const script = defineScript({
+    kind: "layout", reads: { ids: ["f-h1", "replaced", "custom", "lvl-1"] }, parameters: {},
+    run(ctx) {
+      expect(routes.serviceDesign(ctx, "f-h1", "electrical")).toMatchObject({ feederType: "F225" });
+      expect(routes.serviceDesign(ctx, "replaced", "electrical")).toEqual({});
+      expect(routes.serviceDesign(ctx, "custom", "electrical")).toBeUndefined();
+      ctx.report("Design", routes.serviceDesign(ctx, "custom", "vendor.power"));
+      expect(() => routes.serviceDesign(ctx, "lvl-1", "electrical")).toThrow(/Expected a service link/);
+      expect(() => routes.serviceDesign(ctx, "f-t1", "electrical")).toThrow(/reads/);
+    },
+  });
+  const out = await runScript(script, {
+    slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "sha256:service-design",
+  });
+  expect(out).toMatchObject({ steps: 0, report: [{ label: "Design", value: { mode: "backup" } }] });
+  expect(routes.catalogKey("  feeder   A ")).toBe("FEEDER A");
 });

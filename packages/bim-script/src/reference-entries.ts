@@ -743,6 +743,20 @@ export default defineScript({
     topics: ["service link", "feeder", "circuit", "conduit", "raceway", "assign", "replace", "clear", "realizedBy"],
   },
   {
+    name: "routes.catalogKey",
+    summary: "Compare service catalog names and marks the way the model does. The key ignores letter case, surrounding spaces and repeated spaces. Keep the original mark for display.",
+    signature: "catalogKey(name: string): string",
+    example: KIT_EXAMPLE_SOURCES["feeder-schedule"]!,
+    topics: ["service catalog", "mark", "name", "match", "feeder"],
+  },
+  {
+    name: "routes.serviceDesign",
+    summary: "Read a service link's current design for its active adapter. A different adapter or absent design returns undefined. A replacement, even an empty one, wins over legacy electrical fields. Read the service_link first and check the returned fields before use.",
+    signature: "serviceDesign(ctx: ScriptContext, linkId: string, adapter: string): unknown",
+    example: KIT_EXAMPLE_SOURCES["feeder-schedule"]!,
+    topics: ["service link", "active design", "adapter", "feeder type", "service design"],
+  },
+  {
     name: "routes.serviceRuns",
     summary: "Read the run segment IDs assigned to a service link, including edits in this script. An unassigned feeder returns []. Read the service_link first. A listed conduit can represent a partial route.",
     signature: "serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]",

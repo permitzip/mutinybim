@@ -88,7 +88,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(changed.preview).toMatchObject({ status: "reported" });
     expect(changed.preview?.apply_with).toBeUndefined();
     expect(changed.preview?.report).toContainEqual({ label: "Feeders using F225", value: ["fdr-lp1"] });
-    const retained = await preview("F225", "F125");
+    const retained = await preview("f225", "F125");
     expect(retained.preview).toMatchObject({ status: "previewed" });
     expect(retained.preview?.report).toContainEqual({
       label: "Feeders using F225", value: expect.arrayContaining(["fdr-hp1", "fdr-lp1"]),
