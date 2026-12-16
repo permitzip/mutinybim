@@ -88,7 +88,8 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
       continue;
     }
     if (member.kind !== "part") continue;
-    if (elements[member.typeId]?.kind !== "part_type") {
+    const type = elements[member.typeId];
+    if (type?.kind !== "part_type") {
       out.missingMembers = true;
       continue;
     }
@@ -114,7 +115,7 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
       const hp = unresolvedMotorHpOf(elements, m);
       out.unresolvedMotorHp += hp * mult;
       // Explicit zero is distinct from a parameter definition defaulting to zero.
-      if (!hp && !["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => member.values[key] === 0)) {
+      if (!hp && !["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => (member.values[key] ?? type.definition.typeValues[key]) === 0)) {
         out.unquantified++;
       }
     }

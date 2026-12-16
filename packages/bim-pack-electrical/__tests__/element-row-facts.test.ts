@@ -131,6 +131,27 @@ describe("connected load evidence (#1145)", () => {
     expectUnknown();
   });
 
+  it.each([true, false])("distinguishes an explicit type zero from a fallback default (entered=%s)", (entered) => {
+    const b = referenceDistribution();
+    const def = loadType("Equipment", "mechanical_equipment", 1);
+    b.ok({
+      type: "place_part", partId: "device", typeId: "custom",
+      partType: {
+        ...def,
+        typeParams: def.instanceParams.filter((p) => p.name === "load_va"),
+        instanceParams: def.instanceParams.filter((p) => p.name !== "load_va"),
+        typeValues: entered ? { load_va: 0 } : {},
+      },
+      levelId: "lvl-1", position: { x: 2000, y: 2000 }, values: { voltage: 120 },
+    });
+    b.ok({ type: "create_service_link", linkId: "c", sourceId: "l1", positions: [1], members: [{ elementId: "device" }] });
+    for (const id of ["c", "f-l1"]) {
+      const facts = factsOf(b.head, id);
+      expect(facts?.connected_load_complete).toBe(entered);
+      expect(facts?.connected_load_va).toBe(entered ? 0 : undefined);
+    }
+  });
+
   it("retains an explicitly entered zero", () => {
     const b = referenceDistribution();
     b.place("r", "receptacle", { voltage: 120, load_va: 0 });
