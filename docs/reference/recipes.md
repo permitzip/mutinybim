@@ -374,7 +374,7 @@ Uses: `documents.place`, `documents.packSheet`
 
 ## Transformer secondary grounding on a live one-line
 
-Task: one-line
+Task: transformer bond
 
 Set the secondary bond location and optional grounding electrode conductor (GEC) callout on a transformer. The live diagram reads the same equipment values as Properties.
 

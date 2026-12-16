@@ -4173,7 +4173,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   },
   {
     name: "Transformer secondary grounding on a live one-line",
-    task: "one-line",
+    task: "transformer bond",
     summary: "Set the secondary bond location and optional grounding electrode conductor (GEC) callout on a transformer. The live diagram reads the same equipment values as Properties.",
     steps: [
       "On Showcase, select T-1 or replace t-1 with a transformer ID. Confirm the secondary system and intended bonding point.",
