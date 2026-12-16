@@ -7,7 +7,7 @@ import { segmentWidthAxis, straightPiece } from "./fittings/geometry";
 import { shortestStraightMm } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
 import { branchFitMessage, riserBranchFitTarget, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
-import { orphanedFittingReason } from "./topology";
+import { isBranchTakeoff, orphanedFittingReason } from "./topology";
 import { onItsSide } from "./orientation";
 import { planHeadingOk } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
@@ -255,7 +255,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
   const [a, b] = el.ports;
   const host = el.host ? elements[el.host.segmentId] : undefined;
   // A port link omits the host. Check it even if the fitting family is unavailable.
-  if (host?.kind === "run_segment" && host.systemId !== el.systemId && (el.fittingType === "tap" || el.fittingType === "tee" || el.fittingType === "wye") && !joinsAcrossSystems(elements, el, host, "hosted")) {
+  if (host?.kind === "run_segment" && host.systemId !== el.systemId && isBranchTakeoff(el) && !joinsAcrossSystems(elements, el, host, "hosted")) {
     issues.push({ code: "profile_incompatible", message: `${runLabel(elements, el)} cannot branch from ${runLabel(elements, host)} on another system`, elementIds: [el.id, host.id] });
   }
   if (el.family !== undefined) {
