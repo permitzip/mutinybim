@@ -110,18 +110,21 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
 describe("c6x-lint-order", () => {
   it("runs every rule in the batch 5c order, each unchanged", () => {
     const now = activeLintRules()
+      .filter((r) => r.id !== "feeder-raceway") // Project modeling threshold, after the load group (#1158).
       .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PLUMBING_VENT_LAYOUT.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && !ADDED_PRINT_PROOF.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== OPEN_PART_CONNECTOR && r.id !== ORPHANED_FITTING && r.id !== PENETRATION && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
+    expect(activeLintRules().filter((r) => r.id === "feeder-raceway").map(lintRuleRank)).toEqual([710]);
     // Conduit checks are add-on rules between distribution and shared loads.
-    // Keep every baseline row intact and check the two new rows in place.
+    // Keep every baseline row intact and check the new rows in place.
     const firstLoad = BATCH_5C.findIndex(([id]) => id === "load-unserved");
     expect(firstLoad).toBeGreaterThan(0);
     const conduit: readonly Row[] = [
       ["conduit-bend-radius", "error", "electrical", 1, undefined, "Conduit or SE cable bend radius below minimum or unverifiable"],
       ["conduit-size-unlisted", "warning", "electrical", 1, undefined, "Conduit or SE cable segment uses an unlisted trade size"],
+      ["conduit-fill", "warning", "electrical", 1, ["service_link", "service_catalog", "determination"], "Assigned conduit exceeds its fill limit or cannot be verified"],
     ];
     expect(now).toEqual([...BATCH_5C.slice(0, firstLoad), ...conduit, ...BATCH_5C.slice(firstLoad)]);
-    expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650]);
+    expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650]);
   });
 
   it("runs the rules added after 5c together, after the typicals' group", () => {
