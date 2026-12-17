@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { TriangleMesh } from '@permitzip/bim-geometry'
-import type { SurfaceHit } from './quick-model'
+import { PORT_DRAG_TYPE, type SurfaceHit, type Vec3 } from './quick-model'
+import { OrbitPorts } from './OrbitPorts'
 import { partMesh, resolveConnectors } from '@permitzip/bim-kernel'
 import { MM_PER_IN, planes3d, sizedDefinition, type Draft, type Plane3D } from './draft'
 import { OrbitHandles, type OrbitProjection } from './OrbitHandles'
@@ -29,6 +30,9 @@ interface Props {
   unit?: 'in' | 'mm'
   snapMm?: number
   portLabels?: boolean
+  onSelectPort?: (id: string) => void
+  selectedPort?: string | null
+  movingPort?: boolean
   ports: readonly { id: string; label: string; position: readonly [number, number, number] }[]
   placing: string | null
   onPlace: (hit: SurfaceHit) => void
@@ -49,7 +53,6 @@ interface Ctx {
   controls: OrbitControls
   solid: THREE.Group
   guides: THREE.Group
-  ports: Array<{ el: HTMLElement; at: THREE.Vector3 }>
   labels: Array<{ el: HTMLElement; at: THREE.Vector3 }>
   request: () => void
   frames: number
@@ -62,7 +65,7 @@ const PLANE_COLOR = 0x2563eb
 const SELECTED_COLOR = 0xd97706
 
 // Intersect only the body. Its edge overlay and guide planes must never receive a port.
-function pick(ctx: Ctx, e: MouseEvent<HTMLDivElement>): SurfaceHit | null {
+function pick(ctx: Ctx, e: { clientX: number; clientY: number }, step = 0): SurfaceHit | null {
   const body = ctx.solid.children[0]
   if (!body) return null
   const rect = ctx.renderer.domElement.getBoundingClientRect()
@@ -71,12 +74,25 @@ function pick(ctx: Ctx, e: MouseEvent<HTMLDivElement>): SurfaceHit | null {
   const hit = ray.intersectObject(body, false)[0]
   if (!hit?.face) return null
   const n = hit.face.normal
-  return { point: [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000], normal: [n.x, -n.z, n.y] }
+  const point: Vec3 = [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000]
+  const normal: Vec3 = [n.x, -n.z, n.y]
+  if (step > 0) {
+    // Round only tangent coordinates. A second cast guards against snapping
+    // beyond an edge, into a void or onto a different face behind it.
+    const snap = (axis: 0 | 1 | 2) => Math.abs(normal[axis]) < 1e-6 ? Math.round(point[axis] / step) * step : point[axis]
+    const snapped: Vec3 = [snap(0), snap(1), snap(2)]
+    const scene = toScene(...snapped)
+    const projected = scene.clone().project(ctx.camera)
+    ray.setFromCamera(new THREE.Vector2(projected.x, projected.y), ctx.camera)
+    const probe = ray.intersectObject(body, false)[0]
+    if (probe?.face && n.dot(probe.face.normal) > 0.99999 && probe.point.distanceTo(scene) < 1e-5) return { point: snapped, normal }
+  }
+  return { point, normal }
 }
 
 export function PartView3D({
   draft, onResize, selectedFeatureId, unit = 'in', snapMm = MM_PER_IN,
-  ports: basePorts, portLabels = true, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
+  ports: basePorts, portLabels = false, onSelectPort, selectedPort, movingPort, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
 }: Props) {
   const [projection, setProjection] = useState<OrbitProjection | null>(null)
   const [pendingResize, setPendingResize] = useState<{
@@ -105,7 +121,6 @@ export function PartView3D({
     }
   }
   const host = useRef<HTMLDivElement>(null)
-  const portHost = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null)
   const down = useRef<[number, number] | null>(null)
   const labelHost = useRef<HTMLDivElement>(null)
@@ -144,7 +159,6 @@ export function PartView3D({
       controls,
       solid,
       guides,
-      ports: [],
       labels: [],
       frames: 0,
       request: () => {
@@ -191,28 +205,6 @@ export function PartView3D({
     visibleRef.current = visible
     if (visible) ctxRef.current?.request()
   }, [visible])
-
-  useEffect(() => {
-    const ctx = ctxRef.current
-    const layer = portHost.current
-    if (!ctx || !layer) return
-    layer.replaceChildren()
-    ctx.ports = ports.map(port => {
-      const el = document.createElement('span')
-      el.dataset.testid = 'pe-port-' + port.id
-      el.className = 'absolute flex -translate-x-1.5 -translate-y-1/2 items-center gap-1'
-      const dot = document.createElement('span')
-      dot.className = 'size-3 rounded-full border-2 border-background bg-primary shadow'
-      const label = document.createElement('span')
-      label.hidden = !portLabels && ports.length > 3
-      label.className = 'rounded bg-background/90 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-sm'
-      label.textContent = port.label
-      el.append(dot, label)
-      layer.appendChild(el)
-      return { el, at: toScene(...port.position) }
-    })
-    ctx.request()
-  }, [ports, portLabels])
 
   // The solid.
   useEffect(() => {
@@ -322,9 +314,11 @@ export function PartView3D({
 
   function track(e: MouseEvent<HTMLDivElement>) {
     if (!placing || !ctxRef.current) return
-    const hit = pick(ctxRef.current, e)
+    const ctx = ctxRef.current
+    const hit = pick(ctx, e, movingPort && !e.altKey ? snapMm : 0)
     const rect = e.currentTarget.getBoundingClientRect()
-    setHover(hit ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null)
+    const projected = hit && toScene(...hit.point).project(ctx.camera)
+    setHover(projected ? { x: (projected.x + 1) * rect.width / 2, y: (1 - projected.y) * rect.height / 2 } : null)
     return hit
   }
 
@@ -340,32 +334,35 @@ export function PartView3D({
         if (hit) { onPlace(hit); setHover(null) }
       }}
       onDragOver={e => {
-        if (!placing || !e.dataTransfer.types.includes('application/x-mutiny-service')) return
+        if (!placing || !e.dataTransfer.types.includes(movingPort ? PORT_DRAG_TYPE : 'application/x-mutiny-service')) return
         e.preventDefault()
-        e.dataTransfer.dropEffect = track(e) ? 'copy' : 'none'
+        e.dataTransfer.dropEffect = track(e) ? (movingPort ? 'move' : 'copy') : 'none'
       }}
       onDragLeave={() => setHover(null)}
       onDrop={e => {
-        if (!placing || !e.dataTransfer.types.includes('application/x-mutiny-service')) return
+        if (!placing || !e.dataTransfer.types.includes(movingPort ? PORT_DRAG_TYPE : 'application/x-mutiny-service')) return
         e.preventDefault()
         const hit = track(e)
         if (hit) onPlace(hit)
         setHover(null)
       }} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="group" aria-label="3D view of the part with its reference planes">
-      <div ref={portHost} className="pointer-events-none absolute inset-0" />
       {placing && <>
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
           <span className="rounded-full bg-background px-3 py-1.5 text-xs font-medium shadow-md" role="status">
-            {hover ? 'Place ' + placing : 'Choose a surface for ' + placing} · Esc to cancel
+            {hover ? (movingPort ? 'Move ' : 'Place ') + placing : 'Choose a surface for ' + placing} · Esc to cancel
           </span>
         </div>
         {hover && <span className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background bg-primary ring-2 ring-primary" style={{ top: hover.y, left: hover.x }} />}
       </>}
       <div ref={labelHost} hidden={!guides} className="pointer-events-none absolute inset-0" />
-      {allowResize && projection && (
+      {allowResize && projection && !portLabels && (
         <OrbitHandles draft={draft} selected={selectedFeatureId} projection={projection}
           edit={allowResize} preview={previewSize} unit={unit} snapMm={snapMm} />
       )}
+      {visible && projection && ports.length > 0 && <OrbitPorts draft={draft} projection={projection}
+        labels={portLabels} unit={unit} snapMm={snapMm} ports={ports} selectedPort={selectedPort}
+        edit={allowResize && !preview ? allowResize : undefined} onSelectPort={placing || preview ? undefined : onSelectPort}
+        pick={(clientX, clientY, step) => ctxRef.current ? pick(ctxRef.current, { clientX, clientY }, step) : null} />}
     </div>
   )
 }
@@ -377,7 +374,7 @@ function draw(ctx: Ctx, el: HTMLElement) {
   const w = el.clientWidth
   const h = el.clientHeight
   const v = new THREE.Vector3()
-  for (const { el: label, at } of [...ctx.labels, ...ctx.ports]) {
+  for (const { el: label, at } of ctx.labels) {
     v.copy(at).project(ctx.camera)
     const shown = v.z > -1 && v.z < 1
     label.style.display = shown ? '' : 'none'

@@ -5,7 +5,7 @@ import { Cable, Droplet, Flame, Minus, Plus, Wind, Zap } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { MM_PER_IN, removeConnector, setTypeValue, sizedDefinition, type Draft } from './draft'
-import { services, starterAxes, starterProfile, type QuickService } from './quick-model'
+import { PORT_DRAG_TYPE, services, starterAxes, starterProfile, type QuickService } from './quick-model'
 
 interface Props {
   unit?: 'in' | 'mm'
@@ -16,10 +16,12 @@ interface Props {
   service: QuickService | null
   choose: (service: QuickService | null) => void
   onConnectors: () => void
+  onSelectPort?: (id: string) => void
+  onPortDrag?: (id: string | null) => void
   hasBody: boolean
 }
 
-export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, hasBody }: Props) {
+export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, onSelectPort, onPortDrag, hasBody }: Props) {
   const [warning, setWarning] = useState('')
   const [fallbackUnit, setUnit] = useState<'in' | 'mm'>('in')
   const unit = shownUnit ?? fallbackUnit
@@ -77,9 +79,22 @@ export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, 
           <h3 className="text-xs font-medium">Connections ({sized.connectors.length})</h3>
           <Button size="xs" variant="ghost" onClick={onConnectors}>Edit details</Button>
         </div>
+        {canEdit && !!sized.connectors.length && <p className="text-xs text-muted-foreground">Drag a connection to move it. Click for details.</p>}
         {sized.connectors.map(c => <div key={c.id} className="flex items-center gap-2 text-xs">
-          <Cable className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{c.label}</span>
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left hover:bg-muted [&[draggable=true]]:cursor-grab"
+            data-testid={'pe-move-' + c.id} draggable={canEdit && !!onPortDrag}
+            title={canEdit ? 'Drag onto the part to move or click to edit' : 'View connection'}
+            onClick={() => onSelectPort ? onSelectPort(c.id) : onConnectors()}
+            onDragStart={e => {
+              if (!canEdit || !onPortDrag) { e.preventDefault(); return }
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData(PORT_DRAG_TYPE, c.id)
+              onPortDrag(c.id)
+            }}
+            onDragEnd={() => onPortDrag?.(null)}>
+            <Cable className="size-3.5 shrink-0 text-teal-600" />
+            <span className="truncate">{c.label}</span>
+          </button>
           <Button size="icon-sm" variant="ghost" disabled={!canEdit} aria-label={'Remove ' + c.label} onClick={() => edit(d => removeConnector(d, c.id))}><Minus /></Button>
         </div>)}
       </section>

@@ -1,5 +1,5 @@
 import { connectorEndTypeTable, resolveDim, type Dim, type PartConnector } from '@permitzip/bim-kernel'
-import { addCircle, addConnector, addExtrude, addSketch, editorModel, MM_PER_IN, sizedDefinition, updateFeature, type Draft } from './draft'
+import { addCircle, addConnector, addExtrude, addSketch, editorModel, MM_PER_IN, sizedDefinition, updateConnector, updateFeature, type Draft } from './draft'
 
 export function starterCylinder(draft: Draft): Draft {
   const length = (name: string) => draft.definition.typeParams.some(p => p.name === name && p.kind === 'length')
@@ -20,6 +20,7 @@ export const services = [
   { systemKind: 'natural_gas', label: 'Gas', domain: 'pipe' },
 ] as const
 
+export const PORT_DRAG_TYPE = 'application/x-mutiny-connector'
 export type QuickService = typeof services[number]
 export type Vec3 = [number, number, number]
 export type SurfaceHit = { point: Vec3; normal: Vec3 }
@@ -87,7 +88,7 @@ export function defaultEnd(domain: string): Pick<PartConnector, 'endType'> {
 
 /** Keep a port on the same relative spot when a starter changes size.
  * Other solids have no guaranteed size mapping, so preserve the exact hit. */
-export function connectAt(draft: Draft, service: QuickService, { point, normal }: SurfaceHit) {
+function surfaceFrame(draft: Draft, { point, normal }: SurfaceHit) {
   const shape = starterProfile(draft)
   const [xDriver, yDriver, zDriver] = starterAxes(draft)
   const values = sizedDefinition(draft).typeValues
@@ -111,12 +112,56 @@ export function connectAt(draft: Draft, service: QuickService, { point, normal }
   const [x, y] = normal
   const horizontal = Math.hypot(x, y)
   const widthAxis: Vec3 = horizontal > 1e-6 ? [-y / horizontal, x / horizontal, 0] : [0, 1, 0]
+  return { position, direction: normal, widthAxis }
+}
+
+export function connectAt(draft: Draft, service: QuickService, hit: SurfaceHit) {
+  const { position, direction, widthAxis } = surfaceFrame(draft, hit)
   const { domain } = service
   return addConnector(draft, {
-    ...service, ...defaultEnd(domain), position, direction: normal,
+    ...service, ...defaultEnd(domain), position, direction,
     flowDirection: domain === 'electrical' ? 'in' : 'bidirectional',
     ...(domain === 'duct' ? { shape: 'rect', width: 12 * MM_PER_IN, height: 8 * MM_PER_IN, widthAxis }
       : domain === 'pipe' ? { shape: 'round', diameter: MM_PER_IN }
       : { shape: 'none', voltage: 208, poles: 3 }),
+  })
+}
+
+/** Moving an existing connector changes its frame, never its identity or
+ * service data. A starter retains proportional anchors. For other solids,
+ * move an existing driven coordinate by its offset from the original size. */
+export function moveConnectorAt(draft: Draft, id: string, hit: SurfaceHit): Draft {
+  const port = draft.definition.connectors.find(c => c.id === id)
+  if (!port || !hit.point.every(Number.isFinite) || !hit.normal.every(Number.isFinite) || !Math.hypot(...hit.normal)) return draft
+  const frame = surfaceFrame(draft, hit)
+  const sized = sizedDefinition(draft)
+  const drivers = starterAxes(draft)
+  let invalid = false
+  function shift(old: Dim, next: Dim, axis: number): Dim {
+    const target = resolveDim(sized, {}, next)
+    const delta = +(target - resolveDim(sized, {}, old)).toFixed(4)
+    if (Math.abs(delta) < 0.001) return old
+    if (typeof old === 'number' || ('param' in old && old.param === drivers[axis] && !old.add)) return next
+    if ('param' in old) return { ...old, add: +((old.add ?? 0) + delta).toFixed(4) }
+    const expression = { formula: '(' + old.formula + ')' + (delta < 0 ? ' - ' : ' + ') + Math.abs(delta) }
+    // Do not replace a formula if the new offset exceeds expression limits.
+    if (expression.formula.length > 400) invalid = true
+    else {
+      try { resolveDim(sized, {}, expression) } catch { invalid = true }
+    }
+    return expression
+  }
+  const [x, y, z] = port.position
+  const position: PartConnector['position'] = [
+    shift(x, frame.position[0], 0), shift(y, frame.position[1], 1), shift(z, frame.position[2], 2),
+  ]
+  if (invalid) return draft
+  const before = Math.hypot(...port.direction)
+  const after = Math.hypot(...frame.direction)
+  const same = before > 0 && port.direction.every((v, i) => Math.abs(v / before - frame.direction[i]! / after) < 1e-6)
+  if (same && position.every((value, i) => value === port.position[i])) return draft
+  return updateConnector(draft, id, {
+    position, direction: same ? port.direction : frame.direction,
+    ...(port.shape === 'rect' && (!same || !port.widthAxis) ? { widthAxis: frame.widthAxis } : {}),
   })
 }

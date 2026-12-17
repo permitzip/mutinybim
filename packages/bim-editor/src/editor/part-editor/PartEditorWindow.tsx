@@ -49,7 +49,7 @@ import { ClearancesPanel } from './ClearancesPanel'
 import { DimField } from './DimField'
 import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from './PartCanvas'
 import { ConnectionShelf, QuickModel } from './QuickModel'
-import { connectAt, defaultEnd, starterCylinder, starterProfile, type QuickService } from './quick-model'
+import { connectAt, defaultEnd, moveConnectorAt, starterCylinder, starterProfile, type QuickService } from './quick-model'
 import { usePartHistory } from './use-part-history'
 import { PartSnap } from './PartSnap'
 import { FeatureLinks } from './FeatureLinks'
@@ -163,6 +163,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
   const [panel, setPanel] = useState<Panel>('create')
   const [showTools, setShowTools] = useState(false)
   const [service, setService] = useState<QuickService | null>(null)
+  const [movingPort, setMovingPort] = useState<string | null>(null)
+  const moving = movingPort ? draft.definition.connectors.find(c => c.id === movingPort) : null
+  const [portFocus, setPortFocus] = useState<{ id: string } | null>(null)
+  const selectedPort = panel === 'connectors' ? portFocus?.id : null
   const [activeSketch, setActiveSketch] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [operation, setOperation] = useState<'join' | 'cut'>('join')
@@ -270,6 +274,13 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
     setPanel('create')
     if (window.innerWidth < 960) setContents(false)
   }
+  function inspectPort(id: string) {
+    setService(null)
+    setPortFocus({ id })
+    setPanel('connectors')
+    setInspector(true)
+    if (window.innerWidth < 960) setContents(false)
+  }
   const startSketch = (planeId: string) => {
     const plane = planes.find((p) => p.id === planeId)
     if (!plane) return
@@ -348,7 +359,8 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
         event.stopPropagation()
         if (event.defaultPrevented || confirmClose || publishing || !event.currentTarget.contains(event.target as Node)) return
         if (event.key === 'Escape') {
-          if (service) setService(null)
+          if (moving) setMovingPort(null)
+          else if (service) setService(null)
           else if (tool !== 'select') setTool('select')
           else requestClose()
         }
@@ -533,7 +545,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
             Set values for each size on the right. Choose a dimension in Plan, Front or Side to link it to a parameter.
           </TabsContent>
           <TabsContent value="connectors" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
-            Add duct, pipe and power connections to a face. Link their positions and sizes to parameters.
+            Drag a connection to move it. Click for its dimensions and settings.
           </TabsContent>
           <TabsContent value="clearances" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
             Reserve space around the part for service or access. Coordination flags objects inside this space.
@@ -689,15 +701,23 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
               {engine.status === 'ready' && <PartView3D
                 draft={draft} onResize={canEdit ? edit : undefined} selectedFeatureId={selected} unit={unit} snapMm={snapMm}
                 mesh={geometry.mesh} guides={guides} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey}
-                portLabels={panel === 'connectors'} ports={ports} placing={canEdit && view === '3d' ? service?.label ?? null : null}
+                portLabels={panel === 'connectors'} ports={ports} onSelectPort={inspectPort} selectedPort={selectedPort}
+                movingPort={!!moving} placing={canEdit && view === '3d' ? moving?.label ?? service?.label ?? null : null}
                 onPlace={hit => {
-                  if (!service || !canEdit) return
+                  if (!canEdit) return
+                  if (moving) {
+                    edit(d => moveConnectorAt(d, moving.id, hit))
+                    setMovingPort(null)
+                    return
+                  }
+                  if (!service) return
                   edit(d => connectAt(d, service, hit).draft)
                   setService(null)
                 }}
               />}
               {engine.status === 'ready' && view !== '3d' && (
                 <PartCanvas
+                  ports={ports} mesh={geometry.mesh} onSelectPort={inspectPort} selectedPort={selectedPort}
                   portLabels={panel === 'connectors'} guides={guides} draft={draft} edit={canEdit ? edit : undefined} resolved={resolved} selected={selected} onSelect={inspect} unit={unit} snapMm={snapMm}
                   view={view}
                   linework={geometry.linework[view] ?? null}
@@ -765,6 +785,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
             {panel === 'create' && !selectedDim && !selectedObject ? (
               <QuickModel unit={unit} changeUnit={u => { setUnit(u); if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10) }} draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
                 choose={chooseService}
+                onSelectPort={inspectPort} onPortDrag={id => {
+                  setMovingPort(id)
+                  if (id) { setService(null); setView('3d') }
+                }}
                 onConnectors={() => { setService(null); setPanel('connectors') }} />
             ) : panel === 'create' && (
               <Button variant="outline" size="sm" onClick={() => inspect(null)}><ArrowLeft />Size & connections</Button>
@@ -777,7 +801,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
             {panel === 'parameters' && <ParametersPanel draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
             {panel === 'connectors' && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
               choose={chooseService} />}
-            {panel === 'connectors' && <ConnectorsPanel draft={draft} params={params} canEdit={canEdit} edit={edit} />}
+            {panel === 'connectors' && <ConnectorsPanel focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
             {panel === 'clearances' && <ClearancesPanel draft={draft} canEdit={canEdit} edit={edit} />}
             {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
           </aside>
@@ -1198,7 +1222,11 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
 /** The end-type picker's "none" row (Select values can't be empty). */
 const NO_END_TYPE = '__none__'
 
-function ConnectorsPanel({ draft, params, canEdit, edit }: PanelProps & { params: readonly ParamDef[] }) {
+function ConnectorsPanel({ draft, params, canEdit, edit, focus }: PanelProps & { params: readonly ParamDef[]; focus: { id: string } | null }) {
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focus) card.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [focus])
   const [domain, setDomain] = useState<'duct' | 'pipe' | 'electrical'>('duct')
   const [face, setFace] = useState<Face>('bottom')
   const [system, setSystem] = useState<SystemKind>('supply_air')
@@ -1244,7 +1272,9 @@ function ConnectorsPanel({ draft, params, canEdit, edit }: PanelProps & { params
       </Dialog>
       <ItemGroup className="gap-2">
         {draft.definition.connectors.map((c) => (
-          <Item key={c.id} variant="outline" size="sm" className="flex-col items-stretch">
+          <Item key={c.id} variant="outline" size="sm" data-testid={'pe-connector-' + c.id}
+            ref={focus?.id === c.id ? card : undefined}
+            className={cn('flex-col items-stretch scroll-my-3', focus?.id === c.id && 'border-teal-600 ring-1 ring-teal-600')}>
             <div className="flex items-center gap-2">
               <ItemContent>
                 <ItemTitle className="text-xs">{c.label}</ItemTitle>
