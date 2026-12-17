@@ -345,8 +345,10 @@ function nameplateRatings(value: unknown): NameplateRatings {
 }
 
 /** "208/230", "208-230 V", "208-230/1/60", 230 → the listed voltages, lowest first. */
-export function parseRatedVoltages(value: unknown, _source?: "connector"): number[] {
-  return nameplateRatings(value).volts;
+export function parseRatedVoltages(value: unknown, source?: "connector" | "voltage-list"): number[] {
+  const ratings = nameplateRatings(value);
+  // A list editor cannot store the full nameplate. Never silently strip its phase and frequency.
+  return source === "voltage-list" && ratings.phase !== undefined ? [] : ratings.volts;
 }
 
 /** Every voltage a demand is rated at, lowest first. */

@@ -45,10 +45,12 @@ export function voltageEdit(text: string, c: PartConnector, params: readonly Par
   }
   const parts = raw.replace(/v$/i, '').split(/[/,]/).map(v => v.trim())
   if (parts.some(v => !/^(?:\d+\.?\d*|\.\d+)$/.test(v) || !Number.isFinite(+v) || +v <= 0)) return { error: invalid }
-  const ratings = [...new Set(parts.map(Number))].sort((a,b) => a - b)
+  if (parts.length === 1) return single(Number(parts[0]))
+  if (parts.some(v => Number(v) >= 10000)) return { error: 'Each voltage in a list must be below 10,000 V.' }
+  const ratings = parseRatedVoltages(parts.map(Number).join('/'), 'voltage-list')
+  if (!ratings.length) return { error: 'Enter voltages only, such as 208/230. Set poles separately and omit frequency.' }
   const voltage = ratings[ratings.length - 1]!
   if (ratings.length === 1) return single(voltage)
-  if (voltage >= 10000) return { error: 'Each voltage in a list must be below 10,000 V.' }
   const values = { ...c.values, [RATED_VOLTAGES_KEY]: ratings.join('/') }
   const checked = connectorValuesSchema.safeParse(values)
   if (!checked.success) return { error: checked.error.issues[0]?.message ?? invalid }

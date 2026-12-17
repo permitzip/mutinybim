@@ -63,3 +63,11 @@ test('invalid rating lists cannot turn into arithmetic expressions or silently c
   expect(voltageText({ voltage: 480, values: { [key]: '208/230/480' } })).toBe('208/230/480')
   expect(voltageEdit('208/208', { ...connector, values: { [key]: '208/230' } }, [])).toEqual({ patch: { voltage: 208, values: undefined } })
 })
+
+test('the voltage list cannot sort phase and frequency into additional voltage ratings', () => {
+  for (const plate of ['208/230/3/60', '208 / 1 / 50', '208/230/3', '208/230/3/400']) {
+    expect(voltageEdit(plate, connector, [])).toHaveProperty('error')
+  }
+  expect(voltageText({ voltage: 230, values: { [key]: '208/230/3/60' } })).toBe('208/230')
+  expect(voltageEdit('48/24', connector, [])).toMatchObject({ patch: { voltage: 48, values: { [key]: '24/48' } } })
+})
