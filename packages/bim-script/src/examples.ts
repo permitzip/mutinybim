@@ -23,6 +23,8 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
+    builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -35,6 +37,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "copy-to-typical-floors", title: "Copy a unit to typical floors",
     builds: "Copies unit 1B's supply trunk, its tapped branch, two diffusers and the bulkhead soffit from Level 1 to Levels 2 and 3 in one edit with building.copyToLevels: ids and marks follow the level token (sa-1b-* to sa-2b-*, 1B-SD-1 to 2B-SD-1), heights stay above each floor, links inside the unit are rewired to the copies and the trunk's start on the shared main comes back as an open end per floor.",
     topics: ["copy to levels", "copyToLevels", "copy_to_levels", "typical floor", "typical floors", "paste aligned", "paste aligned to selected levels", "copy ductwork", "copy to level", "repeat floor", "multi-story", "level token", "open ends", "soffit", "tap", "rewire links"] },
+  {
+    name: "level-area-coverage",
+    title: "Check area by level",
+    builds: "Measures only the supplied native slabs and rooms per level and distinguishes stacked area from planar projection. Missing native inputs stay unreviewed.",
+    topics: ["level area", "mezzanine", "setback", "basement", "floor coverage"],
+  },
   { name: "linked-wall-receptacle", title: "Linked wall receptacle",
     builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
     topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
@@ -360,6 +368,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
+  },
+  {
+    name: "design-option-brief",
+    title: "Review a typed native plan brief",
+    builds: "Measures the selected native spaces and retained slab outline on Showcase G-905. Reports required and preferred area outcomes without editing the model.",
+    fixture: "showcase",
+    topics: ["design options", "native branch", "space program", "area brief", "held footprint"],
   },
   {
     name: "door-trim",

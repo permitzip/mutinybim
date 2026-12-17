@@ -1777,6 +1777,27 @@ export interface PhaseReadinessReport {
 export interface DeliverableRequirement {
   readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
 }
+export interface DesignOptionBrief {
+  readonly title: string;
+  readonly sources: readonly string[];
+  readonly envelopeId: string;
+  readonly levelIds?: readonly string[];
+  readonly program: readonly { readonly id: string; readonly label: string; readonly minimumArea: Measure; readonly priority: "required" | "preferred"; readonly retainOutline?: boolean }[];
+}
+export type DesignOptionShape = { readonly level: string; readonly levelElevation?: Measure; readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly area: Measure };
+export type DesignOptionEvidence = { readonly status: "unreviewed"; readonly reason: string } | {
+  readonly status: "measured";
+  readonly title: string;
+  readonly briefDigest: string;
+  readonly sources: readonly string[];
+  readonly scope: "selected_native_plan_outlines";
+  readonly basis: { readonly envelope: DesignOptionShape | null; readonly frame: string | null };
+  readonly program: readonly {
+    readonly id: string; readonly label: string; readonly minimumArea: Measure; readonly priority: "required" | "preferred";
+    readonly shape: DesignOptionShape | null;
+    readonly status: "met" | "below_target" | "unread" | "absent" | "unsupported";
+  }[];
+};
 export interface DeliverableTemplate {
   readonly id: string; readonly version: string;
   readonly rules: readonly { readonly phases: readonly string[]; readonly disciplines: readonly string[]; readonly requirements: readonly DeliverableRequirement[] }[];
@@ -1940,6 +1961,21 @@ export interface ComponentRatingReview {
   }[];
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface NativeLevelCoverageSelection {
+  readonly levelId: string; readonly role: "ordinary" | "setback" | "mezzanine" | "basement";
+  readonly slabIds: readonly string[]; readonly roomIds: readonly string[];
+}
+export interface NativeLevelCoverageRequest { readonly datumLevelId?: string; readonly levels: readonly NativeLevelCoverageSelection[] }
+interface NativeLevelAreaFields {
+  readonly grossFloorFootprint: Measure; readonly netSlabArea: Measure; readonly sharedSlabArea: Measure;
+  readonly coveredRoomArea: Measure; readonly overlappingRoomArea: Measure; readonly unclaimedSlabArea: Measure;
+}
+export interface NativeLevelCoverageRow extends NativeLevelCoverageSelection, NativeLevelAreaFields { readonly elevation: Measure }
+export type NativeLevelCoverage = { readonly state: "not_checked"; readonly reason: string; readonly ids: readonly string[] } |
+  { readonly state: "checked"; readonly scope: "selected_native_level_plans"; readonly levels: readonly NativeLevelCoverageRow[];
+    readonly totalsAcrossLevels: NativeLevelAreaFields; readonly netPlanProjection: Measure };
+export interface SavedLevelCoverageSpec extends NativeLevelCoverageRequest { readonly expected?: { readonly modelId: string; readonly revision: number } }
+export type SavedLevelCoverage = NativeLevelCoverage & { readonly snapshot: { readonly modelId: string; readonly revision: number } };
 export interface CampusFootprintReview {
   readonly datumLevelId: string;
   readonly sources: readonly { readonly buildingId: string; readonly buildingType: string; readonly slabId: string }[];

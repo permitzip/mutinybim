@@ -4,6 +4,26 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Check the Showcase hinge door
+
+Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
+
+Run it: `npm run example -- check-door-travel --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-door-travel.ts`](../../packages/bim-script/examples/check-door-travel.ts).
+
+```ts
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
+  run(ctx) {
+    ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.
@@ -387,6 +407,32 @@ export default defineScript({
       level2: copy.copies[0]?.ids,
     });
     ctx.label(`Copied ${perFloor} elements of unit 1B from ${copy.sourceLevelName} to ${copy.copies.map((c) => c.levelName).join(" and ")}; ${copy.openEnds} open ends where the unit meets the shared main`);
+  },
+});
+```
+
+## Check area by level
+
+Measures only the supplied native slabs and rooms per level and distinguishes stacked area from planar projection. Missing native inputs stay unreviewed.
+
+Run it: `npm run example -- level-area-coverage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/level-area-coverage.ts`](../../packages/bim-script/examples/level-area-coverage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["below-slab", "ground-west", "ground-east", "ground-occupied", "mezz-slab", "setback-slab"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review areas by exact saved levels");
+    ctx.report("Native level areas", building.levelAreaCoverage(ctx, { datumLevelId: "ground", levels: [
+      { levelId: "below", role: "basement", slabIds: ["below-slab"], roomIds: [] },
+      { levelId: "ground", role: "ordinary", slabIds: ["ground-west", "ground-east"], roomIds: ["ground-occupied"] },
+      { levelId: "mezz", role: "mezzanine", slabIds: ["mezz-slab"], roomIds: [] },
+      { levelId: "setback", role: "setback", slabIds: ["setback-slab"], roomIds: [] },
+    ] }));
   },
 });
 ```
@@ -1570,6 +1616,8 @@ Run it: `npm run example -- vent-header-slope`, or paste it to an assistant conn
  *    its straight pieces in drain order (the one at the stack first). The
  *    stack end holds, the far end rises, and the vent riser hanging off the
  *    far end stretches. `keep: "upstream"` drops the stack end instead.
+ *    Moving a tee preserves its arms' pitch. Grade each arm back to the tee
+ *    separately using the same example fall.
  *
  * Not `drag_run` with `grip`: that moves one end of a piece together with
  * everything joined at that end (how a rise is made taller), so a header
@@ -1616,11 +1664,20 @@ export default defineScript({
       height: units.ft(11),
       points: [at(0, 0), at(0, -10), at(8, -10), { ...at(8, -10), height: units.ft(5) }],
     });
-    // Grade it in place, in drain order: the piece at the stack first. The riser (piece 3) stretches.
+    // Two 1 1/2 in. branch vents leave the header's second piece from opposite sides at one point
+    // (the kernel makes that one double vent tee), each running level 3 ft, then down to its fixture at 5 ft.
+    const branchSize = routes.pipe(units.in(1.5), "pvc");
+    const branches = [3, -3].map((dy, i) =>
+      routes.branch(ctx, { ...base, id: `demo-graded-branch-${i + 1}`, size: branchSize, trunk: level11.segment(2), height: units.ft(11), points: [at(4, -10), at(4, -10 + dy), { ...at(4, -10 + dy), height: units.ft(5) }] }),
+    );
+    // Grade it in place, in drain order: the piece at the stack first. The riser (piece 3) stretches;
+    // the double vent tee rides up the graded piece, its branch vents rise with it and their drops stretch.
     routes.slope(ctx, { segments: [level11.segment(1), level11.segment(2)], slope });
+    for (const branch of branches) routes.slope(ctx, { segments: [branch.segment(1)], toward: "start", slope });
+    ctx.report("vent-header-slope", { regraded: [level11.segment(1), level11.segment(2)], branchVents: branches.map((b) => b.segment(1)) });
 
-    ctx.note({ publicNote: "Grade horizontal vent headers to drain back to the stack (IPC 905.2): one routed with a slope, one re-graded in place." });
-    ctx.label("Grade two vent headers back to their stack at 1/8 in. per ft: one routed sloped, one re-graded in place");
+    ctx.note({ publicNote: "Grade horizontal vent headers to drain back to the stack (IPC 905.2): one routed with a slope, one re-graded in place with its double vent tee and branch vents." });
+    ctx.label("Grade two vent headers back to their stack and both branches back to the double tee");
   },
 });
 ```
@@ -4269,6 +4326,45 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Review a typed native plan brief
+
+Measures the selected native spaces and retained slab outline on Showcase G-905. Reports required and preferred area outcomes without editing the model.
+
+Run it: `npm run example -- design-option-brief --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/design-option-brief.ts`](../../packages/bim-script/examples/design-option-brief.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents, units } from "@permitzip/bim-script";
+import type { DesignOptionBrief } from "@permitzip/bim-script";
+
+/** Reassess the same typed brief in each authorized native option. No edits. */
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["site", "L1", "slab-l1-main", "sp-102", "sp-104"] },
+  parameters: { preview_comparison: { type: "boolean", label: "Preview a same-evidence calibration sheet", default: false } },
+  run(ctx, values) {
+    ctx.label("Review the synthetic office option brief");
+    const brief: DesignOptionBrief = {
+      title: "Synthetic office fit-out",
+      sources: ["Showcase G-905"],
+      envelopeId: "slab-l1-main",
+      levelIds: ["L1"],
+      program: [
+        { id: "sp-102", label: "Retained services room", minimumArea: units.of("area", 4, "m2"), priority: "required", retainOutline: true },
+        { id: "sp-104", label: "Studio", minimumArea: units.of("area", 35, "m2"), priority: "preferred" },
+      ],
+    };
+    const review = documents.measureDesignOption(ctx, brief);
+    ctx.report("Native plan-outline evidence", review);
+    if (values.preview_comparison) {
+      ctx.note({ publicNote: "Draw identical native evidence twice to verify same-scale option layout. This is a calibration, not an accepted design." });
+      documents.drawDesignOptionPair(ctx, { brief, base: review, left: review, right: review,
+        titles: ["Calibration A — same evidence", "Calibration B — same evidence"], number: "G-906" });
+    }
   },
 });
 ```
