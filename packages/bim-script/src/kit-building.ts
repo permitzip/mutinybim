@@ -1,4 +1,4 @@
-import { roundBore } from "@permitzip/bim-kernel";
+import { isBuildingStoryLevel, roundBore } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -19,6 +19,8 @@ import {
   assemblyThermalSummary,
   bagFromTotals,
   builtinPartType,
+  builtinPartTypes,
+  supersededBuiltinPartTypes,
   ceilingGrid,
   ceilingGridCellCenter,
   connectionTypeOf,
@@ -169,6 +171,16 @@ function ksi(m: Measure, what: string): number {
 
 function planMm(p: PlanPoint, what: string): { x: number; y: number } {
   return { x: mm(p.x, `${what} x`), y: mm(p.y, `${what} y`) };
+}
+
+/** A floor's slope as the kernel stores it (`rise` per unit run toward `directionDeg`), or an error in words. A zero pitch is a flat floor. */
+function floorSlope(slope: { readonly directionDeg: number; readonly pitch: number }): { readonly directionDeg: number; readonly rise: number } | undefined {
+  const { directionDeg, pitch } = slope;
+  if (typeof directionDeg !== "number" || !Number.isFinite(directionDeg)) throw new Error("A floor slope needs directionDeg: the direction it rises toward, in degrees counter-clockwise from east (90 rises toward north).");
+  if (typeof pitch !== "number" || !Number.isFinite(pitch)) throw new Error("A floor slope needs pitch: its rise over run (0.05 is a 5% ramp).");
+  if (pitch < 0) throw new Error(`A floor slope's pitch is how much it rises toward directionDeg, so it can't be negative (${pitch}); turn the direction around (${(((directionDeg + 180) % 360) + 360) % 360}°) instead.`);
+  if (pitch > 1) throw new Error(`A floor rising ${Math.round(pitch * 1000) / 10}% is steeper than 45° (pitch 1); a pitch is rise over run, so a 5% ramp is 0.05.`);
+  return pitch === 0 ? undefined : { directionDeg, rise: pitch };
 }
 
 function sizeMm(size: { readonly thickness?: Measure; readonly height?: Measure; readonly width?: Measure; readonly depth?: Measure } | undefined): ElementSize | undefined {
@@ -984,6 +996,24 @@ export const building = {
     ctx.edit(command);
     return command.levelId;
   },
+  /**
+   * Marks a level a building story (true) or a reference datum (false: a
+   * ceiling, beam underside, top of steel, roof bearing), over what its name
+   * says; null goes back to reading it from the name. Risers routed after this
+   * are cut, and their pieces filed, at building stories only, so a branch can
+   * be tapped right next to a datum line.
+   */
+  setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void {
+    if (buildingStory !== null && typeof buildingStory !== "boolean") throw new ScriptRunError("building.setBuildingStory takes true (a building story), false (a datum) or null (read it from the level's name).");
+    ctx.edit({ type: "update_level", levelId: levelOf(ctx, level), buildingStory });
+  },
+  /** Whether a level is a building story: its own `buildingStory` when set, else what its name says ("U.S. 4TH FLOOR BEAM", "T.O. STEEL", "Ceiling" are datums). Read the levels (`reads.levels`). */
+  isBuildingStory(ctx: ScriptContext, level: string): boolean {
+    const id = levelOf(ctx, level);
+    const el = ctx.model.find(id);
+    if (el?.kind !== "level") throw new ScriptRunError(`building.isBuildingStory: "${level}" isn't a level this script read. Set reads.levels to true.`);
+    return isBuildingStoryLevel(el);
+  },
   /** A room found from the walls around a point; the kernel refuses an open room in words. Returns the space's id. */
   spaceInWalls(ctx: ScriptContext, spec: SpaceInWallsSpec): string {
     assertKnownOptions(spec, SPACE_IN_WALLS_OPTIONS, "spaceInWalls");
@@ -1052,19 +1082,23 @@ export const building = {
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
   },
-  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. */
+  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
     spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & {
       readonly holes?: readonly (readonly PlanPoint[])[];
       readonly spanDirectionDeg?: number;
+      /** Its top's height above the level; on a sloped floor, along its low edge. */
       readonly baseOffset?: Measure;
+      /** A sloped floor: the direction it rises toward (degrees counter-clockwise from east) and its rise over run (0.05 is a 5% ramp; at most 1). */
+      readonly slope?: { readonly directionDeg: number; readonly pitch: number };
       readonly classId?: string;
       readonly occupancy?: string;
       readonly mark?: string;
     },
   ): string {
     const size = sizeMm({ thickness: spec.thickness });
+    const slope = spec.slope ? floorSlope(spec.slope) : undefined;
     const mergedValues =
       spec.material || spec.values || spec.occupancy || spec.mark
         ? {
@@ -1084,6 +1118,7 @@ export const building = {
         outline: spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)),
         ...(spec.holes ? { holes: spec.holes.map((h, i) => h.map((p, j) => planMm(p, `Slab hole ${i + 1} corner ${j + 1}`))) } : {}),
         ...(spec.spanDirectionDeg !== undefined ? { spanDirectionDeg: spec.spanDirectionDeg } : {}),
+        ...(slope ? { slope } : {}),
       },
       ...(spec.classId ? { classId: spec.classId } : {}),
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
@@ -1336,7 +1371,7 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
-  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. */
+  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). */
   beam(
     ctx: ScriptContext,
     spec: {
@@ -1351,6 +1386,10 @@ export const building = {
       readonly camber?: Measure;
       readonly mark?: string;
       readonly baseOffset?: Measure;
+      /** A sloped beam: its start's top above the level (the same as `baseOffset`; give one or the other). */
+      readonly startOffset?: Measure;
+      /** A sloped beam: its end's top above the level. Absent: level with the start. */
+      readonly endOffset?: Measure;
       readonly typeId?: string;
       readonly classId?: string;
       readonly material?: string;
@@ -1358,6 +1397,10 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    if (spec.baseOffset !== undefined && spec.startOffset !== undefined) throw new Error("Give the beam's start height as baseOffset or startOffset, not both.");
+    const startOffset = spec.startOffset ?? spec.baseOffset;
+    const startOffsetMm = startOffset !== undefined ? mm(startOffset, "Beam start offset") : undefined;
+    const endOffsetMm = spec.endOffset !== undefined ? mm(spec.endOffset, "Beam end offset") : undefined;
     const mergedValues =
       spec.material || spec.values || spec.section || spec.grade || spec.elasticModulus || spec.camber || spec.mark
         ? {
@@ -1386,7 +1429,8 @@ export const building = {
       ...(spec.classId ? { classId: spec.classId } : spec.section ? { classId: "struct.beam_steel" } : {}),
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
       ...(spec.section ? { label: spec.section } : {}),
-      ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Beam offset") } : {}),
+      ...(startOffsetMm !== undefined ? { baseOffsetMm: startOffsetMm } : {}),
+      ...(endOffsetMm !== undefined && endOffsetMm !== (startOffsetMm ?? 0) ? { endOffsetMm } : {}),
       ...(size ? { size } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
     };
@@ -2508,6 +2552,22 @@ export interface WallMountSpec {
   readonly offset?: Measure;
 }
 
+const supersededNoted = new WeakMap<ScriptContext, Set<string>>();
+
+/** A script placing an earlier built-in version (kept readable for models that have it) is told, once, which version the library offers now. */
+function noteSupersededType(ctx: ScriptContext, typeId: string): void {
+  if (!supersededBuiltinPartTypes().some((t) => t.id === typeId)) return;
+  const seen = supersededNoted.get(ctx) ?? new Set<string>();
+  if (seen.has(typeId)) return;
+  seen.add(typeId);
+  supersededNoted.set(ctx, seen);
+  const base = typeId.replace(/@\d+$/, "@");
+  const current = builtinPartTypes().find((t) => t.id.startsWith(base));
+  ctx.report("Earlier part type version", current
+    ? `${typeId} is an earlier version kept for models that placed it; the library offers ${current.id}${current.definition.description ? ` (${current.definition.description})` : ""}.`
+    : `${typeId} is an earlier version kept for models that placed it.`);
+}
+
 export interface PlaceSpec {
   readonly level: string;
   /**
@@ -2520,7 +2580,11 @@ export interface PlaceSpec {
   readonly type: string;
   /** Plan position. Required unless `onWall` names a wall with `along` or `toward`. */
   readonly at?: PlanPoint;
-  /** Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF). */
+  /**
+   * Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF).
+   * For a wall cabinet (panelboard, switchboard) at version 2, the bottom of the enclosure; version 1
+   * (`builtin:panelboard-…@1`) drew the enclosure 300 mm above this height.
+   */
   readonly height?: Measure;
   readonly rotationDeg?: number;
   readonly mark?: string;
@@ -2640,6 +2704,7 @@ export const equipment = {
     // The working model when the script has one (it sees types outside the script's reads), else the slice.
     const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
     const libraryDefinition = known ? undefined : (builtinPartType(spec.type)?.definition ?? ctx.model.libraryPart(spec.type));
+    if (!known && libraryDefinition) noteSupersededType(ctx, spec.type);
     const host: PartHost | undefined = wallMount ? wallMount.host : spec.onSlab ? { kind: "slab", elementId: spec.onSlab } : undefined;
     const rotationDeg = wallMount ? wallMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {

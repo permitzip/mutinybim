@@ -62,6 +62,7 @@ Agent tool names can't hold dots: they are `<pack>_<verb>` (`struct_size_beam`).
 | `kernel.zone_purpose` | `ZONE_PURPOSE_POINT` | `{ id, label, ifc? }` | Writable by zone commands in a model bound to the pack; `ifc: { entity: "IfcZone" \| "IfcSpatialZone", predefinedType?, objectType? }` is read by the IFC exporter. |
 | `kernel.facet` | `FACET_POINT` | `FacetDef` | Its words may not repeat a built-in facet's. |
 | `kernel.symbol` | `SYMBOL_POINT` | `SymbolDef` | |
+| `kernel.component_form` | `COMPONENT_FORM_POINT` | `ComponentFormDef` (`id` of a symbol row, `options: ComponentOptionDef[]`, `size?(options, given)`, `draw(options, size)` → `{ prims, labels? }`) | 1.14.0: a parametric detail component. A placement stores only the options set (`ComponentPlacement.options`, at most 16; a length in mm), checked by `add_drawing_item` / `update_drawing_item` with a refusal in words. The symbol row stays its default form: a reader without the pack, or a form that throws, draws that row. Storing options needs the `drafting:component_options` protocol feature. |
 | `kernel.agent_tool` | `AGENT_TOOL_POINT` | `AgentToolDescriptor` | Data only: name, title, description, JSON Schema input, `read` or `write`, and the kernel command or read it maps to. The host may expose it within its tool budget. |
 | `lint.rule` | `LINT_RULE_POINT` | `RuleDef` | `pack` must be the pack's id; pack rules run in the default and issue checks. An element rule's `reads` (element kinds) re-runs it on every element it lints when an edit changes one of those kinds. |
 | `calc.calc` | `CALC_POINT` | `RegisteredCalc` (build with `defineCalc`) | `domain` is open (use the pack id). A value's `unit` is a calc unit or any bim-units code (`lbf`, `cfs`); a unit neither knows fails the run in words. |
@@ -712,6 +713,13 @@ Round 14 wave 0. Every point is trade-neutral.
   non-zero t on a server that doesn't advertise `routing:tap_offset`. `elbow_to_tee` takes `face`
   (`top` / `bottom`): a level leg and a leg that rises or drops from it become a top or bottom tap,
   refused on a server without `routing:tap_faces`.
+- Double fittings (#1176, additive, no version bump: a family or row without them behaves as before):
+  `PipeFamilyInfo.doubleOf` names the single-branch family a family is the double of (two branches
+  from opposite sides at one point, `branch` and `branch_2` on one hosted fitting), and
+  `branch.longTurn` gives it the longer body of a long-turn pattern. `FittingFamilyRow.doubleFor?(single,
+  ends, elements)` on the single family's row picks which of its doubles a second branch makes from the
+  parts each branch ends on; null or absent takes the first double in library order, and a double the
+  route names in `fittings` wins over it.
 - `FittingFamilyRow.faceWords?(face)` (additive): the words a family adds to a fitting's name on a
   face ("rise from the top"); the kernel reads it through `branchLabelOnFace(familyId, label,
   face)` only when it names a new branch fitting or a refit renames one (a stored label is never
@@ -1027,6 +1035,19 @@ own words. Every name is trade-neutral.
   or its refusal, and writes nothing. `importChunks` keeps a link in one chunk with its source and
   members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
   parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
+
+- 1.14.0 (Dec 17 2026), additive: `kernel.component_form` makes a detail
+  component parametric. A form names a `kernel.symbol` row by `id` and gives
+  its options as data (`choice`, `count`, `length` in mm, `flag`, `text`, each
+  with a default), an optional `size(options, given)` for the placed size, and
+  `draw(options, size)` returning unit-box strokes plus labels (paper-size text).
+  `ComponentPlacement.options` stores only the options set; the drafting
+  commands refuse an unknown option, a value out of range or options on a
+  component without a form, in words (`componentOptionProblems`). The symbol
+  row is the default form, so a model opened without the pack draws the
+  component at its defaults. `match_type` carries the source's options.
+  The Structural pack contributes thirteen `structural.*` precast and steel
+  detail components through it.
 
 - 1.14.0 (Dec 16 2026), additive. A fitting family may supply
   `FittingFamilyRow.runEnvelope(size)` for trade-sized runs of its declared

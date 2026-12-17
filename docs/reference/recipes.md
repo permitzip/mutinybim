@@ -39,6 +39,18 @@ A tank water heater with cold, hot and gas connectors, placed and piped.
 
 Uses: `parts.part`, `PartBuilder.revolve`, `PartBuilder.cylinder`, `PartBuilder.connector`, `equipment.place`, `routes.along`, `routes.branch`
 
+## Piece-mark schedule with summed quantities
+
+Task: schedules
+
+One row per piece mark with a count and each mark's summed length and volume, the way a precast or steel piece schedule reads. A total column on a grouped row shows the aggregate of its pieces, never <varies>.
+
+1. documents.schedule with classes (e.g. ["struct.column"]), columns ["mark", "qto.length", "qto.volume"], groups: ["mark"], itemize: false and totals: true. The count column is added for you.
+2. Every column whose field adds (qto.length, qto.area, qto.volume, area, airflow…) gets total: true: each grouped row shows the sum of its own elements, the grand total row the sum of all. Columns without a total keep the members' shared value or <varies>.
+3. documents.scheduleRows reads each grouped row's summed cells (SI numbers in cells, formatted text in display) and the grand totals. A summed cell on a row of several elements refuses an edit: itemize to edit each piece.
+
+Uses: `documents.schedule`, `documents.scheduleRows`, `building.column`
+
 ## Add or edit a feeder type in a feeder schedule
 
 Task: electrical
@@ -72,9 +84,9 @@ Task: electrical
 List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.
 
 1. Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.
-2. Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.
+2. Join electrical.load_inventory links by linkId to the service link id. Each row uses the same evidence as electrical.element_row_facts. Report connected_load_va only when connected_load_complete is true. An unused breaker and a verified zero each contribute zero.
 3. For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.
-4. This script only reports. Compare the same links in bim_model_summary and bim_query_elements.
+4. For large panels set firstCircuit to the reported nextCircuit to continue. The total and completeness cover the whole panel on every page. Read a linkId with bim_query_elements for a long device list.
 
 Uses: `ctx.model`, `ctx.read`, `ctx.report`
 
@@ -87,6 +99,31 @@ Sanitary or storm piping that falls along its run, pumped discharge lifted to an
 1. One route script: routes.along with slope { rise, per } (absent: the system's minimum); pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
+
+## Trim a vent dead leg back to its tee
+
+Task: pipe routing
+
+A riser (a VTR, a stack) with a capped dead leg below a header tee: trim the leg back to the tee so the vent drains back (IPC 905.2), and raise or lower the riser's open top, each along its own axis in one undo step.
+
+1. Read the riser piece and its takeoffs: reads.kinds with run_segment and run_fitting; the tee's id is in the piece's `branches`.
+2. routes.trimExtend({ mode: "axis", primaryId: <riser piece>, toFitting: <tee id> }): the leg and its cap go and the tee becomes an elbow; closeWith: "cap" keeps the tee and plugs the riser just past it.
+3. A header smaller than the riser (a reducing tee): the same call gives a riser-size elbow and a reducer on the header just past it (one undo step), so no capped pocket is left; outside drainage and vent systems ask for it with closeWith: "elbow".
+4. routes.trimExtend({ mode: "axis", primaryId, end: "top", toHeight }) or by: units.ft(n) to move the open terminal; routes.deleteRun removes a whole run, never part of one.
+
+Uses: `routes.trimExtend`, `routes.branch`, `routes.along`
+
+## Tap a branch next to a datum level on a riser
+
+Task: duct routing
+
+A riser is cut only where it passes a building story, never at a datum (a ceiling, a beam underside, a top of steel, a roof bearing), so a branch can be tapped right next to a datum line; the takeoff end clearance applies only at the story cuts and the riser's ends. Each piece is filed under the story it runs through.
+
+1. Check the levels: building.isBuildingStory(ctx, level) reads a level's buildingStory, else its name (U.S., B.O., T.O., TOS, BOS, beam, joist, truss, bearing, ceiling, roof read as datums).
+2. A level whose name reads wrong: building.setBuildingStory(ctx, level, false) for a datum, true for a story, null to read the name again. It applies to risers routed afterwards.
+3. routes.along with a point at the same plan position and a new height rises the riser; routes.branch({ trunk: <the piece at the tap height>, height }) taps it.
+
+Uses: `building.isBuildingStory`, `building.setBuildingStory`, `building.level`, `routes.along`, `routes.branch`
 
 ## Walls, doors and windows
 
@@ -204,6 +241,7 @@ Task: tags
 Tags on elements in a plan view.
 
 1. A plan view (documents.planView, or one the model has); documents.autoTag tags every duct, pipe, terminal or fixture clear of the others; documents.tag places one where you say.
+2. Structural framing: documents.autoTag with categories ["beam", "column", "slab"] (or "wall", "footing") prints each member's piece mark (values.mark), beams at midspan; dedupeBy: "mark" gives one tag per piece, so a double tee's flange and stems get one tag. See the precast-framing-tags example.
 
 Uses: `documents.planView`, `documents.autoTag`, `documents.tag`
 
@@ -213,9 +251,9 @@ Task: dimensions
 
 A dimension tied to the elements it measures, so it follows them when they move.
 
-1. A plan view; documents.autoDimension for every run, wall or grid line (each, or one chain); documents.dimension for one between two points, with refs to the elements' ends.
+1. A plan view; documents.autoDimension for every run, wall or grid line (each, or one chain); a grid chain sits inside the bubbles on a side, with `overall: true` for the first-to-last string; documents.dimension for one between two points, with refs to the elements' ends; drafting.dimension with three or more points for a string through points you choose.
 
-Uses: `documents.planView`, `documents.autoDimension`, `documents.dimension`
+Uses: `documents.planView`, `documents.autoDimension`, `documents.dimension`, `drafting.dimension`
 
 ## Checks and lint
 
@@ -301,6 +339,32 @@ Run an engineering calculation from a script and act on the answer.
 1. ctx.calcs() lists them; ctx.calc runs one on the model the script has (name the code edition); read run.values by key and use them in edits; ctx.label says what was decided.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
+
+## Concrete footings and columns (ACI 318-19)
+
+Task: structural design
+
+Check a spread footing, a wall footing or a tied concrete column to ACI 318-19 with ctx.calc, and read pass or fail, the governing check and each value with its clause. Report only: nothing is edited.
+
+1. struct.spread_footing: plan size (width_x_ft, width_y_ft), thickness_in, column size and column_type (concrete, masonry, steel_base_plate), service dead_kip and live_kip (or pu_kip), allowable_bearing_psf from the geotechnical report, bottom bars_x (and bars_y). Checks soil bearing, punching and one-way shear, flexure and minimum steel, spacing, development and column bearing.
+2. struct.wall_footing: width_ft, thickness_in, wall_thickness_in, dead_klf and live_klf per foot of wall, allowable_bearing_psf, transverse_bars { size, spacing_in }, optional longitudinal_bars.
+3. struct.rc_column: b_in, h_in, f'c, bar_size, bars_per_b_face, bars_per_h_face, pu_kip and mu_kip_ft (or dead_kip and live_kip), optional mu_minor_kip_ft (Bresler) and unsupported_length_ft (slenderness flag).
+4. Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues (every failure is an error; an info says a licensed engineer must review). Loads combine only D and L (the larger of 1.4D and 1.2D + 1.6L).
+5. Footing loads from the model: the Pad Footing Schedule's gravity_dead, gravity_live and gravity_equipment columns (documents.scheduleRows). A live sheet: add_field_block with calc { template: "struct.spread_footing" } on a pad footing.
+
+Uses: `ctx.calc`, `ctx.calcs`, `documents.scheduleRows`, `ctx.report`
+
+## Prestressed precast member check
+
+Task: prestressed member
+
+Check a simply supported pretensioned precast member (double tee, inverted tee, rectangular or L beam, with or without a composite topping) to ACI 318-19 with `struct.prestressed_member`: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn with the approximate fps against Mu, 1.2 Mcr, simplified shear at h/2, camber with the PCI long-time multipliers and live-load deflection. Inputs are plain numbers with the unit in the name (section properties, strands, eccentricity at the end and midspan, a lump-sum loss, topping, loads, load factors). Needs licensed review.
+
+1. ctx.calc({ calc: "struct.prestressed_member", inputs }) with the section (area_in2, inertia_in4, yb_in, h_in, top_width_in, top_flange_in, web_width_in), concrete (fci_psi, fc_psi), strands (strand_count, e_end_in, e_mid_in, loss_percent), topping (topping_in, topping_fc_psi) and loads (superimposed_dead_plf, live_plf; dead_factor / live_factor default 1.2 / 1.6).
+2. Read run.values by key: phi_mn_kip_ft, mu_kip_ft, flexure_ratio, service_class, phi_vc_kip, vu_kip, camber_final_in, live_deflection_in, checks_failed; each error or warning issue names its ACI 318-19 clause.
+3. To show it on a sheet: documents.placeCalcBlock(ctx, sheet, "struct.prestressed_member", at, { subjectId: beamId, options }) with the same inputs as options; with a beam as subject the block takes the span from the beam (and the live load from the gravity load path unless options give live_plf).
+
+Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
 ## Receptacles by code spacing
 
@@ -614,8 +678,9 @@ Create, switch, and propose merges for hosted model branches in dedicated script
 2. Create a branch in its own script with `branches.create(ctx, { name })` (optionally `fromRevision`), preview with `bim_run_script`, and land with `bim_apply_output`. Never mix branch actions with model edits in the same script.
 3. Run subsequent read and edit scripts on the new branch (automatically active for the thread, or target any branch explicitly with the optional `branch` parameter on core MCP tools).
 4. Switch branches with `branches.checkout(ctx, { target })` (branch id, exact name, or `"main"`), pull newer Main updates into the current branch with `branches.rebaseFromMain(ctx)`, and when work is ready for human review call `branches.proposeMerge(ctx, { summary })` in its own script.
+5. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
 
-Uses: `branches.current`, `branches.list`, `branches.create`, `branches.checkout`, `branches.rebaseFromMain`, `branches.proposeMerge`
+Uses: `branches.current`, `branches.list`, `branches.create`, `branches.checkout`, `branches.rebaseFromMain`, `branches.proposeMerge`, `branches.close`
 
 ## Photorealistic rendering, PBR materials & walkthroughs
 

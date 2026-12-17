@@ -20,12 +20,12 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 96 |
+| Built-in part types | 101 |
 | Calculations | 11 |
-| Catalog record types | 4 |
+| Catalog record types | 5 |
 | Commands | 1 |
 | Connection fields | 3 |
-| Demand rule sets | 2 |
+| Demand rule sets | 12 |
 | Derived-zone rules | 1 |
 | Design limit defaults | 7 |
 | Diagram graphs | 3 |
@@ -37,13 +37,13 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Fitting families | 5 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 15 |
+| Lint rules | 17 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 14 |
-| Parameter sets | 4 |
+| Pack reads | 15 |
+| Parameter sets | 5 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -80,11 +80,11 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 54 |
+| Fitting families | 60 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 39 |
+| Lint rules | 40 |
 | Load sections | 3 |
 | Materials | 17 |
 | Measure rules | 1 |
@@ -130,7 +130,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 6 |
+| Lint rules | 7 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |
@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -199,8 +199,10 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
+| Block dependencies | 1 |
 | Bodies by class | 3 |
-| Calculations | 1 |
+| Calculation sheets | 2 |
+| Calculations | 5 |
 | Derived-zone rules | 1 |
 | Element classes | 9 |
 | Field providers | 1 |
@@ -210,11 +212,13 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Materials | 5 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
+| Parametric detail components | 13 |
 | Plan graphics by class | 5 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil
