@@ -3,7 +3,9 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { KernelError, TrackedReader } from "../model";
 import { draftElements } from "../store";
-import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
+import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
+import { partTypeDefinitionSchema } from "../parts";
+import { partTypeFor, retypeParts } from "../part-retype";
 import { chooseFitting, roomForFittings } from "./commands";
 import { refitForSize } from "./fitting-follow";
 import { familyMismatch, fittingFamily, paramIssue, resolveParams } from "./fittings/library";
@@ -63,6 +65,18 @@ export const stretchCommandSchemas = [
      * its branch following. Refused when the branch can't follow (it runs straight to a fixture). Absent: refuse and say how far to slide.
      */
     slideHosted: z.boolean().optional(),
+    /**
+     * Change the type of the part joined to an end of the stretch in the same edit: a terminal swapped for one
+     * whose connector takes the new size. Its connector then meets the new size directly and no transition is
+     * placed. Refused when the part isn't joined to a resized piece, or when the new type's connector still
+     * doesn't fit the new size (pick a type that does, or leave this out to get a transition).
+     */
+    retypeEnd: z.object({
+      partId: idSchema,
+      typeId: idSchema,
+      /** The type's definition, when the model does not have this type yet (it is pinned into the model). */
+      partType: partTypeDefinitionSchema.optional(),
+    }).optional(),
   }),
   z.object({
     type: z.literal("drag_run"),
@@ -70,7 +84,12 @@ export const stretchCommandSchemas = [
     elementId: idSchema,
     /** Model millimetres; z is up. */
     delta: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }),
-    /** Move only this end of a straight piece (the elbow there, or an open end), e.g. to make a rise taller. */
+    /**
+     * Move only this end of a straight piece (the elbow there, or an open end), e.g. to make a rise taller.
+     * Everything joined beyond that end moves with it, so a level piece held at both ends (a header
+     * between a stack and a riser) is refused. To put a grade on a level piece in place, use `set_slope`
+     * (`routes.slope`): one end holds and plumb runs beyond the other stretch.
+     */
     grip: z.enum(["start", "end"]).optional(),
     /** A leg pulled back past its elbow turns the other way: its 90° elbows flip, instead of refusing. */
     reroute: z.boolean().optional(),
@@ -189,6 +208,69 @@ function splitAt(ctx: Ctx, seg: RunSegment, s: number): { head: RunSegment; tail
   return { head, tail };
 }
 
+/** Cross-section area (mm²) of a size, to tell the larger of two; null where sizes don't compare (pipe, conduit, cable tray). */
+function sizeArea(size: RunSize): number | null {
+  if (size.shape === "rect") return size.width * size.height;
+  if (size.shape === "round") return (Math.PI * size.diameter * size.diameter) / 4;
+  if (size.shape === "oval") return (Math.PI * size.height * size.height) / 4 + (size.width - size.height) * size.height;
+  if (size.shape === "pipe") return size.nominalMm * size.nominalMm;
+  return null;
+}
+
+/**
+ * A stretch end that lands on a tap (within the tap's end clearance) can't be
+ * cut there: the tap has to sit on one piece. Move that end just clear of the
+ * tap so the tap stays on the larger main, the way a main reduces just past a
+ * takeoff: past the tap, out of the stretch, when the new size is smaller;
+ * over the tap, into the stretch, when it is larger. Equal or unknown sizes
+ * keep the tap off the stretch. Each move is noted in the result's summary.
+ */
+function clearOfTakeoffs(
+  ctx: Ctx,
+  seg: RunSegment,
+  from: number,
+  to: number,
+  size: RunSize,
+  total: number,
+  tol: number,
+): { from: number; to: number; notes: string[] } {
+  const clear = branchClearance(seg.domain, ctx.model.settings).end;
+  const units = unitSystemOf(ctx.model);
+  const taps = seg.branches
+    .map((id) => current(ctx, id))
+    .filter((b): b is RunFitting => b.kind === "run_fitting" && !!b.host)
+    .sort((a, b) => (a.host?.s ?? 0) - (b.host?.s ?? 0));
+  const oldArea = sizeArea(seg.size);
+  const newArea = sizeArea(size);
+  const tapOnStretch = oldArea !== null && newArea !== null && newArea > oldArea * 1.0001;
+  const notes: string[] = [];
+  const snap = (at: number, end: "from" | "to"): number => {
+    // Away from the stretch keeps the tap on the unchanged piece; into it, on the resized one.
+    const outward = end === "from" ? -1 : 1;
+    const dir = tapOnStretch ? outward : -outward;
+    let x = at;
+    for (let guard = 0; guard <= taps.length; guard++) {
+      const hit = taps.find((t) => Math.abs((t.host?.s ?? 0) - x) < clear - 1e-6);
+      if (!hit || !hit.host) break;
+      x = Math.round((hit.host.s + dir * clear) * 1000) / 1000;
+      notes.push(
+        `The ${end === "from" ? "start" : "end"} of the stretch at ${lengthText(at, units)} was on the ${runLabel(ctx.working, hit)} at ${lengthText(hit.host.s, units)}; it moved to ${lengthText(x, units)}, ${tapOnStretch ? "taking the tap onto the new, larger size" : "leaving the tap on the larger main"}`,
+      );
+    }
+    return x;
+  };
+  const f = from > tol ? snap(from, "from") : from;
+  const t = to < total - tol ? snap(to, "to") : to;
+  if (t - f <= tol) {
+    refuse(
+      "outside_host",
+      `The stretch ${lengthText(from, units)} to ${lengthText(to, units)} of the ${runLabel(ctx.working, seg)} is all on a tap; resize from or to a point at least ${lengthText(clear, units, { round: "up" })} clear of it`,
+      [seg.id, ...taps.map((b) => b.id)],
+    );
+  }
+  return { from: Math.max(0, f), to: Math.min(total, t), notes };
+}
+
 function splitRun(model: ModelState, cmd: Extract<StretchCommand, { type: "split_run" }>): ExecuteResult {
   const ctx = newCtx(model, cmd.idPrefix);
   const seg = segment(ctx, cmd.segmentId);
@@ -278,6 +360,27 @@ function insertTransition(ctx: Ctx, seg: RunSegment, end: "start" | "end", outsi
   return f;
 }
 
+/**
+ * `retypeEnd`: the part must be joined to an end of a piece being resized.
+ * It takes the new type in the working copy (the shared `set_part_type`
+ * step), so the end check below sees its new connector.
+ */
+function retypeEndPart(ctx: Ctx, stretch: ReadonlySet<ElementId>, ask: NonNullable<Extract<StretchCommand, { type: "resize_stretch" }>["retypeEnd"]>): { part: PartInstance; note: string | null } {
+  const el = current(ctx, asElementId(ask.partId));
+  if (el.kind !== "part") refuse("wrong_kind", `${ask.partId} isn't a placed part; retypeEnd names the part at the end of the run`, [el.id]);
+  const joined = [...stretch].some((id) => {
+    const seg = ctx.working[id];
+    return seg?.kind === "run_segment" && (seg.links.start?.elementId === el.id || seg.links.end?.elementId === el.id);
+  });
+  if (!joined) refuse("invalid_value", `${partLabelOf(ctx.working, el)} isn't joined to a piece being resized; include the straight piece that ends on it`, [el.id, ...stretch]);
+  const touch = (id: ElementId) => void ctx.touched.add(id);
+  const type = partTypeFor(ctx.reader, ctx.working, touch, ask, "use");
+  const changed = retypeParts(ctx.reader, ctx.working, touch, [el], type);
+  const part = ctx.working[el.id];
+  if (part?.kind !== "part") refuse("element_not_found", `${ask.partId} does not exist`, [el.id]);
+  return { part, note: changed.length > 0 ? `Changed ${partLabelOf(ctx.working, part)} to ${type.definition.familyName}, ${type.definition.typeName}` : null };
+}
+
 /** A possible slide beats any shortfall. When neither layout fits, compare the missing straight pipe. */
 function noWorseThanBefore(before: HostedSlidePlan, plan: HostedSlidePlan): boolean {
   if (!before.ok) return plan.ok || plan.needMm - plan.haveMm <= before.needMm - before.haveMm + 0.5;
@@ -300,11 +403,14 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
     const seg = segment(ctx, ids[0] ?? "");
     if (seg.links.end) ctx.reader.get(seg.links.end.elementId);
     const total = len3(sub3(seg.end, seg.start));
-    const from = cmd.fromMm ?? 0;
-    const to = cmd.toMm ?? total;
-    if (to <= from) refuse("invalid_value", `The stretch has to end after it starts (${lengthText(from, unitSystemOf(model))} to ${lengthText(to, unitSystemOf(model))})`, [seg.id]);
-    let stretch = seg;
+    const askedFrom = cmd.fromMm ?? 0;
+    const askedTo = cmd.toMm ?? total;
+    if (askedTo <= askedFrom) refuse("invalid_value", `The stretch has to end after it starts (${lengthText(askedFrom, unitSystemOf(model))} to ${lengthText(askedTo, unitSystemOf(model))})`, [seg.id]);
     const tol = model.settings.connectorToleranceMm;
+    const snapped = clearOfTakeoffs(ctx, seg, askedFrom, askedTo, size, total, tol);
+    const { from, to } = snapped;
+    summary.push(...snapped.notes);
+    let stretch = seg;
     if (from > tol) stretch = splitAt(ctx, stretch, from).tail;
     if (to < total - tol) stretch = splitAt(ctx, stretch, to - from).head;
     ids.splice(0, ids.length, stretch.id);
@@ -337,6 +443,9 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
     authored.push({ elementId: seg.id, field: "size", value: size });
   }
   const inStretch = (id: ElementId | undefined) => id !== undefined && stretch.has(id);
+  // The part at the end takes its new type before the ends are judged, so its new connector meets the new size.
+  const retyped = cmd.retypeEnd ? retypeEndPart(ctx, stretch, cmd.retypeEnd) : undefined;
+  if (retyped?.note) summary.push(retyped.note);
 
   let added = 0;
   let dropped = 0;
@@ -370,6 +479,9 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
         const fit = connectorRunFit(conn.connector, size);
         if (fit === "direct") continue;
         if (typeof fit === "object") refuse("profile_incompatible", fit.refused, [seg.id, other.id]);
+        if (retyped?.part.id === other.id) {
+          refuse("profile_incompatible", `${partLabelOf(ctx.working, other)}'s ${conn.connector.label.toLowerCase()} on ${type.definition.typeName} doesn't fit ${sizeLabel(size)}; pick a type whose ${conn.connector.label.toLowerCase()} takes ${sizeLabel(size)}, or resize without retypeEnd to place a transition`, [seg.id, other.id]);
+        }
         const f = insertTransition(ctx, seg, end, old, size, cmd.transition);
         added += 1;
         if (f.family) transitionFamilies.add(f.family);

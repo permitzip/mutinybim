@@ -146,6 +146,8 @@ export interface ImportPort {
    * unit (the reader converts). A rule keeps the ones the connector schema takes. Absent or null: the file gives none.
    */
   readonly rated?: Readonly<Record<string, number>> | null;
+  /** Public connector inputs mapped by the reader, keyed exactly as in the connector schema. */
+  readonly values?: Readonly<Record<string, ParamValue>>;
 }
 
 /** A port's opening: a rectangle (its width and height) or a circle (its diameter), mm. */
@@ -332,6 +334,13 @@ export interface ImportGroupLink {
   readonly sourcePort: string | null;
   /** The numbered positions it takes on that member. Empty: none, or the file doesn't say. */
   readonly positions: readonly number[];
+  /**
+   * Which connector of each member it serves, by the member's `sourceId`, in the source model's own words (a
+   * connector id). Absent: the file doesn't say; a member with one connector of the link's kind needs none.
+   */
+  readonly memberConnectors?: Readonly<Record<string, string>>;
+  /** The same, as the id of the member's port in the file (`ImportPort.id`): preferred, since a port's connector id is made on import. Absent: the file doesn't say. */
+  readonly memberPorts?: Readonly<Record<string, string>>;
 }
 
 /** A group in the file (an IFC distribution system, a zone): what it is, in the file's own words, and what it holds. */
@@ -486,6 +495,8 @@ export interface IfcImportPlan {
   readonly records: readonly BimElement[];
   /** Source ids that converted, by the element id they became. */
   readonly converted: ReadonlyMap<string, ElementId>;
+  /** Source ids that stayed linked, by the first reason the planner gave. Only when collectLinkedReasons is requested. */
+  readonly linked?: ReadonlyMap<string, string>;
   readonly report: IfcImportReport;
   /** Candidate receipt for the lander. A converted candidate is not yet a landed object. */
   readonly objectEvidence?: ImportObjectEvidence;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalJson, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import type { ModelSlice, ScriptOutput } from "@permitzip/bim-script";
+import { landingOf, type ModelSlice, type ScriptOutput } from "@permitzip/bim-script";
 import { scriptApprovalTier, type ScriptApprovalTier, type ScriptChangeSummary } from "./tier";
 
 /**
@@ -35,12 +35,22 @@ export function partTypesChange(output: Extract<ScriptOutput, { kind: "part_type
   return { summary, tier: scriptApprovalTier(summary), changedIds: [] };
 }
 
+/** Why every branch close asks the person: a closed branch becomes read-only and a script can't reopen it. */
+export const BRANCH_CLOSE_APPROVAL_REASON = "Closing a branch makes it read-only for everyone and a script can't reopen it, so it requires approval each time. Its history is kept.";
+
+/** #1339: every branch-to-branch merge is approved by a person, each time. */
+export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into another requires approval each time.";
+
 export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
   const tier: ScriptApprovalTier =
     output.branchAction.action === "propose_merge"
       ? { tier: "ask_every_time", reasons: ["Proposing a merge to Main requires approval each time."] }
-      : { tier: "session_allowed" };
+      : output.branchAction.action === "close"
+        ? { tier: "ask_every_time", reasons: [BRANCH_CLOSE_APPROVAL_REASON] }
+        : output.branchAction.action === "merge_into"
+          ? { tier: "ask_every_time", reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] }
+          : { tier: "session_allowed" };
   return { summary, tier, changedIds: [] };
 }
 
@@ -59,7 +69,8 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
     const changed = new Set<string>();
     const previewCtx = { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" as const } };
     for (const batch of output.batches) {
-      const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, batch, previewCtx));
+      const landing = landingOf(batch, previewCtx, slice.undo);
+      const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, landing.command, landing.context));
       if (!applied.ok) return { refused: applied.error.message, kernel_code: applied.error.code, element_ids: [...applied.error.elementIds] };
       for (const id of applied.changedIds) changed.add(id);
       for (const id of applied.removedIds) changed.add(id);

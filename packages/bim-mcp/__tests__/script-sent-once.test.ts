@@ -81,6 +81,63 @@ describe("script-sent-once", () => {
   const levelNine = async (modelId = "demo") => (await models.head(modelId))?.elements["level-9"];
   const argsOf = (preview: Body) => (preview.apply_with as { args: Body }).args;
 
+  it("keeps linked-model render opt-outs out of the script slice and reports missing 3D context", async () => {
+    const provider = jest.fn(async () => ({ sources: [], note: "Link index unavailable." }));
+    const render = async (host: BimToolHost, linkedModels?: boolean) => {
+      const c = await connect(host);
+      try {
+        const source = SOURCE.replace("run(ctx) {}", `run(ctx) {
+          const id = documents.view3d(ctx, { name: "Iso" });
+          documents.renderView(ctx, id, ${linkedModels === false ? "{ linkedModels: false }" : "{}"});
+        }`).replace("{ defineScript }", "{ defineScript, documents }");
+        const output = {
+          ...OUTPUT, batches: [{ type: "batch_edits", label: "Iso", commands: [{ type: "create_3d_view", viewId: "v-iso", name: "Iso" }] }],
+          renders: [{ kind: "view", targetId: "v-iso", label: "Iso", maxPx: 300, ...(linkedModels === false ? { linkedModels } : {}) }],
+        };
+        fixedRunner.answer = { ok: true, output, bytes: 100, ms: 1 };
+        const result = await c.call("bim_run_script", { model_id: "demo", script: { source, reads: READS } });
+        expect(result.status).toBe("previewed");
+        return result.render_note;
+      } finally {
+        await c.close();
+      }
+    };
+    const host = localHost({ linkedSurfaces: provider });
+    const off = await render(host, false);
+    const skipped = provider.mock.calls.length;
+    const unavailable = await render(host);
+    const unsupported = await render(localHost());
+    expect({ skipped, off, unavailable, unsupported }).toEqual({
+      skipped: 0, off: undefined, unavailable: "Link index unavailable.", unsupported: expect.stringContaining("model only"),
+    });
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues a namespace search across functions and recipes through MCP", async () => {
+    const c = await connect(localHost());
+    try {
+      const args = { namespace: "routes", search: "route a drain" };
+      const names: string[] = [];
+      let offset = 0;
+      for (;;) {
+        const raw = await c.callRaw("bim_script_reference", { ...args, offset });
+        expect(Buffer.byteLength(raw)).toBeLessThan(45_000);
+        const page = JSON.parse(raw);
+        expect(page).toMatchObject(args);
+        for (const item of [...page.functions, ...(page.recipes ?? [])]) names.push(item.name);
+        if (page.next_offset === undefined) break;
+        expect(page.next_offset).toBeGreaterThan(offset);
+        offset = page.next_offset;
+      }
+      expect(names).toContain("routes.along");
+      expect(names).toContain("Grade a vent header back to its stack");
+      expect(new Set(names).size).toBe(names.length);
+      expect(await c.callRaw("bim_script_reference", { offset: 1 })).toContain("only with a namespace");
+    } finally {
+      await c.close();
+    }
+  });
+
   it("a preview doesn't send the script back; apply_with.args names it by id and lands with what the preview ran with", async () => {
     const c = await connect(localHost());
     const preview = await c.call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: READS }, values: { height: 3 } });
