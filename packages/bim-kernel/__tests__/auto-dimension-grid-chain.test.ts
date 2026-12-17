@@ -124,7 +124,7 @@ describe("grid-line chains sit inside the bubbles", () => {
     const view = viewOf(m.head);
     expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", side: "top", at: { x: 0, y: 0 } })).toMatch(/side or a point/);
     expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", side: "left", direction: "horizontal" })).toMatch(/can't sit on the left/);
-    expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", at: { x: 0, y: TOP / 2 } })).toMatch(/reaches at most 200 mm/);
+    expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", at: { x: 0, y: TOP / 2 } })).toMatch(/reaches at most 7 7\/8"/);
   });
 
   it("a chain that is not all grid lines, with no side or point, still runs through the centrelines", () => {

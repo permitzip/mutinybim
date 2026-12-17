@@ -1,5 +1,6 @@
 import type { BatchCommand } from "../commands/batch";
 import type { ViewCommand } from "../commands/views";
+import { paperLengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { modelToPaper, turnedFrame, viewCropAndWindow, viewScale } from "../drawing/views";
 import { viewRotationDeg } from "../drawing/north";
@@ -171,18 +172,18 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
   }
   const first = points[0] as Vec2;
   const offsetMm = roundMm(chainLine - dot(n, paper(first)));
-  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm);
+  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm, unitSystemOf(model));
   const steps: ViewCommand[] = [chainItem(opts.idPrefix, viewId, direction, points, refs, offsetMm)];
   if (opts.overall) {
-    const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, overallLine);
+    const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, overallLine, unitSystemOf(model));
     if (typeof overall === "string") return overall;
     steps.push(overall);
   }
   return steps;
 }
 
-function reachWords(offsetMm: number): string {
-  return `The string would sit ${Math.round(Math.abs(offsetMm))} mm of paper from the elements' ends; a dimension reaches at most ${MAX_OFFSET_MM} mm. Pick a point (at) nearer the elements, or a side.`;
+function reachWords(offsetMm: number, units: UnitSystem): string {
+  return `The string would sit ${paperLengthText(Math.abs(offsetMm), units)} of paper from the elements' ends; a dimension reaches at most ${paperLengthText(MAX_OFFSET_MM, units)}. Pick a point (at) nearer the elements, or a side.`;
 }
 
 function chainItem(idPrefix: string, viewId: string, direction: "horizontal" | "vertical", points: readonly Vec2[], refs: readonly AnchorRef[], offsetMm: number): ViewCommand {
@@ -191,7 +192,7 @@ function chainItem(idPrefix: string, viewId: string, direction: "horizontal" | "
 }
 
 /** First to last along the string, one dimension; `line` is where it sits along the normal on paper. */
-function overallItem(idPrefix: string, viewId: string, direction: "horizontal" | "vertical", points: readonly Vec2[], refs: readonly AnchorRef[], paper: (p: Vec2) => Vec2, line: number): ViewCommand | string {
+function overallItem(idPrefix: string, viewId: string, direction: "horizontal" | "vertical", points: readonly Vec2[], refs: readonly AnchorRef[], paper: (p: Vec2) => Vec2, line: number, units: UnitSystem): ViewCommand | string {
   const axis = direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
   const order = points.map((p, i) => ({ i, along: dot(axis, paper(p)) })).sort((a, b) => a.along - b.along);
   const lo = order[0];
@@ -200,7 +201,7 @@ function overallItem(idPrefix: string, viewId: string, direction: "horizontal" |
   const a = points[lo.i] as Vec2;
   const b = points[hi.i] as Vec2;
   const offsetMm = roundMm(line - dot(normalOf(direction), paper(a)));
-  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm);
+  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm, units);
   const dim: DimSpec = { kind: "linear", direction, refs: [refs[lo.i] as AnchorRef, refs[hi.i] as AnchorRef], offsetMm };
   return { type: "add_drawing_item", itemId: `${idPrefix}-overall`.slice(0, 200), ownerId: viewId, shape: "dimension", points: [a, b], dim };
 }
