@@ -354,6 +354,22 @@ describe("script-sent-once", () => {
     expect(compactReferenceHints(index, ["frame"], () => undefined, size).tasks).toEqual(tasks);
   });
 
+  it("keeps growing example lists by using verified recipe tags without redirecting a shared task", () => {
+    const task = "recheck all revisions";
+    const name = "Recheck all revisions after changes";
+    const recipes = [
+      { task, name: "Previous recipe", topics: ["x"] },
+      { task, name, topics: ["x", "wrong", "recheck"] },
+    ];
+    const resolve = (topic: string) => topic === task || topic === "recheck" ? name : "Previous recipe";
+    const examples = Array.from({ length: 12 }, (_, i) => `new-example-${i}`);
+    const index = { examples, tasks: { [task]: name }, kit: ["branches (14): main"] };
+    const short = { ...index, tasks: { [task]: "recheck" } };
+    const limit = JSON.stringify(short).length + 1;
+    expect(compactReferenceHints(index, ["branches"], resolve, limit, recipes)).toEqual(short);
+    expect(index.tasks[task]).toBe(name);
+  });
+
   it("prefers redundant task hints and only compacts tasks resolving to the same recipe", () => {
     const tasks = {
       "floor area": "Floor and room area",

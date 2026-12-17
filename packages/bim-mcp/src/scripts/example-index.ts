@@ -78,13 +78,46 @@ export function compactNamespaceHints<T extends { kit: string[] }>(
   return { ...index, kit };
 }
 
+type RecipeTopics = readonly { readonly name: string; readonly task: string; readonly topics: readonly string[] }[];
+
+/** A task key can already say everything in its value. Use an authored
+ * topic for the lookup in that case, then as a last resort for distinct
+ * names. Never infer a topic by truncating text: tags can collide with
+ * other recipes, commands or functions. */
+function compactRecipeTopics<T extends { tasks: Record<string, string> }>(
+  index: T, recipes: RecipeTopics, resolvesTo: (topic: string) => string | undefined, limit: number, repeatedOnly: boolean,
+): T {
+  let needed = JSON.stringify(index).length - limit + 1;
+  if (needed <= 0 || !recipes.length) return index;
+  const tasks = { ...index.tasks };
+  // Like the task index, take the last recipe for each shared task.
+  const byTask = new Map(recipes.map((recipe) => [recipe.task, recipe]));
+  const hints = Object.entries(tasks).flatMap(([task, current]) => {
+    const recipe = byTask.get(task);
+    if (!recipe || (repeatedOnly && current.toLowerCase() !== task.toLowerCase())) return [];
+    const size = JSON.stringify(current).length;
+    return recipe.topics.flatMap((topic) => {
+      const saving = size - JSON.stringify(topic).length;
+      return saving > 0 ? [{ task, current, topic, saving, name: recipe.name }] : [];
+    });
+  }).sort((a, b) => b.saving - a.saving);
+  for (const { task, current, topic, saving, name } of hints) {
+    if (needed <= 0) break;
+    if (tasks[task] !== current || resolvesTo(topic) !== name) continue;
+    tasks[task] = topic;
+    needed -= saving;
+  }
+  return { ...index, tasks };
+}
+
 /** Repeated words are cheap to omit. Preserve distinct recipe descriptions
  * ahead of namespace examples, which are available by namespace lookup.
  * Use other verified aliases only if the short namespace list still overflows. */
 export function compactReferenceHints<T extends { kit: string[]; tasks: Record<string, string> }>(
   index: T, keys: readonly string[], resolvesTo: (task: string) => string | undefined, limit = REFERENCE_INDEX_LIMIT,
+  recipes: RecipeTopics = [],
 ): T {
-  const concise = compactTaskHints(index, resolvesTo, limit, "redundant");
+  const concise = compactRecipeTopics(compactTaskHints(index, resolvesTo, limit, "redundant"), recipes, resolvesTo, limit, true);
   const short = compactNamespaceHints(concise, keys, limit);
-  return compactTaskHints(short, resolvesTo, limit);
+  return compactRecipeTopics(compactTaskHints(short, resolvesTo, limit), recipes, resolvesTo, limit, false);
 }
