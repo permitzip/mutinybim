@@ -46,8 +46,8 @@ const report = <T>(output: ScriptOutput, label: string): T => {
   return row.value as T;
 };
 
-type Finding = ClashReport["findings"][number];
-const brief = (r: ClashReport) => r.findings.map((f: Finding) => `${f.rule}: ${f.message}`).sort();
+type Finding = NonNullable<ClashReport["findings"]>[number];
+const brief = (r: ClashReport) => (r.findings ?? []).map((f: Finding) => `${f.rule}: ${f.message}`).sort();
 
 /** Builds a frame with `build`, then reports the structure check (and any other spec) on it. */
 async function check(build: (ctx: ScriptContext, l: { l1: string; l2: string; l3: string }) => void, extra: Record<string, Parameters<typeof checks.clashReport>[1]> = {}) {
@@ -79,7 +79,7 @@ describe("#1226 structure against structure: the precast bay example", () => {
       "struct.member_clash: B-1 and C-5 overlap 1'-4\", away from either one's end: not a joint",
     ]);
     // Each finding names its members and carries a marker point at the joint.
-    const seat = before.findings.find((f: Finding) => f.message.includes("IT-1"));
+    const seat = before.findings?.find((f: Finding) => f.message.includes("IT-1"));
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
     const rules = report<{ id: string; parameters: string[] }[]>(output, "The rules and their settings");
@@ -200,7 +200,7 @@ describe("#1226 struct.bearing_length", () => {
       "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it",
       "struct.bearing_length: B-2 bears on nothing at its end: no seat, no member it frames into, no column under it",
     ]);
-    expect(result().findings.find((f: Finding) => f.message.startsWith("B-2"))?.severity).toBe("warning");
+    expect(result().findings?.find((f: Finding) => f.message.startsWith("B-2"))?.severity).toBe("warning");
   });
 
   it("a rolled steel filler framed into a girder's web is a connection, not a seat, unless check_steel asks", async () => {
@@ -223,7 +223,7 @@ describe("#1226 struct.bearing_length", () => {
       },
     });
     const { output } = await exec(empty(), script);
-    expect(report<ClashReport>(output, "steel").findings.map((f: Finding) => f.message)).toEqual(expect.arrayContaining([expect.stringMatching(/^B-1 bears .* on G-1 at its start/)]));
+    expect(report<ClashReport>(output, "steel").findings?.map((f: Finding) => f.message)).toEqual(expect.arrayContaining([expect.stringMatching(/^B-1 bears .* on G-1 at its start/)]));
   });
 
   it("a partial read without the supports is refused in words that say what to add", async () => {
