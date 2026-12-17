@@ -1962,6 +1962,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - byMm?: number
 - toFittingId?: string
 - closeWith?: "auto"|"elbow"|"cap"
+- cap?: boolean
 
 ## undemolish_elements
 
