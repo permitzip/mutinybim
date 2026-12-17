@@ -1684,6 +1684,8 @@ export interface BranchCheckoutSpec { readonly target: string }
 export interface BranchProposeMergeSpec { readonly summary?: string }
 export interface BranchRebaseResolution { readonly elementId: string; readonly field?: string; readonly choose: "ours" | "theirs" | "custom"; readonly value?: unknown }
 export interface BranchRebaseFromMainSpec { readonly summary?: string; readonly resolutions?: readonly BranchRebaseResolution[] }
+/** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
+export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
 export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor }
 export interface CostReport {
   readonly id: string; readonly revision: string; readonly kind: "approved_budget" | "detail_estimate";
