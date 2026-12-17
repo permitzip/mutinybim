@@ -45,7 +45,7 @@ type View = keyof typeof views
 type Point = [number, number, number]
 const faces = { '+X': 'Front', '−X': 'Back', '+Y': 'Left', '−Y': 'Right', '+Z': 'Top', '−Z': 'Bottom' }
 type Tab = typeof tabs[number]
-type Change = (patch: Partial<Definition>) => void
+type Change = (patch: Partial<Definition>, replacement?: Definition) => void
 const field = 'h-8 min-w-0 w-full rounded-md border bg-background px-2 text-xs text-foreground tabular-nums outline-none focus:border-ring focus:ring-2 focus:ring-ring/25'
 const pair = 'grid grid-cols-2 gap-2'
 const triple = 'grid grid-cols-3 gap-2'
