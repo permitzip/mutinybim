@@ -33,16 +33,17 @@ export function showcaseTypicalFloorUnit(model: ModelState): readonly Command[] 
   if (!type) throw new Error(`showcase: missing built-in part type ${DIFFUSER}`);
   const typeIn = model.elements[DIFFUSER] ? {} : { partType: type.definition };
   const trunk = { shape: "rect" as const, width: 14 * IN, height: 10 * IN };
+  // Bare sheet metal: the copy is about links and heights, and a wrap on fittings has no IFC body yet (export-score ratchet).
   return [
-    { type: "route_run", idPrefix: TYPICAL_FLOOR_MAIN, levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, points: [at(-10, 0), at(0, 0)] },
+    { type: "route_run", idPrefix: TYPICAL_FLOOR_MAIN, levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [at(-10, 0), at(0, 0)] },
     { type: "place_part", partId: "m205-sd-1b-1", typeId: DIFFUSER, ...typeIn, levelId: "L1", position: at(20, 0), offsetMm: Math.round(8 * FT), mark: "1B-SD-1" },
     { type: "place_part", partId: "m205-sd-1b-2", typeId: DIFFUSER, levelId: "L1", position: at(10, 4), offsetMm: Math.round(8 * FT), mark: "1B-SD-2" },
     {
-      type: "route_run", idPrefix: "m205-sa-1b-trunk", levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, points: [],
+      type: "route_run", idPrefix: "m205-sa-1b-trunk", levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [],
       from: { kind: "run_end", elementId: `${TYPICAL_FLOOR_MAIN}-s1`, port: "end" }, to: { kind: "part", partId: "m205-sd-1b-1", connectorId: "neck" },
     },
     {
-      type: "route_run", idPrefix: "m205-sa-1b-br", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 8 * IN }, elevationMm: Math.round(10 * FT), system,
+      type: "route_run", idPrefix: "m205-sa-1b-br", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 8 * IN }, elevationMm: Math.round(10 * FT), system, insulation: null,
       points: [at(8, 0), at(8, 4)], from: { kind: "run_branch", segmentId: "m205-sa-1b-trunk-s1" }, to: { kind: "part", partId: "m205-sd-1b-2", connectorId: "neck" },
     },
     { type: "create_ceiling", ceilings: [{ ceilingId: "m205-soffit-1b-1", levelId: "L1", form: "soffit", heightMm: Math.round(9 * FT), outline: [at(0, -2), at(22, -2), at(22, 2), at(0, 2)] }] },
