@@ -253,7 +253,7 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
             const to = rewire(src.id, connector, link);
             if (to) nextLinks[connector] = to;
           }
-          if (host) detached.push({ copyId: newId, field: "host", was: "elementId" in host ? host.elementId : "globalId" in host ? host.globalId : host.kind });
+          if (host) detached.push({ copyId: newId, field: "host", was: ("elementId" in host && host.elementId) || ("globalId" in host && host.globalId) || host.kind });
           if (planeId) detached.push({ copyId: newId, field: "planeId", was: planeId });
           records.push({ ...rest, ...fresh, values, mark: mark(src.mark), ...(Object.keys(nextLinks).length > 0 ? { links: nextLinks } : {}) } as PartInstance);
           break;
