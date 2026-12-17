@@ -1274,7 +1274,8 @@ function shorterTurnFinder(fitSystem: MepSystem, domain: RunSegment["domain"], s
       const before: RunIssue[] = [];
       routingIssues(elements, f, settings, before);
       for (const { family: fam, params, lastResort } of tries) {
-        if (!params && fam.id === f.family) continue;
+        // An override can be longer than the same family's default. Deduplicate
+        // by the resolved choice below so that default stays available.
         let made: RunFitting;
         try {
           const choice = chooseFitting({ ...fitSystem, fittingDefaults: { ...(fitSystem.fittingDefaults ?? {}), [slot]: { family: fam.id, ...(params ? { params } : {}) } } }, ELBOW, domain, sizes, f.angleDeg, undefined, orientation);

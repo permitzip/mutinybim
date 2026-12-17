@@ -89,6 +89,24 @@ describe("a short duct leg suggests the gentlest elbow that fits, an unvaned mit
     ]);
   });
 
+  it("only suggests steps with parameter values a route override would accept", () => {
+    const gored = DUCT_FITTING_FAMILY_ROWS.find((r) => r.family.id === "duct.elbow.gored");
+    if (!gored) throw new Error("gored elbow row");
+    expect(fittingFamilyRowProblems([{ ...gored, shortLegSteps: [{ r_over_w: NaN }, { gores: 3 }] }])).toEqual([
+      "fitting family duct.elbow.gored: short-leg step r_over_w = NaN is outside what the family takes",
+      "fitting family duct.elbow.gored: short-leg step gores = 3 is outside what the family takes",
+    ]);
+    expect(fittingFamilyRowProblems([{ ...gored, shortLegSteps: [{ gores: "3" }] }])).toEqual([]);
+  });
+
+  it("a longer override can go back to the same family's default before trying tighter steps", () => {
+    const family = "duct.elbow.radius";
+    const oversized = jog(RECT14X10, 29, { elbow_rect: { family, params: { r_over_w: 1.5 } } });
+    expect(refusal(m, oversized)).toContain("fittings.elbow_rect = duct.elbow.radius (Smooth radius elbow) leaves room.");
+    const retried = commit(m, jog(RECT14X10, 29, { elbow_rect: { family } }));
+    expect(elbows(retried.model).map((f) => f.params?.r_over_w)).toEqual([1, 1]);
+  });
+
   it("round: a 24 in. leg on two r/D 1.5 gored elbows names a smooth elbow at r/D 1, not a mitred one, and that route fits", () => {
     expect(refusal(m, jog(ROUND10, 24))).toBe(
       `Leg 2 is 2'-0" long, but the two elbows there need 2'-6" (Gored round elbow). Move the point or pick a shorter fitting: fittings.elbow_round = { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } (Smooth round elbow) leaves room.`,

@@ -5,6 +5,7 @@ import { firstPartyStoredOwner } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
 import { packNotLoadedMessage, packScopeEpoch, packSetReadsRecorded, type PackSet } from "../packs/set";
 import type { FittingFamily } from "../routing/fittings/library";
+import { fittingValueIssue } from "../routing/fittings/parameter-value";
 import type { FittingChoice, FittingSlot, FittingType, RunDomain, RunSize } from "../routing/types";
 
 /**
@@ -146,7 +147,7 @@ function shortLegStepProblems(family: FittingFamily, step: Readonly<Record<strin
   for (const [key, value] of Object.entries(step)) {
     const spec = family.params.find((p) => p.key === key);
     if (!spec) out.push(`fitting family ${family.id}: short-leg step names ${key}, which the family doesn't have`);
-    else if (spec.kind === "number" ? typeof value !== "number" || value < spec.min || value > spec.max : !spec.options.includes(String(value))) {
+    else if (fittingValueIssue(spec, value)) {
       out.push(`fitting family ${family.id}: short-leg step ${key} = ${value} is outside what the family takes`);
     }
   }

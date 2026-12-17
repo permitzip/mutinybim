@@ -1,4 +1,5 @@
 import type { SystemKind } from "../../parts";
+import { fittingValueIssue } from "./parameter-value";
 import { packFittingDefault, packFittingFamilies, packFittingFamily, packFittingFamilyRow, type FittingFitContext } from "../../registry/fitting-family-point";
 import { activePackSet } from "../../packs/scope";
 import { isGravity } from "../pipe/design";
@@ -211,12 +212,8 @@ export function paramIssue(family: FittingFamily, params: Readonly<Record<string
     if (family.pipe && key === PIPE_JOINT_END_TYPE_PARAM && typeof v === "string") continue;
     const p = family.params.find((q) => q.key === key);
     if (!p) return `${family.name} has no parameter ${key}`;
-    if (p.kind === "number") {
-      if (typeof v !== "number" || !Number.isFinite(v)) return `${p.label} has to be a number`;
-      if (v < p.min || v > p.max) return `${p.label} has to be between ${p.min} and ${p.max}`;
-    } else if (typeof v !== "string" || !p.options.includes(v)) {
-      return `${p.label} is one of ${p.options.join(", ")}`;
-    }
+    const problem = fittingValueIssue(p, v);
+    if (problem) return problem;
   }
   return null;
 }
