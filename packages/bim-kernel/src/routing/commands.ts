@@ -1277,7 +1277,7 @@ function shorterTurnFinder(fitSystem: MepSystem, domain: RunSegment["domain"], s
 }
 
 /**
- * "Leg 3 is 0'-6 1/8" long, but the elbow (Smooth radius elbow) and transition there need 1'-3 1/4". Move the point or pick
+ * "Leg 3 is 0'-6 1/8" long, but the elbow and transition there need 1'-3 1/4" (Smooth radius elbow and Rectangular-to-round transition). Move the point or pick
  * a shorter fitting." — naming the family whose take-out it used and, when one fits, the shorter family and the slot to
  * name it in — or null when it fits.
  */
@@ -1299,7 +1299,7 @@ function legTooShort(elements: Readonly<Record<string, BimElement>>, seg: RunSeg
   const used = names.length > 0 ? ` (${names.join(" and ")})` : "";
   const swap = shorter?.(elements, seg);
   const hint = swap && swap.length > 0 ? `: ${swap.map((o) => `fittings.${o.slot} = ${o.family} (${familyWords(o.family) ?? o.family})`).join(" and ")} ${swap.length > 1 ? "leave" : "leaves"} room` : "";
-  return `Leg ${i + 1} is ${lengthText(need + piece.lengthMm, units)} long, but the ${what} there${used} ${words.length > 1 ? "need" : "needs"} ${lengthText(need, units, { round: "up" })}. Move the point or pick a shorter fitting${hint}.`;
+  return `Leg ${i + 1} is ${lengthText(need + piece.lengthMm, units)} long, but the ${what} there ${words.length > 1 ? "need" : "needs"} ${lengthText(need, units, { round: "up" })}${used}. Move the point or pick a shorter fitting${hint}.`;
 }
 
 /** Null when a segment's straight piece is long enough for the fittings at its ends; else the reason, starting with a verb. */

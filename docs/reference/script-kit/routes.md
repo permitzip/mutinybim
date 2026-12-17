@@ -1502,7 +1502,7 @@ export default defineScript({
 The `fittings` slots a route of `domain` on a system of `systemKind` fills, so `routes.along`, `routes.branch` and `routes.drop` name one the kernel will use. Duct and conduit: `elbow_rect`, `elbow_round`, `elbow_oval`, transitions, branches, `cap`, `offset`. Pressure pipe (water, gas, vent): `pipe_elbow_90`, `pipe_elbow_45`, `pipe_tee`, `pipe_reducer`, `pipe_cap`. A gravity drain picks each turn by how the flow changes direction: `drain_turn_vh` (a vertical drop turning level, the closet bend under a water closet), `drain_turn_hv`, `drain_turn_hh`, `drain_turn_45`, then `drain_branch_hv`, `drain_branch_hh`, `pipe_reducer`, `pipe_cap`. A route naming any other slot is refused with this list rather than ignored. On a drain `pipe_elbow_90` / `pipe_elbow_45` still name one family for every turn it is made for.
 
 ```ts
-fittingSlots(ctx: ScriptContext, spec: { domain: RunDomain; systemKind: string }): readonly FittingSlot[]
+fittingSlots(ctx: ScriptContext, spec: { domain: "duct" | "pipe" | "conduit" | "profile"; systemKind: string }): readonly string[]
 ```
 
 Topics: fittings, fittings slot, slot, elbow slot, drain_turn_vh, drain_turn_hh, pipe_elbow_90, elbow_round, elbow_pipe, closet bend, water closet, take-out, which key

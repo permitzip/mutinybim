@@ -71,7 +71,7 @@ describe("#1253 a closet bend shortens the leg under a water closet", () => {
 
   it("a 16\" leg is refused with two long sweeps, naming the family and the shorter one that fits", () => {
     expect(refusal(m, closetLeg(16))).toBe(
-      `Leg 2 is 1'-4" long, but the two elbows there (1/4 bend, long sweep) need 1'-8 13/16". Move the point or pick a shorter fitting: fittings.drain_turn_vh = dwv.quarter_bend_short_sweep (1/4 bend, short sweep) leaves room.`,
+      `Leg 2 is 1'-4" long, but the two elbows there need 1'-8 13/16" (1/4 bend, long sweep). Move the point or pick a shorter fitting: fittings.drain_turn_vh = dwv.quarter_bend_short_sweep (1/4 bend, short sweep) leaves room.`,
     );
   });
 
@@ -96,7 +96,7 @@ describe("#1253 a closet bend shortens the leg under a water closet", () => {
 
   it("the leg check uses the named family's take-out, and names it, when it still doesn't fit", () => {
     expect(refusal(m, closetLeg(13, { drain_turn_vh: { family: "dwv.closet_bend" } }))).toBe(
-      `Leg 2 is 1'-1" long, but the two elbows there (Closet bend and 1/4 bend, long sweep) need 1'-1 15/16". Move the point or pick a shorter fitting.`,
+      `Leg 2 is 1'-1" long, but the two elbows there need 1'-1 15/16" (Closet bend and 1/4 bend, long sweep). Move the point or pick a shorter fitting.`,
     );
   });
 
