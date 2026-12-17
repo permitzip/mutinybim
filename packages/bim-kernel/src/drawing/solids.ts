@@ -1,4 +1,5 @@
 import type { ViewCategory } from "../documents";
+import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
@@ -120,9 +121,10 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
 /**
  * The element as a solid, or null when it has no body (annotations,
  * documents, systems). `floorMm` places legacy elements that carry no level
- * elevation (the drawing view's level).
+ * elevation (the drawing view's level). Contact measurements require stated
+ * rectangular member dimensions, while views can use a display placeholder.
  */
-export function elementSolid(model: ModelState, el: BimElement, floorMm: number): ElementSolid | null {
+export function elementSolid(model: ModelState, el: BimElement, floorMm: number, options?: { readonly requireStatedBeamSize?: boolean }): ElementSolid | null {
   const byClass = hasClassSolids() ? classSolidsOf(el, { elements: model.elements, floorMm }, activeClassRegistry()) : null;
   if (byClass) return solidOfParts(el.id, byClass);
   const face = kindRowOf(el.kind)?.solid;
@@ -291,6 +293,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number)
       };
     }
     case "beam": {
+      if (options?.requireStatedBeamSize && !statedBeamDimensions(model.elements, el)) return null;
       const block = rectangularBeamPrism(el, { elements: model.elements, floorMm });
       if (!block) return null;
       const piece = prism(block.outline, block.z0, block.z1, block.tilt0, block.tilt1);

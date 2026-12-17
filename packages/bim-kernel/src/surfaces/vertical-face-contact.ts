@@ -94,7 +94,7 @@ function caps(model: ModelState, el: BimElement, side: "r0" | "r1"): Patch[] | n
       if (el.kind === "column" && (p.start.x !== p.end.x || p.start.y !== p.end.y)) return null;
     } else if (p && (el.kind === "beam" || p.kind !== "point")) return null;
   }
-  const solid = elementSolid(model, el, level.elevationMm);
+  const solid = elementSolid(model, el, level.elevationMm, { requireStatedBeamSize: true });
   if (!solid?.pieces.length || solid.mesh || solid.centerline) return null;
   const faces: Patch[] = [];
   for (const piece of solid.pieces) {

@@ -56,6 +56,20 @@ describe("explicit column head contact (#984)", () => {
     expect(evaluateClashes(m.head, { types: ["hard"] })).toEqual([]);
   });
 
+  it("cannot prove contact with the 200 × 400 mm display placeholder of an unsized beam", () => {
+    const m = post();
+    m.ok({ type: "update_level", levelId: "L2", elevationMm: 1400 });
+    const placement = { kind: "line", start: { x: 0, y: -500 }, end: { x: 0, y: 500 } };
+    m.ok({ type: "create_element", kind: "beam", elementId: "rafter", levelId: "L2", placement });
+    m.ok(mark);
+    expect(measure(m.head)).toBeNull();
+    expect(inspect(m.head)).toMatchObject([{ subject: "joint/unknown" }]);
+    m.ok({ type: "create_element_type", typeId: "rect", name: "200 × 400", forKinds: ["beam"], size: { widthMm: 200, depthMm: 400 } });
+    m.ok({ type: "set_element_type", elementIds: ["rafter"], typeId: "rect" });
+    expect(measure(m.head)?.coverage).toBe("full");
+    expect(inspect(m.head)).toEqual([]);
+  });
+
   it("checks a native beam using its section underside and follows cross-level edits", () => {
     const m = post();
     const line = { kind: "line", start: { x: 0, y: -500 }, end: { x: 0, y: 500 } };
