@@ -31,3 +31,23 @@ it("rounds authored lighting and equipment densities once, at the printed SI pre
   expect(row).toContain("| 4.0 [Mdl] | 4.5 [Mdl] |");
   expect(renderLoadAssumptionsTable({ elements: edited.model.elements }, whole).text).toContain("| 0.38 [Mdl] | 0.41 [Mdl] |");
 });
+
+it.each([[0.363, "PASS", false], [0.374, "PASS", true], [0.375, "EXCEEDS", false]] as const)(
+  "flags only a software tolerance pass at U = %s without changing the result", (value, status, flagged) => {
+    const edited = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "set_element_values",
+      elementIds: ["type-wall-stucco"],
+      values: { "architecture.thermal_transmittance": value },
+    }));
+    if (!edited.ok) throw new Error(edited.error.message);
+    const rows = extractThermalEnvelopeAndAssumptions(edited.model).assemblies;
+    const wall = rows.find((r) => r.assemblyName.includes("Smooth White Stucco"));
+    expect(wall?.compliance).toBe(status);
+    expect(!!wall?.usedComparisonTolerance).toBe(flagged);
+    for (const unitSystem of ["metric", "imperial"] as const) {
+      const sheet = renderBuildingEnvelopeTable({ ...edited.model, settings: { ...edited.model.settings, unitSystem } }, whole);
+      expect(sheet.text.split("\n").find((line) => line.includes("Smooth White Stucco"))).toContain(flagged ? "PASS* (" : status + " (");
+      expect(sheet.text.includes("* Above the stated limit.")).toBe(flagged);
+    }
+  },
+);

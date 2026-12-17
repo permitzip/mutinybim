@@ -155,6 +155,8 @@ export interface EnvelopeAssemblySummaryRow {
   /** Area-weighted areal heat capacity across mass-bearing layers, J/(m²·K) (0 for massless / glazing / default). */
   readonly heatCapacityJPerM2K: number;
   readonly ashrae901Limit: string;
+  /** The existing comparison passed only because of the software tolerance. */
+  readonly usedComparisonTolerance?: true;
   readonly compliance: EnvelopeComplianceStatus;
 }
 
@@ -578,8 +580,8 @@ function evaluateAshrae901Compliance(
   source: EnvelopeThermalSource,
   limits: Ashrae901ClimateLimits,
   isGlazedDoor: boolean,
+  tol = 0.002,
 ): { readonly limitLabel: string; readonly compliance: EnvelopeComplianceStatus } {
-  const tol = 0.002;
   if (category === "Exterior Wall") {
     const isCurtain = shgc !== undefined;
     if (isCurtain) {
@@ -1098,6 +1100,10 @@ export function extractThermalEnvelopeAndAssumptions(
       const shgc = acc.hasShgc ? roundN(acc.weightedShgcArea / denom, 2) : undefined;
       const visibleTransmittance = acc.hasVt ? roundN(acc.weightedVtArea / denom, 2) : undefined;
       const check = evaluateAshrae901Compliance(acc.category, uIp, shgc, acc.thermalSource, limits, acc.isGlazedDoor);
+      // Compare raw values before rounding the display. A tolerance used by
+      // the software does not establish an allowance in the adopted code.
+      const usedTolerance = check.compliance === "PASS" &&
+        evaluateAshrae901Compliance(acc.category, uIp, shgc, acc.thermalSource, limits, acc.isGlazedDoor, 0).compliance === "EXCEEDS";
       if (check.compliance === "PASS") passCount += 1;
       else if (check.compliance === "EXCEEDS") exceedsCount += 1;
       else if (check.compliance === "DEFAULT") defaultCount += 1;
@@ -1135,6 +1141,7 @@ export function extractThermalEnvelopeAndAssumptions(
         heatCapacityJPerM2K,
         ashrae901Limit: check.limitLabel,
         compliance: check.compliance,
+        ...(usedTolerance ? { usedComparisonTolerance: true as const } : {}),
       };
     })
     .sort((a, b) => {

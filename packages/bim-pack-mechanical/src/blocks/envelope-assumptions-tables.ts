@@ -181,7 +181,7 @@ export function renderBuildingEnvelopeTable(
     const limit = limitText(row.ashrae901Limit);
     const checkCell =
       row.compliance === "PASS"
-        ? `PASS (${limit})`
+        ? `PASS${row.usedComparisonTolerance ? "*" : ""} (${limit})`
         : row.compliance === "EXCEEDS"
           ? `EXCEEDS (${limit})`
           : row.compliance === "DEFAULT"
@@ -227,6 +227,9 @@ export function renderBuildingEnvelopeTable(
     ].join(" | "),
   );
 
+  if (assemblies.some((row) => row.usedComparisonTolerance)) {
+    lines.push("* Above the stated limit. The software comparison used a tolerance. Verify the adopted requirements before issue.");
+  }
   // Cardinal exposure summary line for quick PE review
   const cardinalParts = byOrientation
     .filter((o) => o.orientation === "North" || o.orientation === "East" || o.orientation === "South" || o.orientation === "West")
