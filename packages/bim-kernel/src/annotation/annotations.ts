@@ -1279,7 +1279,7 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
     switch (template) {
       case "duct_size":
       case "pipe_size":
-        // A size tag prints like the run's own drawn label: mm duct sizes on a metric model.
+        // A size tag prints like the run's own drawn label, in the model's units.
         if (el.kind === "run_segment") {
           if (el.flex) return [`${sizeLabel(el.size, unitSystemOf(model))} FLEX`];
           return [`${sizeLabel(el.size, unitSystemOf(model))}${verticalRunTagSuffix(model, el)}`];
