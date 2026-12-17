@@ -158,6 +158,8 @@ export function showcaseAavTrapArmRuns(): readonly Command[] {
 /** The plan, the vent riser diagram and their viewports, with every element of the detail kept to those views. Run after `showcaseAavTrapArmRuns`. */
 export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: readonly string[]): readonly Command[] {
   const groupId = "group-p001-aav";
+  const sideLav = model.elements[AAV_SIDE_LAV];
+  if (sideLav?.kind !== "part") throw new Error("Missing P-001 wall lavatory");
   const elbowValve = model.elements[AAV_ELBOW_VALVE];
   if (elbowValve?.kind !== "part") throw new Error("Missing P-001 valve above the sanitary tee");
   const ids = Object.values(model.elements)
@@ -172,7 +174,14 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       name: "Air admittance valve on a trap arm",
       viewType: "floor_plan",
       crop: { min: pt(X0 - 700, Y - 700), max: pt(X0 + Math.round(6 * FT) + 950, Y + 700) },
-      props: { level: "Level 1", discipline: "plumbing", scale: 25, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+      // Include the 6 in. deep valve branch, but keep the 2 ft deep
+      // building drain and its pipe size out of the lavatory symbol.
+      props: { level: "Level 1", discipline: "plumbing", scale: 25, viewBottomMm: -FT, viewDepthMm: 0, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+    },
+    {
+      type: "add_drawing_item", itemId: "tag-p001-aav-side-lav", ownerId: AAV_VIEW, shape: "tag",
+      points: [pt(sideLav.position.x + 225, sideLav.position.y + 360)],
+      tag: { elementId: sideLav.id, template: "mark", styleId: "tst-mark-clean", leader: false },
     },
     // The automatic mark sits over the branch to the stack. Keep a live mark beside the valve in this plan.
     {

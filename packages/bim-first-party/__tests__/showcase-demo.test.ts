@@ -286,6 +286,10 @@ describe("createShowcaseDemoModel", () => {
     const view = model.elements["view-p001-aav"];
     if (view?.kind !== "view") throw new Error("the P-001 AAV plan was not seeded");
     expect(lav.position.x > view.cropMin.x && lav.position.x < view.cropMax.x).toBe(true);
+    const labels = buildViewScene(model, view.id).scene.primitives.filter((p) => p.kind === "text").map((p) => p.text);
+    expect(labels.filter((label) => label === lav.mark)).toHaveLength(1);
+    // The drain below the floor shares the same plan line. Only the stack's UP/DN mark belongs here.
+    expect(labels.some((text) => /^3"\s*PVC$/.test(text))).toBe(false);
   });
 
   it("shows on P-001 an air admittance valve over a riser's top elbow, made a sanitary tee", () => {
