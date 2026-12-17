@@ -12,12 +12,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import type { ElementId } from "@permitzip/bim-kernel";
+import { asConnectionId, type ElementId } from "@permitzip/bim-kernel";
+import { sliceModel } from "@permitzip/bim-script";
+import { actionReceipt, reviewInput, withActionResult } from "../src/scripts/action-receipt";
 import type { AgentEditResult } from "@permitzip/bim-sync";
 import {
   LOCAL_SCHEMAS,
   MAX_CHANGED_IDS,
   MAX_SUMMARY_LINES,
+  MAX_SUMMARY_LINE_CHARS,
+  text,
   MESSAGE_CHANGED_IDS,
   compactSummary,
   createBimToolServer,
@@ -62,7 +66,7 @@ describe("editResultBody: a large apply answers in a few KB with the true counts
     expect(body).not.toHaveProperty("summaryLineCount");
   });
 
-  it("600 creates and 125 summary lines: ids capped, message short, summary folded, counts true", () => {
+  it("600 creates and distinct step counts: no implied ranges or invented combinations", () => {
     const all = ids(600);
     const summary = ["Site model: 125 steps", ...drewLines(125)];
     const body = editResultBody(saved(all, summary), "demo") as Body;
@@ -82,9 +86,72 @@ describe("editResultBody: a large apply answers in a few KB with the true counts
     expect(message).not.toContain("Drew ");
     expect(message.length).toBeLessThan(600);
 
-    // 125 near-identical step lines fold into one, with the true line count.
+    // All 125 count/level pairs differ. Preserve their exact associations.
     expect(body.summaryLineCount).toBe(126);
-    expect(body.summary).toEqual(["Site model: 125 steps", "Drew 4–38 walls on Level 1–6, closed ×125"]);
+    expect(body.summaryTruncated).toBe(true);
+    expect(body.summary).toEqual([...summary.slice(0, 19), "… and 107 more different lines"]);
+  });
+
+  it("groups only identical text, including numbers with leading zeroes and large integer ids", () => {
+    const distinct = ["01", "1", "9007199254740992", "9007199254740993"].map((id) => `Edited record ${id}`);
+    const many = [...distinct, ...Array<string>(10).fill("Edited record 3")];
+    expect(compactSummary(many)).toEqual([...distinct, "Edited record 3 ×10"]);
+    expect(editResultBody(saved([], many), "demo")).not.toHaveProperty("summaryTruncated");
+  });
+
+  it("does not invent a summary for an empty edit or leak the tail of one long line through the message", () => {
+    for (const summary of [undefined, []]) {
+      const answer = editResultBody(saved([], summary), "demo");
+      expect(answer.message).toBe("Saved as Rev 2. Changed: nothing.");
+      expect(answer).not.toHaveProperty("summaryLineCount");
+    }
+    const prefix = "x".repeat(MAX_SUMMARY_LINE_CHARS - 2);
+    const line = prefix + "🔎";
+    expect(compactSummary([line])).toEqual([line]);
+    for (const n of [1, 12, 13]) {
+      const answer = editResultBody(saved([], Array<string>(n).fill(line + "omitted tail")), "demo") as Body;
+      expect(answer).toMatchObject({ summaryLineCount: n, summaryTruncated: true });
+      expect(JSON.stringify(answer)).not.toContain("omitted tail");
+      expect(answer.message).toContain("truncated");
+      for (const item of answer.summary as string[]) {
+        expect(item.length).toBeLessThanOrEqual(MAX_SUMMARY_LINE_CHARS);
+        expect(item).not.toMatch(/[\ud800-\udbff]…/);
+      }
+      if (n === 13) expect((answer.summary as string[])[0]).toMatch(/… ×13$/);
+    }
+  });
+
+  it("counts distinct ids in first-seen order and keeps the branch, snapshot and open-issue warning", () => {
+    const list = ids(51);
+    const repeated = [...ids(50), ...list];
+    const answer = editResultBody({ status: "saved", revision: 2, changedIds: repeated, rebased: true,
+      savedSnapshot: { modelId: "demo~abc" }, openIssues: [{ code: "prior", message: "Prior issue", elementIds: list }] }, "demo~abc");
+    expect(answer).toMatchObject({ changedIds: ids(50), changedIdCount: 51, changedIdsTruncated: true,
+      model_id: "demo~abc", open_issues: 1, save_receipt: { model_id: "demo~abc", committed_revision: 2 } });
+    expect(answer.message).toContain("41 more (51 in all)");
+    expect(answer.message).toContain("Prior issue");
+    expect(answer.message).toContain("applied on top of newer changes");
+    expect(withRefusalShape({ status: "refused", element_ids: repeated })).toMatchObject({ elementIdCount: 51, element_ids: ids(50) });
+    expect(withRefusalShape(editResultBody({ status: "conflict", message: "Changed", elementIds: repeated, withActor: null,
+      withRevision: 2, latestRevision: 3 }, "demo"))).toMatchObject({ elementIdCount: 51, element_ids: ids(50) });
+  });
+
+  it("preserves reviewed write totals in the receipt without restoring a truncated line", () => {
+    const model = starterModel("demo");
+    const input = reviewInput({ project_id: "local" }, "hash", {}, sliceModel(model, {}));
+    const receipt = actionReceipt(input, { kind: "edits", label: "Test", steps: 1, batches: [] }, "result",
+      { creates: 0, edits: 61, deletes: 51, changedIds: ids(112) }, "staged");
+    const body = editResultBody({ status: "saved", revision: model.revision + 1, rebased: false,
+      changedIds: ids(112), summary: ["x".repeat(400) + "omitted tail"],
+      confirmedWrites: { coverage: "visible-slice", updatedIds: [...ids(61), ...ids(61)], removedIds: ids(112).slice(61),
+        addedConnectionIds: ids(59).map(asConnectionId), removedConnectionIds: ids(112).slice(59).map(asConnectionId),
+        modelSettingsChanged: false } }, "demo");
+    const result = textOf(withActionResult(text(body), receipt));
+    expect(result).not.toContain("omitted tail");
+    expect(JSON.parse(result)).toMatchObject({ summaryTruncated: true, action_receipt: { status: "applied", actual: {
+      writes: { coverage: "visible-slice", updated: { count: 61, ids: ids(30) }, removed: { count: 51, ids: ids(112).slice(61, 91) },
+        added_connections: { count: 59, ids: ids(30) }, removed_connections: { count: 53, ids: ids(112).slice(59, 89) } },
+    } } });
   });
 
   it("a summary of many different lines is capped with a count", () => {
@@ -183,7 +250,9 @@ describe("bim_run_script and bim_apply_output: 600 walls in one step answer in a
       expect(applied.changedIds).toHaveLength(MAX_CHANGED_IDS);
       expect(applied.summary).toEqual([
         "Draw 150 rooms: 150 steps",
-        "Drew 3–5 walls on Level 1, closed ×150",
+        "Drew 3 walls on Level 1, closed ×50",
+        "Drew 4 walls on Level 1, closed ×50",
+        "Drew 5 walls on Level 1, closed ×50",
       ]);
       expect(String(applied.message)).toContain("… and 590 more (600 in all).");
       expect(appliedText.length).toBeLessThan(ANSWER_BUDGET_CHARS);

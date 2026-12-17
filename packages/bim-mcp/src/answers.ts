@@ -35,7 +35,7 @@ export function withRefusalShape(value: unknown): unknown {
   const { elementIds, ...rest } = value;
   const ids = Array.isArray(rest.element_ids) ? rest.element_ids : Array.isArray(elementIds) ? elementIds : [];
   const code = typeof rest.code === "string" ? rest.code : value.status === "conflict" ? "conflict" : "refused";
-  return { ...rest, code, element_ids: ids };
+  return { ...rest, code, ...cappedElementIds(ids) };
 }
 
 /** "Not sent: <why>. Nothing changed." for an edit refused before it reached the model server. */
@@ -50,8 +50,8 @@ export function failure(message: string) {
 /**
  * How much of a large edit an answer echoes. A script that draws a site or a
  * typical floor saves hundreds of elements in one step; the answer names a
- * few and counts the rest, so it never costs an agent's context more than a
- * few KB. Edits within these caps answer exactly as before.
+ * few and counts the rest, so the answer scales with the sample size
+ * rather than the model size. Ordinary small edits answer as before.
  */
 /** Changed ids the message names before "… and N more". */
 export const MESSAGE_CHANGED_IDS = 10;
@@ -66,66 +66,68 @@ export const MAX_SUMMARY_LINE_CHARS = 300;
 
 type Saved = Extract<AgentEditResult, { status: "saved" }>;
 
-/** A number standing on its own in a summary line ("8 walls", "Level 3"), not one inside an id ("wall-a1-12"). */
-const LONE_NUMBER = /(?<![\w.\u2026-])\d+(?:\.\d+)?(?![\w\u2026-]|\.\d)/g;
+/** Keep whole ids in first-seen order. Repeated mentions do not use up the sample. */
+function sampleIds<T extends string>(ids: readonly T[]) {
+  const distinct = [...new Set(ids)];
+  return { ids: distinct.slice(0, MAX_CHANGED_IDS), total: distinct.length };
+}
 
-/** The numbers one place in a folded line took: "8" when always the same, else "lowest–highest" as written. */
-function fill(values: readonly string[]): string {
-  let lo = values[0] ?? "";
-  let hi = lo;
-  for (const v of values) {
-    if (Number(v) < Number(lo)) lo = v;
-    if (Number(v) > Number(hi)) hi = v;
-  }
-  return Number(lo) === Number(hi) ? lo : `${lo}\u2013${hi}`;
+/** Refusals can also come from a script check before a model edit is submitted. */
+export function cappedElementIds(ids: readonly string[]) {
+  const sample = sampleIds(ids);
+  return {
+    element_ids: sample.ids,
+    ...(sample.total > sample.ids.length ? { elementIdCount: sample.total } : {}),
+  };
 }
 
 /**
- * A long summary, with lines that differ only in their numbers folded into
- * one: "Drew 8 walls on Level 1, closed" ×86 reads "Drew 4–38 walls on Level
- * 1–6, closed ×86". A summary within SUMMARY_LINES_AS_IS lines comes back
- * unchanged. At most MAX_SUMMARY_LINES lines, the last saying how many more.
+ * Only identical lines can be counted together. Different numbers can be
+ * identifiers, different quantities or unrelated levels. A range loses that
+ * distinction and could imply work on intermediate floors that never happened.
  */
-export function compactSummary(lines: readonly string[]): readonly string[] {
-  if (lines.length <= SUMMARY_LINES_AS_IS) return lines;
-  const groups = new Map<string, { readonly first: string; readonly values: string[][]; count: number }>();
-  for (const line of lines) {
-    const values: string[] = [];
-    const shape = line.replace(LONE_NUMBER, (n) => {
-      values.push(n);
-      return "\u0000";
-    });
-    const group = groups.get(shape);
-    if (!group) {
-      groups.set(shape, { first: line, values: values.map((v) => [v]), count: 1 });
-      continue;
-    }
-    values.forEach((v, i) => group.values[i]?.push(v));
-    group.count += 1;
-  }
-  const folded = [...groups.entries()].map(([shape, g]) => {
-    if (g.count === 1) return g.first;
-    let i = 0;
-    return `${shape.replace(/\u0000/g, () => fill(g.values[i++] ?? []))} \u00d7${g.count}`;
+function summaryFacts(lines: readonly string[]) {
+  const fold = lines.length > SUMMARY_LINES_AS_IS;
+  const counts = new Map<string, number>();
+  if (fold) for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
+  const groups = fold ? [...counts.keys()] : lines;
+  const more = groups.length > MAX_SUMMARY_LINES ? groups.length - (MAX_SUMMARY_LINES - 1) : 0;
+  let truncated = more > 0;
+  const shown = groups.slice(0, groups.length - more).map((line) => {
+    const count = counts.get(line) ?? 1;
+    const suffix = count > 1 ? ` ×${count}` : "";
+    if (line.length + suffix.length <= MAX_SUMMARY_LINE_CHARS) return line + suffix;
+    truncated = true;
+    // Include the ellipsis and count in the limit and never split a surrogate pair.
+    let end = MAX_SUMMARY_LINE_CHARS - suffix.length - 1;
+    if (line.charCodeAt(end - 1) >= 0xd800 && line.charCodeAt(end - 1) <= 0xdbff) end--;
+    return `${line.slice(0, end)}…${suffix}`;
   });
-  const cut = folded.map((line) => (line.length <= MAX_SUMMARY_LINE_CHARS ? line : `${line.slice(0, MAX_SUMMARY_LINE_CHARS)}\u2026`));
-  if (cut.length <= MAX_SUMMARY_LINES) return cut;
-  const more = cut.length - (MAX_SUMMARY_LINES - 1);
-  return [...cut.slice(0, MAX_SUMMARY_LINES - 1), `\u2026 and ${more} more different lines`];
+  if (more) shown.push(`… and ${more} more different lines`);
+  return {
+    summary: shown,
+    ...(fold || truncated ? { summaryLineCount: lines.length } : {}),
+    ...(truncated ? { summaryTruncated: true } : {}),
+  };
+}
+
+export function compactSummary(lines: readonly string[]): readonly string[] {
+  return summaryFacts(lines).summary;
 }
 
 /** "a, b, c" or, past MESSAGE_CHANGED_IDS, the first ten and "… and N more". */
-function changedWords(ids: readonly string[]): string {
-  if (ids.length === 0) return "nothing";
-  if (ids.length <= MESSAGE_CHANGED_IDS) return ids.join(", ");
-  return `${ids.slice(0, MESSAGE_CHANGED_IDS).join(", ")} \u2026 and ${ids.length - MESSAGE_CHANGED_IDS} more (${ids.length} in all)`;
+function changedWords(ids: readonly string[], total: number): string {
+  if (total === 0) return "nothing";
+  if (total <= MESSAGE_CHANGED_IDS) return ids.join(", ");
+  return `${ids.slice(0, MESSAGE_CHANGED_IDS).join(", ")} … and ${total - MESSAGE_CHANGED_IDS} more (${total} in all)`;
 }
 
-function savedLine(result: Saved): string {
-  const summary = result.summary ?? [];
-  // A long summary is in the answer's `summary`, folded; the message points at it instead of repeating it.
-  const said = summary.length === 0 ? "" : summary.length <= SUMMARY_LINES_AS_IS ? ` ${summary.join(". ")}.` : ` What it did is in summary (${summary.length} lines, folded).`;
-  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. Changed: ${changedWords(result.changedIds)}.${said}${openIssuesLine(result.openIssues)}`;
+function savedLine(result: Saved, changed = sampleIds(result.changedIds), info = summaryFacts(result.summary ?? [])): string {
+  const n = info.summaryLineCount;
+  const said = n !== undefined
+    ? ` See summary (${n} original line${n === 1 ? "" : "s"}${info.summaryTruncated ? ", truncated" : ""}).`
+    : info.summary.length ? ` ${info.summary.join(". ")}.` : "";
+  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. Changed: ${changedWords(changed.ids, changed.total)}.${said}${openIssuesLine(result.openIssues)}`;
 }
 
 /** Plain-language line an agent (and the tool card) can repeat verbatim. */
@@ -156,22 +158,24 @@ function openIssuesLine(issues: readonly { readonly message: string; readonly el
  * first MAX_CHANGED_IDS, `changedIdCount` is the true total, and `summary`
  * is folded (`summaryLineCount` the lines it had).
  */
-function cappedFacts(facts: Omit<Saved, "openIssues" | "savedSnapshot">, modelId: string) {
-  const { changedIds, summary, confirmedWrites, ...rest } = facts;
-  const cutIds = changedIds.length > MAX_CHANGED_IDS;
-  const foldSummary = summary !== undefined && summary.length > SUMMARY_LINES_AS_IS;
-  const writes = confirmedWrites ? cappedWrites(confirmedWrites) : undefined;
+function cappedFacts(result: Saved, modelId: string) {
+  const { changedIds, summary, confirmedWrites, openIssues, savedSnapshot, ...rest } = result;
+  const changed = sampleIds(changedIds);
+  const info = summaryFacts(summary ?? []);
   return {
     ...rest,
-    changedIds: cutIds ? changedIds.slice(0, MAX_CHANGED_IDS) : changedIds,
-    ...(cutIds ? {
-      changedIdCount: changedIds.length,
+    changedIds: changed.ids,
+    ...(changed.total > changed.ids.length ? {
+      changedIdCount: changed.total,
       changedIdsTruncated: true,
-      changed_ids_hint: `changedIds lists the first ${MAX_CHANGED_IDS} of ${changedIds.length}. Read the rest from the model at Rev ${facts.revision} (model ${modelId}): bim_query_elements by kind and level, or a read script.`,
+      changed_ids_hint: `changedIds lists the first ${changed.ids.length} of ${changed.total}. Check the changes for Rev ${result.revision} (model ${modelId}) in history. bim_query_elements can read surviving elements, but cannot identify removed ids.`,
     } : {}),
-    ...(summary !== undefined ? { summary: foldSummary ? compactSummary(summary) : summary } : {}),
-    ...(foldSummary ? { summaryLineCount: summary.length } : {}),
-    ...(writes ? { confirmedWrites: writes } : {}),
+    ...(summary !== undefined ? info : {}),
+    ...(confirmedWrites ? { confirmedWrites: cappedWrites(confirmedWrites) } : {}),
+    message: savedLine(result, changed, info),
+    model_id: modelId,
+    ...(openIssues ? { open_issues: openIssues.length } : {}),
+    ...(savedSnapshot ? { save_receipt: { kind: "confirmed_model_save", model_id: savedSnapshot.modelId, committed_revision: result.revision, basis: "authority_snapshot" } } : {}),
   };
 }
 
@@ -184,10 +188,9 @@ export type CappedWrites = Writes & { readonly [K in (typeof WRITE_LISTS)[number
 function cappedWrites(writes: Writes): CappedWrites {
   const out: Record<string, unknown> = { ...writes };
   for (const key of WRITE_LISTS) {
-    const ids = writes[key];
-    if (ids.length <= MAX_CHANGED_IDS) continue;
-    out[key] = ids.slice(0, MAX_CHANGED_IDS);
-    out[`${key}Count`] = ids.length;
+    const { ids, total } = sampleIds(writes[key] as readonly string[]);
+    out[key] = ids;
+    if (total > ids.length) out[`${key}Count`] = total;
   }
   return out as CappedWrites;
 }
@@ -196,13 +199,11 @@ function cappedWrites(writes: Writes): CappedWrites {
 export function editResultBody(result: AgentEditResult, modelId: string) {
   if (result.status !== "saved") {
     // A refusal or conflict names the elements involved: the first MAX_CHANGED_IDS, and how many in all.
-    const many = "elementIds" in result && result.elementIds.length > MAX_CHANGED_IDS;
-    const ids = many ? { elementIds: result.elementIds.slice(0, MAX_CHANGED_IDS), elementIdCount: result.elementIds.length } : {};
-    return { ...result, ...ids, message: describeEditResult(result), model_id: modelId };
+    if (!("elementIds" in result)) return { ...result, message: describeEditResult(result), model_id: modelId };
+    const { ids, total } = sampleIds(result.elementIds);
+    return { ...result, elementIds: ids, ...(total > ids.length ? { elementIdCount: total } : {}), message: describeEditResult(result), model_id: modelId };
   }
-  const { openIssues, savedSnapshot, ...facts } = result;
-  const receipt = savedSnapshot ? { kind: "confirmed_model_save", model_id: savedSnapshot.modelId, committed_revision: result.revision, basis: "authority_snapshot" } : undefined;
-  return { ...cappedFacts(facts, modelId), message: describeEditResult(result), model_id: modelId, ...(openIssues ? { open_issues: openIssues.length } : {}), ...(receipt ? { save_receipt: receipt } : {}) };
+  return cappedFacts(result, modelId);
 }
 
 export function explain(err: unknown, tool: string) {
