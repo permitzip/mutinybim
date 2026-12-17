@@ -646,9 +646,12 @@ test("exact private copy exports wait for approval and live only under their own
     const preview = (target: string, scriptSource = source) => call(client, "bim_run_script", {
       project_id: HOSTED_PROJECT_ID, model_id: target, script: { source: scriptSource, reads: { levels: true } },
     });
-    const original = await preview(modelId);
+    const original = await call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: baseId, branch: branchId, script: { source, reads: { levels: true } },
+    });
     expect(original).toMatchObject({
       status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+      apply_with: { args: { model_id: modelId } },
     });
     expect(original.exported_files).toBeUndefined();
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });

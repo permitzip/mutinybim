@@ -25,7 +25,7 @@ import {
   type LocalModelServer,
 } from "@permitzip/bim-mcp/local";
 import { exportScriptRequests } from "../src/scripts/export-files";
-import { exportSourceArgs } from "../src/scripts/deferred-export";
+import { confirmedExportModel, exportSourceArgs, writeScriptExports } from "../src/scripts/deferred-export";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 
@@ -65,9 +65,17 @@ describe("exportSourceArgs", () => {
     expect(exportSourceArgs({ project_id: "p", model_id: "demo" }, "demo~opt1")).toEqual({ project_id: "p", model_id: "demo~opt1" });
     expect(exportSourceArgs({ project_id: "p", model_id: "demo~opt1" }, "demo~opt1")).toEqual({ project_id: "p", model_id: "demo~opt1" });
     expect(exportSourceArgs({ project_id: "p", model_id: "demo" }, "demo")).toEqual({ project_id: "p", model_id: "demo", branch: "main" });
-    // A copy of another model never becomes the target: the export falls back to Main and its identity check refuses.
-    expect(exportSourceArgs({ project_id: "p", model_id: "demo" }, "other~opt1")).toEqual({ project_id: "p", model_id: "demo", branch: "main" });
-    expect(exportSourceArgs({ project_id: "p" }, "demo~opt1")).toEqual({ project_id: "p" });
+    expect(exportSourceArgs({ project_id: "p" }, "library")).toEqual({ project_id: "p" });
+  });
+
+  it("never substitutes Main, another copy or an unrelated base when the source is missing or inconsistent", () => {
+    const copy = { project_id: "p", model_id: "demo~opt1" };
+    for (const source of ["", "demo", "demo~opt2", "other~opt1", "demo~opt1~extra"]) {
+      expect(() => exportSourceArgs(copy, source)).toThrow(/source/);
+    }
+    expect(() => exportSourceArgs({ project_id: "p" }, "demo~opt1")).toThrow(/saved model/);
+    expect(() => exportSourceArgs({ project_id: "p", model_id: "demo", branch: "main" }, "demo~opt1")).toThrow(/source/);
+    expect(() => exportSourceArgs({ project_id: "p", model_id: "demo" }, "other~opt1")).toThrow(/source/);
   });
 });
 
@@ -106,6 +114,22 @@ describe("script exports on a branch (hosted identity check)", () => {
     await models.close();
   });
 
+  it("checks revision, identity and permission again before file generation", async () => {
+    const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, readOnly: true });
+    const args = { project_id: "local", model_id: "demo" };
+    const head = (await models.head("demo"))!;
+    try {
+      await expect(confirmedExportModel(local, {}, args, { modelId: "demo", revision: head.revision + 1 })).rejects.toThrow(/exact saved revision/);
+      const denied = { ...local, withModel: async () => { throw new Error("No copy access"); } };
+      await expect(confirmedExportModel(denied, {}, args, { modelId: "demo~restricted", revision: head.revision })).rejects.toThrow(/No copy access/);
+      const exportFiles = jest.fn();
+      await expect(writeScriptExports({ ...local, exportFiles }, {}, { ...args, model_id: "demo~other" }, head, [], false)).rejects.toThrow(/source/);
+      expect(exportFiles).not.toHaveBeenCalled();
+    } finally {
+      local.dispose();
+    }
+  });
+
   it("exports the branch for a branch name, the thread's branch and Main, and after an approved edit", async () => {
     const created = await apply(await call("bim_run_script", { model_id: "demo", script: { source: branchScript('branches.create(ctx, { name: "Export option" });'), reads: {} } }));
     expect(created).toMatchObject({ status: "saved", action: "create", thread: "switched" });
@@ -128,6 +152,14 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(fileOf(onThread)).toMatchObject({ target: "glb", revision: branchRev });
     expect(seen).toEqual([{ destination: copyId, source: copyId }]);
 
+    // The thread can switch between a preview and approval. Both generated
+    // calls must retain the original destination, even at matching revisions.
+    const editAndFile = { source: levelScript("pinned", 12000, true), reads: { levels: true } };
+    const pinnedCopy = await call("bim_run_script", { model_id: "demo", script: editAndFile });
+    expect(pinnedCopy).toMatchObject({ export_manifest: { destination: { model_id: copyId } }, apply_with: { args: { model_id: copyId } } });
+    const pinnedMain = await call("bim_run_script", { model_id: "demo", branch: "main", script: editAndFile });
+    expect(pinnedMain).toMatchObject({ export_manifest: { destination: { model_id: "demo" } }, apply_with: { args: { model_id: "demo", branch: "main" } } });
+
     // branch: "main" while the thread is on the branch exports Main, not the thread's branch.
     seen.length = 0;
     const onMain = await exportOnly({ branch: "main" });
@@ -144,6 +176,14 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(fileOf(byName)).toMatchObject({ revision: branchRev });
     expect(seen).toEqual([{ destination: copyId, source: copyId }]);
 
+    seen.length = 0;
+    for (const branch of ["missing", `other~${branchId}`]) {
+      const missing = await exportOnly({ branch });
+      expect(missing.exported_files).toBeUndefined();
+      expect(missing.status).not.toBe("reported");
+    }
+    expect(seen).toEqual([]);
+
     // The composite id keeps working.
     seen.length = 0;
     expect(fileOf(await call("bim_run_script", { model_id: copyId, script: { source: EXPORT_ONLY, reads: {} } }))).toMatchObject({ revision: branchRev });
@@ -152,7 +192,8 @@ describe("script exports on a branch (hosted identity check)", () => {
     // An approved edit with an export on the named branch saves the file from the saved branch revision.
     seen.length = 0;
     const preview = await call("bim_run_script", { model_id: "demo", branch: "Export option", script: { source: levelScript("with-file", 5000, true), reads: { levels: true } } });
-    expect(preview).toMatchObject({ status: "previewed", export_manifest: { status: "pending_approval" } });
+    expect(preview).toMatchObject({ status: "previewed", export_manifest: { status: "pending_approval", destination: { model_id: copyId } },
+      apply_with: { args: { model_id: copyId } } });
     const saved = await apply(preview);
     expect(saved).toMatchObject({ status: "saved", revision: branchRev + 1 });
     expect(saved.export_note).toBeUndefined();

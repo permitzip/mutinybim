@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { DEFAULT_SETTINGS, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
 import type { ModelAccess, ModelArgs, ScriptExportedFile, ScriptToolHost } from "../host";
 import { exportScriptRequests } from "./export-files";
@@ -73,13 +73,22 @@ export function exportedFileFields(files: readonly ScriptExportedFile[]): Record
  * already resolved that, so an export follows the run, never the thread's
  * branch at export time. Hosts authorize and store the file against this id.
  */
-export function exportSourceArgs<T extends ExportTarget>(args: T, sourceModelId: string): ExportTarget & { readonly branch?: string } {
-  if (!args.model_id) return { project_id: args.project_id };
-  const base = parseBranchModelId(args.model_id)?.baseModelId ?? args.model_id;
+export function exportSourceArgs(args: ExportTarget & { readonly branch?: string }, sourceModelId: string): ExportTarget & { readonly branch?: string } {
+  if (!args.model_id) {
+    // Only a standalone part library can be exported without a model destination.
+    if (sourceModelId !== "library") throw new Error("Give a saved model to receive these files.");
+    return { project_id: args.project_id };
+  }
+  const selected = parseBranchModelId(args.model_id);
   const copy = parseBranchModelId(sourceModelId);
-  return copy && copy.baseModelId === base
-    ? { project_id: args.project_id, model_id: sourceModelId }
-    : { project_id: args.project_id, model_id: base, branch: "main" };
+  const branch = args.branch?.trim();
+  const main = branch?.toLowerCase() === "main";
+  if (!sourceModelId || (!copy && sourceModelId.includes(BRANCH_SEPARATOR))
+    || (selected ? sourceModelId !== args.model_id : (copy?.baseModelId ?? sourceModelId) !== args.model_id)
+    || (branch && (main ? !!copy : !copy || (parseBranchModelId(branch) && branch !== sourceModelId)))) {
+    throw new Error("The export source is not the selected model or copy. Preview the export again.");
+  }
+  return { project_id: args.project_id, model_id: sourceModelId, ...(!copy ? { branch: "main" } : {}) };
 }
 
 /** Load the full authorized saved model, never a partial slice or a replay of proposed edits. */
