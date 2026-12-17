@@ -152,6 +152,9 @@ const PORT_SET_CONNECTS: readonly (readonly [string, string])[] = [
 /** The standard port property sets a port's size, flow and voltage are read from (`Pset_DistributionPortTypeDuct`, `…TypePipe`, `…TypeCable` and their kin). */
 const PORT_SETS = "Pset_DistributionPort";
 
+/** `ConductorFunction` values that are a line conductor: an electrical port takes one breaker pole for each. */
+const LINE_CONDUCTOR = /^PHASE_L[123]$/;
+
 /** The standard sets' lengths that say a port's opening. */
 const PORT_LENGTHS: ReadonlySet<string> = new Set(["NominalWidth", "NominalHeight", "NominalDiameter", "OuterDiameter"]);
 
@@ -292,7 +295,32 @@ function groupLink(set: Readonly<Record<string, ParamValue>> | undefined): Impor
     return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
   };
   const positions = (text("Positions") ?? "").split(",").map((p) => Number(p.trim())).filter((n) => Number.isInteger(n) && n > 0);
-  return { adapter: text("Adapter"), role: text("Role"), sourceId: text("Source"), sourcePort: text("SourcePort"), positions };
+  const memberConnectors = byMember(text("MemberConnectors"));
+  const memberPorts = byMember(text("MemberPorts"));
+  return {
+    adapter: text("Adapter"),
+    role: text("Role"),
+    sourceId: text("Source"),
+    sourcePort: text("SourcePort"),
+    positions,
+    ...(memberConnectors ? { memberConnectors } : {}),
+    ...(memberPorts ? { memberPorts } : {}),
+  };
+}
+
+/** A JSON object of text by member GlobalId (`MemberConnectors`, `MemberPorts`), or null when there is none or it can't be read. */
+function byMember(json: string | null): Readonly<Record<string, string>> | null {
+  if (!json) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const out: Record<string, string> = {};
+  for (const [member, v] of Object.entries(parsed)) if (typeof v === "string" && v.trim() !== "") out[member] = v.trim();
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /** The set the exporter writes on a member placed by a line: which face of its section that line is (`Vertical`). */
@@ -408,7 +436,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const boxSchema = file.schemas.length === 1 ? file.schemas[0]?.toUpperCase() : undefined;
   const legacy = file.schemas.some((name) => name.toUpperCase().startsWith("IFC2X3"));
   const scale = lengthScale(file);
-  const geo = new GeometryReader(file, scale);
+  const geo = new GeometryReader(file, scale, () => projectUnit("PLANEANGLEUNIT"));
   const host = hostFrame(opts.placement);
   const byType = new Map<string, ReadEntity[]>();
   for (const e of file.entities.values()) {
@@ -1026,6 +1054,23 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return out;
   };
+  /**
+   * How many breaker poles an electrical port takes: the line conductors (`PHASE_L1`..`PHASE_L3`) its standard set's
+   * `ConductorFunction` names. Null: no set names any, or two sets disagree.
+   */
+  const portPoles = (pid: number): number | null => {
+    const said = new Set<number>();
+    for (const set of portSets(pid)) {
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        if (prop?.type !== "IFCPROPERTYENUMERATEDVALUE" || str(prop.args[0]) !== "ConductorFunction") continue;
+        const values = prop.args[2]?.kind === "list" ? prop.args[2].items : [];
+        const lines = new Set(values.map((v) => (str(v) ?? "").trim().toUpperCase()).filter((v) => LINE_CONDUCTOR.test(v)));
+        if (lines.size > 0) said.add(lines.size);
+      }
+    }
+    return said.size === 1 ? ([...said][0] ?? null) : null;
+  };
   /** A port's opening, and the numbers it is rated at, from the standard port property sets. */
   const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated"> => {
     const numbers = portNumbers(pid);
@@ -1057,6 +1102,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (flowUnit && flow !== undefined) rated.flow = Math.round(fromSI(flow, flowUnit) * 1e6) / 1e6;
     const volts = inSI("Voltage", "ELECTRICVOLTAGEUNIT");
     if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
+    const poles = domain === "electrical" ? portPoles(pid) : null;
+    if (poles !== null) rated.poles = poles;
     return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}) };
   };
   const readPort = (pid: number): ImportPort[] => {
@@ -1146,6 +1193,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A wall, column, slab or ceiling drawn as a brep that is a straight upright prism reads as that prism (a wall's, thin slots and all; hollow tubes/walls stay linked as "an outline with holes"); a beam, as a prism along its length.
     const column = entity === "IfcColumn" || entity === "IfcColumnStandardCase" || general.includes("IfcColumn");
     const slab = /^IfcSlab(StandardCase|ElementedCase)?$/.test(entity) || general.includes("IfcSlab");
+    const material = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
     const readOpts = {
       boundsFrame: frame,
       meshPrisms: column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
@@ -1153,6 +1201,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
       notchedPrisms: slab,
       footprints: entity === "IfcSpace",
+      arcOutlines: true,
+      memberSections: column || entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam") || entity === "IfcMember" || entity === "IfcMemberStandardCase" || general.includes("IfcMember"),
       topCuts: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
     };
     const shape = geo.readShape(e.args[6], frame, readOpts);
@@ -1272,7 +1322,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         width: widthIndex !== null ? numberOf(e.args[widthIndex], scale) : null,
         height: heightIndex !== null ? numberOf(e.args[heightIndex], scale) : null,
       },
-      material: materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null),
+      material,
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
       ...(runSizing ? { runSizing } : {}),
       ports,
@@ -1300,6 +1350,14 @@ function materialName(file: StepFile, id: number, depth = 0): string | null {
   switch (m.type) {
     case "IFCMATERIAL":
       return str(m.args[0]);
+    case "IFCMATERIALPROFILESETUSAGE":
+      return materialName(file, refs(m.args[0])[0] ?? -1, depth + 1);
+    case "IFCMATERIALPROFILESET": {
+      const profiles = refs(m.args[2]);
+      return profiles.length === 1 ? materialName(file, profiles[0] ?? -1, depth + 1) : null;
+    }
+    case "IFCMATERIALPROFILE":
+      return materialName(file, refs(m.args[2])[0] ?? -1, depth + 1);
     case "IFCMATERIALLAYERSETUSAGE":
       return materialName(file, refs(m.args[0])[0] ?? -1, depth + 1);
     case "IFCMATERIALLAYERSET":

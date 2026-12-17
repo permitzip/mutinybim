@@ -2,7 +2,7 @@
 
 # Tool server (MCP) tools
 
-What an assistant connected to the tool server can call: 168 tools. The default list is the core MCP server (`/mcp`), at most 10 tools; **all other single-purpose MCP servers and legacy tool families (`/packs/<family>/mcp`, `--packs`, `packages/bim-mcp-packs`) are deprecated in favor of the scripting kit ([the kit](script-kit/ctx.md))**. The script API is the product: an assistant works by writing a script, not by calling many tools. `?` marks an optional input.
+What an assistant connected to the tool server can call, by family. The default list is the core MCP server (`/mcp`), at most 10 tools; **all other single-purpose MCP servers and legacy tool families (`/packs/<family>/mcp`, `--packs`, `packages/bim-mcp-packs`) are deprecated in favor of the scripting kit ([the kit](script-kit/ctx.md))**. The script API is the product: an assistant works by writing a script, not by calling many tools. `?` marks an optional input.
 
 ## MutinyBIM core
 
@@ -256,7 +256,7 @@ Input: `project_id`, `model_id`, `base_revision`?, `view`, `kind`, `points`, `di
 
 ### bim_auto_dimension
 
-Deterministic dimensions for elements in a plan or section: mode each puts one aligned dimension along every run, wall or grid given (its start to end, offset beside it); mode chain puts one continuous string across them (horizontal or vertical) through each one's centreline, ordered along the string. All of it is one edit and every dimension follows its element.
+Each measures every run, wall or grid from start to end. Chain measures across up to 50 elements through their centrelines, except plan grid chains sit 1/4 inch inside the top or left bubbles. Other offsets default to 3/8 inch. Dimensions follow their elements.
 
 Input: `project_id`, `model_id`, `base_revision`?, `view`, `element_ids`, `mode`, `direction`?, `offset_in`?
 

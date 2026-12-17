@@ -103,6 +103,8 @@ interface ColumnPlan {
   readonly highlights: readonly Highlighter[];
   /** How the column totals; null: it doesn't. */
   readonly totalRule: AggregationRule | null;
+  /** The record each element's value belongs to (`FieldDef.sharedBy`): a combined row and a total fold it once per key. */
+  readonly sharedBy?: (el: BimElement, elements: Elements) => string | null;
 }
 
 const EMPTY_VARYING: ReadonlySet<ColumnId> = new Set();
@@ -135,8 +137,24 @@ interface OutRow {
   readonly groupKeys: readonly string[];
 }
 
+/**
+ * What a schedule reads off the model to build its rows (#1289): the element
+ * kinds its rows come from and its fields depend on, whether it follows
+ * connections, and `whole` when it can read anything (a live v1 field, a class
+ * recognised by no kind). A caller holding only part of the model (a script's
+ * reads slice) checks it holds these before trusting a value: the same engine
+ * on less of the model prints a smaller number than the sheet.
+ */
+export interface ScheduleReads {
+  readonly kinds: readonly string[];
+  readonly connections: boolean;
+  readonly whole: boolean;
+}
+
 export interface ScheduleSession {
   readonly definition: ScheduleDefinitionV2;
+  /** What the rows and their fields read off the model; absent: nothing beyond the definition (a static table). */
+  reads?(): ScheduleReads;
   rows(): RowSet;
   /** `count` rows from `offset` at the current revision (a scroll fetch); cost is the window, not the schedule. Groups and totals stay whole. */
   window(offset: number, count: number): RowSet;
@@ -314,7 +332,7 @@ class Planner {
     return res.formula;
   }
 
-  private totalRule(col: ScheduleColumnDef, storage: StorageType, kind: Kind | undefined, relationship: string | undefined): AggregationRule | null {
+  private totalRule(col: ScheduleColumnDef, storage: StorageType, kind: Kind | undefined, relationship: string | undefined, fieldRule?: AggregationRule): AggregationRule | null {
     if (!col.total) return null;
     const counted = relationship ? COUNTED_AT_TARGET[relationship] : undefined;
     if (counted) {
@@ -325,7 +343,13 @@ class Planner {
       this.problem("total_refused", `"${col.heading ?? col.id}" is text, so it can't have a total.`, col.id);
       return null;
     }
-    const rule = KINDS[kind].aggregation.default;
+    // The field's own rule first (#1291): a value its field says doesn't add (a run's total read on each of its
+    // pieces) is refused here as the schedule builder refuses it, never summed once per row.
+    if (fieldRule === "none") {
+      this.problem("total_refused", `"${col.heading ?? col.id}" values aren't added together, so it can't have a total.`, col.id);
+      return null;
+    }
+    const rule = fieldRule ?? KINDS[kind].aggregation.default;
     if (rule === "none") {
       this.problem("total_refused", `${KINDS[kind].label} values don't add up, so "${col.heading ?? col.id}" can't have a total.`, col.id);
       return null;
@@ -368,7 +392,16 @@ class Planner {
         ...(t.lockedReason === undefined ? {} : { lockedReason: t.lockedReason }),
         ...(t.writer === null ? { source: { kind: "field" as const, label: t.label, target: t.sourceRef ?? col.path } } : {}),
       };
-      return { def: col, out, storage, ...(t.kind === undefined ? {} : { kind: t.kind }), path: col.path, highlights: this.highlights(col), totalRule: this.totalRule(col, storage, t.kind, r.steps[0]?.id) };
+      return {
+        def: col,
+        out,
+        storage,
+        ...(t.kind === undefined ? {} : { kind: t.kind }),
+        path: col.path,
+        highlights: this.highlights(col),
+        totalRule: this.totalRule(col, storage, t.kind, r.steps[0]?.id, r.aggregation),
+        ...(r.sharedBy ? { sharedBy: r.sharedBy } : {}),
+      };
     }
     if (col.kind === "formula" || col.kind === "aggregate") {
       const expression = col.kind === "formula" ? col.expression : aggregateExpression(col.fn, col.relationship, col.path);
@@ -446,6 +479,44 @@ function formulaInput(v: CellValue): FormulaCellValue {
 function sameCell(a: CellValue, b: CellValue): boolean {
   if (typeof a === "number" && typeof b === "number") return a === b || (Number.isNaN(a) && Number.isNaN(b));
   return a === b;
+}
+
+const TOTAL_WORDS: Readonly<Record<AggregationRule, string>> = { sum: "total", max: "largest value", min: "smallest value", none: "value" };
+
+/** One step of a column total: the first value starts it, then the rule folds each next one in. */
+export function foldTotal(rule: AggregationRule, acc: number | null, v: number): number {
+  if (acc === null) return v;
+  if (rule === "sum") return acc + v;
+  if (rule === "max") return Math.max(acc, v);
+  if (rule === "min") return Math.min(acc, v);
+  return acc;
+}
+
+/**
+ * Whether an element row's value in a shared column was already folded: the
+ * first element of each owner (`FieldDef.sharedBy`) counts, the rest of that
+ * owner's elements carry the same value and are skipped. An element with no
+ * owner always counts.
+ */
+function seenOwner(sharedBy: ColumnPlan["sharedBy"], seen: Set<string>, el: BimElement, elements: Elements): boolean {
+  if (!sharedBy) return false;
+  const owner = sharedBy(el, elements);
+  if (owner === null) return false;
+  if (seen.has(owner)) return true;
+  seen.add(owner);
+  return false;
+}
+
+/** A combined row's cell for a total column: its member element rows folded by the rule, a shared value once per owner (null when none has a number). */
+function aggregateCells(plan: ColumnPlan, rule: AggregationRule, members: readonly Row[], i: number, elements: Elements): number | null {
+  let acc: number | null = null;
+  const owners = new Set<string>();
+  for (const r of members) {
+    const v = r.cells[i];
+    if (typeof v !== "number" || Number.isNaN(v) || seenOwner(plan.sharedBy, owners, r.el, elements)) continue;
+    acc = foldTotal(rule, acc, v);
+  }
+  return acc;
 }
 
 function valueColumnCell(col: ValueColumn, i: number): CellValue {
@@ -576,8 +647,11 @@ class Session implements ScheduleSession {
   private readonly filterReaders: readonly (PathReader | null)[];
   private readonly levelReader: PathReader | null;
   private readonly candidateClasses: readonly ObjectClass[];
+  /** The candidate classes by id: an element that names one of them (`classId`) belongs even when no rule recognises it. */
+  private readonly candidateIds: ReadonlySet<string>;
   private readonly classes: readonly string[];
   private readonly wide: { readonly kinds: ReadonlySet<string>; readonly connections: boolean; readonly any: boolean };
+  private readonly sourceKinds: { readonly kinds: ReadonlySet<string>; readonly any: boolean };
   private readonly profile: DisplayProfile;
   private readonly countColumn: number;
 
@@ -696,7 +770,37 @@ class Session implements ScheduleSession {
       }
     }
     this.candidateClasses = [...candidates.values()];
+    this.candidateIds = new Set(candidates.keys());
+    // The kinds rows come from: each candidate class's recognised kinds (a part category reads parts); a class
+    // recognised by no kind, a relationship or a catalog source can reach any record.
+    const rowKinds = new Set<string>();
+    let anyRow = src.kind !== "classes";
+    if (src.kind === "catalog") {
+      anyRow = false;
+      rowKinds.add("part_type");
+    }
+    for (const candidate of this.candidateClasses) {
+      // A class with no rule of its own (a subclass assigned by type) lists elements its nearest ancestor recognises.
+      let cls: ObjectClass | undefined = candidate;
+      while (cls && !cls.recognize && cls.parent) cls = registry.getClass(cls.parent);
+      const rule = cls?.recognize;
+      if (!rule) {
+        anyRow = true;
+        continue;
+      }
+      const kinds = rule.elementKinds ?? [];
+      for (const k of kinds) rowKinds.add(k);
+      if (rule.partCategories?.length) rowKinds.add("part");
+      // Only conditions, no kind or category: any element can match (recognition.ts `anyKind`).
+      if (kinds.length === 0 && !rule.partCategories?.length && (rule.where?.length ?? 0) > 0) anyRow = true;
+    }
+    this.sourceKinds = { kinds: rowKinds, any: anyRow };
     this.buildAll();
+  }
+
+  reads(): ScheduleReads {
+    const kinds = new Set<string>([...this.sourceKinds.kinds, ...this.wide.kinds]);
+    return { kinds: [...kinds].sort(), connections: this.wide.connections, whole: this.wide.any || this.sourceKinds.any };
   }
 
   // ------------------------------------------------------------ membership
@@ -704,7 +808,9 @@ class Session implements ScheduleSession {
   private classFor(el: BimElement): string | null | undefined {
     if (this.definition.source.kind !== "classes") return null;
     for (const cls of this.candidateClasses) if (recognizes(cls, el, this.elements)) return cls.id;
-    return undefined;
+    // A class with no recognition rule (a pack's struct.beam_precast) is reached only by naming it; the source list already found it that way.
+    const named = (el as { readonly classId?: unknown }).classId;
+    return typeof named === "string" && this.candidateIds.has(named) ? named : undefined;
   }
 
   private sourceElements(): BimElement[] {
@@ -921,7 +1027,15 @@ class Session implements ScheduleSession {
 
   // ------------------------------------------------------------ output rows, groups, totals
 
-  /** Element rows to printed rows (combining when itemize is off), then groups and totals. */
+  /**
+   * Element rows to printed rows (combining when itemize is off), then groups and totals.
+   *
+   * On a combined row (itemize off, grouped or not) a column with a total
+   * (`total: true` and a kind that adds, see `totalRule`) shows the aggregate
+   * of its member element rows by that rule, as Revit's "Calculate totals"
+   * does on a non-itemized row; it never reads `<varies>`. Every other column
+   * shows the members' shared value, or `<varies>` when they disagree.
+   */
   private recombine(): void {
     if (this.definition.itemize) {
       // One printed row per element row: the order and the row index are the output.
@@ -950,6 +1064,10 @@ class Session implements ScheduleSession {
             continue;
           }
           if (plan.expand) continue;
+          if (plan.totalRule && plan.kind) {
+            cells[i] = aggregateCells(plan, plan.totalRule, g.rows, i, this.elements);
+            continue;
+          }
           const firstVal = g.first.cells[i] ?? null;
           const uniform = g.rows.every((r) => sameCell(r.cells[i] ?? null, firstVal));
           if (uniform) cells[i] = firstVal;
@@ -975,15 +1093,23 @@ class Session implements ScheduleSession {
       });
       this.outByKey = new Map(this.out.map((r) => [r.key, r]));
     } else {
-      const byShown = new Map<string, { first: Row; ids: string[] }>();
+      // Rows combine when every element's own shown text matches; a total column then shows the members' aggregate.
+      const byShown = new Map<string, { first: Row; rows: Row[]; ids: string[] }>();
       for (const r of this.order) {
         const shown = this.plans.map((p, i) => (i === this.countColumn ? "" : cellText(r.cells[i] ?? null, p.kind, this.profile))).join("\u0001");
         const g = byShown.get(shown);
-        if (g) g.ids.push(r.el.id);
-        else byShown.set(shown, { first: r, ids: [r.el.id] });
+        if (g) {
+          g.rows.push(r);
+          g.ids.push(r.el.id);
+        } else byShown.set(shown, { first: r, rows: [r], ids: [r.el.id] });
       }
       this.out = [...byShown.values()].map((g) => {
         const cells = [...g.first.cells];
+        if (g.rows.length > 1) {
+          this.plans.forEach((p, i) => {
+            if (i !== this.countColumn && !p.expand && p.totalRule && p.kind) cells[i] = aggregateCells(p, p.totalRule, g.rows, i, this.elements);
+          });
+        }
         if (this.countColumn >= 0) cells[this.countColumn] = g.ids.length;
         return { key: `combined:${g.ids[0]}`, elementId: g.first.el.id, elementIds: g.ids, cells, varying: EMPTY_VARYING, children: g.first.children, highlights: g.first.highlights, groupKeys: g.first.groupKeys };
       });
@@ -997,23 +1123,25 @@ class Session implements ScheduleSession {
     const out = new Map<ColumnId, Measure | null>();
     this.plans.forEach((p, i) => {
       if (!p.totalRule || !p.kind) return;
+      const rule = p.totalRule;
       let acc: number | null = null;
-      const accumulate = (v: number): void => {
-        if (acc === null) acc = v;
-        else if (p.totalRule === "sum") acc += v;
-        else if (p.totalRule === "max") acc = Math.max(acc, v);
-        else if (p.totalRule === "min") acc = Math.min(acc, v);
+      // A shared value (one stack's total on each of its pieces) counts once per owner across the whole span (#1291).
+      const owners = new Set<string>();
+      const accumulate = (v: number, el: BimElement | undefined): void => {
+        if (el && i !== this.countColumn && seenOwner(p.sharedBy, owners, el, this.elements)) return;
+        acc = foldTotal(rule, acc, v);
       };
       for (let k = start; k < start + count; k++) {
         const row = this.out[k];
         if (!row) continue;
         if (this.definition.itemize || i === this.countColumn) {
           const v = row.cells[i];
-          if (typeof v === "number") accumulate(v);
+          if (typeof v === "number") accumulate(v, this.definition.itemize ? this.rowsByKey.get(row.key)?.el : undefined);
         } else {
           for (const elId of row.elementIds) {
-            const v = this.rowsByKey.get(elId)?.cells[i];
-            if (typeof v === "number") accumulate(v);
+            const member = this.rowsByKey.get(elId);
+            const v = member?.cells[i];
+            if (typeof v === "number") accumulate(v, member?.el);
           }
         }
       }
@@ -1291,6 +1419,9 @@ class Session implements ScheduleSession {
     const plan = this.plans.find((p) => p.def.id === edit.columnId);
     if (!plan) return { ok: false, reason: `There is no column "${edit.columnId}".` };
     if (!plan.path) return { ok: false, reason: plan.out.lockedReason ?? `"${plan.out.heading}" is calculated, so it can't be typed in.` };
+    if (!this.definition.itemize && plan.totalRule && out.elementIds.length > 1) {
+      return { ok: false, reason: `"${plan.out.heading}" shows the ${TOTAL_WORDS[plan.totalRule]} of the ${out.elementIds.length} elements on this row, so it can't be typed in. Itemize the schedule to edit each one.` };
+    }
     const rows = out.elementIds.flatMap((id) => {
       const r = this.rowsByKey.get(id);
       return r ? [r] : [];

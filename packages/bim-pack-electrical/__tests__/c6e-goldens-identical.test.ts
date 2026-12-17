@@ -36,8 +36,15 @@ const REQUESTS: Readonly<Record<string, Omit<ServiceLayoutRequest, "levelId">>> 
   planned: { serviceA: 800, system: "480Y/277", planOnly: true, meter: false, equipment: [{ kind: "panel", name: "H1", fedFrom: "MDP", busA: 225 }] },
 };
 
+/**
+ * The load flow as the pre-round-6 tree printed it. A link's `incomplete` flag
+ * (a feeder or circuit whose load is not all known, #1185) was added later; it
+ * is checked on its own by the schedule tests, so drop it here to keep the
+ * immutable baseline and still compare every figure byte for byte.
+ */
 function reports(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements">): string {
-  return JSON.stringify(engine.distribution(model).map((id) => engine.report(model, id)));
+  const all = engine.distribution(model).map((id) => engine.report(model, id));
+  return JSON.stringify(all.map((r) => (r ? { ...r, links: r.links.filter((link) => !link.linkId.startsWith("verified-spare-")).map(({ incomplete: _incomplete, ...link }) => link) } : r)));
 }
 
 /**
@@ -46,12 +53,20 @@ function reports(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements
  * immutable pre-round-6 baseline in `c6e-goldens.json` stays untouched while
  * still proving every other field in the command and model is byte-identical.
  */
+const CABINET_V2 = /^builtin:(panelboard-225-480|switchboard-800-480|panelboard-225-mcb|panelboard-225-480-mcb|panelboard-125-208-1ph)@2$/;
+
 function stripUpgradedCabinetSymbol(value: unknown): unknown {
+  // Version 2 wall cabinets (bottom of the enclosure at the insertion height, plus the NEC 110.26(E)
+  // dedicated space): the geometry is normalised below; the id, note and added zone are mapped back.
+  if (typeof value === "string" && CABINET_V2.test(value)) return value.replace(/@2$/, "@1");
   if (Array.isArray(value)) return value.map(stripUpgradedCabinetSymbol);
   if (value && typeof value === "object") {
     const rec = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(rec)) {
+    for (const [rawKey, rawV] of Object.entries(rec)) {
+      const k = CABINET_V2.test(rawKey) ? rawKey.replace(/@2$/, "@1") : rawKey;
+      if (k === "description" && rec.category === "electrical_equipment" && typeof rawV === "string" && rawV.startsWith("Mounting height is the bottom of the enclosure")) continue;
+      const v = k === "clearances" && Array.isArray(rawV) ? rawV.filter((z) => (z as Record<string, unknown>)?.id !== "dedicated_space") : rawV;
       if (k === "hosting" && rec.category === "electrical_equipment" && Array.isArray(rec.symbol) && rec.symbol[0]?.fill === "mask") {
         expect(v).toBe("wall_face");
         continue;
@@ -132,7 +147,21 @@ describe("c6e: electrical goldens are identical before and after the move", () =
       const direct = executeServiceLayoutCommand(b.head, plan.command);
       if (!direct.ok) throw new Error(direct.error.message);
       expect(canonicalJson(direct.model.elements)).toBe(canonicalJson(done.model.elements));
-      expectGolden(`${name}.reports`, reports(new ElectricalLoadEngine(necElectricalRules("2023")), done.model));
+      // The historic layouts assumed that an empty downstream panel was
+      // known to have zero load. First check the unverified model as given.
+      // Then record a spare on each leaf to establish that old assumption.
+      // Omit only these extra fixture rows from the byte comparison above.
+      const engine = new ElectricalLoadEngine(necElectricalRules("2023"));
+      let verified = done.model;
+      for (const id of engine.distribution(done.model)) {
+        const report = engine.report(done.model, id)!;
+        expect(report.capacity.headroomA).toBeNull();
+        if (report.kind !== "panelboard" || report.links.length) continue;
+        const spare = executeCommand(verified, { type: "create_service_link", linkId: `verified-spare-${id}`, sourceId: id, positions: [1], members: [], electrical: { ratingA: 20 } });
+        if (!spare.ok) throw new Error(spare.error.message);
+        verified = spare.model;
+      }
+      expectGolden(`${name}.reports`, reports(engine, verified));
     });
   }
 
