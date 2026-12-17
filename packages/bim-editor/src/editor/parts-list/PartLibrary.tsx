@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Boxes, Check, CirclePlus, Layers, Library, Palette, PencilRuler, Search, X } from 'lucide-react'
-import { partGroupName } from '@permitzip/bim-kernel'
+import { partGroupName, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { EditCatalogPart } from './EditCatalogPart'
 import type { AssetLibraryTab } from '../architecture/AssetLibraryPanel'
 import { Button } from '../../ui/button'
@@ -14,6 +14,8 @@ import { PartPreview } from './PartPreview'
 import { ProductInspector } from './ProductInspector'
 import { groupParts, preferredEntries, productEntry } from './group-parts'
 import { partEditBlockedReason } from './part-edit'
+import { canSketchScript, scriptSketchCopy } from '../part-editor/draft'
+import { catalogSketchCopy } from './catalog-sketch'
 
 const sources = ['All', 'Products', 'Project', 'Starter', 'Firm'] as const
 const sourceOf = (entry: CatalogEntry) => entry.inModel ? 'Project' : entry.library === 'firm' ? 'Firm' : 'Starter'
@@ -31,6 +33,7 @@ interface Props {
   onSectionChange?: (tab: LibrarySection) => void
   placementLabel?: string
   children?: ReactNode
+  onOpenSketch?: (definition: PartTypeDefinition) => void
   onSaveCopy?: (entry: CatalogEntry) => string | null
   entries: readonly CatalogEntry[]
   selectedId: string | null
@@ -45,7 +48,7 @@ interface Props {
   onPlace: (entry: CatalogEntry) => void
 }
 
-export default function PartLibrary({ section = 'parts', onSectionChange, placementLabel, children, onSaveCopy, entries, selectedId, title, canEdit, usePlan, firm, retry, onClose, onNew, onEdit, onPlace }: Props) {
+export default function PartLibrary({ section = 'parts', onSectionChange, placementLabel, children, onOpenSketch, onSaveCopy, entries, selectedId, title, canEdit, usePlan, firm, retry, onClose, onNew, onEdit, onPlace }: Props) {
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const [focus, setFocus] = useState<boolean>()
   const [details, setDetails] = useState(false)
@@ -70,12 +73,16 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   }, [source, entries, search])
   const results = groups.filter(g => !category || category === g.category).flatMap(g => g.families.flatMap(f => f.types))
   const selection = results.find(e => e.typeId === picked) ?? results[0]
-  const product = !!selection && productEntry(selection)
+  // An editable feature copy keeps its product metadata, but must reopen as a
+  // model. ProductInspector configures only primitive copies.
+  const product = !!selection && !selection.definition.model && productEntry(selection)
   const expanded = product && (focus ?? results.length === 1)
   const canCopy = !!(selection && onSaveCopy && canEdit && !selection.definition.model && selection.definition.geometry.length)
-  const blocked = selection && !canCopy ? partEditBlockedReason(selection, canEdit) : null
+  const canSketch = Boolean(onOpenSketch && canEdit && selection && canSketchScript(selection.definition))
+  const blocked = selection && !canCopy && !canSketch ? partEditBlockedReason(selection, canEdit) : null
   function edit(entry: CatalogEntry) {
-    if (canCopy) setEditing(entry)
+    if (canSketch && onOpenSketch) onOpenSketch(scriptSketchCopy(entry.definition))
+    else if (canCopy) setEditing(entry)
     else onEdit(entry)
   }
   function reset() {
@@ -100,7 +107,13 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   )
   if (editing && onSaveCopy) {
     return <div className="min-w-0 flex-1" onKeyDown={event => event.stopPropagation()}>
-      <EditCatalogPart entry={editing} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={copy => {
+      <EditCatalogPart entry={editing} onOpenSketch={onOpenSketch && canEdit ? def => {
+        const copy = catalogSketchCopy(def)
+        if (typeof copy === 'string') return copy
+        setEditing(null)
+        onOpenSketch(copy)
+        return null
+      } : undefined} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={copy => {
         const error = onSaveCopy(copy)
         if (!error) {
           clear()
@@ -192,7 +205,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
           {selection && product && <Button size="sm" className="m-2 lg:hidden" onClick={() => setDetails(true)}><span className="truncate">Inspect {selection.definition.typeName}</span></Button>}
           {selection && !product && <div className="flex items-center gap-2 border-t p-2 lg:hidden">
             <span className="min-w-0 flex-1 truncate text-xs">{selection.definition.typeName}</span>
-            <Button size="sm" variant="outline" disabled={!!blocked} title={blocked ?? undefined} onClick={() => edit(selection)}>Edit</Button>
+            <Button size="sm" variant="outline" disabled={!!blocked} title={blocked ?? undefined} onClick={() => edit(selection)}>{canSketch ? 'Edit a copy' : 'Edit'}</Button>
             <Button size="sm" disabled={!canEdit} onClick={() => onPlace(selection)}>{usePlan ? 'Place in plan' : 'Place part'}</Button>
           </div>}
         </div>
@@ -209,7 +222,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
           <div className="flex flex-col gap-2">
             {placementLabel && <span className="truncate text-xs text-muted-foreground" title={placementLabel}>Place in <strong>{placementLabel}</strong></span>}
             <Button disabled={!canEdit} onClick={() => onPlace(selection)}><Box />{usePlan ? 'Place in plan' : 'Place part'}</Button>
-            <Button variant="outline" disabled={!!blocked} onClick={() => edit(selection)}><PencilRuler />{canCopy ? 'Edit a copy' : 'Edit part'}</Button>
+            <Button variant="outline" disabled={!!blocked} onClick={() => edit(selection)}><PencilRuler />{canCopy || canSketch ? 'Edit a copy' : 'Edit part'}</Button>
             {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-3 border-t pt-4 text-xs">
