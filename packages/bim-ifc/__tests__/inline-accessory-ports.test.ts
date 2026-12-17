@@ -24,6 +24,9 @@ beforeAll(() => {
 describe("inline items on a pipe", () => {
   it("the showcase has the expected inline items this checks, with no ports of their own in the model", () => {
     expect(items.map((item) => [item.id, item.family]).sort()).toEqual([...SHOWCASE_INLINE_ITEMS].sort());
+    expect(items.find((f) => f.id === "p109-stack-co")).toMatchObject({
+      family: "dwv.cleanout_tee", host: { segmentId: "p109-stack-s1" },
+    });
     for (const item of items) expect({ id: item.id, ports: item.ports.length, hosted: item.host !== undefined }).toEqual({ id: item.id, ports: 0, hosted: true });
   });
 

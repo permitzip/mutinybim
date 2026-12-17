@@ -10,7 +10,7 @@ import { ofType, ref, refs } from "./a13a-ifc-support";
 /**
  * Independent inventory for both directions of the inline accessory round trip.
  * A count alone would miss a dropped cleanout replaced by an unrelated fitting.
- * P-111 keeps the original p109 element ids when the sheet is renumbered.
+ * P-111 (#1288) keeps its original p109-a/b/c ids; p109-stack-co is P-109 door clearance (#1242).
  */
 export const SHOWCASE_INLINE_ITEMS: readonly (readonly [string, string])[] = [
   ["co-head", "dwv.cleanout_wye"],
@@ -33,6 +33,7 @@ export const SHOWCASE_INLINE_ITEMS: readonly (readonly [string, string])[] = [
   ["p109-a-co", "dwv.cleanout_wye"],
   ["p109-b-co", "dwv.cleanout_wye"],
   ["p109-c-co", "dwv.cleanout_wye"],
+  ["p109-stack-co", "dwv.cleanout_tee"],
 ];
 
 export type V3 = readonly [number, number, number];
