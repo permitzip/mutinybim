@@ -14,7 +14,7 @@ const modelId = 'electrical-plan-demo';
 const target = { modelId, projectId: modelId };
 
 async function start(dir: string) {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'packages/bim-devserver/src/server.ts'], {
+  const child = spawn(process.execPath, ['packages/bim-devserver/scripts/start.mjs'], {
     cwd: path.resolve(__dirname, '../../..'),
     env: { ...process.env, BIM_DEV_AUTHORITY_URL: '', BIM_DEV_NATIVE_SIGNIN: '0', BIM_DEV_BIND_HOST: '127.0.0.1',
       BIM_DEV_PORT: '0', BIM_DEV_EDITOR: 'lazy', BIM_DEV_MODEL: 'electrical-plan', BIM_DEV_DRAWING_SETS_DIR: dir },

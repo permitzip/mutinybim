@@ -5,7 +5,7 @@ import path from 'node:path'
 import WebSocket from 'ws'
 
 async function startEphemeralServer() {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'packages/bim-devserver/src/server.ts'], {
+  const child = spawn(process.execPath, ['packages/bim-devserver/scripts/start.mjs'], {
     cwd: path.resolve(__dirname, '../../..'),
     env: {
       ...process.env,
