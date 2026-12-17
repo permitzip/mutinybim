@@ -313,7 +313,14 @@ export interface ResizeRunsOptions {
   /** The straight pieces that take the new size (a run's `segment(n)` ids). */
   readonly segments: readonly string[];
   readonly size: RunSize;
-  /** With one segment: only the stretch between these distances from its start. */
+  /**
+   * With one segment: only the stretch between these distances from its start.
+   * Taps and wyes on the segment stay where they are, each on the piece that
+   * holds it. An end that lands on a tap (within its end clearance) moves just
+   * clear of it so the tap stays on the larger main: past the tap when the new
+   * size is smaller, over it when larger. The preview reports
+   * "stretch end moved off a tap" with where it went.
+   */
   readonly from?: Measure;
   readonly to?: Measure;
   /** The transition placed where a neighbour keeps its size; absent: the system's default. */
