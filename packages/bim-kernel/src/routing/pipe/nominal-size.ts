@@ -1,4 +1,4 @@
-import type { UnitSystem } from "../../display-units";
+import { metricStockSizeText, type UnitSystem } from "../../display-units";
 import type { RunSize } from "../types";
 import { pipeMaterialRow } from "./material-rows";
 import { pipeSpec, type PipeProduct, type PipeProductSize } from "./specs";
@@ -80,6 +80,6 @@ function metricDesignation(size: PipeSize, product: PipeProduct | null, row: Pip
   }
   // The inch formatter rounds to eighths. Keep raw metric inputs such as
   // 110 mm exact instead of rounding to 4⅜" or asserting a catalogue DN.
-  if (Math.abs(inches - Math.round(inches * 8) / 8) >= NOMINAL_TOLERANCE_IN) return `${size.nominalMm} mm`;
+  if (Math.abs(inches - Math.round(inches * 8) / 8) >= NOMINAL_TOLERANCE_IN) return metricStockSizeText(size.nominalMm);
   return undefined;
 }

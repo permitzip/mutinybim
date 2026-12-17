@@ -48,6 +48,7 @@ describe("metric nominal pipe sizes (DN, ISO 6708)", () => {
     expect(nominalSizeText({ ...pvc, nominalMm: 76 }, "metric")).toBe("76 mm");
     expect(nominalSizeText({ ...pvc, nominalMm: 76.18 }, "metric")).toBe("DN80");
     expect(nominalSizeText({ ...pvc, nominalMm: 76.17 }, "metric")).toBe("76.17 mm");
+    expect(nominalSizeText({ ...pvc, nominalMm: 110.125 }, "metric")).toBe("110.125 mm");
   });
 
   it("uses only a declared material size when the material has no product table", () => {
