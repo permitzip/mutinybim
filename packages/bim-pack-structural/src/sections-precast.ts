@@ -159,17 +159,19 @@ function row(
 function teeOutline(w: number, d: number, tf: number, sb: number, st: number, s: number): (readonly [number, number])[] {
   const h = w / 2;
   const c = s / 2;
+  // At the minimum width the stem and flange share a corner on each side.
+  const overhang = w - (s + st) > 1e-10;
   return [
     [-h, 0],
     [-h, -tf],
-    [-c - st / 2, -tf],
+    ...(overhang ? [[-c - st / 2, -tf] as const] : []),
     [-c - sb / 2, -d],
     [-c + sb / 2, -d],
     [-c + st / 2, -tf],
     [c - st / 2, -tf],
     [c - sb / 2, -d],
     [c + sb / 2, -d],
-    [c + st / 2, -tf],
+    ...(overhang ? [[c + st / 2, -tf] as const] : []),
     [h, -tf],
     [h, 0],
   ];
@@ -324,15 +326,19 @@ export function doubleTeeOfWidth(sec: PrecastSection, widthMm: number): PrecastS
   const range = doubleTeeWidthRange(sec);
   if (!range) return `${sec.id} isn't a double tee, so it has no flange width to set.`;
   if (!Number.isFinite(widthMm) || widthMm <= 0) return `A flange width must be a positive length.`;
-  if (Math.abs(widthMm - to(sec.width, "mm")) < 0.5) return sec;
+  if (Math.abs(widthMm - to(sec.width, "mm")) < 1e-9) return sec;
+  // BIMScript stores lengths to 0.001 mm. Accept rounding at a limit only,
+  // then use the exact limit so the outline never folds back over a stem.
+  const rounding = 0.0005;
   const inches = (mm: number) => Math.round((mm / IN) * 100) / 100;
-  if (widthMm < range.minMm - 0.5) return `${sec.id}'s flange can't be narrower than its stems' outer faces, ${inches(range.minMm)} in. (${Math.round(range.minMm)} mm).`;
-  if (widthMm > range.maxMm + 0.5) return `${sec.id}'s flange can't overhang its stems by more than the space between them: ${inches(range.maxMm)} in. (${Math.round(range.maxMm)} mm) wide at most.`;
-  const key = `${sec.id}@${Math.round(widthMm * 10)}`;
+  if (widthMm < range.minMm - rounding) return `${sec.id}'s flange can't be narrower than its stems' outer faces, ${inches(range.minMm)} in. (${Math.round(range.minMm)} mm).`;
+  if (widthMm > range.maxMm + rounding) return `${sec.id}'s flange can't overhang its stems by more than the space between them: ${inches(range.maxMm)} in. (${Math.round(range.maxMm)} mm) wide at most.`;
+  const actualMm = Math.max(range.minMm, Math.min(widthMm, range.maxMm));
+  const key = `${sec.id}@${actualMm}`;
   const hit = WIDTH_CACHE.get(key);
   if (hit) return hit;
   const inch = (q: Quantity<"length"> | undefined) => (q ? to(q, "in") : 0);
-  const w = widthMm / IN;
+  const w = actualMm / IN;
   const [d, tf, sb, st, s] = [inch(sec.depth), inch(sec.flangeThickness), inch(sec.stemWidthBottom), inch(sec.stemWidthTop), inch(sec.stemSpacing)];
   const topping = sec.toppingThickness ? { toppingThickness: inch(sec.toppingThickness) } : {};
   const out = row(sec.id, "double_tee", w, d, teeOutline(w, d, tf, sb, st, s), { flangeThickness: tf, stemWidthBottom: sb, stemWidthTop: st, stemSpacing: s, ...topping });

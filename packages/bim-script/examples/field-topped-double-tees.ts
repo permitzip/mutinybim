@@ -25,7 +25,7 @@
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- field-topped-double-tees`.
  */
-import { building, defineScript, documents, scriptRefusalOf, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -67,7 +67,7 @@ export default defineScript({
     try {
       building.beam(ctx, { level: l2, from: at(0, SPAN + 10), to: at(0, 2 * SPAN + 10), section: "12DT34+3", width: ft(6), mark: "FT-X" });
     } catch (err) {
-      refused = scriptRefusalOf(err)?.message ?? (err instanceof Error ? err.message : String(err));
+      refused = err instanceof Error ? err.message : String(err);
     }
 
     documents.schedule(ctx, {

@@ -71,6 +71,14 @@ describe("a double tee's flange width", () => {
     expect(doubleTeeOfWidth(tee, 144 * IN)).toBe(tee);
   });
 
+  it("resolves nearby widths independently, including a cut just under nominal", () => {
+    for (const width of [2895.6, 2895.601, 3657.2, 2895.6]) {
+      const cut = doubleTeeOfWidth(tee, width) as PrecastSection;
+      expect(to(cut.width, "mm")).toBeCloseTo(width, 9);
+      expect(in2(cut)).toBeCloseTo(470.4 + 2 * width / IN, 8);
+    }
+  });
+
   it("refuses a flange that misses its stems or overhangs more than the space between them, and a section that isn't a tee", () => {
     const range = doubleTeeWidthRange(tee)!;
     expect(range.minMm / IN).toBeCloseTo(80.95, 9);
@@ -78,7 +86,11 @@ describe("a double tee's flange width", () => {
     expect(doubleTeeOfWidth(tee, 72 * IN)).toMatch(/12DT34\+3's flange can't be narrower than its stems' outer faces, 80.95 in\./);
     expect(doubleTeeOfWidth(tee, 20 * FT)).toMatch(/can't overhang its stems by more than the space between them: 207.05 in\./);
     expect(doubleTeeOfWidth(precastSectionById("IT32/20")!, 1000)).toMatch(/IT32\/20 isn't a double tee/);
-    expect(typeof doubleTeeOfWidth(tee, range.minMm)).toBe("object");
+    expect(doubleTeeOfWidth(tee, range.minMm - 0.01)).toMatch(/narrower/);
+    expect(doubleTeeOfWidth(tee, range.maxMm + 0.01)).toMatch(/overhang/);
+    const flush = doubleTeeOfWidth(tee, range.minMm) as PrecastSection;
+    expect(flush.profile).toHaveLength(10);
+    expect(in2(flush)).toBeCloseTo(470.4 + 2 * 80.95, 8);
   });
 });
 

@@ -217,7 +217,9 @@ export function extrudeProfile(profile: readonly ProfilePoint[], start: Vec2, en
     const e0 = vertex(at(a, end, zEnd));
     indices.push(s0, s1, e1, s0, e1, e0);
   }
-  const key = (q: { readonly x: number; readonly y: number }) => `${Math.round(q.x * 1000)},${Math.round(q.y * 1000)}`;
+  // Triangulation returns original coordinates. Keep close profile corners
+  // distinct even when a cut flange barely projects beyond its stem.
+  const key = (q: { readonly x: number; readonly y: number }) => `${q.x},${q.y}`;
   const slot = new Map(profile.map((q, i) => [key(q), i] as const));
   const tris = triangulateSimplePolygon(profile.map((q) => ({ x: q.x, y: q.y })));
   const startCap = profile.map((q) => vertex(at(q, start, zStart)));

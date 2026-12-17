@@ -79,6 +79,13 @@ describe("building.beam and building.column with a precast section", () => {
     expect(value("qto.volume")).toBeCloseTo(to(precastSectionById("12DT30")!.area, "m2") * 60 * FT * 1e-3, 6);
   });
 
+  it("checks flange width through the same input that sets the beam dimensions", async () => {
+    await expect(run((ctx) => {
+      levels(ctx);
+      building.beam(ctx, { level: "L2", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(60), y: units.ft(0) }, section: "12DT34+3", width: units.ft(12), values: { "struct.flange_width": 2895.6 } });
+    })).rejects.toThrow(/flange width with width and section/);
+  });
+
   it("refuses a size or class that would disagree with a precast section", async () => {
     await expect(run((ctx) => {
       levels(ctx);

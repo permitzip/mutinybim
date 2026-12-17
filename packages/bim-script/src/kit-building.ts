@@ -1606,6 +1606,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
     const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
     const precast = checkPrecastSize(sec, spec);
     // A double tee at other than its nominal width keeps the width as its flange width.
