@@ -831,6 +831,7 @@ describe("createShowcaseDemoModel", () => {
 
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
+    const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -899,7 +900,6 @@ describe("createShowcaseDemoModel", () => {
       "M-206",
       "M-207",
       "M-208",
-      "M-211",
       "M-301",
       "M-302",
       "M-303",
@@ -935,6 +935,7 @@ describe("createShowcaseDemoModel", () => {
       "S-503",
       "S-504",
       "S-601",
+      wallOpeningSheet,
       regionSheet,
     ].sort());
 
