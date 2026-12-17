@@ -96,7 +96,8 @@ A riser (a VTR, a stack) with a capped dead leg below a header tee: trim the leg
 
 1. Read the riser piece and its takeoffs: reads.kinds with run_segment and run_fitting; the tee's id is in the piece's `branches`.
 2. routes.trimExtend({ mode: "axis", primaryId: <riser piece>, toFitting: <tee id> }): the leg and its cap go and the tee becomes an elbow; closeWith: "cap" keeps the tee and plugs the riser just past it.
-3. routes.trimExtend({ mode: "axis", primaryId, end: "top", toHeight }) or by: units.ft(n) to move the open terminal; routes.deleteRun removes a whole run, never part of one.
+3. A header smaller than the riser (a reducing tee): the same call gives a riser-size elbow and a reducer on the header just past it (one undo step), so no capped pocket is left; outside drainage and vent systems ask for it with closeWith: "elbow".
+4. routes.trimExtend({ mode: "axis", primaryId, end: "top", toHeight }) or by: units.ft(n) to move the open terminal; routes.deleteRun removes a whole run, never part of one.
 
 Uses: `routes.trimExtend`, `routes.branch`, `routes.along`
 
