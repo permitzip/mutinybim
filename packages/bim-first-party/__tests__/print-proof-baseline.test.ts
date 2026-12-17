@@ -30,14 +30,19 @@ interface Headline {
   readonly labelsOffHost: number;
   readonly valueMismatches: number;
   readonly generatedUnitLeaks: number;
-  /** Title block values cut short because they don't fit their slot even at 1.8 mm text. */
-  readonly titleBlockOverflows: number;
-  /** Viewports running past the drawing area, and pairs of viewports printing on each other. */
-  readonly viewportOverhangs: number;
-  readonly viewportOverlaps: number;
 }
 
-function headline(model: ModelState): Headline {
+// Both unit systems share these limits. The full schedule frames stay clear
+// of one another and inside the drawing area, and all title values fit.
+const LAYOUT_LIMITS = {
+  titleBlockOverflows: 0,
+  viewportOverhangs: 0,
+  viewportOverlaps: 0,
+};
+
+type PrintCounts = Headline & typeof LAYOUT_LIMITS;
+
+function headline(model: ModelState): PrintCounts {
   const h = { collisions: 0, collisionsOutsideDenseViews: 0, crowdedLabels: 0, crowdedLabelsOutsideDenseViews: 0, labelsOffHost: 0, valueMismatches: 0, generatedUnitLeaks: 0, titleBlockOverflows: 0, viewportOverhangs: 0, viewportOverlaps: 0 };
   const titleRule = ALL_RULES.find((r) => r.id === "title-field-not-printing");
   if (!titleRule) throw new Error("title-field-not-printing rule is gone");
@@ -77,17 +82,14 @@ function headline(model: ModelState): Headline {
  * height tags and duct/pipe schedule cells now print a metric model in mm.
  * Lowered 2026-12-12 from 566 to 555: drafted dimensions and tag styles that
  * name no units, and the sheet scale bar, follow the model too.
- * titleBlockOverflows, viewportOverhangs and viewportOverlaps recorded
- * 2026-12-17 at 0: long title block values wrap or shrink to fit, and the three
- * viewports that ran past the drawing area (S-301 beam schedule, P-101 fixture
- * schedule, M-501 trapeze detail) moved inside it.
  */
-const IMPERIAL: Headline = { collisions: 1337, collisionsOutsideDenseViews: 131, crowdedLabels: 967, crowdedLabelsOutsideDenseViews: 234, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0, titleBlockOverflows: 0, viewportOverhangs: 0, viewportOverlaps: 0 };
-const METRIC: Headline = { collisions: 1406, collisionsOutsideDenseViews: 133, crowdedLabels: 982, crowdedLabelsOutsideDenseViews: 237, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 555, titleBlockOverflows: 0, viewportOverhangs: 0, viewportOverlaps: 0 };
+const IMPERIAL: Headline = { collisions: 1337, collisionsOutsideDenseViews: 131, crowdedLabels: 967, crowdedLabelsOutsideDenseViews: 234, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0 };
+const METRIC: Headline = { collisions: 1406, collisionsOutsideDenseViews: 133, crowdedLabels: 982, crowdedLabelsOutsideDenseViews: 237, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 555 };
 
 /** Every number over its ceiling, as "name: got > ceiling". Empty when the sheets print no new lie. */
-function over(got: Headline, ceiling: Headline): string[] {
-  return (Object.keys(ceiling) as (keyof Headline)[]).filter((k) => got[k] > ceiling[k]).map((k) => `${k}: ${got[k]} > ${ceiling[k]}`);
+function over(got: PrintCounts, baseline: Headline): string[] {
+  const ceiling = { ...baseline, ...LAYOUT_LIMITS };
+  return (Object.keys(ceiling) as (keyof PrintCounts)[]).filter((k) => got[k] > ceiling[k]).map((k) => `${k}: ${got[k]} > ${ceiling[k]}`);
 }
 
 describe("Print Proof on the Showcase", () => {
