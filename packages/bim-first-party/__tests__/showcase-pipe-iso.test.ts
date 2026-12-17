@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * P-107 (#1279): the Showcase's coordination iso is fitted to the cold-water
+ * P-108 (#1279): the Showcase's coordination iso is fitted to the cold-water
  * service pipes, its camera aims at the fitted box, and the print keeps the
  * pipes while the rest of the floor plate stays out.
  */
@@ -9,8 +9,8 @@ import { boxAabb, buildViewScene, elementsAabb, type ViewElement } from "@permit
 import { createShowcaseDemoModel } from "../src/seed";
 import { PIPE_ISO_SHEET, PIPE_ISO_VIEW, pipeIsoElements } from "../src/seed/showcase-pipe-iso";
 
-describe("Showcase P-107 pipe iso", () => {
-  const model = createShowcaseDemoModel("showcase-p107");
+describe("Showcase P-108 pipe iso", () => {
+  const model = createShowcaseDemoModel("showcase-p108");
   const view = model.elements[PIPE_ISO_VIEW] as ViewElement;
 
   it("fits the view to the service pipes and aims at the box", () => {
@@ -20,6 +20,8 @@ describe("Showcase P-107 pipe iso", () => {
     const fitted = elementsAabb(model, pipes)!;
     expect(fitted.min.x).toBeGreaterThanOrEqual(box.min.x - 1);
     expect(fitted.max.x).toBeLessThanOrEqual(box.max.x + 1);
+    expect(fitted.min.y).toBeGreaterThanOrEqual(box.min.y - 1);
+    expect(fitted.max.y).toBeLessThanOrEqual(box.max.y + 1);
     expect(fitted.min.z).toBeGreaterThanOrEqual(box.min.z - 1);
     expect(fitted.max.z).toBeLessThanOrEqual(box.max.z + 1);
     // Far smaller than the campus: the floor plate stays out.
