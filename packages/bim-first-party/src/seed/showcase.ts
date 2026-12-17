@@ -7452,7 +7452,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
-  // P-109 (#1288): three stacks whose stack vents join a vent header; sized on each stack's DFU at its base (906.1, 904.5).
+  // M-204 (#1251): a supply riser cut only at building stories, with a branch tapped 6" above the L1 Ceiling datum.
+  m = runCmds(m, showcaseRiserDatumRuns(m));
+  m = runCmds(m, showcaseRiserDatumSheet(m));
+  // P-111 (#1288): three stacks whose stack vents join a vent header; sized on each stack's DFU at its base (906.1, 904.5).
   m = runCmds(m, showcaseVentHeaderDrains(m));
   m = runCmds(m, showcaseVentHeaderFixtures(m));
   m = runCmds(m, showcaseVentHeaderNames(m));
@@ -7461,9 +7464,6 @@ function buildShowcase(modelId: string): ModelState {
   const ventHeaderAsDrawn = showcaseVentHeaderSizing(m);
   m = runCmds(m, showcaseVentHeaderSize(m));
   m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn));
-  // M-204 (#1251): a supply riser cut only at building stories, with a branch tapped 6" above the L1 Ceiling datum.
-  m = runCmds(m, showcaseRiserDatumRuns(m));
-  m = runCmds(m, showcaseRiserDatumSheet(m));
   m = runCmds(m, showcaseAcoustics());
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);

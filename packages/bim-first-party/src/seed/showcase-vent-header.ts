@@ -10,6 +10,7 @@ const IN = 25.4;
 const X0 = 330_000;
 const Y0 = 274_000;
 
+// Keep the original model IDs so existing links survive sheet renumbering.
 export const VENT_HEADER_SYSTEM = "sys-p109-vent";
 export const VENT_HEADER_DRAIN_SYSTEM = "sys-p109-san";
 export const VENT_HEADER_SHEET = "sheet-p109";
@@ -61,7 +62,7 @@ const heights = (model: ModelState) => {
 };
 
 /**
- * P-109 (#1288): three soil stacks, each with a water closet on Level 1 and
+ * P-111 (#1288): three soil stacks, each with a water closet on Level 1 and
  * Level 2, whose stack vents join one vent header under the roof that runs to
  * the open air at one point. Synthetic, on its own systems, far outside the
  * campus and hidden in every other view. Each step is one command list: the
@@ -163,7 +164,7 @@ export function showcaseVentHeaderSizing(model: ModelState): readonly PipeSizePr
 /** The sizing applied, as `plumbing.sizeSystem` with `apply: true` does: the Showcase shows the vents as sized. */
 export function showcaseVentHeaderSize(model: ModelState): readonly Command[] {
   const sizes = showcaseVentHeaderSizing(model).filter((p) => p.change !== "same").map((p) => ({ segmentId: p.segmentId, nominalIn: p.proposedIn }));
-  return sizes.length > 0 ? [{ type: "set_pipe_sizes", idPrefix: "p109-size", systemId: VENT_HEADER_SYSTEM, label: "Size the P-109 vents", sizes } as unknown as Command] : [];
+  return sizes.length > 0 ? [{ type: "set_pipe_sizes", idPrefix: "p109-size", systemId: VENT_HEADER_SYSTEM, label: "Size the P-111 vents", sizes } as unknown as Command] : [];
 }
 
 /**
@@ -174,7 +175,7 @@ export function showcaseVentHeaderSize(model: ModelState): readonly Command[] {
 export function showcaseVentHeaderSheet(model: ModelState, asDrawn: readonly PipeSizeProposal[]): readonly Command[] {
   const groupId = "group-p109-vent-header";
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p109-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && (el.systemId === VENT_HEADER_SYSTEM || el.systemId === VENT_HEADER_DRAIN_SYSTEM))
     .map((el) => el.id);
   const proposals = asDrawn;
   const header = proposals.find((p) => p.ventKind === "vent_header");
@@ -182,7 +183,7 @@ export function showcaseVentHeaderSheet(model: ModelState, asDrawn: readonly Pip
   const fmt = (p: PipeSizeProposal | undefined) => (p ? `${p.dfu ?? "?"} DFU, ${p.developedLengthFt ?? "?"} ft developed length: ${p.proposed}" needed against ${p.current ?? "?"}" drawn (${p.governs})` : "not sized");
   const { roof } = heights(model);
   return [
-    { type: "create_group", groupId, name: "P-109 Vent Header", description: "Three soil stacks whose stack vents join a vent header to one roof terminal; shown only on P-109.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "P-111 Vent Header", description: "Three soil stacks whose stack vents join a vent header to one roof terminal; shown only on P-111.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
@@ -205,7 +206,7 @@ export function showcaseVentHeaderSheet(model: ModelState, asDrawn: readonly Pip
         section: { start: pt(X0 - 3 * FT, Y0 - 2 * FT), end: pt(X0 + 19 * FT, Y0 - 2 * FT), depthMm: Math.round(9 * FT), direction: 1 },
       },
     },
-    { type: "create_sheet", sheetId: VENT_HEADER_SHEET, number: "P-109", name: "VENT HEADER JOINING THREE STACKS", discipline: "plumbing", group: "Plumbing", sortOrder: 609 },
+    { type: "create_sheet", sheetId: VENT_HEADER_SHEET, number: "P-111", name: "VENT HEADER JOINING THREE STACKS", discipline: "plumbing", group: "Plumbing", sortOrder: 611 },
     { type: "place_viewport", viewportId: "vp-p109-vent-header-elev", sheetId: VENT_HEADER_SHEET, viewId: VENT_HEADER_ELEVATION, center: { x: 240, y: 340 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-p109-vent-header", sheetId: VENT_HEADER_SHEET, viewId: VENT_HEADER_PLAN, center: { x: 600, y: 340 }, scale: 24 },
     {

@@ -1,17 +1,17 @@
 /**
  * @jest-environment node
  *
- * Showcase P-109 (#1288): three soil stacks whose stack vents join a vent
+ * Showcase P-111 (#1288): three soil stacks whose stack vents join a vent
  * header to one roof terminal. The vent sizing reads each stack vent on the
  * DFU at its stack's base (VPC 2021 906.1) and the header on the sum of the
  * stacks and the length from the base of the most distant stack (904.5).
  */
-import { validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { analyzeVentLayout, stacksOf } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
-import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_ELEVATION, VENT_HEADER_SYSTEM, VENT_HEADER_PLAN, VENT_HEADER_SHEET, showcaseVentHeaderSizing } from "../src/seed/showcase-vent-header";
+import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_ELEVATION, VENT_HEADER_SYSTEM, VENT_HEADER_PLAN, VENT_HEADER_SHEET, showcaseVentHeaderSheet, showcaseVentHeaderSizing } from "../src/seed/showcase-vent-header";
 
-describe("Showcase P-109: a vent header joining three stacks", () => {
+describe("Showcase P-111: a vent header joining three stacks", () => {
   let m: ModelState;
   beforeAll(() => {
     m = createShowcaseDemoModel();
@@ -46,11 +46,22 @@ describe("Showcase P-109: a vent header joining three stacks", () => {
     expect(ours).toEqual([]);
   });
 
+  it("keeps a drain with the same historical ID prefix out of this sheet's group", () => {
+    const run = Object.values(m.elements).find((el) => el.kind === "run_segment" && el.systemId === VENT_HEADER_SYSTEM);
+    if (run?.kind !== "run_segment") throw new Error("missing vent segment");
+    const other = { ...run, id: asElementId("p109-other-s1"), systemId: asElementId("other-system") };
+    const model = { ...m, elements: { ...m.elements, [other.id]: other } };
+    const group = showcaseVentHeaderSheet(model, []).find((c) => c.type === "assign_elements_to_group");
+    if (group?.type !== "assign_elements_to_group") throw new Error("missing group assignment");
+    expect(group.ids).toContain(run.id);
+    expect(group.ids).not.toContain(other.id);
+  });
+
   it("raises no issue on the demo's runs, and is drawn only on its own sheet with a note from the sizing", () => {
-    const ids = new Set(Object.values(m.elements).filter((el) => el.id.startsWith("p109-")).map((el) => el.id));
+    const ids = new Set(Object.values(m.elements).filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && (el.systemId === VENT_HEADER_SYSTEM || el.systemId === VENT_HEADER_DRAIN_SYSTEM)).map((el) => el.id));
     expect(ids.size).toBeGreaterThan(10);
     expect(validateModel(m).filter((issue) => issue.elementIds.some((id) => ids.has(id)))).toEqual([]);
-    expect(m.elements[VENT_HEADER_SHEET]?.kind).toBe("sheet");
+    expect(m.elements[VENT_HEADER_SHEET]).toMatchObject({ kind: "sheet", number: "P-111" });
     expect(m.elements[VENT_HEADER_PLAN]?.kind).toBe("view");
     expect(m.elements[VENT_HEADER_ELEVATION]?.kind).toBe("view");
     const note = Object.values(m.elements).find((el) => el.id === "note-p109-vent-header");
