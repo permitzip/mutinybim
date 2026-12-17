@@ -31,7 +31,7 @@ import { pinnedSpaceUseSchema, SPACES_PARAMETER_RATES_FEATURE } from "./space-us
 import { ALLOCATION_POLICY_LABELS } from "../requirements/policy";
 import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./derived-zones";
 import { activePackSet } from "../packs/scope";
-import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
+import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
 import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
@@ -1257,6 +1257,23 @@ function calibrateUnderlay(model: ModelState, command: Extract<SpaceDesignComman
   return done(e);
 }
 
+/** A scan can yield only labels or an empty vector container. Preserve existing
+ * linework on reload, including vertical segments that have no length in plan. */
+function hasUnderlayLinework(data: UnderlayVectorData): boolean {
+  return data.segments.some(([x, y, a, b]) => x !== a || y !== b) ||
+    !!data.segments3d?.some(([x, y, z, a, b, c]) => x !== a || y !== b || z !== c);
+}
+
+function validateReloadVectors(id: ElementId, before: UnderlayVectorData, next: UnderlayVectorData): void {
+  // A drawing without a layer table uses implicit layer 0. Visibility choices
+  // on real layers are independent of whether the drawing has usable geometry.
+  const count = Math.max(1, next.layers.length);
+  if (next.segments.some(s => s[4] >= count) || next.segments3d?.some(s => s[6] >= count) || next.texts?.some(t => t.layerIndex >= count))
+    refuse("invalid_value", "The replacement drawing refers to a missing layer. The current drawing is unchanged.", [id]);
+  if (!hasUnderlayLinework(next) && (hasUnderlayLinework(before) || !next.texts?.some(t => t.text.trim())))
+    refuse("invalid_value", "No usable linework in the replacement drawing. Check the file and page. The current drawing is unchanged.", [id]);
+}
+
 function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { type: "edit_underlay" }>): ExecuteResult {
   const e = begin(model);
   const u = current(e, command.underlayId, "drawing_underlay", "underlay");
@@ -1275,6 +1292,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
       refuse("invalid_value", "Reload requires the current original drawing digest and replacement vectors. Check the link again.", [u.id]);
     if (previous.format !== replacement.format || previous.page !== replacement.page || u.vectors.cadUnit !== command.vectors.cadUnit)
       refuse("invalid_value", "Keep the same format, page and drawing units when reloading. Link separately to change scale.", [u.id]);
+    validateReloadVectors(u.id, u.vectors, command.vectors);
   }
   const moving = command.modelAt !== undefined || command.rotationDeg !== undefined || command.placement !== undefined;
   if (moving && (command.locked ?? u.locked)) lockedRefusal(u);

@@ -655,6 +655,9 @@ link. To refresh a link, upload a new revision and choose **Reload** in the same
 dialog. The model keeps the vector drawing, source id and original file digest.
 It never follows a changing file path. A reload keeps the existing position
 and scale and refuses a stale digest, different units, format or PDF page.
+A replacement cannot erase linework with an empty or text-only scan. A
+drawing without labels still works, and a text-only underlay can receive
+revised text. Check parser warnings for omitted or truncated content.
 References to other files in a CAD drawing are not opened.
 
 A CLI file grant covers a single Main model. It permits downloads and, with
