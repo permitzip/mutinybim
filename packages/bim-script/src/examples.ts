@@ -476,6 +476,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "clashes-near-ids",
+    title: "Check clashes near new pipes",
+    builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
+    topics: ["clash", "clashes", "ids", "near", "scope", "new work", "pipe", "coordination", "clash report"],
+  },
+  {
     name: "parking-ramp",
     title: "Parking ramp",
     builds: "Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.",
