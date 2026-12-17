@@ -181,6 +181,9 @@ From an add-on.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `struct.footing_unsupported` | error | 1 | `default`, `issue` | none | Column with no footing below it |
+| `struct.member_clash` | error | 1 | `default`, `coordination`, `issue` | [`end_zone_in`](#structmember_clash), [`check_slabs`](#structmember_clash); limits: The overlap depth is the check's clash tolerance (checks.clashReport `tolerance`, default 1/2 in.). | Structural members overlap away from a joint: a beam through a column, wall or another beam, or a beam rising above its slab |
+| `struct.bearing_length` | error | 1 | `default`, `coordination`, `issue` | [`min_bearing_in`](#structbearing_length), [`span_ratio`](#structbearing_length), [`seat_gap_in`](#structbearing_length), [`end_zone_in`](#structbearing_length), [`check_steel`](#structbearing_length) | Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it |
+| `struct.beam_end_unsupported` | warning | 1 | `default`, `coordination`, `issue` | limits: What counts as a seat or a framed end is set on struct.bearing_length (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Turn this rule off to stop reporting free ends. | Beam end bearing on nothing: no seat, no member it frames into and no column the load path finds under it (it may be a cantilever) |
 
 ## systems
 
@@ -353,6 +356,27 @@ Feeder raceway missing, inconsistent with the schedule or unverified. Pack `elec
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
 | `minimumTradeSizeIn` | number | `0` | in | 0 to … | Require a linked raceway at or above this nominal trade size. Zero turns off the project modeling requirement. Linked segments are still checked. |
+
+### struct.member_clash
+
+Structural members overlap away from a joint: a beam through a column, wall or another beam, or a beam rising above its slab. Pack `struct`, error.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `end_zone_in` | number | `1` | in | 0 to 12 | An overlap that reaches within this distance of a member's end is a joint at that end (a seat or a framed end), not a clash. |
+| `check_slabs` | boolean | `true` |  |  | Report a beam that rises above the top of a slab it crosses. A beam embedded in a slab from below is never reported. |
+
+### struct.bearing_length
+
+Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it. Pack `struct`, error.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `min_bearing_in` | number | `3` | in | 0 to 24 | Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members. |
+| `span_ratio` | number | `180` | ratio | 0 to 1000 | The seat must also be at least the clear span divided by this. 0 turns the span test off. |
+| `seat_gap_in` | number | `1` | in | 0 to 6 | A support this far below the member's bottom face still counts as its seat (a bearing pad between them). |
+| `end_zone_in` | number | `1` | in | 0 to 12 | A seat must reach within this distance of the member's end to bear that end. |
+| `check_steel` | boolean | `false` |  |  | Also measure rolled steel beams (a catalogue section), which normally frame into their supports with connections rather than sit on seats. |
 
 ### equipment-requirements-drift
 
