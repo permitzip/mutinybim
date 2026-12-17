@@ -889,9 +889,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
       const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
-      // An undo is one result on its own (the kernel never batches it): it lands as the bare `undo` command.
-      if (steps[0]?.type === "undo") throw new ScriptRunError(`Step ${n} (${command.type}): ${UNDO_ALONE}`);
-      if (step.type === "undo" && steps.length > 0) throw new ScriptRunError(`Step ${n} (undo): ${UNDO_ALONE}`);
+      // An undo or a discard is one result on its own (the kernel never batches either): it lands as the bare command.
+      const first = steps[0]?.type;
+      if (first === "undo" || first === "discard_branch_changes") throw new ScriptRunError(`Step ${n} (${command.type}): ${first === "undo" ? UNDO_ALONE : DISCARD_ALONE}`);
+      if ((step.type === "undo" || step.type === "discard_branch_changes") && steps.length > 0) throw new ScriptRunError(`Step ${n} (${step.type}): ${step.type === "undo" ? UNDO_ALONE : DISCARD_ALONE}`);
+      if (step.type === "discard_branch_changes") {
+        // Decided by the host and the model server on Main at the branch's start, which a sealed run doesn't hold (#1335):
+        // recorded as it is; the preview the host shows comes from that decision.
+        steps.push(step);
+        return;
+      }
       // Direct catalog edits and checks.configureRules share this step, including edits in ctx.editSteps.
       if (step.type === "save_catalog_entry" && step.entry.type === "lint_settings") {
         const entry = step.entry;
@@ -1006,7 +1013,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   }
   const hasSubstantiveModelEdit = steps.some((s) => !GRAPH_ONLY_COMMAND_TYPES.has(s.type));
   // An undo lands alone as the kernel's bare `undo` (#1335): it restores the revision exactly and keeps no change note.
-  const isUndo = steps[0]?.type === "undo";
+  const isUndo = steps[0]?.type === "undo" || steps[0]?.type === "discard_branch_changes";
   const keepsChangeNote = kind !== "part" && branchAction === null && steps.length > 0 && !isUndo && serverReads(GRAPH_DETERMINATIONS_FEATURE);
   if (privateNote && !keepsChangeNote) {
     const because = isUndo ? "an undo restores the saved revision exactly and keeps no change note"
@@ -1306,6 +1313,9 @@ export function checkScriptSource(source: string): string[] {
 
 /** Said when a script mixes an undo with other edits. */
 export const UNDO_ALONE = "an undo is a result on its own; run it in its own script, then run other edits in another";
+
+/** Said when a script mixes discarding branch changes with other edits. */
+export const DISCARD_ALONE = "discarding branch changes is a result on its own; run it in its own script, then run other edits in another";
 
 /**
  * The history and actor an undo step is decided on, from the slice's
