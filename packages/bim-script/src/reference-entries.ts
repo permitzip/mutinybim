@@ -937,7 +937,7 @@ export default defineScript({
     name: "routes.changeHeight",
     summary: "Raises or lowers a connected duct or pipe network together with its fittings, taps and terminal parts in one undo step (#1377): a supply tree dropped under a bulkhead. Name the runs by `ids` or id `prefixes`; the fittings in line at their ends, the taps hosted on them and every part whose connectors all join something that moves (registers, a bullhead tee part) go too. A named plumb piece joined to something that stays (a riser down to an air handler) stays and stretches, as does any plumb piece the set meets; level runs it meets move with it. Refused, naming the piece, when a plumb piece would shrink below its shortest straight piece; refused when it would pull a fixed part or a tap on a level trunk outside the set. One `move_elements` with `dzMm` (the editor's Move with a height). Returns the moved, added and stretched ids.",
     signature: "changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight",
-    example: KIT_EXAMPLE_SOURCES["change-height-network"]!,
+    example: KIT_EXAMPLE_SOURCES["change-height"]!,
     topics: ["change height", "raise", "lower", "drop", "lower duct", "raise duct", "lower pipe", "move up", "move down", "height", "elevation", "offset", "dzMm", "bulkhead", "network", "riser stretches", "plumb stretches", "terminals", "registers", "taps", "move_elements"],
   },
   {

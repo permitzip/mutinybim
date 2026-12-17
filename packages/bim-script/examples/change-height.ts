@@ -20,7 +20,7 @@
  * drop that would shrink the riser below its shortest straight piece (that
  * refusal names the riser).
  *
- * Run it: `npm run example -- change-height-network`.
+ * Run it: `npm run example -- change-height`.
  */
 import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
 

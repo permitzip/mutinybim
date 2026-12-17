@@ -21,6 +21,8 @@ export const CHANGE_HEIGHT_DROP_MM = 250;
 export const CHANGE_HEIGHT_TRUNK_MM = Math.round(10 * FT);
 /** Tree B's runs, by id prefix: what the lowering names. Its tee and registers go along because they join only these. */
 export const changeHeightRunPrefix = (tree: string) => `m208-${tree}-sa-`;
+/** The sidewall registers of both trees (standalone, outside the campus). */
+export const CHANGE_HEIGHT_REGISTERS: readonly string[] = ["a", "b"].flatMap((t) => ["sr-n", "sr-s", "sr-ne", "sr-se"].map((r) => `m208-${t}-${r}`));
 /** Tree B 30 ft east of tree A. */
 const TREE_DX: Readonly<Record<string, number>> = { a: 0, b: 30 };
 
@@ -145,7 +147,7 @@ export function showcaseChangeHeightSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "SHOWCASE: LOWER A DUCT NETWORK WITH ITS TERMINALS (ELEVATION AND PLAN BELOW)", bold: true }] },
         { runs: [{ text: "Two identical unit supply trees on Level 1. Each rises from the top of its air handler to 10'-0\" into a bullhead tee, splits north and south into 10\"x8\" trunks ending in sidewall registers, and has a side tap off each trunk to another register." }] },
         { runs: [{ text: "Left (A): as drawn. Right (B): lowered 250 mm in one edit and one undo step. The trunks, elbow, taps, tee and the four registers moved together; the riser, joined to the air handler that stays, is 250 mm shorter. A drop that would shrink the riser below its shortest straight piece is refused, naming it." }] },
-        { runs: [{ text: "Script: routes.changeHeight({ prefixes: [\"m208-b-sa-\"], by: units.mm(-250) }). building.copyToLevels takes a dzMm per target level, so a copied floor can sit lower and its riser stretches. The change-height-network example demonstrates both." }] },
+        { runs: [{ text: "Script: routes.changeHeight({ prefixes: [\"m208-b-sa-\"], by: units.mm(-250) }). building.copyToLevels takes a dzMm per target level, so a copied floor can sit lower and its riser stretches. The change-height example demonstrates both." }] },
       ],
     },
   ];

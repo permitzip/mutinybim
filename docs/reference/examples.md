@@ -343,7 +343,7 @@ export default defineScript({
 
 Builds unit 1C's supply tree: an air handler with a riser up into a bullhead tee part, north and south trunks with a side tap each and four sidewall registers. routes.changeHeight lowers the trunks, elbows, taps, tee and registers 250 mm in one undo step while the riser, joined to the air handler that stays, shrinks at its top; building.copyToLevels copies the unit to Level 2 with linkTo and a per-target dzMm of -70 mm, so the copy sits lower and its riser stretches.
 
-Run it: `npm run example -- change-height-network`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-height-network.ts`](../../packages/bim-script/examples/change-height-network.ts).
+Run it: `npm run example -- change-height`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-height.ts`](../../packages/bim-script/examples/change-height.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
@@ -368,7 +368,7 @@ Run it: `npm run example -- change-height-network`, or paste it to an assistant 
  * drop that would shrink the riser below its shortest straight piece (that
  * refusal names the riser).
  *
- * Run it: `npm run example -- change-height-network`.
+ * Run it: `npm run example -- change-height`.
  */
 import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
 

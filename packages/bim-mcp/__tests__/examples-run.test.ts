@@ -843,8 +843,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Copied units 1B (13 elements, 2 open ends at the shared main) and 1A (5 elements, rejoined to ah-2a and ah-3a, 0 open ends) to Level 2 and Level 3");
   }, 120_000);
 
-  it("change-height-network: unit 1C's supply tree lowered 250 mm with its tee and registers while the riser shrinks; the Level 2 copy sits 70 mm lower with its riser stretched (#1377)", async () => {
-    const r = await run("change-height-network");
+  it("change-height: unit 1C's supply tree lowered 250 mm with its tee and registers while the riser shrinks; the Level 2 copy sits 70 mm lower with its riser stretched (#1377)", async () => {
+    const r = await run("change-height");
     const z = (id: string) => field<{ z: number }>(r.model.elements[id], "end")!.z;
     const zStart = (id: string) => field<{ z: number }>(r.model.elements[id], "start")!.z;
     const offset = (id: string) => field<number>(r.model.elements[id], "offsetMm")!;
