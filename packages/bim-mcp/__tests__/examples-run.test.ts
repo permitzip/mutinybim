@@ -67,7 +67,11 @@ describe("examples: every showcase script runs through the core tools", () => {
   // Each example makes a "Level 1" at the same height: it uses the one there rather than making a second,
   // which the kernel refuses ("There is already a level named Level 1").
   it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
-    const { model: m } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    if (name === "equipment-assembly") {
+      expect(savedPartIds).toEqual(["example.supply-cabinet"]);
+      expect(ofKind(m, "part_type")).toHaveLength(0);
+    }
     const named = ofKind(m, "level").filter((l) => field<string>(l, "name") === "Level 1");
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);

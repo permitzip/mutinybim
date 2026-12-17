@@ -318,6 +318,11 @@ if you want to keep the original code. Use JSON for oversized definitions.
 
 ### Preview a custom part program
 
+Run `npm run example -- equipment-assembly` to try the same example
+from a checkout. It uses `bim_save_part_type` with a temporary local
+library and prints the resulting type ID. The library lasts for this
+run only. To keep a copy in a project, follow the editor steps below.
+
 1. Open **Library → New part → Script → Open file** and choose
    [equipment-assembly.ts](../packages/bim-script/examples/equipment-assembly.ts).
    You can also paste TypeScript from the script reference.
