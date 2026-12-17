@@ -328,11 +328,39 @@ const DUCT_SCOPE = "duct";
 /** A tap off a duct's top rises from it, one off its bottom drops (`connections/taps-faces.ts`). */
 const tapFaceWords = (face: string): string | null => tapFaceRule(face)?.words ?? null;
 
+/**
+ * What a route refused for a short leg may suggest past each elbow's own
+ * defaults, gentlest first. Round duct: a smooth (stamped or pleated) elbow
+ * at r/D 1.5, then 1 and 0.75; a gored elbow at r/D 1.5, then 1.
+ * Rectangular and flat oval: the radius elbow at r/W 1, then 0.75; past that
+ * rectangular duct takes a square-throat elbow with turning vanes. These are
+ * the common die-formed and shop radii; tighter still loses more than vanes.
+ */
+const DUCT_SHORT_LEG_STEPS: Readonly<Record<string, readonly Readonly<Record<string, number>>[]>> = {
+  "duct.elbow.round_smooth": [{ r_over_w: 1 }, { r_over_w: 0.75 }],
+  "duct.elbow.gored": [{ r_over_w: 1 }],
+  "duct.elbow.radius": [{ r_over_w: 0.75 }],
+};
+
+/**
+ * Families a short leg is offered only when nothing else fits, and why. An
+ * unvaned square-throat elbow has the highest loss of the elbows, and shop
+ * drawings turn supply, return and outside-air duct with a radius, gored or
+ * vaned elbow instead.
+ */
+const DUCT_LAST_RESORT: Readonly<Record<string, string>> = {
+  "duct.elbow.mitred":
+    "an unvaned mitred elbow has the highest loss of the elbows and is rarely how supply, return or outside-air duct is built; lengthen the leg, or use a tighter smooth or gored elbow (round duct) or a radius elbow or turning vanes (rectangular duct)",
+};
+
 export const DUCT_FITTING_FAMILY_ROWS: readonly FittingFamilyRow[] = DUCT_FITTING_FAMILIES.map((family): FittingFamilyRow => {
   const defaults = FITTING_SLOTS.flatMap((slot) => {
     const choice = DUCT_FITTING_DEFAULTS[slot];
     return choice && choice.family === family.id ? [{ scope: DUCT_SCOPE, slot, choice }] : [];
   });
   const faces = family.fittingTypes.includes("tap") ? { faceWords: tapFaceWords } : {};
-  return defaults.length > 0 ? { family, defaults, ...faces } : { family, ...faces };
+  const steps = DUCT_SHORT_LEG_STEPS[family.id];
+  const lastResort = DUCT_LAST_RESORT[family.id];
+  const shortLeg = { ...(steps ? { shortLegSteps: steps } : {}), ...(lastResort ? { lastResort } : {}) };
+  return defaults.length > 0 ? { family, defaults, ...faces, ...shortLeg } : { family, ...faces, ...shortLeg };
 });
