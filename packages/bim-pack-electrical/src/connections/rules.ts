@@ -169,3 +169,8 @@ export const CONNECTED_LOAD_ONLY: ElectricalRules = {
     return null;
   },
 };
+
+/** The value on a panel, switchboard or transformer that names the demand profile it is calculated under. */
+export const NODE_DEMAND_PROFILE_KEY = "electrical.demand_profile";
+/** Why: required. A profile named without a reason is not used, and the schedule says so. */
+export const NODE_DEMAND_REASON_KEY = "electrical.demand_profile_reason";

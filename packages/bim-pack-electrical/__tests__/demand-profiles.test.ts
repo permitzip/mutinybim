@@ -643,6 +643,32 @@ describe("a panel that names its own demand profile", () => {
     expect(read(b, "electrical.feeder_proposal", args)).toHaveProperty("entry");
   });
 
+  it.each(["h1", "mdp"])("withholds sizing across the supply path when %s holds the inventory (#1330)", (source) => {
+    const b = referenceBuilding();
+    b.place("separate", "panel480", { panel_name: "Separate" });
+    b.place("unit", "mech3", { voltage: 480, load_va: 3000 });
+    b.ok({ type: "create_service_link", linkId: "separate-load", sourceId: "separate", members: [{ elementId: "unit" }], electrical: { ratingA: 20 } });
+    const entry = { ...saved, profile: { ...saved.profile, inventoryOnly: true } };
+    b.ok({ type: "save_catalog_entry", entry } as never);
+    const report = (id: string) => electricalNodeDisplayReport(b.head, id, "nec-2023").report!;
+    const before = report("mdp").demand.demandVa;
+    const separate = report("separate");
+    expect(separate.demand.minimumDeviceA).toBeGreaterThan(0);
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: [source], values: { "electrical.demand_profile": saved.name, "electrical.demand_profile_reason": "Survey pending" } } as never));
+    for (const panel of ["H1", "MDP", "L1"]) {
+      expect(report(panel.toLowerCase())).toMatchObject({ sizingA: null, capacity: { headroomA: null }, demand: { minimumDeviceA: null } });
+      expect(read(b, "electrical.feeder_proposal", { panel, nec_edition: "2023", method: "standard" })).toMatchObject({ sizingHold: { code: "inventory_only" } });
+    }
+    expect(report("separate")).toEqual(separate);
+    if (source === "h1") expect(report("mdp").demand.demandVa).toBe(before);
+    b.ok({ type: "save_catalog_entry", entry: saved } as never);
+    expect(report("mdp").sizingA).toBeGreaterThan(0);
+    expect(report("l1").capacity.headroomA).not.toBeNull();
+    b.ok({ type: "save_catalog_entry", entry } as never);
+    expect(report("l1").capacity.headroomA).toBeNull();
+    expect(report("mdp").sizingA).toBeNull();
+  });
+
   it("holds whole profiles without rounding real loads down across a rating (#1330)", () => {
     const base = { ...necDemandProfile(necEdition("2020")), id: "test.whole", verification: { status: "unverified" as const, note: "Test fixture" } };
     const run = (inventoryOnly: boolean, total: number) => profileElectricalRules("2020", { ...base, inventoryOnly }).demand({
