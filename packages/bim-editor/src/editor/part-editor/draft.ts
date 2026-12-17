@@ -1,6 +1,8 @@
 import {
   allPlanes,
   isSolidProgramModel,
+  isPartModel2,
+  sizeNameCollision,
   partDefinition,
   partGroupName,
   resolveDim,
@@ -12,6 +14,7 @@ import {
   type PartConnector,
   type PartFeature,
   type PartModel,
+  type PartModel2,
   type PartTypeDefinition,
   type PlaneAxis,
   type ReferencePlane,
@@ -73,20 +76,111 @@ export function blankDraft(groupName = 'New part', category: PartCategory = 'mec
   return { groupName, definition, typeName: 'Standard' }
 }
 
-/**
- * The editor draws and edits part-editor models (schema 1). A script's part
- * (solid program 2: sweeps, lofts, patterns) is changed by running its
- * script again; PartsPanel says so instead of opening it here.
- */
-export function editorModel(def: PartTypeDefinition): PartModel | undefined {
-  const m = def.model
-  if (m && isSolidProgramModel(m)) throw new Error(`${partGroupName(def)} is made by a script; change it by running its script again`)
-  return m
+// A script owns its type IDs. Only edit an independent project copy, never a
+// script output in place. Keep the actual schema 2 program for preview and
+// persistence, including profile IDs, holes, materials and detail settings.
+const PROGRAM_COPY = 'part-editor-solid-copy'
+const projection = new WeakMap<PartModel2, PartModel>()
+function symbolSketches(m: PartModel2) {
+  return new Set(m.symbols.flatMap(s => s.sketch ? [s.sketch] : []))
 }
 
-/** Whether the part editor can open a definition (a script's solid can't be edited here yet). */
+/** A sketch in the editor represents the entire outline. Only project a
+ * program into those tools if every body uses a whole sketch. */
+function wholeSketchModel(m: PartModel2): PartModel | null {
+  if (!m.profiles || !m.symbols) return null
+  const cached = projection.get(m)
+  if (cached) return cached
+  // Drawing-only symbol sketches remain in the program. They must neither
+  // become solid profiles nor be accidentally removed by a feature edit.
+  const hidden = symbolSketches(m)
+  const visible = m.sketches.filter(s => !hidden.has(s.id))
+  const sketches = new Map(visible.map(s => [s.id, s]))
+  const profiles = new Map(m.profiles.map(p => [p.id, p.sketch]))
+  const used = new Set<string>()
+  for (const p of m.profiles) {
+    const sketch = sketches.get(p.sketch)
+    if (!sketch || used.has(p.sketch)) return null
+    used.add(p.sketch)
+    const edges = new Set([...p.outer.edges, ...(p.holes ?? []).flatMap(h => h.edges)])
+    for (const e of sketch.entities) {
+      if (e.kind === 'line' && e.construction) continue
+      if (!edges.delete(e.id)) return null
+    }
+    if (edges.size) return null
+  }
+  const features: PartFeature[] = []
+  for (const f of m.features) {
+    if (f.kind !== 'extrude' && f.kind !== 'revolve') return null
+    const { profile, ...body } = f
+    const sketch = profiles.get(profile)
+    if (!sketch) return null
+    features.push({ ...body, sketch })
+  }
+  const { id, referencePlanes, planDisplay, types } = m
+  const projected = { id, referencePlanes, sketches: visible, features, planDisplay, types }
+  projection.set(m, projected)
+  return projected
+}
+
+export function canSketchScript(def: PartTypeDefinition): boolean {
+  const m = def.model
+  return def.source.kind === 'script' && !!m && isPartModel2(m) && !!m.features.length &&
+    !sizeNameCollision(m.types) && !!wholeSketchModel(m)
+}
+
+export function scriptSketchCopy(def: PartTypeDefinition): PartTypeDefinition {
+  if (!canSketchScript(def) || !def.model || !isPartModel2(def.model)) throw new Error('This part needs its original script to edit its shape.')
+  const types = def.model.types.length ? def.model.types : [{ name: def.typeName, values: { ...def.typeValues } }]
+  return {
+    ...def, familyName: partGroupName(def).slice(0, 147) + ' · Copy',
+    source: { kind: 'builtin', libraryVersion: PROGRAM_COPY },
+    model: { ...def.model, id: newElementId('part'), types },
+  }
+}
+
+function projectedCopy(def: PartTypeDefinition): PartModel | null {
+  return def.source.kind === 'builtin' && def.source.libraryVersion === PROGRAM_COPY && def.model && isPartModel2(def.model)
+    ? wholeSketchModel(def.model) : null
+}
+
+export function editorModel(def: PartTypeDefinition): PartModel | undefined {
+  const m = def.model
+  if (!m || !isSolidProgramModel(m)) return m
+  const copy = projectedCopy(def)
+  if (!copy) throw new Error(`${partGroupName(def)} is made by a script. Edit a supported copy from the library or run its script again.`)
+  return copy
+}
+
 export function editableInPartEditor(def: PartTypeDefinition): boolean {
-  return def.model !== undefined && !isSolidProgramModel(def.model)
+  return def.model !== undefined && (!isSolidProgramModel(def.model) || !!projectedCopy(def))
+}
+
+/** Each added rectangle, polyline or circle is a closed loop. Keep the
+ * original explicit loop membership (including individual lines and arcs)
+ * and the construction axis. Skip sketches until they become features. */
+function updateProgram(program: PartModel2, next: PartModel): PartModel2 {
+  const known = new Map(program.profiles.map(p => [p.sketch, p]))
+  const taken = new Set(program.profiles.map(p => p.id))
+  const needed = new Set(next.features.map(f => f.sketch))
+  const profiles: PartModel2['profiles'] = []
+  const ids = new Map<string, string>()
+  for (const sketch of next.sketches) {
+    const original = known.get(sketch.id)
+    if (!original && !needed.has(sketch.id)) continue
+    const present = new Set([...(original?.outer.edges ?? []), ...(original?.holes ?? []).flatMap(h => h.edges)])
+    const loops = sketch.entities.filter(e => !(e.kind === 'line' && e.construction) && !present.has(e.id)).map(e => ({ edges: [e.id] }))
+    const id = original?.id ?? freshId('profile', taken)
+    taken.add(id)
+    ids.set(sketch.id, id)
+    const outer = original?.outer ?? loops.shift() ?? { edges: [] }
+    const holes = [...(original?.holes ?? []), ...loops]
+    profiles.push({ ...original, id, name: original?.name ?? sketch.name, sketch: sketch.id, outer, ...(holes.length ? { holes } : {}) })
+  }
+  const features = next.features.map(({ sketch, ...f }) => ({ ...f, profile: ids.get(sketch)! }))
+  const hidden = symbolSketches(program)
+  const sketches = [...next.sketches, ...program.sketches.filter(s => hidden.has(s.id))]
+  return { ...program, ...next, sketches, profiles, features }
 }
 
 export function draftFromDefinition(def: PartTypeDefinition): Draft {
@@ -115,7 +209,8 @@ function model(d: Draft): PartModel {
 }
 
 function withModel(d: Draft, next: PartModel): Draft {
-  return { ...d, definition: { ...d.definition, model: next } }
+  const before = d.definition.model
+  return { ...d, definition: { ...d.definition, model: before && isPartModel2(before) ? updateProgram(before, next) : next } }
 }
 
 /** A fresh id with a readable prefix that isn't used yet. */
@@ -141,7 +236,7 @@ export function updateReferencePlane(d: Draft, id: string, patch: Partial<Omit<R
 
 export function addSketch(d: Draft, plane: string, name: string): { draft: Draft; id: string } {
   const m = model(d)
-  const id = freshId('sketch', modelIds(m))
+  const id = freshId('sketch', [...modelIds(m), ...(d.definition.model?.sketches ?? []).map(s => s.id)])
   return { draft: withModel(d, { ...m, sketches: [...m.sketches, { id, name, plane, points: [], entities: [], constraints: [] }] }), id }
 }
 
@@ -313,7 +408,7 @@ export function addParameter(d: Draft, p: ParamDef, value: ParamValue | undefine
   const typeParams = [...def.typeParams, p]
   const typeValues = value !== undefined && !p.formula ? { ...def.typeValues, [p.name]: value } : def.typeValues
   const types = value !== undefined && !p.formula ? m.types.map((t) => ({ ...t, values: { ...t.values, [p.name]: value } })) : m.types
-  return { ...d, definition: { ...def, typeParams, typeValues, model: { ...m, types } } }
+  return withModel({ ...d, definition: { ...def, typeParams, typeValues } }, { ...m, types })
 }
 
 export function setTypeValue(d: Draft, typeName: string, name: string, value: ParamValue): Draft {
@@ -401,7 +496,7 @@ export function addStarterBox(d: Draft): { draft: Draft; sketchId: string; featu
   const lines = planeLines(next, 'z')
   const at = (id: string) => lines.find((l) => l.id === id)?.value ?? 0
   const m = model(next)
-  const sketchId = freshId('sketch', modelIds(m))
+  const sketchId = freshId('sketch', [...modelIds(m), ...(d.definition.model?.sketches ?? []).map(s => s.id)])
   const p = (k: string) => `${sketchId}_${k}`
   const sketch: Sketch = {
     id: sketchId,
