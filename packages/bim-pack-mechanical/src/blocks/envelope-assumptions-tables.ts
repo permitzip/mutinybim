@@ -11,6 +11,7 @@ import {
   type BimElement,
   type BlockTableDef,
   type BlockTableModel,
+  unitSystemOf,
   type ElementId,
   type ModelState,
   type RenderedBlock,
@@ -22,7 +23,6 @@ import {
   type ThermalEnvelopeAndAssumptionsReport,
 } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
-import { tableUnits } from "./table-units";
 
 /**
  * Live ASHRAE 90.1 / 183 / 62.1 Building Envelope & HVAC Load Assumptions
@@ -45,10 +45,10 @@ const fmtFixed = (v: number, digits: number): string =>
  * Whether `model` prints metric: the thermal report holds US quantities
  * (ft², Btu/(h·ft²·°F), cfm, °F), and a metric model reads them as SI.
  */
-const isMetric = (model: BlockTableModel): boolean => !tableUnits(model)("ft2", "area", 0).same;
+const isMetric = (model: BlockTableModel): boolean => unitSystemOf(model) === "metric";
 const m2 = (ft2: number): string => fmtFixed(convert(ft2, "ft2", "m2"), 1);
 const lps = (cfm: number): string => fmtInt(convert(cfm, "cfm", "L/s"));
-const degC = (f: number): string => `${fmtFixed(convert(f, "degF", "degC"), 1)}C`;
+const degC = (f: number): string => `${fmtFixed(convert(f, "degF", "degC"), 1)}°C`;
 /** 1 Btu/(h·°F) is 1.8 × 0.29307 W/K. */
 const wPerK = (btuhPerF: number): string => fmtInt(convert(btuhPerF, "Btu/h", "W") * 1.8);
 
@@ -162,7 +162,7 @@ export function renderBuildingEnvelopeTable(
   const lines: string[] = [
     `${BUILDING_ENVELOPE_TABLE_TITLE} — ${resolved.label} (Climate Zone ${simulationBasis.climateZone})`,
     metric
-      ? "CATEGORY | ASSEMBLY / TYPE | E+ CONSTRUCTION | ORIENT | QTY | GROSS (M²) | NET (M²) | U-FACTOR | R-EFF | SHGC | SOURCE | 90.1 CHECK"
+      ? "CATEGORY | ASSEMBLY / TYPE | E+ CONSTRUCTION | ORIENT | QTY | GROSS (m²) | NET (m²) | U-FACTOR | R-EFF | SHGC | SOURCE | 90.1 CHECK"
       : "CATEGORY | ASSEMBLY / TYPE | E+ CONSTRUCTION | ORIENT | QTY | GROSS (FT2) | NET (FT2) | U-FACTOR | R-EFF | SHGC | SOURCE | 90.1 CHECK",
   ];
 
@@ -287,7 +287,7 @@ export function renderLoadAssumptionsTable(
   const lines: string[] = [
     `${LOAD_ASSUMPTIONS_TABLE_TITLE} — ${resolved.label}`,
     metric
-      ? "SPACE | ZONE | AREA (M²) | CLG HT | OCC (M²/P) | LPD (W/M²) | EPD (W/M²) | INFIL (ACH / L/S) | OA (L/S) | CLG / HTG SP | E+ GEOM"
+      ? "SPACE | ZONE | AREA (m²) | CLG HT | OCC (m²/P) | LPD (W/m²) | EPD (W/m²) | INFIL (ACH / L/s) | OA (L/s) | CLG / HTG SP | E+ GEOM"
       : "SPACE | ZONE | AREA (FT2) | CLG HT | OCC (SF/P) | LPD (W/SF) | EPD (W/SF) | INFIL (ACH / CFM) | OA (CFM) | CLG / HTG SP | E+ GEOM",
   ];
 

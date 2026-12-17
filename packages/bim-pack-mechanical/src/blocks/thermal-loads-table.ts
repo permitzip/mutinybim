@@ -22,6 +22,7 @@ import {
   type BlockTableDef,
   type ElementId,
   type LoadPointElement,
+  tableUnits,
   type BlockTableModel,
   type ModelState,
   type PartInstance,
@@ -43,7 +44,6 @@ import {
   type MultiZoneVentilationResult,
 } from "../calc/ventilation/multi-zone";
 import { THERMAL_LOAD_CHANNELS } from "../loads/thermal-channels";
-import { tableUnits } from "./table-units";
 
 /**
  * Live HVAC thermal load & psychrometric coil sheet block tables (permitzip/mutinybim#307).
@@ -304,7 +304,7 @@ export function renderHvacLoadsTable(
   const allLoads = elementsOfKind(elements, "load_point");
   const unitOf = tableUnits(model);
   const area = unitOf("ft2", "area", 0);
-  const load = unitOf("Btu/h", "thermal_power", 0);
+  const load = unitOf("Btu/h", "thermal_power", 0, 2);
   const air = unitOf("cfm", "flow_air", 0);
   const vol = unitOf("ft3", "volume", 0);
   const metric = !area.same;

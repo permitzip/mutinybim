@@ -1,5 +1,4 @@
 import { convert, to, type Quantity, type UnitCode, type UnitFor } from "@permitzip/bim-units";
-import { tableUnits } from "./table-units";
 import {
   elementsOfKind,
   registeredVentilationReader,
@@ -11,6 +10,7 @@ import {
   type BimElement,
   type ElementId,
   type GoverningStandard,
+  tableUnits,
   type BlockTableModel,
   type RenderedBlock,
   type Space,
@@ -160,8 +160,7 @@ export function ventilationUnits(model?: BlockTableModel): VentilationUnits {
   const perPerson = unitOf("cfm/occ", "airflow_per_person", 2);
   const perArea = unitOf("cfm/ft2", "airflow_per_area", 2);
   const header = `Space | Use | Area | People | Rp ${perPerson.symbol} | Ra ${perArea.symbol} | Vbz ${flow.symbol} | Ez | Voz ${flow.symbol} | Exhaust ${flow.symbol} | Voz by standard`;
-  // unitForProfile only ever picks a unit of the kind it was asked for (bim-units systems.test).
-  return { flow: flow.unit as UnitFor<"flow_air">, area: area.unit, perPerson: perPerson.unit as UnitFor<"airflow_per_person">, perArea: perArea.unit as UnitFor<"airflow_per_area">, word: flow.symbol, areaSymbol: area.symbol, header };
+  return { flow: flow.unit, area: area.unit, perPerson: perPerson.unit, perArea: perArea.unit, word: flow.symbol, areaSymbol: area.symbol, header };
 }
 
 const US = ventilationUnits();
