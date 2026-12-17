@@ -79,7 +79,10 @@ export function catalogTarget(input: {
 }
 
 /** A numeric size alone cannot tell the user which family is on the cursor. */
-export function placementHint({ familyName, typeName }: { familyName: string; typeName: string }) {
-  const part = !typeName || typeName === 'Standard' || typeName === familyName ? familyName : familyName + ' · ' + typeName
-  return 'Click in the view to place ' + part + '. R rotates, Esc stops.'
+export function placementName({ familyName, typeName }: { familyName: string; typeName: string }) {
+  return !typeName || typeName === 'Standard' || typeName === familyName ? familyName : familyName + ' · ' + typeName
+}
+
+export function placementHint(part: { familyName: string; typeName: string }) {
+  return 'Click in the view to place ' + placementName(part) + '. R rotates, Esc stops.'
 }
