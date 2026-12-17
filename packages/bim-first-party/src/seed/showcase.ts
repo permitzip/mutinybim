@@ -172,8 +172,9 @@ import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
-import { AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
+import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
+import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
@@ -3565,7 +3566,8 @@ function buildShowcase(modelId: string): ModelState {
           grandTotals: true,
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
-          filters: [{ path: "section", op: "present" }],
+          // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
+          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
@@ -7258,7 +7260,9 @@ function buildShowcase(modelId: string): ModelState {
           hints: {
             showInternalSections: true,
             showControls: true,
-            hidden: STANDALONE_AIR_SYSTEMS,
+            // The combined schematic also draws standalone equipment. Exclude the
+            // M-401 demo terminals alongside their run, leaving building equipment visible.
+            hidden: [...STANDALONE_AIR_SYSTEMS, ...AIRFLOW_GRILLES],
           },
         },
       },
@@ -7439,6 +7443,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
+  // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
+  m = runCmds(m, showcasePrecastBay());
+  m = runCmds(m, showcasePrecastSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
   m = runCmds(m, showcaseDuctRiserTakeoffSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
@@ -7789,16 +7796,13 @@ function buildShowcase(modelId: string): ModelState {
   const RAMP_FT = 59.5;
   const RAMP_RISE = Math.round(RAMP_FT * 0.05 * FT);
   const rampPt = (xFt: number, yFt: number) => pt(RAMP_X0 + xFt * FT, yFt * FT);
-  const rampBeam = (id: string, yFt: number, mark: string, label: string, widthMm: number, depthMm: number, startMm: number): Command => ({
-    type: "create_element", elementId: id, levelId: "L1", kind: "beam", label,
-    placement: { kind: "line", start: rampPt(0, yFt), end: rampPt(RAMP_FT, yFt) },
-    size: { widthMm, depthMm }, baseOffsetMm: startMm, endOffsetMm: startMm + RAMP_RISE, values: { mark },
-  });
+  const rampBeam = (id: string, yFt: number, mark: string, section: string, startMm: number) =>
+    showcasePrecastBeam(id, section, mark, rampPt(0, yFt), rampPt(RAMP_FT, yFt), startMm, "L1", startMm + RAMP_RISE);
   m = runCmds(m, [
-    rampBeam("ramp-dt-1", 6, "DT-R1", "12DT30", Math.round(12 * FT), Math.round(30 * IN), 0),
-    rampBeam("ramp-dt-2", 18, "DT-R2", "12DT30", Math.round(12 * FT), Math.round(30 * IN), 0),
-    rampBeam("ramp-sp-s", -0.33, "SP-S", "8x60 SPANDREL", Math.round(8 * IN), Math.round(5 * FT), Math.round(3 * FT)),
-    rampBeam("ramp-sp-n", 24.33, "SP-N", "8x60 SPANDREL", Math.round(8 * IN), Math.round(5 * FT), Math.round(3 * FT)),
+    rampBeam("ramp-dt-1", 6, "DT-R1", "12DT30", 0),
+    rampBeam("ramp-dt-2", 18, "DT-R2", "12DT30", 0),
+    rampBeam("ramp-sp-s", -1 / 3, "SP-S", "SP60/8", 3 * FT),
+    rampBeam("ramp-sp-n", 24 + 1 / 3, "SP-N", "SP60/8", 3 * FT),
     {
       type: "create_element", elementId: "ramp-topping", levelId: "L1", kind: "slab",
       placement: { kind: "area", outline: [rampPt(0, 0), rampPt(RAMP_FT, 0), rampPt(RAMP_FT, 24), rampPt(0, 24)], slope: { directionDeg: 0, rise: 0.05 } },
