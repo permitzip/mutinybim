@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Cylinder, PenLine, Scissors, Rotate3D, ZoomIn, ZoomOut, Maximize2, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
 import {
-  CONNECTOR_ROLES, allMaterials, connectorEndTypeTable, localBounds, materialOf,
+  CONNECTOR_ROLES, PART_CATEGORIES, PART_CATEGORY_LABELS, allMaterials, connectorEndTypeTable, localBounds, materialOf,
   partTypeDefinitionSchema, partTypeImportReport, partTypeIssues, resolveDim, resolveGeometry, routeServiceChoices,
   type Dim, type ParamDef, type PartConnector, type PartPrimitive, type PartTypeDefinition as Definition,
 } from '@permitzip/bim-kernel'
@@ -24,12 +24,17 @@ import { turnSolid } from './transform-solid'
 import { ProfileTool } from './ProfileTool'
 import { ClearancesPanel } from '../part-editor/ClearancesPanel'
 import { ScriptTools } from '../part-editor/ScriptTools'
+import { connectorInUse } from '../part-editor/AssemblyFields'
+import { InstanceTools, TypeSettings } from '../part-editor/InstanceTools'
+import { TypeFormula } from '../part-editor/TypeFormula'
+import { ConnectionTools } from '../part-editor/ConnectionTools'
+import { AssemblyTools } from '../part-editor/AssemblyTools'
 import { MoreShapes } from '../part-editor/BodyToolbar'
 import type { CatalogSketchAction } from './catalog-sketch'
 import { PartPreview } from './PartPreview'
 
-const tabs = ['Parameters', 'Solids', 'Ports', 'Access', 'Script'] as const
-const tabLabel = { Parameters: 'Part', Solids: 'Shapes', Ports: 'Connections', Access: 'Clearance', Script: 'Script' }
+const tabs = ['Parameters', 'Solids', 'Ports', 'Access', 'Assembly', 'Script'] as const
+const tabLabel = { Parameters: 'Part', Solids: 'Shapes', Ports: 'Connections', Access: 'Clearance', Assembly: 'Assembly', Script: 'Script' }
 const tools = [
   { id: 'box', label: 'Box', icon: Box }, { id: 'cylinder', label: 'Cylinder', icon: Cylinder },
   { id: 'duct', label: 'Duct', icon: Wind }, { id: 'pipe', label: 'Pipe', icon: Droplets },
@@ -165,6 +170,10 @@ function Parameters({ def, update }: { def: Definition; update: Change }) {
       <Field name="Family"><input className={field} maxLength={200} value={def.familyName} onChange={e => update({ familyName: e.target.value })} /></Field>
       <Field name="Type mark"><input className={field} maxLength={48} value={def.typeMark ?? ''} onChange={e => update({ typeMark: e.target.value })} /></Field>
     </div>
+    <Field name="Category"><select className={field} value={def.category}
+      onChange={e => update({ category: e.target.value as Definition['category'] })}>
+      {PART_CATEGORIES.map(id => <option value={id} key={id}>{PART_CATEGORY_LABELS[id]}</option>)}
+    </select></Field>
     <div className={pair}>{more.map(p => render(p))}</div>
     </details>
     <details className="space-y-3 border-t pt-3">
@@ -178,6 +187,12 @@ function Parameters({ def, update }: { def: Definition; update: Change }) {
       }}><Plus />Add</Button>
     </div>
     {label && <p className="text-muted-foreground">{!key ? 'Start with a letter and use a short name.' : exists ? 'This parameter already exists.' : 'Use ' + key + ' in dimension formulas.'}</p>}
+    </details>
+    <TypeSettings definition={def} change={next => update({}, next)} />
+    <TypeFormula def={def} change={next => update({}, next)} />
+    <details className="space-y-3 border-t pt-3">
+      <summary className="cursor-pointer font-semibold">Placement, tags and instance fields</summary>
+      <InstanceTools definition={def} unit="mm" change={next => update({}, next)} />
     </details>
     {!!def.instanceParams.length && <details className="space-y-3 border-t pt-3">
       <summary className="cursor-pointer font-semibold">Defaults for new placements</summary>
@@ -299,7 +314,8 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
           update({ connectors: [...list, newPort(domain, nextId(domain + '_',list), def)] })
           pick(list.length)
         }}><Plus />{domain}</Button>)}
-      {c && <Button variant="ghost" size="icon-sm" aria-label="Delete port" title="Delete port" onClick={() => {
+      {c && <Button variant="ghost" size="icon-sm" aria-label="Delete port" disabled={connectorInUse(def, c.id)}
+        title={connectorInUse(def, c.id) ? 'Disconnect it from the assembly first' : 'Delete port'} onClick={() => {
         update({ connectors: omit(list,index) })
         pick(Math.max(0,index-1))
       }}><Trash2 /></Button>}
@@ -307,6 +323,7 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
     {!c ? <p>Add a connection for a duct, pipe or electrical service.</p> : <>
       <Button variant={placing ? 'default' : 'outline'} className="w-full" size="sm" aria-pressed={placing} onClick={place}><MousePointer2 />{placing ? 'Cancel placement' : 'Pick a face in 3D'}</Button>
       <FaceOffsets def={def} index={index} update={update} />
+      <ConnectionTools connector={c} params={[...def.typeParams,...def.instanceParams]} change={edit} compact />
       <Field name="Port label"><input className={field} value={c.label} maxLength={80} onChange={e => edit({ label: e.target.value })} /></Field>
       <div className={pair}>
         <Field name="Service"><select className={field} value={c.systemKind} onChange={e => {
@@ -404,6 +421,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   const [drafts,setDrafts] = useState([initial])
   const [step,setStep] = useState(0)
   const def = drafts[step]!
+  const [partSource, setPartSource] = useState('')
   const [tab,setTab] = useState<Tab>('Parameters')
   const [solid,setSolid] = useState(0)
   const [port,setPort] = useState(0)
@@ -474,7 +492,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   }
   function save(place = false) {
     if (check.error) return
-    const copy = { typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: entry.categoryLabel }
+    const copy = { typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: PART_CATEGORY_LABELS[def.category] }
     const error = onSave(copy)
     setFailure(error)
     if (place && !error) onPlace?.({ ...copy, inModel: true })
@@ -578,7 +596,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
           </div>
         </div>
         <div className="flex min-h-0 flex-col border-t md:border-t-0 md:border-l">
-          <nav className="flex shrink-0 justify-between gap-1 overflow-x-auto border-b px-3">
+          <nav className="flex flex-wrap shrink-0 justify-between gap-1 overflow-x-auto border-b px-3">
             {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => { setPlacing(false); setDimension(null); setTab(t) }} className="cursor-pointer border-b-2 border-transparent px-1 py-3 font-medium text-muted-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground">{tabLabel[t]}</button>)}
           </nav>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" key={tab + ':' + (tab === 'Ports' ? portIndex : tab === 'Solids' ? solidIndex : '')}>
@@ -596,7 +614,8 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
             </>}
             {tab === 'Solids' && <Solids def={def} editOutline={check.extent ? () => { setDimension(null); setProfile(solidIndex) } : undefined} update={update} index={solidIndex} pick={n => select('solid',n)} />}
             {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={n => select('port',n)} placing={placing} place={() => { setView('3d'); setPlacing(!placing) }} />}
-            {tab === 'Script' && <ScriptTools def={def} change={next => { update({}, next); setTab('Parameters') }} />}
+            {tab === 'Script' && <ScriptTools original={partSource} remember={setPartSource} def={def} change={next => { update({}, next); setTab('Parameters') }} />}
+            {tab === 'Assembly' && <AssemblyTools def={def} canEdit change={next => update({}, next)} />}
             {tab === 'Access' && <ClearancesPanel def={def} unit="mm" canEdit change={clearances => update({ clearances })} />}
           </div>
           <div className="max-h-32 shrink-0 overflow-y-auto border-t px-4 py-3 leading-relaxed text-muted-foreground">

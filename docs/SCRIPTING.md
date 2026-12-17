@@ -292,6 +292,8 @@ original script will leave your copy alone.
 | Clearances | `clearance` |
 | Symbols and detail levels | `symbol`, `symbolRef`, `planSymbol` |
 | Motion, joints and positions | `mechanism`, `position` |
+| Assembly → Components and Internal links | `assembly.sections`, `assembly.sectionLinks` |
+| Assembly → Performance and Diagram | `assembly.curves`, section curves, `assembly.schematic` |
 | Test sizes and check warnings | `build`, `check` |
 
 For example, open **Sweep**, set a diameter and add a bend. After adding the
@@ -310,8 +312,32 @@ keeps the destination model ID. Use a new part for a different source.
 The common format is the kernel's `PartTypeDefinition`. The exported
 `ctx.parts.define` call captures the current definition, including feature
 order, parameters and connectors. It cannot reconstruct loops or functions
-that produced that definition. Run custom TypeScript through the script
-runner. Use JSON when a definition exceeds the script runner's source limit.
+that produced that definition. After applying, choose **Reopen original script** and download the program
+before closing the editor
+if you want to keep the original code. Use JSON for oversized definitions.
+
+### Preview a custom part program
+
+1. Open **Library → New part → Script → Open file** and choose
+   [equipment-assembly.ts](../packages/bim-script/examples/equipment-assembly.ts).
+   You can also paste TypeScript from the script reference.
+2. Click **Run & review**. The host runs a `kind: "part"` program in a
+   sealed process against an empty model. It sends the source and input
+   values to the runner only when you request a preview. A script that
+   needs existing project data belongs in the model scripting workflow.
+3. If the script declares inputs, choose a preset or enter your values and
+   run again. Quantity fields use the display unit from the script. The
+   editor converts values to SI for the runner. When the program builds
+   multiple parts, pick the one to import.
+4. Click **Apply changes** to make an editable copy. Open **Assembly**
+   to inspect the filter, fan, internal flow and pressure curve. Compare
+   both cabinet sizes in **Parameters**. Use **Undo** to restore the
+   previous draft or **Save to project library** to keep your work.
+
+The hosted editor requires a signed-in session and a sealed script box.
+Local preview requires the in-process Linux demo on localhost with
+bubblewrap, prlimit and user namespaces available. A failed isolation probe
+disables execution. Exported definitions and JSON imports still work.
 
 You can also open the JSON output of a part script directly. For example,
 if you have a saved library script item, run

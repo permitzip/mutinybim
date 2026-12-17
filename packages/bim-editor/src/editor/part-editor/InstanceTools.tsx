@@ -132,7 +132,28 @@ function validate(next: PartTypeDefinition, before: PartTypeDefinition) {
   return issues.find(i => !existing.some(j => i.field === j.field && i.message === j.message))?.message
 }
 
-function InstanceField({ definition, change, original, unit, close }: Props & { original?: ParamDef; close: () => void }) {
+/** Type metadata lives on the field. Changing its bounds must not change the
+ * values on the individual size rows. Formulas have their own editor, which
+ * snapshots row values before unlinking. */
+export function TypeSettings({ definition, change, unit = 'mm', canEdit = true }: Props) {
+  const [editing, selectField] = useState('')
+  const selected = definition.typeParams.find(p => p.name === editing)
+  return <details className="space-y-2 rounded-md border p-2 text-xs">
+    <summary className="cursor-pointer font-medium">Labels, limits and choices</summary>
+    <fieldset className="min-w-0 space-y-2" disabled={!canEdit}>
+      <select aria-label="Type property" className={select} value={selected?.name ?? (editing === '+' ? '+' : '')}
+        onChange={e => selectField(e.target.value)}>
+        <option value="">Choose a property</option>
+        {definition.typeParams.map(p => <option value={p.name} key={p.name}>{p.label}</option>)}
+        {definition.typeParams.length < 80 && <option value="+">+ Add a property</option>}
+      </select>
+      {(editing === '+' || selected) && <InstanceField key={JSON.stringify([selected, unit])} definition={definition} typeField
+        unit={unit} change={next => { change(next); selectField('') }} close={() => selectField('')} original={selected}/>}
+    </fieldset>
+  </details>
+}
+
+function InstanceField({ definition, change, original, unit, close, typeField }: Props & { original?: ParamDef; close: () => void; typeField?: boolean }) {
   const id = useId()
   const [label, setLabel] = useState(original?.label ?? '')
   const [kind, setKind] = useState(original?.kind ?? 'text')
@@ -170,6 +191,8 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
     }
     const dependent = all.find(p => p !== original && p.formula && uses(p.formula))
     if (dependent) return setError('This field drives ' + dependent.label + '. Update its formula first.')
+    if (definition.schematic?.primitives?.some(s => s.when?.param === original.name)
+      || definition.sections?.some(s => s.schematic?.primitives?.some(p => p.when?.param === original.name))) return setError('This field controls a diagram shape.')
     if (definition.symbol.some(s => s.when?.param === original.name)) return setError('This field controls a drawing symbol.')
     const zones = [...definition.clearances ?? [], ...definition.positions?.flatMap(p => p.envelopes) ?? []]
     if (zones.some(zone => [zone.depth, zone.height, zone.width, zone.offset].some(dim =>
@@ -214,6 +237,29 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
     }
     const parsed = paramDefSchema.safeParse(p)
     if (!parsed.success) return setError(parsed.error.issues[0]!.message)
+    if (typeField) {
+      const next = { ...definition, typeParams: original
+        ? definition.typeParams.map(item => item === original ? p : item)
+        : [...definition.typeParams, p] }
+      if (!original) {
+        if (p.default === undefined) return setError('Set a starting value for every size.')
+        const initial = p.default
+        delete p.default
+        next.typeValues = { ...definition.typeValues, [key]: initial }
+        if (definition.model) next.model = { ...definition.model, types: definition.model.types.map(row => ({
+          ...row, values: { ...row.values, [key]: initial },
+        })) }
+      }
+      for (const row of next.model?.types ?? []) {
+        const cell = row.values[key] ?? next.typeValues[key]
+        const issue = cell === undefined ? undefined : checkParamValue(p, cell)
+        if (issue) return setError(row.name + ' · ' + issue)
+      }
+      const problem = validate(next, definition)
+      if (problem) return setError(problem)
+      change(next)
+      return
+    }
     const updated = original ? definition.instanceParams.map(v => v === original ? p : v) : [...definition.instanceParams, p]
     if (computed) {
       try { paramValue({ ...definition, instanceParams: updated }, {}, key) }
@@ -238,10 +284,10 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
       <datalist id={id}>{PARAM_UNITS.map(u => <option key={u} value={u} />)}</datalist>
     </Field>}
     {kind === 'choice' && <Field label="Choices, one per line"><Textarea rows={3} value={choices} placeholder={'Low\nMedium\nHigh'} onChange={e => setChoices(e.target.value)} /></Field>}
-    {numeric(kind) && <label className="flex items-center gap-2">
+    {!typeField && numeric(kind) && <label className="flex items-center gap-2">
       <input type="checkbox" checked={computed} onChange={e => setComputed(e.target.checked)} />Calculate with a formula
     </label>}
-    {computed ? <div className="space-y-1">
+    {computed ? typeField ? <p>Formula · {formula}</p> : <div className="space-y-1">
       <Field label="Formula"><Input value={formula} maxLength={400} placeholder="e.g. width / 2" onChange={e => setFormula(e.target.value)} /></Field>
       {!!references.length && <select className={select} aria-label="Insert parameter" value="" onChange={e => setFormula(formula + e.target.value)}>
         <option value="" disabled>+ Insert parameter</option>
@@ -249,7 +295,7 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
       </select>}
       <p className="text-muted-foreground">Formulas use millimeters for lengths and degrees for angles.</p>
     </div> :
-      <Field label={'Default value' + suffix}>
+      <Field label={(typeField ? original ? 'Fallback value' : 'Value for every size' : 'Default value') + suffix}>
         {kind === 'boolean' || kind === 'choice' ? <select className={select} value={value} onChange={e => setValue(e.target.value)}>
           <option value="">No default</option>
           {kind === 'boolean' ? <><option value="true">Yes</option><option value="false">No</option></> :
@@ -269,7 +315,7 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
     {!computed && <label className="flex items-center gap-2">
       <input type="checkbox" checked={required} onChange={e => setRequired(e.target.checked)} />Required
     </label>}
-    {!computed && !!value && <label className="flex items-center gap-2">
+    {!typeField && !computed && !!value && <label className="flex items-center gap-2">
       <input type="checkbox" checked={blank} onChange={e => setBlank(e.target.checked)} />Show blank until overridden
     </label>}
     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
@@ -277,7 +323,7 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
       <Button type="button" variant="destructive" size="sm" onClick={remove}>Remove field</Button>
       <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(false)}>Keep</Button>
     </div> : <div className="flex items-center gap-2">
-      {original && <Button type="button" size="icon-sm" variant="ghost" aria-label="Delete field" onClick={() => setRemoving(true)}><Trash2 /></Button>}
+      {original && !typeField && <Button type="button" size="icon-sm" variant="ghost" aria-label="Delete field" onClick={() => setRemoving(true)}><Trash2 /></Button>}
       <Button type="button" size="sm" className="ml-auto" variant="ghost" onClick={close}>Cancel</Button>
       <Button type="button" size="sm" onClick={save}>{original ? 'Save field' : 'Add field'}</Button>
     </div>}

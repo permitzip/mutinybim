@@ -55,12 +55,14 @@ import { usePartHistory } from './use-part-history'
 import { bodyTools } from './BodyToolbar'
 import { ConnectionTools } from './ConnectionTools'
 import { TypeFormula } from './TypeFormula'
-import { InstanceTools } from './InstanceTools'
+import { InstanceTools, TypeSettings } from './InstanceTools'
 import { BodyPanel } from './BodyPanel'
 import { programDefinition } from './program-model'
 import { MotionTools } from './MotionTools'
 import { AssetTools } from './AssetTools'
 import { ScriptTools } from './ScriptTools'
+import { connectorInUse } from './AssemblyFields'
+import { AssemblyTools } from './AssemblyTools'
 import { catalogSketchCopy, type BodyTool, type CatalogSketchAction } from '../parts-list/catalog-sketch'
 import { PartSnap } from './PartSnap'
 import { FeatureLinks } from './FeatureLinks'
@@ -143,7 +145,7 @@ interface Props {
 
 const DIM_PREFIX = 'dim:'
 
-type Panel = 'motion' | 'symbol' | 'script' | 'create' | 'parameters' | 'connectors' | 'clearances' | 'test'
+type Panel = 'assembly' | 'motion' | 'symbol' | 'script' | 'create' | 'parameters' | 'connectors' | 'clearances' | 'test'
 type EngineState = { status: 'loading' } | { status: 'ready' } | { status: 'failed'; message: string }
 
 /**
@@ -184,6 +186,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   const [snap, setSnap] = useState(freshCopy ? 10 : 1)
   const snapMm = unit === 'in' ? snap * 25.4 : snap
   const [tool, setTool] = useState<DrawTool>(opening.action ? 'rectangle' : 'select')
+  const [partSource, setPartSource] = useState('')
   const [panel, setPanel] = useState<Panel>(requested === 'motion' || requested === 'symbol' ? requested : 'create')
   const [bodyTool,setBodyTool] = useState<BodyTool | undefined>(() => bodyTools.find(b => b.id === requested)?.id)
   const [pose,setPose] = useState<Record<string,number|string|boolean>>({})
@@ -502,6 +505,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             <TabsTrigger value="parameters">Parameters</TabsTrigger>
             <TabsTrigger value="connectors">Connectors</TabsTrigger>
             <TabsTrigger value="clearances">Clearances</TabsTrigger>
+            <TabsTrigger value="assembly">Assembly</TabsTrigger>
             <TabsTrigger value="symbol">Symbols</TabsTrigger>
             <TabsTrigger value="motion">Motion</TabsTrigger>
             <TabsTrigger value="script">Script</TabsTrigger>
@@ -865,10 +869,11 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             </footer>
           </main>
 
-          <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", panel === 'script' && 'min-[960px]:w-[min(42vw,42rem)]', !inspector && 'hidden')} aria-label="Properties" key={panel+'-'+(activeBody ?? '')+'-'+(selected ?? '')}>
-            {panel === 'script' && <ScriptTools def={definition} convert={catalogSketchCopy} change={canEdit ? next => {
+          <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", (panel === 'script' || panel === 'assembly') && 'min-[960px]:w-[min(42vw,42rem)]', !inspector && 'hidden')} aria-label="Properties" key={panel+'-'+(activeBody ?? '')+'-'+(selected ?? '')}>
+            {panel === 'script' && <ScriptTools original={partSource} remember={setPartSource} def={definition} convert={catalogSketchCopy} change={canEdit ? next => {
               applyDefinition(next); setActiveSketch(null); setSelected(null); setTool('select'); setShowTools(false); setView('3d')
             } : undefined} />}
+            {panel === 'assembly' && <AssemblyTools def={definition} canEdit={canEdit} change={applyDefinition} />}
             {panel === 'motion' && canEdit && <MotionTools key={generation} def={program} change={applyDefinition} preview={setPose} />}
             {panel === 'symbol' && canEdit && <AssetTools key={generation} def={program} change={applyDefinition} tool="symbol" />}
             {panel === 'create' && activeBody && canEdit ? <BodyPanel key={generation+'-'+activeBody+'-'+(bodyTool ? 'new' : selected)}
@@ -901,6 +906,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             {panel === 'parameters' && <ParametersPanel unit={unit} draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
             {panel === 'connectors' && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
               choose={chooseService} />}
+            {panel === 'parameters' && <TypeSettings definition={definition} canEdit={canEdit} unit={unit} change={applyDefinition} />}
             {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}
             {panel === 'parameters' && <InstanceTools definition={definition} change={applyDefinition} unit={unit} canEdit={canEdit} />}
             {panel === 'connectors' && <ConnectorsPanel focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
@@ -1240,8 +1246,12 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
     if (!/^[a-z][a-z0-9_]{0,47}$/.test(key)) return setError('Start with a letter; letters, digits and spaces only')
     if ([...params, ...draft.definition.instanceParams].some((p) => p.name === key)) return setError(`There is already a parameter ${key}`)
     const n = Number(value)
-    const v = kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? n * scale : n) : undefined
-    edit((d) => addParameter(d, { name: key, label: name.trim(), kind, ...(kind === 'length' ? { unit: 'mm' as const } : {}) }, v))
+    const choices = value.split(',').map(v => v.trim()).filter(Boolean)
+    if (kind === 'choice' && (!choices.length || choices.length > 50 || choices.some(v => v.length > 80) || new Set(choices).size !== choices.length)) {
+      return setError('List 1 to 50 distinct choices, each up to 80 characters.')
+    }
+    const v = kind === 'choice' ? choices[0] : kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? n * scale : n) : undefined
+    edit((d) => addParameter(d, { name: key, label: name.trim(), kind, ...(kind === 'choice' ? { choices } : {}), ...(kind === 'length' ? { unit: 'mm' as const } : {}) }, v))
     setName('')
     setValue('')
     setError(null)
@@ -1345,14 +1355,17 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
                 <SelectItem value="number">Number</SelectItem>
                 <SelectItem value="boolean">Yes / no</SelectItem>
                 <SelectItem value="text">Text</SelectItem>
+                <SelectItem value="choice">Choice</SelectItem>
                 <SelectItem value="material">Material</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
         <Field className="col-span-2">
-          <FieldLabel htmlFor="pe-param-value">Value for every size{kind === 'length' ? unit === 'in' ? ' (inches)' : ' (mm)' : ''}</FieldLabel>
-          <Input id="pe-param-value" value={value} onChange={(e) => setValue(e.target.value)} />
+          <FieldLabel htmlFor="pe-param-value">{kind === 'choice' ? 'Choices, separated by commas (first is default)' : 'Value for every size'}{kind === 'length' ? unit === 'in' ? ' (inches)' : ' (mm)' : ''}</FieldLabel>
+          {kind === 'boolean' ? <select id="pe-param-value" className="h-8 rounded-md border bg-background px-2" value={value === 'yes' ? 'yes' : 'no'} onChange={e => setValue(e.target.value)}>
+            <option value="no">No</option><option value="yes">Yes</option>
+          </select> : <Input id="pe-param-value" value={value} onChange={(e) => setValue(e.target.value)} />}
           {error && <FieldDescription className="text-danger-600" role="alert">{error}</FieldDescription>}
         </Field>
       </FieldGroup>
@@ -1426,7 +1439,8 @@ function ConnectorsPanel({ draft, params, canEdit, edit, focus }: PanelProps & {
                 <ItemDescription className="text-xs">{c.domain} · {c.systemKind.replace(/_/g, ' ')}</ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.label}`} disabled={!canEdit} onClick={() => edit((d) => removeConnector(d, c.id))}>
+                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.label}`} disabled={!canEdit || connectorInUse(draft.definition, c.id)}
+                  title={connectorInUse(draft.definition, c.id) ? 'Disconnect it from the assembly first' : undefined} onClick={() => edit((d) => removeConnector(d, c.id))}>
                   <Trash2 />
                 </Button>
               </ItemActions>

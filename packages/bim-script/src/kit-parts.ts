@@ -26,6 +26,7 @@ import {
   rawServiceLabel,
   refreshBuiltinPartTypes,
   resolveGeometry,
+  sizeNameCollision,
   localBounds,
   type ImportedBodyRef,
   type LibraryEntry,
@@ -304,6 +305,13 @@ function polygonProfile(points: readonly (readonly [Length, Length])[], opts: { 
 export interface PartStart {
   /** The size's name (the type name people see: "24x12"). */
   readonly type: string;
+  /** Ordered subcomponents, their internal paths, diagram and performance data. */
+  readonly assembly?: Pick<PartTypeDefinition, "sections" | "sectionLinks" | "schematic" | "curves" | "scheduleKey">;
+  /** A visual rendering alongside the measured solid. */
+  readonly visualAsset?: PartTypeDefinition["visualAsset"];
+  /** Plan representation and editable size rows on a modeled part. */
+  readonly planDisplay?: PartModel2["planDisplay"];
+  readonly sizes?: PartModel2["types"];
   /** Shared mark used by drawing tags and schedules. */
   readonly typeMark?: string;
   /** One of the kernel's part categories. */
@@ -707,6 +715,10 @@ const CONNECTOR_OPTIONS = {
 const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({ ...CONNECTOR_OPTIONS, offset: true });
 const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({ ...CONNECTOR_OPTIONS, at: true, facing: true });
 
+const ASSEMBLY_OPTIONS = knownOptionKeys<NonNullable<PartStart["assembly"]>>({
+  sections: true, sectionLinks: true, schematic: true, curves: true, scheduleKey: true,
+});
+
 export class PartBuilder {
   private readonly typeParams: ParamDef[] = [];
   private readonly instanceParams: ParamDef[] = [];
@@ -728,7 +740,9 @@ export class PartBuilder {
   constructor(
     private readonly name: string,
     private readonly start: PartStart,
-  ) {}
+  ) {
+    if (start.assembly) assertKnownOptions(start.assembly, ASSEMBLY_OPTIONS, "Part assembly");
+  }
 
   /** Group drawn features into rigid bodies and define how the bodies move. */
   mechanism(spec: Mechanism): this {
@@ -1444,6 +1458,8 @@ export class PartBuilder {
     const raw = this.draft();
     const parsed = partTypeDefinitionSchema.safeParse(raw);
     if (!parsed.success) throw new PartBuildError(`${this.name} ${this.start.type}: ${formatPartZodIssues(raw, parsed.error.issues)}.`);
+    const clash = parsed.data.model && sizeNameCollision(parsed.data.model.types);
+    if (clash) throw new PartBuildError(clash);
     const issue = partTypeIssues(parsed.data)[0] ?? partConnectorServiceProblems(parsed.data)[0];
     if (issue) throw new PartBuildError(`${this.name} ${this.start.type}: ${issue.message}`);
     return { definition: parsed.data, warnings: partConnectorWarnings(parsed.data) };
@@ -1463,10 +1479,17 @@ export class PartBuilder {
       profiles: [...this.profiles],
       features: [...this.features],
       symbols: [...this.symbols],
-      planDisplay: this.symbols.some((s) => s.view === "plan") || this.planSymbols.length > 0 ? "symbol" : "model",
-      types: [],
+      planDisplay: this.start.planDisplay ?? (this.symbols.some((s) => s.view === "plan") || this.planSymbols.length > 0 ? "symbol" : "model"),
+      types: this.start.sizes?.map(row => ({ ...row, values: { ...row.values } })) ?? [],
     };
+    const assembly = this.start.assembly;
     return partDefinition(this.name, {
+      ...(assembly?.sections ? { sections: assembly.sections } : {}),
+      ...(assembly?.sectionLinks ? { sectionLinks: assembly.sectionLinks } : {}),
+      ...(assembly?.schematic ? { schematic: assembly.schematic } : {}),
+      ...(assembly?.curves ? { curves: assembly.curves } : {}),
+      ...(assembly?.scheduleKey !== undefined ? { scheduleKey: assembly.scheduleKey } : {}),
+      ...(this.start.visualAsset ? { visualAsset: this.start.visualAsset } : {}),
       typeName: this.start.type,
       ...(this.start.typeMark !== undefined ? { typeMark: this.start.typeMark } : {}),
       category: this.start.category,

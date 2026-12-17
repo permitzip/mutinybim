@@ -1,5 +1,6 @@
 'use client'
 
+import { ValueList } from './AssemblyFields'
 import { useState } from 'react'
 import { routeServiceChoices, takesIntake, type ParamDef, type PartConnector } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
@@ -7,7 +8,7 @@ import { FACE_FRAMES, type Face } from './draft'
 import { parseDim } from './DimField'
 
 type Vec = PartConnector['direction']
-type Props = { connector: PartConnector; change: (next: PartConnector) => void; disabled?: boolean; params?: readonly ParamDef[] }
+type Props = { connector: PartConnector; change: (next: PartConnector) => void; disabled?: boolean; compact?: boolean; params?: readonly ParamDef[] }
 const input = 'mt-1 block h-8 w-full min-w-0 rounded-md border bg-background px-2 font-normal text-foreground tabular-nums'
 const faces: Face[] = ['front', 'back', 'top', 'left', 'right', 'bottom']
 const deg = Math.PI / 180
@@ -91,7 +92,7 @@ function VectorEditor({ c, apply }: { c: PartConnector; apply: (f: ReturnType<ty
   </div>
 }
 
-export function ConnectionTools({ connector: c, change, disabled, params = [] }: Props) {
+export function ConnectionTools({ connector: c, change, disabled, compact, params = [] }: Props) {
   const { heading, tilt, roll } = angles(c)
   const rectangular = c.shape === 'rect'
   const volume = c.domain === 'duct' || c.domain === 'pipe'
@@ -110,9 +111,10 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
     flow.param + ((flow.scale ?? 1) !== 1 ? ' * ' + flow.scale : '') + (flow.add ? ' + ' + flow.add : '')
   const options = params.filter(p => p.kind === 'number')
   return <details className="w-full min-w-0 border-t pt-2 text-xs">
-    <summary className="cursor-pointer py-1 font-medium">Direction and flow · {face ?? 'angled'}</summary>
+    <summary className="cursor-pointer py-1 font-medium">{compact ? 'Custom direction and inputs' : 'Direction and flow'} · {face ?? 'angled'}</summary>
     <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-3">
-      <EditText label="Connector label" maxLength={80} value={c.label} save={label => {
+      <ValueList connector values={c.values} change={values => update({ values })} />
+      {!compact && <><EditText label="Connector label" maxLength={80} value={c.label} save={label => {
         if (!label) return 'Give this connection a name.'
         return update({ label })
       }} />
@@ -124,7 +126,7 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
           {!services.some(s => s.kind === c.systemKind) && <option value={c.systemKind}>{c.systemKind.replaceAll('_',' ')}</option>}
           {services.map(s => <option value={s.kind} key={s.kind}>{s.label}</option>)}
         </select>
-      </label>}
+      </label>}</>}
       <div className="space-y-1.5">
         <p className="font-medium">Point outward</p>
         <div className="grid grid-cols-3 gap-1">
@@ -150,7 +152,7 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
         <summary className="cursor-pointer font-medium">Exact vectors</summary>
         <VectorEditor key={c.direction.join() + '/' + c.widthAxis?.join()} c={c} apply={frame}/>
       </details>
-      <div className="grid grid-cols-2 gap-2">
+      {!compact && <><div className="grid grid-cols-2 gap-2">
         <label>Flow direction
           <select className={input} value={c.flowDirection ?? ''} onChange={e => update({ flowDirection: e.target.value as PartConnector['flowDirection'] || undefined })}>
             <option value="">Not set</option><option value="in">Into part</option><option value="out">Out of part</option><option value="bidirectional">Both ways</option>
@@ -178,6 +180,7 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
           </select>
         </label>}
       </div>}
+      </>}
       {takesIntake(c) && <label className="block">Weather protection
         <select className={input} value={c.intake ?? ''} onChange={e => update({intake:e.target.value as PartConnector['intake'] || undefined})}>
           <option value="">None</option><option value="hood">Hood</option><option value="louver">Louver</option><option value="screen">Screen</option>
