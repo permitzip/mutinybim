@@ -100,13 +100,23 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
   } : undefined
   renderFrame(
     <EditorHostProvider host={host}>
-      <BuildingModelSurface projectId={projectId} projectName={external?.requireWriteGrant ? projectId : 'Local demo'} projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'} userId={userId} userName={displayName} initialView={initialView} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined} onSignOut={signOut} />
+      <BuildingModelSurface
+        projectId={projectId}
+        projectName={external?.requireWriteGrant ? projectId : 'Local demo'}
+        projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'}
+        userId={userId}
+        userName={displayName}
+        initialView={initialView}
+        initialHubSection={config.authority === 'in-process' && viewParam === 'history' ? 'versions' : undefined}
+        initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
+        onSignOut={signOut}
+      />
     </EditorHostProvider>
   )
   void firmParts?.recoverPending((ok, message) => ok ? host.notify.success(message) : host.notify.error(message))
 }
 
-function showStartupError(err: unknown, loadingConfig: boolean) {
+const showStartupError = (err: unknown, loadingConfig: boolean) => {
   console.error(loadingConfig ? '[editor-demo] could not read the dev server configuration' : '[editor-demo] could not open the editor')
   const message = document.createElement('p')
   message.setAttribute('role', 'alert')

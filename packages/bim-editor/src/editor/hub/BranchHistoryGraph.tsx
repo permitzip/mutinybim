@@ -62,6 +62,7 @@ const ROW_H = 52
 const LANE_W = 17
 const PAGE_SIZE = 4
 const HISTORY_LIMIT = 80
+const MAX_HISTORY_LIMIT = 200 // history_log protocol ceiling
 type Scope = 'Open' | 'Watching' | 'All'
 
 function readWatchlist(key: string): ReadonlySet<string> {
@@ -134,6 +135,7 @@ function HistoryBrowser({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_LIMIT)
   const [scope, setScope] = useState<Scope>('Open')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
@@ -188,7 +190,7 @@ function HistoryBrowser({
           .catch(() => null)
       : Promise.resolve(null)
     Promise.all([
-      ask(channel, { type: 'history_log', limit: HISTORY_LIMIT, includeBranches: true }, 'history_log_result'),
+      ask(channel, { type: 'history_log', limit: historyLimit, includeBranches: true }, 'history_log_result'),
       branchListPromise,
     ])
       .then(([res, freshBranches]) => {
@@ -210,7 +212,7 @@ function HistoryBrowser({
     return () => {
       live = false
     }
-  }, [channel, connected, model?.modelId, model?.revision, currentBranch?.branchId, currentBranch?.state, currentBranch?.baseRevision, branches.length, branchesKey, versions.length, nonce])
+  }, [channel, connected, model?.modelId, model?.revision, currentBranch?.branchId, currentBranch?.state, currentBranch?.baseRevision, branches.length, branchesKey, versions.length, nonce, historyLimit])
 
   const effectiveBranches = useMemo(() => {
     const byId = new Map<string, BranchRef>()
@@ -254,6 +256,8 @@ function HistoryBrowser({
     })
   }, [log, mainModelId, currentBranch, model?.revision, pageBranches, versions])
 
+  const hasOlderEdits = graph.lanes.some(lane => !lane.isMain && lane.headRevision - (lane.baseRevision ?? 0) > lane.aheadCount)
+    || (log?.mainCommits.length ?? 0) >= historyLimit
   const laneMap = useMemo(() => new Map(graph.lanes.map((l) => [l.lineageId, l])), [graph.lanes])
   const activeBranchHeadRev = currentBranch ? Math.max(
     Number(model?.revision ?? currentBranch.baseRevision),
@@ -798,7 +802,12 @@ function HistoryBrowser({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
-        <span>Up to {HISTORY_LIMIT} recent edits per branch · Main always shown</span>
+        <span>Up to {historyLimit} recent edits per branch · Main always shown</span>
+        {hasOlderEdits && historyLimit < MAX_HISTORY_LIMIT && (
+          <Button size="xs" variant="outline" disabled={loading || !connected} onClick={() => setHistoryLimit(MAX_HISTORY_LIMIT)}>
+            Load older edits
+          </Button>
+        )}
         {expandedGroups.size > 0 && <Button size="xs" variant="ghost" onClick={() => setExpandedGroups(new Set())}>Collapse groups</Button>}
       </div>
     </div>

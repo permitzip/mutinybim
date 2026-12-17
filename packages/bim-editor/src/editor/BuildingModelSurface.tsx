@@ -297,6 +297,7 @@ interface Props {
   initialView: BuildingModelView
   /** An explicit sheet link takes priority over the last open document. */
   initialSheetNumber?: string
+  initialHubSection?: ProjectHubSection
   /** Navigation and actions supplied by a standalone web host. */
   workspaceActions?: ReactElement
   /** The standalone native host can end the current tab's session. */
@@ -369,7 +370,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -1641,8 +1642,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const scope = { projectId, modelId: authorityModelId, userId }
     const savedTabs = (readOpenTabs(scope) ?? []).filter((item) => tabStillThere(item, index))
     const requested = initialView === 'sheet' && initialSheetNumber ? index.sheets.find(sheet => sheet.number === initialSheetNumber) : null
-    if (requested) {
-      const item = { kind: 'sheet', id: requested.id } as const
+    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : null
+    if (item) {
       const next = withOpenedTab(savedTabs, item)
       tabsRef.current = next
       setTabs(next)
@@ -1656,7 +1657,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setTabs(session.tabs)
     writeOpenTabs(scope, session.tabs)
     openItem(session.active)
-  }, [index, openViewId, initialView, initialSheetNumber, projectId, authorityModelId, userId, openItem])
+  }, [index, openViewId, initialView, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
 
   const closeTab = useCallback(
     (item: OpenItem) => {

@@ -472,6 +472,37 @@ describe('Large project history', () => {
     expect(container.querySelectorAll('path[data-edge-kind="fork"]')).toHaveLength(0)
   })
 
+  it('loads a longer history on demand without losing the selected branch', async () => {
+    const branch = branches[0]!
+    const limits: number[] = []
+    const channel: BranchChannel = {
+      branchesAvailable: () => false, branch: () => null,
+      request: async msg => {
+        if (msg.type !== 'history_log') throw new Error(msg.type)
+        limits.push(msg.limit!)
+        const commits = Array.from({ length: 96 }, (_, i) => ({
+          revision: branch.baseRevision + i + 1, lineageId: branch.branchId,
+          actorName: 'Agent', actorKind: 'agent' as const, committedAt: now(),
+          commandType: 'set_parameters', summary: 'Audit ' + i,
+          elementCount: 1, changedIds: ['rack-' + i], rebased: false,
+        }))
+        return { type: 'history_log_result', requestId: 'r', mainHead: model.revision, mainCommits: [],
+          branchCommits: { [branch.branchId]: commits.slice(-msg.limit!) } }
+      },
+    }
+    render(<BranchHistoryGraph {...props} branches={[branch]} channel={channel} connected />)
+    await screen.findByText('Load older edits')
+    expect(screen.queryByText('Audit 0')).toBeNull()
+    fireEvent.click(lane(0)!)
+    click('Load older edits')
+    // The first and last edits remain visible on either side of the folded run.
+    await screen.findByText('Audit 0')
+    expect(screen.getByText('94 commits')).toBeInTheDocument()
+    expect(limits).toEqual([80, 200])
+    expect(lane(0)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText('Load older edits')).toBeNull()
+  })
+
   it('opens merge review only for the current editable branch, including proposals', () => {
     const current = branches[102]!
     const propose = jest.fn()
