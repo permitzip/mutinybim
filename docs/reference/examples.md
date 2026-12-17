@@ -4181,11 +4181,15 @@ const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: 
 // Plan in feet, clear of anything else in the model.
 const at = (x: number, y: number) => ({ x: ft(2000 + x), y: ft(2000 + y) });
 const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+// The massing goes in its own group, and the pro forma reads only that group, so
+// floors and stalls elsewhere in the model stay out of these figures.
+const MASSING = "group-pf-massing";
 
 // PLACEHOLDER assumptions, for illustration only. Replace every figure with your own.
 const assumptions = (phase2: string): ProFormaInput => ({
   currency: "USD",
   columns: "stage",
+  groups: [MASSING],
   capRate: 0.055,
   vacancy: 0.05,
   opex: { shareOfIncome: 0.35 },
@@ -4253,7 +4257,9 @@ export default defineScript({
       liner.push(floor(level, rect(220, 60, 310, 90), "residential", "Building 2"));
     });
     // A roof over the wrap: its use has no assumptions, so it's listed under ignore.
-    floor(levels[2]!, rect(0, 0, 180, 120), "struct.roof_ordinary", "Building 1");
+    const roof = floor(levels[2]!, rect(0, 0, 180, 120), "struct.roof_ordinary", "Building 1");
+    if (!ctx.model.find(MASSING)) ctx.edit({ type: "create_group", groupId: MASSING, name: "Pro forma massing" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: MASSING, ids: [...wrap, ...liner, roof] });
 
     schedule.addStage(ctx, { id: "stage-pf-phase-1", name: "Phase 1 — Wrap and garage", elementIds: wrap });
     const phase2 = schedule.addStage(ctx, { id: "stage-pf-phase-2", name: "Phase 2 — Liner and garage", elementIds: liner });
