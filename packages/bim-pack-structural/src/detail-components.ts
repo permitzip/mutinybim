@@ -332,7 +332,7 @@ function drawStud(k: Sketch, cx: number, top: number, length: number, dia: strin
   k.line([[cx - ds / 2, top], [cx - ds / 2, bottom + ht]], "medium");
   k.line([[cx + ds / 2, top], [cx + ds / 2, bottom + ht]], "medium");
   k.rect(cx - hd / 2, bottom, hd, ht, "medium");
-  k.line([[cx, top + Math.min(ds / 2, length / 10)], [cx, bottom - Math.min(ds / 2, length / 10)]], "thin", "center");
+  k.line([[cx, top], [cx, bottom]], "thin", "center");
 }
 
 const HEADED_STUD: StructuralComponent = {

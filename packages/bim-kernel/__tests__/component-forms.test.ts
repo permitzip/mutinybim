@@ -23,6 +23,8 @@ import { SYMBOL_POINT, symbolOfComponent } from "../src/categories/symbol-regist
 import { COMPONENT_FORM_POINT, componentFormOf, componentFormRowProblems, componentOptionProblems, resolveComponentOptions, shapedComponent, type ComponentFormDef } from "../src/annotation/component-forms";
 import { detailComponent, drawDetailItem, detailItemBounds } from "../src/annotation/detailing";
 import { planModify } from "../src/annotation/detail-modify";
+import { DRAFTING_COMPONENT_OPTIONS_FEATURE } from "../src/annotation/component-forms";
+import { withUpgradePolicy } from "../src/schema-version/registry";
 
 const BOX: Symbol2D = {
   id: "acme.tile_row",
@@ -60,8 +62,9 @@ function model(): ModelState {
   return { modelId: "component-forms", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 }
 
-function run(m: ModelState, command: Record<string, unknown> & { readonly type: string }): { ok: true; model: ModelState } | { ok: false; message: string } {
-  const res = executeCommand(m, commandSchema.parse(command));
+/** Decide as a model server of this release does: every peer reads component options. */
+function run(m: ModelState, command: Record<string, unknown> & { readonly type: string }, peersRead = true): { ok: true; model: ModelState } | { ok: false; message: string } {
+  const res = withUpgradePolicy((f) => peersRead && f === DRAFTING_COMPONENT_OPTIONS_FEATURE, () => executeCommand(m, commandSchema.parse(command)));
   if (!res.ok) return { ok: false, message: res.error.message };
   return { ok: true, model: { ...res.model, revision: asRevision(m.revision + 1) } };
 }
@@ -117,6 +120,9 @@ describe("kernel.component_form: parametric detail components", () => {
       if (!good.ok) throw new Error(good.message);
       const item = good.model.elements.c1 as DrawingItem;
       expect(item.component?.options).toEqual({ tiles: 4, edge: "bold" });
+      // A peer from before options is connected: refused in words, nothing stored; no options is still fine.
+      expect(run(m, place({ tiles: 4 }), false)).toEqual({ ok: false, message: expect.stringContaining("can't be saved yet") });
+      expect(run(m, place(), false).ok).toBe(true);
       const upd = run(good.model, { type: "update_drawing_item", itemId: "c1", component: { symbolId: "acme.tile_row", options: { tiles: 7 } } });
       expect(upd.ok).toBe(false);
     });
