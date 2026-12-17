@@ -2916,7 +2916,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
       if (e.key === 'Tab' && tool === 'select' && session?.hovering()) {
         e.preventDefault()
-        setToolHint(session.tabCycle(e.shiftKey ? -1 : 1))
+        const hint = session.tabCycle(e.shiftKey ? -1 : 1)
+        hoverHintRef.current = hint
+        setToolHint(hint)
+        setGrabHandle(session.grabHandle())
         return
       }
       // Holding Alt (Option) temporarily overrides snap increment to Free (1 mm) while dragging, placing, moving, or routing.
@@ -4911,6 +4914,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   return (
                     <>
                       <ViewProperties
+                        units={unitSystem}
                         view={view}
                         canEdit={canEdit}
                         blockedReason={blockedReason}
@@ -4951,6 +4955,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const inspectedLevelId = viewModelLevel(shownModel, inspectedView.props?.level, inspectedView.props?.levelElevationMm)?.id ?? viewLevelId
                   return (
                     <ViewProperties
+                      units={unitSystem}
                       view={inspectedView}
                       canEdit={canEdit}
                       blockedReason={blockedReason}
@@ -5486,6 +5491,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 if (!inspectedView) return null
                 return (
                   <ViewProperties
+                    units={unitSystem}
                     view={inspectedView}
                     canEdit={canEdit}
                     blockedReason={blockedReason}
@@ -5991,6 +5997,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
       {request?.kind === 'new_view' && request.viewType !== 'section' && request.viewType !== 'elevation' && (
         <NewViewDialog
+          units={unitSystem}
           viewType={request.viewType}
           levels={planLevels}
           onCancel={() => setRequest(null)}

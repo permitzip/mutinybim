@@ -20,6 +20,7 @@ import type { MepSystem, PortRef, RunFitting, RunSegment } from "./types";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import { runLabel } from "./run-label";
 import { endJoinsAcrossSystems, serviceBranchesFrom } from "./service-branch";
+import { takeoffPairs } from "./takeoff-faces";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -221,7 +222,6 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     return;
   }
   const clear = branchClearance(el.domain, settings);
-  const placed: Array<{ id: ElementId; s: number }> = [];
   for (const id of el.branches) {
     const b = elements[id];
     if (!b || b.kind !== "run_fitting" || b.host?.segmentId !== el.id) {
@@ -231,14 +231,13 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     if (b.host.s < clear.end || b.host.s > len - clear.end) {
       issues.push({ code: "outside_host", message: `${runLabel(elements, b)} would be within ${lengthText(clear.end, unitSystemOf(settings), { round: "up" })} of the end of ${runLabel(elements, el)}`, elementIds: [b.id, el.id] });
     }
-    placed.push({ id: b.id, s: b.host.s });
   }
-  placed.sort((a, b) => a.s - b.s);
-  for (let i = 1; i < placed.length; i++) {
-    const prev = placed[i - 1];
-    const cur = placed[i];
-    if (prev && cur && cur.s - prev.s < clear.spacing) {
-      issues.push({ code: "tap_spacing", message: `Two branches would be closer than ${lengthText(clear.spacing, unitSystemOf(settings), { round: "up" })} on ${runLabel(elements, el)}`, elementIds: [prev.id, cur.id] });
+  // The spacing is between takeoffs on one face. Takeoffs on other faces only clash where their bodies meet (#1247).
+  for (const pair of takeoffPairs(elements, el, clear.spacing)) {
+    if (pair.relation === "same_face") {
+      issues.push({ code: "tap_spacing", message: `Two branches would be closer than ${lengthText(clear.spacing, unitSystemOf(settings), { round: "up" })} on the same face of ${runLabel(elements, el)}`, elementIds: [pair.a, pair.b] });
+    } else if (pair.bodiesOverlap) {
+      issues.push({ code: "tap_spacing", message: `Two branches on neighbouring faces of ${runLabel(elements, el)} would meet at its corner; move one along the run or make one narrower`, elementIds: [pair.a, pair.b] });
     }
   }
 }
@@ -287,7 +286,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
         issues.push({ code: "unsupported_geometry", message: `${el.label} turns ${turn.toFixed(0)}° but is made for ${el.angleDeg ?? 90}°; swap or reroute it`, elementIds: [el.id] });
       }
       // An elbow out of a riser that turns the duct on its width leaves it on its side (24x12 reads 12x24).
-      if (!sameSize(a.size, b.size) && !sameSize(onItsSide(a.size), b.size)) issues.push({ code: "profile_incompatible", message: `${el.label} changes size; that needs a transition`, elementIds: [el.id] });
+      if (!sameSize(a.size, b.size) && !sameSize(onItsSide(a.size), b.size) && !reducingElbow(el)) issues.push({ code: "profile_incompatible", message: `${el.label} changes size; that needs a transition`, elementIds: [el.id] });
       return;
     }
     case "transition": {
@@ -399,4 +398,9 @@ export function routingNeighbours(el: BimElement | undefined): ElementId[] {
     out.push(el.joinedTo.elementId);
   }
   return out;
+}
+
+/** An elbow whose family is made with unequal ends (`FittingFamily.reducing`) may change size as it turns. */
+function reducingElbow(el: RunFitting): boolean {
+  return el.family !== undefined && fittingFamily(el.family)?.reducing === true;
 }

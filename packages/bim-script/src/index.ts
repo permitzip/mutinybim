@@ -4,6 +4,8 @@ export { scriptRefusalOf, scriptRefusalSchema, type ScriptRefusal } from "./refu
 export {
   SLICE_FORMAT,
   MAX_SLICE_LIBRARY_PARTS,
+  MAX_SLICE_UNDO_CHANGESETS,
+  RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
   ScriptReadError,
@@ -23,6 +25,7 @@ export {
   type SliceBranchInfo,
   type SliceModelOptions,
   type SliceReader,
+  type ScriptUndoHistory,
 } from "./slice";
 export * from "./output";
 export * from "./context";
@@ -41,6 +44,7 @@ export * from "./kit-documents";
 export * from "./kit-markups";
 export * from "./kit-drafting";
 export * from "./kit-checks";
+export { BUILDING_CODE_RULE_IDS, evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeRuleState, type BuildingCodeSpec } from "./kit-building-code";
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export * from "./kit-cost";
 export * from "./kit-schedule";
@@ -50,7 +54,7 @@ export * from "./kit-mechanical";
 export * from "./kit-thermal";
 export * from "./kit-civil";
 export * from "./kit-rendering";
-export { branches, type BranchCheckoutSpec, type BranchCreateSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution } from "./kit-branches";
+export { branches, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec } from "./kit-branches";
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./lint";

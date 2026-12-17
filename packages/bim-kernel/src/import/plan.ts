@@ -14,7 +14,7 @@ import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext,
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
 import { closeLinks } from "./links";
-import { hostFinder } from "./host-from-shape";
+import { CAVITY_LINKED_HOST, hostFinder } from "./host-from-shape";
 import { importElementId, importedAngledWalls, importedPartPortId, importedUnclassedBoxes, importedUnnamedValues } from "./rules";
 import { unnamedValuesNote } from "./values";
 import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
@@ -41,6 +41,8 @@ export interface PlanImportOptions {
   readonly referenceId: string;
   /** Short key for element ids (`imp.<key>.<GlobalId>`); the source version's id prefix. */
   readonly sourceKey: string;
+  /** Keep every linked source reason for an exhaustive audit. Ordinary proposals keep the bounded receipt. */
+  readonly collectLinkedReasons?: boolean;
   /** Exact source-group GlobalIds whose stated system slope criteria were independently reviewed for this import. */
   readonly reviewedPipeSlopeGroups?: readonly string[];
   /** Part disciplines that the destination peers cannot store, with the reason to report. */
@@ -149,7 +151,9 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const convertedRows: Extract<ImportObjectEvidenceRow, { outcome: "converted" }>[] | undefined = source.unreadableObjects ? [] : undefined;
   const linkedRows: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] | undefined = source.unreadableObjects ? [] : undefined;
   const fieldProbes = source.unreadableObjects ? new Map<ElementId, readonly ImportFieldProbe[]>() : undefined;
+  const linked = opts.collectLinkedReasons ? new Map<string, string>() : undefined;
   const linkedEvidence = (product: ImportProduct, reason: string): void => {
+    if (linked && !linked.has(product.sourceId)) linked.set(product.sourceId, reason);
     if (linkedRows && linkedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(linkedRows, product, { outcome: "linked", reason });
   };
   const notes = new Set<string>();
@@ -463,11 +467,23 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     const [bo, bp] = orderOf(b);
     return ao - bo || ap - bp;
   });
-  // The file's products by id, read once when a rule first names one.
-  let productOf: Map<string, ImportProduct> | null = null;
+  // A repeated GlobalId names no single product. Neither a product nor a
+  // group rule should get whichever object happened to come last in the file.
+  let productsById: Map<string, ImportProduct> | null = null;
+  const productOf = (sourceId: string): ImportProduct | null => {
+    if (sharedIds.has(sourceId)) return null;
+    productsById ??= new Map(source.products.map((p) => [p.sourceId, p]));
+    return productsById.get(sourceId) ?? null;
+  };
   // Doors and windows the file doesn't link to a wall are put in the one wall they sit inside; counted for the report.
-  const hostOf = hostFinder(chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("wall") ? [c.product] : [])), levelFor, convertedRecord);
+  const hostOf = hostFinder(
+    chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("wall") ? [c.product] : [])),
+    levelFor,
+    convertedRecord,
+    chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("opening") ? [c.product] : [])),
+  );
   const hostedByShape = new Set<string>();
+  const hostedInCavity = new Set<string>();
   // The doors and windows in each wall, by the file's link or else by where they are: a wall written as pieces
   // converts only when its gaps are these (`kernel.wall`). Read once, before any wall converts.
   let inWall: Map<string, ImportProduct[]> | null = null;
@@ -477,6 +493,9 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       for (const { product, choice } of chosen) {
         if (!choice.rule.forKinds?.includes("opening")) continue;
         const at = product.hostId ? null : hostOf(product);
+        // One standing in a cavity in front of a wall isn't in its line: as one of a wall's pieces' gaps it would be
+        // one too many, and the wall (and its door) would stay linked.
+        if (at && "reason" in at && at.reason === CAVITY_LINKED_HOST) continue;
         const host = product.hostId ?? (at && ("wall" in at ? at.sourceId : at.linked));
         if (host) found.set(host, [...(found.get(host) ?? []), product]);
       }
@@ -486,7 +505,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   };
   const hostFromShape = (p: ImportProduct) => {
     const found = hostOf(p);
-    if ("wall" in found) hostedByShape.add(p.sourceId);
+    if ("wall" in found) (found.standsOffMm === undefined ? hostedByShape : hostedInCavity).add(p.sourceId);
     return found;
   };
 
@@ -524,7 +543,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       }, null),
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
       converted: convertedRecord,
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: productOf,
       joinedTo,
       sameType,
       group: (sourceId) => groups.get(sourceId) ?? null,
@@ -579,7 +598,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
         if (probes.length > 0) fieldProbes.set(own.id, probes);
       }
     }
-    if (!own && linkedRows) linkedEvidence(product, "its conversion did not create an editable element");
+    if (!own) linkedEvidence(product, "its conversion did not create an editable element");
     line(landed.id, landed.id, landed.label).converted += 1;
   }
   for (const { product, leave } of unhomed) {
@@ -596,6 +615,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   }
   const inferred = [...hostedByShape].filter((id) => converted.has(id)).length;
   if (inferred > 0) note(`${inferred === 1 ? "1 door or window" : `${inferred} doors or windows`}: the file doesn't say which wall ${inferred === 1 ? "it is" : "each is"} in, so it was put in the one wall it sits inside; check ${inferred === 1 ? "it" : "them"}`);
+  const inCavity = [...hostedInCavity].filter((id) => converted.has(id)).length;
+  if (inCavity > 0) note(`${inCavity === 1 ? "1 door or window" : `${inCavity} doors or windows`}: the file doesn't say which wall ${inCavity === 1 ? "it is" : "each is"} in, and ${inCavity === 1 ? "it stands" : "each stands"} in a wall's cavity, so it was put in the leaf it stands in front of; check ${inCavity === 1 ? "it" : "them"}`);
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
@@ -625,9 +646,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       fields: answer.choice.fields,
       options: answer.choice.options,
       idFor: (sourceId, suffix) => importElementId(opts.sourceKey, sourceId, suffix),
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: productOf,
       converted: convertedRecord,
       record: planned,
+      connectorOf: (productSourceId, portId) => importedPartPortId(joinedTo, productSourceId, portId) ?? null,
       written: (g, command) => writtenValues(cls, g, command),
       provenance: (g) => ({ ifcGlobalId: g.sourceId, source: source.id }),
       note,
@@ -723,7 +745,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
-  return { records, converted, report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
+  return { records, converted, ...(linked ? { linked } : {}), report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
 }
 
 /** How far a drawn corner may be from the file's before a wall's angled end is said not to come out as drawn, mm. */
