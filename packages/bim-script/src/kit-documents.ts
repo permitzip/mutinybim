@@ -90,6 +90,7 @@ import {
   projectIssueVariant,
   resolveUnderlayFrame,
   resolveViewProps,
+  reviewSourceIntake,
   type HideDrafting,
   reviewAudienceDates,
   reviewQuestionExchangeReply,
@@ -168,6 +169,8 @@ import {
   type SheetTableGraphics,
   type SheetTableHeaderFill,
   type SheetTableTitleAlign,
+  type SourceIntakeInput,
+  type SourceIntakeReview,
   type StoredDiagramKind,
   type TagStylePreset,
   type TitleBlockDefinition,
@@ -2420,6 +2423,10 @@ export const documents = {
     });
   },
 
+  /** Review declared mount witnesses and copy/link alias conflicts without reading or changing source files. */
+  reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview {
+    return reviewSourceIntake(input);
+  },
   ...projectTemplates,
   /** Preview supplied observations. Only the local host inspects and stages exact files. */
   reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]) {

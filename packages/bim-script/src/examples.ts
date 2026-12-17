@@ -58,6 +58,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plumbing-venting-check", title: "Plumbing venting check",
     builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
     topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
+  { name: "cleanout-equivalents", title: "Cleanout equivalents",
+    builds: "Lays out a water closet, a hand sink and a floor drain on a 4 in. PVC building drain to a sewer manhole, then proposes and places the cleanouts the code asks for (plumbing.proposeCleanouts): the closet and sink have confirmed removable access to the first turn (VPC/IPC 708.1.6, 708.1.5 Exception 1). The 40 ft interval starts at that turn (708.1.4). The floor drain and sewer junction require separate access (708.1.3). The check (cleanout-required-missing) flags exactly the proposed spots and none once they are in. Each cleanout is PVC like its drain and keeps 18 in. clear in front of its plug (708.1.10).",
+    topics: ["cleanout", "cleanouts", "cleanout equivalent", "propose cleanouts", "proposeCleanouts", "cleanout-required-missing", "IPC 708", "708.1.4", "708.1.6", "708.1.5", "708.1.3", "708.1.10", "VPC", "Virginia", "removable trap", "p-trap", "slip joint", "integral trap", "water closet", "change of direction", "40 ft", "sewer junction", "building drain", "manhole", "clearance", "PVC cleanout", "base of stack", "upper end", "code edition"] },
   { name: "precast-parking-bay", title: "Precast parking bay",
     builds: "Draws one bay of a precast parking structure from the precast catalogue: PC24X24 columns on pad footings, an L42/24 exterior beam and an IT42/24 interior girder, three 12DT30 double tees spanning 60 ft on their ledges, and SP72/8 spandrels. Reports concrete cubic yards and tons by member class from the true sections and prices them with a synthetic private estimator's book.",
     topics: ["precast", "prestressed", "double tee", "12DT30", "inverted tee", "L-beam", "spandrel", "parking garage", "parking structure", "precast column", "concrete volume", "cubic yards", "takeoff", "pricing", "cost"] },
@@ -112,6 +115,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
+  {
+    name: "native-space-region-options",
+    title: "Generate options while keeping selected rooms",
+    builds: "Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.",
+    fixture: "showcase",
+    topics: ["space layout", "room placement options", "retained space", "preview"],
+  },
+  {
+    name: "guarded-space-redraw",
+    title: "Keep one space while redrawing another",
+    builds: "Checks an out-of-region outline and a permitted redraw on synthetic Showcase sheet G-907. Optionally stages only the permitted redraw.",
+    fixture: "showcase",
+    topics: ["space redraw", "held room", "region guard", "reviewed changes"],
+  },
   {
     name: "audience-calendar-review",
     title: "Consultant calendar review",
@@ -302,6 +319,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change order priced with each party's own book",
     builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
     topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
+  },
+  {
+    name: "source-intake-review",
+    title: "Source intake and alias review",
+    builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
+    topics: ["source mount", "relink", "intake", "immutable originals", "alias", "copy", "link", "collision"],
   },
   {
     name: "quantity-handoff",

@@ -840,6 +840,89 @@ export default defineScript({
 });
 ```
 
+## Cleanout equivalents
+
+Lays out a water closet, a hand sink and a floor drain on a 4 in. PVC building drain to a sewer manhole, then proposes and places the cleanouts the code asks for (plumbing.proposeCleanouts): the closet and sink have confirmed removable access to the first turn (VPC/IPC 708.1.6, 708.1.5 Exception 1). The 40 ft interval starts at that turn (708.1.4). The floor drain and sewer junction require separate access (708.1.3). The check (cleanout-required-missing) flags exactly the proposed spots and none once they are in. Each cleanout is PVC like its drain and keeps 18 in. clear in front of its plug (708.1.10).
+
+Run it: `npm run example -- cleanout-equivalents`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cleanout-equivalents.ts`](../../packages/bim-script/examples/cleanout-equivalents.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Cleanouts where the code asks for them, and none where a fixture trap already gives the way in
+// (VPC/IPC 2021 708; #1301-#1306).
+//
+// A water closet drains to the sewer manhole on a 4 in. PVC building drain that turns three times. A hand
+// sink and a floor drain join it, and each of their drains turns 90°. `plumbing.proposeCleanouts` proposes
+// exactly what the `cleanout-required-missing` check flags, from the same rule:
+//
+//  - the closet's integral trap and the hand sink's removable 1-1/2 in. P-trap are cleanout equivalents
+//    (708.1.6). This example confirms access to each first turn. The 40 ft grouping starts there. The P-trap serves up
+//    to one size larger (708.1.5 Exception 1). No cleanout goes there.
+//  - the floor drain's trap is concealed, so the turn in its drain needs a cleanout (708.1.4).
+//  - the building drain/sewer junction needs one too, and the closet doesn't count there (708.1.3).
+//
+// Each cleanout goes in line, in PVC to match the drain. It carries the 18 in. clearance in front of its
+// plug (708.1.10), which the clash check keeps clear. The base of a stack (IPC 2015 708.3.4) or a drain's
+// upper end (UPC 707.4) is proposed only when `plumbing.getCodeRules(ctx).cleanouts` asks for it, which
+// follows the project's `codeBasis`.
+//
+// Run with `bim_run_script` or `npm run example -- cleanout-equivalents`.
+import { building, checks, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  // The proposer and the check read the drains, the fixtures, their types and the project's plumbing settings (its code rules).
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "service_catalog"] },
+  parameters: { apply: { type: "boolean", label: "Put the proposed cleanouts in", default: true } },
+  run(ctx, { apply }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Well clear of the Showcase building, on its own system.
+    const X = 230000;
+    const Y = 230000;
+    const at = (xFt: number, yFt: number) => ({ x: units.mm(X + Math.round(units.in_(ft(xFt), "mm"))), y: units.mm(Y + Math.round(units.in_(ft(yFt), "mm"))) });
+    const sanitary = { id: ctx.id("cleanout-equivalents-san"), kind: "sanitary" as const, name: "Cleanout equivalents sanitary" };
+    const pvc = (d: number) => routes.pipe(inch(d), "pvc");
+
+    // The sewer manhole: its inlet faces west, 2 ft from its centre, 2 ft under the floor.
+    const manhole = equipment.place(ctx, { id: "cleanout-equivalents-mh", level, type: "builtin:plumbing-sanitary-manhole-existing@1", at: at(24, -14), height: ft(-2), mark: "MH-1" });
+    // The water closet and its 4 in. building drain: three 90° turns, 10, 20 and 24 ft from the closet, then the manhole.
+    const wc = equipment.place(ctx, { id: "cleanout-equivalents-wc", level, type: "builtin:plumbing-wc-flush-tank@1", at: at(0, 0), mark: "WC-1" });
+    ctx.edit({ type: "set_element_values", elementIds: [wc.id], values: { "plumbing_gas.cleanout_access": "integral_trap", "plumbing_gas.cleanout_first_turn_mm": 10 * 304.8 } });
+    const drain = routes.along(ctx, {
+      id: "cleanout-equivalents-bd", level, domain: "pipe", size: pvc(4), system: sanitary, height: ft(-2),
+      from: routes.atConnector(wc.id, "w"),
+      points: [at(0, 0), at(0, -10), at(10, -10), at(10, -14), at(20, -14)],
+      to: { kind: "part", partId: manhole.id, connectorId: "in" },
+    });
+    // The hand sink's 1-1/2 in. trap arm turns twice on its way to the closet's drain.
+    const sink = equipment.place(ctx, { id: "cleanout-equivalents-hs", level, type: "builtin:plumbing-hand-sink@1", at: at(-8, -4), height: ft(2), mark: "HS-1" });
+    ctx.edit({ type: "set_element_values", elementIds: [sink.id], values: { "plumbing_gas.cleanout_access": "removable_trap", "plumbing_gas.cleanout_first_turn_mm": 4 * 304.8 } });
+    routes.along(ctx, { id: "cleanout-equivalents-hs-arm", level, domain: "pipe", size: pvc(1.5), system: sanitary, height: ft(-2), from: routes.atConnector(sink.id, "w"), points: [at(-8, -4), at(-4, -4), at(-4, -6), at(0, -6)], to: { kind: "run_branch", segmentId: drain.segment(2) } });
+    // The floor drain's 2 in. drain turns once before it joins the building drain.
+    const fd = equipment.place(ctx, { id: "cleanout-equivalents-fd", level, type: "builtin:plumbing-floor-drain@1", at: at(4, -2), mark: "FD-1" });
+    routes.along(ctx, { id: "cleanout-equivalents-fd-arm", level, domain: "pipe", size: pvc(2), system: sanitary, height: ft(-2), from: routes.atConnector(fd.id, "w"), points: [at(4, -2), at(6, -2), at(6, -10)], to: { kind: "run_branch", segmentId: drain.segment(3) } });
+
+    const flagged = () => checks.clashReport(ctx, { onlyRules: ["cleanout-required-missing"], scope: "touched", detail: "compact", maxFindings: 20 });
+    const before = flagged();
+    const proposal = plumbing.proposeCleanouts(ctx, { system: sanitary.id, apply });
+    const after = flagged();
+    ctx.report("Cleanouts", {
+      rules: plumbing.getCodeRules(ctx).cleanouts,
+      checkBefore: (before.findings ?? []).map((f) => f.message),
+      proposed: proposal.spots.map((s) => `${s.spot}: ${s.reason}`),
+      summary: proposal.summary,
+      placed: proposal.placedIds,
+      checkAfter: after.total,
+    });
+    ctx.note({ publicNote: "Propose cleanouts where the code asks for them, crediting fixture traps as cleanout equivalents." });
+    ctx.label(`${proposal.spots.length} cleanout${proposal.spots.length === 1 ? "" : "s"} proposed; ${after.total} still flagged`);
+  },
+});
+```
+
 ## Precast parking bay
 
 Draws one bay of a precast parking structure from the precast catalogue: PC24X24 columns on pad footings, an L42/24 exterior beam and an IT42/24 interior girder, three 12DT30 double tees spanning 60 ft on their ledges, and SP72/8 spandrels. Reports concrete cubic yards and tons by member class from the true sections and prices them with a synthetic private estimator's book.
@@ -2247,6 +2330,73 @@ export default defineScript({
     ctx.report("Technical room fit, plan evidence only",review);
     ctx.note({publicNote:"Created one synthetic equipment instance and two plan alternatives. This is not a fit approval."});
     ctx.label("Compare one fixed cabinet across two actual plan regions");
+  },
+});
+```
+
+## Generate options while keeping selected rooms
+
+Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.
+
+Run it: `npm run example -- native-space-region-options --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-space-region-options.ts`](../../packages/bim-script/examples/native-space-region-options.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units, type SpaceRegionEditCarry } from "@permitzip/bim-script";
+
+// After reviewing the saved hand edit, replace undefined with its carry object.
+const carry: SpaceRegionEditCarry | undefined = undefined;
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["L1", "sp-102", "sp-105"] },
+  parameters: {
+    option_id: { type: "text", label: "Option to stage from the review", default: "" },
+    input_digest: { type: "text", label: "Layout digest from the review", default: "" },
+  },
+  run(ctx, values) {
+    ctx.label("Review native placements for the Showcase Plotter room");
+    const placement = building.layoutSpaceRegion(ctx, { levelId: "L1", moveSpaceId: "sp-105", keepSpaceIds: ["sp-102"],
+      region: { min: point(14200, 6200), max: point(17200, 8800) },
+      ...(carry ? { carry } : {}),
+      ...(values.option_id ? { stage: { id: values.option_id, inputDigest: values.input_digest } } : {}) });
+    if (placement.state === "staged") ctx.note({ publicNote: "Translate only the selected synthetic room to a reviewed placement without changing its outline dimensions." });
+    ctx.report("Native placements", placement);
+  },
+});
+```
+
+## Keep one space while redrawing another
+
+Checks an out-of-region outline and a permitted redraw on synthetic Showcase sheet G-907. Optionally stages only the permitted redraw.
+
+Run it: `npm run example -- guarded-space-redraw --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/guarded-space-redraw.ts`](../../packages/bim-script/examples/guarded-space-redraw.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+const rect = (x: number, y: number, w: number, h: number) =>
+  [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["L1", "sp-102", "sp-105"] },
+  parameters: { stage_redraw: { type: "boolean", label: "Preview the selected redraw for approval", default: false } },
+  run(ctx, values) {
+    ctx.label("Review one bounded outline redraw on synthetic Showcase sheet G-907");
+    const region = { min: point(14200, 6200), max: point(17200, 8600) };
+    const keepSpaceIds = ["sp-102"];
+    const blocked = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 3400, 2000) }] });
+    const proposal = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds, stage: values.stage_redraw,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 2400, 2000) }] });
+    if (proposal.state === "staged") ctx.note({ publicNote: "Redraw only the synthetic Plotter space inside the reviewed preview rectangle." });
+    ctx.report("Out-of-region proposal", blocked);
+    ctx.report("Selected native redraw", proposal);
   },
 });
 ```
@@ -3762,6 +3912,51 @@ export default defineScript({
         noPrice: priced.noRate.map((l) => l.label),
       });
     }
+  },
+});
+```
+
+## Source intake and alias review
+
+Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.
+
+Run it: `npm run example -- source-intake-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/source-intake-review.ts`](../../packages/bim-script/examples/source-intake-review.ts).
+
+```ts
+/**
+ * Review synthetic source mount health and copy/link collisions. These are
+ * sample host witnesses, not a filesystem scan. preview_sample_sheet: false
+ * produces only a report. Run npm run example -- source-intake-review.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview the synthetic source intake notes sheet", default: true } },
+  run(ctx, values) {
+    const report = documents.reviewSourceIntake({
+      mounts: [
+        { id: "survey", pinnedFileIds: ["base", "notes"], candidates: [{ id: "old", status: "disconnected" }, { id: "relink", status: "read-only" }] },
+        { id: "structural", pinnedFileIds: ["grid"], candidates: [{ id: "a", status: "available" }, { id: "b", status: "available" }] },
+      ],
+      occupiedAliases: ["Review/Notes.txt"],
+      requests: [
+        { id: "survey-copy", mountId: "survey", fileId: "base", transfer: "copy", destination: "Review/Base.dxf" },
+        { id: "note-link", mountId: "survey", fileId: "notes", transfer: "link", destination: "review/notes.TXT" },
+        { id: "grid-link", mountId: "structural", fileId: "grid", transfer: "link", destination: "Review/Grid.dxf" },
+      ],
+    });
+    ctx.report("Synthetic source intake review", report);
+    if (!values.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add synthetic source intake notes. No aliases, mounts or original files were changed." });
+    const sheet = documents.sheet(ctx, { number: "G-709", name: "Synthetic source intake notes", discipline: "general" });
+    const lines = [
+      ...report.mounts.map((mount) => `${mount.id}: ${mount.status}`),
+      ...report.rows.map((row) => `${row.destination}: ${row.status} (${row.transfer})`),
+    ];
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(445), textHeight: units.mm(4),
+      text: ["SYNTHETIC SOURCE INTAKE / REVIEW ONLY", ...lines].join("\n") });
   },
 });
 ```

@@ -161,6 +161,19 @@ describe("mutiny new, info, query and examples", () => {
 });
 
 describe("mutiny run: check, preview, then --apply", () => {
+  it.each([false, true])("returns a read-only report without saving (apply=%s)", async (apply) => {
+    const file = at("report-" + String(apply) + ".model.json");
+    expect((await mutiny("new", file)).code).toBe(0);
+    const before = readFileSync(file);
+    writeFileSync(file + ".bak", "original backup");
+    const result = await mutiny("run", "source-intake-review", "--model", file, "--values", '{"preview_sample_sheet":false}', "--json", ...(apply ? ["--apply"] : []));
+    expect(result.code).toBe(0);
+    expect(json(result)).toMatchObject({ status: "reported", file, nothing_changed: true });
+    expect(JSON.stringify(json(result).report)).toContain("Synthetic source intake review");
+    expect(readFileSync(file)).toEqual(before);
+    expect(readFileSync(file + ".bak", "utf8")).toBe("original backup");
+  }, 60_000);
+
   it("previews by default and writes nothing", async () => {
     await mutiny("new", at("run.model.json"));
     writeFileSync(at("one-wall.ts"), ONE_WALL.replace("{ levels: true }", "{ levels: true, kinds: ['wall'], }"));
