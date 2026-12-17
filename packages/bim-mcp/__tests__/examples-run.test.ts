@@ -158,6 +158,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "view").map((v) => field<string>(v, "name"))).toEqual(["Beam Concrete Takeoff"]);
   }, 120_000);
 
+  it("beam-concrete-volume runs on the Showcase beside S-502's own beam concrete schedule, and lists only its own beams", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["beam-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    const [report] = result.report as { value: { rows: { mark: string; cubicYards: number | null }[] } }[];
+    expect(report!.value.rows.map((r) => r.mark)).toEqual(["CIP-B1", "CIP-G1", "CIP-G2", "CIP-IT1", "CIP-X1"]);
+    expect(ofKind(result.model, "view").filter((v) => /beam concrete takeoff/i.test(field<string>(v, "name") ?? "")).map((v) => field<string>(v, "name")).sort())
+      .toEqual(["Beam Concrete Takeoff", "Precast Bay Beam Concrete Takeoff"]);
+  }, 180_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);

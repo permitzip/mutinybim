@@ -111,7 +111,7 @@ export function showcaseBeamConcreteSheet(model: ModelState): readonly Command[]
         section: { start: at(BAY / 2, -6), end: at(BAY / 2, SPAN + 12), depthMm: 1 * FT, direction: -1, referencingViewId: BEAM_CONCRETE_PLAN_VIEW, showInDisciplines: ["structure"] },
       },
     },
-    { type: "create_view", viewId: BEAM_CONCRETE_SCHEDULE_VIEW, name: "Beam Concrete Takeoff", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_CONCRETE_SCHEDULE } },
+    { type: "create_view", viewId: BEAM_CONCRETE_SCHEDULE_VIEW, name: "Precast Bay Beam Concrete Takeoff", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_CONCRETE_SCHEDULE } },
     { type: "create_sheet", sheetId: BEAM_CONCRETE_SHEET, number: "S-502", name: "PRECAST BAY BEAM CONCRETE TAKEOFF", discipline: "structure", group: "Structural", sortOrder: 356 },
     { type: "place_viewport", viewportId: "vp-s502-plan", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_PLAN_VIEW, center: { x: 170, y: 300 } },
     { type: "place_viewport", viewportId: "vp-s502-section", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_SECTION_VIEW, center: { x: 520, y: 120 } },
