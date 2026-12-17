@@ -912,10 +912,10 @@ export default defineScript({
   },
   {
     name: "routes.deleteRun",
-    summary: "Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings.",
+    summary: "Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: \"cd-1a-dis\" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. The apply summary's \"N run ends are left open\" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.",
     signature: "deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",
     example: route(`    const run = routes.along(ctx, { id: "temp-cw", level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }, { x: units.ft(15), y: units.ft(8) }] });\n    routes.deleteRun(ctx, { handle: run });`, '{ levels: true, kinds: ["run_segment", "run_fitting"] }'),
-    topics: ["delete run", "remove run", "teardown", "reroute", "orphan fitting", "clean delete", "prefix"],
+    topics: ["delete run", "remove run", "teardown", "reroute", "orphan fitting", "one-sided fitting", "elbow left behind", "already connected", "open end", "left open", "clean delete", "prefix", "run id", "delete segments"],
   },
   {
     name: "routes.drop",
@@ -2833,7 +2833,7 @@ export default defineScript({
   },
   {
     name: "checks.openEnds",
-    summary: "Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.",
+    summary: "Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`. A run end is open when nothing joins it, no load point sits on it, and it isn't a cap or an orphaned fitting; a delete's apply summary (\"1 run end is left open\") counts with the same rule after the last step, so the two agree.",
     signature: "openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport",
     example: route(`${DUCTS}\n    const open = checks.openEnds(ctx, { domains: ["duct", "pipe", "electrical"] });\n    ctx.report("open_ends", open);`),
     topics: ["unconnected fixtures", "open ends", "unconnected connectors", "free connectors", "open ports", "open_as_designed", "connector dispositions", "open-part-connector", "open-run-end"],
@@ -3457,10 +3457,10 @@ export default defineScript({
   },
   {
     name: "plumbing.moveStack",
-    summary: "Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name. The vertical pipe on every level, the vent above it, every takeoff and open stub move together. The lateral from its foot keeps its slope, its wye slides along the sloped building drain and follows the drain's fall, and the vertical piece at the foot takes up the change in height.",
+    summary: "Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name. The vertical pipe on every level, the vent above it, every takeoff and open stub move together. The lateral from its foot keeps its slope, its wye slides along the sloped building drain and follows the drain's fall, and the vertical piece at the foot takes up the change in height. A lateral of more than one leg (north off its wye, then east, then up into the stack) takes up the move in its legs instead: the leg that runs the way the stack moves stretches or shrinks on its own slope (for a diagonal move, the first two legs that run different ways), the other legs move square to themselves, and the wye stays; only when every leg runs one way does the wye slide for the rest. A move that would shrink a leg shorter than its fittings need, or that no leg or wye can take, is refused naming the leg (`1\" PVC condensate pipe (cd-1a-lat-s2) would shrink to …`): move the stack less that way, or re-route the lateral. Example `move-stack-legs`.",
     signature: "moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser",
     example: KIT_EXAMPLE_SOURCES["move-stack"]!,
-    topics: ["plumbing", "move stack", "relocate stack", "shift stack", "stack", "soil stack", "vent stack", "lateral", "building drain", "sloped drain", "combination wye", "slide wye", "redline", "move riser", "align stack with water closet"],
+    topics: ["plumbing", "move stack", "relocate stack", "shift stack", "stack", "soil stack", "vent stack", "condensate stack", "lateral", "multi-leg lateral", "two-leg lateral", "stretch leg", "shrink leg", "building drain", "sloped drain", "combination wye", "slide wye", "redline", "move riser", "align stack with water closet"],
   },
   {
     name: "plumbing.manageStack",

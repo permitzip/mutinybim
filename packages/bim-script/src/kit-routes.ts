@@ -688,10 +688,13 @@ export const routes = {
   },
 
   /**
-   * Removes an entire routed run cleanly by id `prefix` (e.g. `"into-wc-1"`),
-   * `handle`, connected `segment`, or explicit `ids`, stripping every segment,
-   * fitting, and orphaned takeoff together. To shorten a run instead (a dead
-   * leg below a tee on a riser), use `routes.trimExtend` with `mode: "axis"`.
+   * Removes an entire routed run cleanly by id `prefix` (a run's id, e.g.
+   * `"into-wc-1"` for `into-wc-1-s1`; a trailing hyphen is fine), `handle`,
+   * connected `segment`, or explicit `ids`, stripping every segment, fitting,
+   * and orphaned takeoff together. A fitting left with one side or none joined
+   * goes too, so a kept piece's end is open again. To shorten a run instead
+   * (a dead leg below a tee on a riser), use `routes.trimExtend` with
+   * `mode: "axis"`.
    */
   deleteRun(
     ctx: ScriptContext,
@@ -719,8 +722,9 @@ export const routes = {
       }),
     );
     if (collected.elementIds.length === 0) {
+      const hint = prefix && !spec.handle ? onWorking(ctx, "routes.deleteRun", (m) => runPrefixHint(m.elements, prefix)) : "";
       throw new ScriptRunError(
-        `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+        `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}.${hint} Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
     ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
@@ -868,3 +872,19 @@ export const routes = {
     });
   },
 };
+
+/**
+ * What `routes.deleteRun` says when `prefix` matched nothing: `prefix` is a
+ * run's id, and the runs whose pieces start with what was given.
+ */
+function runPrefixHint(elements: Readonly<Record<string, { readonly kind: string; readonly id: string }>>, prefix: string): string {
+  const runs = new Set<string>();
+  for (const el of Object.values(elements)) {
+    if ((el.kind !== "run_segment" && el.kind !== "run_fitting") || !el.id.startsWith(prefix)) continue;
+    runs.add(el.id.replace(/-(?:s|f)\d+(?:-.*)?$/, ""));
+    if (runs.size >= 5) break;
+  }
+  const found = [...runs];
+  const example = found[0] ?? "cd-1a-dis";
+  return ` \`prefix\` matches a run's id, the part before -s1 and -f1: for the pieces ${example}-s1 and ${example}-f1, pass { prefix: "${example}" }.${found.length > 0 ? ` Runs whose pieces start with "${prefix}": ${found.join(", ")}.` : ""} To delete some pieces of a run, pass their \`ids\`.`;
+}
