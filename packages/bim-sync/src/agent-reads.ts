@@ -1,3 +1,4 @@
+import { elementDiscipline } from "./element-discipline";
 import {
   headlineKindValue,
   noteText,
@@ -14,7 +15,6 @@ import {
   evaluateRoutingZones,
   partitionKey,
   partitionOf,
-  elementDiscipline,
   GLOBAL_LEVEL,
   resolveFitting,
   runLabel,

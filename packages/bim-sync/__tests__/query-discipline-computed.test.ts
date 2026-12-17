@@ -8,8 +8,8 @@
  * a link reads as its trade, a sheet as the discipline its number names.
  * Stored partitions are unchanged, so existing models need no migration.
  */
-import { elementDiscipline, partitionOf, sheetNumberDiscipline, type BimElement } from "@permitzip/bim-kernel";
-import { queryElements } from "../src";
+import { partitionOf, type BimElement } from "@permitzip/bim-kernel";
+import { elementDiscipline, queryElements, sheetNumberDiscipline } from "../src";
 import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 function model() {
