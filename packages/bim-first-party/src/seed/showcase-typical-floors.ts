@@ -10,6 +10,7 @@ const Y0 = 250_000;
 const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y0 + dy * FT));
 
 export const TYPICAL_FLOOR_SYSTEM = "sys-m205-typical-supply";
+export const TYPICAL_FLOOR_DIFFUSERS = ["m205-sd-1b-1", "m205-sd-1b-2"] as const;
 export const TYPICAL_FLOOR_MAIN = "m205-sa-main";
 export const TYPICAL_FLOOR_SHEET = "sheet-m205";
 export const TYPICAL_FLOOR_VIEWS = { L1: "view-m205-level-1", L2: "view-m205-level-2" } as const;
@@ -36,15 +37,15 @@ export function showcaseTypicalFloorUnit(model: ModelState): readonly Command[] 
   // Bare sheet metal: the copy is about links and heights, and a wrap on fittings has no IFC body yet (export-score ratchet).
   return [
     { type: "route_run", idPrefix: TYPICAL_FLOOR_MAIN, levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [at(-10, 0), at(0, 0)] },
-    { type: "place_part", partId: "m205-sd-1b-1", typeId: DIFFUSER, ...typeIn, levelId: "L1", position: at(20, 0), offsetMm: Math.round(8 * FT), mark: "1B-SD-1" },
-    { type: "place_part", partId: "m205-sd-1b-2", typeId: DIFFUSER, levelId: "L1", position: at(10, 4), offsetMm: Math.round(8 * FT), mark: "1B-SD-2" },
+    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[0], typeId: DIFFUSER, ...typeIn, levelId: "L1", position: at(20, 0), offsetMm: Math.round(8 * FT), mark: "1B-SD-1" },
+    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[1], typeId: DIFFUSER, levelId: "L1", position: at(10, 4), offsetMm: Math.round(8 * FT), mark: "1B-SD-2" },
     {
       type: "route_run", idPrefix: "m205-sa-1b-trunk", levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [],
-      from: { kind: "run_end", elementId: `${TYPICAL_FLOOR_MAIN}-s1`, port: "end" }, to: { kind: "part", partId: "m205-sd-1b-1", connectorId: "neck" },
+      from: { kind: "run_end", elementId: `${TYPICAL_FLOOR_MAIN}-s1`, port: "end" }, to: { kind: "part", partId: TYPICAL_FLOOR_DIFFUSERS[0], connectorId: "neck" },
     },
     {
       type: "route_run", idPrefix: "m205-sa-1b-br", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 8 * IN }, elevationMm: Math.round(10 * FT), system, insulation: null,
-      points: [at(8, 0), at(8, 4)], from: { kind: "run_branch", segmentId: "m205-sa-1b-trunk-s1" }, to: { kind: "part", partId: "m205-sd-1b-2", connectorId: "neck" },
+      points: [at(8, 0), at(8, 4)], from: { kind: "run_branch", segmentId: "m205-sa-1b-trunk-s1" }, to: { kind: "part", partId: TYPICAL_FLOOR_DIFFUSERS[1], connectorId: "neck" },
     },
     { type: "create_ceiling", ceilings: [{ ceilingId: "m205-soffit-1b-1", levelId: "L1", form: "soffit", heightMm: Math.round(9 * FT), outline: [at(0, -2), at(22, -2), at(22, 2), at(0, 2)] }] },
   ];
