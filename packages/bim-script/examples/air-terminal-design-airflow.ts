@@ -27,6 +27,7 @@ const BATH_CFM = 50;
 
 export default defineScript({
   kind: "layout",
+  notes: { publicNote: "Give bath exhaust grilles a design airflow and connect them into the ERV exhaust run." },
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type"] },
   parameters: {},
   run(ctx) {
