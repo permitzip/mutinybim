@@ -130,7 +130,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 6 |
+| Lint rules | 7 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |
@@ -200,7 +200,8 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | --- | --- |
 | Add-on library rows | 5 |
 | Bodies by class | 3 |
-| Calculations | 1 |
+| Calculation sheets | 1 |
+| Calculations | 2 |
 | Derived-zone rules | 1 |
 | Element classes | 9 |
 | Field providers | 1 |
