@@ -188,6 +188,7 @@ import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcase
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
+import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -243,6 +244,8 @@ const STANDALONE_AIR_SYSTEMS = [
   TYPICAL_FLOOR_SYSTEM,
   REJOIN_SYSTEM,
   CHANGE_HEIGHT_SYSTEM,
+  WALL_OPENINGS_SYSTEM_OA,
+  WALL_OPENINGS_SYSTEM_EA,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -7531,6 +7534,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
+  // M-209: ducts through wall openings made for them are penetrations, not hard clashes, even ending inside the wall.
+  m = runCmds(m, showcaseWallOpeningRuns());
+  m = runCmds(m, showcaseWallOpeningSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());

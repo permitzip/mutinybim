@@ -687,6 +687,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "duct-through-wall-opening",
+    title: "Ducts through wall openings",
+    builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
+    topics: ["wall opening", "louver", "duct through wall", "penetration", "clash-hard", "hard clash", "outside air", "wall cap", "opening too small", "off-centre opening", "coordination"],
+  },
+  {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",

@@ -22,9 +22,12 @@ import type { RuleContext, RuleDef } from "../registry";
  * placement rules, not here.
  *
  * - penetration: a straight run passes through a wall inside an opening that
- *   nothing fills (a wall opening, not a door or window), or a riser passes
- *   through a floor slab. Listed, not a clash: someone has to sleeve and seal
- *   it (#847). A crossing outside such an opening stays clash-hard.
+ *   nothing fills (a wall opening, not a door or window), or ends inside one
+ *   (at a louver or a wall cap), or a riser passes through a floor slab.
+ *   Listed, not a clash: someone has to sleeve and seal it (#847). A part
+ *   seated in such an opening (a unit's wall plenum, a sleeve) meets no wall.
+ *   A crossing outside such an opening stays clash-hard; one that clips its
+ *   rim says the opening is too small or off-centre.
  */
 
 const MM_PER_IN = 25.4;
@@ -86,38 +89,70 @@ function voidBase(wall: Extract<BimElement, { kind: "wall" }>, boxBase: number, 
   return boxBase - wallBaseAtMm(wall, length / 2) + wallBaseAtMm(wall, (lo + hi) / 2);
 }
 
-/** A hollow insert must span the wall and its complete projected solid must
- * fit a single open profile. Half-plane tests are conservative for concave
- * profiles and never treat a window or door as an unfilled hole. */
-function shellFitsWall(model: ModelState, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, base: number): boolean {
+/** An open void's extent on the wall face, in the host's frame. */
+function voidBox(v: { readonly profile: readonly { x: number; y: number }[] }): { x0: number; x1: number; y0: number; y1: number } {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of v.profile) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x0, x1, y0, y1 };
+}
+
+/**
+ * A part's body inside a wall opening that nothing fills: a packaged unit's
+ * wall plenum in a louver opening, a hollow sleeve in a core-drilled bore.
+ * Its complete solid, projected on the wall face, must fit one open profile
+ * (give or take `OPENING_FIT_MM`); the opening runs through the whole wall,
+ * so such a part never meets the wall's material. Half-plane tests are
+ * conservative for concave profiles and never treat a window or door as an
+ * unfilled hole. Otherwise, the open void its projection overlaps, if any,
+ * and whether that opening is too small for it or off its centre.
+ */
+export function partInOpening(model: ModelState, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, base: number): { readonly fit: OpenVoid } | { readonly missed: MissedOpening } | null {
   const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
   const len = Math.hypot(dx, dy);
-  if (!len) return false;
-  let low = Infinity, high = -Infinity;
+  if (!len) return null;
   const projection = pieces.flatMap((piece) => piece.points.map((p) => {
     const x = p.x - wall.start.x, y = p.y - wall.start.y;
-    const depth = (y * dx - x * dy) / len;
-    low = Math.min(low, depth);
-    high = Math.max(high, depth);
     return { x: (x * dx + y * dy) / len, y: p.z };
   }));
-  if (low > -wall.thickness / 2 + 1e-6 || high < wall.thickness / 2 - 1e-6) return false;
   const hull = convexHull2(projection);
-  return hostVoidsOf(model.elements, wall.id).some((v) => {
-    if (v.role !== "open" || v.profile.length < 3) return false;
+  if (hull.length < 3) return null;
+  let missed: MissedOpening | null = null;
+  for (const v of hostVoidsOf(model.elements, wall.id)) {
+    if (v.role !== "open" || v.profile.length < 3) continue;
     const z = voidBase(wall, base, len, v.profile);
-    let sign = 0;
+    let area = 0;
     for (const [i, a] of v.profile.entries()) {
       const b = v.profile[(i + 1) % v.profile.length]!;
-      for (const p of hull) {
-        const side = (b.x - a.x) * (p.y - z - a.y) - (b.y - a.y) * (p.x - a.x);
-        if (Math.abs(side) < 1e-6) continue;
-        if (sign && Math.sign(side) !== sign) return false;
-        sign = Math.sign(side);
-      }
+      area += a.x * b.y - b.x * a.y;
     }
-    return sign !== 0;
-  });
+    const turn = Math.sign(area);
+    const fits = turn !== 0 && v.profile.every((a, i) => {
+      const b = v.profile[(i + 1) % v.profile.length]!;
+      const edge = Math.hypot(b.x - a.x, b.y - a.y);
+      if (edge < 1e-9) return true;
+      return hull.every((p) => turn * ((b.x - a.x) * (p.y - z - a.y) - (b.y - a.y) * (p.x - a.x)) / edge >= -OPENING_FIT_MM);
+    });
+    if (fits) return { fit: v };
+    if (missed) continue;
+    const box = voidBox(v);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of hull) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y - z);
+      y1 = Math.max(y1, p.y - z);
+    }
+    if (x1 <= box.x0 || x0 >= box.x1 || y1 <= box.y0 || y0 >= box.y1) continue;
+    const needs = { width: x1 - x0, height: y1 - y0 };
+    const tooSmall = box.x1 - box.x0 + 2 * OPENING_FIT_MM < needs.width || box.y1 - box.y0 + 2 * OPENING_FIT_MM < needs.height;
+    missed = { void: v, tooSmall, needs, off: { along: (x0 + x1 - box.x0 - box.x1) / 2, up: (y0 + y1 - box.y0 - box.y1) / 2 } };
+  }
+  return missed ? { missed } : null;
 }
 
 /** Only after SAT proves a clear gap: a run threading the bore does not need
@@ -211,7 +246,11 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     if (!known) ctx.remember(body.key, other.key, far, measure);
     if (measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
     const shell = isPart && isHollowBody(body.pieces());
-    if (shell && obstacle?.kind === "wall" && shellFitsWall(ctx.model, body.pieces(), obstacle, other.box.min.z)) continue;
+    // A part in a wall opening (a unit's wall plenum in its louver opening, a sleeve in its bore) never meets the wall.
+    if (isPart && obstacle?.kind === "wall") {
+      const inOpening = partInOpening(ctx.model, body.pieces(), obstacle, other.box.min.z);
+      if (inOpening && "fit" in inOpening) continue;
+    }
     if (measure.kind === "gap") {
       if (shell && obstacle?.kind === "slab" && intersectsSlabVoid(body.pieces(), other.pieces(), obstacle, other.box)) continue;
       if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
@@ -256,6 +295,12 @@ function moveTool(el: BimElement): string {
   return "bim_move_elements";
 }
 
+function partMissed(ctx: RuleContext, el: BimElement, wall: Extract<BimElement, { kind: "wall" }>, base: number): MissedOpening | null {
+  const body = ctx.body(el.id);
+  const found = body ? partInOpening(ctx.model, body.pieces(), wall, base) : null;
+  return found && "missed" in found ? found.missed : null;
+}
+
 function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
   const tol = ctx.config.tolerance_in * MM_PER_IN;
   const mySystem = systemOf(el);
@@ -269,11 +314,26 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
     const rule = wantSelf ? "clash-self" : "clash-hard";
-    const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
     const by = lengthText(p.measure.depthMm + tol, units, { round: "up" });
     // A straight run into a wall may be meant to pass: say how to mark that (#847), first, so the clip keeps it.
-    const throughWall = !wantSelf && el.kind === "run_segment" && p.other.elementId !== null && ctx.model.elements[p.other.elementId]?.kind === "wall";
-    const hint = throughWall ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it at least ${by}` : `move or reroute ${a} by at least ${by}`;
+    const wall = !wantSelf && (el.kind === "run_segment" || el.kind === "part") && p.other.elementId !== null ? ctx.model.elements[p.other.elementId] : undefined;
+    const missed = wall?.kind !== "wall" ? null : el.kind === "part" ? partMissed(ctx, el, wall, p.other.box.min.z) : missedOpening(ctx.model, el, wall, p.other.box.min.z);
+    if (missed) {
+      // There is an opening there, but part of the run stands in the wall beside it: say which, and how to fix it.
+      const opening = ctx.name(missed.void.elementId);
+      const len = (mm: number) => lengthText(mm, units, { round: "up" });
+      const offBy = lengthText(Math.hypot(missed.off.along, missed.off.up), units);
+      const message = missed.tooSmall
+        ? `${a} passes ${depth} into ${b}: ${opening} is too small for it (needs ${len(missed.needs.width)} x ${len(missed.needs.height)} clear)`
+        : `${a} passes ${depth} into ${b}: ${opening} is off-centre, ${offBy} from its axis`;
+      const hint = missed.tooSmall
+        ? `enlarge ${opening} to at least ${len(missed.needs.width)} x ${len(missed.needs.height)}, centred on ${a}`
+        : `re-centre ${opening} on ${a} (${offBy} off), or move ${a} into it`;
+      emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
+      continue;
+    }
+    const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
+    const hint = wall?.kind === "wall" && el.kind === "run_segment" ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it at least ${by}` : `move or reroute ${a} by at least ${by}`;
     emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
   }
 }
@@ -281,9 +341,40 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
 
 type OpenVoid = ReturnType<typeof hostVoidsOf>[number];
 
-/** Where a straight run crosses a wall, and the open void in that wall the whole section passes through, if any. */
-export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimElement, wallBaseZ: number): { readonly void: OpenVoid; readonly at: { x: number; y: number; z: number } } | null {
-  if (run.kind !== "run_segment" || wall.kind !== "wall") return null;
+/** An open void an element crosses a wall through but does not fit. */
+interface MissedOpening {
+  readonly void: OpenVoid;
+  readonly tooSmall: boolean;
+  /** The clear width and height it needs, mm. */
+  readonly needs: { readonly width: number; readonly height: number };
+  /** Opening centre to its centre, along the wall and up, mm. */
+  readonly off: { readonly along: number; readonly up: number };
+}
+
+/** How far a run's section may stand into an opening's rim and still pass (numerical slack: route ends are whole mm), mm. */
+const OPENING_FIT_MM = 0.5;
+
+/**
+ * The part of a straight run inside a wall's thickness, in the wall's frame:
+ * where its axis is at the middle of that part, how it drifts per unit of
+ * depth into the wall, and the support of its swept outer section.
+ */
+interface WallCrossing {
+  /** World point of the axis at the middle of the part inside the wall. */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** Distance along the wall from its start, mm. */
+  readonly along: number;
+  /** Along-wall and vertical drift per mm of depth into the wall. */
+  readonly du: number;
+  readonly dz: number;
+  /** Half the depth of wall the run occupies, mm: half the wall's thickness when it crosses both faces. */
+  readonly depth: number;
+  readonly len: number;
+  /** The section's projected support on the wall face along the edge normal (x, y) (not unit). */
+  support(x: number, y: number): number;
+}
+
+function wallCrossing(model: ModelState, run: Extract<BimElement, { kind: "run_segment" }>, wall: Extract<BimElement, { kind: "wall" }>): WallCrossing | null {
   const lx = wall.end.x - wall.start.x;
   const ly = wall.end.y - wall.start.y;
   const len = Math.hypot(lx, ly);
@@ -295,44 +386,84 @@ export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimEl
   const b = { x: run.end.x, y: run.end.y, z: run.end.z + z0 };
   const da = (a.x - wall.start.x) * n.x + (a.y - wall.start.y) * n.y;
   const db = (b.x - wall.start.x) * n.x + (b.y - wall.start.y) * n.y;
-  // The segment must reach both faces. A centre-line-only check can
-  // approve an oblique run that breaks through the jamb at either face.
+  if (da === db) return null;
+  const size = runOuterSize(run.size, run.insulation);
+  const hw = sizeWidth(size) / 2;
+  const hh = sizeHeight(size) / 2;
+  // A run may cross both faces, or end inside the wall (at a louver or a
+  // wall cap). Keep only the depth of wall it occupies. An end cap inside the
+  // wall is square to the run, so an oblique end reaches past its centre.
+  const axis = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  const cos = Math.abs(db - da) / axis;
+  const cap = Math.hypot(hw, hh) * Math.sqrt(Math.max(0, 1 - cos * cos));
   const half = wall.thickness / 2;
-  // Route endpoints are stored in whole mm. Allow half a millimetre at
-  // each face only. The projected section must still clear the full wall.
-  const endRoundingMm = 0.5;
-  if (Math.min(da, db) > -half + endRoundingMm || Math.max(da, db) < half - endRoundingMm || da === db) return null;
-  const t = da / (da - db);
+  const lo = Math.max(-half, Math.min(da, db) - cap);
+  const hi = Math.min(half, Math.max(da, db) + cap);
+  if (hi <= lo) return null;
+  const mid = (lo + hi) / 2;
+  const t = (mid - da) / (db - da);
   const at = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), z: a.z + t * (b.z - a.z) };
   const along = (at.x - wall.start.x) * u.x + (at.y - wall.start.y) * u.y;
   const du = ((b.x - a.x) * u.x + (b.y - a.y) * u.y) / (db - da);
   const dz = (b.z - a.z) / (db - da);
-  const size = runOuterSize(run.size, run.insulation);
-  const hw = sizeWidth(size) / 2;
-  const hh = sizeHeight(size) / 2;
-  // Test each edge of the convex opening in host coordinates. Project
-  // the swept section along the run onto each wall face. For round pipe
-  // the projected support is exact, even at grazing angles.
+  const horizontal = Math.hypot(1, du);
+  // Project the section along the run onto the wall face. For round
+  // pipe the projected support is exact, even at grazing angles.
+  const support = (x: number, y: number): number => {
+    const width = hw * Math.abs(x * horizontal + y * du * dz / horizontal);
+    const height = hh * Math.abs(y) * Math.hypot(horizontal, dz) / horizontal;
+    return size.shape === "rect" ? width + height : Math.hypot(width, height);
+  };
+  return { at, along, du, dz, depth: (hi - lo) / 2, len, support };
+}
+
+/** Where a straight run crosses a wall, or ends in it, and the open void in that wall its whole section passes through, if any. */
+export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimElement, wallBaseZ: number): { readonly void: OpenVoid; readonly at: { x: number; y: number; z: number } } | null {
+  if (run.kind !== "run_segment" || wall.kind !== "wall") return null;
+  const c = wallCrossing(model, run, wall);
+  if (!c) return null;
+  // Test each edge of the convex opening in host coordinates, with the
+  // section swept over the depth of wall the run occupies.
   for (const v of hostVoidsOf(model.elements, wall.id)) {
     if (v.role !== "open" || v.profile.length < 3) continue;
-    const up = at.z - voidBase(wall, wallBaseZ, len, v.profile);
+    const up = c.at.z - voidBase(wall, wallBaseZ, c.len, v.profile);
     let winding = 0;
     const fits = v.profile.every((p, i) => {
       const q = v.profile[(i + 1) % v.profile.length]!;
       const x = q.y - p.y;
       const y = p.x - q.x;
       if (x === 0 && y === 0) return true;
-      const d = x * (along - p.x) + y * (up - p.y);
+      const d = x * (c.along - p.x) + y * (up - p.y);
       if (winding && Math.sign(d) !== winding) return false;
       winding = Math.sign(d);
-      const drift = x * du + y * dz;
-      const horizontal = Math.hypot(1, du);
-      const width = hw * Math.abs(x * horizontal + y * du * dz / horizontal);
-      const height = hh * Math.abs(y) * Math.hypot(horizontal, dz) / horizontal;
-      const section = size.shape === "rect" ? width + height : Math.hypot(width, height);
-      return Math.abs(d) >= section + half * Math.abs(drift);
+      const drift = x * c.du + y * c.dz;
+      return Math.abs(d) + OPENING_FIT_MM * Math.hypot(x, y) >= c.support(x, y) + c.depth * Math.abs(drift);
     });
-    if (fits && winding) return { void: v, at };
+    if (fits && winding) return { void: v, at: c.at };
+  }
+  return null;
+}
+
+/**
+ * An open void a run crosses a wall through but does not fit: part of its
+ * section stands in the wall beside it. Says whether the opening is too small
+ * for the run or off its centre, and what it would take.
+ */
+export function missedOpening(model: ModelState, run: BimElement, wall: BimElement, wallBaseZ: number): MissedOpening | null {
+  if (run.kind !== "run_segment" || wall.kind !== "wall") return null;
+  const c = wallCrossing(model, run, wall);
+  if (!c) return null;
+  const halfWidth = c.support(1, 0) + c.depth * Math.abs(c.du);
+  const halfHeight = c.support(0, 1) + c.depth * Math.abs(c.dz);
+  for (const v of hostVoidsOf(model.elements, wall.id)) {
+    if (v.role !== "open" || v.profile.length < 3) continue;
+    const up = c.at.z - voidBase(wall, wallBaseZ, c.len, v.profile);
+    const { x0, x1, y0, y1 } = voidBox(v);
+    // The run's swept section must overlap the opening for the opening to be the one meant for it.
+    if (c.along + halfWidth <= x0 || c.along - halfWidth >= x1 || up + halfHeight <= y0 || up - halfHeight >= y1) continue;
+    const needs = { width: 2 * halfWidth, height: 2 * halfHeight };
+    const tooSmall = x1 - x0 + 2 * OPENING_FIT_MM < needs.width || y1 - y0 + 2 * OPENING_FIT_MM < needs.height;
+    return { void: v, tooSmall, needs, off: { along: c.along - (x0 + x1) / 2, up: up - (y0 + y1) / 2 } };
   }
   return null;
 }
