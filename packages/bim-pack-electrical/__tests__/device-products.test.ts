@@ -13,14 +13,15 @@ import { deviceProducts } from "../src/library/device-products";
 
 describe("electrical device and lighting product library", () => {
   const bases = builtinPartTypes();
+  const before = JSON.stringify(bases);
   const products = deviceProducts(bases);
   const definition = (slug: string) => products.find(row => row.definition.typeValues.reference_type === "builtin:" + slug + "@1")!.definition;
 
   it("provides separate, importable options without modifying the pinned starters", () => {
-    expect(products).toHaveLength(28);
+    expect(products).toHaveLength(29);
+    expect(new Set(products.map(row => row.definition.typeValues.reference_type)).size).toBe(28);
     expect(new Set(products.map(row => row.id)).size).toBe(products.length);
-    const before = JSON.stringify(bases);
-    deviceProducts(bases);
+    expect(deviceProducts(bases)).toEqual(products);
     expect(JSON.stringify(bases)).toBe(before);
     for (const { definition: d } of products) {
       expect(d.typeValues.cut_sheet).toMatch(/^https:\/\//);
@@ -32,10 +33,25 @@ describe("electrical device and lighting product library", () => {
     }
   });
 
-  it("keeps control contacts and traveler wires separate from the circuit load", () => {
-    const sensor = resolveConnectors(definition("occupancy-sensor-ceiling"));
+  it("distinguishes the remote-pack occupancy sensor from the line-voltage option", () => {
+    const options = products.filter(row => row.definition.typeValues.reference_type === "builtin:occupancy-sensor-ceiling@1");
+    expect(options.map(row => row.definition.typeValues.model_number).sort()).toEqual(["ODC20-MDW", "OSC20-M0W"]);
+    const low = options.find(row => row.definition.typeValues.model_number === "OSC20-M0W")!.definition;
+    const line = options.find(row => row.definition.typeValues.model_number === "ODC20-MDW")!.definition;
+    expect(low.instanceParams.find(p => p.name === "control_type")?.default).toBe("low_voltage");
+    expect(line.instanceParams.find(p => p.name === "control_type")?.default).toBe("line_voltage");
+    const sensor = resolveConnectors(low);
     expect(sensor.find(c => c.id === "power")).toMatchObject({ voltage: 24, flow: 0.72 });
     expect(sensor.filter(c => c.systemKind === "electrical.controls").map(c => c.id)).toEqual(["signal", "hvac", "photocell"]);
+    expect(resolveConnectors(line)).toMatchObject([
+      { id: "power", systemKind: "power", voltage: 120, flowDirection: "in", flow: 7.2 },
+      { id: "switched", systemKind: "power", voltage: 120, flowDirection: "out", role: "passthrough", flow: 0 },
+      { id: "manual", systemKind: "electrical.controls", voltage: 12, flowDirection: "in", openAsDesigned: true },
+      { id: "emergency", systemKind: "electrical.controls", voltage: 12, flowDirection: "in", openAsDesigned: true },
+    ]);
+  });
+
+  it("keeps control contacts and traveler wires separate from the circuit load", () => {
     const toggle = resolveConnectors(definition("switch-four-way"));
     expect(toggle.filter(c => c.role === "passthrough" && c.flow === 0)).toHaveLength(3);
     const troffer = resolveConnectors(definition("troffer-2x4-led-em"));

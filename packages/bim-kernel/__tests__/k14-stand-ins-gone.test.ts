@@ -84,6 +84,7 @@ describe("k14-stand-ins-gone", () => {
       "electrical.data_tray",
       "electrical.busway_path",
       "electrical.controls",
+      "electrical.battery_dc",
       "plumbing_gas.force_main",
       "plumbing_gas.sump_discharge",
       "plumbing_gas.detergent",
