@@ -880,6 +880,7 @@ describe("createShowcaseDemoModel", () => {
       "S-202",
       "S-301",
       "S-502",
+      "S-504",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });

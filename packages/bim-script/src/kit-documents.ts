@@ -92,6 +92,8 @@ import {
   sha256HexOf,
   sheetLayoutCommand,
   sheetViewports,
+  sheetDrawingArea,
+  OVERHANG_TOLERANCE_MM,
   sheetsShowingElements,
   boundSnapshots,
   tagFieldNames,
@@ -99,7 +101,6 @@ import {
   tagStylePresets,
   takeoffScheduleDefinition,
   titleBlockDefinitionSchema,
-  titleBlockDrawingArea,
   titleBlockOrientationOf,
   titleBlockRowSchema,
   unifiedStorybook,
@@ -111,6 +112,7 @@ import {
   type Aabb3,
   type AudienceCalendarInput,
   type AudienceCalendarReview,
+  type AutoDimensionSide,
   type AutoTagCategory,
   type BimElement,
   type CadUnit,
@@ -240,7 +242,7 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
-import { sheetProof as kernelSheetProof, type SheetProofFinding, type SheetProofResult } from "@permitzip/bim-kernel";
+import { sheetProof as kernelSheetProof, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -436,9 +438,26 @@ export interface AutoDimensionSpec {
   readonly elements: readonly string[];
   /** "each": one dimension along every element; "chain": one string across them all. */
   readonly mode: "each" | "chain";
+  /** Chain only (default horizontal, or what `side` implies). */
   readonly direction?: "horizontal" | "vertical";
-  /** Paper distance from what is measured (default 3/8"). */
+  /**
+   * Paper distance. "each" and a centreline chain: from what is measured
+   * (default 3/8"). A chain on a side: in from the grid bubbles, or out past
+   * the view's edge for elements that are not grid lines (default 1/4").
+   */
   readonly offset?: Measure;
+  /**
+   * Chain only: the side of the drawing the string sits on. A chain of grid
+   * lines in a plan defaults to "top" (horizontal) or "left" (vertical), just
+   * inside the grid bubbles; other elements default to their centrelines.
+   */
+  readonly side?: AutoDimensionSide;
+  /** Chain only: a point on the plan the string passes through (instead of `side`). Each line is measured at its end nearer it. */
+  readonly at?: { readonly x: Measure; readonly y: Measure };
+  /** Chain only: also one overall dimension, first element to last, as a second string further out. */
+  readonly overall?: boolean;
+  /** Distance between the two strings on paper when overall is true (default 3/8"). */
+  readonly overallSpacing?: Measure;
 }
 
 export interface PackSheetSpec {
@@ -1207,6 +1226,7 @@ export interface SetSheetSpec {
   readonly titleBlock?: SheetSpec["titleBlock"];
   /** Custom graphic or firm library title block (`TitleBlockDefinition` or `TitleBlockRow`), or `null` to revert to the built-in title block. */
   readonly titleBlockRow?: TitleBlockRow | TitleBlockDefinition | null;
+  /** Title block fields by name; long values fit their slots as `SheetSpec.fields` describes. */
   readonly fields?: SheetSpec["fields"];
   /** Targeted find-and-replace on existing title-block fields without replacing them whole. */
   readonly fieldReplace?: Readonly<Record<string, readonly TextReplaceOp[]>>;
@@ -1233,7 +1253,13 @@ export interface SheetSpec {
   readonly titleBlock?: CreateSheet["titleBlock"];
   /** Custom graphic or firm library title block (`TitleBlockDefinition` or `TitleBlockRow`). */
   readonly titleBlockRow?: TitleBlockRow | TitleBlockDefinition;
-  /** Title block fields by name (drawn by, checked by, …). */
+  /**
+   * Title block fields by name (`project_name`, `drawn_by`, `checked_by`, a custom key…). A value longer than its
+   * title block slot fits it: it wraps at word boundaries where the slot has room for another line (the project
+   * name and sheet title), then shrinks to no less than 1.8 mm text. The SVG and the PDF print the same lines at the
+   * same size. A value that still does not fit prints cut short with "…", and `documents.proofSheet` reports it as
+   * `title_block_overflow`. The sheet's `name` (its printed title) fits the same way.
+   */
   readonly fields?: CreateSheet["fields"];
   /** Discipline key for sidebar grouping (`"architecture"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"structural"`, `"general"`, …). */
   readonly discipline?: string;
@@ -1257,6 +1283,8 @@ export interface ProofSheetSpec {
   readonly projectName?: string;
   /** Only the label checks (collisions and tight pairs). */
   readonly labelsOnly?: boolean;
+  /** Select details before applying the cap. Counts and totalFindings still cover every check run. */
+  readonly kinds?: readonly SheetProofKind[];
   /** Findings to return, 1 to 500 (default 50); `counts` always covers all of them. */
   readonly maxFindings?: number;
 }
@@ -2325,8 +2353,15 @@ export const documents = {
   },
   /**
    * Print Proof: check one sheet against the model that printed it. Labels that collide (estimated text boxes),
-   * space labels printed outside their outline, printed values that disagree with the model and lengths a metric
-   * model still prints in feet and inches. Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
+   * space labels printed outside their outline, printed values that disagree with the model, lengths a metric
+   * model still prints in feet and inches, `title_block_overflow` (a title block value too long for its slot even
+   * wrapped and shrunk to 1.8 mm text, so it prints cut short with "…"; a value that wrapped or shrank to fit is not
+   * a finding) and `viewport_overhang` (a viewport whose printed frame runs past the drawing area, inside the border
+   * and left of the title block: the same rule and words as the warning an edit gets, and as
+   * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
+   * overlap, a schedule's frame taking in its group and grand totals and footer notes). These three are skipped with
+   * `labelsOnly`.
+   * Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
    */
   proofSheet(ctx: ScriptContext, sheet: string, spec: ProofSheetSpec = {}): ProofSheetReport {
     return onCompleteWorking(ctx, "documents.proofSheet", (model) => {
@@ -2335,7 +2370,9 @@ export const documents = {
         ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
       });
       const max = Math.max(1, Math.min(500, Math.round(spec.maxFindings ?? 50)));
-      return { ...r, findings: r.findings.slice(0, max), totalFindings: r.findings.length };
+      const kinds = spec.kinds && new Set(spec.kinds);
+      const details = kinds ? r.findings.filter((f) => kinds.has(f.kind)) : r.findings;
+      return { ...r, findings: details.slice(0, max), totalFindings: r.findings.length };
     });
   },
 
@@ -3677,11 +3714,25 @@ export const documents = {
     for (const it of items) ctx.edit({ type: "add_drawing_item", itemId: it.itemId, ownerId: view.id, shape: "tag", points: [it.at], tag: it.tag });
     return { tagged: items.length, skipped: plan.skipped, crossing: items.flatMap((it) => (it.crosses ? [{ elementId: it.elementId, crosses: it.crosses }] : [])) };
   },
-  /** Dimensions runs, walls or grid lines in a plan or section as one edit; every dimension follows its elements. */
+  /**
+   * Dimensions runs, walls or grid lines in a plan or section as one edit;
+   * every dimension follows its elements. A grid chain sits just inside the
+   * grid bubbles (top or left by default; `side` or `at` to choose), and
+   * `overall: true` adds the first-to-last dimension further out.
+   */
   autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
     const command = onWorking(ctx, "documents.autoDimension", (model) => {
       const v = viewIn(model, spec.view, "view");
-      return autoDimensionCommand(model, v.id, v, spec.elements, { mode: spec.mode, ...(spec.direction ? { direction: spec.direction } : {}), offsetMm: spec.offset ? mm(spec.offset, "Dimension offset") : 0.375 * 25.4, idPrefix: ctx.id("adim") });
+      return autoDimensionCommand(model, v.id, v, spec.elements, {
+        mode: spec.mode,
+        ...(spec.direction ? { direction: spec.direction } : {}),
+        ...(spec.offset ? { offsetMm: mm(spec.offset, "Dimension offset") } : {}),
+        ...(spec.side !== undefined ? { side: spec.side } : {}),
+        ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
+        ...(spec.overall ? { overall: true } : {}),
+        ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
+        idPrefix: ctx.id("adim"),
+      });
     });
     if (typeof command === "string") throw new ScriptRunError(command);
     ctx.editSteps(command);
@@ -4914,6 +4965,10 @@ export const documents = {
    * Inspects the rendered paper-space bounding boxes of every viewport, expanded
    * calculation table, live legend, and sheet note on a sheet, reporting any
    * overlapping pairs or items encroaching on the margins/title block.
+   * `drawingArea` is the sheet's drawing area as every check uses it (inside the
+   * border, left of or above the title block, less a 6 mm clear band), with the
+   * same 0.5 mm tolerance as the warning an edit gets and Print Proof's
+   * `viewport_overhang`.
    */
   inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection {
     return onWorking(ctx, "documents.inspectSheetLayout", (model) => {
@@ -5001,23 +5056,20 @@ export const documents = {
       }
 
       const tbRow = sheet.props?.titleBlockRow;
-      const drawingArea = tbRow
-        ? titleBlockDrawingArea(tbRow.definition)
-        : {
-            min: { x: 12.7, y: 12.7 },
-            max: { x: scene.paper.x - 12.7 - (scene.paper.x < 600 ? 70 : 100), y: scene.paper.y - 12.7 },
-          };
+      // The same drawing area and tolerance as the warning an edit gets and Print Proof's viewport_overhang (`frameOverhang`).
+      const drawingArea = sheetDrawingArea(sheet);
+      const t = OVERHANG_TOLERANCE_MM;
       const orientation = tbRow ? titleBlockOrientationOf(tbRow.definition) : "right";
       const paper = (mmVal: number): string => paperLengthText(mmVal, unitSystemOf(model));
       const outOfBounds: { readonly id: string; readonly reason: string }[] = [];
       for (const item of items) {
         const right = item.box.xMm + item.box.widthMm;
         const bottom = item.box.yMm + item.box.heightMm;
-        if (item.box.xMm < drawingArea.min.x)
+        if (item.box.xMm < drawingArea.min.x - t)
           outOfBounds.push({ id: item.id, reason: `left edge ${paper(item.box.xMm)} < ${paper(drawingArea.min.x)} margin` });
-        else if (item.box.yMm < drawingArea.min.y)
+        else if (item.box.yMm < drawingArea.min.y - t)
           outOfBounds.push({ id: item.id, reason: `top edge ${paper(item.box.yMm)} < ${paper(drawingArea.min.y)} margin` });
-        else if (right > drawingArea.max.x)
+        else if (right > drawingArea.max.x + t)
           outOfBounds.push({
             id: item.id,
             reason:
@@ -5025,7 +5077,7 @@ export const documents = {
                 ? `right edge ${paper(right)} encroaches on title block (${paper(drawingArea.max.x)})`
                 : `right edge ${paper(right)} exceeds drawing area (${paper(drawingArea.max.x)})`,
           });
-        else if (bottom > drawingArea.max.y)
+        else if (bottom > drawingArea.max.y + t)
           outOfBounds.push({
             id: item.id,
             reason:
