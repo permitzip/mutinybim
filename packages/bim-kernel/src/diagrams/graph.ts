@@ -1,5 +1,6 @@
 import type { OneLineDevice, OneLineKind, OneLineTextLine } from "../layout/one-line";
 import { defineExtensionPoint } from "../packs/contract";
+import type { UnitSystem } from "../display-units";
 import type { BimElement, ElementId } from "../types";
 import type { DiagramHints, DiagramLabelKind } from "./definition";
 
@@ -165,13 +166,22 @@ export interface DiagramGraphUi {
  * that owns the kind. `roots` decorates the graph's roots before layout (a
  * utility node above each service); absent, the roots are drawn as built.
  */
+/**
+ * What a diagram's graph is built for, beside the model and the hints: the
+ * units its printed text uses (the model's unit system). Contract 1.x,
+ * additive: a builder that ignores it prints imperial text as before.
+ */
+export interface DiagramBuildContext {
+  readonly units: UnitSystem;
+}
+
 export interface DiagramGraphDef {
   /** The stored diagram kind (`DiagramDefinition.kind`). */
   readonly kind: string;
   /** Optional editor UI capabilities contributed by the owning add-on. */
   readonly ui?: DiagramGraphUi;
-  build(elements: Readonly<Record<string, BimElement>>, hints: DiagramHints): DiagramGraph;
-  roots?(elements: Readonly<Record<string, BimElement>>, graph: DiagramGraph, hints: DiagramHints): readonly DiagramNode[];
+  build(elements: Readonly<Record<string, BimElement>>, hints: DiagramHints, context: DiagramBuildContext): DiagramGraph;
+  roots?(elements: Readonly<Record<string, BimElement>>, graph: DiagramGraph, hints: DiagramHints, context: DiagramBuildContext): readonly DiagramNode[];
 }
 
 /** Diagram graph builders, by stored diagram kind (bare: kinds are stored). */
