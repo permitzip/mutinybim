@@ -5062,7 +5062,7 @@ export const documents = {
     sheetRef: string,
     opts: {
       readonly label?: string;
-      /** Paper millimetres from the image's top-left corner, not model millimetres (use `modelRegion` or `around` to crop by the model). */
+      /** Paper millimetres from the image's top-left corner, not model millimetres. */
       readonly regionMm?: RenderBox;
       readonly includeMarkups?: boolean;
       readonly includeResolvedMarkups?: boolean;
