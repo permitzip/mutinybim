@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { KernelError, planCopyToLevels, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
+import { KernelError, collectHeightChange, planCopyToLevels, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
+import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -24,6 +25,13 @@ export interface CopyTargetSpec {
    * or doesn't fit (domain, system, size) is refused in words.
    */
   readonly linkTo?: Readonly<Record<string, CopyLinkTarget>>;
+  /**
+   * Set this floor's copy higher (positive) or lower (negative) than the source by this much (#1377): a number
+   * in mm, or a length (`units.mm(-250)`). The copied runs, fittings, taps and parts move together, the way
+   * `routes.changeHeight` moves them, after links are rewired; a copied plumb piece joined to something that
+   * stays (a riser rejoined to this floor's air handler) stretches. Ceilings and soffits keep their height.
+   */
+  readonly dzMm?: number | Measure;
 }
 
 export interface CopyToLevelsSpec {
@@ -31,7 +39,7 @@ export interface CopyToLevelsSpec {
   readonly ids?: readonly string[];
   /** Also copy every part, run segment, run fitting and ceiling the script reads or made whose id starts with one of these (`"sa-1b-"`). Read those kinds. */
   readonly prefixes?: readonly string[];
-  /** Target levels: an id or name, or `{ level, token?, idMap? }`. */
+  /** Target levels: an id or name, or `{ level, token?, idMap?, linkTo?, dzMm? }`. */
   readonly levels: readonly (string | CopyTargetSpec)[];
   /** The source level's token in ids and marks (`1b` in `sa-1b-main`). */
   readonly fromToken?: string;
@@ -57,6 +65,10 @@ export interface LevelCopyResult {
   readonly rejoined: readonly CopyRejoined[];
   /** Hosts, mounting planes and spaces a copy can't keep (they are on the source level). */
   readonly detached: readonly CopyDetached[];
+  /** How much higher (positive) or lower this copy sits than the source, mm (0 unless the target gave `dzMm`). */
+  readonly dzMm: number;
+  /** Copied plumb pieces that stayed and stretched with a `dzMm` (a riser rejoined to equipment on this level). */
+  readonly stretched: readonly string[];
 }
 
 export interface CopyToLevelsResult {
@@ -73,7 +85,17 @@ export interface CopyToLevelsResult {
 
 const COPYABLE_KINDS: ReadonlySet<string> = new Set(["part", "run_segment", "run_fitting", "ceiling"]);
 const COPY_OPTIONS = knownOptionKeys<CopyToLevelsSpec>({ ids: true, prefixes: true, levels: true, fromToken: true, marks: true, rejoin: true });
-const TARGET_OPTIONS = knownOptionKeys<CopyTargetSpec>({ level: true, token: true, idMap: true, linkTo: true });
+const TARGET_OPTIONS = knownOptionKeys<CopyTargetSpec>({ level: true, token: true, idMap: true, linkTo: true, dzMm: true });
+const HEIGHT_KINDS: ReadonlySet<string> = new Set(["part", "run_segment", "run_fitting"]);
+
+function heightMm(v: number | Measure, at: string): number {
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new ScriptRunError(`${at} must be a finite number of mm or a length.`);
+    return Math.round(v * 1000) / 1000;
+  }
+  if (!v || typeof v !== "object" || v.kind !== "length") throw new ScriptRunError(`${at} is a length: a number of mm or units.mm(…).`);
+  return Math.round(measureIn(v, "mm") * 1000) / 1000;
+}
 
 function linkToIds(linkTo: Readonly<Record<string, CopyLinkTarget>>, at: string): Record<string, string> {
   return Object.fromEntries(Object.entries(linkTo).map(([from, to]) => {
@@ -134,6 +156,7 @@ export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyTo
     const level = levelId ? model.elements[levelId] : undefined;
     return level?.kind === "level" ? { id: level.id, name: level.name } : null;
   });
+  const heights: number[] = [];
   const targets: CopyToLevels["targets"] = spec.levels.map((entry, i) => {
     const t: CopyTargetSpec = typeof entry === "string" ? { level: entry } : entry;
     if (typeof entry !== "string") assertKnownOptions(entry, TARGET_OPTIONS, `copyToLevels levels[${i}]`);
@@ -147,6 +170,7 @@ export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyTo
       throw new ScriptRunError(`Can't work out ${name}'s token from "${spec.fromToken}" on ${source?.name ?? "the source level"}: give levels[${i}] as { level: "${t.level}", token: "…" } or an idMap.`);
     }
     const linkTo = t.linkTo ? linkToIds(t.linkTo, `copyToLevels levels[${i}]`) : null;
+    heights.push(t.dzMm === undefined ? 0 : heightMm(t.dzMm, `copyToLevels levels[${i}].dzMm`));
     return { levelId, ...(token ? { token } : {}), ...(t.idMap ? { idMap: { ...t.idMap } } : {}), ...(linkTo && Object.keys(linkTo).length > 0 ? { linkTo } : {}) };
   });
   const command: CopyToLevels = {
@@ -166,7 +190,21 @@ export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyTo
   }
   ctx.edit(command);
   if (!plan) throw new ScriptRunError("building.copyToLevels couldn't plan the copy it applied; run the script again.");
-  const copies = plan.copies.map((c) => ({ level: c.levelId, levelName: c.levelName, ids: c.ids, openEnds: c.openEnds, rejoined: c.rejoined, detached: c.detached }));
+  // A floor set higher or lower (#1377): its copy moves up or down as routes.changeHeight moves a network, in this same script.
+  const copies = plan.copies.map((c, i) => {
+    const dzMm = heights[i] ?? 0;
+    let stretched: readonly string[] = [];
+    if (Math.abs(dzMm) >= 0.001) {
+      const copied = Object.values(c.ids);
+      const set = onWorking(ctx, "building.copyToLevels", (model) =>
+        collectHeightChange(model.elements, copied.filter((id) => HEIGHT_KINDS.has(model.elements[id]?.kind ?? ""))),
+      );
+      stretched = set.stretchIds;
+      if (set.elementIds.length > 500) throw new ScriptRunError(`building.copyToLevels levels[${i}].dzMm would move ${set.elementIds.length} pieces; one edit moves at most 500. Copy fewer at a time.`);
+      if (set.elementIds.length > 0) ctx.edit({ type: "move_elements", ids: [...set.elementIds], delta: { x: 0, y: 0 }, dzMm });
+    }
+    return { level: c.levelId, levelName: c.levelName, ids: c.ids, openEnds: c.openEnds, rejoined: c.rejoined, detached: c.detached, dzMm: Math.abs(dzMm) >= 0.001 ? dzMm : 0, stretched };
+  });
   return {
     sourceLevel: plan.sourceLevelId,
     sourceLevelName: plan.sourceLevelName,

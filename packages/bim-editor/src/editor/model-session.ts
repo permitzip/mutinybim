@@ -2070,7 +2070,7 @@ export class ModelSession {
     return `${ids.length} selected (${mode === 'window' ? 'fully inside' : 'touching'} the box).`
   }
 
-  /** Move every movable piece of the group by `delta` (plan mm) and `dzMm` up (parts only; runs change height with Change height) in one edit. */
+  /** Move every movable piece of the group by `delta` (plan mm) or `dzMm` up in one edit: parts change height, and selected runs go up or down with them while plumb runs they meet stretch (#1377). */
   moveGroupBy(ids: readonly string[], delta: Vec2, dzMm = 0): string | null {
     const view = this.view
     if (!view) return "Live editing isn't connected, so nothing can be moved."
