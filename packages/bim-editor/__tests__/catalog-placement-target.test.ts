@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { catalogTarget } from '../src/editor/parts-list/placement-target'
+import { catalogTarget, placementHint } from '../src/editor/parts-list/placement-target'
 import { placeSurfaceNow } from '../src/editor/place-planned-live'
 
 const level1 = { id: 'level-1', name: 'First floor', viewType: 'floor_plan' } as const
@@ -44,4 +44,18 @@ it('bypasses an obscured model on Project Hub and falls back to the free camera 
   expect(catalogTarget(covered).item).toEqual(view(level1.id))
   expect(catalogTarget({ ...covered, tabs: [] })).toEqual({ item: { kind: 'model', mode: 'plan' }, label: 'Top-down plan' })
   expect(catalogTarget({ ...sheet, tabs: [], frames: [frame(schedule.id, 800)] }).item).toEqual({ kind: 'model', mode: 'plan' })
+})
+
+test('placement identifies the family even when the selected size is just a number', () => {
+  const hint = (typeName: string) => placementHint({ familyName: 'Supply cabinet', typeName })
+  expect(hint('600')).toContain('Supply cabinet · 600')
+  expect(hint('Standard')).toContain('place Supply cabinet.')
+  expect(hint('Supply cabinet')).toBe(hint('Standard'))
+})
+
+test('an unavailable WebGL viewer uses a printable plan even without a recent tab', () => {
+  const input = { ...sheet, drawingOnly: true, frames: [], tabs: [], active: { canPlace: true, label: 'Model' } }
+  expect(catalogTarget({ ...input, open: { kind: 'model', mode: '3d' } }).item).toEqual(view(level1.id))
+  expect(catalogTarget({ ...input, open: view(level2.id) }).item).toEqual(view(level2.id))
+  expect(catalogTarget({ ...input, frames: [frame(level2.id, 200)], active: sheet.active }).item).toEqual(view(level2.id))
 })

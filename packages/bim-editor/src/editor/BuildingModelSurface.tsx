@@ -63,7 +63,7 @@ import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
 import { selectionLabel as questionSelectionLabel } from './questions/question-rows'
 import { ask as askBranch, type BranchChannel } from './branches/useBranches'
-import { catalogTarget, isCatalogPlan } from './parts-list/placement-target'
+import { placementHint, catalogTarget, isCatalogPlan } from './parts-list/placement-target'
 import { useFirmPartLibrary } from './part-editor/use-firm-part-library'
 import { BranchHeader, CANT_START_BRANCHES } from './branches/BranchHeader'
 import { useFollowThreadBranchFrom } from '@permitzip/bim-editor/editor/branches/useFollowThreadBranch'
@@ -3494,7 +3494,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       placeHeightTyped.current = next.typed
       setPlaceHeightFt(next.heightFt)
       chooseTool('place')
-      setToolHint(`Click in the view to place ${entry.definition.familyName.toLowerCase()}. R rotates, Esc stops.`)
+      setToolHint(placementHint(entry.definition))
       return null
     },
     activeTab: ribbonMemory.picked ?? '',
@@ -4191,6 +4191,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [openView, tabs, openScopeKey])
   const placementTarget = libraryOpen ? catalogTarget({
     open, active: placeSurface, tabs,
+    drawingOnly: !!viewerError && placeSurface.on !== 'drawing',
     recentPlanIds: recentPlans.current.scope === openScopeKey ? recentPlans.current.ids : [],
     views: index?.views ?? [],
     frames: openSheet ? index?.viewportsBySheet.get(openSheet.id) ?? [] : [],
@@ -4199,15 +4200,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const placementLabel = placementTarget?.label ?? placeSurface.label
   const openPlacementTarget = () => {
     if (!placementTarget?.item) return
-    // Override a saved print-preview preference for this visit only. The live
-    // session can then arm the new part on the destination view's own level.
-    openItem(placementTarget.item, 'model')
+    // Stay on paper when placing from a sheet. The drawing canvas accepts
+    // placement itself, even on machines that cannot start the WebGL viewer.
+    const onPaper = placementTarget.item.kind === 'view' && (openSheet || viewerError)
+    openItem(placementTarget.item, onPaper ? 'drawing' : undefined)
     if (openSheet && placementTarget.item.kind === 'view') setReturnSheet(openSheet.id)
   }
   const pickPart = (entry: CatalogEntry) => {
     setPlaceType(entry)
-    const label = entry.definition.typeName === 'Standard' ? entry.definition.familyName : entry.definition.typeName
-    setToolHint(`Click in the view to place ${label}. R rotates, Esc stops.`)
+    setToolHint(placementHint(entry.definition))
     const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
@@ -4525,6 +4526,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
             onPlace={entry => {
+              if (viewerError && placementTarget?.item?.kind === 'model') {
+                toast.error('Create a floor plan or retry the 3D view before placing a part.')
+                return
+              }
               openPlacementTarget()
               chooseTool('place')
               pickPart(entry)

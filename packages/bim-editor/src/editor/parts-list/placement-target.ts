@@ -26,10 +26,11 @@ export function catalogTarget(input: {
   readonly recentPlanIds: readonly string[]
   readonly views: readonly Candidate[]
   readonly frames: readonly Frame[]
+  readonly drawingOnly?: boolean
 }): CatalogTarget {
   const { open, active, views, tabs, recentPlanIds, frames } = input
   // Project Hub uses the model behind the page for tools, but covers its canvas.
-  if (active.canPlace && open.kind !== 'hub') {
+  if (active.canPlace && open.kind !== 'hub' && !input.drawingOnly) {
     if (open.kind === 'model') return { item: null, label: open.mode === 'plan' ? 'Top-down plan' : '3D model' }
     if (open.kind === 'sheet') return { item: null, label: active.label }
     const view = views.find(v => v.id === open.id)
@@ -40,6 +41,10 @@ export function catalogTarget(input: {
 
   const plans = new Map(views.filter(isCatalogPlan).map(v => [v.id, v]))
   const target = (plan: Candidate): CatalogTarget => ({ item: { kind: 'view', id: plan.id }, label: plan.name })
+  if (input.drawingOnly && open.kind === 'view') {
+    const current = plans.get(open.id)
+    if (current) return target(current)
+  }
   const openPlans = new Set(tabs.flatMap(tab => tab.kind === 'view' && plans.has(tab.id) ? [tab.id] : []))
   // Tabs keep their original positions when revisited. Use visit order first,
   // then the newest still-open tab for restored sessions without a visit log.
@@ -66,5 +71,15 @@ export function catalogTarget(input: {
     }
     if (primary) return target(primary)
   }
+  if (input.drawingOnly) {
+    const first = plans.values().next().value
+    if (first) return target(first)
+  }
   return { item: { kind: 'model', mode: 'plan' }, label: 'Top-down plan' }
+}
+
+/** A numeric size alone cannot tell the user which family is on the cursor. */
+export function placementHint({ familyName, typeName }: { familyName: string; typeName: string }) {
+  const part = !typeName || typeName === 'Standard' || typeName === familyName ? familyName : familyName + ' · ' + typeName
+  return 'Click in the view to place ' + part + '. R rotates, Esc stops.'
 }
