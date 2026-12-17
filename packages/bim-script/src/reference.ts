@@ -2775,7 +2775,7 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
-export type DemandProfileData = { readonly id: string } & Readonly<Record<string, unknown>>;
+export type DemandProfileData = { readonly id: string; readonly inventoryOnly?: boolean } & Readonly<Record<string, unknown>>;
 export interface DemandProfileSaveSpec {
   readonly profile: DemandProfileData; readonly edition: string; readonly description?: string;
   readonly facts?: Readonly<Record<string, number>>;
