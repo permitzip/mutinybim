@@ -4911,6 +4911,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   return (
                     <>
                       <ViewProperties
+                        units={unitSystem}
                         view={view}
                         canEdit={canEdit}
                         blockedReason={blockedReason}
@@ -4951,6 +4952,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const inspectedLevelId = viewModelLevel(shownModel, inspectedView.props?.level, inspectedView.props?.levelElevationMm)?.id ?? viewLevelId
                   return (
                     <ViewProperties
+                      units={unitSystem}
                       view={inspectedView}
                       canEdit={canEdit}
                       blockedReason={blockedReason}
@@ -5486,6 +5488,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 if (!inspectedView) return null
                 return (
                   <ViewProperties
+                    units={unitSystem}
                     view={inspectedView}
                     canEdit={canEdit}
                     blockedReason={blockedReason}
@@ -5991,6 +5994,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
       {request?.kind === 'new_view' && request.viewType !== 'section' && request.viewType !== 'elevation' && (
         <NewViewDialog
+          units={unitSystem}
           viewType={request.viewType}
           levels={planLevels}
           onCancel={() => setRequest(null)}
