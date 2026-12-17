@@ -904,13 +904,13 @@ export default defineScript({
 
 ## ctx.decisions.query
 
-Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). A subject outside the script's `reads`, or a `key` across the whole model, needs `"determination"` in `reads.kinds` (the call stops and says so).
+Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). Each item has its `key` at the top level; a determination also has its decided `value` (with `unit` and `edition` when recorded), so a script can confirm the code of record: `ctx.decisions.query({ subjectId: "model", key: "code_of_record.electrical" })[0]?.value` ("NEC 2023"). `ctx.model.ofKind("determination")` returns the stored records, whose key and value sit under `record.determination`. A subject outside the script's `reads`, or a `key` across the whole model, needs `"determination"` in `reads.kinds` (the call stops and says so).
 
 ```ts
 decisions.query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[]
 ```
 
-Topics: query decisions, provenance, determinations, rules
+Topics: query decisions, provenance, determinations, rules, code of record, code_of_record.electrical, determination key, determination value, confirm code edition
 
 <details><summary>Example script</summary>
 
@@ -918,9 +918,11 @@ Topics: query decisions, provenance, determinations, rules
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["determination"] },
   parameters: {},
   run(ctx) {
+    const code = ctx.decisions.query({ subjectId: "model", key: "code_of_record.electrical" })[0];
+    ctx.report("Electrical code of record", code ? { key: code.key, value: code.value, edition: code.edition } : "none recorded");
     ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));
   },
 });

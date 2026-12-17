@@ -2692,10 +2692,10 @@ export default defineScript({
   },
   {
     name: "ctx.decisions.query",
-    summary: "Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). A subject outside the script's `reads`, or a `key` across the whole model, needs `\"determination\"` in `reads.kinds` (the call stops and says so).",
+    summary: "Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). Each item has its `key` at the top level; a determination also has its decided `value` (with `unit` and `edition` when recorded), so a script can confirm the code of record: `ctx.decisions.query({ subjectId: \"model\", key: \"code_of_record.electrical\" })[0]?.value` (\"NEC 2023\"). `ctx.model.ofKind(\"determination\")` returns the stored records, whose key and value sit under `record.determination`. A subject outside the script's `reads`, or a `key` across the whole model, needs `\"determination\"` in `reads.kinds` (the call stops and says so).",
     signature: "decisions.query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[]",
-    example: layout(`    ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));`),
-    topics: ["query decisions", "provenance", "determinations", "rules"],
+    example: layout(`    const code = ctx.decisions.query({ subjectId: "model", key: "code_of_record.electrical" })[0];\n    ctx.report("Electrical code of record", code ? { key: code.key, value: code.value, edition: code.edition } : "none recorded");\n    ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));`, '{ levels: true, kinds: ["determination"] }'),
+    topics: ["query decisions", "provenance", "determinations", "rules", "code of record", "code_of_record.electrical", "determination key", "determination value", "confirm code edition"],
   },
   {
     name: "building.setUnitSystem",
