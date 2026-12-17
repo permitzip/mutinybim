@@ -10,10 +10,10 @@
  *   structural members (for bearing/member-clash deltas) AND nearby MEP runs
  *   (for `clash-hard` deltas) in `lintEdit`.
  */
-import { asElementId, type Beam, type Column, type MepSystem, type ModelState, type RunSegment } from "@permitzip/bim-kernel/types";
+import { asElementId, asRevision, type Beam, type Column, type MepSystem, type ModelState, type RunSegment } from "@permitzip/bim-kernel/types";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "@permitzip/bim-lint";
-import { FT, ROOF, twoBayFrame } from "./two-bay-frame";
+import { FT, ROOF, twoBayFrame } from "../../bim-pack-structural/__tests__/two-bay-frame";
 
 installFirstPartyAddOns();
 
@@ -26,7 +26,7 @@ function moveColumn(model: ModelState, id: string, dxMm: number): ModelState {
     position: { ...col.position, x },
     placement: p?.kind === "line" ? { ...p, start: { ...p.start, x }, end: { ...p.end, x } } : p,
   };
-  return { ...model, revision: model.revision + 1, elements: { ...model.elements, [id]: moved } };
+  return { ...model, revision: asRevision(model.revision + 1), elements: { ...model.elements, [id]: moved } };
 }
 
 function moveBeam(model: ModelState, id: string, dyMm: number): ModelState {
@@ -38,7 +38,7 @@ function moveBeam(model: ModelState, id: string, dyMm: number): ModelState {
     end: { ...beam.end, y: beam.end.y + dyMm },
     placement: p?.kind === "line" ? { ...p, start: { ...p.start, y: p.start.y + dyMm }, end: { ...p.end, y: p.end.y + dyMm } } : p,
   };
-  return { ...model, revision: model.revision + 1, elements: { ...model.elements, [id]: moved } };
+  return { ...model, revision: asRevision(model.revision + 1), elements: { ...model.elements, [id]: moved } };
 }
 
 describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)", () => {
@@ -54,7 +54,7 @@ describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)
     if (rtu?.kind !== "part") throw new Error("RTU-1 missing");
     const after: ModelState = {
       ...base,
-      revision: base.revision + 1,
+      revision: asRevision(base.revision + 1),
       elements: {
         ...base.elements,
         "RTU-1": { ...rtu, position: { x: rtu.position.x + FT, y: rtu.position.y } },
