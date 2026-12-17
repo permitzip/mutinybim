@@ -48,7 +48,7 @@ import { shortestStraightMm } from "./pipe/geometry";
 import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
 import { branchStation, straightVerticalJoin } from "./route-alignment";
-import { withRouteHeight } from "./route-height";
+import { heightIfLeftOut, withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
@@ -415,9 +415,11 @@ function turnDepthMm(system: MepSystem, size: RunSize, domain: RouteRun["domain"
 }
 
 /** Nodes of the route in 3D, anchors included, before fittings are chosen. */
-function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[] = [45]): RunPoint[] {
+function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[] = [45], leftOut?: number): RunPoint[] {
   const { cmd } = b;
   const tol = b.model.settings.connectorToleranceMm;
+  // Offer "leave the height out" only when the route was given one and leaving it out would meet this height.
+  const leftOutMeets = (z: number): boolean => leftOut !== undefined && Math.abs(leftOut - z) <= tol;
   const len = (mm: number): string => lengthText(mm, unitSystemOf(b.model));
   // A bound the sentence tells the person to meet rounds the safe way.
   const atLeast = (mm: number): string => lengthText(mm, unitSystemOf(b.model), { round: "up" });
@@ -473,7 +475,7 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, t
       }
       return [P, round3(p3(P.x, P.y, elev))];
     }
-    if (Math.abs(P.z - elev) > tol) refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; route at that height to meet it, or leave out elevation_ft and the route takes the connector's height`);
+    if (Math.abs(P.z - elev) > tol) refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; route at that height to meet it${leftOutMeets(P.z) ? ", or leave the height out and the route takes the connector's height" : ""}`);
     return [P];
   };
 
@@ -581,7 +583,7 @@ interface LegIssue {
   readonly message: string;
 }
 
-function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[], units: UnitSystem = DEFAULT_UNIT_SYSTEM, workFrameDeg = 0): LegIssue | null {
+function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[], units: UnitSystem = DEFAULT_UNIT_SYSTEM, workFrameDeg = 0, offerLeaveOut = false): LegIssue | null {
   const geometry = (message: string): LegIssue => ({ code: "unsupported_geometry", message });
   // Pipe may be pitched off level up to MAX_PITCH_IN_PER_FT (a sloped drain).
   const flat = Math.abs(v.z) < 0.01 || (pipe && Math.abs(v.z) <= (Math.hypot(v.x, v.y) * MAX_PITCH_IN_PER_FT) / 12 + 0.01);
@@ -589,7 +591,7 @@ function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pip
   const slopes = riseSlopes ?? (pipe && pipeAngles ? pipeAngles.filter((a) => a < 90) : [45]);
   if (!flat && !plumb && !isSlope45(v) && !isSlopeAt(v, slopes)) {
     const at = `at a ${turnAnglesWords(slopes.length > 0 ? slopes : [45])} slope`;
-    if (Math.abs(v.z) < 25.4) return geometry(`Leg ${i + 1} is ${fineLengthText(Math.abs(v.z), units)} off level, so it reads as a slope; legs run level, straight up and down, or ${at}. Meeting a connector, leave out elevation_ft and the route takes the connector's height`);
+    if (Math.abs(v.z) < 25.4) return geometry(`Leg ${i + 1} is ${fineLengthText(Math.abs(v.z), units)} off level, so it reads as a slope; legs run level, straight up and down, or ${at}${offerLeaveOut ? ". Meeting a connector, leave the height out and the route takes the connector's height" : ""}`);
     return geometry(`Leg ${i + 1} climbs at an angle; legs run level, straight up and down, or ${at}`);
   }
   if (!plumb) {
@@ -612,6 +614,8 @@ export function gripRoutesDomain(domain: RunSegment["domain"]): boolean {
 
 function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
   const cmd = withRouteHeight(model, given);
+  // What leaving the height out would give, for refusals that suggest it (never offered when it would be refused too).
+  const leftOut = given.elevationMm === undefined ? undefined : heightIfLeftOut(model, given);
   if (!sizeFitsDomain(cmd.size, cmd.domain)) refuse("invalid_value", `${sizeLabel(cmd.size)} isn't a ${domainWord(cmd.domain)} size`);
   const profile = cmd.domain === "profile";
   if (profile) {
@@ -654,7 +658,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const maxTurn = anyAngleTurnLimit(cmd.domain) ?? undefined;
   // Rises slope at the angles the run's elbow families are made for (`runSlopeAngles`).
   const riseSlopes = runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
-  let nodes = routeNodes(b, start, end, turnDepth, riseSlopes);
+  let nodes = routeNodes(b, start, end, turnDepth, riseSlopes, leftOut);
   if (nodes.length < 2) refuse("invalid_value", "A route needs at least two points far enough apart");
   if (profile && (b.otherLevels.size > 0 || nodes.some((point) => Math.abs(point.z - (nodes[0]?.z ?? point.z)) > 0.001))) {
     refuse("unsupported_geometry", "A profile path stays level. Use separate level runs instead of a riser or slope");
@@ -712,7 +716,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     if (!from || !to) continue;
     const v = sub3(to, from);
     // Small pipe may be shorter than the model's setting (`shortestStraightMm`); its fittings' take-outs are checked once they are chosen.
-    const issue = legIssue(i, v, shortestStraightMm(model.settings, cmd.size), pipe, pipeAngles, riseSlopes, unitSystemOf(model), workDeg);
+    const meetsConnector = [start, end].some((a) => a && a.kind !== "run_branch" && leftOut !== undefined && Math.abs(leftOut - a.position.z) <= model.settings.connectorToleranceMm);
+    const issue = legIssue(i, v, shortestStraightMm(model.settings, cmd.size), pipe, pipeAngles, riseSlopes, unitSystemOf(model), workDeg, meetsConnector);
     if (issue) {
       // A leg turning out of an up- or down-facing connector: say how deep the turn needs, not just this leg.
       const at = i === 0 ? start : i + 2 === pts.length ? end : null;
