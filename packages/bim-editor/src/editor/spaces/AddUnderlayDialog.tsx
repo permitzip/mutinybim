@@ -232,6 +232,9 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
       } else if (lower.endsWith('.pdf')) {
         const wantedPage = Number(pdfPage)
         if (!Number.isInteger(wantedPage) || wantedPage < 1) throw new Error('Enter a positive page number.')
+        // A drawing may be the first PDF opened in this editor session.
+        const [{ PDF_WORKER_SRC }, pdfjs] = await Promise.all([import('../../assets/pdf-worker'), import('pdfjs-dist')])
+        pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC
         const parsed = await cad.parseVectorPdf(bytes, { page: wantedPage })
         if (ticket !== reading.current) return
         if (parsed.page !== wantedPage) throw new Error(`Choose a page from 1 to ${parsed.pageCount}.`)
