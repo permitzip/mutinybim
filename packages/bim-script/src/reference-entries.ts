@@ -140,6 +140,41 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
+    name: "cost.procurementPlanDigest",
+    summary: "Pin a separately retained procurement plan before reviewing it. The digest does not approve spend or confirm a date.",
+    signature: "procurementPlanDigest(plan: ProcurementPlan): string",
+    topics: ["procurement", "plan", "source pin", "budget", "schedule"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
+    name: "cost.reviewProcurement",
+    summary: "Review procurement-only rows against exact named budget and estimate inputs and retained schedule citations, purchased quantities and phase windows. Keeps stable budget and event identities across revisions, excludes geometry, design and sheets, and never derives payment status.",
+    signature: "reviewProcurement(budget: PinnedCostReport, estimate: PinnedCostReport, map: PinnedProcurementPlan, previous?: ProcurementLedger): ProcurementLedger",
+    topics: ["procurement", "exclusions", "budget", "schedule", "review", "revisions", "planned event"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
+    name: "cost.reviewProcurementScopeSet",
+    summary: "Review retained procurement ledgers side by side. Keep matching local item keys separate by project and scope. No cross-scope or BIM quantity totals.",
+    signature: "reviewProcurementScopeSet(ledgers: readonly ProcurementLedger[]): ProcurementScopeSet",
+    topics: ["procurement", "scope", "quantities", "phase"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
+    name: "documents.componentCatalogDigest",
+    summary: "Pin one retained component catalog. Unit kinds, each reported bound and its exact conditions are checked; a digest does not verify certification.",
+    signature: "componentCatalogDigest(catalog: ComponentCatalog): string",
+    topics: ["catalog", "component", "performance", "rating", "source pin"],
+    example: KIT_EXAMPLE_SOURCES["component-ratings"] ?? "",
+  },
+  {
+    name: "documents.reviewComponentRatings",
+    summary: "Compare exactly matching variant and measured conditions. Preserve the measured bounds with uncertainty, exact installation and tested extent. A missing sample stays unresolved, even inside that extent. No model edits or suitability conclusion.",
+    signature: "reviewComponentRatings(catalog: PinnedComponentCatalog, request: ComponentRatingQuery): ComponentRatingReview",
+    topics: ["catalog evidence", "component ratings", "performance", "range", "operating conditions", "design comparison", "nameplate lookup", "manufacturer ratings", "sample pressure"],
+    example: KIT_EXAMPLE_SOURCES["component-ratings"] ?? "",
+  },
+  {
     name: "cost.auditIntegrity",
     summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
     signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
@@ -453,6 +488,27 @@ export default defineScript({
   },
 });
 `,
+  },
+  {
+    name: "cost.fundingBasis",
+    summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
+    signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
+    topics: ["funding", "cost", "saved revision", "evidence"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
+  },
+  {
+    name: "cost.fundingMapDigest",
+    summary: "Pin a retained funding classification map. A digest neither verifies a quoted source document nor grants eligibility.",
+    signature: "fundingMapDigest(map: FundingMap): string",
+    topics: ["funding", "classification", "source pin", "eligibility"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
+  },
+  {
+    name: "cost.reviewFunding",
+    summary: "Report declared classifications, exact estimate lines, bounded saved quantity contributors and spatial split candidates. Procurement rows remain non-geometric. Use a complete model read for native evidence. Optionally compare exact approved budget lines without allocating them. Does not approve spending.",
+    signature: "reviewFunding(ctx: ScriptContext, estimate: PinnedCostReport, map: PinnedFundingMap, approvedBudget?: PinnedCostReport): FundingReview",
+    topics: ["funding", "eligibility", "estimate", "work breakdown", "procurement", "boundary", "quantity", "funding scope"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
   },
   {
     name: "cost.reconcile",
@@ -772,10 +828,10 @@ export default defineScript({
   },
   {
     name: "routes.along",
-    summary: "A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it. Conduit bodies use the product outside diameter where known. IMC uses an upper bound. Where no diameter is listed, the body shows the trade size only. Check actual clearances separately. Pass `pumped: true` for pressurized or lifted discharge on gravity systems (sets `flow.pumped: true` and skips gravity slope pitching and slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: \"passthrough\"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2\" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs. `capEnd: true` closes the run's free end with a cap (an end cap). Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), the first leg has to leave it straight out, or the kernel refuses the route; `turnAtStart: true` lets that first leg turn with its elbow right on the end instead (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port). A height change between two points rises straight up (`riseStyle: \"vertical\"`, the default) or on a slope of 60°, 45° or 22½° (`riseStyle: \"60\" | \"45\" | \"22.5\"`) where the run's fittings make that bend (PVC and cast iron drains have 1/6 and 1/16 bends; the kernel refuses an angle the fittings don't make, in words). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch).",
+    summary: "A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it. Conduit bodies use the product outside diameter where known. IMC uses an upper bound. Where no diameter is listed, the body shows the trade size only. Check actual clearances separately. Pass `pumped: true` for pressurized or lifted discharge on gravity systems (sets `flow.pumped: true` and skips gravity slope pitching and slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: \"passthrough\"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2\" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs. `capEnd: true` closes the run's free end with a cap (an end cap). From one vertical end to another directly above or below it that faces back at it (a riser's open top, a part connector such as an air admittance valve's `vent_in`, or a top/bottom takeoff), pass `points: []` and no `height`: the run goes straight between them, with a reducer where the sizes differ (example `aav-trap-arm`, valve AAV-2). Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), the first leg has to leave it straight out, or the kernel refuses the route; `turnAtStart: true` lets that first leg turn with its elbow right on the end instead (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port). A height change between two points rises straight up (`riseStyle: \"vertical\"`, the default) or on a slope of 60°, 45° or 22½° (`riseStyle: \"60\" | \"45\" | \"22.5\"`) where the run's fittings make that bend (PVC and cast iron drains have 1/6 and 1/16 bends; the kernel refuses an angle the fittings don't make, in words). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch).",
     signature: "along(ctx: ScriptContext, spec: RouteSpec): RouteHandle",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), slope: { rise: units.in(0.25), per: units.ft(1) }, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
-    topics: ["draw a pipe", "route", "duct", "pipe", "run", "slope", "drain", "sanitary", "gravity", "pumped", "force main", "sump pump", "lifted discharge", "passthrough", "conduit", "rise", "60 degree", "22.5 degree", "offset", "cap", "end cap", "close the end", "shortest straight piece", "minimum straight length", "short stub", "trap arm", "close nipple"],
+    topics: ["draw a pipe", "route", "duct", "pipe", "run", "slope", "drain", "sanitary", "gravity", "pumped", "force main", "sump pump", "lifted discharge", "passthrough", "conduit", "rise", "60 degree", "22.5 degree", "offset", "cap", "end cap", "close the end", "shortest straight piece", "minimum straight length", "short stub", "trap arm", "close nipple", "riser top", "vertical connector", "run height", "straight up into connector", "air admittance valve"],
   },
   {
     name: "routes.conduit",
@@ -793,10 +849,10 @@ export default defineScript({
   },
   {
     name: "routes.branch",
-    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: \"top\", system: { id, kind: \"vent\" }, to: routes.atConnector(<valve>, \"vent_in\"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: \"vent\" }, from: routes.atRunEnd(<stack segment>, \"end\"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: \"nearest\"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
+    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: \"top\", system: { id, kind: \"vent\" }, to: routes.atConnector(<valve>, \"vent_in\"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: \"top\"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: \"shortest\"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: \"vent\" }, from: routes.atRunEnd(<stack segment>, \"end\"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: \"nearest\"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
     signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\" | \"turnAtStart\"> & { trunk: string; face?: \"top\" | \"bottom\"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec[\"points\"] }): RouteHandle",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(24), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(12), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.branch(ctx, { trunk: main.segment(1), face: "bottom", level: "L1", domain: "duct", size: routes.rect(units.in(12), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }] });`),
-    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main", "vent off sanitary", "vent off sanitary pipe", "vent takeoff", "air admittance valve", "AAV", "trap arm", "island sink vent", "branch it on that system", "continue it on that system", "stack vent", "vent_in", "NO SOURCE CONNECTED"],
+    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main", "vent off sanitary", "vent off sanitary pipe", "vent takeoff", "air admittance valve", "AAV", "trap arm", "island sink vent", "riser top elbow", "elbow to tee", "sanitary tee on riser", "vent up out of riser", "branch it on that system", "continue it on that system", "stack vent", "vent_in", "NO SOURCE CONNECTED"],
   },
   {
     name: "routes.resize",
@@ -1265,6 +1321,20 @@ export default defineScript({
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
     topics: ["footing", "foundation", "pad footing", "concrete", "structure"],
+  },
+  {
+    name: "building.compareMaterialFlowAlternatives",
+    summary: "Compare two ordered native plan paths from the same declared origin to the same destination. Supply a single saved same-level corridor outline, a positive typed centerline-to-edge margin, and an explicit assumption. Measures each full segment against outer and hole boundaries. No editing, throughput or admissibility judgments.",
+    signature: "compareMaterialFlowAlternatives(ctx: ScriptContext, input: MaterialFlowAlternativesSpec): MaterialFlowAlternativesReview",
+    example: KIT_EXAMPLE_SOURCES["material-flow-variants"] ?? "",
+    topics: ["material flow", "path clearance", "variants", "directed handling", "plan boundary"],
+  },
+  {
+    name: "building.materialFlow",
+    summary: "Review named production stages, routes, equipment footprints and native service connections on a saved model, without routing or process design.",
+    signature: "materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport",
+    example: layout(`    const report = building.materialFlow(ctx, { zones: [{ id: "receiving", role: "receiving", spaceId: "receiving-room", label: "Receiving" }], routes: [], equipment: [] });\n    ctx.report("Handling layout", report);`, '{ ids: ["receiving-room"], levels: true }'),
+    topics: ["material flow", "production", "storage", "room", "receiving", "dispatch", "layout"],
   },
   {
     name: "building.curtainWall",
@@ -1970,6 +2040,27 @@ export default defineScript({
     topics: ["switching", "switch leg", "0-10v", "dimmer", "occupancy sensor", "controls", "lighting control", "controlled receptacle", "emergency lighting", "ul 924"],
   },
   {
+    name: "electrical.comparePowerVariants",
+    summary: "Compare two declared port graphs on one saved revision. Identify a named load's permitted, prohibited or unresolved source path, using only connections in that variant's mode and explicitly declared evidence-pinned internal transfers. The intent report is not an operating, sizing or electrical safety check.",
+    signature: "comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison",
+    example: KIT_EXAMPLE_SOURCES["power-variant-paths"] ?? "",
+    topics: ["power variants", "island", "grid", "source path", "declared transfers", "saved evidence"],
+  },
+  {
+    name: "electrical.powerScenario",
+    summary: "Review declared PV, inverter, storage, generator, transfer, grid and load interfaces with saved source pins. Keep AC/DC and declared operating modes explicit. A named monthly energy series contains supplied scenario assumptions, not predictions.",
+    signature: "powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport",
+    example: layout(`    const source = { underlayId: "scenario-page", digest: "sha256:" + "1".repeat(64), locator: "Draft single line" };\n    const report = electrical.powerScenario(ctx, { devices: [{ id: "PV", role: "pv_string", ports: [{ id: "dc", side: "dc", direction: "output" }], source }], connections: [] });\n    ctx.report("On-site power assumptions", report);`, '{ ids: ["scenario-page"] }'),
+    topics: ["PV", "battery", "generator", "inverter", "DC", "backup", "energy", "scenario"],
+  },
+  {
+    name: "electrical.luminaireSourceEvidence",
+    summary: "Review saved native fixture IDs, effective LM-63 distribution hashes, representative fallback, ratings, and aiming without emitting IES text.",
+    signature: "luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }",
+    example: layout(`    const evidence = electrical.luminaireSourceEvidence(ctx, { fixtureIds: ["placed-fixture-id"] });\n    ctx.report("Luminaire evidence", evidence);`, '{ ids: ["placed-fixture-id"], kinds: ["part_type", "service_catalog"] }'),
+    topics: ["lighting", "IES", "LM-63", "fixture", "source", "aiming", "evidence"],
+  },
+  {
     name: "electrical.setLuminaireIes",
     summary: "Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata, to one or more placed luminaires or all instances of a luminaire part type.",
     signature: "setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void",
@@ -2660,7 +2751,7 @@ export default defineScript({
     summary: "Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: \"firm\" }). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.",
     signature: "configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult",
     example: KIT_EXAMPLE_SOURCES["check-rule-settings"]!,
-    topics: ["configure rules", "lint settings", "rule settings", "rule severity", "disable rule", "turn off rule", "enable rule", "rule parameters", "rule overrides", "rule_overrides", "lint_settings", "project standard", "firm standard", "project lint", "stored lint settings", "change severity"],
+    topics: ["configure rules", "lint settings", "rule settings", "rule severity", "disable rule", "disable clash checks", "turn off rule", "enable rule", "rule parameters", "rule overrides", "rule_overrides", "lint_settings", "project standard", "firm standard", "project lint", "stored lint settings", "change severity"],
   },
   {
     name: "checks.clashReport",
@@ -2770,10 +2861,24 @@ export default defineScript({
   },
   {
     name: "documents.previewScheduleRebase",
-    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.",
-    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview",
+    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. An exact-proposal dependency list can delay successors on their own lanes. Missing dates, cycles and fixed preparation conflicts call for review.",
+    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown; readonly logic?: unknown }): ScheduleRebasePreview",
     example: KIT_EXAMPLE_SOURCES["schedule-baseline-rebase"] ?? "",
     topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
+  },
+  {
+    name: "documents.reviewNativeStageDateRebase",
+    summary: "Review planned-date candidates for explicitly mapped implementation activities. Read all construction stages for connected native dependency checks. The review pins the source snapshots, mapping and saved stage records without making edits.",
+    signature: "reviewNativeStageDateRebase(ctx: ScriptContext, input: unknown): NativeStageDateRebaseReview",
+    example: layout(`    ctx.report("Native dates", "Supply the approved and proposed snapshots, target anchor, mapping source and exact lane/band/stage IDs to documents.reviewNativeStageDateRebase. No date changes are made by review.");`, '{ kinds: ["construction_stage"] }'),
+    topics: ["stage dates", "baseline", "schedule", "approval", "dependencies", "schedule dependency"],
+  },
+  {
+    name: "documents.applyNativeStageDateRebase",
+    summary: "Queue an exact previously reviewed native date mapping for normal human approval. All stage and schedule pins and graph blockers are rechecked on apply, with no change to baseline, progress, membership or other stages.",
+    signature: "applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview",
+    example: layout(`    ctx.report("Apply dates", "Pass the same mapping and the separately retained review digest to documents.applyNativeStageDateRebase, then approve the resulting native planned-date preview.");`, '{ kinds: ["construction_stage"] }'),
+    topics: ["stage dates", "baseline", "schedule", "approval", "dependencies"],
   },
   {
     name: "documents.reviewStyledGantt",
@@ -3372,6 +3477,14 @@ export default defineScript({
     topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point"],
   },
   {
+    name: "mechanical.thermalDesignDayBasis",
+    summary: "Review the prepared EnergyPlus design-day inputs for the script's model slice, with exact epJSON checksum, units, and missing authored facts. Does not launch a solve.",
+    signature: "thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis",
+    example: layout(`    ctx.report("EnergyPlus design-day basis", mechanical.thermalDesignDayBasis(ctx));`, '{ levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "ceiling", "architecture.roof", "load_point"] }'),
+    topics: ["energyplus", "thermal", "solver", "design day", "compiled inputs", "units", "evidence"],
+  },
+
+  {
     name: "mechanical.envelopeSchedule",
     summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (walls, roofs, slabs, windows, doors, U-factors, effective R-values, SHGC, EnergyPlus construction names, cardinal WWR, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, plug load density, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest).",
     signature: "envelopeSchedule(ctx: ScriptContext, spec?: BuildingEnvelopeScheduleSpec): BuildingEnvelopeScheduleResult",
@@ -3581,6 +3694,20 @@ export default defineScript({
     signature: "setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void",
     example: layout(`    const parcelId = civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }] });\n    civil.setZoningRequirements(ctx, parcelId, { zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 3.0, frontSetback: units.ft(15) });`, '{ levels: true, kinds: ["zone"] }'),
     topics: ["civil", "zoning", "code study", "setback", "far", "impervious", "open space", "parking ratio", "ite"],
+  },
+  {
+    name: "civil.siteEvidencePins",
+    summary: "Capture SHA-256 pins of the precise native records in the script's model slice. A pin proves identity only.",
+    signature: "siteEvidencePins(ctx: ScriptContext, ids: readonly string[]): readonly (CivilSiteEvidencePin | null)[]",
+    example: layout(`    ctx.report("Site evidence pins", civil.siteEvidencePins(ctx, ["site", "gs-proposed-pad"]));`, '{ ids: ["site", "gs-proposed-pad"] }'),
+    topics: ["civil", "site evidence", "sha256", "pin"],
+  },
+  {
+    name: "civil.siteConstraints",
+    summary: "Compare exact site evidence to authored criteria. Report met, unmet and unresolved rows; never issue a design approval.",
+    signature: "siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport",
+    example: layout(`    const [site, surface] = civil.siteEvidencePins(ctx, ["site", "gs-proposed-pad"]);\n    if (!site || !surface) {\n      ctx.report("Pinned elevation", { state: "unresolved", reason: "Read the site and proposed surface first." });\n      return;\n    }\n    ctx.report("Pinned elevation", civil.siteConstraints(ctx, { site, datum: "NAVD88", rules: [{ id: "pad", basis: "Reviewed site criteria rev 1", kind: "elevation", surface, at: { x: units.ft(40), y: units.ft(50) }, minimum: units.ft(99), maximum: units.ft(102) }] }));`, '{ ids: ["site", "gs-proposed-pad"] }'),
+    topics: ["civil", "site constraints", "elevation", "parcel footprint", "check access grade", "cross slope", "drainage grade", "utility cover"],
   },
   {
     name: "civil.siteCompliance",
@@ -4198,6 +4325,25 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["documents.place", "documents.packSheet"],
     topics: ["arrange sheet", "sheet layout", "pack sheet", "fit on sheet"],
     example: layout(`    const sheet = documents.sheet(ctx, { number: "M-101", name: "Plans" });\n    for (const level of ctx.model.levels()) documents.place(ctx, sheet, documents.planView(ctx, { level: level.id, name: \`\${String(level.name)} - Mechanical\`, scale: 48 }), { x: units.mm(100), y: units.mm(100) });\n    documents.packSheet(ctx, sheet, { mode: "grid", columns: 2 });`),
+  },
+  {
+    name: "Transformer secondary grounding on a live one-line",
+    task: "transformer bond",
+    summary: "Set the secondary bond location and optional grounding electrode conductor (GEC) callout on a transformer. The live diagram reads the same equipment values as Properties.",
+    steps: [
+      "On Showcase, select T-1 or replace t-1 with a transformer ID. Confirm the secondary system and intended bonding point.",
+      "Automatic asks you to verify the bond location for a named four-wire wye or an entered GEC. At transformer draws the branch. At first disconnect prints the location. Hide omits generated annotations. Check custom labels for conflicting grounding notes.",
+      "Enter a verified size and material separately in electrical.grounding_electrode_conductor. The symbol does not size a conductor or establish a physical connection.",
+    ],
+    uses: ["ctx.edit", "documents.renderView"],
+    topics: ["transformer", "transformer grounding", "secondary bond", "bond at first disconnect", "system bonding jumper", "GEC", "X0", "grounding electrode conductor", "one-line"],
+    needsModelContent: true,
+    example: layout(`    ctx.note({ publicNote: "Check the secondary bond location at T-1 on the live one-line." });
+    const current = ctx.model.get("t-1").values;
+    if (current && typeof current === "object" && !("electrical.secondary_bond" in current)) {
+      ctx.edit({ type: "set_element_values", elementIds: ["t-1"], values: { "electrical.secondary_bond": "Automatic" } });
+    }
+    documents.renderView(ctx, "view-oneline", { maxPx: 1200 });`, "{ all: true }"),
   },
   {
     name: "One-line diagram",
