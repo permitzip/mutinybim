@@ -6,7 +6,7 @@ import { SHOWCASE_LAV_UNDERMOUNT, SHOWCASE_WC_COMMERCIAL } from "./showcase-part
 const IN = 25.4;
 const FT = 304.8;
 // Far outside the campus, east of the P-106 vent risers.
-const X0 = 320_000;
+const X0 = 318_000;
 const Y0 = 274_000;
 const pt = (xFt: number, yFt: number) => ({ x: Math.round(X0 + xFt * FT), y: Math.round(Y0 + yFt * FT) });
 
