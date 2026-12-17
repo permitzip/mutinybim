@@ -3285,7 +3285,7 @@ export interface OpenEndsReport {
   readonly byDomain: Readonly<Record<string, number>>;
   readonly summary: string;
 }
-export type RoutingZoneKind = "wall_cavity" | "ceiling_plenum" | "under_slab" | "shaft" | "service_space";
+export type RoutingZoneKind = "wall_cavity" | "service_chase" | "ceiling_plenum" | "under_slab" | "shaft" | "service_space";
 export type DetectedRoutingZone = RoutingZoneKind | "exposed";
 export interface RoutingZoneRule {
   readonly id: string; readonly label: string; readonly severity: "error" | "warning" | "info";
@@ -3295,6 +3295,8 @@ export interface RoutingZoneRule {
   readonly exemptSpacePatterns?: readonly string[]; readonly plenumClearanceMm?: number; readonly wallCavityToleranceMm?: number;
   /** Require continuous coverage and this gap in mm between the wrapped run and modeled side faces. Zero accepts a flush fit. */
   readonly wallFaceClearanceMm?: number;
+  /** For service_chase, name each parallel pair, its maximum clear gap and the reserve outside the wrapped radius on all sides. */
+  readonly serviceChases?: readonly { readonly wallIds: readonly [string, string]; readonly maxGapMm: number; readonly clearanceMm: number }[];
 }
 export interface RoutingZoneViolation {
   readonly code: "routing_zone_violation" | "routing_zone_disallowed_wall"; readonly severity: "error" | "warning" | "info";
@@ -3313,7 +3315,7 @@ export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly s
 /** checks.configureRules: settings by rule id (null removes the layer's setting for that rule), for the project (default) or the firm. */
 export interface ConfigureRulesSpec { readonly layer?: "project" | "firm"; readonly rules: Readonly<Record<string, RuleSettingSpec | null>>; readonly replace?: boolean; readonly note?: string; }
 export interface ConfigureRulesResult { readonly layer: "project" | "firm"; readonly changed: readonly string[]; readonly rules: readonly CheckRuleInfo[]; }
-export interface RoutingZonesSpec { readonly rules?: readonly RoutingZoneRule[]; readonly firmRules?: readonly RoutingZoneRule[]; readonly domains?: readonly string[]; readonly onlyRuleIds?: readonly string[]; readonly cellSizeMm?: number; }
+export interface RoutingZonesSpec { readonly segmentIds?: readonly string[]; readonly rules?: readonly RoutingZoneRule[]; readonly firmRules?: readonly RoutingZoneRule[]; readonly domains?: readonly string[]; readonly onlyRuleIds?: readonly string[]; readonly cellSizeMm?: number; }
 export interface SetRoutingZoneRulesResult { readonly ruleCount: number; readonly ruleIds: readonly string[]; }
 export interface ModelSettings {
   readonly minStraightMm: number;

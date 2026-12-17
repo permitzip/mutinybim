@@ -154,6 +154,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "service-chase",
+    title: "Check insulated pipes between two parallel walls",
+    builds: "Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.",
+    topics: ["service chase", "between walls", "two walls", "service_chase", "serviceChases", "pipe chase", "maxGapMm", "chase clearance"],
+  },
+  {
     name: "wall-face-clearance",
     title: "Pipe insulation clearance inside a wall",
     builds: "Check both wall faces for a centered pipe and an offset pipe. Only the offset pipe lacks the 5 mm reserve after wrapping.",
