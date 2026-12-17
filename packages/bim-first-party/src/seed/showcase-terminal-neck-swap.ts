@@ -16,6 +16,8 @@ export const NECK_SWAP_SCHEDULE_VIEW = "view-m402-air-devices";
 /** EK-1 is resized the old way (it keeps its type, behind a transition); EK-2 is swapped with its branch. */
 export const NECK_SWAP_GRILLES = ["m402-ek-1", "m402-ek-2"] as const;
 export const NECK_SWAP_BRANCHES = ["m402-ea-1", "m402-ea-2"] as const;
+/** The grilles' marks: M-101's building air device schedule leaves them out, as it does the other standalone demos'. */
+export const NECK_SWAP_GRILLE_MARKS = NECK_SWAP_GRILLES.map((_, i) => `EK-${i + 1}`);
 export const NECK_SWAP_SMALL_TYPE = "showcase:kitchen-exhaust-grille-4x4@1";
 export const NECK_SWAP_LARGE_TYPE = "showcase:kitchen-exhaust-grille-6x4@1";
 
@@ -56,7 +58,7 @@ export function showcaseTerminalNeckSwapRuns(): readonly Command[] {
     ...NECK_SWAP_GRILLES.flatMap((partId, i): Command[] => {
       const x = X0 + Math.round(10 * i * FT);
       return [
-        { type: "place_part", partId, typeId: NECK_SWAP_SMALL_TYPE, levelId: "L1", position: pt(x + Math.round(6 * FT), Y + Math.round(5 * FT)), offsetMm: Math.round(9 * FT), mark: `EK-${i + 1}` },
+        { type: "place_part", partId, typeId: NECK_SWAP_SMALL_TYPE, levelId: "L1", position: pt(x + Math.round(6 * FT), Y + Math.round(5 * FT)), offsetMm: Math.round(9 * FT), mark: NECK_SWAP_GRILLE_MARKS[i] },
         {
           type: "route_run",
           idPrefix: NECK_SWAP_BRANCHES[i]!,
