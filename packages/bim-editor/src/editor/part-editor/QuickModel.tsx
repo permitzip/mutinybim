@@ -9,7 +9,6 @@ import { PORT_DRAG_TYPE, services, starterAxes, starterProfile, type QuickServic
 
 interface Props {
   unit?: 'in' | 'mm'
-  changeUnit?: (unit: 'in' | 'mm') => void
   draft: Draft
   edit: (change: (d: Draft) => Draft) => void
   canEdit: boolean
@@ -22,10 +21,8 @@ interface Props {
   hasBody: boolean
 }
 
-export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, onSelectPort, onPortDrag, hasBody, surfacePlacement = true }: Props) {
+export function QuickModel({ unit = 'in', draft, edit, canEdit, service, choose, onConnectors, onSelectPort, onPortDrag, hasBody, surfacePlacement = true }: Props) {
   const [warning, setWarning] = useState('')
-  const [fallbackUnit, setUnit] = useState<'in' | 'mm'>('in')
-  const unit = shownUnit ?? fallbackUnit
   const factor = unit === 'in' ? MM_PER_IN : 1
   const step = unit === 'in' ? 1 : 10
   const profile = starterProfile(draft)
@@ -36,13 +33,7 @@ export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, 
     typeof sized.typeValues[p.name] === 'number' && !(profile === 'cylinder' && !drivers.includes(p.name) && ['length','width','height'].includes(p.name)))
   return <>
     {dimensions.length > 0 && <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Dimensions</h3>
-        <div className="flex rounded-md bg-muted p-0.5">
-          {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
-            className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => (changeUnit ?? setUnit)(u)}>{u}</Button>)}
-        </div>
-      </div>
+      <h3 className="text-sm font-semibold">Dimensions</h3>
       {dimensions.map(p => {
         const label = p.name === diameter ? p.name === 'width' ? 'Diameter' : 'Ø ' + p.label : p.label
         const mm = Number(sized.typeValues[p.name])

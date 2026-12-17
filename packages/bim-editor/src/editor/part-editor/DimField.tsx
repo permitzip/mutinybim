@@ -37,10 +37,11 @@ interface Props {
   unit?: 'in' | 'mm' | 'deg' | 'number'
   onChange: (dim: Dim) => void
   disabled?: boolean
+  inline?: boolean
   validate?: (dim: Dim) => string | undefined
 }
 
-export function DimField({ id, label, value, params, unit = 'in', onChange, disabled, validate }: Props) {
+export function DimField({ id, label, value, params, unit = 'in', inline, onChange, disabled, validate }: Props) {
   const shown = unit === 'in' ? dimText(value) : typeof value === 'number' ? String(value) :
     'formula' in value ? value.formula : [(value.scale ?? 1) === 1 ? '' : value.scale + ' * ', value.param, value.add ? ' + '+value.add : ''].join('')
   const [text, setText] = useState(shown)
@@ -70,8 +71,8 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
     if (JSON.stringify(r.dim) !== JSON.stringify(value)) onChange(r.dim)
   }
   return (
-    <Field data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+    <Field className={inline ? 'grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-2 gap-y-0.5' : undefined} data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id} className={inline ? 'text-xs' : undefined}>{label}</FieldLabel>
       <div className="flex min-w-0 items-center gap-1">
         <Input
           className="min-w-0 flex-1"
@@ -85,6 +86,7 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
             if (e.key === 'Enter') commit()
           }}
         />
+        {inline && (unit === 'in' || unit === 'mm') && <span className="text-xs text-muted-foreground">{unit}</span>}
         {!!options.length && <span className="relative flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs focus-within:ring-2 focus-within:ring-ring">
           <Link2 className="size-3.5" />{linked ? 'Linked' : 'Link'}
           <select aria-label={'Link ' + label + ' to parameter'} title={linked ? 'Linked to ' + linked.label : 'Use a parameter'}
@@ -103,9 +105,9 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
           </select>
         </span>}
       </div>
-      <FieldDescription className={error ? 'text-danger-600' : undefined} role={error ? 'alert' : undefined}>
+      {(!inline || error || linked) && <FieldDescription className={error ? 'col-span-full text-danger-600' : 'col-span-full'} role={error ? 'alert' : undefined}>
         {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : unit === 'mm' ? 'Millimetres or a formula' : unit === 'deg' ? 'Degrees or a formula' : 'Number or a formula')}
-      </FieldDescription>
+      </FieldDescription>}
     </Field>
   )
 }

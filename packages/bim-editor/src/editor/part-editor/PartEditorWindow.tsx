@@ -542,7 +542,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
               <Box data-icon="inline-start" />
               Start with a box
             </Button>}
-            {!activeSketchRow && <NewPlane params={params} disabled={!canEdit} onAdd={(name, axis, offset) => edit((d) => addReferencePlane(d, name, axis, offset).draft)} />}
+            {!activeSketchRow && <NewPlane unit={unit} params={params} disabled={!canEdit} onAdd={(name, axis, offset) => edit((d) => addReferencePlane(d, name, axis, offset).draft)} />}
             <Separator orientation="vertical" className="h-6" />
             {!activeSketchRow && <Select value="" onValueChange={startSketch} disabled={!canEdit}>
               <SelectTrigger size="sm" className="w-48" aria-label="Sketch on plane" data-testid="pe-sketch-on">
@@ -748,6 +748,13 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                 <ToggleGroupItem value="3d" data-testid="pe-view-3d" disabled={flatOnly}>3D</ToggleGroupItem>
               </ToggleGroup>
               {flatOnly && <span role="status" className="text-xs text-muted-foreground">3D requires WebGL</span>}
+              <div role="group" aria-label="Drawing units" className="flex shrink-0 rounded-md bg-muted p-0.5">
+                {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
+                  className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => {
+                    setUnit(u)
+                    if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10)
+                  }}>{u}</Button>)}
+              </div>
               {canEdit && <PartSnap unit={unit} value={snap} change={setSnap} />}
               {activeSketchRow && (
                 <Badge variant="outline" className="ml-2">
@@ -896,7 +903,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                 resetPanel(n => n+1)
               }} close={() => inspect(null)} /> :
             panel === 'create' && !selectedDim && !selectedObject ? (
-              <QuickModel unit={unit} changeUnit={u => { setUnit(u); if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10) }} draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
+              <QuickModel unit={unit} draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
                 choose={chooseService}
                 onSelectPort={inspectPort} surfacePlacement={!flatOnly} onPortDrag={id => {
                   setMovingPort(id)
@@ -907,20 +914,20 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
               <Button variant="outline" size="sm" onClick={() => inspect(null)}><ArrowLeft />Size & connections</Button>
             )}
             {panel === 'create' && !activeBody && selectedDim !== null && (
-              <DimensionProperties key={`${selectedDim}-${draft.typeName}`} dim={viewDims.find((d) => d.id === selectedDim) ?? null} draft={draft} canEdit={canEdit} edit={edit} onGone={() => setSelected(null)} />
+              <DimensionProperties unit={unit} key={`${selectedDim}-${draft.typeName}`} dim={viewDims.find((d) => d.id === selectedDim) ?? null} draft={draft} canEdit={canEdit} edit={edit} onGone={() => setSelected(null)} />
             )}
             {panel === 'create' && !activeBody && selectedObject && !selectedDim && <FeatureLinks draft={draft} selected={selected} canEdit={canEdit} edit={edit} unit={unit} />}
-            {panel === 'create' && !activeBody && selectedObject && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
+            {panel === 'create' && !activeBody && selectedObject && selectedDim === null && <FeatureProperties unit={unit} draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
             {panel === 'parameters' && <ParametersPanel unit={unit} draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
             {panel === 'connectors' && !flatOnly && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
               choose={chooseService} />}
             {panel === 'parameters' && <TypeSettings definition={definition} canEdit={canEdit} unit={unit} change={applyDefinition} />}
             {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}
             {panel === 'parameters' && <InstanceTools definition={definition} change={applyDefinition} unit={unit} canEdit={canEdit} />}
-            {panel === 'connectors' && <ConnectorsPanel report={voltage.report} focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
+            {panel === 'connectors' && <ConnectorsPanel unit={unit} report={voltage.report} focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
             {panel === 'clearances' && <ClearancesPanel def={sized} unit={unit} canEdit={canEdit}
               change={clearances => edit(d => ({ ...d, definition: { ...d.definition, clearances } }))} />}
-            {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
+            {panel === 'test' && <TestPanel unit={unit} draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
           </aside>
         </div>
 
@@ -948,7 +955,7 @@ function sketchState(resolved: ResolvedPartModel | null, id: string): string {
   return rs.solution.freeDirections === 0 ? 'Fully defined' : `${rs.solution.freeDirections} directions free`
 }
 
-function NewPlane({ params, disabled, onAdd }: { params: readonly ParamDef[]; disabled: boolean; onAdd: (name: string, axis: 'x' | 'y' | 'z', offset: Dim) => void }) {
+function NewPlane({ unit, params, disabled, onAdd }: { unit: 'in' | 'mm'; params: readonly ParamDef[]; disabled: boolean; onAdd: (name: string, axis: 'x' | 'y' | 'z', offset: Dim) => void }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [axis, setAxis] = useState<'x' | 'y' | 'z'>('z')
@@ -982,7 +989,7 @@ function NewPlane({ params, disabled, onAdd }: { params: readonly ParamDef[]; di
         </Select>
       </Field>
       <div className="w-48">
-        <DimField id="pe-plane-offset" label="Offset" value={offset} params={params} onChange={setOffset} />
+        <DimField unit={unit} id="pe-plane-offset" label="Offset" value={offset} params={params} onChange={setOffset} />
       </div>
       <Button size="sm" disabled={name.trim() === ''} title={name.trim() === '' ? 'Give the plane a name' : undefined} onClick={() => { onAdd(name.trim(), axis, offset); setOpen(false); setName('') }}>
         Add
@@ -995,12 +1002,13 @@ function NewPlane({ params, disabled, onAdd }: { params: readonly ParamDef[]; di
 }
 
 interface PanelProps {
+  unit: 'in' | 'mm'
   draft: Draft
   canEdit: boolean
   edit: (next: Draft | ((d: Draft) => Draft)) => void
 }
 
-function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, sketchesWithProfile }: PanelProps & { selected: string | null; params: readonly ParamDef[]; onRemoved: () => void; sketchesWithProfile: readonly string[] }) {
+function FeatureProperties({ unit, draft, selected, params, canEdit, edit, onRemoved, sketchesWithProfile }: PanelProps & { selected: string | null; params: readonly ParamDef[]; onRemoved: () => void; sketchesWithProfile: readonly string[] }) {
   const model = editorModel(draft.definition)
   const feature = model?.features.find((f) => f.id === selected)
   const plane = model?.referencePlanes.find((p) => p.id === selected)
@@ -1027,8 +1035,8 @@ function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, 
         </Field>
         {feature.kind === 'extrude' ? (
           <>
-            <DimField id="pe-f-start" label="Starts at (along the sketch's normal)" value={feature.start} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateFeature(d, feature.id, (f) => (f.kind === 'extrude' ? { ...f, start: dim } : f)))} />
-            <DimField id="pe-f-end" label="Ends at" value={feature.end} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateFeature(d, feature.id, (f) => (f.kind === 'extrude' ? { ...f, end: dim } : f)))} />
+            <DimField unit={unit} id="pe-f-start" label="Starts at (along the sketch's normal)" value={feature.start} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateFeature(d, feature.id, (f) => (f.kind === 'extrude' ? { ...f, start: dim } : f)))} />
+            <DimField unit={unit} id="pe-f-end" label="Ends at" value={feature.end} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateFeature(d, feature.id, (f) => (f.kind === 'extrude' ? { ...f, end: dim } : f)))} />
           </>
         ) : (
           <>
@@ -1065,7 +1073,7 @@ function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, 
     return (
       <FieldGroup className="gap-3">
         <span className="text-sm font-medium">{plane.name}</span>
-        <DimField id="pe-p-offset" label="Offset from the insertion point" value={plane.offset} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateReferencePlane(d, plane.id, { offset: dim }))} />
+        <DimField unit={unit} id="pe-p-offset" label="Offset from the insertion point" value={plane.offset} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateReferencePlane(d, plane.id, { offset: dim }))} />
         <FieldDescription>Sketch corners locked to this plane follow it when the offset or its parameter changes.</FieldDescription>
       </FieldGroup>
     )
@@ -1118,17 +1126,18 @@ const NEW_PARAM = '__new__'
  * the planes it measures (and what is locked to them) follow that parameter
  * for every size. A link is only what the person picks here.
  */
-function DimensionProperties({ dim, draft, canEdit, edit, onGone }: PanelProps & { dim: PlaneDim | null; onGone: () => void }) {
+function DimensionProperties({ unit, dim, draft, canEdit, edit, onGone }: PanelProps & { dim: PlaneDim | null; onGone: () => void }) {
   const lengthParams = draft.definition.typeParams.filter((p) => p.kind === 'length' && !p.formula)
-  const inches = dim ? Math.round((dimLength(dim) / MM_PER_IN) * 1000) / 1000 : 0
-  const [text, setText] = useState(String(inches))
-  const [lastShown, setLastShown] = useState(inches)
+  const factor = unit === 'in' ? MM_PER_IN : 1
+  const shown = dim ? Math.round((dimLength(dim) / factor) * 1000) / 1000 : 0
+  const [text, setText] = useState(String(shown))
+  const [lastShown, setLastShown] = useState(shown)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [error, setError] = useState<string | null>(null)
-  if (lastShown !== inches) {
-    setLastShown(inches)
-    setText(String(inches))
+  if (lastShown !== shown) {
+    setLastShown(shown)
+    setText(String(shown))
   }
   if (!dim) {
     return (
@@ -1150,12 +1159,12 @@ function DimensionProperties({ dim, draft, canEdit, edit, onGone }: PanelProps &
   const commitLength = () => {
     const n = Number(text)
     if (!Number.isFinite(n) || n <= 0) {
-      setError('Give a length in inches greater than zero')
+      setError('Enter a length greater than zero')
       return
     }
     setError(null)
-    if (Math.abs(n - inches) < 1e-6) return
-    edit((d) => setDimensionLength(d, dim, n * MM_PER_IN))
+    if (Math.abs(n - shown) < 1e-6) return
+    edit((d) => setDimensionLength(d, dim, n * factor))
   }
   const link = (value: string) => {
     setError(null)
@@ -1187,7 +1196,7 @@ function DimensionProperties({ dim, draft, canEdit, edit, onGone }: PanelProps &
             : 'A fixed distance. Link it to a parameter to make it change per size.'}
       </FieldDescription>
       <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor="pe-dim-length">Length (inches){label ? ` · ${label} for ${draft.typeName}` : ''}</FieldLabel>
+        <FieldLabel htmlFor="pe-dim-length">Length ({unit}){label ? ` · ${label} for ${draft.typeName}` : ''}</FieldLabel>
         <Input
           id="pe-dim-length"
           value={text}
@@ -1240,7 +1249,7 @@ function DimensionProperties({ dim, draft, canEdit, edit, onGone }: PanelProps &
   )
 }
 
-function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & { unit: "in" | "mm"; setShown: (name: string) => void }) {
+function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & { setShown: (name: string) => void }) {
   const scale = unit === 'in' ? MM_PER_IN : 1
   const model = editorModel(draft.definition)
   const rows = model?.types ?? []
@@ -1388,7 +1397,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
 /** The end-type picker's "none" row (Select values can't be empty). */
 const NO_END_TYPE = '__none__'
 
-function ConnectorsPanel({ draft, params, canEdit, edit, focus, report: reportVoltage }: PanelProps & { report: VoltageValidity; params: readonly ParamDef[]; focus: { id: string } | null }) {
+function ConnectorsPanel({ unit, draft, params, canEdit, edit, focus, report: reportVoltage }: PanelProps & { report: VoltageValidity; params: readonly ParamDef[]; focus: { id: string } | null }) {
   const card = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focus) card.current?.scrollIntoView?.({ block: 'nearest' })
@@ -1453,21 +1462,21 @@ function ConnectorsPanel({ draft, params, canEdit, edit, focus, report: reportVo
                 </Button>
               </ItemActions>
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid gap-1">
               {(['x', 'y', 'z'] as const).map((axis, i) => (
-                <DimField key={axis} id={`pe-c-${c.id}-${axis}`} label={['Forward', 'Left', 'Up'][i] ?? axis} value={c.position[i] ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { position: [i === 0 ? dim : c.position[0], i === 1 ? dim : c.position[1], i === 2 ? dim : c.position[2]] }))} />
+                <DimField unit={unit} inline key={axis} id={`pe-c-${c.id}-${axis}`} label={['Forward', 'Left', 'Up'][i] ?? axis} value={c.position[i] ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { position: [i === 0 ? dim : c.position[0], i === 1 ? dim : c.position[1], i === 2 ? dim : c.position[2]] }))} />
               ))}
             </div>
             <ConnectionTools connector={c} params={params} disabled={!canEdit} change={next => edit(d => ({
               ...d, definition:{...d.definition, connectors:d.definition.connectors.map(port => port.id === c.id ? next : port)}
             }))} />
             {c.shape === 'rect' && (
-              <div className="grid grid-cols-2 gap-1">
-                <DimField id={`pe-c-${c.id}-w`} label="Width" value={c.width ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { width: dim }))} />
-                <DimField id={`pe-c-${c.id}-h`} label="Height" value={c.height ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { height: dim }))} />
+              <div className="grid gap-1">
+                <DimField unit={unit} inline id={`pe-c-${c.id}-w`} label="Width" value={c.width ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { width: dim }))} />
+                <DimField unit={unit} inline id={`pe-c-${c.id}-h`} label="Height" value={c.height ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { height: dim }))} />
               </div>
             )}
-            {c.shape === 'round' && <DimField id={`pe-c-${c.id}-d`} label="Diameter" value={c.diameter ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { diameter: dim }))} />}
+            {c.shape === 'round' && <DimField unit={unit} inline id={`pe-c-${c.id}-d`} label="Diameter" value={c.diameter ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { diameter: dim }))} />}
             {c.domain === 'electrical' && <ElectricalConnectorFields report={reportVoltage} connector={c} params={params} disabled={!canEdit} onChange={(patch) => edit((d) => updateConnector(d, c.id, patch))} />}
             {(endTypes.declaresDomain(c.domain) || c.endType !== undefined) && (
               <Field>
@@ -1556,7 +1565,7 @@ function ConnectorsPanel({ draft, params, canEdit, edit, focus, report: reportVo
   )
 }
 
-function TestPanel({ draft, engineReady, onShow }: { draft: Draft; engineReady: boolean; onShow: (name: string) => void }) {
+function TestPanel({ unit, draft, engineReady, onShow }: { unit: 'in' | 'mm'; draft: Draft; engineReady: boolean; onShow: (name: string) => void }) {
   const results = useMemo(
     () =>
       (draft.definition.model?.types ?? []).map((row) => {
@@ -1575,12 +1584,12 @@ function TestPanel({ draft, engineReady, onShow }: { draft: Draft; engineReady: 
         const extent = [0, 1, 2].map((k) => {
           const lo = Math.min(...(r?.featureBounds.map((b) => b.min[k] ?? 0) ?? []))
           const hi = Math.max(...(r?.featureBounds.map((b) => b.max[k] ?? 0) ?? []))
-          return Number.isFinite(lo) && Number.isFinite(hi) ? Math.round(((hi - lo) / MM_PER_IN) * 10) / 10 : null
+          return Number.isFinite(lo) && Number.isFinite(hi) ? Math.round(((hi - lo) / (unit === 'in' ? MM_PER_IN : 1)) * 10) / 10 : null
         })
         const size = extent.every((e) => e !== null) ? extent.join(' × ') : '–'
         return { name: row.name, problem, triangles, size }
       }),
-    [draft.definition, engineReady],
+    [draft.definition, engineReady, unit],
   )
   return (
     <FieldGroup className="gap-3">
@@ -1594,7 +1603,7 @@ function TestPanel({ draft, engineReady, onShow }: { draft: Draft; engineReady: 
                   <FlaskConical data-icon="inline-start" />
                   {r.name}
                 </ItemTitle>
-                <ItemDescription className={r.problem ? 'text-xs text-danger-600' : 'text-xs'}>{r.problem ?? `Builds · ${r.size} in · ${r.triangles} triangles`}</ItemDescription>
+                <ItemDescription className={r.problem ? 'text-xs text-danger-600' : 'text-xs'}>{r.problem ?? `Builds · ${r.size} ${unit} · ${r.triangles} triangles`}</ItemDescription>
               </ItemContent>
             </Button>
           </Item>

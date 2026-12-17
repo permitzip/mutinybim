@@ -18,7 +18,7 @@ import { DimField } from './DimField'
 export function ElectricalConnectorFields({ connector, params, disabled, onChange, report }: { report?: VoltageValidity; connector: PartConnector; params: readonly ParamDef[]; disabled: boolean; onChange: (patch: Partial<PartConnector>) => void }) {
   const id = connector.id
   return (
-    <div className="grid grid-cols-2 gap-1" data-testid={`pe-c-${id}-electrical`}>
+    <div className="flex min-w-0 flex-col gap-2" data-testid={`pe-c-${id}-electrical`}>
       <VoltageField id={`pe-c-${id}-voltage`} connector={connector} params={params} disabled={disabled} onChange={onChange} report={report} />
       <Field>
         <FieldLabel htmlFor={`pe-c-${id}-poles`}>Poles</FieldLabel>
@@ -35,9 +35,9 @@ export function ElectricalConnectorFields({ connector, params, disabled, onChang
           </SelectContent>
         </Select>
       </Field>
-      <DimField id={`pe-c-${id}-load`} label="Load (VA)" unit="number" value={connector.flow ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ flow: dim })} />
+      <DimField inline id={`pe-c-${id}-load`} label="Load (VA)" unit="number" value={connector.flow ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ flow: dim })} />
       <LoadClassField id={`pe-c-${id}-class`} value={connector.loadClass} disabled={disabled} change={loadClass => onChange({ loadClass })} />
-      <DimField id={`pe-c-${id}-hp`} label="Motor (hp)" unit="number" value={connector.motorHp ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ motorHp: dim === 0 ? undefined : dim })} />
+      <DimField inline id={`pe-c-${id}-hp`} label="Motor (hp)" unit="number" value={connector.motorHp ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ motorHp: dim === 0 ? undefined : dim })} />
       <Field orientation="horizontal" className="items-center self-end pb-1">
         <Checkbox id={`pe-c-${id}-continuous`} checked={connector.continuous ?? continuousDefault(connector.loadClass)} disabled={disabled} onCheckedChange={(v) => onChange({ continuous: v === true })} aria-label="Runs 3 hours or more (continuous, sized at 125%)" />
         <FieldLabel htmlFor={`pe-c-${id}-continuous`} className="text-xs font-normal">

@@ -136,3 +136,21 @@ test('creating a new link from an existing dimension preserves all other size ro
   expect(grip(named, 'diameter').mm).toBeCloseTo(350)
   expect(grip({ ...named, typeName: 'Standard' }, 'diameter').mm).toBeCloseTo(609.6)
 })
+
+test('a connector offset stays in millimetres when the drawing units change', () => {
+  const onChange = jest.fn()
+  const props = { id: 'up', label: 'Up', inline: true, params: [], onChange }
+  const ui = render(<DimField {...props} value={500} unit="mm" />)
+  const up = screen.getByLabelText('Up')
+  expect(up).toHaveValue('500')
+  fireEvent.change(up, { target: { value: '560' } })
+  fireEvent.blur(up)
+  expect(onChange).toHaveBeenCalledWith(560)
+  ui.rerender(<DimField {...props} value={560} unit="in" />)
+  expect(up).toHaveValue('22.047')
+  fireEvent.blur(up)
+  expect(onChange).toHaveBeenCalledTimes(1)
+  fireEvent.change(up, { target: { value: '2' } })
+  fireEvent.blur(up)
+  expect(onChange).toHaveBeenLastCalledWith(50.8)
+})
