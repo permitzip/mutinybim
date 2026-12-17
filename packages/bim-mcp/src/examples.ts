@@ -63,11 +63,15 @@ export function declaredReads(source: string): unknown {
 /**
  * `start`: "empty" (the default) is a model with nothing in it; "starter" is
  * the model a person gets when they make a new one (`starterModel`: one level,
- * "Level 1"), and "showcase" runs against the public demo model.
+ * "Level 1"), and "showcase" runs against the public demo model. An existing
+ * snapshot can also be replayed in an isolated server under its own ID.
  */
-export async function runExample(source: string, options: { readonly repoRoot: string; readonly modelId?: string; readonly start?: "empty" | "starter" | "showcase" }): Promise<ExampleRun> {
+export async function runExample(source: string, options: { readonly repoRoot: string } & (
+  | { readonly modelId?: string; readonly start?: "empty" | "starter" | "showcase" }
+  | { readonly modelId?: never; readonly start: ModelState }
+)): Promise<ExampleRun> {
   const modelId = options.modelId ?? "example";
-  const start = options.start === "showcase"
+  const start = typeof options.start === "object" ? options.start : options.start === "showcase"
     ? createShowcaseDemoModel(modelId)
     : options.start === "starter"
       ? starterModel(modelId)

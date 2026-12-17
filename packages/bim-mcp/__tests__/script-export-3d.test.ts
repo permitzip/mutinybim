@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { useShowcaseFixture } from "./fixtures/showcase";
 import { IMPORT_LIMITS, MeshCache, readGltf, readObj } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { setPartMeshProvider } from "@permitzip/bim-kernel";
@@ -96,13 +96,14 @@ function glbTriangles(file: Uint8Array): { objects: number; vertices: number; tr
 }
 
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
+  const freshShowcase = useShowcaseFixture();
   afterEach(() => setPartMeshProvider(null));
 
   it("exports a single showcase equipment object (by mark) and the full showcase model to fine-detail GLB, OBJ, and STL", async () => {
     const engine = await nodeManifoldEngine();
     setPartMeshProvider(new MeshCache(engine));
 
-    const model = createShowcaseDemoModel("showcase-export-3d-test");
+    const model = freshShowcase("showcase-export-3d-test");
     const firstPart = Object.values(model.elements).find((e) => e.kind === "part" && e.mark.trim().length > 0);
     expect(firstPart).toBeDefined();
     if (!firstPart || firstPart.kind !== "part") return;
@@ -205,7 +206,7 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
   });
 
   it("supports host persistence callbacks returning download URLs", async () => {
-    const model = createShowcaseDemoModel("showcase-export-url-test");
+    const model = freshShowcase("showcase-export-url-test");
     const saved: string[] = [];
     let receipt: unknown;
     const results = await exportScriptRequests(
