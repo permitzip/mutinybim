@@ -260,6 +260,39 @@ describe("examples: every showcase script runs through the core tools", () => {
       .toEqual(["Beam Concrete Takeoff", "Precast Bay Beam Concrete Takeoff"]);
   }, 180_000);
 
+  it("footing-concrete-volume schedules a pad's and a strip footing's concrete, and a blank for the strip footing with no thickness", async () => {
+    const result = await run("footing-concrete-volume");
+    expect(result.report).toEqual([{
+      label: "Footing concrete takeoff",
+      value: {
+        rows: [
+          { mark: "FV-P1", cubicYards: 1.85 },
+          { mark: "FV-S1", cubicYards: 2.22 },
+          { mark: "FV-S2", cubicYards: null },
+        ],
+        totalCubicYards: Math.round((5 * 5 * 2 + 30 * 2 * 1) / 27 * 100) / 100,
+      },
+    }]);
+    expect(ofKind(result.model, "component").map((c) => field<string>(c, "classId")).sort()).toEqual(["struct.footing", "struct.footing", "struct.footing_pad"]);
+  }, 120_000);
+
+  it("footing-concrete-volume runs on the Showcase, beside S-505's own footing takeoff", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["footing-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toEqual([{
+      label: "Footing concrete takeoff",
+      value: {
+        rows: [
+          { mark: "FV-P1", cubicYards: 1.85 },
+          { mark: "FV-S1", cubicYards: 2.22 },
+          { mark: "FV-S2", cubicYards: null },
+        ],
+        totalCubicYards: Math.round((5 * 5 * 2 + 30 * 2 * 1) / 27 * 100) / 100,
+      },
+    }]);
+    const schedules = ofKind(result.model, "view").filter((v) => field<string>(v, "viewType") === "schedule").map((v) => field<string>(v, "name"));
+    expect(schedules).toEqual(expect.arrayContaining(["Footing Concrete Takeoff", "Footing Concrete Example"]));
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -287,6 +320,30 @@ describe("examples: every showcase script runs through the core tools", () => {
       briefDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
       program: [{ id: "sp-102", status: "met" }, { id: "sp-104", status: "met", shape: { area: { kind: "area", value: 50.958506 } } }],
     } }]);
+  }, 120_000);
+
+  it("development-pro-forma works each stage from the drawn floors, units and stalls, and keeps the money out of the model", async () => {
+    const result = await run("development-pro-forma");
+    const [byStage, sources, warnings] = result.report ?? [];
+    // Phase 1, by hand: 3 × 14,400 SF residential × $185 + 120 stalls × $22,000 = $10,632,000 hard.
+    // Rent 48 units × $2,600 × 12 + 120 stalls × $90 × 12 = $1,627,200; less 5% and 10% vacancy, less 35% opex: NOI $1,000,584.
+    // Phase 2: 9 units and 56 stalls from the assumptions; NOI $266,760 × 0.65 + $54,432 × 0.65 = $208,774.80.
+    expect(byStage?.value).toMatchObject([
+      { stage: "Phase 1 — Wrap and garage", gsf_sf: 64_800, units: 48, stalls: 120, noi: { minor: 100_058_400, currency: "USD" } },
+      { stage: "Phase 2 — Liner and garage", gsf_sf: 18_900, units: 9, stalls: 56, noi: { minor: 20_877_480, currency: "USD" } },
+    ]);
+    expect(sources?.value).toEqual(expect.arrayContaining([
+      "stage-pf-phase-1 residential units: model (48)", "stage-pf-phase-1 parking_garage stalls: model (120)",
+      "stage-pf-phase-2 residential units: input (9)", "stage-pf-phase-2 parking_garage stalls: input (56)",
+    ]));
+    expect(warnings?.value).toEqual([]);
+    const note = ofKind(result.model, "drawing_item").find((el) => el.id === "note-schematic-pro-forma");
+    expect(JSON.stringify(note)).toContain("PLACEHOLDER ASSUMPTIONS");
+    expect(JSON.stringify(note)).toContain("$1,000,584.00");
+    // The assumptions live in the script: the saved floors and rooms carry areas, uses and counts, never a rate.
+    const saved = JSON.stringify([...ofKind(result.model, "slab"), ...ofKind(result.model, "room")]);
+    expect(saved).not.toMatch(/minor|capRate|USD/);
+    expect(ofKind(result.model, "room")).toHaveLength(48);
   }, 120_000);
 
   it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
@@ -400,6 +457,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(hard.by_rule).not.toHaveProperty(["civil.terrain_wall_grade"]);
     const incomplete = sliceModel(model, { kinds: ["civil.terrain_wall_contact"] });
     expect(() => evaluateClashReport(model, { types: ["junctions"] }, [], incomplete)).toThrow(/reads.kinds/);
+  }, 120_000);
+
+  it("site-aerial-drape anchors the credited aerial and switches it on under the C-001 plan", async () => {
+    const { model, report } = await run("site-aerial-drape");
+    const site = ofKind(model, "site")[0];
+    const drape = field<{ imageryDrape?: { uri: string; attribution?: string; license?: string } }>(site, "visualContext");
+    expect(drape?.imageryDrape?.uri).toMatch(/^data:image\/jpeg;base64,/);
+    expect(drape?.imageryDrape).toMatchObject({ license: "public-domain", attribution: expect.stringContaining("NAIP") });
+    const plan = ofKind(model, "view").find((v) => field<string>(v, "name") === "Site Context - Aerial");
+    expect(field<Record<string, unknown>>(plan, "props")?.siteImagery).toEqual({ show: true, opacityPct: 70, halftone: true });
+    expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toContain("C-001");
+    expect(report?.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
   }, 120_000);
 
   it("terrain-wall-contact asks for the omitted wall openings in a partial model read", async () => {

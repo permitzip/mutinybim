@@ -70,6 +70,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "beam-concrete-volume", title: "Beam concrete volume",
     builds: "Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.",
     topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "struct.beam", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "takeoff", "measured from", "documents.schedule", "scheduleRows", "width x depth"] },
+  { name: "footing-concrete-volume", title: "Footing concrete volume",
+    builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
+    topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
@@ -339,6 +342,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["material flow", "production", "receiving", "storage", "coordination"],
   },
   {
+    name: "development-pro-forma",
+    title: "Schematic development pro forma by phase",
+    builds: "Draws a residential wrap round a three-level garage (units drawn as rooms, stalls counted on each deck) and a liner beside a two-level garage in two construction stages, then cost.proForma works GSF by use, units, stalls, hard and soft cost, land, NOI, yield on cost, value and residual land value per stage from placeholder assumptions the script keeps, and prints the summary on a sheet. Counts the model lacks come from the assumptions, and the report says which.",
+    topics: ["pro forma", "development pro forma", "yield on cost", "residual land value", "noi", "cap rate", "rent", "units", "parking stalls", "gsf", "mixed-use", "phasing", "developer", "feasibility"],
+  },
+  {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
     builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
@@ -361,6 +370,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk group review",
     builds: "Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.",
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
+  },
+  {
+    name: "phasing",
+    title: "Phasing a renovation from demolition to new work",
+    builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
+    topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "site context", "parcel", "4D"],
   },
   {
     name: "markup-notes",
@@ -397,6 +412,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Merge one branch into another",
     builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). Main is never a target: it only changes through proposeMerge.",
     topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch"],
+  },
+  {
+    name: "merge-proposal-checks",
+    title: "Automated checks on a merge proposal",
+    builds: "Reports the branches proposed into Main (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. Checks inform the review and never block the merge.",
+    topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
     name: "grouped-lengths",
@@ -532,6 +553,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "site-aerial-drape",
+    title: "Drape a georeferenced aerial on the site and print it",
+    builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
+    topics: ["site", "aerial", "imagery", "ortho", "naip", "drape", "terrain", "underlay", "site plan", "sheets", "context massing", "georeference", "wgs84"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
@@ -603,6 +630,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Vent header joining three stacks",
     builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
     topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+  },
+  {
+    name: "presentation-flythrough",
+    title: "Presentation flythrough video",
+    builds: "A synthetic mixed-use block with five realistic shots saved as one presentation flythrough: opening and end title cards, an aerial zoom-in, a pause on the unit mix, fitness over the pool deck, a walk past the dry cleaner to the sandwich shop, a caption on every shot and a soundtrack. Render Export previews it and exports WebM with captions burned in.",
+    topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
   },
   {
     name: "export-3d-object",

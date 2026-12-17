@@ -1,9 +1,11 @@
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
+import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
 import { roundBore } from "@permitzip/bim-kernel";
 import {
   AUTO_TAG_CATEGORIES,
   builtinFormTemplate,
   builtinPartType,
+  buildSiteImageryDrapeFromGeoBounds,
   commandIssueMessage,
   commandSchema,
   createTagStyleFromPreset,
@@ -48,6 +50,8 @@ import {
   type UnitSystem,
   type Vec2,
   type ViewElement,
+  flythroughSchema,
+  viewCamera3d,
 } from "@permitzip/bim-kernel";
 import { measure } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
@@ -132,6 +136,7 @@ import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
 import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
+import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_COFFEE_TABLE,
@@ -170,6 +175,7 @@ import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
+import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
@@ -180,6 +186,7 @@ import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showca
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
+import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
@@ -7333,6 +7340,7 @@ function buildShowcase(modelId: string): ModelState {
     ...actionReviewShowcaseCommands(),
     ...branchCloseShowcaseCommands(),
     ...branchMergeIntoShowcaseCommands(),
+    ...mergeChecksShowcaseCommands(),
     ...showcaseSpaceRegionReview(m),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
@@ -7489,6 +7497,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePrecastBearing());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
+  // G-908: a schematic development pro forma worked from a two-building massing (cost.proForma).
+  m = runCmds(m, showcaseProFormaMassing());
+  m = runCmds(m, showcaseProFormaSheet(m));
   m = runCmds(m, showcaseAirTerminalAirflowRuns());
   m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseTerminalNeckSwapRuns());
@@ -7507,6 +7518,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamConcreteSheet(m));
   // S-501's framing plan tagged with piece marks, each double tee's on the tee itself, clear of the S-503 cut drawn on it.
   m = runCmds(m, showcasePrecastTags(m));
+  // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
+  m = runCmds(m, showcaseFootingBodies());
+  m = runCmds(m, showcaseFootingBodiesSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
   m = runCmds(m, showcaseDuctRiserTakeoffSheet(m));
   m = runCmds(m, showcaseTypicalFloorUnit(m));
@@ -7579,6 +7593,14 @@ function buildShowcase(modelId: string): ModelState {
     // Phase 3 photorealistic site visual context: off-site surrounding massing (strictly outside the -48..264' × -40..108' campus lot) + GPU-instanced streetscape trees & bollards
     {
       type: "set_site_visual_context",
+      // Public-domain USDA NAIP ortho (via USGS US Topo), georeferenced by its WGS84 box: drapes on the
+      // terrain in 3D and prints under sheet C-001's plan (view prop `siteImagery`).
+      imageryDrape: buildSiteImageryDrapeFromGeoBounds(
+        SHOWCASE_SITE_AERIAL_URI,
+        SHOWCASE_SITE_AERIAL_BOUNDS,
+        { latitudeDeg: 37.5407, longitudeDeg: -77.436 },
+        { opacity: 1, ...SHOWCASE_SITE_AERIAL_CREDIT },
+      ),
       surroundingMassing: [
         {
           id: "ctx-west-studio",
@@ -7741,6 +7763,35 @@ function buildShowcase(modelId: string): ModelState {
       partType: hingeDoorType },
     { type: "place_part", partId: "showcase-hinge-stop", typeId: "showcase-hinge-stop-type", levelId: "L1",
       position: pt(hingeDoorAt.x + 500, hingeDoorAt.y + 500), mark: "HD-1 Stop", discipline: "architecture" },
+  ]);
+
+  // Sheet C-001: the georeferenced aerial (USDA NAIP, public domain) as a halftone underlay under the
+  // site plan, printed with its credit line. The same drape lies on the terrain in the 3D view.
+  m = runCmds(m, [
+    {
+      type: "create_view",
+      viewId: "view-civil-site-aerial",
+      name: "Site Context — Aerial Underlay",
+      viewType: "floor_plan",
+      crop: { min: pt(-300 * FT, -250 * FT), max: pt(500 * FT, 350 * FT) },
+      props: {
+        level: "Level 1",
+        // Architecture, so the building prints in full ink over the photo (civil screens it).
+        discipline: "architecture",
+        scale: 600,
+        visualStyle: "wireframe",
+        viewBottomMm: Math.round(-6 * FT),
+        viewDepthMm: 0,
+        // A context plan at 1" = 50': the building and site outlines over the aerial, no labels.
+        categoryOverrides: CIVIL_C100_SITE_PLAN_HIDE,
+        hiddenCategories: ["tags", "dimensions", "opening_tags", "run_labels", "part_marks", "space_labels", "explicit_tags", "grids", "rooms", "doors_windows",
+          "duct", "duct_fitting", "pipe", "air_terminal", "equipment", "insulation", "electrical_devices", "lighting_fixtures", "electrical_equipment"],
+        showReferenceDisciplines: ["civil"],
+        siteImagery: { show: true, opacityPct: 50, halftone: true },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-c001", number: "C-001", name: "SITE CONTEXT — AERIAL", discipline: "civil", group: "Civil", sortOrder: 48 },
+    { type: "place_viewport", viewportId: "vp-civil-site-aerial", sheetId: "sheet-c001", viewId: "view-civil-site-aerial", center: { x: 400, y: 300 } },
   ]);
 
   // Wave 8 showcase sheet G-026: multi-column CSI spec sheet (#835.3), static custom table (#835.1),
@@ -8058,5 +8109,97 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  m = addPresentationFlythrough(m);
   return m;
+}
+
+/** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */
+export const SHOWCASE_FLYTHROUGH_VIEW_ID = "view-3d-flythrough-campus";
+
+const SHOWCASE_FLYTHROUGH_SHOTS: readonly { readonly viewId: string; readonly label: string; readonly caption: string; readonly holdSec?: number }[] = [
+  { viewId: "view-3d-hero", label: "Campus aerial", caption: "Showcase Campus: Building A studios and offices, Building B data center" },
+  { viewId: "view-3d-realistic-exterior", label: "Building A entry", caption: "Building A at golden hour: the entry facade and plaza", holdSec: 2 },
+  { viewId: "view-3d-walkthrough-reception", label: "Reception", caption: "Reception and lounge, warm evening light", holdSec: 2 },
+  { viewId: "view-3d-walkthrough-studio", label: "Design studio", caption: "Design studio: open benching under daylight", holdSec: 1.5 },
+  { viewId: "view-3d-walkthrough-conference", label: "Conference", caption: "Level 2 conference room overlooks the mezzanine", holdSec: 1.5 },
+  { viewId: "view-3d-data-center", label: "Building B", caption: "Building B: Tier III data hall with 2N cooling", holdSec: 2 },
+];
+
+/** Soundtrack served by the local demo server (`npm run demo`): a short synthetic theme generated for the demo. */
+export const SHOWCASE_FLYTHROUGH_SOUNDTRACK_URI = "/media/showcase-flythrough-theme.ogg";
+
+function addPresentationFlythrough(model: ModelState): ModelState {
+  // The same storyboard rendering.saveFlythrough saves: each shot is a saved realistic view's camera and light.
+  const shots = SHOWCASE_FLYTHROUGH_SHOTS.map((shot, i) => {
+    const view = model.elements[shot.viewId];
+    if (view?.kind !== "view") throw new Error(`showcase: missing ${shot.viewId}`);
+    const cam = viewCamera3d(model, view);
+    if (!cam) throw new Error(`showcase: ${shot.viewId} has no camera`);
+    return {
+      timeSec: i * 5,
+      eyeMm: cam.eye,
+      targetMm: cam.target,
+      fovDeg: Math.min(110, Math.max(15, cam.fovDeg)),
+      easing: "ease_in_out" as const,
+      label: shot.label,
+      caption: shot.caption,
+      ...(shot.holdSec ? { holdSec: shot.holdSec } : {}),
+      ...(view.props?.atmosphere ? { atmosphere: view.props.atmosphere } : {}),
+    };
+  });
+  const flythrough = flythroughSchema.parse({
+    fps: 30,
+    shots,
+    titleCards: [
+      { title: "Showcase Campus", subtitle: "Presentation flythrough · synthetic demo model", durationSec: 3, atShot: 0 },
+      { title: "Made with MutinyBIM", subtitle: "Saved from a script with rendering.saveFlythrough", durationSec: 2.5, atShot: shots.length },
+    ],
+    soundtrack: {
+      uri: SHOWCASE_FLYTHROUGH_SOUNDTRACK_URI,
+      title: "Showcase theme (synthetic)",
+      credit: "Generated for the MutinyBIM demo, Apache-2.0",
+      volume: 0.7,
+      fadeInSec: 1.5,
+      fadeOutSec: 2.5,
+    },
+  });
+  const first = flythrough.shots[0]!;
+  const hero = model.elements["view-3d-hero"];
+  if (hero?.kind !== "view") throw new Error("showcase: missing view-3d-hero");
+  const shotLines = SHOWCASE_FLYTHROUGH_SHOTS.map((shot, i) => ({ runs: [{ text: `${i + 1}. ${shot.label}${shot.holdSec ? ` (hold ${shot.holdSec} s)` : ""}: "${shot.caption}"` }] }));
+  return runCmds(model, [
+    {
+      type: "create_view",
+      viewId: SHOWCASE_FLYTHROUGH_VIEW_ID,
+      name: "3D Flythrough — Showcase Campus Presentation",
+      viewType: "three_d",
+      props: { discipline: "architecture", visualStyle: "realistic", projection: "perspective", detailLevel: "fine", scale: 240, flythrough, ...(first.atmosphere ? { atmosphere: first.atmosphere } : {}) },
+    },
+    {
+      type: "set_3d_view_camera",
+      viewId: SHOWCASE_FLYTHROUGH_VIEW_ID,
+      camera: { eye: first.eyeMm, target: first.targetMm, up: { x: 0, y: 0, z: 1 }, fovDeg: first.fovDeg, orthoHeightMm: Math.round(110 * FT) },
+      projection: "perspective",
+    },
+    // The campus hero's 3D box, so the sheet viewport frames the campus rather than the whole site.
+    ...(hero.props?.cropBox3d ? [{ type: "set_3d_crop_box" as const, viewId: SHOWCASE_FLYTHROUGH_VIEW_ID, box: hero.props.cropBox3d }] : []),
+    // Sheet G-028: the flythrough's opening frame and its storyboard. Render Export plays and exports it.
+    { type: "create_sheet", sheetId: "sheet-g028-flythrough", number: "G-028", name: "PRESENTATION FLYTHROUGH STORYBOARD", discipline: "general", group: "Presentation", sortOrder: 815 },
+    { type: "place_viewport", viewportId: "vp-g028-flythrough", sheetId: "sheet-g028-flythrough", viewId: SHOWCASE_FLYTHROUGH_VIEW_ID, center: { x: 225, y: 170 } },
+    { type: "create_text_note", itemId: "note-g028-storyboard", ownerId: "sheet-g028-flythrough", at: { x: 445, y: 30 }, width: 170, textSize: 3.2,
+      paragraphs: [
+        { runs: [{ text: "PRESENTATION FLYTHROUGH  •  SAVED IN THE MODEL", bold: true }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: `OPENING CARD: "Showcase Campus" (3 s)`, bold: true }] },
+        ...shotLines,
+        { runs: [{ text: `END CARD: "Made with MutinyBIM" (2.5 s)`, bold: true }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "HOW IT WORKS", bold: true }] },
+        { runs: [{ text: "• Each shot is a saved realistic 3D view's camera and light. Captions burn into the video from their shot until the next." }] },
+        { runs: [{ text: "• Open 3D, Render & Export, Flythrough: pick this flythrough to preview it or export WebM with its soundtrack, or PNG frames." }] },
+        { runs: [{ text: "• A script saves the same thing with rendering.saveFlythrough and reads it back with rendering.flythroughs." }] },
+        { runs: [{ text: "• The viewport shows the opening shot from the view's 3D box." }] },
+      ],
+    },
+  ]);
 }

@@ -1,4 +1,4 @@
-import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
@@ -694,6 +694,12 @@ export class LintEngine {
           }
         }
         return false;
+      },
+      coexists: (a, b) => {
+        const ea = elements[a];
+        const eb = elements[b];
+        if (!ea || !eb || (ea.phaseDemolished === undefined && eb.phaseDemolished === undefined)) return true;
+        return phasesCoexist(organizationOf(model), ea, eb);
       },
       levelNameOf: (el) => this.levelNameOf(model, el),
       elevationOfLevel: (name) => state.elevationOfLevel(name),

@@ -47,13 +47,15 @@ export default defineScript({
 
 ## branches.list
 
-Returns all hosted branches known on this model slice (`readonly SliceBranchInfo[]`), each with `parentId` (the branch it was started from, `null` for Main) and `baseRevision` on that parent.
+Returns all hosted branches known on this model slice (`readonly SliceBranchInfo[]`), each with `parentId` (the branch it was started from, `null` for Main) and `baseRevision` on that parent. A branch proposed into Main carries `proposal`: its id, summary, who proposed it and when, and `checks`, the automated checks the host ran over what the branch changed, like CI on a pull request (`checks.counts` by severity; `checks.checks` for `clash`, `validation` and `sheet` (Print Proof on the sheets it changed); `checks.top`, the most severe findings; `checks.words`, one sentence). Checks inform the reviewer and never block the merge.
 
 ```ts
 list(ctx: ScriptContext): readonly SliceBranchInfo[]
 ```
 
-Topics: branch, branches, list branches, hosted branch
+Topics: branch, branches, list branches, hosted branch, merge proposal, proposal checks, pull request, ci
+
+Search phrases: merge proposal checks, checks on a merge proposal, ci on a pull request, automated checks before review, what did the merge checks find, pull request checks
 
 <details><summary>Example script</summary>
 
@@ -65,6 +67,8 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Hosted branches", branches.list(ctx));
+    // Proposed branches carry the automated checks attached to their merge proposal.
+    ctx.report("Merge proposal checks", branches.list(ctx).flatMap((b) => b.proposal ? [{ branch: b.name, counts: b.proposal.checks.counts, words: b.proposal.checks.words, top: b.proposal.checks.top.slice(0, 3) }] : []));
   },
 });
 ```
@@ -129,7 +133,7 @@ export default defineScript({
 
 ## branches.proposeMerge
 
-Requests proposing a merge of the current hosted branch into Main (a person approves the merge). Run in its own script without model edits.
+Requests proposing a merge of the current hosted branch into Main (a person approves the merge). When it is proposed the host runs the automated checks over what the branch changed, like CI on a pull request: clashes around the changed elements, validation issues naming them, and Print Proof on the sheets it changed. The result carries them as `checks` (counts by severity and the top findings); read them later on the branch's `proposal` in `branches.list` or `branches.current`. Checks inform the reviewer and never block the merge. Run in its own script without model edits.
 
 ```ts
 proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void

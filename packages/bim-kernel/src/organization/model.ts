@@ -608,7 +608,8 @@ export function phaseCreatedOf(org: Organization, el: BimElement): string {
   return phaseCreatedOfIds(org, el.phaseCreated);
 }
 
-function phaseCreatedOfIds(org: Organization, id: string | undefined): string {
+/** The phase a stored `phaseCreated` id resolves to: itself while it is live, else the default phase (else the last). */
+export function phaseCreatedOfIds(org: Organization, id: string | undefined): string {
   if (id !== undefined && org.phaseIndex.has(id)) return id;
   return org.phaseIndex.has(DEFAULT_PHASE_ID) ? DEFAULT_PHASE_ID : (org.phases[org.phases.length - 1]?.id ?? DEFAULT_PHASE_ID);
 }
@@ -627,6 +628,29 @@ export function phaseStatusAt(org: Organization, el: BimElement, at: number): Ph
   const created = org.phaseIndex.get(phaseCreatedOf(org, el)) ?? at;
   const demolishedId = phaseDemolishedOf(org, el);
   return statusAt(created, demolishedId === null ? undefined : org.phaseIndex.get(demolishedId), at);
+}
+
+/**
+ * Whether two elements ever stand in the model at the same time, by their
+ * phases. Demolition in a phase comes before that phase's new work, so an
+ * element demolished in phase P never meets one created in P or later. A
+ * temporary element (created and demolished in P) still meets the rest of
+ * P's new work. Content with no phases (views, levels…) meets everything.
+ * Constant work: two element reads and four map reads.
+ */
+export function phasesCoexist(org: Organization, a: BimElement, b: BimElement): boolean {
+  if (!isOrganized(a) || !isOrganized(b)) return true;
+  const ca = org.phaseIndex.get(phaseCreatedOf(org, a)) ?? 0;
+  const cb = org.phaseIndex.get(phaseCreatedOf(org, b)) ?? 0;
+  return !goneBy(org, a, ca, cb) && !goneBy(org, b, cb, ca);
+}
+
+/** True when `el` (created at phase index `created`) is demolished before work created at `otherCreated` is built. */
+function goneBy(org: Organization, el: BimElement, created: number, otherCreated: number): boolean {
+  const id = phaseDemolishedOf(org, el);
+  const demolished = id === null ? undefined : org.phaseIndex.get(id);
+  if (demolished === undefined) return false;
+  return demolished < otherCreated || (demolished === otherCreated && created < demolished);
 }
 
 function statusAt(created: number, demolished: number | undefined, at: number): PhaseStatus | "future" | "gone" {

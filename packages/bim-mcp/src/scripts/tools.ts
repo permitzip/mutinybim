@@ -1,4 +1,4 @@
-import { compactNamespaceHints, compactTaskHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
+import { compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -84,7 +84,7 @@ import {
   resolveBranchTarget,
   resolveCloseTarget,
   sessionBranchActions,
-  toSliceBranchInfo,
+  sliceBranchContext,
   withBranchRouting,
 } from "../branches";
 import { libraryPartTypesFor } from "./library-parts";
@@ -803,6 +803,8 @@ const MAX_SLICE_LINKED_SOURCES = 32;
 const MAX_SLICE_LINKED_ELEMENTS = 20_000;
 // A render option such as { linkedModels: false } does not read ctx.model.linkedModels().
 const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels(?!\s*:)|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt)\b|\bchecks\.(?:clashes|clashReport)\b/;
+/** A script that reads `branches.list` / `branches.current` (or a `proposal`) sees each branch's open merge proposal and its checks. */
+const PROPOSALS_SCRIPT_USAGE_RE = /\b(?:branches|proposal)\b/;
 const PRIORITY_LINKED_KINDS: ReadonlySet<string> = new Set([
   "wall",
   "curtain_wall",
@@ -935,12 +937,16 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       }
     }
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
+    // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
+    const proposals = branchesAvailable && helpers.branches && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
+      ? (await (await helpers.branches(extra as never, args.project_id)).proposals?.({ session })) ?? []
+      : [];
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders,
         ...(undo ? { undo } : {}),
-        ...(branchesAvailable ? { branch: branchRef ? toSliceBranchInfo(liveBranches.find((b) => b.branchId === branchRef.branchId) ?? branchRef) : null, branches: liveBranches.map(toSliceBranchInfo) } : {}),
+        ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
       }), readSurfaces, script);
@@ -1018,6 +1024,18 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
   if (input.slice.includePrivateNotes && (await helpers.includePrivateNotes?.(extra, args.project_id, input.head.modelId)) !== true) {
     throw new ScriptToolRefusal("Access to this model's internal notes changed while the script ran. Run it again with current access.");
+  }
+  // Findings can name records on other copies. The runner is asynchronous,
+  // so check access to those copies again before releasing derived output.
+  const proposed = input.slice.branches?.filter((branch) => branch.proposal) ?? [];
+  if (proposed.length) {
+    const permission = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
+    const target = { project_id: args.project_id, model_id: input.head.modelId, ...(!input.branchRef ? { branch: "main" } : {}) };
+    const stillVisible = permission.ok && await helpers.withModel(extra, target, async (session) => {
+      const visible = new Set((await listSessionBranches(session)).filter((b) => branchAcceptsEdits(b.state)).map((b) => b.branchId));
+      return session.model().modelId === input.head.modelId && proposed.every((b) => visible.has(b.id));
+    });
+    if (stillVisible !== true) throw new ScriptToolRefusal("Access to merge proposals changed while the script ran. Read the branch list again.");
   }
   const discard = result.ok ? discardOfRawOutput(result.output) : null;
   if (discard) {
@@ -1312,8 +1330,6 @@ function stoppedBody(
     nothing_changed: true,
   };
 }
-
-const fallbackBranchActions = sessionBranchActions();
 
 /** A preview is advisory. Compare only explicit Main tombstones, since a
  * sheet absent on Main can legitimately have been created on this branch. */
@@ -2362,7 +2378,9 @@ function conflictingElementsSinceBase(
 }
 
 export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
-  const helpers = withBranchRouting(rawHelpers);
+  const routed = withBranchRouting(rawHelpers);
+  // Keep default proposal storage local to this host, never at module scope.
+  const helpers = { ...routed, branches: routed.branches ?? sessionBranchActions() };
   const landedPreviews = createLandedPreviewLedger();
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
@@ -2436,12 +2454,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine)),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
-            const compact = compactTaskHints({
+            return compactReferenceHints({
               ...index,
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-            }, (task) => kitTopic(task.toLowerCase())?.name);
-            return compactNamespaceHints(compact, catalog.map((entry) => entry.namespace));
+            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name);
           }));
         };
         if (!args.target_add_ons) return answer();
@@ -3306,7 +3323,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
           });
           if (declined) return declined;
-          const branchActions = await (helpers.branches ?? fallbackBranchActions)(extra as never, normArgs.project_id);
+          const branchActions = await helpers.branches(extra as never, normArgs.project_id);
           const branchResult = await helpers.withModel(
             extra,
             { project_id: normArgs.project_id, model_id: normArgs.model_id, ...(normArgs.branch !== undefined ? { branch: normArgs.branch } : {}) },
@@ -3359,6 +3376,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                 });
+              }
+              // The approval may have taken time. Don't propose another branch or
+              // include changes the person never reviewed.
+              const permission = await helpers.authorize(extra, { action: "script.run", projectId: normArgs.project_id });
+              const visible = permission.ok && (await listSessionBranches(session)).some((b) => b.modelId === run.branchRef?.modelId && branchAcceptsEdits(b.state));
+              if (!visible || !run.branchRef || session.branch()?.modelId !== run.branchRef.modelId || session.revision() !== run.slice.revision) {
+                return { status: "refused", message: "The branch changed during approval. Preview the proposal again." } as const;
               }
               return branchActions.proposeMerge({
                 session,
@@ -3450,6 +3474,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               action: branchAction.action,
               branch_result: "proposed",
               proposal_id: branchResult.proposalId,
+              ...(branchResult.checks ? { checks: branchResult.checks } : {}),
               message: branchResult.message,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });

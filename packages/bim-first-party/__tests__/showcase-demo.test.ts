@@ -24,6 +24,7 @@ import { S601_WEIGHT_WARNINGS } from "./showcase-precast-weights";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
+import { FOOTING_BODY_IDS } from "../src/seed/showcase-footing-bodies";
 import { TYPICAL_FLOOR_DIFFUSERS } from "../src/seed/showcase-typical-floors";
 import { REJOIN_DIFFUSER } from "../src/seed/showcase-typical-floor-rejoin";
 import { CHANGE_HEIGHT_REGISTERS } from "../src/seed/showcase-change-height";
@@ -846,6 +847,7 @@ describe("createShowcaseDemoModel", () => {
       "A-201",
       "A-301",
       "A-302",
+      "C-001",
       "C-100",
       "C-101",
       "C-102",
@@ -870,6 +872,7 @@ describe("createShowcaseDemoModel", () => {
       "G-025",
       "G-026",
       "G-027",
+      "G-028",
       "G-057",
       "G-058",
       "G-439",
@@ -879,12 +882,14 @@ describe("createShowcaseDemoModel", () => {
       "G-707",
       "G-708",
       "G-710",
+      "G-711",
       "G-721",
       "G-901",
       "G-902",
       "G-903",
       "G-904",
       "G-905",
+      "G-908",
       "M-101",
       "M-152",
       "M-201",
@@ -930,6 +935,7 @@ describe("createShowcaseDemoModel", () => {
       "S-502",
       "S-503",
       "S-504",
+      "S-505",
       "S-601",
       regionSheet,
     ].sort());
@@ -955,7 +961,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
       } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152" || sh.number === "G-905") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
-      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "Q-001" || sh.number === "Q-005") {
+      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "G-908" || sh.number === "Q-001" || sh.number === "Q-005") {
         // Drawing-control and review notes sheets: text, title block and selected viewports only.
         expect((scene.textBlocks?.length ?? 0) + scene.primitives.length).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-704") {
@@ -963,7 +969,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-710") {
+      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-710" || sh.number === "G-711") {
         expect(scene.textBlocks).toHaveLength(1);
       } else if (sh.number === regionSheet) {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
@@ -1010,6 +1016,11 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("SAME-SCALE PLAN REVIEW");
         expect(plain).toContain("move the studio");
         expect(plain).toContain("lock changed");
+      }
+      if (sh.number === "G-908") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("PLACEHOLDER");
+        expect(plain).toContain("Net operating income");
       }
       if (sh.number === "A-105") {
         expect(sh.props?.titleBlock).toBe("iso_a3_mutinybim");
@@ -1331,7 +1342,8 @@ describe("createShowcaseDemoModel", () => {
     // represented (#1214). S-202 intentionally has no modeled supports.
     // S-601's precast bay (#1226) is left out: the load path doesn't yet follow a tee onto a girder's ledge (#1214),
     // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
-    const bay = new Set<string>(Object.values(SHOWCASE_PRECAST_BAY_IDS).flat());
+    // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load.
+    const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS]);
     const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
