@@ -48,8 +48,8 @@ export function planHeadingDeg(d: { readonly x: number; readonly y: number }): n
 
 /**
  * The plan frames a run's legs may also sit square to: the facings of what the run joins (a part's connector, the
- * open end it continues, the opening of the fitting at its end), as plan headings. A facing that already sits on
- * the run's steps from east-west or from the working angle adds nothing and is left out, so a model whose parts
+ * open end it continues, the opening of the fitting at its end), as plan headings. A facing that preserves every plan step
+ * measured from east-west or from the working angle adds nothing and is left out, so a model whose parts
  * all face square to the building reads exactly as before. Pipe turns only at the angles its elbows make, so once
  * a leg leaves a connector square to it every later leg is on that connector's frame too; this is how a run
  * leaves a part set a fraction of a degree off the building's axes and runs on square to it.
@@ -57,11 +57,15 @@ export function planHeadingDeg(d: { readonly x: number; readonly y: number }): n
 export function joinedFramesDeg(facings: readonly { readonly x: number; readonly y: number }[], angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES, workFrameDeg = 0): readonly number[] {
   const steps = planStepsFor(angles);
   const frame = Number.isFinite(workFrameDeg) ? normalizeWorkingAngleDeg(workFrameDeg) : 0;
+  // A 45° grid covers 90°, but a 22.5° grid does not cover 30°. Dropping a facing just
+  // because it sits on one grid can remove a legal turn from another fitting family.
+  const grids = steps.filter((step) => !steps.some((other) => other < step && headingOnStep(step, other)));
+  const sameFrame = (delta: number) => grids.every((step) => headingOnStep(delta, step));
   const out: number[] = [];
   for (const f of facings) {
     const h = planHeadingDeg(f);
-    if (h === null || headingOnSteps(h, steps) || headingOnSteps((((h - frame) % 360) + 360) % 360, steps)) continue;
-    if (out.some((o) => headingOnSteps((((h - o) % 360) + 360) % 360, steps))) continue;
+    if (h === null || sameFrame(h) || sameFrame(h - frame)) continue;
+    if (out.some((o) => sameFrame(h - o))) continue;
     out.push(h);
   }
   return out;
@@ -172,11 +176,13 @@ function nearestStepHeading(deg: number, steps: readonly number[]): number {
   return Number.isNaN(best) ? deg : best;
 }
 
+function headingOnStep(deg: number, step: number): boolean {
+  const off = ((deg % step) + step) % step;
+  return off < 0.01 || off > step - 0.01;
+}
+
 function headingOnSteps(deg: number, steps: readonly number[]): boolean {
-  return steps.some((step) => {
-    const off = ((deg % step) + step) % step;
-    return off < 0.01 || off > step - 0.01;
-  });
+  return steps.some((step) => headingOnStep(deg, step));
 }
 
 /**
@@ -209,7 +215,7 @@ export function planHeadingOk(domain: RunDomain, d: RunPoint, angles: readonly n
   const steps = planStepsFor(angles);
   const frame = Number.isFinite(workFrameDeg) ? normalizeWorkingAngleDeg(workFrameDeg) : 0;
   const relDeg = (((deg - frame) % 360) + 360) % 360;
-  return headingOnSteps(relDeg, steps) || (Math.abs(frame) > 1e-6 && headingOnSteps(deg, steps)) || onAnyFrame(deg, steps, joinedDeg);
+  return headingOnSteps(relDeg, steps) || (Math.abs(frame) > 1e-6 && headingOnSteps(deg, steps)) || (domain === "pipe" && onAnyFrame(deg, steps, joinedDeg));
 }
 
 /** The elbow angle for a turn of `turn` degrees at point `at`, or the reason no elbow makes it. `angles`: a pipe's turns (45° and 90° when absent). */

@@ -9,7 +9,7 @@ import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyO
 import { branchFitMessage, riserBranchFitTarget, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { isBranchTakeoff, orphanedFittingReason } from "./topology";
 import { onItsSide } from "./orientation";
-import { joinedFramesDeg, planHeadingOk } from "./route-angles";
+import { joinedFramesDeg, planHeadingDeg, planHeadingOk } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
 import { isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { isPitchedOrLevel } from "./pipe/gravity";
@@ -179,23 +179,34 @@ function foldsBack(seg: RunSegment, port: string, other: BimElement, link: PortR
 /**
  * The facings of what a straight piece joins at its two ends, in model axes: a part's connector, the other
  * openings of the fitting there (or, for a takeoff with one opening, the trunk it sits on), or the straight
- * piece it meets end to end. Local: reads only what the piece links to (and a takeoff's trunk).
+ * piece it meets end to end. A plumb offset has no heading, so follow it to the next facing.
+ * Stop at a branch rather than borrowing a frame from a different run.
  */
 function joinedFacings(elements: Elements, el: RunSegment): { x: number; y: number; z: number }[] {
   const out: { x: number; y: number; z: number }[] = [];
-  for (const link of [el.links.start, el.links.end]) {
-    if (!link) continue;
+  const pending = [el.links.start, el.links.end];
+  const seen = new Set([el.id]);
+  while (pending.length) {
+    const link = pending.pop();
+    if (!link || seen.has(link.elementId)) continue;
+    seen.add(link.elementId);
     const other = elements[link.elementId];
     if (other?.kind === "part") {
       const type = elements[other.typeId];
       const w = type?.kind === "part_type" ? partConnector(other, type, link.port) : null;
       if (w) out.push(w.direction);
     } else if (other?.kind === "run_fitting") {
-      for (const p of other.ports) if (p.id !== link.port) out.push(p.direction);
+      for (const p of other.ports) {
+        if (p.id === link.port) continue;
+        if (planHeadingDeg(p.direction) !== null) out.push(p.direction);
+        else if (other.ports.length === 2) pending.push(p.link);
+      }
       const host = other.host ? elements[other.host.segmentId] : undefined;
       if (host?.kind === "run_segment") out.push(segmentAxis(host));
     } else if (other?.kind === "run_segment") {
-      out.push(segmentAxis(other));
+      const axis = segmentAxis(other);
+      if (planHeadingDeg(axis) !== null) out.push(axis);
+      else if (link.port === "start" || link.port === "end") pending.push(other.links[link.port === "start" ? "end" : "start"]);
     }
   }
   return out;

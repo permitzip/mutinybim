@@ -43,6 +43,13 @@ const mm = (m: { kind: string; value: number }) => units.in_(m as Parameters<typ
 describe("parts.connectorAt and parts.placement", () => {
   beforeAll(() => installFirstPartyAddOns());
 
+  it("reports a connector rounded to east as 0°", async () => {
+    const out = await run((ctx) => {
+      ctx.report("heading", parts.connectorAt(ctx, placeUnit(ctx, 359.9999999), "cd").headingDeg);
+    });
+    expect(out.report?.find((r) => r.label === "heading")?.value).toBe(0);
+  });
+
   it("reads a turned part's connector where it is and the way it faces, with the part's base height", async () => {
     const rot = 30;
     const out = await run((ctx) => {

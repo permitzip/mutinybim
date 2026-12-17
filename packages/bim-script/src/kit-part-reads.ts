@@ -1,4 +1,4 @@
-import { levelElevationOf, partConnector, resolveConnectors, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { levelElevationOf, partConnector, planHeadingDeg, resolveConnectors, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onWorking } from "./working";
@@ -114,9 +114,10 @@ export function partConnectorAt(ctx: ScriptContext, partId: string, connectorId:
     const level = levelElevationOf(model.elements, part.levelId);
     const c = w.connector;
     const plan = Math.hypot(w.direction.x, w.direction.y);
-    const headingDeg = plan < 1e-6 ? null : Math.round(((((Math.atan2(w.direction.y, w.direction.x) * 180) / Math.PI) + 360) % 360) * 1e6) / 1e6;
+    const heading = planHeadingDeg(w.direction);
+    const headingDeg = heading === null ? null : (Math.round(heading * 1e6) / 1e6) % 360;
     const a = (part.rotationDeg * Math.PI) / 180;
-    const fwd = plan < 1e-6 ? { x: Math.cos(a), y: Math.sin(a) } : { x: w.direction.x / plan, y: w.direction.y / plan };
+    const fwd = heading === null ? { x: Math.cos(a), y: Math.sin(a) } : { x: w.direction.x / plan, y: w.direction.y / plan };
     const size: PartConnectorRead["size"] =
       c.shape === "round" && c.diameter !== undefined ? { shape: "round", diameter: mmOf(c.diameter) }
         : c.shape === "rect" && c.width !== undefined && c.height !== undefined ? { shape: "rect", width: mmOf(c.width), height: mmOf(c.height) }

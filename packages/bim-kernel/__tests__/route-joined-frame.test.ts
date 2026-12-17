@@ -80,7 +80,7 @@ function squareToUnit(rotationDeg: number, legs: readonly [number, number][]): {
   return legs.map(([ahead, left]) => ({ x: out.x + ahead * f.x + left * l.x, y: out.y + ahead * f.y + left * l.y }));
 }
 
-const route = (points: readonly { x: number; y: number }[], extra: Partial<Extract<Command, { type: "route_run" }>> = {}): Command =>
+const route = (points: readonly { x: number; y: number; elevationMm?: number }[], extra: Partial<Extract<Command, { type: "route_run" }>> = {}): Command =>
   ({ type: "route_run", idPrefix: "p", levelId: "L1", domain: "pipe", size: PIPE, system: CW, from: { kind: "part", partId: "unit-1", connectorId: "out" }, points, ...extra }) as Command;
 
 describe("pipe legs square to what the run joins", () => {
@@ -155,6 +155,23 @@ describe("pipe legs square to what the run joins", () => {
     const res = attempt(m, { type: "route_run", idPrefix: "c", levelId: "L1", domain: "pipe", size: PIPE, system: CW, from: { kind: "run_end", elementId: seg.id, port: "end" }, points: more } as Command);
     if (!res.ok) throw new Error(res.message);
     expect(validateModel(res.model)).toEqual([]);
+  });
+
+  it("keeps the joined frame through a vertical offset and validates its open tail", () => {
+    const m = unitModel(6);
+    const [a, b] = squareToUnit(6, [[4 * FT, 0], [4 * FT, 5 * FT]]);
+    const res = attempt(m, route([a!, { ...a!, elevationMm: 2000 }, { ...b!, elevationMm: 2000 }]));
+    if (!res.ok) throw new Error(res.message);
+    expect(validateModel(res.model)).toEqual([]);
+  });
+
+  it("a 22.5° connector can turn by a catalogued 60° without losing its frame", () => {
+    const turns = [22.5, 45, 60, 90];
+    const f = 22.5 * RAD;
+    const frames = joinedFramesDeg([{ x: Math.cos(f), y: Math.sin(f) }], turns);
+    const leg = { x: Math.cos(f + 60 * RAD), y: Math.sin(f + 60 * RAD), z: 0 };
+    expect(planHeadingOk("pipe", leg, turns, 0, frames)).toBe(true);
+    expect(planHeadingOk("pipe", leg, turns)).toBe(false);
   });
 
   it("a model-aligned unit routes and reads exactly as before", () => {
