@@ -181,6 +181,7 @@ import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffShe
 import { showcaseCrossBusLineup } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
+import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
@@ -237,6 +238,7 @@ const STANDALONE_AIR_SYSTEMS = [
   AIRFLOW_SYSTEM,
   NECK_SWAP_SYSTEM,
   TYPICAL_FLOOR_SYSTEM,
+  REJOIN_SYSTEM,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -3740,6 +3742,7 @@ function buildShowcase(modelId: string): ModelState {
           filters: [
             ...AIR_DEVICE_SCHEDULE.filters,
             { path: "group_id", op: "not_equals", value: TYPICAL_FLOOR_GROUP },
+            { path: "group_id", op: "not_equals", value: REJOIN_GROUP },
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
           ],
@@ -7502,6 +7505,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTypicalFloorUnit(m));
   m = runCmds(m, showcaseTypicalFloorCopy(m));
   m = runCmds(m, showcaseTypicalFloorSheet(m));
+  // M-207 (#1372): unit 1A copied to Level 2 and rejoined to the air handler already standing there.
+  m = runCmds(m, showcaseTypicalFloorRejoinUnit(m));
+  m = runCmds(m, showcaseTypicalFloorRejoinCopy(m));
+  m = runCmds(m, showcaseTypicalFloorRejoinSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
