@@ -606,6 +606,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(tap).toBeDefined();
   }, 120_000);
 
+  it("stack-schedule on Showcase: each stack's DFU once, building stories only (#1289, #1290, #1291)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["stack-schedule"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    const stacks = r.report?.find((x) => x.label === "Stacks")?.value as { system: string; levels: string; floors: string; dfu: string; pieces: number }[] | undefined;
+    if (!stacks) throw new Error("Expected the stack rows");
+    // The Level 1 sanitary stack prints its own 17 DFU; no range reaches the L1 Ceiling or Roof datums.
+    expect(stacks).toContainEqual(expect.objectContaining({ system: "Sanitary", levels: "Level 1", floors: "1", dfu: "17.0 DFU" }));
+    expect(stacks.some((s) => /Ceiling|Roof/.test(s.levels))).toBe(false);
+    expect(r.report?.find((x) => x.label === "DFU total, each stack once")?.value).toBe("19.0 DFU");
+    expect(r.report?.find((x) => x.label === "Datum levels (not floors)")?.value).toEqual(["L1 Ceiling", "Roof"]);
+    expect(r.model.elements["sched-stack-dfu"]).toMatchObject({ kind: "view", viewType: "schedule" });
+  }, 120_000);
+
   it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {
     const r = await run("riser-trap-arm");
     const value = r.report?.find((x) => x.label === "riser-trap-arm")?.value as { tee: { label: string } | null; wasteHeightMm: number; teeHeightMm: number; fallIn: number } | undefined;
@@ -672,6 +684,25 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value.opposedTakeoffWarnings).toBe(1);
     expect(value.messages?.[0]).toMatch(/^Opposed takeoffs 0'-0" apart on .*12"x8" exhaust air duct/);
     expect(r.label).toBe(`Shaft riser: unit 1 north and unit 2 south at 8'-6"; 1 opposed-takeoff warning(s) on the level main`);
+  }, 120_000);
+
+  it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275)", async () => {
+    const r = await run("copy-to-typical-floors");
+    const levelOf = (id: string) => field<string>(r.model.elements[id], "levelId");
+    // 13 elements per floor: 2 diffusers, the trunk's 2 segments and 2 fittings, the branch's 3 segments and 3 fittings (its tap included), the soffit.
+    for (const [token, level] of [["2b", "Level 2"], ["3b", "Level 3"]] as const) {
+      const ids = Object.keys(r.model.elements).filter((id) => id.includes(`-${token}-`));
+      expect(ids).toHaveLength(13);
+      const levelId = ofKind(r.model, "level").find((l) => field<string>(l, "name") === level)?.id;
+      expect(new Set(ids.map(levelOf))).toEqual(new Set([levelId]));
+      expect(field<{ segmentId: string }>(r.model.elements[`sa-${token}-br-f3`], "host")?.segmentId).toBe(`sa-${token}-trunk-s1`);
+      expect(field<{ neck: { elementId: string } }>(r.model.elements[`sd-${token}-1`], "links")?.neck.elementId).toBe(`sa-${token}-trunk-f2`);
+      expect(field<{ start?: unknown }>(r.model.elements[`sa-${token}-trunk-s1`], "links")?.start).toBeUndefined();
+      expect(field<number>(r.model.elements[`soffit-${token}-1`], "heightMm")).toBeCloseTo(9 * 304.8, 3);
+    }
+    expect(field<string>(r.model.elements["sd-2b-1"], "mark")).toBe("2B-SD-1");
+    expect(field<{ end: { elementId: string } }>(r.model.elements["sa-main-s1"], "links")?.end.elementId).toBe("sa-1b-trunk-s1");
+    expect(r.label).toBe("Copied 13 elements of unit 1B from Level 1 to Level 2 and Level 3; 2 open ends where the unit meets the shared main");
   }, 120_000);
 
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {
