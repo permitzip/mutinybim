@@ -11,6 +11,11 @@ describe("Showcase mechanical schedules fit on the printed sheets", () => {
     it(`M-301 keeps the full loads summary above the coil schedule and both clear of ventilation in ${units}`, () => {
       // Use the expanded tables on the PDF scene, including wrapped rows and footnotes.
       const scene = buildSheetSceneFor(model, "sheet-m301", { projectName: "Showcase" });
+      if (units === "metric") {
+        const printed = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ");
+        for (const symbol of ["(kW)", "(m²)", "(L/s)", "(g/kg)", "(kJ/kg)"]) expect(printed).toContain(symbol);
+        expect(printed).not.toMatch(/\((?:KW|M²|L\/S|G\/KG|KJ\/KG)\)/);
+      }
       const loads = scene.itemBounds?.["blk-m301-loads"];
       const coil = scene.itemBounds?.["blk-m301-psych"];
       const vent = scene.itemBounds?.["blk-m301-vent"];
