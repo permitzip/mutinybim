@@ -33,7 +33,7 @@ export interface PackParameter {
   /** Its IFC 4.3 home (a `Pset_*Common` property, or the pack's own set). */
   readonly ifc?: ParameterIfc;
   /**
-   * A service load quantity (`"load.cfm"`) this parameter carries for a part
+   * A service load quantity (`"load.<name>"`, a service's first quantity) this parameter carries for a part
    * whose connector declares no flow of its own: a run's flow and a part's
    * schedule read it the way they read a connector's `flow`
    * (`packConnectorLoad`). Leave it out for parameters that aren't a load.
@@ -126,7 +126,7 @@ export function packParametersCarrying(quantity: string, set: PackSet = activePa
 
 /**
  * The load a part keeps in a pack parameter that carries `quantity` (a
- * service's first quantity, `"load.cfm"`), or null when it keeps none. A
+ * service's first quantity, `"load.<name>"`), or null when it keeps none. A
  * connector's own declared `flow` comes first; callers ask this only for a
  * connector that declares none.
  */
