@@ -1,9 +1,9 @@
-import { loadPointLoad, runEndOf, feetText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { loadPointLoad, runEndOf, heightText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
 import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
 import { pipeSystemReportOf, type PipeSystemReport } from "../routing/pipe/hydraulics";
-import type { MepSystem, PartInstance, PartTypeDefinition, RunFitting, RunPoint, RunSegment, BimElement, ElementId, DiagramEdge, DiagramNode, DiagramPipe, DiagramPipeRole } from "@permitzip/bim-kernel";
+import type { UnitSystem, MepSystem, PartInstance, PartTypeDefinition, RunFitting, RunPoint, RunSegment, BimElement, ElementId, DiagramEdge, DiagramNode, DiagramPipe, DiagramPipeRole } from "@permitzip/bim-kernel";
 
 /** Semantic device classification propagated from model part types / fitting families to diagram renderers. */
 export type PlumbingDeviceKind =
@@ -573,7 +573,7 @@ function rootEntry(elements: Elements, seg: RunSegment, top: boolean): "start" |
  * floor before its riser joins them is several pieces. The system's entry run
  * first, then the others by their lowest id.
  */
-export function plumbingTrees(elements: Elements, system: MepSystem, hidden: ReadonlySet<string> = new Set()): PipingTree[] {
+export function plumbingTrees(elements: Elements, system: MepSystem, hidden: ReadonlySet<string> = new Set(), units: UnitSystem = "imperial"): PipingTree[] {
   const members: ElementId[] = [];
   for (const el of elementsOfKind(elements, "run_segment", "run_fitting")) if (el.systemId === system.id) members.push(el.id);
   members.sort(cmp);
@@ -583,14 +583,14 @@ export function plumbingTrees(elements: Elements, system: MepSystem, hidden: Rea
   const out: PipingTree[] = [];
   for (const anchor of anchors) {
     if (covered.has(anchor)) continue;
-    const tree = plumbingTree(elements, system, hidden, anchor, covered, ids);
+    const tree = plumbingTree(elements, system, hidden, anchor, covered, ids, units);
     if (tree) out.push(tree);
     covered.add(anchor);
   }
   return out;
 }
 
-function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet<string>, anchor: ElementId, covered: Set<string>, seenIds: Set<string>): PipingTree | null {
+function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet<string>, anchor: ElementId, covered: Set<string>, seenIds: Set<string>, units: UnitSystem): PipingTree | null {
   const report = pipeSystemReportOf(elements, system.id, {}, anchor);
   if (!report) return null;
   const nodes = component(elements, anchor);
@@ -640,16 +640,18 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
     }
     const sloped = drain ? piece.segments.find((s) => Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y) > 1 && slopeInPerFt(s) > 0.001) : undefined;
     const entry = piece.entry;
-    const invert = drain && entry && first.size.shape === "pipe" ? feetText((runHeightMm(elements, first.levelId, entry.z) - pipeDims(first.size).idMm / 2) / FT) : undefined;
+    const invert = drain && entry && first.size.shape === "pipe" ? heightText(runHeightMm(elements, first.levelId, entry.z) - pipeDims(first.size).idMm / 2, units) : undefined;
     const round = Math.round(load * 100) / 100;
     return {
       linkId: first.id,
       device: "none",
-      label: nominalSizeText(first.size),
+      label: nominalSizeText(first.size, units),
+      ...(first.size.shape === "pipe" ? { nominalMm: first.size.nominalMm } : {}),
       elementIds: ids,
       lengthFt: Math.max(1, Math.round(lengthMm / FT)),
+      lengthMm,
       ...(round > 0 && unit ? { load: `${round.toLocaleString("en-US")} ${unit}` } : {}),
-      ...(sloped ? { slope: slopeText(slopeInPerFt(sloped)) } : {}),
+      ...(sloped ? { slope: slopeText(slopeInPerFt(sloped), units), slopeInPerFt: slopeInPerFt(sloped) } : {}),
       ...(invert ? { invert: `INV ${invert}` } : {}),
       ...(rise > run ? { vertical: true } : {}),
     };
@@ -842,7 +844,9 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
     if (!el || hidden.has(el.id)) return [];
     const where = el.kind === "run_fitting" ? abs3(elements, el.levelId, el.position) : el.kind === "run_segment" ? abs3(elements, el.levelId, el.start) : undefined;
     const levelId = el.kind === "run_fitting" || el.kind === "run_segment" || el.kind === "part" ? el.levelId : null;
-    const name = el.kind === "run_fitting" ? el.label : el.kind === "part" ? partName(elements, el.id) : "BRANCH";
+    // A pipe reached straight from a fitting (the second arm of a double sanitary tee or double wye) is named by that fitting.
+    const from = elements[idOf(at)];
+    const name = el.kind === "run_fitting" ? el.label : el.kind === "part" ? partName(elements, el.id) : el.kind === "run_segment" && from?.kind === "run_fitting" ? from.label : "BRANCH";
     if (el.kind === "part") return line(k, at, null);
     if (el.kind === "load_point") {
       // A load point on a run end stands for what is connected there (a typical unit): a terminal at that end, named by its mark.

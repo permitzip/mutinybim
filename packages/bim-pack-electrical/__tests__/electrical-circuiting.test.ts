@@ -251,6 +251,19 @@ describe("feeder types", () => {
     expect(engine.report(b.head, "h1")?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
   });
 
+  it("draws the active transformer primary and secondary feeders even with older electrical fields", () => {
+    const b = referenceDistribution();
+    withUpgradePolicy(() => true, () => {
+      b.ok({ type: "edit_service_link", linkId: "f-t1", design: { electrical: { feederType: "PRI", ratingA: 125, lengthFt: 50 } } });
+      b.ok({ type: "edit_service_link", linkId: "f-l1", design: { electrical: { feederType: "SEC", ratingA: 200, lengthFt: 15 } } });
+    });
+    const graph = electricalDiagramGraph(b.head.elements, { detail: "full" });
+    const transformer = graph.roots.find(r => r.id === "mdp")?.children.find(c => c.id === "t1");
+    expect(transformer?.feed).toMatchObject({ typeMark: "PRI", deviceLabel: "125A/3P", lengthFt: 50 });
+    expect(transformer?.children.find(c => c.id === "l1")?.feed).toMatchObject({ typeMark: "SEC", device: "breaker", deviceLabel: "200A/3P", lengthFt: 15 });
+    expect(graph.warnings).toContainEqual(expect.objectContaining({ elementId: "l1", kind: "bus_above_feeding_breaker" }));
+  });
+
   it("refreshes load and supply caches when the active feeder type changes over a stale legacy mark", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });
@@ -482,8 +495,8 @@ describe("batches are one edit", () => {
 
 describe("built-in electrical parts", () => {
   const types = [
-    "builtin:panelboard-225-mcb@1",
-    "builtin:panelboard-125-208-1ph@1",
+    "builtin:panelboard-225-mcb@2",
+    "builtin:panelboard-125-208-1ph@2",
     "builtin:switchboard-sections-1600-480@1",
     "builtin:transformer-45kva@1",
     "builtin:transformer-112_5kva@1",
@@ -523,7 +536,7 @@ describe("built-in electrical parts", () => {
     placeBuiltin(b, "ats", "builtin:ats-400-480@1", { panel_name: "ATS-1" });
     placeBuiltin(b, "ds", "builtin:disconnect-fused-60-480@1", { panel_name: "DS-1" });
     placeBuiltin(b, "ct", "builtin:ct-cabinet-meter-800-480@1", { panel_name: "CT-1" });
-    placeBuiltin(b, "unit", "builtin:panelboard-125-208-1ph@1", { panel_name: "A101" });
+    placeBuiltin(b, "unit", "builtin:panelboard-125-208-1ph@2", { panel_name: "A101" });
     placeBuiltin(b, "swbd", "builtin:switchboard-sections-1600-480@1", { panel_name: "MSB" });
     const info = (id: string) => {
       const el = b.el(id);
@@ -539,11 +552,26 @@ describe("built-in electrical parts", () => {
     expect(swbd.kind === "part" && b.head.elements[swbd.typeId]?.kind === "part_type").toBe(true);
   });
 
+  it("formats each transfer switch feeder from its own active design", () => {
+    const b = referenceDistribution();
+    placeBuiltin(b, "gen", "builtin:generator-150kw-480@1", { panel_name: "GEN-1" });
+    placeBuiltin(b, "ats", "builtin:ats-400-480@1", { panel_name: "ATS-1" });
+    b.ok({ type: "create_service_link", linkId: "normal", sourceId: "mdp", members: [{ elementId: "ats", connector: "normal" }], electrical: { ratingA: 400, conductors: { sets: 1, phaseSize: "500", material: "cu" } } });
+    b.ok({ type: "create_service_link", linkId: "backup", sourceId: "gen", members: [{ elementId: "ats", connector: "emergency" }] });
+    const node = () => electricalDiagramGraph(b.head.elements, { detail: "full" }).roots.find((r) => r.id === "mdp")?.children.find((c) => c.id === "ats");
+    expect(node()?.emergency?.feed).toEqual({ linkId: "backup", device: "none" });
+    withUpgradePolicy(() => true, () => {
+      b.ok({ type: "edit_service_link", linkId: "backup", design: { electrical: { feederType: "ALT", ratingA: 225, lengthFt: 15, conductors: F225.conductors } } });
+    });
+    expect(node()?.feed).toMatchObject({ linkId: "normal", deviceLabel: "400A/3P", conductors: "3#500 CU" });
+    expect(node()?.emergency?.feed).toMatchObject({ linkId: "backup", typeMark: "ALT", lengthFt: 15, deviceLabel: "225A/3P", conductors: "4#4/0 CU, 1#4 G" });
+  });
+
   it("a generator feeds a transfer switch's emergency side and sees the load behind it; the normal side carries it upstream", () => {
     const b = referenceDistribution();
     placeBuiltin(b, "gen", "builtin:generator-150kw-480@1", { panel_name: "GEN-1" });
     placeBuiltin(b, "ats", "builtin:ats-400-480@1", { panel_name: "ATS-1" });
-    placeBuiltin(b, "eq", "builtin:panelboard-225-480-mcb@1", { panel_name: "EH1" });
+    placeBuiltin(b, "eq", "builtin:panelboard-225-480-mcb@2", { panel_name: "EH1" });
     b.ok({ type: "create_service_link", linkId: "f-ats-n", sourceId: "mdp", members: [{ elementId: "ats", connector: "normal" }], electrical: { ratingA: 400 } });
     b.ok({ type: "create_service_link", linkId: "f-ats-e", sourceId: "gen", members: [{ elementId: "ats", connector: "emergency" }] });
     b.ok({ type: "create_service_link", linkId: "f-eh1", sourceId: "ats", members: [{ elementId: "eq" }] });

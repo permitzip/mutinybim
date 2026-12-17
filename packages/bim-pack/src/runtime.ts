@@ -12,19 +12,27 @@
 export { PACK_CONTRACT_VERSION, RESERVED_PACK_NAMESPACES, PackDefinitionError, contribute, defineExtensionPoint, definePack, satisfies, type Contribution, type ErasedContribution, type ExtensionPoint, type Pack, type PackManifest, type PackRequirement, BUILTIN_PACK_SET, PackSet, PackSetError, resolvePackPins, type PackPin, type PackSetOptions, type PointContributor, activePackSet, bindModelPacks, modelPackSet, unbindModelPacks, withModelPacks, withPackSet, type FirstPartyPackId, AGENT_TOOL_POINT, agentToolNameProblem, type AgentToolDescriptor, type AgentToolTarget, type JsonSchemaObject, PACK_READ_POINT, type PackReadDef, type PackReadScope, WHOLE_MODEL_READ_SCOPE, COMMAND_BUILDER_POINT, FIRST_PARTY_TOOL_PREFIX, HOST_RESERVED_TOOL_INPUT_KEYS, isPackRefusal, reservedToolInputProblem, type BuiltCommand, type CommandBuilderDef, type PackRefusal, FIRST_PARTY_PACK_IDS, FIRST_PARTY_MANIFESTS, ELECTRICAL_MANIFEST, PLUMBING_GAS_MANIFEST, MECHANICAL_MANIFEST, FIRE_PROTECTION_MANIFEST, firstPartyStoredOwner, firstPartyPackName, installFirstPartyPacks, installedFirstPartyPacks, keepsBareIds, packNotLoadedMessage } from "@permitzip/bim-kernel/packs";
 
 // Round 6 (contract 1.3.0): the points our trades plug in at, so any trade can.
-export { COMMAND_POINT, type PackCommand, type PackCommandDef, type KernelCommand, OUTDOOR_AIR_READER_POINT, type VentilationReader, PRESSURE_TARGET_POINT, type PressureTargetRow, type PressureTargetSource, DRAWN_SOURCE_POINT, type DrawnSourceRow, type DrawnSourceCheck, NETWORK_COUPLING_POINT, type NetworkCouplingDef, type CouplingCarry, FIELD_PROVIDER_POINT, FIELD_PROVIDER_DEFAULT_RANK, type FieldProviderRow, type FieldProvider, DIAGRAM_GRAPH_POINT, type DiagramGraphDef, type DiagramGraph, type DiagramNode, BLOCK_HOP_POINT, BLOCK_DEPENDENCY_POINT, type BlockHopDef, type BlockDependencyDef, FORM_SCHEDULE_POINT, type FormScheduleDef, type FormScheduleViewName, FIELD_RESOLVER_POINT, type FieldResolverDef, type FieldPathInfo, type ResolvedField, type FieldOptions, TAG_STYLE_PRESET_POINT, type TagStylePresetRow, type TagStylePreset, TAG_FIELD_ALIAS_POINT, type TagFieldAliasRow, POSITION_POLICY_POINT, type PositionPolicyDef, BLOCK_TABLE_POINT, type BlockTableDef, type EvaluatedForm, type FormScheduleDefinition, type ExecuteResult, type CommandContext } from "@permitzip/bim-kernel";
+export { COMMAND_POINT, type PackCommand, type PackCommandDef, type KernelCommand, OUTDOOR_AIR_READER_POINT, type VentilationReader, PRESSURE_TARGET_POINT, type PressureTargetRow, type PressureTargetSource, DRAWN_SOURCE_POINT, type DrawnSourceRow, type DrawnSourceCheck, NETWORK_COUPLING_POINT, type NetworkCouplingDef, type CouplingCarry, FIELD_PROVIDER_POINT, FIELD_PROVIDER_DEFAULT_RANK, type FieldProviderRow, type FieldProvider, DIAGRAM_GRAPH_POINT, type DiagramGraphDef, type DiagramGraph, type DiagramNode, BLOCK_HOP_POINT, BLOCK_DEPENDENCY_POINT, type BlockHopDef, type BlockDependencyDef, FORM_SCHEDULE_POINT, type FormScheduleDef, type FormScheduleViewName, FIELD_RESOLVER_POINT, type FieldResolverDef, type FieldPathInfo, type ResolvedField, type FieldOptions, TAG_STYLE_PRESET_POINT, type TagStylePresetRow, type TagStylePreset, TAG_FIELD_ALIAS_POINT, type TagFieldAliasRow, POSITION_POLICY_POINT, type PositionPolicyDef, BLOCK_TABLE_POINT, type BlockTableDef, type BlockTableModel, tableUnits, type EvaluatedForm, type FormScheduleDefinition, type ExecuteResult, type CommandContext } from "@permitzip/bim-kernel";
 export { PART_TYPE_POINT, type BuiltinPartTypeRow, type LibraryEntry, type PackCommandTypes, type TypedPackCommand } from "@permitzip/bim-kernel";
 export { PREVIEW_CALC_POINT, SOURCE_SUPPLY_POINT, type SourceSupply, type SourceSupplyRow } from "@permitzip/bim-calc";
 
 // Kernel points and the types their items need.
 export {
   CLASS_POINT,
+  partRecognitionCondition,
   SERVICE_POINT,
   NETWORK_ADAPTER_POINT,
   DERIVED_ZONE_RULE_POINT,
   ZONE_PURPOSE_POINT,
   FACET_POINT,
   SYMBOL_POINT,
+  COMPONENT_FORM_POINT,
+  type ComponentFormDef,
+  type ComponentOptionDef,
+  type ComponentOptions,
+  type ComponentDraft,
+  type ComponentLabel,
+  type ComponentSize,
   PARAMETER_SET_POINT,
   PIPE_MATERIAL_POINT,
   type PipeMaterialRow,
@@ -122,6 +130,10 @@ export { type QuestionForward, questionForwards, questionAddresseePeople, QUESTI
 
 // Lint.
 export { LINT_RULE_POINT, type RuleContext, type RuleDef, type RuleScope, type Finding, type Severity } from "@permitzip/bim-lint";
+// A rule's parameters in force (declared defaults, then the settings over them), for a rule that reads a sibling rule's settings (`RuleDef.limits`).
+export { effectiveRuleParams } from "@permitzip/bim-lint";
+// Lint geometry an add-on rule measures with: a body's convex pieces, the separating-axis overlap, and a member's oriented box.
+export { penetration, distance, growAabb, memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type Aabb, type Convex, type P3, type BodyRecord, type MemberFrame, type MemberRanges, type MemberAxis } from "@permitzip/bim-lint";
 
 // Calcs and code editions.
 export { CALC_POINT, CODE_EDITION_POINT, defineCalc, isCalcUnit, type CalcUnit, type CalcValue, type RunRequest, type RunResult, type CalcContext, type CalcOutput, type CalcPlugin, type CodeEdition, type CodeFamilyDef, type CodeRequest, type CodeResolution, type RegisteredCalc } from "@permitzip/bim-calc";

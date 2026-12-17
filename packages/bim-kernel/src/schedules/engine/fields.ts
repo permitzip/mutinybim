@@ -1,4 +1,4 @@
-import { PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
+import { parameterUnit, PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { PARAM_NAME } from "../../part-dim";
 import { paramUnitBinding, paramValue, type ParamDef } from "../../parts";
 import type { FieldDef, FieldValue, Registry, RelationshipDef } from "../../registry/types";
@@ -49,6 +49,10 @@ export interface PathReader {
   readonly many: boolean;
   /** Depends on model state no read set captures (v1 live electrical fields): every change re-reads it. */
   readonly coarse: boolean;
+  /** The registry field's own rule for adding values across rows (`FieldDef.aggregation`); absent: the kind's. */
+  readonly aggregation?: FieldDef["aggregation"];
+  /** The record an element's value belongs to (`FieldDef.sharedBy`): totals fold it once per key. Own fields only. */
+  sharedBy?(el: BimElement, elements: Elements): string | null;
   read(el: BimElement, elements: Elements, reads: string[]): CellValue;
   /** The final field read straight off an element already reached through the steps. */
   readAt(el: BimElement, elements: Elements, reads: string[]): CellValue;
@@ -113,17 +117,20 @@ export function resolveStep(step: RelationshipDef, from: readonly BimElement[], 
   return out;
 }
 
-function registryReader(registry: Registry, classId: string, path: string): PathReader | null {
+function registryReader(registry: Registry, classId: string, path: string, unitSystem: "imperial" | "metric" | undefined): PathReader | null {
   const d = registry.describePath(classId, path);
   if (!d.ok || !d.field.read) return null;
   const field = d.field;
   const read = field.read;
   if (!read) return null;
+  const units = unitSystem === undefined ? {} : { unitSystem };
   const type: FieldType = d.steps.length === 0 ? registryType(field) : { ...withoutTarget(registryType(field)), writer: null, lockedReason: `Read through ${d.steps.map((s) => s.label.toLowerCase()).join(" › ")}`, sourceRef: path };
   return {
     type,
     steps: d.steps,
     ...(field.deps ? { deps: field.deps } : {}),
+    ...(field.aggregation ? { aggregation: field.aggregation } : {}),
+    ...(field.sharedBy && d.steps.length === 0 ? { sharedBy: (el: BimElement, elements: Elements) => field.sharedBy?.(el, { elements, ...units }) ?? null } : {}),
     many: d.many,
     coarse: false,
     read(el, elements, reads) {
@@ -133,13 +140,13 @@ function registryReader(registry: Registry, classId: string, path: string): Path
       let at: BimElement[] = [el];
       for (const step of d.steps) at = resolveStep(step, at, elements, reads);
       const first = at[0];
-      return first === undefined ? null : registryCell(read(first, { elements }), type);
+      return first === undefined ? null : registryCell(read(first, { elements, ...units }), type);
     },
     readAt(el, elements, reads) {
       reads.push(el.id);
       const t = typeIdOf(el);
       if (t) reads.push(t);
-      return registryCell(read(el, { elements }), type);
+      return registryCell(read(el, { elements, ...units }), type);
     },
   };
 }
@@ -162,7 +169,7 @@ function paramUnitSignature(def: ParamDef): string | null {
   if (def.kind === "angle") return "angle:deg";
   if (def.kind === "number") {
     if (def.unit === undefined) return null;
-    const binding = paramUnitBinding(def.unit) ?? PARAM_UNIT_BINDINGS.none;
+    const binding = paramUnitBinding(parameterUnit(def)) ?? PARAM_UNIT_BINDINGS.none;
     return `${binding.kind}:${binding.unit}`;
   }
   return def.kind;
@@ -206,7 +213,7 @@ function paramTypeOf(def: ParamDef, scope: "instance" | "type"): FieldType {
   if (def.kind === "length") return { valueType: "quantity", kind: "length", unit: "mm", label, writer };
   if (def.kind === "angle") return { valueType: "quantity", kind: "angle", unit: "deg", label, writer };
   if (def.kind === "number") {
-    const binding = paramUnitBinding(def.unit) ?? PARAM_UNIT_BINDINGS.none;
+    const binding = paramUnitBinding(parameterUnit(def)) ?? PARAM_UNIT_BINDINGS.none;
     return { valueType: "quantity", kind: binding.kind, unit: binding.unit, label, writer };
   }
   if (def.kind === "boolean") return { valueType: "boolean", label, writer };
@@ -368,6 +375,8 @@ export class FieldReaders {
   constructor(
     private readonly registry: Registry,
     private readonly elements: () => Elements,
+    /** The model's units, handed to every field read (`FieldReadContext.unitSystem`). */
+    private readonly unitSystem?: "imperial" | "metric",
   ) {}
 
   private partCategoriesOf(classId: string | null): ReadonlySet<string> | undefined {
@@ -399,7 +408,7 @@ export class FieldReaders {
   get(classId: string | null, path: string): PathReader | null {
     const key = `${classId ?? ""}\u0000${path}`;
     if (this.cache.has(key)) return this.cache.get(key) ?? null;
-    const own = classId ? registryReader(this.registry, classId, path) : null;
+    const own = classId ? registryReader(this.registry, classId, path, this.unitSystem) : null;
     const categories = this.partCategoriesOf(classId);
     const reader = own ?? (this.registryOwns(path) ? null : legacyReader(path, this.elements(), categories)) ?? (classId ? this.parameterField(classId, path) : null);
     this.cache.set(key, reader);
@@ -417,7 +426,7 @@ export class FieldReaders {
     if (path.includes(".")) return null;
     const field = this.registry.fieldsFor(classId).find((f) => f.writer.kind === "parameter" && f.writer.name === path && f.read !== undefined);
     if (!field) return null;
-    const reader = registryReader(this.registry, classId, field.path);
+    const reader = registryReader(this.registry, classId, field.path, this.unitSystem);
     return reader ? { ...reader, type: { ...reader.type, label: path.replace(/_/g, " ").toUpperCase() } } : null;
   }
 

@@ -32,7 +32,7 @@
  *          live 30,000 = 20 psf × 30 × 50 ft; equipment 2,000; total 37,130 lbf.
  */
 import { to } from "@permitzip/bim-units";
-import { CALC_POINT, CLASS_POINT, DERIVED_ZONE_RULE_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PARAMETER_SET_POINT, PackSet, SERVICE_POINT, SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, ZONE_PURPOSE_POINT, adapterForService, bindModelPacks, unbindModelPacks, contribute, definePack, evaluateParameterRates, networkForService, packFieldRegistry, runPackConformance, runPackLint, runPackNetwork, withPackSet } from "@permitzip/bim-pack";
+import { CALC_POINT, CALC_SHEET_POINT, CLASS_POINT, DERIVED_ZONE_RULE_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PARAMETER_SET_POINT, PackSet, SERVICE_POINT, SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, ZONE_PURPOSE_POINT, adapterForService, bindModelPacks, unbindModelPacks, contribute, definePack, evaluateParameterRates, networkForService, packFieldRegistry, runPackConformance, runPackLint, runPackNetwork, withPackSet } from "@permitzip/bim-pack";
 import { installedFirstPartyPacks } from "@permitzip/bim-pack";
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
@@ -111,8 +111,9 @@ describe("c5x the Structural pack goes through the contract", () => {
     expect(addedBy(SPACE_USE_RATE_VALUE_POINT, (r) => r.useId)).toEqual(["office_space", "corridor", "retail_sales", "storage"]);
     expect(addedBy(NETWORK_ADAPTER_POINT, (r) => r.id)).toEqual(["struct.load_path"]);
     expect(addedBy(PARAMETER_SET_POINT, (r) => r.id)).toEqual(["struct.framing"]);
-    expect(addedBy(LINT_RULE_POINT, (r) => r.id)).toEqual(["struct.footing_unsupported"]);
-    expect(addedBy(CALC_POINT, (c) => c.info.id)).toEqual(["struct.simple_beam"]);
+    expect(addedBy(LINT_RULE_POINT, (r) => r.id)).toEqual(["struct.footing_unsupported", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
+    expect(addedBy(CALC_POINT, (c) => c.info.id)).toEqual(["struct.simple_beam", "struct.prestressed_member", "struct.spread_footing", "struct.wall_footing", "struct.rc_column"]);
+    expect(addedBy(CALC_SHEET_POINT, (r) => r.id)).toEqual(["struct.prestressed_member", "struct.spread_footing"]);
     // The beam class is the pack's own since round 14 (first-party, so built-in in a host that installs it); the electrical adapter is still there.
     expect(inPack(() => activeClassRegistry().getClass("struct.beam")?.source)).toBe("provider:pack:struct");
     expect(inPack(() => adapterForService("power"))).not.toBeNull();
@@ -154,7 +155,9 @@ describe("c5x the Structural pack goes through the contract", () => {
   });
 
   it("every class carries the IFC hint the exporter reads", () => {
-    const ifc = Object.fromEntries(STRUCT_CLASSES.map((c) => [c.id, c.ifc ? `${c.ifc.entity}/${c.ifc.predefinedType ?? ""}` : null]));
+    // The precast classes write as their parents' IfcBeam / IfcColumn: a hint of their own would claim every imported IfcBeam BEAM.
+    const ifc = Object.fromEntries(STRUCT_CLASSES.filter((c) => !c.id.endsWith("_precast")).map((c) => [c.id, c.ifc ? `${c.ifc.entity}/${c.ifc.predefinedType ?? ""}` : null]));
+    expect(STRUCT_CLASSES.filter((c) => c.id.endsWith("_precast")).map((c) => c.ifc ?? null)).toEqual([null, null]);
     expect(ifc).toEqual({ "struct.beam_steel": "IfcBeam/BEAM", "struct.column_steel": "IfcColumn/COLUMN", "struct.footing_pad": "IfcFooting/PAD_FOOTING", "struct.roof_deck": "IfcSlab/ROOF", "struct.floor_deck": "IfcSlab/FLOOR" });
   });
 });

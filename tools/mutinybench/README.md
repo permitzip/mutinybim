@@ -13,6 +13,60 @@ with what a person read. **It has no score, no aggregate number and no
 leaderboard, and it gates nothing.** It runs on demand. It is not part of CI,
 and `npm test` runs only its small unit tests.
 
+## Verify requested output files
+
+For a synthetic request with file deliverables, add an `artifact_expectations`
+array to its request line. Each entry selects one path under `workspace` (the
+agent's run folder) or `mutinybim-files` (files written by the local host):
+
+```json
+{
+  "artifact_expectations": [
+    { "from": "workspace", "path": "out/framing.ifc", "format": "ifc", "proof": { "schema": "IFC4", "entities": { "IFCBEAM": 2 } } },
+    { "from": "mutinybim-files", "path": "issued/sheets.pdf", "format": "pdf", "proof": { "pages": 2 } },
+    { "from": "workspace", "path": "overlay.dxf", "format": "dxf", "proof": { "entities": { "LINE": 4 } } },
+    { "from": "workspace", "path": "quantity.xlsx", "format": "xlsx", "proof": { "sheets": 1 } }
+  ]
+}
+```
+
+After the agent and host finish, `summary.json` records only the declared file
+locations, hashes, byte lengths and facts read. `check` evaluates those facts
+beside native model facts and rejects a missing, unreadable or subsequently
+changed file. It cannot retroactively pass a file it never captured. Existing
+requests without this field behave the same. Only exact selected files are
+read, not directory trees or paths outside the run.
+
+Current readers check IFC STEP schema and selected entity counts with web-ifc,
+PDF page count with pdf-lib, DXF text entity counts, or workbook worksheet
+part linkage and CRC. Passing those checks does not prove geometry, drawing
+content, workbook values, dimensional accuracy, or engineering compliance.
+Those need separate request-specific checks. A file check also does not replace
+model invariants such as “nothing else changed.” For file-only requests,
+`require_unchanged_model: true` also requires the same saved revision and
+full model fingerprint. If either model snapshot was unavailable, a valid
+file cannot turn that run into a pass.
+
+`check --requests` never changes what these two checks ask of a run. The
+file checks and `require_unchanged_model` always come from the request line
+the run was started with. If the other set's line declares its own, `check`
+runs them on the same captured bytes and writes them to `checks.json` under
+`recheck`, with ids starting `recheck:`. A recheck does not change the run's
+verdict and cannot answer the run's required checks.
+
+To try the same file request against a model-free writer and the no-op from
+the repository root on Bash:
+
+```bash
+npm run mutinybench -- --requests tools/mutinybench/requests/artifact-example.jsonl --agent artifact-example --agent-command "node \"$PWD/tools/mutinybench/agents/artifact-example.mjs\"" --run-id artifact-smoke
+npm run mutinybench -- check artifact-smoke
+npm run mutinybench -- --requests tools/mutinybench/requests/artifact-example.jsonl --agent noop --run-id artifact-noop
+npm run mutinybench -- check artifact-noop
+```
+
+Both runs must leave the native model unchanged. Only the writer passes the
+artifact check. Neither example requires model-provider credentials.
+
 ## What it does
 
 For each request, and each repetition of it:
@@ -251,6 +305,20 @@ One JSON object per line. `t_ms` is milliseconds since the run started.
   `timed_out`, `exit_nonzero`, `harness_fault`. Plain facts for filtering.
   `runner_down` is true when a script call met the runner's start failure.
   None of them says a run was right or wrong.
+
+## Compare staged feedback without running agents
+
+Run the offline report on the synthetic metadata fixture:
+
+    npm run mutinybench -- feedback-report tools/mutinybench/fixtures/paired-feedback.synthetic.json
+
+This neither starts a model/provider nor reads agent traces, prompts, model files, score rules or holdout sets. It is not a CI or release gate. The fixture numbers are fabricated to check the reporter, not pilot results.
+
+The local input is a single metadata-only JSON file (maximum 4 MB) in the format of the fixture. The plan declares a retained case inventory per severity, exact request and starting-model digests, the pinned external grader and common run context, the two distinct feedback policies, and a named tokenizer/usage basis. Include a separate arm for each planned pair and repeat. Do not copy prompts, held-back rules, grader details or private logs into the JSON. The external operator must establish that both arms really used the recorded inputs and that the separate scoring was not exposed to the agent. The report checks metadata for consistency but does not authenticate execution.
+
+For each arm supply the grader's explicit counts of checked rules, redlines among those checked, and rules not checked. A missing arm, missing grade, changed invariant, missing life-safety coverage, life-safety redline/not-checked outcome, or worse terse outcome suppresses the paired token delta. Raw validated counters remain visible so an adverse run does not disappear. No improvement is inferred across the whole study from the subset with comparable outcomes.
+
+Optional agent usage may include a complete disjoint breakdown under token_breakdown, with freshInput, cacheRead, cacheWrite and output, all nonnegative whole numbers. Report the tokenizer/provider counter basis in the study plan and each arm. The runner preserves a complete breakdown if provided, in addition to its legacy counters. It never uses legacy input_tokens as a replacement for fresh input or treats unknown cache counters as zero. The report leads with redlines by tier and never shows a tokens-per-cleared-issue ratio or implies a general percentage from a pilot.
 
 ## Read the traces
 

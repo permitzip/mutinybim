@@ -27,6 +27,7 @@ import {
   extractThermalEnvelopeAndAssumptions,
   validateEpJsonDocument,
 } from "@permitzip/bim-pack-thermal";
+import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { principalForAgentKey, readClientMessage, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
@@ -367,6 +368,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     void work.then(done, done);
   }
   const { models, creator, files: fileStore, library: libraryAssetStore } = storage;
+  const libraryWrites = new Throttle(60, 60_000);
+  const libraryUploads = new Throttle(12, 60_000);
   const siteContextHandler = createSiteContextHandler();
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
@@ -1194,7 +1197,21 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     if (user && pathname.startsWith("/api/library/")) {
-      if (await libraryAssetStore.handleNodeRequest(req, res, { actorUserId: user.id })) return;
+      // Model sharing does not grant catalog publishing rights. Until the host
+      // has a library role and verified team, only personal saves are allowed.
+      if (await libraryAssetStore.handleNodeRequest(req, res, {
+        actorUserId: user.id,
+        actorTeamId: null,
+        authorizeWrite: async (_request, scope) => {
+          if (scope !== undefined && scope !== "personal") {
+            return { ok: false, status: 403, error: "Shared library publishing is unavailable." };
+          }
+          if (!libraryWrites.allow(user.id) || (pathname === "/api/library/blobs" && !libraryUploads.allow(user.id))) {
+            return { ok: false, status: 429, error: "Too many library writes. Try again in a minute." };
+          }
+          return { ok: true };
+        },
+      })) return;
     }
 
     if (user && pathname === "/api/site-context") {
@@ -1922,6 +1939,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return html(res, 200, quotePage(config, config.quote, user, list, chosen, summary));
     }
 
+    if (pathname === "/api/part-preview") {
+      res.setHeader("cache-control", "no-store");
+      if (!user || req.headers.origin !== config.origin || req.headers["x-part-user"] !== user.id) {
+        return json(res, 403, { error: "Sign in again to preview a part." });
+      }
+      if (!hostedScripts.sealed) return json(res, 503, { error: "This server has no sealed runner. Import a part definition or runner JSON." });
+      const answer = await previewPart(req, user.id, hostedScripts);
+      return json(res, answer.status, answer.body);
+    }
+
     // What is waiting for this person's answer (the editor's notice and the header count read it every few seconds).
     if (user && method === "GET" && pathname === "/api/hosted/approvals/waiting") return json(res, 200, { waiting: await approvals.waiting(user.id) });
 
@@ -2597,6 +2624,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             actorKind: resolvedActorKind,
             ...(canonicalActor ? { canonicalActor } : {}),
             canWrite: admitted.canWrite,
+            canManage: found.access === "owner",
             reportWriteAccess: true,
             lineage: admitted.lineage,
             ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),

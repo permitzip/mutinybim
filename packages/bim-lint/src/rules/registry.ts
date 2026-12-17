@@ -26,6 +26,7 @@ export interface RuleContext {
   readonly config: LintConfig;
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
+  /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   /** The model before the edit (edit-scope rules only). */
   readonly previous: ModelState | null;
@@ -48,7 +49,7 @@ export interface RuleContext {
    */
   readonly params: Readonly<Record<string, RuleParamValue>>;
   body(id: string): BodyRecord | undefined;
-  /** Bodies (ours and linked) whose boxes meet `box`. */
+  /** Bodies whose boxes meet `box`. Body and surface reads respect include_linked. */
   bodiesNear(box: Aabb): BodyRecord[];
   /** Native components whose conservative plan bounds meet this rectangle, regardless of height. */
   componentsNear(min: Vec2, max: Vec2): Component[];
@@ -83,6 +84,7 @@ export interface RuleContext {
 
 export interface AvailabilityContext {
   readonly model: ModelState;
+  /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   readonly hasNativeCeilings: boolean;
 }
@@ -94,8 +96,13 @@ export interface RuleDef {
   readonly id: string;
   readonly version: number;
   readonly pack: RulePack;
-  /** Include this add-on rule in coordination checks and their named category. */
-  readonly coordinationGroup?: "junctions";
+  /**
+   * Include this add-on rule in coordination checks and their named category
+   * (`checks.clashReport({ types: ["junctions"] })`, `["structure"]`).
+   */
+  readonly coordinationGroup?: "junctions" | "structure" | "door_clearance";
+  /** The rule reports solids that overlap, so a check for hard clashes (`types: ["hard"]`) runs it too. */
+  readonly hardClash?: boolean;
   readonly severity: Severity;
   /** Plain words: what it flags. */
   readonly title: string;
@@ -117,11 +124,20 @@ export interface RuleDef {
   /** Specific owners to recheck when their named targets change, including deleted target ids. */
   readersOf?(index: Pick<IndexState, "wallsAttachedTo">, changedIds: readonly string[]): Iterable<BimElement>;
   /**
-   * The rule only reports clash pairs measured from the element (see
-   * RuleContext.pairsFrom), so when `pairsFrom` is set it has nothing to say
-   * about an element outside it and the engine doesn't call it there.
+   * Restrict the rule to pair subjects (see RuleContext.pairsFrom), except
+   * for edits whose declared dependencies reach the whole edit scope.
    */
   readonly pairsOnly?: boolean;
+  /** Obstacles whose edits must also recheck nearby pair subjects, even when
+   * the obstacle runs pair rules itself. Supply the maximum search distance
+   * beyond the normal clash tolerance, in millimetres. */
+  readonly pairObstacles?: {
+    readonly kinds: readonly LintElementKind[];
+    readonly paddingMm?: number;
+    /** Recheck this rule across the existing edit scope when any of these
+     * kinds change. Use for associations that need no physical contact. */
+    readonly fullScopeOn?: readonly LintElementKind[];
+  };
   /**
    * Where the rule runs among the others, lower first (built-in groups are
    * 100–1200 in steps of 100). A rule without one runs after every ranked

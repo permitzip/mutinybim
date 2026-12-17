@@ -46,6 +46,26 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
   eng.build(model, []);
   const findings = eng.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } });
 
+  it("requires proof of the shared stack outlet for all three P-001 valves", () => {
+    const elements = { ...model.elements };
+    delete elements["p001-aav-roof"];
+    const unverified = analyzeVentLayout({ elements, settings: model.settings }).findings.filter((f) => f.rule === "air-admittance-valve-check");
+    expect(unverified.map((f) => [f.code, f.elementIds])).toEqual([
+      ["aav_open_air_unverified", ["p001-aav-valve", "p001-aav-valve-tee", "p001-aav-valve-top"]],
+    ]);
+  });
+
+  it("flags only AAV-3 when its branch loses the physical connection to the stack", () => {
+    const disconnected = withUpgradePolicy(() => true, () =>
+      executeCommand(model, { type: "delete_elements", ids: ["p001-aav-lav2-f3"], policy: "disconnect" }),
+    );
+    if (!disconnected.ok) throw new Error(disconnected.error.message);
+    const findings = analyzeVentLayout(disconnected.model).findings.filter((f) => f.rule === "air-admittance-valve-check");
+    expect(findings.map((f) => [f.code, f.elementIds])).toEqual([
+      ["aav_no_open_air_vent", ["p001-aav-valve-tee"]],
+    ]);
+  });
+
   it("passes kernel validation with 0 plumbing hard/self/soft run clashes and 0 structural pipe clashes", () => {
     expect(validateModel(model)).toEqual([]);
 
@@ -98,9 +118,9 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       ...VENT_LAYOUT_RULES,
     ]);
     const plumbingHits = findings.filter((f) => plumbingRuleIds.has(f.rule));
-    // One finding is intended: the P-001 air admittance valve detail is a connection detail on its own demo drain
-    // with no outdoor vent, and its note says so (IPC 918.7). Anything else is a regression.
-    expect(plumbingHits.map((f) => [f.rule, f.severity, f.subject, f.elementIds])).toEqual([["air-admittance-valve-check", "error", "aav_no_open_air_vent", ["p001-aav-valve"]]]);
+    // None is intended. The P-001 air admittance valve detail drains to a stack whose stack vent goes through a roof
+    // to the open air (IPC 918.7); a finding here is a regression.
+    expect(plumbingHits.map((f) => [f.rule, f.severity, f.subject, f.elementIds])).toEqual([]);
     // Every one of those rules ran: none is missing from the rule set the check used.
     const ran = new Set(activeLintRules().map((r) => r.id));
     expect([...plumbingRuleIds].filter((id) => !ran.has(id))).toEqual([]);
@@ -156,7 +176,10 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
 
     const gn = gasNetwork(model, "sys-gas");
     expect(gn).not.toBeNull();
-    expect(gn?.totalMbh).toBe(271);
+    // The 48FCDA06 low-gas unit draws 67 MBH to deliver 54 MBH. Size the line on input.
+    expect(gn?.appliances.find(a => a.elementId === "rtu-1")?.mbh).toBe(67);
+    expect(gn?.appliances.find(a => a.elementId === "wh-2")?.mbh).toBe(199);
+    expect(gn?.totalMbh).toBe(67 + 199);
     expect(gn?.zones).toHaveLength(2);
     expect(gn?.zones[0]?.inletInWc).toBeCloseTo(55.4, 1);
     expect(gn?.zones[1]?.inletInWc).toBeCloseTo(7, 1);
@@ -462,12 +485,13 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const ventNote = model.elements["note-p102-venting-check"];
     const ventNoteText = ventNote?.kind === "drawing_item" ? JSON.stringify(ventNote) : "";
     expect(ventNoteText).toContain("VENTING CHECK (IPC CHAPTER 9)");
-    expect(ventNoteText).toContain("9 fixtures, 9 venting layout rules, no findings.");
+    expect(ventNoteText).toContain("9 fixtures, 10 venting layout rules, no findings.");
     expect(ventNoteText).toMatch(/Horizontal wet vent \(912\): WC-1, WC-2, WC-3, WC-4/);
     const venting = analyzeVentLayout(model);
-    // The same single intended finding as the lint above: the P-001 demo drain has no outdoor vent (IPC 918.7). The building's own venting has none.
-    expect(venting.findings.map((f) => [f.code, f.anchorId, f.systemId])).toEqual([["aav_no_open_air_vent", "p001-aav-valve", "sys-p001-aav-vent"]]);
-    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry" });
+    // No venting finding, the P-001 valve detail included: its drain has a stack vent to the open air (IPC 918.7).
+    expect(venting.findings.map((f) => [f.code, f.anchorId, f.systemId])).toEqual([]);
+    // P-112 (#1304): the tub is vented past the in-line cleanout on its drain; the walk goes through the cleanout.
+    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry", "LAV-AAV": "stack", "WC-1A": "dry", "WC-1B": "dry", "WC-P112": "dry", "L-P112": "own", "BT-P112": "dry" });
     // The kitchenette sink joins the building drain downstream of the last wet-vented fixture on Level 1 (IPC 912.1): WC-1 at 4'-0", KS-1 at 3'-1".
     const drainJoint = (prefix: string) => Object.values(model.elements).find((el) => el.kind === "run_fitting" && el.id.startsWith(`${prefix}-`) && el.host?.segmentId === "san-main-s1");
     const ksJoint = drainJoint("san-ks1");

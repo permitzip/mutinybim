@@ -9,6 +9,7 @@
  *   outside outputs), while keeping strict revision pinning when `selection_context`
  *   or `action_receipt_id` is present or when the output changes at HEAD.
  */
+import { asElementId } from "@permitzip/bim-kernel";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -116,6 +117,120 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
     await models.close();
   });
 
+  it.each([false, true])("rechecks the floor reached by a stair after a storey insertion (explicit %s)", async (explicit) => {
+    const model_id = explicit ? "named-top" : "inferred-top";
+    await models.seed(starterModel(model_id));
+    const preview = (source: string, kinds?: string[]) => call("bim_run_script", {
+      model_id, script: { source, reads: { levels: true, ...(kinds ? { kinds } : {}) } },
+    });
+    const apply = (result: Body) => call("bim_apply_output", (result.apply_with as { args: Body }).args);
+    const setup = levelScript("upper", "Level 2", 3000).replace("ctx.label", `ctx.edit({
+      type: "create_element", kind: "architecture.stair", elementId: "flight", levelId: "level-1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } },
+      ${explicit ? 'values: { "architecture.top_level": "upper" },' : ""}
+    }); ctx.label`);
+    expect((await apply(await preview(setup))).status).toBe("saved");
+    const moveFlight = (y = 300) => preview(`import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({
+        kind: "layout", reads: { levels: true, kinds: ["architecture.stair"] }, parameters: {},
+        run(ctx) {
+          ctx.edit({ type: "set_element_placement", elementId: "flight", placement: {
+            kind: "line", levelId: "level-1", start: { x: 0, y: ${y} }, end: { x: 4480, y: ${y} },
+            startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom"
+          } });
+          ctx.label("Move the flight");
+        }
+      });`, ["architecture.stair"]);
+    // Control: with no edit between preview and apply, the move saves.
+    expect((await apply(await moveFlight(150))).status).toBe("saved");
+    const proposed = await moveFlight();
+    expect(proposed).toMatchObject({ status: "previewed" });
+    expect((await apply(await preview(levelScript("mid", "Mezzanine", 1500)))).status).toBe("saved");
+    expect((await apply(proposed)).status).toBe(explicit ? "saved" : "stale_preview");
+    if (!explicit) {
+      // A fresh preview names the storey the stair now reaches, and saves.
+      const fresh = await moveFlight(450);
+      expect(fresh.resolved_storeys).toEqual([{ inferred: true, baseId: "level-1", topId: "mid", riseMm: 1500 }]);
+      expect((await apply(fresh)).status).toBe("saved");
+    }
+    if (explicit) {
+      const fresh = await moveFlight(600);
+      const raise = levelScript("upper", "Level 2", 4300).replace("create_level", "update_level");
+      expect((await apply(await preview(raise))).status).toBe("saved");
+      expect((await apply(fresh)).status).toBe("stale_preview");
+    }
+    expect(proposed.resolved_storeys).toEqual([{ inferred: !explicit, baseId: "level-1", topId: "upper", riseMm: 3000 }]);
+  }, 120_000);
+
+  it("audits a loaded review snapshot without exposing notes or diagnosing an area slice (#1180)", async () => {
+    const model = starterModel("owner-test");
+    await models.seed({ ...model, elements: { ...model.elements, omitted: {
+      id: asElementId("omitted"), kind: "drawing_item", shape: "markup", ownerId: asElementId("retired"),
+      version: 1, authoredRev: {}, points: [{ x: 40, y: 50 }, { x: 35, y: 32 }],
+      markup: { tool: "marker", status: "open", color: "#dc2626", widthMm: 2, note: "Restricted note" },
+    } } });
+    const args = { model_id: "owner-test" };
+    const result = await call("bim_validation_issues", args);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "orphaned_markup", ownerId: "retired", markupId: "omitted" }));
+    expect(JSON.stringify(result)).not.toContain("Restricted note");
+    expect((await call("bim_model_summary", args)).openIssues).toBe(result.total);
+    const level = Object.values(model.elements).find(el => el.kind === "level");
+    expect(level).toBeDefined();
+    const area = await call("bim_validation_issues", { ...args, level: level!.id });
+    expect(area.note).toContain("not checked");
+    expect(JSON.stringify(area.issues)).not.toContain("orphaned_markup");
+  });
+
+  it("warns in the rebase preview, preserves the note on apply and reports the missing owner (#1180)", async () => {
+    const model_id = "owner-rebase";
+    await models.seed(starterModel(model_id));
+    const preview = (body: string, branch: string) => call("bim_run_script", {
+      model_id, branch,
+      script: { source: branchScript(body).replace("reads: {}", "reads: { all: true }") },
+    });
+    const apply = async (body: string, branch: string) => {
+      const result = await preview(body, branch);
+      expect(result).toMatchObject({ status: "previewed" });
+      const saved = await call("bim_apply_output", (result.apply_with as { args: Body }).args);
+      expect(saved.status).toBe("saved");
+      return saved;
+    };
+    await apply('ctx.edit({ type: "create_sheet", sheetId: "owner-sheet", number: "M-809", name: "Review" });', "main");
+    await apply('ctx.edit({ type: "create_sheet", sheetId: "next-sheet", number: "A-809", name: "Review" });', "main");
+    const created = await apply('branches.create(ctx, { name: "Owner review" });', "main");
+    const id = (created.branch as { id: string }).id;
+    await apply('ctx.edit({ type: "add_sheet_markup", itemId: "owner-callout", sheetId: "owner-sheet", points: [{x:100,y:100},{x:80,y:120}], markup: {tool:"marker",status:"open",widthMm:2,color:"#dc2626",markupKind:"callout",note:"Keep this note"} });', id);
+    await apply('ctx.edit({ type: "add_sheet_markup", itemId: "next-callout", sheetId: "next-sheet", points: [{x:100,y:100},{x:80,y:120}], markup: {tool:"marker",status:"open",widthMm:2,color:"#dc2626",markupKind:"callout",note:"Another private note"} });', id);
+    const rebase = "branches.rebaseFromMain(ctx);";
+    expect((await preview(rebase, id)).markup_warning).toBeUndefined();
+    await apply('ctx.edit({ type: "delete_sheet", sheetId: "owner-sheet" });', "main");
+    const pending = await preview(rebase, id);
+    expect(pending.markup_warning).toContain("owner-callout");
+    expect(pending.markup_warning).toContain("owner-sheet");
+    expect(pending.markup_warning).not.toContain("Keep this note");
+    const saved = await call("bim_apply_output", (pending.apply_with as { args: Body }).args);
+    expect(saved.message).toContain("owner-callout");
+    const check = await call("bim_validation_issues", { model_id, branch: id });
+    expect(check.issues).toContainEqual(expect.objectContaining({ markupId: "owner-callout", ownerId: "owner-sheet" }));
+    expect((await models.head(model_id + "~" + id))?.elements["owner-callout"]).toMatchObject({ markup: { note: "Keep this note" } });
+    // An earlier orphan must not mask the loss of another sheet on the next rebase.
+    await apply('ctx.edit({ type: "delete_sheet", sheetId: "next-sheet" });', "main");
+    const second = await preview(rebase, id);
+    expect(second.markup_warning).toContain("owner-callout");
+    expect(second.markup_warning).toContain("next-callout");
+    expect(second.markup_warning).toContain("next-sheet");
+    expect(second.markup_warning).toContain("at risk of being omitted: 1.");
+    expect(second.markup_warning).not.toMatch(/Keep this note|Another private note/);
+    const updated = await call("bim_apply_output", (second.apply_with as { args: Body }).args);
+    expect(updated.status).toBe("saved");
+    const after = await call("bim_validation_issues", { model_id, branch: id });
+    expect(after.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ markupId: "owner-callout", ownerId: "owner-sheet" }),
+      expect.objectContaining({ markupId: "next-callout", ownerId: "next-sheet" }),
+    ]));
+    expect((await models.head(model_id + "~" + id))?.elements["next-callout"]).toMatchObject({ markup: { note: "Another private note" } });
+  }, 120_000);
+
   it("stays within the 10-tool core budget and documents branches via bim_script_reference", async () => {
     const listed = await client.listTools();
     expect(listed.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
@@ -130,6 +245,12 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.checkout",
       "branches.proposeMerge",
       "branches.rebaseFromMain",
+      "branches.mergeInto",
+      "branches.rebase",
+      "branches.close",
+      "branches.discardChanges",
+      "branches.ownRevisions",
+      "branches.undo",
     ]);
     expect((byNamespace.recipes as { name: string }[]).map((r) => r.name)).toContain("Hosted model branching");
 

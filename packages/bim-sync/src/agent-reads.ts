@@ -1,3 +1,4 @@
+import { readPartition } from "./element-discipline";
 import {
   headlineKindValue,
   noteText,
@@ -18,9 +19,11 @@ import {
   resolveFitting,
   runLabel,
   scaleLabel,
+  unitSystemOf,
   sizeLabel,
   systemRules,
   validateModel,
+  orphanedMarkups,
   type BimElement,
   type Discipline,
   type ElementKind,
@@ -91,7 +94,7 @@ export interface ModelSummary {
   readonly pinned_add_ons: readonly PinnedAddOnSummary[];
 }
 
-export function summarizeModel(model: ModelState): ModelSummary {
+export function summarizeModel(model: ModelState, coverage: "whole-model" | "visible-slice" = "whole-model"): ModelSummary {
   const countsByKind: Record<string, number> = {};
   const areas = new Map<string, { partition: Partition; elements: number }>();
   const systems: { equipmentId: string; mark: string; totalCfm: number }[] = [];
@@ -102,7 +105,7 @@ export function summarizeModel(model: ModelState): ModelSummary {
     liveCount += 1;
     if (el.kind === "mep_system") routedSystems.push({ id: el.id, name: el.name, system: systemRules(el.systemKind).label, carriedIn: el.domain });
     countsByKind[el.kind] = (countsByKind[el.kind] ?? 0) + 1;
-    const p = partitionOf(el);
+    const p = readPartition(el);
     const key = partitionKey(p);
     const area = areas.get(key) ?? { partition: p, elements: 0 };
     area.elements += 1;
@@ -127,7 +130,7 @@ export function summarizeModel(model: ModelState): ModelSummary {
       .sort((a, b) => `${a.level}|${a.zone}|${a.discipline}`.localeCompare(`${b.level}|${b.zone}|${b.discipline}`)),
     systems,
     routedSystems,
-    openIssues: validateModel(model).length,
+    openIssues: validateModel(model).length + orphanedMarkups(model, coverage).length,
     pinned_add_ons,
   };
 }
@@ -291,7 +294,7 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       return {
         sheet: sheet?.kind === "sheet" ? `${sheet.number} (${sheet.id})` : el.sheetId,
         view: view?.kind === "view" ? `${view.name} (${view.id})` : el.viewId,
-        scale: scaleLabel(el.scale),
+        scale: scaleLabel(el.scale, unitSystemOf(model)),
         title: el.title ?? "with_line",
         ...(el.northArrow !== undefined ? { north_arrow: el.northArrow } : {}),
       };
@@ -378,6 +381,7 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       // Owner coordinates are paper mm on sheets and model mm in views.
       // Keep the query compact; scripts can read full paragraphs by item id.
       const anchor = el.points[0];
+      const sheet = el.shape === "markup" ? model.elements[el.ownerId] : undefined;
       const table = el.block?.table;
       const scopeId = table && "scope" in table ? blockTableScopeId(table) : null;
       const text = el.note ? noteText(el.note.paragraphs) : el.text ?? el.block?.template;
@@ -385,6 +389,8 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       return {
         shape: el.shape,
         owner_id: el.ownerId,
+        ...(sheet?.kind === "sheet" && !sheet.deleted ? { sheet_number: sheet.number, sheet_title: sheet.title } : {}),
+        ...(el.shape === "markup" && el.markup ? { markup_tool: el.markup.tool, markup_status: el.markup.status } : {}),
         ...(anchor && { anchor_x_mm: anchor.x, anchor_y_mm: anchor.y }),
         ...(preview !== undefined && { text: preview, text_truncated: preview !== text }),
         ...(table && { table_kind: table.kind }),
@@ -594,7 +600,7 @@ export function queryElements(model: ModelState, query: ElementQuery): { readonl
     if (!isLiveElement(el)) continue;
     if (kinds && !kinds.has(el.kind)) continue;
     if (ids && !ids.has(el.id)) continue;
-    const p = partitionOf(el);
+    const p = readPartition(el);
     if (query.level && p.level !== query.level) continue;
     if (query.zone && p.zone !== query.zone) continue;
     if (query.discipline && p.discipline !== query.discipline) continue;
@@ -653,7 +659,7 @@ export function inspectNetwork(model: ModelState, elementId: string): NetworkIns
   }
   const row = (id: string): ElementRow | null => {
     const found = model.elements[id];
-    return found ? { id: found.id, kind: found.kind, area: partitionKey(partitionOf(found)), facts: factsOf(found, model) } : null;
+    return found ? { id: found.id, kind: found.kind, area: partitionKey(readPartition(found)), facts: factsOf(found, model) } : null;
   };
   const connectedTo = [...new Set(neighbors.get(elementId) ?? [])].map(row).filter((r): r is ElementRow => r !== null);
 
@@ -705,14 +711,14 @@ export function inspectNetwork(model: ModelState, elementId: string): NetworkIns
   };
 }
 
-export function validationIssues(model: ModelState, limit = 50): {
+export function validationIssues(model: ModelState, limit = 50, coverage: "whole-model" | "visible-slice" = "whole-model"): {
   readonly revision: number;
   readonly scope: "model_invariants";
   readonly note: string;
   readonly total: number;
   readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
 } {
-  const invariantIssues = validateModel(model);
+  const invariantIssues = [...validateModel(model), ...orphanedMarkups(model, coverage)];
   const routingZoneReport = evaluateRoutingZones(model);
   const issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[] =
     routingZoneReport.violations.length === 0
@@ -728,7 +734,7 @@ export function validationIssues(model: ModelState, limit = 50): {
   return {
     revision: model.revision,
     scope: "model_invariants",
-    note: 'Covers broken links, invalid geometry/values, and active routing-zone policy rules; unconnected part connectors and open run ends are checked via checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }).',
+    note: (coverage === "visible-slice" ? "Markup owners not checked on a partial model. " : "") + 'Covers broken links, invalid geometry/values, and active routing-zone policy rules; unconnected part connectors and open run ends are checked via checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }).',
     total: issues.length,
     issues: issues.slice(0, Math.max(1, Math.min(limit, 500))),
   };

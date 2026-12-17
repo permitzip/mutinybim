@@ -10,9 +10,10 @@
  * import of `bim-pack` here would load this file half-initialised.
  */
 import { ELECTRICAL_COMPONENTS, ELECTRICAL_PLAN_SYMBOLS } from "./annotation/electrical-symbols";
-import { TAG_STYLE_PRESET_POINT, BLOCK_DEPENDENCY_POINT, BLOCK_HOP_POINT, SERVICE_HOP, type BlockDependencyDef, type BlockHopDef, catalogElementId, linkAdapterId, linkServing, loadAnchorOf, loadIndexOf, FORM_SCHEDULE_POINT, type BimElement, type ElementId, type PartInstance, SYMBOL_POINT, symbolOfComponent, COMMAND_POINT, type PackCommandDef, refuse, POSITION_POLICY_POINT, NETWORK_ADAPTER_POINT, CATALOG_ENTRY_POINT, CONNECTION_FIELD_POINT, DIAGRAM_LAYOUT_POINT, VIEW_GRAPHICS_POINT, LOAD_SECTION_POINT, type NetworkAdapterItem, DIAGRAM_GRAPH_POINT, type DiagramGraphDef, FIELD_PROVIDER_POINT, type FieldProviderRow, FIELD_RESOLVER_POINT, DEDICATED_SPACE_RULE, DERIVED_ZONE_RULE_POINT, type DerivedZoneRuleDef, BUILTIN_LIBRARY_VERSION, PART_TYPE_POINT, type BuiltinPartTypeRow } from "@permitzip/bim-kernel";
+import { TAG_STYLE_PRESET_POINT, BLOCK_DEPENDENCY_POINT, BLOCK_HOP_POINT, SERVICE_HOP, type BlockDependencyDef, type BlockHopDef, catalogElementId, linkAdapterId, linkServing, loadAnchorOf, loadIndexOf, FORM_SCHEDULE_POINT, type BimElement, type ElementId, type PartInstance, SYMBOL_POINT, symbolOfComponent, COMMAND_POINT, type PackCommandDef, refuse, POSITION_POLICY_POINT, NETWORK_ADAPTER_POINT, CATALOG_ENTRY_POINT, CONNECTION_FIELD_POINT, DIAGRAM_LAYOUT_POINT, VIEW_GRAPHICS_POINT, LOAD_SECTION_POINT, type NetworkAdapterItem, DIAGRAM_GRAPH_POINT, type DiagramGraphDef, FIELD_PROVIDER_POINT, type FieldProviderRow, FIELD_RESOLVER_POINT, DEDICATED_SPACE_RULE, DERIVED_ZONE_RULE_POINT, type DerivedZoneRuleDef, BUILTIN_LIBRARY_VERSION, BUILTIN_PART_TYPES, PART_TYPE_POINT, type BuiltinPartTypeRow } from "@permitzip/bim-kernel";
 import { distributionOf, electricalConnectorIds } from "./connections/systems";
-import { ELECTRICAL_CATALOG_ROWS, ELECTRICAL_CONNECTION_FIELDS, electricalLinkDesign, feederTypeScheduleRecords } from "./catalog";
+import { ELECTRICAL_CATALOG_ROWS, ELECTRICAL_CONNECTION_FIELDS, demandProfileEntries, electricalLinkDesign, feederTypeScheduleRecords } from "./catalog";
+import { LOAD_CLASS_POINT, loadClassRowProblems } from "./catalog/load-classes";
 import { ONE_LINE_LAYOUT_ROW } from "./diagrams/one-line-layout";
 import { CONTROLS_DIAGRAM_GRAPH, CONTROLS_DIAGRAM_LAYOUT_ROW } from "./diagrams/controls-diagram";
 import { CIRCUIT_GRAPHICS_ROW } from "./annotation/circuit-graphics";
@@ -20,7 +21,9 @@ import { ELECTRICAL_LOAD_SECTION } from "./facets";
 import { electricalSourcesFor } from "./connections/sources";
 import { DESIGN_LIMIT_DEFAULT_POINT } from "@permitzip/bim-kernel/policy";
 import { ELECTRICAL_DESIGN_LIMIT_DEFAULTS } from "./design-limits";
-import { electricalEngineFor, DEMAND_RULE_SET_POINT } from "./fields/rules-registry";
+import { electricalEngineFor, hasRegisteredElectricalRules, DEMAND_RULE_SET_POINT, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY } from "./fields/rules-registry";
+import { NODE_DEMAND_ZONE_KEY } from "./connections/demand-area";
+import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_FACTS_KEY } from "./connections/rules";
 import { DISTRIBUTION_FORM_ROWS } from "./schedules/distribution-forms";
 import { electricalAdapter, freePositionGroups } from "./connections/adapter";
 import { existingCircuitRefusal } from "./connections/panel";
@@ -33,23 +36,27 @@ import { AGENT_TOOL_POINT, PACK_READ_POINT, contribute, definePack, type ErasedC
 import { DISCIPLINE_POINT, FITTING_FAMILY_POINT, MATERIAL_POINT, MEASURE_RULE_POINT, PROPOSER_POINT, SERVICE_LINE_CODE_POINT, SERVICE_POINT } from "@permitzip/bim-kernel";
 import { ELECTRICAL_MATERIALS } from "./materials";
 import { ELECTRICAL_ELEMENT_ROW_FACTS, ELECTRICAL_PLANNED_ROW_FACTS } from "./planned-row-facts";
-import { ELECTRICAL_PROFILE_FITTINGS, ELECTRICAL_PROFILE_SERVICE_ROWS, ELECTRICAL_SERVICE_LINE_CODES, ELECTRICAL_SERVICE_ROWS } from "./services/rows";
+import { BATTERY_DC_SERVICE, CONTROL_SERVICE, ELECTRICAL_PROFILE_FITTINGS, ELECTRICAL_PROFILE_SERVICE_ROWS, ELECTRICAL_SERVICE_LINE_CODES, ELECTRICAL_SERVICE_ROWS } from "./services/rows";
 import { ELECTRICAL_DISCIPLINES } from "./disciplines";
 import { RECEPTACLE_PROPOSER } from "./propose/proposer";
 import { ELECTRICAL_MEASURE_RULE } from "./measure";
 import { CALC_POINT, PREVIEW_CALC_POINT, SOURCE_SUPPLY_POINT, type SourceSupplyRow } from "@permitzip/bim-calc";
 import { ELECTRICAL_AGENT_TOOLS, ELECTRICAL_PACK_READS } from "./agent-tools";
+import { MODELED_CONDUIT_FILL_READ } from "./calc/modeled-fill";
 import { ELECTRICAL_SCRIPT_READS } from "./script-reads";
 import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
 import { ELECTRICAL_CALCS, PREVIEW_ELECTRICAL_CALCS } from "./calc/plugins";
+import { deviceProducts } from "./library/device-products";
+import { gearProducts } from "./library/gear-products";
 import { electricalStarterTypes, supersededElectricalStarterTypes } from "./library/electrical";
 import { ELECTRICAL_LINT_RULES } from "./lint";
 import { LINT_RULE_POINT } from "@permitzip/bim-lint";
 import { electricalConnect } from "./circuiting/connect";
 import { ELECTRICAL_SCHEDULE_TEMPLATES } from "./schedules/list-templates";
 import { ELECTRICAL_CLASSES } from "./classes";
+import { TRANSFORMER_PARAMETERS } from "./diagrams/transformer";
 import { CLASS_POINT } from "@permitzip/bim-pack/runtime";
 import { ELECTRICAL_KEYNOTE_TABLES } from "./keynotes";
 import { LIBRARY_ROWS_POINT, PARAMETER_SET_POINT, type PackParameterSet } from "@permitzip/bim-kernel";
@@ -64,6 +71,60 @@ const DISCONNECT_PARAM_CLASSES = [
   "mep.lighting_fixture",
   "gen.generic_model",
 ] as const;
+
+/** A panel, switchboard or transformer can name the demand profile it is calculated under, with the reason (#1098). */
+export const ELECTRICAL_NODE_DEMAND_PARAMETER_SET: PackParameterSet = {
+  id: "electrical.node_demand",
+  label: "Electrical demand profile",
+  parameters: [
+    {
+      key: NODE_DEMAND_PROFILE_KEY,
+      label: "Demand profile",
+      classes: ["mep.electrical_equipment"],
+      valueType: "text",
+      maxLength: 80,
+      group: "Electrical",
+      description: "The demand rules this equipment's own calculated load is worked under: a registered rule set (nec-2023-hospital) or a demand profile saved in the model. Used only with a reason. Equipment upstream keeps its own rules.",
+    },
+    {
+      key: NODE_DEMAND_REASON_KEY,
+      label: "Demand profile reason",
+      classes: ["mep.electrical_equipment"],
+      valueType: "text",
+      maxLength: 240,
+      group: "Electrical",
+      description: "Why this equipment departs from the schedule's demand rules. Printed on its schedule.",
+    },
+    {
+      key: NODE_DEMAND_ZONE_KEY,
+      label: "Demand area zone ID",
+      classes: ["mep.electrical_equipment"],
+      valueType: "text",
+      maxLength: 200,
+      group: "Electrical",
+      description: "Zone of selected spaces served by this panel. Check room uses, gross versus net area and exclusions before issue. Clear the zone to use a manual area.",
+    },
+    {
+      key: NODE_DEMAND_AREA_KEY,
+      label: "Manual demand floor area",
+      classes: ["mep.electrical_equipment"],
+      valueType: "quantity",
+      kind: "area",
+      unit: "m2",
+      group: "Electrical",
+      description: "Positive floor area in square metres for the dwelling served. A linked zone takes precedence. Check the area basis before issue.",
+    },
+    {
+      key: NODE_DEMAND_FACTS_KEY,
+      label: "Demand facts",
+      classes: ["mep.electrical_equipment"],
+      valueType: "text",
+      maxLength: 400,
+      group: "Electrical",
+      description: "What this equipment gives for the facts a demand profile reads, each in the unit the profile declares: floor_area=120; small_appliance_circuits=2; laundry_circuits=1. They win over the facts saved with the profile.",
+    },
+  ],
+};
 
 export const ELECTRICAL_DISCONNECT_PARAMETER_SET: PackParameterSet = {
   id: "electrical.disconnect",
@@ -156,7 +217,7 @@ const SERVICE_HOP_ROW: BlockHopDef = {
     const elements = model.elements;
     if (subjectId === undefined) {
       // Distribution lists sources first, then by name: the first one is a service nothing feeds.
-      const first = electricalEngineFor(opts.rules).distribution(model)[0];
+      const first = electricalEngineFor(opts.rules, model).distribution(model)[0];
       return first ?? null;
     }
     const subject = elements[subjectId];
@@ -216,10 +277,16 @@ function distributionDeps(elements: Elements, rootId: ElementId, out: Set<Elemen
 
 const DISTRIBUTION_DEPS: BlockDependencyDef = {
   id: "distribution",
-  collect(elements, id, out) {
+  collect(elements, id, out, opts) {
     const part = partOf(elements, id);
     if (!part || !distributionOf(elements, part)) return false;
     distributionDeps(elements, id, out);
+    // A schedule can calculate under a demand profile saved in the project; there are few, so every one is a dependency.
+    for (const record of demandProfileEntries({ elements })) out.add(catalogElementId("demand_profile", record.entry.name));
+    // One the node or the block names that isn't saved yet: saving it later (same id as its record) redraws the block.
+    for (const named of [opts?.rules, part.values[NODE_DEMAND_PROFILE_KEY]]) {
+      if (typeof named === "string" && named.trim() !== "" && !hasRegisteredElectricalRules(named)) out.add(catalogElementId("demand_profile", named));
+    }
     return true;
   },
 };
@@ -238,8 +305,12 @@ const SOURCE_SUPPLY: SourceSupplyRow = {
 };
 
 /** The starter part types (switches, 277/480 V distribution, a transformer, a 480 V makeup air unit); earlier versions stay readable. */
+const electricalStarters = electricalStarterTypes(BUILTIN_LIBRARY_VERSION);
+const productBases = [...BUILTIN_PART_TYPES, ...electricalStarters];
 const PART_TYPES: readonly BuiltinPartTypeRow[] = [
-  ...electricalStarterTypes(BUILTIN_LIBRARY_VERSION).map((entry) => ({ entry })),
+  ...electricalStarters.map((entry) => ({ entry })),
+  ...deviceProducts(productBases).map((entry) => ({ entry })),
+  ...gearProducts(productBases).map((entry) => ({ entry })),
   ...supersededElectricalStarterTypes(BUILTIN_LIBRARY_VERSION).map((entry) => ({ entry, superseded: true })),
 ];
 
@@ -247,7 +318,7 @@ const PART_TYPES: readonly BuiltinPartTypeRow[] = [
 export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DISCIPLINE_POINT, ELECTRICAL_DISCIPLINES),
   contribute(CLASS_POINT, ELECTRICAL_CLASSES),
-  contribute(PARAMETER_SET_POINT, [ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_DISCONNECT_PARAMETER_SET, ELECTRICAL_CONTROL_ZONE_PARAMETER_SET]),
+  contribute(PARAMETER_SET_POINT, [TRANSFORMER_PARAMETERS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_DISCONNECT_PARAMETER_SET, ELECTRICAL_CONTROL_ZONE_PARAMETER_SET, ELECTRICAL_NODE_DEMAND_PARAMETER_SET]),
   contribute(COMMAND_POINT, [SERVICE_LAYOUT_COMMAND]),
   contribute(NETWORK_ADAPTER_POINT, [ADAPTER]),
   contribute(DERIVED_ZONE_RULE_POINT, [DEDICATED_SPACE]),
@@ -257,7 +328,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DIAGRAM_LAYOUT_POINT, [ONE_LINE_LAYOUT_ROW, CONTROLS_DIAGRAM_LAYOUT_ROW]),
   contribute(VIEW_GRAPHICS_POINT, [CIRCUIT_GRAPHICS_ROW, PHOTOMETRIC_GRID_ROW]),
   contribute(LOAD_SECTION_POINT, [ELECTRICAL_LOAD_SECTION]),
-  contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS]),
+  contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS, CONTROL_SERVICE, BATTERY_DC_SERVICE]),
   contribute(FITTING_FAMILY_POINT, [...ELECTRICAL_PROFILE_FITTINGS, ...CONDUIT_FITTINGS]),
   contribute(SERVICE_LINE_CODE_POINT, ELECTRICAL_SERVICE_LINE_CODES),
   contribute(DESIGN_LIMIT_DEFAULT_POINT, ELECTRICAL_DESIGN_LIMIT_DEFAULTS),
@@ -279,7 +350,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(PART_TYPE_POINT, PART_TYPES),
   contribute(LINT_RULE_POINT, ELECTRICAL_LINT_RULES),
   contribute(AGENT_TOOL_POINT, ELECTRICAL_AGENT_TOOLS),
-  contribute(PACK_READ_POINT, [...ELECTRICAL_PACK_READS, ELECTRICAL_PLANNED_ROW_FACTS, ELECTRICAL_ELEMENT_ROW_FACTS, ...ELECTRICAL_SCRIPT_READS]),
+  contribute(PACK_READ_POINT, [...ELECTRICAL_PACK_READS, ELECTRICAL_PLANNED_ROW_FACTS, ELECTRICAL_ELEMENT_ROW_FACTS, ...ELECTRICAL_SCRIPT_READS, MODELED_CONDUIT_FILL_READ]),
   contribute(MEASURE_RULE_POINT, [ELECTRICAL_MEASURE_RULE]),
   contribute(PROPOSER_POINT, [RECEPTACLE_PROPOSER]),
   contribute(LIBRARY_ROWS_POINT, [...ELECTRICAL_SCHEDULE_TEMPLATES, ...ELECTRICAL_KEYNOTE_TABLES]),
@@ -288,8 +359,10 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
 
 export const ELECTRICAL_PACK: Pack = definePack(ELECTRICAL_MANIFEST, ELECTRICAL_CONTRIBUTIONS);
 
-/** The points Electrical declares for other packs (a firm's demand rules, a link-type catalog); pass to `runPackConformance` as `points`. */
+/** The points Electrical declares for other packs (a firm's demand rules, a link-type catalog, load classes); pass to `runPackConformance` as `points`. */
 export const ELECTRICAL_POINTS: readonly KnownPoint[] = [
   declaredPoint(DEMAND_RULE_SET_POINT, (items) => items.flatMap((r) => (typeof r.demand === "function" ? [] : [`demand rule set ${r.id} has no demand`]))),
   declaredPoint(LINK_TYPE_CATALOG_POINT, (items) => items.flatMap((r) => (typeof r.read === "function" ? [] : [`link-type catalog ${r.id} has no read`]))),
+  // Load classes beyond the built-in eight (a range, a dryer, EV charging): another add-on's rows.
+  declaredPoint(LOAD_CLASS_POINT, loadClassRowProblems),
 ];

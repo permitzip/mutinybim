@@ -15,6 +15,7 @@ export { SCHEDULE_VARIES_TEXT } from "./types";
 export {
   scheduleProfile,
   ScheduleDefinitionError,
+  type ScheduleReads,
   type ScheduleSession,
   type ScheduleEngineContext,
   type ScheduleModel,
@@ -62,5 +63,6 @@ export { applyRowPatch, scheduleChangeFromChangeset } from "./patch";
 export { formScheduleToV2, scheduleV1ToV2, V1_SCHEDULE_PROFILE_ID } from "./v1";
 export { applyScheduleSteps, editableScheduleOf, scheduleStepsBetween, type ScheduleStep, type ScheduleStepsResult, type StoredSchedule } from "./steps";
 export { mapConstructionActivities, type ActivityModelCoverage, type ActivityQuantityRef, type ActivityStageWitness, type ActivityStageLink, type ActivityStageMap } from "../../construction/activity-map";
+export { nativeStageDateRebaseInput, reviewNativeStageDateRebase, type NativeStageDateRebaseReview } from "../../construction/date-rebase";
 export { pinApprovedSchedule, previewScheduleRebase, type ScheduleBaselinePin, type ScheduleCalendarWindow, type ScheduleRebaseBand, type ScheduleRebaseChange, type ScheduleRebaseLane, type ScheduleRebasePreview } from "../baseline-rebase";
 export { ganttCellAddress, ganttCellPosition, ganttRangeBounds, readStyledGanttCells, readStyledGanttLayout, reviewStyledGantt, styledGanttSelection, type GanttBand, type GanttCellFill, type GanttCellReview, type GanttCellValue, type StyledGanttEvidence, type StyledGanttLayout, type StyledGanttReview } from "../styled-gantt";

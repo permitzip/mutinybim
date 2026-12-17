@@ -1,0 +1,77 @@
+export const REFERENCE_INDEX_LIMIT = 7000;
+
+/** Keep every lookup key. Spend the remaining space on whole titles in catalog
+ * order. Full titles and source stay available through search and example lookup. */
+export function withExampleTitles<T extends { examples: string[] }>(
+  index: T, titles: readonly string[], limit = REFERENCE_INDEX_LIMIT,
+  compactHints?: (index: T) => T,
+): T {
+  let space = limit - 1 - JSON.stringify(index).length;
+  // A growing catalog can fill the response before a single title is added.
+  // Only then use shorter instructions, and remeasure the whole JSON payload.
+  if (space < 0 && compactHints) {
+    index = compactHints(index);
+    space = limit - 1 - JSON.stringify(index).length;
+  }
+  const examples = index.examples.map((name, i) => {
+    const title = titles[i];
+    if (!title || name.replaceAll("-", " ").toLowerCase() === title.toLowerCase()) return name;
+    // Count escaped quotes, newlines and backslashes as sent over MCP.
+    const extra = JSON.stringify(title).length; // two JSON quotes replaced by ": "
+    if (extra > space) return name;
+    space -= extra;
+    return `${name}: ${title}`;
+  });
+  return { ...index, examples };
+}
+
+/** The tasks map holds topic lookup strings. A value may be the recipe's name
+ * or its exact task alias. Looking up either returns the canonical name and
+ * complete recipe. Prefer redundant phrases first, then other multi-word
+ * topics. Use single words only after exhausting those options. Never
+ * replace a title unless the topic resolver confirms it reads the same recipe. */
+export function compactTaskHints<T extends { tasks: Record<string, string> }>(
+  index: T, resolvesTo: (task: string) => string | undefined, limit = REFERENCE_INDEX_LIMIT,
+): T {
+  let needed = JSON.stringify(index).length - limit + 1;
+  if (needed <= 0) return index;
+  const tasks = { ...index.tasks };
+  const hints = Object.entries(tasks).flatMap(([task, name]) => {
+    const saving = JSON.stringify(name).length - JSON.stringify(task).length;
+    const words = task.toLowerCase().split(/\s+/);
+    if (saving <= 0) return [];
+    const title = name.toLowerCase();
+    let from = 0;
+    const repeated = words.every((word) => {
+      const at = title.indexOf(word, from);
+      from = at + word.length;
+      return at >= 0;
+    });
+    const priority = words.length < 2 ? 2 : repeated ? 0 : 1;
+    return [{ task, name, saving, priority }];
+  }).sort((a, b) => a.priority - b.priority || b.saving - a.saving);
+  for (const { task, name, saving } of hints) {
+    if (needed <= 0) break;
+    if (resolvesTo(task) !== name) continue;
+    tasks[task] = task;
+    needed -= saving;
+  }
+  return { ...index, tasks };
+}
+
+/** When even exact recipe aliases do not fit, spend remaining space on whole
+ * namespace hints. Always retain each namespace and every top-level lookup. */
+export function compactNamespaceHints<T extends { kit: string[] }>(
+  index: T, keys: readonly string[], limit = REFERENCE_INDEX_LIMIT,
+): T {
+  if (JSON.stringify(index).length < limit) return index;
+  const kit = index.kit.map((line, i) => keys[i] || line);
+  let space = limit - 1 - JSON.stringify({ ...index, kit }).length;
+  for (const [i, line] of index.kit.entries()) {
+    const extra = JSON.stringify(line).length - JSON.stringify(kit[i]).length;
+    if (extra > space) continue;
+    kit[i] = line;
+    space -= extra;
+  }
+  return { ...index, kit };
+}
