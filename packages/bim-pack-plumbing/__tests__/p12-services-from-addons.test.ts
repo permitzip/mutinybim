@@ -29,7 +29,7 @@ const PROCESS_IDS = [
   "compressed_air", "vacuum", "process_water",
   "plumbing_gas.force_main", "plumbing_gas.sump_discharge",
   "plumbing_gas.detergent", "plumbing_gas.rinse_agent",
-  "plumbing_gas.diesel_supply", "plumbing_gas.diesel_return",
+  "plumbing_gas.diesel_supply", "plumbing_gas.diesel_return", "plumbing_gas.regulator_vent",
 ];
 
 describe("p12-services-from-addons", () => {

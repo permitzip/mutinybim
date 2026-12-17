@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import {
-  builtinPartTypes, partTypeImportReport, partTypeIssues, resolveConnectors,
-  resolveGeometry, starterConnectionType, type PartTypeDefinition,
+  builtinPartTypes, DEFAULT_SETTINGS, executeCommand, partTypeImportReport, partTypeIssues, resolveConnectors,
+  resolveGeometry, starterConnectionType, withUpgradePolicy,
+  type Command, type ModelState, type PartTypeDefinition, type SystemKind,
 } from "@permitzip/bim-kernel";
 
 const library = builtinPartTypes();
@@ -83,8 +84,36 @@ test("P302H shares the two smaller NPT bodies and leaves the spring vent indepen
   const a = selected("P302H · 1.25–1.5 in NPT", { connection_size: 38.1 });
   expect(a.ports.in).toMatchObject({ systemKind: "natural_gas", diameter: 38.1, direction: [0, 0, -1] });
   expect(a.ports.out!.position[2]).toBeCloseTo(4.5 * 25.4);
-  expect(a.ports.vent).toMatchObject({ diameter: 25.4, systemKind: "vent" });
+  expect(a.ports.vent).toMatchObject({ diameter: 25.4, systemKind: "plumbing_gas.regulator_vent" });
   const b = selected("P302H · 2 in NPT");
   expect(b.ports.out!.position[2]).toBeCloseTo(6.13 * 25.4);
   expect(b.ports.out!.diameter).toBeCloseTo(50.8);
+  expect(b.ports.vent).toMatchObject({ diameter: 25.4, systemKind: "plumbing_gas.regulator_vent" });
+});
+
+test("a regulator spring vent cannot connect to a drainage vent or a supply gas run", () => {
+  const { def, ports } = selected("P302H · 2 in NPT");
+  const run = (m: ModelState, cmd: Command) => withUpgradePolicy(() => true, () => executeCommand(m, cmd));
+  const level = run({
+    modelId: "regulator-test", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS,
+  }, { type: "create_level", levelId: "floor", name: "Floor", elevationMm: 0 });
+  if (!level.ok) throw new Error(level.error.message);
+  const placed = run(level.model, {
+    type: "place_part", partId: "regulator", typeId: "regulator-type", partType: def, levelId: "floor",
+    position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "GR", values: {},
+  });
+  if (!placed.ok) throw new Error(placed.error.message);
+  const [x, y, elevationMm] = ports.vent!.position;
+  const route = (kind: SystemKind) => run(placed.model, {
+    type: "route_run", idPrefix: "pipe", levelId: "floor", domain: "pipe",
+    size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" },
+    elevationMm, system: { id: "run-system", name: kind, kind },
+    from: { kind: "part", partId: "regulator", connectorId: "vent" }, points: [{ x, y: y + 1200 }],
+  });
+  for (const kind of ["vent", "natural_gas"]) {
+    const result = route(kind);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("profile_incompatible");
+  }
+  expect(route("plumbing_gas.regulator_vent").ok).toBe(true);
 });

@@ -51,7 +51,7 @@ export function gasServiceRegulators(version: string): LibraryEntry[] {
             position: [0, 0, 0], direction: [0, 0, -1], shape: "round", diameter: { param: "connection_size" }, endType: "plumbing_gas.threaded" },
           { id: "out", label: "Delivery to meter", domain: "pipe", systemKind: "natural_gas", flowDirection: "out",
             position: [0, 0, h], direction: [0, 0, 1], shape: "round", diameter: { param: "connection_size" }, endType: "plumbing_gas.threaded" },
-          { id: "vent", label: "Spring case vent to safe location", domain: "pipe", systemKind: "vent", flowDirection: "bidirectional",
+          { id: "vent", label: "Spring case vent to safe location", domain: "pipe", systemKind: "plumbing_gas.regulator_vent", flowDirection: "bidirectional",
             position: [0, vent, z + 3.52 * inch], direction: [0, 1, 0], shape: "round", diameter: inch, endType: "plumbing_gas.threaded" },
         ],
         symbol: [{ kind: "circle", center: [0, head], radius: 7.75 * inch / 2 }, { kind: "circle", center: [0, 0], radius: radius * 0.86 }],

@@ -43,6 +43,8 @@ export const PLUMBING_PROCESS_SERVICE_ROWS: readonly ServiceRow[] = [
   { id: "plumbing_gas.rinse_agent", label: "Rinse agent", discipline: "plumbing", medium: "liquid", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "RinseAgent"), feature: SERVICES_REGISTRY_FEATURE, graphics: { colour: "#5098b7", pattern: "dash_dot_dot" }, flowUnit: "GPM" },
   { id: "plumbing_gas.diesel_supply", label: "Diesel supply", discipline: "plumbing", medium: "liquid", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "DieselSupply"), feature: SERVICES_REGISTRY_FEATURE, graphics: { colour: "#8c6627", pattern: "dash_dot_dot" }, flowUnit: "GPM" },
   { id: "plumbing_gas.diesel_return", label: "Diesel return", discipline: "plumbing", medium: "liquid", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "DieselReturn"), feature: SERVICES_REGISTRY_FEATURE, graphics: { colour: "#a87854", pattern: "dash_dot_dot" }, flowUnit: "GPM" },
+  // A regulator spring case can breathe or relieve gas. It cannot share a drain vent or a gas supply.
+  { id: "plumbing_gas.regulator_vent", label: "Gas regulator vent", discipline: "plumbing", medium: "gas", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "GasRegulatorVent"), feature: SERVICES_REGISTRY_FEATURE, graphics: { colour: "#d9a800", pattern: "dashed" }, flowUnit: "" },
 ];
 
 /** Default repeating inline schematic codes for plumbing and gas services. */
