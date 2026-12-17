@@ -3,7 +3,7 @@
  * Precast connection detail: a typical double-tee (DT) stem bearing on an
  * inverted-tee (IT) beam ledge, as drawn for a parking-garage construction
  * set, built with the Structural add-on's parametric detail components and
- * placed on sheet S-501 at 1-1/2" = 1'-0".
+ * placed on sheet S-502 at 1-1/2" = 1'-0".
  *
  * - `structural.bearing_pad` (random-oriented fiber) between the DT stem and
  *   the IT ledge.
@@ -36,11 +36,12 @@ export default defineScript({
   reads: {},
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Draft the typical DT stem to IT ledge bearing connection detail and place it on a structural sheet." });
     const cat = drafting.catalog(ctx);
     const structural = cat.components.filter((c) => c.id.startsWith("structural."));
 
     const detail = drafting.view(ctx, {
-      name: "DT STEM TO IT LEDGE BEARING",
+      name: "TYP. DT STEM BEARING AT IT LEDGE",
       scale: 8, // 1-1/2" = 1'-0"
       discipline: "structure",
     });
@@ -164,8 +165,8 @@ export default defineScript({
     drafting.fitCrop(ctx, detail, { margin: inch(0.35) });
     const qa = drafting.check(ctx, detail);
 
-    // ── Place on S-501 ──
-    const sheet = documents.sheet(ctx, { number: "S-501", name: "PRECAST CONNECTION DETAILS", discipline: "structure" });
+    // ── Place on S-502 ──
+    const sheet = documents.sheet(ctx, { number: "S-502", name: "PRECAST CONNECTION DETAILS", discipline: "structure" });
     documents.place(ctx, sheet, detail, { x: inch(14), y: inch(11) });
 
     ctx.report("Precast connection detail", {
@@ -173,6 +174,6 @@ export default defineScript({
       parametric: structural.filter((c) => (c.options?.length ?? 0) > 0).map((c) => c.id),
       qa: { ok: qa.ok, items: qa.itemCount, notes: qa.noteCount, dims: qa.dimCount, issues: qa.issues },
     });
-    ctx.label("Precast DT-to-IT ledge bearing detail on S-501");
+    ctx.label("Precast DT-to-IT ledge bearing detail on S-502");
   },
 });

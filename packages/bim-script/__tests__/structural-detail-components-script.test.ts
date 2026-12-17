@@ -6,7 +6,7 @@
  * stores options (lengths from Measures, choices as text) and refuses bad
  * ones in plain words before anything is staged; the reference finds the
  * new components; and the `precast-connection-details` example runs clean,
- * draws its weld labels and prints black on white on S-501.
+ * draws its weld labels and prints black on white on S-502.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
@@ -110,11 +110,11 @@ describe("structural detail components in the script kit", () => {
     expect(report.qa.issues).toEqual([]);
     expect(report.qa.ok).toBe(true);
     const model = applyOutput(emptyModel(), out);
-    const view = Object.values(model.elements).find((e) => e.kind === "view" && e.name === "DT STEM TO IT LEDGE BEARING");
+    const view = Object.values(model.elements).find((e) => e.kind === "view" && e.name === "TYP. DT STEM BEARING AT IT LEDGE");
     const prims = buildViewScene(model, view!.id).scene.primitives;
     const texts = prims.flatMap((p) => (p.kind === "text" ? [p.text] : []));
     expect(texts).toEqual(expect.arrayContaining(["1/4", "3", "TYP."]));
-    const sheet = Object.values(model.elements).find((e): e is Sheet => e.kind === "sheet" && e.number === "S-501");
+    const sheet = Object.values(model.elements).find((e): e is Sheet => e.kind === "sheet" && e.number === "S-502");
     const svg = sceneToSvg(buildSheetSceneFor(model, sheet!.id, { projectName: "Precast" }), { monochrome: true });
     expect(svg).toContain("PRECAST CONNECTION DETAILS");
     const colours = new Set([...svg.matchAll(/(?:fill|stroke)="(#[0-9a-fA-F]{3,6})"/g)].map((m) => m[1]!.toLowerCase()));
