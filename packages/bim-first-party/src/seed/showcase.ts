@@ -183,6 +183,7 @@ import { TYPICAL_FLOOR_MARKS, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, sh
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
+import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -226,7 +227,7 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
-const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM, TYPICAL_FLOOR_SYSTEM];
+const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM, TYPICAL_FLOOR_SYSTEM, RISER_CAP_SYSTEM];
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -7478,6 +7479,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTypicalFloorUnit(m));
   m = runCmds(m, showcaseTypicalFloorCopy(m));
   m = runCmds(m, showcaseTypicalFloorSheet(m));
+  // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
+  m = runCmds(m, showcaseDuctRiserCapRuns());
+  m = runCmds(m, showcaseDuctRiserCap(m));
+  m = runCmds(m, showcaseDuctRiserCapSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());
