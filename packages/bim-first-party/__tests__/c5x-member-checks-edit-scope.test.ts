@@ -17,6 +17,10 @@ import { FT, ROOF, twoBayFrame } from "../../bim-pack-structural/__tests__/two-b
 
 installFirstPartyAddOns();
 
+// Check the findings independently of cold-start and shared CI timing.
+// The lint benchmark and deadline tests cover the production budget.
+const budgetMs = 5_000;
+
 function moveColumn(model: ModelState, id: string, dxMm: number): ModelState {
   const col = model.elements[id] as Column;
   const x = col.position.x + dxMm;
@@ -76,7 +80,7 @@ describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)
     const after = moveColumn(before, "C1A", -10 * FT);
     const engine = new LintEngine();
     engine.build(before, []);
-    const block = lintEdit(engine, { before, after, changedIds: ["C1A"], options: { config: DEFAULT_LINT_CONFIG } });
+    const block = lintEdit(engine, { budgetMs, before, after, changedIds: ["C1A"], options: { config: DEFAULT_LINT_CONFIG } });
     expect(block.status).toBe("ok");
     const structNew = block.new.filter((f) => f.rule === "struct.beam_end_unsupported" || f.rule === "struct.bearing_length");
     expect(structNew.some((f) => f.ids.includes("B1"))).toBe(true);
@@ -96,10 +100,11 @@ describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)
     const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.bearing_length", "struct.beam_end_unsupported"] };
     const gap = engine.check(options).find((f) => f.rule === "struct.bearing_length" && f.elementIds.includes("B1"));
     if (!gap) throw new Error("Expected a load-path gap at B1");
-    const lost = lintEdit(engine, { before, after, changedIds: ["C1A"], options });
+    expect(engine.check({ ...options, ids: ["C1A", "C1A"] }).map((f) => f.id)).toEqual([gap.id]);
+    const lost = lintEdit(engine, { budgetMs, before, after, changedIds: ["C1A"], options });
     expect(lost.resolved).toContain(gap.id);
     expect(lost.new).toContainEqual(expect.objectContaining({ rule: "struct.beam_end_unsupported", ids: ["B1"] }));
-    const restored = lintEdit(engine, { before: after, after: { ...before, revision: asRevision(after.revision + 1) }, changedIds: ["C1A"], options });
+    const restored = lintEdit(engine, { budgetMs, before: after, after: { ...before, revision: asRevision(after.revision + 1) }, changedIds: ["C1A"], options });
     expect(restored.new).toContainEqual(expect.objectContaining({ rule: "struct.bearing_length", ids: expect.arrayContaining(["B1", "C1A"]) }));
   });
 
@@ -137,7 +142,7 @@ describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)
     const after = moveBeam(before, "B1", 3 * FT);
     const engine = new LintEngine();
     engine.build(before, []);
-    const block = lintEdit(engine, { before, after, changedIds: ["B1"], options: { config: { ...DEFAULT_LINT_CONFIG, tolerance_in: 0.1 } } });
+    const block = lintEdit(engine, { budgetMs, before, after, changedIds: ["B1"], options: { config: { ...DEFAULT_LINT_CONFIG, tolerance_in: 0.1 } } });
     expect(block.status).toBe("ok");
     expect(block.new.some((f) => f.rule === "clash-hard" && f.ids.includes("duct-test-1") && f.ids.includes("B1"))).toBe(true);
   });
