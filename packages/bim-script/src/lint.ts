@@ -1,6 +1,6 @@
 import { BOUNDING_ELEMENT_POINT, disciplineWriteProblem } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { scriptDefaultExport, scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
+import { scriptCodeAtSourceOffsets, scriptDefaultExport, scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
 import { units } from "./define";
 import { branches } from "./kit-branches";
 import { building, equipment } from "./kit-building";
@@ -131,21 +131,22 @@ function declaresOwn(body: string, name: string): boolean {
  * Kit calls that can't work, found by reading the source (nothing runs): a
  * function the kit's `units`, `routes`, `parts`, `building`, `equipment`,
  * `documents` or `checks` doesn't have, and a `ctx.edit({ type: "..." })`
- * whose command no schema here has, and a view or sheet `discipline` literal
- * the kernel would refuse (`"structural"` for `"structure"`). Each names its
- * line and the closest real names. Warnings, not findings: a script that names its own variable
+ * whose command no schema here has. Each names its line and the closest real
+ * names. Warnings, not findings: a script that names its own variable
  * `parts` is left alone, and anything this misses still fails in the run
  * with its line.
  */
 export function kitUseWarnings(source: string): ScriptKitWarning[] {
   const out: ScriptKitWarning[] = [];
+  const kitImport = KIT_IMPORT.exec(source);
   const imported = new Set(
-    (KIT_IMPORT.exec(source)?.[1] ?? "")
+    (kitImport?.[1] ?? "")
       .split(",")
       .map((n) => n.trim())
       .filter((n) => n.length > 0 && !/\sas\s/.test(n)),
   );
-  const body = source.replace(KIT_IMPORT, "");
+  const code = scriptCodeAtSourceOffsets(source);
+  const body = kitImport ? code.slice(0, kitImport.index) + code.slice(kitImport.index + kitImport[0].length) : code;
   const lines = source.split("\n");
   const lineAt = (index: number) => source.slice(0, index).split("\n").length;
   const commented = (line: number) => /^\s*(\/\/|\*|\/\*)/.test(lines[line - 1] ?? "");
@@ -172,7 +173,7 @@ export function kitUseWarnings(source: string): ScriptKitWarning[] {
     const near = [...new Set([...searchCommands(type, 4).map((c) => c.type), ...nearNames(type, commands)])].slice(0, 4);
     out.push({ line, rule: "kit", message: `Line ${line} sends ctx.edit a "${type}" command, and there is no such command.${near.length > 0 ? ` Near: ${near.join(", ")}.` : ""} bim_script_reference({ command: "<name>" }) gives one command's fields; ({ search }) finds one.` });
   }
-  out.push(...disciplineLiteralWarnings(source, body, lineAt, commented, imported));
+  out.push(...disciplineLiteralWarnings(source, code, body, lineAt, imported));
   return out.sort((a, b) => a.line - b.line);
 }
 
@@ -184,64 +185,61 @@ const VIEW_SHEET_DISCIPLINE_CALLS: Readonly<Record<string, ReadonlySet<string>>>
 /** Commands whose `discipline` (or `props.discipline`) is a view's or sheet's discipline id. */
 const VIEW_SHEET_DISCIPLINE_COMMANDS = new Set(["create_view", "set_view_properties", "create_sheet", "set_sheet_properties", "create_view_template", "update_view_template"]);
 
-/** The text between `(` at `open` and its matching `)`, skipping strings and comments; null when it never closes. */
-function callArguments(source: string, open: number): string | null {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    const c = source[i];
-    if (c === '"' || c === "'" || c === "`") {
-      for (i++; i < source.length && source[i] !== c; i++) if (source[i] === "\\") i++;
-    } else if (c === "/" && source[i + 1] === "/") {
-      while (i < source.length && source[i] !== "\n") i++;
-    } else if (c === "/" && source[i + 1] === "*") {
-      const end = source.indexOf("*/", i + 2);
-      i = end < 0 ? source.length : end + 1;
-    } else if (c === "(" || c === "[" || c === "{") depth++;
-    else if (c === ")" || c === "]" || c === "}") {
-      depth--;
-      if (depth === 0) return source.slice(open + 1, i);
-    }
-  }
-  return null;
-}
-
 /**
- * A view or sheet discipline written as a literal the kernel would refuse
- * (`discipline: "structural"` where the id is `structure`; a legend filter
- * with it would match nothing), said before the run in the kernel's words:
- * the closest ids and the ones the model may store. Ids from a firm library
- * (`firm:…`) or another add-on (`pack.x`) depend on the model, so they are
- * left to the run.
+ * Check literal view and sheet discipline fields before running the script.
+ * Work on code with string bodies and comments blanked at their original
+ * offsets. Only a direct field (or a raw view command's props.discipline)
+ * is a discipline id. Fields inside title blocks and note text are unrelated.
  */
-function disciplineLiteralWarnings(source: string, body: string, lineAt: (index: number) => number, commented: (line: number) => boolean, imported: ReadonlySet<string>): ScriptKitWarning[] {
+function disciplineLiteralWarnings(source: string, code: string, body: string, lineAt: (index: number) => number, imported: ReadonlySet<string>): ScriptKitWarning[] {
   const out: ScriptKitWarning[] = [];
   const seen = new Set<string>();
-  const check = (callee: string, args: string, argsAt: number) => {
-    for (const m of args.matchAll(/\bdiscipline\s*:\s*(["'])([^"'\n]*)\1/g)) {
-      const id = m[2] ?? "";
+  for (const call of code.matchAll(/(?<![.\w$])(documents|drafting|ctx)\.([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const [, ns, method] = call;
+    if (!ns || !method) continue;
+    const raw = ns === "ctx";
+    if (raw ? method !== "edit" : !VIEW_SHEET_DISCIPLINE_CALLS[ns]?.has(method) || !imported.has(ns) || declaresOwn(body, ns)) continue;
+    const tokens = /[()[\]{}]|\b(type|props|discipline)\s*:\s*/g;
+    tokens.lastIndex = call.index + call[0].length;
+    let depth = 0;
+    let props = -1;
+    let type = "";
+    const fields: { id: string; offset: number; inProps: boolean }[] = [];
+    for (let token; (token = tokens.exec(code));) {
+      const field = token[1];
+      if (!field) {
+        if ("([{".includes(token[0])) depth++;
+        else if (--depth < 0) break;
+        if (depth < 2) props = -1;
+        continue;
+      }
+      if (depth === 1 && raw && field === "props" && code[tokens.lastIndex] === "{") {
+        props = 2;
+        continue;
+      }
+      if (depth !== 1 && depth !== props) continue;
+      if (field !== "discipline" && !(raw && depth === 1 && field === "type")) continue;
+      // Leave computed expressions (including string concatenation) to the run.
+      if (!/^["']\s*[,}]/.test(code.slice(tokens.lastIndex))) continue;
+      const id = /^(["'])([^"'\\\n]*)\1/.exec(source.slice(tokens.lastIndex))?.[2];
+      if (id === undefined) continue;
+      if (field === "type") type = id;
+      else fields.push({ id, offset: token.index, inProps: depth === props });
+    }
+    if (raw && !VIEW_SHEET_DISCIPLINE_COMMANDS.has(type)) continue;
+    const sheet = raw ? type === "create_sheet" || type === "set_sheet_properties" : method === "sheet" || method === "setSheet";
+    for (const field of fields) {
+      if (field.inProps !== (raw && !sheet)) continue;
+      const id = sheet ? field.id.trim() : field.id;
       if (id.startsWith("firm:") || id.includes(".")) continue;
       const problem = disciplineWriteProblem(id);
-      const line = lineAt(argsAt + (m.index ?? 0));
-      if (!problem || commented(line) || seen.has(`${line}:${id}`)) continue;
+      if (!problem) continue;
+      const line = lineAt(field.offset);
+      if (seen.has(`${line}:${id}`)) continue;
       seen.add(`${line}:${id}`);
+      const callee = raw ? `the ${type} command` : `${ns}.${method}`;
       out.push({ line, rule: "kit", message: `Line ${line} gives ${callee} the discipline "${id}": ${problem}.` });
     }
-  };
-  for (const [ns, fns] of Object.entries(VIEW_SHEET_DISCIPLINE_CALLS)) {
-    if (!imported.has(ns) || declaresOwn(body, ns)) continue;
-    for (const m of source.matchAll(new RegExp(String.raw`(?<![.\w$])${ns}\.([A-Za-z_$][\w$]*)\s*\(`, "g"))) {
-      const fn = m[1] ?? "";
-      if (!fns.has(fn)) continue;
-      const open = (m.index ?? 0) + m[0].length - 1;
-      const args = callArguments(source, open);
-      if (args !== null) check(`${ns}.${fn}`, args, open + 1);
-    }
-  }
-  for (const m of source.matchAll(/\bctx\.edit\s*\(/g)) {
-    const open = (m.index ?? 0) + m[0].length - 1;
-    const args = callArguments(source, open);
-    const type = args === null ? undefined : /\btype\s*:\s*["']([A-Za-z_]+)["']/.exec(args)?.[1];
-    if (args !== null && type && VIEW_SHEET_DISCIPLINE_COMMANDS.has(type)) check(`the ${type} command`, args, open + 1);
   }
   return out;
 }

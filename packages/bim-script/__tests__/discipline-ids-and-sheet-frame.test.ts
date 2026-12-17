@@ -94,6 +94,20 @@ describe("discipline ids in scripts", () => {
     expect(await refusalOf((ctx) => void documents.sheet(ctx, { number: "S-101", name: "Framing plan", discipline: "structure" }))).toBe("no refusal (edits)");
   });
 
+  it("only checks direct literal fields, including raw view props, outside comments and strings", () => {
+    const warnings = kitUseWarnings(source("defineScript, documents", [
+      '  documents.sheet(ctx, { /* discipline: "structural" */ discipline: " structure ", fields: { discipline: "structural" } });',
+      '  documents.sheet(ctx, { name: "discipline: \'structural\'", discipline: "struc" + "ture" });',
+      '  const label = \'documents.sheet(ctx, { discipline: "structural" })\';',
+      '  ctx.edit({ type: "create_sheet", fields: { discipline: "structural" } });',
+      '  ctx.edit({ props: { nested: { discipline: "structural" }, discipline: "structural" }, type: "create_view" });',
+      '  documents.planView(ctx, { /* comment */ discipline: /* literal */ "architectural" });',
+    ].join("\n")));
+    expect(warnings.map((w) => w.line)).toEqual([7, 8]);
+    expect(warnings[0]?.message).toContain("the create_view command");
+    expect(warnings[1]?.message).toContain("documents.planView");
+  });
+
   it("the kit documents `structure`, never `structural`, as a view or sheet discipline", () => {
     for (const name of ["documents.sheet", "documents.planView"]) {
       const entry = KIT_ENTRIES.find((e) => e.name === name);

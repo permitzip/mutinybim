@@ -93,6 +93,21 @@ describe("discipline ids: views and sheets follow one writer rule", () => {
     expect((m.elements["s-1"] as Sheet).props?.discipline).toBeUndefined();
   });
 
+  it("writes model-specific firm and add-on ids only while registered, and still edits sheets after removal", () => {
+    const company: DisciplineDef = { id: "firm:custom", label: "Custom", display: { colour: "#345678" } };
+    const lifts: DisciplineDef = { id: "vt.lifts", label: "Lifts", display: { colour: "#345678" } };
+    const pack = definePack({ id: "vt", name: "Lifts", version: "1.0.0", kernel: "^1.5.0" }, [contribute(DISCIPLINE_POINT, [lifts])]);
+    const set = PackSet.create([pack], { firm: [contribute(DISCIPLINE_POINT, [company])] });
+    for (const { id } of [company, lifts]) {
+      const head = model();
+      const create = { type: "create_sheet", sheetId: "s", number: "X-101", name: "Custom", discipline: id };
+      expect(run(head, create).ok).toBe(false);
+      const saved = withPackSet(set, () => ok(run(head, create)));
+      const edited = ok(run(saved, { type: "set_sheet_properties", sheetId: "s", name: "Retitled", discipline: id }));
+      expect(edited.elements["s"]).toMatchObject({ title: "Retitled", props: { discipline: id } });
+    }
+  });
+
   it("a sheet saved earlier with free text keeps it and still edits; only a new value is checked", () => {
     let m = ok(run(model(), { type: "create_sheet", sheetId: "s-old", number: "S-201", name: "Old framing" }));
     const sheet = m.elements["s-old"] as Sheet;
