@@ -1581,17 +1581,17 @@ export default defineScript({
   },
   {
     name: "documents.sheet",
-    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, optional `discipline`, `group`, `sortOrder`); returns its id. Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`).",
+    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, optional `discipline`, `group`, `sortOrder`); returns its id. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
     example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
-    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order", "ISO 216", "DIN A"],
+    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "discipline id", "structure", "structural", "sort order", "ISO 216", "DIN A"],
   },
   {
     name: "documents.setSheet",
-    summary: "Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.",
+    summary: "Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.",
     signature: "setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; name?: string; titleBlock?: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void",
     example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", group: "Mechanical" });\n    documents.setSheet(ctx, s, { name: "Mechanical plan, Level 1", discipline: "mechanical", sortOrder: 401, fields: { drawn_by: "KE" } });\n    documents.setSheet(ctx, s, { discipline: null, group: null, sortOrder: null });`),
-    topics: ["sheet", "rename", "title block fields", "sheet group", "sort order"],
+    topics: ["sheet", "rename", "title block fields", "sheet group", "sort order", "change sheet discipline", "sheet discipline", "discipline id"],
   },
   {
     name: "documents.inspectSheet",
@@ -1609,7 +1609,7 @@ export default defineScript({
   },
   {
     name: "documents.planView",
-    summary: "A floor plan of one level (discipline, scale, `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: [\"tags\"]` hides equipment labels & automatic marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `\"callouts\"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).",
+    summary: "A floor plan of one level (discipline, scale, `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `discipline` is an id such as `mechanical` or `structure` (not `structural`); an id the model doesn't know is refused with the closest ones. `hideDrafting: [\"tags\"]` hides equipment labels & automatic marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `\"callouts\"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).",
     signature: "planView(ctx: ScriptContext, spec: PlanViewSpec): string",
     example: layout(`    documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing", scale: 48, viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true });`),
     topics: ["view", "plan", "floor plan", "view range", "under-slab", "underslab", "below slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "single line", "double line", "line code", "stacked runs", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "wall chase", "chase tag", "schematic offset", "section references", "tags", "callouts", "hide drafting", "run_labels", "pipe_labels", "run_insulation", "part_marks", "space_labels", "room_labels", "explicit_tags", "hide pipe labels", "hide room labels", "hide insulation"],
@@ -1735,10 +1735,10 @@ export default defineScript({
   },
   {
     name: "documents.place",
-    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, from the sheet's lower-left corner), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.",
+    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.",
     signature: "place(ctx: ScriptContext, sheetId: string, viewId: string, at: SheetPoint, scale?: number, title?: ViewportTitle | { offset?: { x: Measure; y: Measure }; ruleLength?: Measure; northArrowOffset?: { x: Measure; y: Measure }; title?: ViewportTitle }): string",
     example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Mechanical" });\n    documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });`),
-    topics: ["viewport", "place", "sheet", "layout", "view title", "north arrow", "no title"],
+    topics: ["viewport", "place", "sheet", "layout", "view title", "north arrow", "no title", "sheet coordinates", "paper coordinates", "top-left", "origin"],
   },
   {
     name: "documents.setViewportTitle",
@@ -2055,7 +2055,7 @@ export default defineScript({
   },
   {
     name: "documents.placeStandardNotes",
-    summary: "Places a formatted, numbered standard general-notes block from the reusable library onto a sheet or view, with optional custom title, extra project-specific notes, or excluded starter note numbers.",
+    summary: "Places a formatted, numbered standard general-notes block from the reusable library onto a sheet or view, with optional custom title, extra project-specific notes, or excluded starter note numbers. `at` is the block's top-left corner; on a sheet, paper mm from the sheet's top-left corner (y down).",
     signature: "placeStandardNotes(ctx: ScriptContext, ownerRef: string, setId: string, at: { x: Measure; y: Measure }, opts?: FormatStandardNoteOptions & { id?: string; width?: Measure }): string",
     example: layout(`    const sh = documents.sheet(ctx, { number: "E-001", name: "Electrical Notes" });\n    documents.placeStandardNotes(ctx, sh, "electrical-general", { x: units.mm(650), y: units.mm(500) }, { extraNotes: ["COORDINATE FLOOR BOXES WITH FURNITURE LAYOUT."] });`, "{ ids: [] }"),
     topics: ["general notes", "standard notes", "spec library", "sheet notes", "place notes"],
@@ -2125,14 +2125,14 @@ export default defineScript({
   },
   {
     name: "documents.inspectSheetLayout",
-    summary: "Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.",
+    summary: "Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments. Boxes are measured from the sheet's top-left corner, y down (`xMm`/`yMm` are each box's top-left), the frame `documents.place` and sheet notes use.",
     signature: "inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection",
     example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Cover" });\n    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing" });\n    ctx.report("Sheet layout", documents.inspectSheetLayout(ctx, sh));`, "{ ids: [] }"),
     topics: ["sheet layout", "overlap check", "sheet bounds", "title block collision", "inspect sheet"],
   },
   {
     name: "documents.renderSheet",
-    summary: "Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.",
+    summary: "Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` crops to a paper box in mm from the sheet's top-left corner (y down).",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    documents.renderSheet(ctx, sh, { includeMarkups: true, monochromeSheet: true });`, "{ ids: [] }"),
     topics: ["render sheet", "sheet image", "png", "visual check", "markup"],
@@ -3141,7 +3141,7 @@ export default defineScript({
   },
   {
     name: "drafting.note",
-    summary: "Places a CAD rich-text note (`create_text_note`) on a view or sheet with word wrap, opaque paper-white background mask (on by default when supported), and auto-elbowed horizontal-shoulder leaders with filled NCS arrowheads.",
+    summary: "Places a CAD rich-text note (`create_text_note`) on a view or sheet with word wrap, opaque paper-white background mask (on by default when supported), and auto-elbowed horizontal-shoulder leaders with filled NCS arrowheads. `at` is the note box's top-left: view coordinates in a view; on a sheet, paper mm from the sheet's top-left corner (y down).",
     signature: "note(ctx: ScriptContext, spec: DraftNoteSpec): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Note Example", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(20), lineStyle: "wide" });\n    drafting.note(ctx, { view: detail, at: { x: units.in(48), y: units.in(18) }, text: "14\\" INSULATED ROOF CURB\\nW/ CANT STRIP & FLASHING", leaders: [{ to: { x: units.in(36), y: units.in(14) } }] });`),
     topics: ["note", "sheet note", "add sheet note", "add a note to a sheet", "general notes", "callout", "leader", "text note", "mask", "arrow", "annotation"],

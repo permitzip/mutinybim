@@ -1757,6 +1757,7 @@ export type WallAlternativeCheck =
 export type WallAlternativesResult =
   | { readonly status: "not_checked"; readonly reason: string }
   | { readonly status: "comparable" | "not_comparable"; readonly base: WallAlternativeBase; readonly alternatives: readonly [WallAlternativeCheck, WallAlternativeCheck] };
+/** A point on a sheet: paper mm from the sheet's top-left corner (x right, y down). */
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
 export type Length = Measure | Dim;

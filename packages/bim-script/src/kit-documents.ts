@@ -1147,7 +1147,7 @@ export interface SetSheetSpec {
     readonly remove?: readonly string[];
     readonly replace?: readonly { readonly number: string; readonly replace: readonly TextReplaceOp[] }[];
   };
-  /** Set the discipline, or null to clear it. */
+  /** Set the discipline id (`"structure"`, `"mechanical"`, …; a new value must be one this model may store), or null to clear it. */
   readonly discipline?: string | null;
   /** Set the browser group, or null to clear it so the discipline names the heading. */
   readonly group?: string | null;
@@ -1164,7 +1164,7 @@ export interface SheetSpec {
   readonly titleBlockRow?: TitleBlockRow | TitleBlockDefinition;
   /** Title block fields by name (drawn by, checked by, …). */
   readonly fields?: CreateSheet["fields"];
-  /** Discipline key for sidebar grouping (`"architecture"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"structural"`, `"general"`, …). */
+  /** Discipline id for sidebar grouping (`"architecture"`, `"structure"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"civil"`, `"general"`, …): the same ids a view takes, and an id this model doesn't know is refused with the closest ones (`"structural"` → `"structure"`). */
   readonly discipline?: string;
   /** Optional custom folder/group label in the Views & Sheets panel (overrides the discipline heading). */
   readonly group?: string;
@@ -1200,7 +1200,7 @@ export interface PlanViewSpec {
   /** The level it shows (its id or name). */
   readonly level: string;
   readonly name: string;
-  /** The discipline it is drawn for ("mechanical"); absent: every discipline. */
+  /** The discipline id it is drawn for (`"mechanical"`, `"structure"` — not `"structural"`); absent: every discipline. An id this model doesn't know is refused with the closest ones. */
   readonly discipline?: string;
   /** Drawing scale as a ratio (48 is 1/4" = 1'-0"). */
   readonly scale?: number;
@@ -1269,6 +1269,7 @@ export interface CeilingViewSpec extends PlanViewSpec {
 export interface ViewChanges {
   /** Bind a `view_template` (id or name) or pass `null` to detach. */
   readonly viewTemplate?: string | null;
+  /** The discipline id it is drawn for (`"structure"`, `"mechanical"`, …), or `null` for every discipline. */
   readonly discipline?: string | null;
   readonly scale?: number;
   readonly cutHeight?: Measure;
@@ -1485,7 +1486,7 @@ export interface CropBoxSpec {
   readonly splitGap?: boolean;
 }
 
-/** Where a view sits on its sheet: its centre, from the sheet's lower-left corner. */
+/** Where a view sits on its sheet: its centre, in paper millimetres from the sheet's top-left corner (x right, y down), the same frame as every other sheet position (notes, blocks, `inspectSheetLayout` boxes, `renderSheet` regions). */
 export interface SheetPoint {
   readonly x: Measure;
   readonly y: Measure;
@@ -1962,7 +1963,7 @@ export interface PlaceSpecSheetOptions {
 export interface PlaceLegendOptions {
   readonly id?: string;
   readonly title?: string;
-  /** Optional discipline filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`, `"civil"`, `"structural"`, `"architecture"`); omit for whole model. */
+  /** Optional discipline id filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`, `"civil"`, `"structure"`, `"architecture"`); omit for whole model. An unknown id matches nothing. */
   readonly discipline?: string;
   /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
   readonly includeSystems?: boolean | readonly string[];
@@ -2019,6 +2020,7 @@ export interface SheetLayoutItemBox {
   readonly id: string;
   readonly kind: "viewport" | "legend" | "calc" | "block" | "note";
   readonly label: string;
+  /** Paper millimetres; `xMm`/`yMm` are the box's top-left corner, from the sheet's top-left corner (y down). */
   readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number };
 }
 
@@ -4460,7 +4462,7 @@ export const documents = {
   listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[] {
     return listStandardNoteSets(discipline);
   },
-  /** Places a formatted, code-grounded standard general-notes block from the reusable library onto a sheet or view. */
+  /** Places a formatted, code-grounded standard general-notes block from the reusable library onto a sheet or view. `at` is the block's top-left corner: on a sheet, paper millimetres from the sheet's top-left corner (y down); in a view, view coordinates. */
   placeStandardNotes(
     ctx: ScriptContext,
     ownerRef: string,
@@ -4522,7 +4524,7 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
-  /** Places a multi-column CSI specification / general notes block (`table: { kind: "spec_sheet" }`) onto a sheet with deterministic auto-flow across 2–4 columns. */
+  /** Places a multi-column CSI specification / general notes block (`table: { kind: "spec_sheet" }`) onto a sheet with deterministic auto-flow across 2–4 columns. `at` is paper millimetres from the sheet's top-left corner (y down). */
   placeSpecSheet(
     ctx: ScriptContext,
     sheetRef: string,
@@ -4758,7 +4760,9 @@ export const documents = {
   /**
    * Inspects the rendered paper-space bounding boxes of every viewport, expanded
    * calculation table, live legend, and sheet note on a sheet, reporting any
-   * overlapping pairs or items encroaching on the margins/title block.
+   * overlapping pairs or items encroaching on the margins/title block. Boxes
+   * are paper millimetres from the sheet's top-left corner, y down (`xMm`,
+   * `yMm` are a box's top-left), the frame `documents.place` and sheet notes use.
    */
   inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection {
     return onWorking(ctx, "documents.inspectSheetLayout", (model) => {
@@ -4902,6 +4906,7 @@ export const documents = {
     sheetRef: string,
     opts: {
       readonly label?: string;
+      /** Crop to this paper box: millimetres from the sheet's top-left corner, y down. */
       readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
       readonly includeMarkups?: boolean;
       readonly includeResolvedMarkups?: boolean;

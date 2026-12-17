@@ -127,17 +127,96 @@ export function disciplineWriteFeature(id: string): "partition:class_disciplines
   return EXTRAS.has(id) ? "partition:class_disciplines" : "disciplines:registry";
 }
 
+/** Every id a writer may store on this model: the six frozen ids, then the registered rows, in registry order. */
+export function writableDisciplineIds(set?: PackSet): readonly string[] {
+  return [...new Set([...FROZEN_DISCIPLINE_IDS, ...table(set).rows.map((r) => r.id)])];
+}
+
+/** Levenshtein distance with adjacent swaps (a typo counts once). */
+function editDistance(a: string, b: string): number {
+  let prev2: number[] = [];
+  let prev: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row: number[] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min((prev[j] as number) + 1, (row[j - 1] as number) + 1, (prev[j - 1] as number) + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, (prev2[j - 2] as number) + 1);
+      row.push(v);
+    }
+    prev2 = prev;
+    prev = row;
+  }
+  return prev[b.length] as number;
+}
+
+function commonPrefix(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n;
+}
+
+/**
+ * Writable discipline ids that look like `id`, closest first (at most three),
+ * for a "did you mean" in a refusal: another case or spacing (`Fire
+ * protection` → `fire_protection`), a different ending (`structural` →
+ * `structure`, `architectural` → `architecture`), a short form (`mech` →
+ * `mechanical`) or a typo (`electircal` → `electrical`). Never used to store
+ * anything: a writer still refuses `id` and names these instead.
+ */
+export function nearDisciplineIds(id: string, set?: PackSet): readonly string[] {
+  const want = id.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!want) return [];
+  const t = table(set);
+  const scored: { id: string; score: number; order: number }[] = [];
+  writableDisciplineIds(set).forEach((candidate, order) => {
+    if (candidate === id) return;
+    const label = t.byId.get(candidate)?.label.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const tail = candidate.split(/[.:]/).pop() ?? candidate;
+    let best = Infinity;
+    for (const key of new Set([candidate, tail, ...(label ? [label] : [])])) {
+      if (key === want) {
+        best = 0;
+        break;
+      }
+      const d = editDistance(want, key);
+      const shorter = Math.min(want.length, key.length);
+      const prefix = commonPrefix(want, key);
+      const sameStem = shorter >= 4 && (key.startsWith(want) || want.startsWith(key) || prefix >= Math.max(4, shorter - 3));
+      if (d <= Math.max(1, Math.floor(want.length / 4)) || sameStem) best = Math.min(best, d);
+    }
+    if (best < Infinity) scored.push({ id: candidate, score: best, order });
+  });
+  return scored
+    .sort((a, b) => a.score - b.score || a.order - b.order)
+    .slice(0, 3)
+    .map((s) => s.id);
+}
+
+/** " Did you mean "structure"?" or "", for the end of a refusal. */
+function didYouMean(id: string, set?: PackSet): string {
+  const near = nearDisciplineIds(id, set);
+  return near.length === 0 ? "" : ` Did you mean ${near.map((n) => `"${n}"`).join(" or ")}?`;
+}
+
+/** " Disciplines here: architecture, structure, …" for the end of a refusal. */
+function writableList(set?: PackSet): string {
+  return ` Disciplines here: ${writableDisciplineIds(set).join(", ")}`;
+}
+
 /**
  * Why a writer may not store `id` on this model, in plain words, or null when
  * it may. The six frozen ids always pass; any other id must be registered in
- * the set in force. A refusal names where the discipline would come from.
+ * the set in force. A refusal names where the discipline would come from; a
+ * plain id this model doesn't know also names the closest ids and lists the
+ * ones it may store. The kernel never stores a near match in its place.
  */
 export function disciplineWriteProblem(id: string, set?: PackSet): string | null {
   if (FROZEN.has(id) || isRegisteredDiscipline(id, set)) return null;
-  if (!isRegistryIdShape(id)) return `"${id}" isn't a discipline id (lower case letters, digits, _ . :)`;
+  if (!isRegistryIdShape(id)) return `"${id}" isn't a discipline id (lower case letters, digits, _ . :).${didYouMean(id, set)}${writableList(set)}`;
   const words = rawRegistryWords(id);
   if (id.startsWith("firm:")) return `${words} isn't a discipline in this model's firm library. Add it in Settings › MutinyBIM library › Disciplines first`;
   const dot = id.indexOf(".");
   if (dot > 0) return `${words} comes from the ${id.slice(0, dot)} add-on, which this model doesn't use. Turn that add-on on for this model first`;
-  return `${words} isn't a discipline this model knows`;
+  return `${words} ("${id}") isn't a discipline this model knows.${didYouMean(id, set)}${writableList(set)}`;
 }
