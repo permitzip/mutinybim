@@ -2,6 +2,7 @@
 
 import { useRef, useState, type PointerEvent } from 'react'
 import { Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three'
+import { portLayout } from './port-layout'
 import { Move } from 'lucide-react'
 import { measure, type DisplayUnit } from './canvas-snaps'
 import type { OrbitProjection } from './OrbitHandles'
@@ -66,28 +67,7 @@ export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, sel
     const p = new Vector3(x / 1000, z / 1000, -y / 1000).applyMatrix4(projection.matrix)
     return { left: projection.width * (1 + p.x) / 2, top: projection.height * (1 - p.y) / 2, hidden: p.z < -1 || p.z > 1 }
   }
-  // Keep markers reachable over the centre of a face (its resize grip)
-  // and when several services share a projected point. Only the grip moves.
-  const reserved = [...(avoid ?? [])]
-  function spotFor(start: ReturnType<typeof project>) {
-    const clear = (x: number, y: number) => reserved.every(r =>
-      Math.abs(r.x - x) > r.halfWidth + 12 || Math.abs(r.y - y) > 25)
-    let { left, top } = start
-    if (!clear(left, top)) {
-      for (let i = 0; i < 32; i++) {
-        const radius = 32 * (1 + Math.floor(i / 8))
-        const angle = Math.PI * i / 4
-        const x = start.left + radius * Math.cos(angle)
-        const y = start.top + radius * Math.sin(angle)
-        if (x < 13 || x > projection.width - 13 || y < 13 || y > projection.height - 13 || !clear(x, y)) continue
-        left = x
-        top = y
-        break
-      }
-    }
-    reserved.push({ x: left, y: top, halfWidth: 13 })
-    return { left, top }
-  }
+  const {spotFor,reserved} = portLayout(projection,avoid)
   const positioned = ports.map(port => {
     const start = project(port.position)
     return { port, start, marker: spotFor(start) }

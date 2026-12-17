@@ -11,13 +11,15 @@ type Drag = { axis: Axis; side: Side; x: number; y: number; growth: number; snap
 interface Props {
   def: Definition
   index: number
+  width?: number
+  height?: number
   project: Projection
   snapMm: number
   update: (patch: Partial<Definition>) => void
   onDimension: (axis: Axis) => void
 }
 
-export function CatalogGrips({ def, index, project, snapMm, update, onDimension }: Props) {
+export function CatalogGrips({ def, index, project, snapMm, update, onDimension, width = 1080, height = 720 }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const body = resolveGeometry(def)
   if (!body[index]) return null
@@ -33,7 +35,7 @@ export function CatalogGrips({ def, index, project, snapMm, update, onDimension 
   function move(e: PointerEvent<SVGSVGElement>, d: Drag) {
     const { axis, side } = d
     const { dx,dy } = vector(axis, side)
-    const px = e.currentTarget.getBoundingClientRect().width / 1080
+    const px = e.currentTarget.getBoundingClientRect().width / width
     const len = Math.hypot(dx,dy)
     const distance = ((e.clientX-d.x)*dx + (e.clientY-d.y)*dy) / len / px
     if (Math.hypot(e.clientX-d.x, e.clientY-d.y) < 3) return { ...d, growth: 0, snap: '' }
@@ -52,7 +54,7 @@ export function CatalogGrips({ def, index, project, snapMm, update, onDimension 
   const current = drag ? measure(preview, index, drag.axis) : null
   const bounds = current ?? { min, max }
   const corners = Array.from({ length: 8 }, (_,n) => project(axes.map(i => (n & (1<<i)) ? bounds.max[i] : bounds.min[i]) as Point))
-  return <svg viewBox="0 0 1080 720" className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible select-none"
+  return <svg viewBox={"0 0 "+width+" "+height} className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible select-none"
     onPointerMove={e => { if (drag?.id === e.pointerId) setDrag(move(e, drag)) }}
     onPointerCancel={() => setDrag(null)}
     onPointerUp={e => {
@@ -71,7 +73,8 @@ export function CatalogGrips({ def, index, project, snapMm, update, onDimension 
       const { dx,dy } = vector(axis,side)
       const face = axes.map(i => i === axis ? side === 1 ? bounds.max[i] : bounds.min[i] : (bounds.min[i]+bounds.max[i])/2) as Point
       const [x,y] = project(face)
-      const extra = Math.max(0, 54 - Math.hypot(x-cx,y-cy)) / Math.hypot(dx,dy)
+      if (Math.hypot(dx,dy) < 0.06*Math.max(...axes.map(i => { const v = vector(i,side); return Math.hypot(v.dx,v.dy) }))) return null
+      const extra = Math.max(0, 44 - Math.hypot(x-cx,y-cy)) / Math.hypot(dx,dy)
       const gx = x+extra*dx, gy = y+extra*dy
       const active = drag?.axis === axis && side === drag.side
       const label = measure(def,index,axis).label
@@ -95,7 +98,7 @@ export function CatalogGrips({ def, index, project, snapMm, update, onDimension 
         </g>
       </g>
     }))}
-    {current && <g transform={'translate('+Math.max(140,Math.min(cx,940))+','+Math.max(24,Math.min(cy,690))+')'}>
+    {current && <g transform={'translate('+Math.max(140,Math.min(cx,width-140))+','+Math.max(24,Math.min(cy,height-30))+')'}>
       <rect x={-138} y={-22} width={276} height={44} rx={10} fill="#102739" />
       <text textAnchor="middle" y={7} fontSize={20} fill="white">{current.label} {+current.mm.toFixed(2)} mm · {drag?.snap || 'Free'}</text>
     </g>}

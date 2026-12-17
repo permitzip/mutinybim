@@ -95,3 +95,17 @@ test('invalid outlines cannot create self-crossing or empty solids', () => {
 test.each(Object.keys(profileTemplates) as Template[])('%s makes an editable closed profile', key => {
   expect(outlineError(presetPoints(key, { x: 140, y: 120 }, 200, 100))).toBeNull()
 })
+
+test('reopen an extrusion at capacity, reshape and preserve its material and drivers', () => {
+  const profile: PartPrimitive = {kind:'extrusion',material:'mechanical.galvanized_duct',
+    z:{param:'depth',add:10},height:{param:'depth'},profile:[[0,0],[{param:'depth'},0],[0,120]]}
+  const geometry = [...Array<PartPrimitive>(63).fill(def.geometry[0]!),profile]
+  const add = jest.fn((_solid: PartPrimitive) => {})
+  render(<ProfileTool def={{...def,geometry}} index={63} snapMm={10} onAdd={add} onClose={jest.fn()} />)
+  expect(screen.getByLabelText('Link height')).toHaveValue('depth')
+  const length = screen.getByLabelText('Extrusion length')
+  fireEvent.change(length,{target:{value:'125'}})
+  fireEvent.blur(length)
+  click('Apply outline')
+  expect(add.mock.calls[0]?.[0]).toMatchObject({...profile,profile:[[-10,0],[{param:'depth',add:10},0],[-10,120]]})
+})

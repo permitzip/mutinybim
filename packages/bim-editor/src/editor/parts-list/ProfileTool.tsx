@@ -9,9 +9,10 @@ import {
 import { Button } from '../../ui/button'
 import { snapCatalogAxis } from './catalog-snap'
 import { extrusion, outlineError, presetPoints, profileTemplates, resizeOutline, round, type Template } from './profile-tool'
+import { shifted } from './catalog-resize'
 import { PartPreview } from './PartPreview'
 
-type Props = { def: Definition; snapMm: number; onAdd: (solid: PartPrimitive) => void; onClose: () => void }
+type Props = { index?: number; def: Definition; snapMm: number; onAdd: (solid: PartPrimitive) => void; onClose: () => void }
 type Outline = { points: Vec2[]; closed: boolean }
 type Draft = Outline & { height: number; link: string; z: number }
 type Drag = { id: number; origin: Vec2; index: number }
@@ -190,11 +191,23 @@ function ProfilePlan({ scene, draft, snapMm, edit, focusSize }: {
   </svg>
 }
 
-export function ProfileTool({ def, snapMm, onAdd, onClose }: Props) {
+export function ProfileTool({ index, def, snapMm, onAdd, onClose }: Props) {
   const scene = useMemo(() => sceneFor(def), [def])
-  const [stack, setStack] = useState<Draft[]>(() => [{
-    ...empty, height: Math.max(1, Math.round(Math.min(scene.width, scene.height) / 4)), link: '', z: scene.max[2],
-  }])
+  const original = index == null ? undefined : def.geometry[index]
+  const source = original?.kind === 'extrusion' ? original : null
+  const [stack, setStack] = useState<Draft[]>(() => {
+    if (source) {
+      const h = source.height
+      const link = typeof h === 'object' && 'param' in h && !h.add && (h.scale ?? 1) === 1 &&
+        def.typeParams.some(p => p.name === h.param && p.kind === 'length' && !p.formula) ? h.param : ''
+      return [{
+        points: source.profile.map(([x,y]) => ({x:resolveDim(def,{},x),y:resolveDim(def,{},y)})),
+        closed:true,z:resolveDim(def,{},source.z),height:resolveDim(def,{},h),link,
+      }]
+    }
+    return [{...empty,height:Math.max(1,Math.round(Math.min(scene.width,scene.height)/4)),link:'',z:scene.max[2]}]
+  })
+  const [initial] = useState(stack[0]!)
   const [step, setStep] = useState(0)
   const [angle, setAngle] = useState(0)
   const [message, setMessage] = useState('')
@@ -211,9 +224,28 @@ export function ProfileTool({ def, snapMm, onAdd, onClose }: Props) {
     setMessage('')
   }
   const go = (next: number) => { setStep(Math.min(stack.length - 1, Math.max(0, next))); setMessage('') }
-  const solid = useMemo(() => problem ? null : extrusion(points, z, height, link), [points, z, height, link, problem])
-  const view = useMemo(() => solid ? { ...def, geometry: [...def.geometry, solid] } : def, [solid, def])
-  const ready = !!solid && !message && def.geometry.length < 64
+  const solid = useMemo((): PartPrimitive | null => {
+    if (problem) return null
+    if (!source) return extrusion(points,z,height,link)
+    const before = initial
+    // Keep the original drivers when moving vertices or adjusting the base.
+    return {
+      ...source, z:shifted(source.z,z-before.z),
+      height:link ? {param:link} : before.link ? height : shifted(source.height,height-before.height),
+      profile:points.map(({x,y},i) => {
+        const previous = before.points[i], pair = source.profile[i]
+        if (!previous || !pair || before.points.length !== points.length) return [x,y]
+        return [shifted(pair[0],x-previous.x),shifted(pair[1],y-previous.y)]
+      }),
+    }
+  }, [points,z,height,link,problem,source,initial])
+  const view = useMemo(() => {
+    if (!solid) return def
+    const geometry = def.geometry.slice()
+    geometry[index ?? geometry.length] = solid
+    return {...def,geometry}
+  }, [solid,def,index])
+  const ready = !!solid && !message && (index != null || def.geometry.length < 64)
   const add = () => { if (ready && solid) onAdd(solid) }
   useEffect(() => {
     // The parent pauses part-level undo while the profile is being drawn.
@@ -292,7 +324,7 @@ export function ProfileTool({ def, snapMm, onAdd, onClose }: Props) {
             <ArrowUpFromLine className="size-4" /><h3 className="flex-1 text-sm font-semibold">Extrude upward</h3>
             <Button type="button" size="icon-xs" variant="ghost" aria-label="Rotate preview" onClick={() => setAngle((angle + 1) % 4)}><RotateCw /></Button>
           </div>
-          <PartPreview definition={view} angle={angle} selectedSolid={solid ? def.geometry.length : undefined} className="hidden aspect-[1.5] w-full border md:flex" />
+          <PartPreview definition={view} angle={angle} selectedSolid={solid ? index ?? def.geometry.length : undefined} className="hidden aspect-[1.5] w-full border md:flex" />
           <div className="space-y-2">
             <div className="flex items-center justify-between font-medium">Outline<span className="font-normal text-muted-foreground">{points.length} corners</span></div>
             {solid && <div className="flex gap-2">
@@ -327,7 +359,7 @@ export function ProfileTool({ def, snapMm, onAdd, onClose }: Props) {
         </div>
         <div className="flex shrink-0 items-center gap-2 border-t p-3">
           <Button type="button" size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="button" className="flex-1" disabled={!ready} onClick={add}><Check />Add extrusion</Button>
+          <Button type="button" className="flex-1" disabled={!ready} onClick={add}><Check />{source ? 'Apply outline' : 'Add extrusion'}</Button>
         </div>
       </aside>
     </div>
