@@ -9,7 +9,7 @@
  * a convenience layer, not the boundary; the boundary is this process's
  * permissions and caps and the sandbox's deny-all network.
  */
-import { scriptDefaultExportAt } from "@permitzip/bim-library";
+import { scriptDefaultExport } from "@permitzip/bim-library";
 import * as kit from "@permitzip/bim-script";
 import { stripTypeScriptTypes } from "node:module";
 import { getHeapStatistics } from "node:v8";
@@ -28,8 +28,10 @@ export function scriptAsPlainCode(source: string): string {
   const stripped = stripTypeScriptTypes(source, { mode: "strip" });
   const importRe = new RegExp(String.raw`^[ \t]*import\s+([^;]*?)\s+from\s+["']${KIT_MODULE.replace("/", "\\/")}["'];?`, "gm");
   const bound = stripped.replace(importRe, (all: string, clause: string) => `${bindKit(clause)}${"\n".repeat(all.split("\n").length - 1)}`);
-  const at = scriptDefaultExportAt(bound);
-  const script = at < 0 ? bound : bound.slice(0, at) + bound.slice(at).replace(/^export\s+default\s+/, "__exports.default = ");
+  const binding = scriptDefaultExport(bound);
+  const script = binding
+    ? bound.slice(0, binding.exportAt) + "__exports.default" + bound.slice(binding.exportAt + "export".length, binding.defaultAt) + "=" + bound.slice(binding.defaultAt + "default".length)
+    : bound;
   return script.replace(/^([ \t]*)export\s+(?=(?:const|let|var|function|class|async)\b)/gm, "$1");
 }
 

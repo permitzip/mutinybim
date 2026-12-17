@@ -196,11 +196,19 @@ export function scriptSourceFindings(source: string): ScriptSourceFinding[] {
   return out.sort((a, b) => a.line - b.line);
 }
 
-/** Find the default export at a statement boundary, ignoring examples in labels and comments. */
-export function scriptDefaultExportAt(source: string): number {
+/** Locate both keywords without confusing a label or a comment with code.
+ * The checker and runner use these same offsets so a comment or line break
+ * between the tokens neither breaks binding nor moves later diagnostics. */
+export function scriptDefaultExport(source: string): { readonly exportAt: number; readonly defaultAt: number; readonly definesScript: boolean } | null {
   const code = stripCommentsAndStrings(source, true);
   const match = /(?:^|;)[ \t]*export\s+default\b/m.exec(code);
-  return match ? match.index + match[0].indexOf("export") : -1;
+  if (!match) return null;
+  const end = match.index + match[0].length;
+  return {
+    exportAt: match.index + match[0].indexOf("export"),
+    defaultAt: end - "default".length,
+    definesScript: /^\s*defineScript\s*\(/.test(code.slice(end)),
+  };
 }
 
 /** In the export scan, skip a regexp literal where an expression can start.
@@ -258,7 +266,12 @@ function stripCommentsAndStrings(source: string, keepOffsets = false): string {
       }
       previous = i - 1;
     }
-    if (keepOffsets) out += source.slice(start, i).replace(/[^\n]/g, " ");
+    if (keepOffsets) {
+      // Comments count as whitespace. A literal is still a value: default "x"
+      // followed by a separate defineScript call must fail the shape check.
+      const blank = source.slice(start, i).replace(/[^\n]/g, " ");
+      out += c === "/" && (next === "/" || next === "*") ? blank : c + blank.slice(1);
+    }
   }
   return out;
 }

@@ -27,6 +27,27 @@ describe("default export in a script", () => {
     },
   );
 
+  it.each([
+    [" /* value */ ", " "],
+    ["/**/", "/**/"],
+    ["\n  ", "\n  "],
+    [" // next line\n", " /* layout */ "],
+  ])("only replaces the export tokens with %j and %j between them and the definition", (before, after) => {
+    const source = kit + "export" + before + "default" + after + definition;
+    expect(lintScript(source)).toEqual([]);
+    expect(scriptAsPlainCode(source)).toBe("const { defineScript } = __kit;__exports.default" + before + "=" + after + definition);
+  });
+
+  it("still rejects a different default value next to a commented-out definition", () => {
+    const source = kit + '\nexport /* note */ default /* defineScript(...) */ { kind: "layout" };';
+    expect(lintScript(source)).toEqual([expect.objectContaining({ line: 2, rule: "shape", message: expect.stringContaining("isn\'t defineScript") })]);
+  });
+
+  it("rejects a literal default followed by a separate script call", () => {
+    const source = kit + 'export default "sample"\n' + definition;
+    expect(lintScript(source)).toEqual([expect.objectContaining({ line: 1, rule: "shape" })]);
+  });
+
   it("reports the line of an inline export that is not a script definition", () => {
     expect(lintScript(kit + '\nconst value = { kind: "layout" }; export default value;')).toEqual([
       expect.objectContaining({ rule: "shape", line: 2, message: expect.stringContaining("isn't defineScript") }),
