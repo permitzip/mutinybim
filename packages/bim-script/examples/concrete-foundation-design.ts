@@ -21,7 +21,7 @@
  *
  * Run it: `npm run example -- concrete-foundation-design`.
  */
-import { defineScript, documents } from "@permitzip/bim-script";
+import { defineScript, documents, units } from "@permitzip/bim-script";
 
 const ALLOWABLE_PSF = 4000;
 const COLUMN = { column_x_in: 34, column_y_in: 34 };
@@ -36,7 +36,7 @@ export default defineScript({
       const r = ctx.calc({ calc, inputs });
       if (!r.ok) throw new Error(r.reason);
       const v = (key: string) => r.run.values.find((x) => x.key === key);
-      const errors = (r.run.issues as { severity: string; message: string }[]).filter((i) => i.severity === "error").map((i) => i.message);
+      const errors = r.run.issues.filter((i) => i.severity === "error").map((i) => i.message);
       return {
         mark: String(inputs.mark),
         passes: v("passes")?.value === true,
@@ -48,16 +48,22 @@ export default defineScript({
     };
 
     if (showcase) {
-      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule", { units: "display" });
+      // Schedule values use canonical SI. Changing the display units must not change the check.
+      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule");
       const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
       if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
-      const n = (id: string) => Number(f2b.cells[id]);
+      const n = (id: string) => {
+        const value = f2b.cells[id];
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`F2B needs a numeric ${id} in the Pad Footing Schedule.`);
+        return value;
+      };
+      const kip = (id: string) => units.in_(units.of("force", n(id), "N"), "kip");
       const result = check(
         "struct.spread_footing",
         {
-          mark: "F2B", width_x_ft: n("width"), width_y_ft: n("depth"), thickness_in: n("thickness") * 12,
+          mark: "F2B", width_x_ft: units.in_(units.m(n("width")), "ft"), width_y_ft: units.in_(units.m(n("depth")), "ft"), thickness_in: units.in_(units.m(n("thickness")), "in"),
           column_x_in: 10, column_y_in: 10, column_type: "steel_base_plate", base_plate_x_in: 14, base_plate_y_in: 14,
-          dead_kip: n("gravity_dead") + n("gravity_equipment"), live_kip: n("gravity_live"),
+          dead_kip: kip("gravity_dead") + kip("gravity_equipment"), live_kip: kip("gravity_live"),
           allowable_bearing_psf: 2500, bars_x: { size: "#6", count: 7 },
         },
         ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],

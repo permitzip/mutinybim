@@ -87,6 +87,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("concrete-foundation-design reads F2B in canonical units even when schedules show metric values", async () => {
+    const model = createShowcaseDemoModel("metric-footing");
+    const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+    const result = await runScriptThroughCoreTools(metric, KIT_EXAMPLE_SOURCES["concrete-foundation-design"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+    });
+    expect(result.preview).toMatchObject({
+      status: "reported",
+      report: [{ value: { mark: "F2B", largestDemandOverCapacity: 0.842, values: { bearing_pressure: "661 psf", pu: "22.8 kip" } } }],
+    });
+  }, 120_000);
+
   it("feeder-schedule checks the active design before editing the shared type", async () => {
     const model = createShowcaseDemoModel("feeder-schedule-design");
     const link = model.elements["fdr-hp1"];
