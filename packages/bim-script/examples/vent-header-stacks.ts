@@ -95,8 +95,8 @@ export default defineScript({
     }
     building.placeTemplateLoads(ctx, { template: template.key, instances: anchors.map((a) => ({ anchor: { kind: "run_end", hostId: a.hostId, port: "end" }, service: "sanitary", mark: a.mark, note: "Bath group" })) });
 
-    // Name the stacks in the catalog; its DFU at the base is what 906.1 sizes each stack vent on.
-    plumbing.manageStack(ctx, { action: "name", stacks: stacks.map((s, i) => ({ pipeId: s.riser.segment(1), number: `${i + 1}`, name: `Bath stack ${s.name}` })) });
+    // Name the stacks in the catalog (VH-1..3, clear of a project's own numbers); its DFU at the base is what 906.1 sizes each stack vent on.
+    plumbing.manageStack(ctx, { action: "name", stacks: stacks.map((s, i) => ({ pipeId: s.riser.segment(1), number: `VH-${i + 1}`, name: `Bath stack ${s.name}` })) });
 
     // Stack vents: each stack carries on above its top as vent, drawn 1-1/2 in. (too small, on purpose).
     // The middle one, B, rises to the single roof terminal; A and C stop under the header.
