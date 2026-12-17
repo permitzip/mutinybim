@@ -282,6 +282,37 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     expect(evaluateRoutingZones(model, { rules: [{ ...rule, disallowedWallTags: [] }] }).violations.map(v => v.segmentId)).toEqual(["wrapped"]);
   });
 
+  it("accepts a tangent run along a rotated face but refuses a 0.001 mm overshoot", () => {
+    const point = (x: number, offset: number) => ({
+      x: x - offset / Math.SQRT2, y: x + offset / Math.SQRT2, z: 500,
+    });
+    const pipe = (id: string, offset: number) => pipeSegmentEl(id, point(715, offset), point(4_940, offset),
+      { values: { "geometry.outer_diameter_mm": 20 } });
+    const model = makeModel("rz-face-tangent", [
+      levelEl(), systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      wallEl("diagonal", { x: 0, y: 0 }, { x: 5_000, y: 5_000 }, { thickness: 100 }),
+      pipe("flush", 40), pipe("outside", 40.001),
+    ]);
+    const rule: RoutingZoneRule = { ...CONCEAL_PIPE_RULE, allowedZones: ["wall_cavity"], wallFaceClearanceMm: 0 };
+    expect(evaluateRoutingZones(model, { rules: [rule] }).violations.map(v => v.segmentId)).toEqual(["outside"]);
+  });
+
+  it("checks a short wall used for continuous coverage without treating a point contact as an embed", () => {
+    const model = makeModel("rz-short-embed", [
+      levelEl(), systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      wallEl("left", { x: 0, y: 0 }, { x: 2_000, y: 0 }),
+      wallEl("middle", { x: 2_000, y: 0 }, { x: 2_060, y: 0 }, { wallType: "Concrete" }),
+      wallEl("right", { x: 2_060, y: 0 }, { x: 5_000, y: 0 }),
+      pipeSegmentEl("crosses", { x: 500, y: 0, z: 500 }, { x: 4_500, y: 0, z: 500 }),
+      pipeSegmentEl("ends", { x: 500, y: 0, z: 900 }, { x: 2_000, y: 0, z: 900 }),
+    ]);
+    const rule: RoutingZoneRule = { ...CONCEAL_PIPE_RULE, allowedZones: ["wall_cavity"], wallFaceClearanceMm: 0 };
+    expect(evaluateRoutingZones(model, { rules: [rule] }).violations).toMatchObject([
+      { code: "routing_zone_disallowed_wall", segmentId: "crosses", wallId: "middle" },
+    ]);
+    expect(evaluateRoutingZones(model, { rules: [{ ...rule, disallowedWallTags: [] }] }).violations).toEqual([]);
+  });
+
   it("clips riser and sloping run containment to the wall height in both directions", () => {
     const low = { x: 500, y: 0, z: 500 };
     const high = { x: 500, y: 0, z: 4_500 };

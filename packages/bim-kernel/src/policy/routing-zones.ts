@@ -412,6 +412,8 @@ const DEFAULT_CELL_SIZE_MM = 2_000;
 const DEFAULT_WALL_CAVITY_TOLERANCE_MM = 25;
 const PARALLEL_COS_THRESHOLD = 0.85; // ~31.8 deg from wall axis; perpendicular crossings have cos ~ 0
 const WALL_VERTICAL_TOL_MM = 25;
+// One nanometre absorbs projection roundoff on a rotated face at exact tangency.
+const WALL_FACE_ROUNDOFF_MM = 1e-6;
 const VERTICAL_RISER_PLAN_MM = 25;
 const MAX_POLY_GRID_CELLS = 64;
 const MAX_WALL_AABB_CELLS = 36;
@@ -930,7 +932,7 @@ function testSegmentInWall(
   const zRange = clipLinearInterval(z0, z1, pw.baseZMm - zTol, pw.topZMm + zTol, 0, 1);
   if (!zRange || zRange[1] <= zRange[0]) return null;
 
-  const cavityHalf = pw.halfThickMm + tolMm - (faceInsetMm ?? 0);
+  const cavityHalf = faceInsetMm === undefined ? pw.halfThickMm + tolMm : pw.halfThickMm - faceInsetMm + WALL_FACE_ROUNDOFF_MM;
   // A reversed interval would be sorted by clipLinearInterval and appear to fit.
   if (cavityHalf < 0) return null;
 
@@ -1217,12 +1219,22 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
         const rule = resolved.rule;
         const wallTol = rule.wallCavityToleranceMm ?? DEFAULT_WALL_CAVITY_TOLERANCE_MM;
 
-        // Evaluate wall containment for this rule's tolerance.
+        // The legacy embed test still catches prohibited walls when a run is
+        // too wide. Every additional span used for strict coverage must also
+        // pass the prohibitions, even when shorter than the legacy threshold.
         const wallHits: WallContainmentHit[] = [];
+        const faceSpans: [number, number][] | undefined = rule.wallFaceClearanceMm === undefined ? undefined : [];
         for (const wIdx of candidateWallIndices) {
           const pw = preparedWalls[wIdx]!;
           const hit = testSegmentInWall(seg, sLen, z0, z1, pw, wallTol);
           if (hit) wallHits.push(hit);
+          if (faceSpans && rule.wallFaceClearanceMm !== undefined) {
+            faceInset ??= runFaceInsetMm(seg);
+            const fit = testSegmentInWall(seg, sLen, z0, z1, pw, 0, faceInset + rule.wallFaceClearanceMm);
+            if (!fit || fit.tHi <= fit.tLo) continue; // A single point grants no coverage.
+            faceSpans.push([fit.tLo, fit.tHi]);
+            if (!hit) wallHits.push(fit);
+          }
         }
 
         // Check disallowed wall tags first (embedded parallel runs in CMU/concrete/shear/unsleeved rated walls).
@@ -1266,16 +1278,8 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
 
         // Classify all zones satisfied by this segment.
         const zonesDetected: RoutingZoneKind[] = [];
-        if (rule.wallFaceClearanceMm !== undefined) {
-          // A failed fit must never hide a prohibited embed. Evaluate clearance
-          // separately, using the same indexed candidates and no outward tolerance.
-          faceInset ??= runFaceInsetMm(seg);
-          const spans: [number, number][] = [];
-          for (const index of candidateWallIndices) {
-            const hit = testSegmentInWall(seg, sLen, z0, z1, preparedWalls[index]!, 0, faceInset + rule.wallFaceClearanceMm);
-            if (hit) spans.push([hit.tLo, hit.tHi]);
-          }
-          if (mergedCoverage(spans) >= 1 - EPS) zonesDetected.push("wall_cavity");
+        if (faceSpans) {
+          if (mergedCoverage(faceSpans) >= 1 - EPS) zonesDetected.push("wall_cavity");
         } else if (wallHits.length > 0) {
           const coverage = mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
           if (coverage >= 0.85) zonesDetected.push("wall_cavity");
