@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DEFAULT_SETTINGS, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, hostedIds, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, recordsOfKinds, slabCutKinds, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchRef, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import {
@@ -789,7 +790,8 @@ async function scriptReadSlice(
 
 const MAX_SLICE_LINKED_SOURCES = 32;
 const MAX_SLICE_LINKED_ELEMENTS = 20_000;
-const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt)\b|\bchecks\.(?:clashes|clashReport)\b/;
+// A render option such as { linkedModels: false } does not read ctx.model.linkedModels().
+const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels(?!\s*:)|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt)\b|\bchecks\.(?:clashes|clashReport)\b/;
 const PRIORITY_LINKED_KINDS: ReadonlySet<string> = new Set([
   "wall",
   "curtain_wall",
@@ -2663,7 +2665,25 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (renderRequests.length > 0 && args.model_id) {
           if (helpers.renderImages) {
             try {
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, previewModel(), renderRequests);
+              const rendered = previewModel();
+              // A saved 3D view draws the linked models (the architect's IFC) as context: load them once for these renders.
+              let linkedSources: readonly LinkedSurfaceSource[] | undefined;
+              if (renderNeedsLinked3d(rendered, renderRequests)) {
+                if (run.hostLinkedSources !== undefined) {
+                  linkedSources = run.hostLinkedSources;
+                } else if (!helpers.linkedSurfaces) {
+                  renderNote = "This host provides no linked geometry. The 3D render shows the model only.";
+                } else {
+                  try {
+                    const fetched = await helpers.linkedSurfaces(extra, args.project_id);
+                    linkedSources = fetched.sources;
+                    renderNote = fetched.note ?? undefined;
+                  } catch (err) {
+                    renderNote = `Linked models could not be loaded for the 3D render (${err instanceof Error ? err.message : String(err)}); it shows the model only.`;
+                  }
+                }
+              }
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, linkedSources && linkedSources.length > 0 ? { linkedSources } : {});
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
