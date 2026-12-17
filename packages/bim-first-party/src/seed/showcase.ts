@@ -171,6 +171,7 @@ import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcasePrecastBay, showcasePrecastSheet } from "./showcase-precast";
+import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -7216,6 +7217,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
   m = runCmds(m, showcasePrecastBay());
   m = runCmds(m, showcasePrecastSheet(m));
+  // S-502: the bay's beam concrete from the takeoff, with two tie beams drawn as plain beams that name their section.
+  m = runCmds(m, showcaseConcreteTieBeams());
+  m = runCmds(m, showcaseBeamConcreteSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());
