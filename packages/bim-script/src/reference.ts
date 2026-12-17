@@ -2555,6 +2555,8 @@ export interface ResizeRunsOptions {
   readonly to?: Measure;
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
   readonly slideHosted?: boolean;
+  /** Swap the part at the end of the run for a type whose neck takes the new size, in the same edit (no transition). */
+  readonly retypeEnd?: { readonly part: string; readonly type: string };
   readonly id?: string;
 }
 export interface SlopeRunOptions {

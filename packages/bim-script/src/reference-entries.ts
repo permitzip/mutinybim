@@ -872,10 +872,10 @@ export default defineScript({
   },
   {
     name: "routes.resize",
-    summary: "Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size. If a hosted pipe fitting (a branch tee or wye, a valve, a cleanout) would end up too close to the fitting beside it, the edit is refused and names the fitting id, which way to slide it and how far; `slideHosted: true` slides it that least distance with its branch following, and refuses when the branch runs straight to a fixture or the pipe is too short. `from` / `to` resize only a stretch of one segment: a tap or wye on it stays where it is, on the piece that holds it. An end that lands on a tap (within its end clearance) moves just clear of it so the tap stays on the larger main, past the tap when the new size is smaller and over it when larger, the way a main reduces just past a takeoff; the preview reports \"stretch end moved off a tap\" with where it went.",
+    summary: "Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size. If a hosted pipe fitting (a branch tee or wye, a valve, a cleanout) would end up too close to the fitting beside it, the edit is refused and names the fitting id, which way to slide it and how far; `slideHosted: true` slides it that least distance with its branch following, and refuses when the branch runs straight to a fixture or the pipe is too short. `from` / `to` resize only a stretch of one segment: a tap or wye on it stays where it is, on the piece that holds it. An end that lands on a tap (within its end clearance) moves just clear of it so the tap stays on the larger main, past the tap when the new size is smaller and over it when larger, the way a main reduces just past a takeoff; the preview reports \"stretch end moved off a tap\" with where it went. `retypeEnd: { part, type }` swaps the part at the end of the resized run (a grille, register or diffuser) for a type whose neck takes the new size, in the same edit and undo step: the part keeps its place, mark and connection and no transition is placed. Refused when the part isn't joined to a resized piece, or the new type's neck still doesn't fit the new size (example `swap-terminal-neck-size`).",
     signature: "resize(ctx: ScriptContext, opts: ResizeRunsOptions): void",
     example: KIT_EXAMPLE_SOURCES["dwv-fitting-rules"]!,
-    topics: ["resize", "resize run", "resize trunk", "change pipe size", "upsize", "resize_stretch", "slideHosted", "slide hosted fittings", "slide branch", "branch too close", "runs into the fitting", "outside_host", "transition", "reducer", "pipe", "duct", "sanitary", "drain", "resize at a tap", "resize past a tap", "resize from the tap", "reduce after a takeoff", "split at a tap", "resize part of a segment"],
+    topics: ["resize", "resize run", "resize trunk", "change pipe size", "upsize", "resize_stretch", "slideHosted", "slide hosted fittings", "slide branch", "branch too close", "runs into the fitting", "outside_host", "transition", "reducer", "pipe", "duct", "sanitary", "drain", "resize at a tap", "resize past a tap", "resize from the tap", "reduce after a takeoff", "split at a tap", "resize part of a segment", "retypeEnd", "retype end", "swap grille", "neck size", "change terminal type with run", "profile_incompatible"],
   },
   {
     name: "routes.trimExtend",
@@ -1685,7 +1685,7 @@ export default defineScript({
   },
   {
     name: "equipment.changeType",
-    summary: "Points placed equipment at another type. Each part stays where it is, with its mark and its connections. The new type supplies the geometry, the parameters and, for electrical equipment, the single-line symbol.",
+    summary: "Points placed equipment at another type. Each part stays where it is, with its mark and its connections. The new type supplies the geometry, the parameters and, for electrical equipment, the single-line symbol. A terminal whose new neck doesn't fit its run is refused; swap it with its run in one edit with `routes.resize({ retypeEnd })` (example `swap-terminal-neck-size`).",
     signature: "changeType(ctx: ScriptContext, spec: { parts: string | readonly string[]; type: string }): void",
     example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const placed = equipment.place(ctx, { level, type: "builtin:disconnect-fused-60-480@1", at: { x: units.ft(8), y: units.ft(4) }, mark: "P2", values: { panel_name: "P2" } });\n    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@2" });`),
     topics: ["change type", "panelboard", "swap disconnect", "single line", "symbol", "equipment type"],
@@ -4690,6 +4690,15 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["documents.oneLine", "documents.place"],
     topics: ["one-line", "single line diagram", "riser", "distribution"],
     example: layout(`    const live = documents.oneLine(ctx, { name: "E-602 One-line (live)", live: "one_line" });\n    const sheet = documents.sheet(ctx, { number: "E-602", name: "One-line" });\n    documents.place(ctx, sheet, live, { x: units.mm(300), y: units.mm(300) }, 1);`),
+  },
+  {
+    name: "Swap a terminal for a different neck size",
+    task: "duct routing",
+    summary: "Change a grille, register or diffuser to a type with a different neck size and resize the straight run that ends on it, in one edit with no transition. `equipment.changeType` alone is refused when the new neck doesn't fit the run (`profile_incompatible`, \"it needs a transition\"), and `routes.resize` alone leaves the old terminal behind a transition; `routes.resize` with `retypeEnd: { part, type }` does both at once. The part keeps its place, mark and connection; one undo step reverts both.",
+    steps: ["routes.resize(ctx, { segments: <the branch's straight pieces>, size: <the new neck size>, retypeEnd: { part: <terminal id>, type: <type id whose neck takes that size> } })."],
+    uses: ["routes.resize", "equipment.changeType"],
+    topics: ["swap grille", "swap diffuser", "swap register", "change terminal type", "neck size", "different neck size", "bigger grille", "next size up", "retype terminal", "retypeEnd", "it needs a transition", "doesn't fit", "profile_incompatible", "resize branch and grille", "balance erv", "set_part_type", "changeType", "exhaust grille", "kitchen exhaust"],
+    example: KIT_EXAMPLE_SOURCES["swap-terminal-neck-size"]!,
   },
   {
     name: "Size ducts from airflow",
