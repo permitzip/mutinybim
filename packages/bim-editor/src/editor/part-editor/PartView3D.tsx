@@ -25,6 +25,7 @@ import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
  */
 
 interface Props {
+  onUnavailable?: () => void
   draft: Draft
   onResize?: (next: Draft) => void
   selectedFeatureId?: string | null
@@ -75,7 +76,7 @@ function pick(ctx: Ctx, e: { clientX: number; clientY: number }, step = 0): Surf
 }
 
 export function PartView3D({
-  draft, onResize, selectedFeatureId, unit = 'in', snapMm = MM_PER_IN,
+  draft, onResize, onUnavailable, selectedFeatureId, unit = 'in', snapMm = MM_PER_IN,
   ports: basePorts, portLabels = false, onSelectPort, selectedPort, movingPort, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
 }: Props) {
   const [projection, setProjection] = useState<OrbitProjection | null>(null)
@@ -119,7 +120,16 @@ export function PartView3D({
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+    // Some clients can draw the SVG projections but cannot allocate WebGL.
+    // Keep the editor and any unsaved work mounted if this context fails.
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+    } catch (error) {
+      if (!onUnavailable) throw error
+      onUnavailable()
+      return
+    }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
     renderer.setClearColor(0x000000, 0)
     el.prepend(renderer.domElement)
@@ -193,7 +203,7 @@ export function PartView3D({
       renderer.domElement.remove()
       ctxRef.current = null
     }
-  }, [])
+  }, [onUnavailable])
 
   useEffect(() => {
     visibleRef.current = visible

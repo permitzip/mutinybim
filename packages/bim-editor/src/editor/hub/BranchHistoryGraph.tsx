@@ -649,12 +649,12 @@ function HistoryBrowser({
                       {node?.tags.length ? <Tag className="size-3" /> : null}
                     </span>
                     <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate font-medium">{lane?.label}</span>
+                      <span className="truncate font-medium" title={lane?.label}>{lane?.label}</span>
                       {node?.isMergeCommit && <span className="truncate" data-testid={`graph-merge-badge-${node.id}`}>
                         {sourceLabel ? 'Merged ' + sourceLabel : 'Merged'}
                       </span>}
                       {node?.commit.rebased && <span data-testid={`graph-rebased-badge-${node.id}`}>updated</span>}
-                      {row.kind === 'group' && <span className="truncate">{row.count} commits</span>}
+                      {row.kind === 'group' && <span className="shrink-0">{row.count} commits</span>}
                       <span className="ml-auto shrink-0 font-mono">{row.kind === 'group' ? `r${row.fromRevision}–${row.toRevision}` : `r${row.node.revision}`}</span>
                     </span>
                   </Button>

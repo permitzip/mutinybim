@@ -182,7 +182,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   const [past, setPast] = useState<Draft[]>([])
   const [future, setFuture] = useState<Draft[]>([])
   const [saved, setSaved] = useState<Draft | null>(initial && !freshCopy ? draft : null)
-  const [view, setView] = useState<EditorView>(opening.action === 'revolve' ? 'front' : opening.action ? 'plan' : '3d')
+  const [flatOnly, setFlatOnly] = useState(false)
+  const noWebGL = useCallback(() => setFlatOnly(true), [])
+  const [preferredView, setView] = useState<EditorView>(opening.action === 'revolve' ? 'front' : opening.action ? 'plan' : '3d')
+  const view = flatOnly && preferredView === '3d' ? 'plan' : preferredView
   const [unit, setUnit] = useState<'in' | 'mm'>(freshCopy ? 'mm' : 'in')
   const [snap, setSnap] = useState(freshCopy ? 10 : 1)
   const snapMm = unit === 'in' ? snap * 25.4 : snap
@@ -627,7 +630,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             Set values for each size on the right. Choose a dimension in Plan, Front or Side to link it to a parameter.
           </TabsContent>
           <TabsContent value="connectors" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
-            Drag a connection to move it. Click for its dimensions and settings.
+            {flatOnly ? 'Select a connection to edit its position, size and settings.' : 'Drag a connection to move it. Click for its dimensions and settings.'}
           </TabsContent>
           <TabsContent value="clearances" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
             Reserve space around the part for service or access. Coordination flags objects inside this space.
@@ -742,8 +745,9 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                 <ToggleGroupItem value="plan" data-testid="pe-view-plan">Plan</ToggleGroupItem>
                 <ToggleGroupItem value="front" data-testid="pe-view-front">Front</ToggleGroupItem>
                 <ToggleGroupItem value="side" data-testid="pe-view-side">Side</ToggleGroupItem>
-                <ToggleGroupItem value="3d" data-testid="pe-view-3d">3D</ToggleGroupItem>
+                <ToggleGroupItem value="3d" data-testid="pe-view-3d" disabled={flatOnly}>3D</ToggleGroupItem>
               </ToggleGroup>
+              {flatOnly && <span role="status" className="text-xs text-muted-foreground">3D requires WebGL</span>}
               {canEdit && <PartSnap unit={unit} value={snap} change={setSnap} />}
               {activeSketchRow && (
                 <Badge variant="outline" className="ml-2">
@@ -780,7 +784,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                   </EmptyHeader>
                 </Empty>
               )}
-              {engine.status === 'ready' && <PartView3D
+              {engine.status === 'ready' && !flatOnly && <PartView3D onUnavailable={noWebGL}
                 draft={draft} onResize={canEdit ? edit : undefined} selectedFeatureId={selected} unit={unit} snapMm={snapMm}
                 mesh={geometry.mesh} guides={guides} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey}
                 portLabels={panel === 'connectors'} ports={ports} onSelectPort={inspectPort} selectedPort={selectedPort}
@@ -894,7 +898,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             panel === 'create' && !selectedDim && !selectedObject ? (
               <QuickModel unit={unit} changeUnit={u => { setUnit(u); if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10) }} draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
                 choose={chooseService}
-                onSelectPort={inspectPort} onPortDrag={id => {
+                onSelectPort={inspectPort} surfacePlacement={!flatOnly} onPortDrag={id => {
                   setMovingPort(id)
                   if (id) { setService(null); setView('3d') }
                 }}
@@ -908,7 +912,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             {panel === 'create' && !activeBody && selectedObject && !selectedDim && <FeatureLinks draft={draft} selected={selected} canEdit={canEdit} edit={edit} unit={unit} />}
             {panel === 'create' && !activeBody && selectedObject && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
             {panel === 'parameters' && <ParametersPanel unit={unit} draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
-            {panel === 'connectors' && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
+            {panel === 'connectors' && !flatOnly && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
               choose={chooseService} />}
             {panel === 'parameters' && <TypeSettings definition={definition} canEdit={canEdit} unit={unit} change={applyDefinition} />}
             {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}

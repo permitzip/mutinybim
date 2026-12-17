@@ -18,10 +18,11 @@ interface Props {
   onConnectors: () => void
   onSelectPort?: (id: string) => void
   onPortDrag?: (id: string | null) => void
+  surfacePlacement?: boolean
   hasBody: boolean
 }
 
-export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, onSelectPort, onPortDrag, hasBody }: Props) {
+export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, onSelectPort, onPortDrag, hasBody, surfacePlacement = true }: Props) {
   const [warning, setWarning] = useState('')
   const [fallbackUnit, setUnit] = useState<'in' | 'mm'>('in')
   const unit = shownUnit ?? fallbackUnit
@@ -73,17 +74,17 @@ export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, 
     </section>}
     {hasBody && <>
       {!!dimensions.length && <hr />}
-      <ConnectionShelf canEdit={canEdit} service={service} choose={choose} />
+      {surfacePlacement && <ConnectionShelf canEdit={canEdit} service={service} choose={choose} />}
       <section className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-medium">Connections ({sized.connectors.length})</h3>
           <Button size="xs" variant="ghost" onClick={onConnectors}>Edit details</Button>
         </div>
-        {canEdit && !!sized.connectors.length && <p className="text-xs text-muted-foreground">Drag a connection to move it. Click for details.</p>}
+        {surfacePlacement && canEdit && !!sized.connectors.length && <p className="text-xs text-muted-foreground">Drag a connection to move it. Click for details.</p>}
         {sized.connectors.map(c => <div key={c.id} className="flex items-center gap-2 text-xs">
           <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left hover:bg-muted [&[draggable=true]]:cursor-grab"
-            data-testid={'pe-move-' + c.id} draggable={canEdit && !!onPortDrag}
-            title={canEdit ? 'Drag onto the part to move or click to edit' : 'View connection'}
+            data-testid={'pe-move-' + c.id} draggable={surfacePlacement && canEdit && !!onPortDrag}
+            title={canEdit && surfacePlacement ? 'Drag onto the part to move or click to edit' : 'View connection'}
             onClick={() => onSelectPort ? onSelectPort(c.id) : onConnectors()}
             onDragStart={e => {
               if (!canEdit || !onPortDrag) { e.preventDefault(); return }
