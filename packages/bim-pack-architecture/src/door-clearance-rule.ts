@@ -9,10 +9,8 @@
  *    basis asks from the wall face (36 in. for a dwelling-unit door under IRC R311.3 / VRC, 44 in. under IBC 1010.1.6
  *    / VCC), or a depth a firm or project sets. Both sides are checked for every door.
  *
- * Only what is below the door's head counts, and no higher than 80 in. of headroom over the floor (IBC 1003.2): a
- * pipe or duct above that clears the doorway, and anything below the floor the door stands on is out of the way. A
- * wall-mounted item that sticks out no more than 4 in. from the wall face with its bottom at 27 in. or higher is a
- * protruding object the code allows (IBC 1003.3.3), not a blocked landing; it still counts in a leaf swing. A
+ * The landing screen stops at the lower of the door head or 80 in. The leaf sweep extends to the head.
+ * The shallow-projection heuristic cannot establish wall attachment or code compliance. A
  * component keeps no height, so a floor-standing component category on the door's level counts; ceilings, finishes,
  * curtain wall pieces and footings never do. An overhead rolling door (ROLLINGUP) has no landing to check.
  *
@@ -22,8 +20,8 @@
  * the element in the way, so an edit to that element re-checks it, and the check's scope radius re-checks elements
  * near a door that moved.
  */
-import { elementsOfKind, hostLineOf, type BimElement, type Component, type Opening, type Vec2 } from "@permitzip/bim-kernel";
-import { clip, convexHull2, feet, type BodyRecord, type LinkedModelIndex, type LinkedRef, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
+import { elementsOfKind, hostLineOf, linkedPlanFrame, type BimElement, type Component, type Opening, type Vec2 } from "@permitzip/bim-kernel";
+import { clip, convexHull2, feet, UniformGrid, type BodyRecord, type LinkedRef, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { doorLeafSweeps, resolveDoorOperation, type DoorLeafSweep } from "./graphics";
 import { valueOf } from "./values";
 
@@ -50,7 +48,7 @@ const FLOOR_MM = 25;
 /** A component's level is the door's level when their floors are this close. */
 const LEVEL_MM = 300;
 const CELL_MM = 2000;
-/** Headroom the code asks for over a means of egress (IBC 1003.2): what is higher is overhead, whatever the head. */
+/** Landing screen height. General egress ceiling height and exceptions require separate review. */
 const HEADROOM_MM = 80 * MM_PER_IN;
 /** A protruding object may stick out this far from the wall into the path (IBC 1003.3.3)... */
 const PROTRUSION_MM = 4 * MM_PER_IN;
@@ -80,9 +78,9 @@ interface DoorZones {
 }
 
 interface DoorIndex {
-  readonly depthMm: number;
+  readonly doors: readonly DoorZones[];
   readonly cite: string;
-  readonly cells: ReadonlyMap<string, readonly DoorZones[]>;
+  readonly grid: UniformGrid;
 }
 
 const add = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x, y: a.y + b.y });
@@ -93,7 +91,7 @@ const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 /** The landing basis and depth in force: the parameters a firm, project or script set over the defaults. */
 export function doorLandingOf(params: Readonly<Record<string, unknown>>): { readonly basis: DoorLandingBasis; readonly depthMm: number; readonly allowanceMm: number; readonly cite: string } {
   const raw = params.code_basis;
-  const basis: DoorLandingBasis = typeof raw === "string" && raw in DOOR_LANDING_BASES ? (raw as DoorLandingBasis) : DEFAULT_BASIS;
+  const basis: DoorLandingBasis = typeof raw === "string" && Object.hasOwn(DOOR_LANDING_BASES, raw) ? (raw as DoorLandingBasis) : DEFAULT_BASIS;
   const set = typeof params.landing_depth_in === "number" && params.landing_depth_in > 0 ? params.landing_depth_in : null;
   const depthIn = set ?? DOOR_LANDING_BASES[basis].depthIn;
   const allowanceIn = typeof params.width_allowance_in === "number" && params.width_allowance_in >= 0 ? params.width_allowance_in : 3;
@@ -153,43 +151,7 @@ function nativeDoor(ctx: RuleContext, door: Opening, depthMm: number, allowanceM
   const { min, max } = boundsOf(zones.flatMap(zonePoints));
   const exterior = isExternal(valueOf(door, elements, "architecture.is_external")) || (host !== undefined && isExternal(valueOf(host, elements, "architecture.is_external")));
   const mark = door.mark.trim();
-  return { doorId: door.id, linked: null, label: mark ? `Door ${mark}` : ctx.name(door.id), level, centre: door.position, baseMm, topMm: baseMm + Math.min(door.height, HEADROOM_MM), exterior, zones, min, max };
-}
-
-/** The plan frame of a linked door: its long side along the wall, its short side the frame depth. */
-function linkedFrame(el: LinkedModelIndex["elements"][number]): { centre: Vec2; u: Vec2; widthMm: number; depthMm: number } | null {
-  const pts: Vec2[] = [];
-  if (el.hull && el.hull.length >= 6) for (let i = 0; i + 1 < el.hull.length; i += 2) pts.push({ x: el.hull[i] as number, y: el.hull[i + 1] as number });
-  const [x0, y0, , x1, y1] = el.box;
-  if (pts.length < 3) pts.push({ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 });
-  const hull = convexHull2(pts.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
-  if (hull.length < 3) return null;
-  // The smallest rectangle about the hull: one of its sides lies on a hull edge.
-  let best: { area: number; u: Vec2; lo: number; hi: number; vlo: number; vhi: number } | null = null;
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i] as Vec2;
-    const b = hull[(i + 1) % hull.length] as Vec2;
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
-    if (l < 1e-6) continue;
-    const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
-    let lo = Infinity, hi = -Infinity, vlo = Infinity, vhi = -Infinity;
-    for (const p of hull) {
-      const s = p.x * u.x + p.y * u.y;
-      const t = -p.x * u.y + p.y * u.x;
-      lo = Math.min(lo, s); hi = Math.max(hi, s); vlo = Math.min(vlo, t); vhi = Math.max(vhi, t);
-    }
-    const area = (hi - lo) * (vhi - vlo);
-    if (!best || area < best.area) best = { area, u, lo, hi, vlo, vhi };
-  }
-  if (!best) return null;
-  let { u, lo, hi, vlo, vhi } = best;
-  if (vhi - vlo > hi - lo) {
-    u = { x: -u.y, y: u.x };
-    [lo, hi, vlo, vhi] = [vlo, vhi, -vhi, -vlo];
-  }
-  const s = (lo + hi) / 2;
-  const t = (vlo + vhi) / 2;
-  return { centre: { x: s * u.x - t * u.y, y: s * u.y + t * u.x }, u, widthMm: hi - lo, depthMm: vhi - vlo };
+  return { doorId: door.id, linked: null, label: mark ? `Door ${mark}` : ctx.name(door.id), level, centre: door.position, baseMm, topMm: baseMm + door.height, exterior, zones, min, max };
 }
 
 /** Exterior by name, or a doorway with a room or space on one side and none on the other at the door's floor. */
@@ -209,13 +171,13 @@ function linkedDoors(ctx: RuleContext, depthMm: number, allowanceMm: number): Do
     for (const el of model.elements) {
       if (el.kind !== "door" && !/^IFCDOOR/i.test(el.ifcClass)) continue;
       if (el.box.length !== 6 || !el.box.every((n) => Number.isFinite(n))) continue;
-      const f = linkedFrame(el);
-      if (!f || f.widthMm <= 0) continue;
+      const f = linkedPlanFrame(el);
+      if (!f) continue;
       const baseMm = el.box[2];
       const topMm = el.box[5];
       if (!(topMm > baseMm)) continue;
-      const face = f.depthMm / 2;
-      const zones = landings(f.centre, f.u, face, f.widthMm, depthMm, allowanceMm);
+      const face = f.thicknessMm / 2;
+      const zones = landings(f.center, f.unitDir, face, f.lengthMm, depthMm, allowanceMm);
       const { min, max } = boundsOf(zones.flatMap(zonePoints));
       const name = el.name || el.ifcClass;
       out.push({
@@ -223,10 +185,10 @@ function linkedDoors(ctx: RuleContext, depthMm: number, allowanceMm: number): Do
         linked: { modelId: model.modelId, globalId: el.globalId, name, ifcClass: el.ifcClass },
         label: `Linked door ${JSON.stringify(name.slice(0, 40))}`,
         level: el.storey,
-        centre: f.centre,
+        centre: f.center,
         baseMm,
         topMm: Math.min(topMm, baseMm + HEADROOM_MM),
-        exterior: linkedExterior(ctx, name, f.centre, f.u, face, baseMm),
+        exterior: linkedExterior(ctx, name, f.center, f.unitDir, face, baseMm),
         zones,
         min,
         max,
@@ -236,12 +198,10 @@ function linkedDoors(ctx: RuleContext, depthMm: number, allowanceMm: number): Do
   return out;
 }
 
-const cellKey = (ix: number, iy: number): string => `${ix},${iy}`;
-
 /** Every door's zones once per check run, bucketed on a plan grid so each element looks only at doors near it. */
 function doorIndex(ctx: RuleContext): DoorIndex {
   const { depthMm, allowanceMm, cite } = doorLandingOf(ctx.params);
-  return ctx.once(`${DOOR_CLEARANCE_RULE}:${depthMm}:${allowanceMm}`, () => {
+  return ctx.once(`${DOOR_CLEARANCE_RULE}:${depthMm}:${allowanceMm}:${cite}`, () => {
     const doors: DoorZones[] = [];
     for (const o of elementsOfKind(ctx.model.elements, "opening")) {
       if (o.openingType !== "door") continue;
@@ -249,31 +209,18 @@ function doorIndex(ctx: RuleContext): DoorIndex {
       if (d) doors.push(d);
     }
     doors.push(...linkedDoors(ctx, depthMm, allowanceMm));
-    const cells = new Map<string, DoorZones[]>();
-    for (const d of doors) {
-      for (let ix = Math.floor(d.min.x / CELL_MM); ix <= Math.floor(d.max.x / CELL_MM); ix++) {
-        for (let iy = Math.floor(d.min.y / CELL_MM); iy <= Math.floor(d.max.y / CELL_MM); iy++) {
-          const k = cellKey(ix, iy);
-          const list = cells.get(k);
-          if (list) list.push(d);
-          else cells.set(k, [d]);
-        }
-      }
-    }
-    return { depthMm, cite, cells };
+    // Use the shared grid's coarse and oversized buckets rather than
+    // allocating every plan cell spanned by a long diagonal.
+    const grid = new UniformGrid(CELL_MM);
+    grid.beginBulk();
+    doors.forEach((d, slot) => grid.insert(slot, { min: { ...d.min, z: d.baseMm }, max: { ...d.max, z: d.topMm } }));
+    grid.endBulk();
+    return { doors, cite, grid };
   });
 }
 
-function doorsNear(index: DoorIndex, min: Vec2, max: Vec2): DoorZones[] {
-  const seen = new Set<DoorZones>();
-  for (let ix = Math.floor(min.x / CELL_MM); ix <= Math.floor(max.x / CELL_MM); ix++) {
-    for (let iy = Math.floor(min.y / CELL_MM); iy <= Math.floor(max.y / CELL_MM); iy++) {
-      for (const d of index.cells.get(cellKey(ix, iy)) ?? []) {
-        if (d.max.x >= min.x && d.min.x <= max.x && d.max.y >= min.y && d.min.y <= max.y) seen.add(d);
-      }
-    }
-  }
-  return [...seen];
+function doorsNear(index: DoorIndex, min: Vec2, max: Vec2, bottom: number, top: number): DoorZones[] {
+  return index.grid.query({ min: { ...min, z: bottom }, max: { ...max, z: top } }).map((slot) => index.doors[slot]!);
 }
 
 /** The polygon's part on the kept side of the line through `p` with inward normal `n` (Sutherland-Hodgman). */
@@ -401,7 +348,7 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
     scope: "element",
     kinds: ["part", "run_segment", "run_fitting", "component"],
     params: PARAMS,
-    limits: `Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on ${DOOR_CLEARANCE_RULE} and ${EXTERIOR_DOOR_LANDING_RULE} (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id).`,
+    limits: `Coordination only. Confirm code edition, occupancy, egress and accessibility requirements. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on ${DOOR_CLEARANCE_RULE} and ${EXTERIOR_DOOR_LANDING_RULE} (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id).`,
     run(ctx, el) {
       for (const hit of doorHits(ctx, el)) if (hit.exteriorLanding === exteriorLanding) emitHit(ctx, el, id, hit);
     },
@@ -426,25 +373,29 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
     const floor = ctx.elevationOfLevel(ctx.levelNameOf(el));
     const { min, max } = boundsOf(outlines[0]!);
     const index = doorIndex(ctx);
-    const near = doorsNear(index, min, max).filter((d) =>
+    const near = doorsNear(index, min, max, floor === null ? -Infinity : floor - LEVEL_MM, floor === null ? Infinity : floor + LEVEL_MM).filter((d) =>
       floor === null ? d.level !== null && d.level === ctx.levelNameOf(el) : Math.abs(floor - d.baseMm) <= LEVEL_MM);
     return near.length === 0 ? [] : hitsOf(index, near, null, () => outlines);
   }
   const body = ctx.body(el.id);
   if (!body) return [];
   const index = doorIndex(ctx);
-  const near = doorsNear(index, { x: body.box.min.x, y: body.box.min.y }, { x: body.box.max.x, y: body.box.max.y })
+  const near = doorsNear(index, body.box.min, body.box.max, body.box.min.z, body.box.max.z)
     .filter((d) => body.box.min.z < d.topMm && body.box.max.z > d.baseMm + FLOOR_MM);
-  return near.length === 0 ? [] : hitsOf(index, near, body.box.min.z, (d) => outlinesBetween(body, d.baseMm + FLOOR_MM, d.topMm));
+  return near.length === 0 ? [] : hitsOf(index, near, body.box.min.z, (d, topMm) => outlinesBetween(body, d.baseMm + FLOOR_MM, topMm));
 }
 
 /** `bottomMm`: the element's lowest point, or null for a component (which keeps no height, so stands on the floor). */
-function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number | null, outlinesFor: (d: DoorZones) => Vec2[][]): DoorHit[] {
+function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number | null, outlinesFor: (d: DoorZones, topMm: number) => Vec2[][]): DoorHit[] {
   const out: DoorHit[] = [];
   for (const d of doors) {
-    const outlines = outlinesFor(d);
-    if (outlines.length === 0) continue;
-    // A wall-mounted item high enough and shallow enough is an allowed protruding object, not a blocked landing.
+    // The landing screen stops at the headroom limit. A taller leaf can
+    // still strike something above that plane, so sweep its full height.
+    const landingTop = Math.min(d.topMm, d.baseMm + HEADROOM_MM);
+    const landing = outlinesFor(d, landingTop);
+    const swing = landingTop < d.topMm && d.zones.some((z) => z.kind === "swing") ? outlinesFor(d, d.topMm) : landing;
+    if (landing.length === 0 && swing.length === 0) continue;
+    // Screen shallow objects separately from the physical swing. Attachment is not known here.
     const protrudes = bottomMm !== null && bottomMm >= d.baseMm + PROTRUSION_BOTTOM_MM;
     const inZone = (o: readonly Vec2[], z: Zone): boolean => {
       if (z.kind === "swing") return inSweep(o, z.sweep);
@@ -452,7 +403,7 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
       if (!part) return false;
       return !protrudes || Math.max(...part.map((p) => dot(sub(p, z.centre), z.n) - z.face)) > PROTRUSION_MM;
     };
-    const hit = (z: Zone): boolean => outlines.some((o) => inZone(o, z));
+    const hit = (z: Zone): boolean => (z.kind === "landing" ? landing : swing).some((o) => inZone(o, z));
     const landingsHit = d.zones.filter((z) => z.kind === "landing" && hit(z)).length;
     const swingHit = d.zones.some((z) => z.kind === "swing" && hit(z));
     if (landingsHit === 0 && !swingHit) continue;

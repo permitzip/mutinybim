@@ -75,7 +75,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(80), mark: "E-1", swing: "inward", external: true });
       // An interior wall 30 ft away with a door whose leaf swings over a sink it hits.
       const inner = building.wall(ctx, { level, from: { x: mm(0), y: mm(30 * FT) }, to: { x: mm(12 * FT), y: mm(30 * FT) }, thickness: units.in(4.5), height: units.ft(9) });
-      const interior = building.door(ctx, { wall: inner, along: units.ft(6), width: units.in(36), height: units.in(80), mark: "I-1", swing: "inward", hinge: "left" });
+      const interior = building.door(ctx, { wall: inner, along: units.ft(6), width: units.in(36), height: units.in(96), mark: "I-1", swing: "inward", hinge: "left" });
 
       // 1. The drain stack 12 in. in front of the exterior door's face.
       const stack = routes.along(ctx, { id: "stack", level, domain: "pipe", size: pipe, system: SAN, height: units.ft(0), points: [{ x: mm(6 * FT + 4 * IN), y: mm(15 * IN), height: units.ft(0) }, { x: mm(6 * FT + 4 * IN), y: mm(15 * IN), height: units.ft(8.5) }] });
@@ -87,6 +87,8 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       const deep = equipment.place(ctx, { id: "deep", level, type: "builtin:plumbing-mop-sink@1", at: { x: mm(6 * FT), y: mm(-(3 + 40 + 12) * IN) }, mark: "MS-2" });
       // 5. A water heater in the interior door's swing (both the swing and the landing).
       const swing = equipment.place(ctx, { id: "swing", level, type: "builtin:plumbing-water-heater-tank@1", at: { x: mm(5.5 * FT), y: mm(30 * FT + 22 * IN) }, mark: "WH-1" });
+      // The 96 in. leaf can strike a crossing pipe above the landing screen.
+      const high = routes.along(ctx, { id: "high", level, domain: "pipe", size: pipe, system: SAN, height: units.in(87), points: [{ x: mm(2 * FT), y: mm(30 * FT + 17 * IN) }, { x: mm(10 * FT), y: mm(30 * FT + 17 * IN) }] });
       // 6. A 24 in. sink in front of the linked door, its near edge 10 in. out from the door's face.
       const linkedPart = equipment.place(ctx, { id: "linked-part", level, type: "builtin:plumbing-mop-sink@1", at: { x: mm(LINKED_DOOR_X), y: mm((3 + 10 + 12) * IN) }, mark: "MS-3" });
 
@@ -114,7 +116,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       }
       ctx.report("out", {
         door, interior,
-        ids: { switch: wallSwitch.id, rolling: rolling.id, stack1: stack.segment(1), overhead: overhead.segment(1), beside: beside.id, deep: deep.id, swing: swing.id, linkedPart: linkedPart.id },
+        ids: { high: high.segment(1), switch: wallSwitch.id, rolling: rolling.id, stack1: stack.segment(1), overhead: overhead.segment(1), beside: beside.id, deep: deep.id, swing: swing.id, linkedPart: linkedPart.id },
         found, hard, ibc, kit, kit48, rules: checks.rules(ctx, { ids: RULES }), refusals,
       });
     },
@@ -205,6 +207,28 @@ describe("door clearance: MEP and components in a door's swing or landing", () =
       expect(rule.rulesets).toEqual(expect.arrayContaining(["coordination", "default", "issue"]));
       expect(rule.parameters.map((p) => [p.name, p.value])).toEqual([["code_basis", "IRC R311.3"], ["landing_depth_in", 0], ["width_allowance_in", 3]]);
     }
+  });
+
+  it("checks the full leaf height even above the landing screen", async () => {
+    const r = await run();
+    const hits = on(r.found, r.ids.high!);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.message).toContain("leaf swing");
+    expect(hits[0]?.message).not.toContain("landing");
+  });
+
+  it("keeps the translated centre when the short edge of a linked door comes first", async () => {
+    const x = LINKED_DOOR_X - 25 * IN;
+    const y = 25 * IN;
+    const source = LINKED[0]!;
+    const linked = { ...source.elements[0]!, box: [x - 3 * IN, y - 18 * IN, 0, x + 3 * IN, y + 18 * IN, 80 * IN] as const };
+    const { hull: _hull, ...boxOnly } = linked;
+    const r = await run([{ ...source, elements: [boxOnly] }]);
+    const hits = on(r.found, r.ids.linkedPart!);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.at?.x_ft).toBeCloseTo(x / FT, 4);
+    expect(hits[0]!.at?.y_ft).toBeCloseTo(y / FT, 4);
+    expect(on(r.kit48, r.ids.linkedPart!)).toHaveLength(0);
   });
 
   it("flags a part in front of a linked IFC door, with the door's GlobalId", async () => {
