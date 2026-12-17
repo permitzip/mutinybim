@@ -1,4 +1,4 @@
-import { componentPlanOutline, hostLineOf, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { hostLineOf, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import { DOOR_HANDING_KEY, DOOR_OPERATION_KEY, DOOR_SWING_KEY, WINDOW_PARTITIONING_KEY } from "./parameters";
 import { valueOf } from "./values";
 
@@ -422,14 +422,4 @@ export const WINDOW_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   },
 };
 
-/** Casework has a plan footprint but no elevation. Do not infer a ceiling obstruction. */
-export const CASEWORK_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
-  classId: "arch.component",
-  label: "Casework footprint",
-  planGraphics(el, ctx) {
-    if (el.kind !== "component" || el.category !== "casework" || ctx.lookingUp) return null;
-    return [{ form: "polyline", points: componentPlanOutline(el), closed: true, pen: "medium" }];
-  },
-};
-
-export const ARCHITECTURE_PLAN_GRAPHICS: readonly ClassPlanGraphicsRow[] = [DOOR_PLAN_GRAPHICS, WINDOW_PLAN_GRAPHICS, CASEWORK_PLAN_GRAPHICS];
+export const ARCHITECTURE_PLAN_GRAPHICS: readonly ClassPlanGraphicsRow[] = [DOOR_PLAN_GRAPHICS, WINDOW_PLAN_GRAPHICS];

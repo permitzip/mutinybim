@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { BUILTIN_LIBRARY_VERSION, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -26,8 +26,25 @@ export const DOOR_CLEARANCE_IDS = {
 
 const SYSTEM = { id: DOOR_CLEARANCE_SYSTEM, kind: "sanitary" as const, name: "Door clearance demo" };
 const pipe2 = { shape: "pipe" as const, nominalMm: 2 * IN, material: "pvc" as const };
-/** A 24 in. laundry sink cabinet: casework, so it stays out of the plumbing fixture schedule and legend. */
-const CABINET = { x: Math.round(24 * IN), y: Math.round(24 * IN) };
+/**
+ * A 24 in. laundry sink cabinet, 36 in. tall: a part with a body (so the IFC export writes one and the door clearance
+ * check reads its height), in a generic category so no fixture schedule or legend lists it.
+ */
+export const DOOR_CLEARANCE_CABINET_TYPE = "showcase:p109-laundry-cabinet@1";
+const CABINET: PartTypeDefinition = {
+  familyName: "Laundry sink cabinet",
+  typeName: "24\" × 24\" floor cabinet",
+  category: "generic",
+  description: "Synthetic P-109 obstruction for the door clearance check.",
+  typeParams: [],
+  typeValues: {},
+  instanceParams: [],
+  connectors: [],
+  geometry: [{ kind: "box", center: [0, 0, Math.round(18 * IN)], size: [Math.round(24 * IN), Math.round(24 * IN), Math.round(36 * IN)] }],
+  symbol: [{ kind: "rect", center: [0, 0], size: [Math.round(24 * IN), Math.round(24 * IN)], pen: "medium" }],
+  tagFields: [],
+  source: { kind: "builtin", libraryVersion: BUILTIN_LIBRARY_VERSION },
+};
 
 /**
  * P-109: the door clearance check (`architecture.door_clearance`). An exterior entry door with a 2 in. drain stack
@@ -35,7 +52,7 @@ const CABINET = { x: Math.round(24 * IN), y: Math.round(24 * IN) };
  * door head and a cabinet beside the door, both clear; and an interior door whose leaf swings into a cabinet. Synthetic, on
  * its own system, far outside the campus and hidden in every other view.
  */
-export function showcaseDoorClearance(_model: ModelState): readonly Command[] {
+export function showcaseDoorClearance(model: ModelState): readonly Command[] {
   const groupId = "group-p109-door-clearance";
   const entryWall = "p109-entry-wall";
   const interiorWall = "p109-interior-wall";
@@ -60,10 +77,10 @@ export function showcaseDoorClearance(_model: ModelState): readonly Command[] {
       mark: "P109-2", size: { widthMm: Math.round(36 * IN), heightMm: Math.round(80 * IN) }, values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
     // Two laundry sink cabinets: one 4 ft along the wall from the entry door's edge (outside both landings, clear), one
     // in the interior door's leaf swing, its label beyond the arc.
-    { type: "add_architecture", levelId: "L1", walls: [], openings: [], rooms: [], casework: [
-      { componentId: DOOR_CLEARANCE_IDS.sinkBeside, typeName: "Laundry sink cabinet P109-C1", position: at(12.5, 1.5), size: CABINET },
-      { componentId: DOOR_CLEARANCE_IDS.sinkInSwing, typeName: "Laundry sink cabinet P109-C2", position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(25 * IN)), size: CABINET },
-    ] },
+    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkBeside, typeId: DOOR_CLEARANCE_CABINET_TYPE, ...(model.elements[DOOR_CLEARANCE_CABINET_TYPE] ? {} : { partType: CABINET }),
+      levelId: "L1", position: at(12.5, 1.5), mark: "P109-C1", discipline: "architecture" },
+    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkInSwing, typeId: DOOR_CLEARANCE_CABINET_TYPE, levelId: "L1",
+      position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(25 * IN)), mark: "P109-C2", discipline: "architecture" },
   ];
 }
 

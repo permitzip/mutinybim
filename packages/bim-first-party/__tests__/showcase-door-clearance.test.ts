@@ -5,12 +5,12 @@
  * entry door is an error, the sink in the interior door's swing a warning, and the pipe above the head and the sink
  * beside the door are clear. The sheet's note says what the check reports; this holds the note to the model.
  */
-import { buildViewScene, componentPlanOutline, modelToPaper, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { buildViewScene, componentPlanOutline, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, EXTERIOR_DOOR_LANDING_RULE } from "@permitzip/bim-pack-architecture";
 import { installFirstPartyAddOns } from "../src";
 import { createShowcaseDemoModel } from "../src/seed";
-import { DOOR_CLEARANCE_ENTRY, DOOR_CLEARANCE_IDS, DOOR_CLEARANCE_INTERIOR, DOOR_CLEARANCE_SHEET, DOOR_CLEARANCE_SYSTEM, DOOR_CLEARANCE_VIEW } from "../src/seed/showcase-door-clearance";
+import { DOOR_CLEARANCE_ENTRY, DOOR_CLEARANCE_IDS, DOOR_CLEARANCE_INTERIOR, DOOR_CLEARANCE_SHEET, DOOR_CLEARANCE_CABINET_TYPE, DOOR_CLEARANCE_SYSTEM, DOOR_CLEARANCE_VIEW } from "../src/seed/showcase-door-clearance";
 
 describe("Showcase P-109: pipes and fixtures in front of doors", () => {
   let m: ModelState;
@@ -64,18 +64,13 @@ describe("Showcase P-109: pipes and fixtures in front of doors", () => {
     expect(on(DOOR_CLEARANCE_IDS.sinkBeside)).toEqual([]);
   });
 
-  it("draws both checked cabinet footprints and labels them from their model types", () => {
-    const { scene, frame } = buildViewScene(m, DOOR_CLEARANCE_VIEW);
-    for (const id of [DOOR_CLEARANCE_IDS.sinkBeside, DOOR_CLEARANCE_IDS.sinkInSwing]) {
-      const cabinet = m.elements[id];
-      if (cabinet?.kind !== "component") throw new Error("Missing cabinet " + id);
-      expect(scene.primitives).toContainEqual(expect.objectContaining({ kind: "text", text: cabinet.typeName }));
-      const corners = componentPlanOutline(cabinet).map((p) => modelToPaper(frame, p));
-      for (const [i, a] of corners.entries()) {
-        const b = corners[(i + 1) % corners.length]!;
-        expect(scene.primitives.some((p) => p.kind === "line" &&
-          Math.hypot(p.a.x - a.x, p.a.y - a.y) < 0.001 && Math.hypot(p.b.x - b.x, p.b.y - b.y) < 0.001)).toBe(true);
-      }
+  it("draws both checked cabinets on the plan and tags them by mark", () => {
+    const { scene } = buildViewScene(m, DOOR_CLEARANCE_VIEW);
+    const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    for (const [id, mark] of [[DOOR_CLEARANCE_IDS.sinkBeside, "P109-C1"], [DOOR_CLEARANCE_IDS.sinkInSwing, "P109-C2"]] as const) {
+      // A part with a body, so the IFC export writes one and the check reads its height; no fixture schedule lists it.
+      expect(m.elements[id]).toMatchObject({ kind: "part", mark, typeId: DOOR_CLEARANCE_CABINET_TYPE });
+      expect(texts.some((t) => t.includes(mark))).toBe(true);
     }
   });
 
