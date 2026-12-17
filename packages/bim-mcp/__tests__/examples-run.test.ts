@@ -557,4 +557,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(m, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["E-101", "E-601"]);
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
   }, 120_000);
+
+  it("prestressed-double-tee: the calc checks the tee through ctx.calc and puts a live block on S-502 that names it (#1224)", async () => {
+    const { model: m, label, report } = await run("prestressed-double-tee");
+    expect(label).toBe("DT-1 passes with 12 strands");
+    const tee = ofKind(m, "beam").find((b) => field<Record<string, unknown>>(b, "values")?.mark === "DT-1");
+    expect(tee).toBeDefined();
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "S-502");
+    const block = ofKind(m, "drawing_item").find((i) => field<string>(i, "shape") === "field_block");
+    const spec = field<{ subjectId?: string; calc?: { template: string; options?: Record<string, unknown> } }>(block, "block");
+    expect([field<string>(block, "ownerId") ?? field<string>(block, "sheetId"), spec?.subjectId, spec?.calc?.template]).toEqual([sheet?.id, tee?.id, "struct.prestressed_member"]);
+    expect(spec?.calc?.options).toMatchObject({ strand_count: 12, live_plf: 480, topping_in: 3 });
+    // The hand-worked 12DT34 (c5x-prestressed-member.test.ts): φMn 1,152.9 vs Mu 932.5 kip-ft at 25.5 ft, Class U.
+    expect(report?.[0]?.value).toMatchObject({ phiMnKipFt: 1152.9, muKipFt: 932.5, serviceClass: "U", checksFailed: 0 });
+  }, 120_000);
 });
