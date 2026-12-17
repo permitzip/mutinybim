@@ -456,20 +456,22 @@ const DT_FLANGE_CONNECTOR: StructuralComponent = {
         const run = 0.24 * w;
         k.line([[back, yBar], [back + dir * run, yBar], [back + dir * (w / 2 - g / 2 - tp - 0.06 * w), 0.18 * h]], "heavy");
       }
-      // Jumper in the joint, welded to both faceplates (filled weld marks at its top corners).
+      // Jumper in the joint, welded to both faceplates (filled weld marks at its top corners), set down from
+      // the flange top so the joint sealant and backer rod fit above it.
+      const jTop = h - 0.32 * h;
       if (str(o, "jumper") === "plate") {
-        const jt = Math.min(0.5 * h, hp * 0.75);
-        k.fillRect(mid - g / 2, h - 0.12 * h - jt, g, jt, 0.55);
-        k.rect(mid - g / 2, h - 0.12 * h - jt, g, jt, "wide");
+        const jt = Math.min(0.4 * h, jTop - (h - hp));
+        k.fillRect(mid - g / 2, jTop - jt, g, jt, 0.55);
+        k.rect(mid - g / 2, jTop - jt, g, jt, "wide");
       } else {
-        const r = g / 2;
-        k.dot(mid, h - 0.12 * h - r, r, 0.55);
-        k.circle(mid, h - 0.12 * h - r, r, "wide");
+        const r = Math.min(g / 2, (jTop - (h - hp)) / 2);
+        k.dot(mid, jTop - r, r, 0.55);
+        k.circle(mid, jTop - r, r, "wide");
       }
       const wl = Math.min(g / 2, 0.08 * h);
       for (const dir of [-1, 1] as const) {
         const face = mid + (dir * g) / 2;
-        k.fill([[face, h - 0.12 * h], [face - dir * wl, h - 0.12 * h], [face, h - 0.12 * h - wl]], 0);
+        k.fill([[face, jTop], [face - dir * wl, jTop], [face, jTop - wl]], 0);
       }
       return k.draft();
     },
