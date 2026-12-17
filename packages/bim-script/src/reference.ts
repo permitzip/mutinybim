@@ -2127,6 +2127,19 @@ export interface ImportedBodyRef { fileId: string; format: string; contentHash: 
 export type ConnectorRole = "source" | "load" | "passthrough";
 export type ConnectorDispositionStatus = "open_as_designed" | "capped" | "future";
 export interface ConnectorDisposition { readonly status: ConnectorDispositionStatus; readonly reason?: string }
+/** A placed part's placement (parts.placement): insertion point, base height above its level, rotation. */
+export interface PartPlacementRead { readonly id: string; readonly typeId: string; readonly mark: string; readonly levelId: string; readonly levelElevation: Measure; readonly x: Measure; readonly y: Measure; readonly base: Measure; readonly baseElevation: Measure; readonly rotationDeg: number }
+/** One connector of a placed part in model terms (parts.connectorAt): z is above the part's level, elevation above project zero. */
+export interface PartConnectorRead {
+  readonly partId: string; readonly connectorId: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly levelId: string;
+  readonly x: Measure; readonly y: Measure; readonly z: Measure; readonly elevation: Measure;
+  readonly direction: { readonly x: number; readonly y: number; readonly z: number }; readonly headingDeg: number | null;
+  readonly size: { readonly shape: "round"; readonly diameter: Measure } | { readonly shape: "rect"; readonly width: Measure; readonly height: Measure } | { readonly shape: "none" };
+  readonly joinedTo: { readonly elementId: string; readonly port: string } | null;
+  readonly part: PartPlacementRead;
+  /** A plan point out along the facing (and to its left by left); route points square to a turned part. */
+  ahead(distance: Measure, left?: Measure): PlanPoint;
+}
 export interface ConnectorSpec { readonly id: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly shape: "rect" | "round" | "none"; readonly width?: Length; readonly height?: Length; readonly diameter?: Length; readonly flow?: number | Dim; readonly flowDirection?: "in" | "out" | "bidirectional"; readonly role?: ConnectorRole; readonly openAsDesigned?: boolean; readonly endType?: string; readonly widthAxis?: readonly [number, number, number]; readonly intake?: "hood" | "louver" | "screen"; readonly values?: Record<string, number | string | boolean>; readonly voltage?: Dim | readonly number[]; readonly poles?: 1 | 2 | 3; readonly loadClass?: string; readonly continuous?: boolean; readonly motorHp?: Dim }
 export interface ConnectorOnFace extends ConnectorSpec { readonly offset?: readonly [Length, Length] }
 export interface ConnectorAtSpec extends ConnectorSpec { readonly at: readonly [Length, Length, Length]; readonly facing: Face | readonly [number, number, number] }
