@@ -16,11 +16,13 @@ import {
   sub3,
   unitSystemOf,
   reviewRouteSelection,
+  routeFittingSlotsFor,
   type BranchCollection,
   type Command,
   type ConduitType,
   type ElementId,
   type FittingFamily,
+  type FittingSlot,
   type LegalRunAngles,
   type PipeMaterial,
   type RunAngleConstraintsInput,
@@ -420,6 +422,19 @@ export const routes = {
    */
   fittingTypes(ctx: ScriptContext, filter: { readonly domain?: RunDomain; readonly service?: "water" | "drainage" | "vent" | "gas" } = {}): readonly FittingFamily[] {
     return onWorking(ctx, "routes.fittingTypes", () => fittingFamilies().filter((f) => (!filter.domain || f.domain === filter.domain) && (!filter.service || (f.pipe?.services ?? []).includes(filter.service))));
+  },
+  /**
+   * The `fittings` slots a route of `domain` on a system of `systemKind` fills,
+   * so a script names one the kernel will use (#1253): duct and conduit turns
+   * fill `elbow_round` / `elbow_rect` / `elbow_oval`; pressure pipe
+   * `pipe_elbow_90` / `pipe_elbow_45`; a gravity drain chooses each turn by
+   * which way the flow changes direction (`drain_turn_vh` is a vertical drop
+   * turning level, the turn under a floor outlet). `route_run` refuses a slot
+   * not listed here; on a drain `pipe_elbow_90` and `pipe_elbow_45` still name
+   * one family for every turn it is made for.
+   */
+  fittingSlots(ctx: ScriptContext, spec: { readonly domain: RunDomain; readonly systemKind: string }): readonly FittingSlot[] {
+    return onWorking(ctx, "routes.fittingSlots", () => routeFittingSlotsFor(spec.domain, spec.systemKind as Parameters<typeof routeFittingSlotsFor>[1]));
   },
   /**
    * The fittings hosted on a straight piece (branch tees and wyes, valves,
