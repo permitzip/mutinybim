@@ -262,9 +262,9 @@ async function exportPdf(res: ServerResponse) {
 }
 
 /** Which model server the editor page opens, and the sign-in it presents there. */
-async function demoConfig(res: ServerResponse, url: URL, firmParts: LocalFirmParts | null, drawingSets: boolean): Promise<void> {
+async function demoConfig(res: ServerResponse, url: URL, firmParts: LocalFirmParts | null, drawingSets: boolean, linkedModels: boolean): Promise<void> {
   if (nativeSignIn) return send(res, 200, "application/json", JSON.stringify({ authority: "native", authorityUrl: externalAuthority }));
-  if (!externalAuthority || !signInUrl) return send(res, 200, "application/json", JSON.stringify({ authority: "in-process", firmPartsId: firmParts?.id, drawingSets }));
+  if (!externalAuthority || !signInUrl) return send(res, 200, "application/json", JSON.stringify({ authority: "in-process", firmPartsId: firmParts?.id, drawingSets, linkedModels }));
   const name = (url.searchParams.get("name") ?? "You").slice(0, 60);
   const answer = await fetch(`${signInUrl}/token?name=${encodeURIComponent(name)}`);
   if (!answer.ok) {
@@ -309,7 +309,9 @@ async function serveFirmParts(req: IncomingMessage, res: ServerResponse, url: UR
   return json(result.status, result.body);
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () => Promise<string>, css: string, firmParts: LocalFirmParts | null, drawingSets: ReturnType<typeof localDrawingSets> | null) {
+type LinkedModelsHandler = ReturnType<import("./linked-models").LocalLinkedModels["handler"]>;
+
+async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () => Promise<string>, css: string, firmParts: LocalFirmParts | null, drawingSets: ReturnType<typeof localDrawingSets> | null, linkedModels: LinkedModelsHandler | null) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname === "/api/part-preview") {
     res.setHeader("cache-control", "no-store");
@@ -348,7 +350,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     req.pipe(forward);
     return;
   }
-  if (req.method === "GET" && url.pathname === "/demo-config.json") return demoConfig(res, url, firmParts, drawingSets !== null);
+  if (req.method === "GET" && url.pathname === "/demo-config.json") return demoConfig(res, url, firmParts, drawingSets !== null, linkedModels !== null);
   if (localMerges && url.pathname === "/api/dev/merges" && req.method === "POST") {
     const answer = (status: number, data: unknown) => send(res, status, "application/json", JSON.stringify(data));
     if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") return answer(415, { error: "Use JSON to review a merge." });
@@ -369,6 +371,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
   if (await localLibraryHandler(req, res, url)) return;
   if (await localSiteContextHandler(req, res, url)) return;
   if (drawingSets && await drawingSets(req, res, url)) return;
+  if (linkedModels && await linkedModels(req, res, url)) return;
   if (req.method === "GET" && url.pathname === "/feasibility") return send(res, 200, "text/html; charset=utf-8", INDEX_HTML);
   if (req.method === "GET" && url.pathname === "/feasibility/client.js") return send(res, 200, "text/javascript", await clientJs());
   if (req.method === "GET" && url.pathname === "/feasibility/viewer.css") return send(res, 200, "text/css", css);
@@ -671,8 +674,16 @@ async function main() {
   const drawingSets = editor && !externalAuthority
     ? (await import("./drawing-sets")).localDrawingSets(drawingSetsDir, mainModelId, (id) => models.open(id))
     : null;
+  // Linked IFC files and their 3D conversions, kept in one folder per checkout (BIM_DEV_LINKED_DIR to choose it).
+  const linkedDir = process.env.BIM_DEV_LINKED_DIR ?? path.join(tmpdir(), "mutinybim-linked-models", createHash("sha256").update(root).digest("hex").slice(0, 16));
+  const linkedStore = editor && !externalAuthority
+    ? new (await import("./linked-models")).LocalLinkedModels({ dir: linkedDir, servesProject: (id) => id === mainModelId })
+    : null;
+  // A folder that can't be set up turns linking off (the store logs why); the rest of the demo runs.
+  const linkedModels = linkedStore && await linkedStore.available() ? linkedStore.handler() : null;
+  if (linkedModels) console.log(`[bim-devserver] linked IFC files are kept in ${linkedDir} (unlinking keeps them and nothing there is deleted automatically; delete the folder to free the space)`);
   const server = createServer((req, res) => {
-    handle(req, res, clientJs, css, firmParts, drawingSets).catch((err) => {
+    handle(req, res, clientJs, css, firmParts, drawingSets, linkedModels).catch((err) => {
       console.error("[bim-devserver] request failed", { path: req.url?.split("?")[0], err });
       send(res, 500, "text/plain", "Server error: see devserver log");
     });

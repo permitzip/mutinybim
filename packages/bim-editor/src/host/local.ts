@@ -10,6 +10,9 @@ import type {
   EditorPreferenceValue,
   EditorRouter,
   EditorResponsibilitiesPort,
+  EditorLinkedModelsPort,
+  EditorReferenceInfo,
+  EditorReferencesPort,
 } from '@permitzip/bim-editor-host'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { createLocalDataHost, type LocalFirmPartsPort } from './local-data'
@@ -49,6 +52,12 @@ export interface LocalEditorHostOptions {
   /** Print and issue to local files, when the standalone server supplies storage. */
   readonly drawingSets?: EditorDrawingSetsPort
   readonly underlays?: EditorUnderlaysPort
+  /** Link IFC files from this computer, when the standalone server keeps them: the panel's port, the 3D files, and what a session loads. */
+  readonly linked?: {
+    readonly linkedModels: EditorLinkedModelsPort
+    readonly references: EditorReferencesPort
+    sessionReferences(projectId: string, signal?: AbortSignal): Promise<readonly EditorReferenceInfo[]>
+  }
   /** Where this app tells people to connect storage or an AI, in words; null when it has no such place. */
   readonly connectHint?: string | null
 }
@@ -171,7 +180,8 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
         return result
       },
     } : {}),
-    data: { ...data, ...merges, ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
+    data: { ...data, ...merges, ...(options.underlays ? { underlays: options.underlays } : {}),
+      ...(options.linked ? { linkedModels: options.linked.linkedModels, references: options.linked.references } : {}), ...(options.nativeMembership && options.token
       ? { modelMembers: nativeModelMembers(options.authorityUrl, options.token) } : {}) },
     shell: createLocalShellHost({ visualAssetDecoderConfig: options.visualAssetDecoderConfig }),
     identity: { userId: options.userId ?? 'local-user', displayName: options.displayName ?? 'You' },
@@ -180,7 +190,10 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
         const branch = openOptions?.branch ?? null
         // A branch of this model lives on the same local model server under `<model>~<branch>`.
         const modelId = branch && isBranchId(branch) && !modelRef.includes(BRANCH_SEPARATOR) ? branchModelId(modelRef, branch) : modelRef
-        return { references: [], authority: { url: options.authorityUrl, modelId } }
+        // Linked models belong to the project, so every branch of it shows the same ones.
+        const projectId = modelRef.includes(BRANCH_SEPARATOR) ? modelRef.slice(0, modelRef.indexOf(BRANCH_SEPARATOR)) : modelRef
+        const references = options.linked ? await options.linked.sessionReferences(projectId, openOptions?.signal) : []
+        return { references, authority: { url: options.authorityUrl, modelId } }
       },
       async getAccessToken() {
         return token
