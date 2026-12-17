@@ -2534,6 +2534,7 @@ export interface TrimExtendRunsOptions {
 export interface ResizeRunsOptions {
   readonly segments: readonly string[];
   readonly size: RunSize;
+  /** One segment: only this stretch of it. An end on a tap moves just clear of it, the tap staying on the larger main. */
   readonly from?: Measure;
   readonly to?: Measure;
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
