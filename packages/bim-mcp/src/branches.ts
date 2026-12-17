@@ -237,6 +237,10 @@ export function resolveCloseTarget(
   if (!resolved.ok) return resolved;
   if (!resolved.branch) return { ok: false, message: MAIN_CANNOT_CLOSE_MESSAGE };
   const branch = resolved.branch;
+  // Never interpret a composite id as a name if access to the original target changed.
+  if ((composite && branch.modelId !== rawTarget.trim()) || (baseModelId !== undefined && branch.baseModelId !== baseModelId)) {
+    return { ok: false, message: "That branch isn't available on this model. Check branches.list(ctx) and preview again." };
+  }
   if (!branchAcceptsEdits(branch.state)) {
     return { ok: false, message: `Branch "${branch.name}" (${branch.branchId}) is already ${branch.state}; only an open branch can be closed.` };
   }

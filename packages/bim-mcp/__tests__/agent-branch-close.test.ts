@@ -8,6 +8,7 @@
  * target and a branch the caller may not edit are refused.
  */
 import { resolve } from "node:path";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { BranchRef } from "@permitzip/bim-kernel";
@@ -23,6 +24,7 @@ import {
 } from "@permitzip/bim-mcp";
 import {
   LOCAL_RUNS_WHERE,
+  READ_ONLY_REFUSAL,
   createLocalHost,
   startInMemoryModelServer,
   starterModel,
@@ -75,6 +77,11 @@ describe("resolveCloseTarget (#1244)", () => {
     }
   });
 
+  it("never substitutes a matching display name for an unavailable composite id", () => {
+    expect(resolveCloseTarget([ref({ name: "m~missing" })], "m~missing", "m")).toMatchObject({ ok: false });
+    expect(resolveCloseTarget([ref({ baseModelId: "other", modelId: "other~b1" })], "b1", "m")).toMatchObject({ ok: false });
+  });
+
   it("refuses Main, merged, closed, unknown and another model's composite id", () => {
     expect(resolveCloseTarget(known, "main", "m")).toEqual({ ok: false, message: expect.stringContaining("Main can't be closed") });
     expect(resolveCloseTarget(known, "b2", "m")).toEqual({ ok: false, message: expect.stringContaining("already merged") });
@@ -109,6 +116,8 @@ describe("closeBranchSession passes the model server's refusal through (#1244)",
 
 describe("branches.close through the core MCP tools (#1244)", () => {
   let models: LocalModelServer;
+  let approve = true;
+  const prompts: string[] = [];
   let client: Client;
   const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
   const model_id = "close-demo";
@@ -117,9 +126,13 @@ describe("branches.close through the core MCP tools (#1244)", () => {
     installFirstPartyAddOns();
     models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
     await models.seed(starterModel(model_id));
-    const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "ask" });
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
-    client = new Client({ name: "branch-close", version: "1.0.0" });
+    client = new Client({ name: "branch-close", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    client.setRequestHandler(ElicitRequestSchema, async (request) => {
+      prompts.push(request.params.message);
+      return approve ? { action: "accept", content: { approve: true } } : { action: "decline" };
+    });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   }, 120_000);
@@ -165,13 +178,27 @@ describe("branches.close through the core MCP tools (#1244)", () => {
       kind: "branch_action",
       label: 'Close branch "Test branch": Carried into the unified set',
       branch_action: { action: "close", target: "Test branch", reason: "Carried into the unified set" },
+      close_target: { id: branchId, name: "Test branch", model_id: `${model_id}~${branchId}` },
       approval: "ask_every_time",
       approval_reasons: [expect.stringContaining("history is kept")],
     });
     // Previewing changed nothing.
     expect((await report("ctx.report(\"list\", branches.list(ctx));")).list).toContainEqual(expect.objectContaining({ id: branchId, state: "open" }));
 
+    // A decline leaves the branch open. Retrying must ask again for that exact branch.
+    const count = prompts.length;
+    approve = false;
+    try {
+      expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved", nothing_changed: true });
+      expect(prompts[count]).toContain(branchId);
+      expect(prompts[count]).toContain("Carried into the unified set");
+      const list = await report('ctx.report("list", branches.list(ctx));');
+      expect(list.list).toContainEqual(expect.objectContaining({ id: branchId, state: "open" }));
+    } finally {
+      approve = true;
+    }
     const closed = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+    expect(prompts).toHaveLength(count + 2);
     expect(closed).toMatchObject({
       status: "saved",
       kind: "branch_action",
@@ -232,6 +259,50 @@ describe("branches.close through the core MCP tools (#1244)", () => {
     const late = await call("bim_apply_output", (second.apply_with as { args: Body }).args);
     expect(late).toMatchObject({ status: "refused", kind: "branch_action", action: "close", nothing_changed: true });
     expect(String(late.message)).toContain("already closed");
+  }, 120_000);
+
+  it("does not transfer a preview to a different branch reusing the same name", async () => {
+    const create = script('branches.create(ctx, { name: "Reused name" });');
+    const main = script('branches.checkout(ctx, { target: "main" });');
+    const original = await apply(create);
+    const id = (original.branch as { id: string }).id;
+    await apply(main);
+    const preview = await call("bim_run_script", {
+      model_id, script: { source: script('branches.close(ctx, { target: "Reused name" });') },
+    });
+    expect(preview.status).toBe("previewed");
+    expect(await apply(script(`branches.close(ctx, { target: ${JSON.stringify(id)} });`))).toMatchObject({ branch_result: "closed" });
+    const replacement = await apply(create);
+    const nextId = (replacement.branch as { id: string }).id;
+    expect(nextId).not.toBe(id);
+    await apply(main);
+    const late = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+    expect(late).toMatchObject({ status: "stale_preview", nothing_changed: true });
+    const after = await report('ctx.report("list", branches.list(ctx));');
+    expect(after.list).toContainEqual(expect.objectContaining({ id: nextId, state: "open" }));
+  }, 180_000);
+
+  it("a read-only local host cannot close an open branch through its model read session", async () => {
+    const created = await apply(script('branches.create(ctx, { name: "Visible only" });'));
+    const id = (created.branch as { id: string }).id;
+    await apply(script('branches.checkout(ctx, { target: "main" });'));
+    const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, readOnly: true, approve: "auto" });
+    const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
+    const read = new Client({ name: "branch-reader", version: "1.0.0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    try {
+      await Promise.all([read.connect(a), server.connect(b)]);
+      const preview = bodyOf(await read.callTool({ name: "bim_run_script", arguments: {
+        model_id, script: { source: script('branches.close(ctx, { target: "Visible only" });') },
+      } }));
+      expect(preview).toMatchObject({ status: "has_issues", message: READ_ONLY_REFUSAL, nothing_changed: true });
+      expect(preview.apply_with).toBeUndefined();
+      const after = await report('ctx.report("list", branches.list(ctx));');
+      expect(after.list).toContainEqual(expect.objectContaining({ id, state: "open" }));
+    } finally {
+      await read.close();
+      host.dispose();
+    }
   }, 120_000);
 
   it("runs the branch-close example: inspect reports, close closes the named branch", async () => {

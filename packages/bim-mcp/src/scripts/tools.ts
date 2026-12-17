@@ -966,6 +966,7 @@ class ScriptToolRefusal extends Error {
 }
 
 interface Checked {
+  readonly closeTarget?: ReturnType<typeof resolveCloseTarget>;
   readonly output: ScriptOutput;
   readonly check: OutputCheck;
   readonly change: ScriptChangeReport | ScriptEditChangeReport;
@@ -1090,7 +1091,18 @@ async function checked(
       : {}),
   });
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
-  if (output.kind === "branch_action") return { output, check, change: branchActionChange(output), hash: outputHash(output) };
+  if (output.kind === "branch_action") {
+    const change = branchActionChange(output);
+    if (output.branchAction.action !== "close") return { output, check, change, hash: outputHash(output) };
+    // A closed branch's name can be reused while the preview is open. Bind the exact
+    // model and branch to the preview and keep that identity through the approval prompt.
+    const model = run.slice.modelId;
+    const closeTarget = run.branchesAvailable
+      ? resolveCloseTarget(run.branches ?? [], output.branchAction.target, parseBranchModelId(model)?.baseModelId ?? model)
+      : { ok: false as const, message: NO_BRANCHES_MESSAGE };
+    const hash = closeTarget.ok ? hashApprovalPreview({ output, closeTarget: closeTarget.branch.modelId }) : outputHash(output);
+    return { output, check, change, hash, closeTarget };
+  }
   const refused = refusedBatch(check);
   if (refused) return { refused: refused.message, kernel_code: refused.kernel_code, element_ids: refused.element_ids };
   let clashes = await reportClashes?.();
@@ -1251,7 +1263,8 @@ async function rebaseMarkupWarning(helpers: ScriptToolHelpers, extra: unknown, p
   }
 }
 
-function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel): string | null {
+function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, closeTarget: Checked["closeTarget"], writeRefusal?: string): string | null {
+  if (writeRefusal && action.action !== "checkout") return writeRefusal;
   if (!run.branchesAvailable) return NO_BRANCHES_MESSAGE;
   const known = run.branches ?? [];
   if (action.action === "create") {
@@ -1272,11 +1285,7 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel): 
     }
     return null;
   }
-  if (action.action === "close") {
-    const modelId = run.slice.modelId;
-    const resolved = resolveCloseTarget(known, action.target, parseBranchModelId(modelId)?.baseModelId ?? modelId);
-    return resolved.ok ? null : resolved.message;
-  }
+  if (action.action === "close") return closeTarget?.ok ? null : closeTarget?.message ?? NO_BRANCHES_MESSAGE;
   if (action.action === "rebase_from_main") {
     const current = run.branchRef ?? null;
     if (!current) {
@@ -1297,7 +1306,7 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel): 
   return null;
 }
 
-function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction, current: BranchRef | null): string {
+function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction, current: BranchRef | null, closing?: BranchRef): string {
   if (action.action === "create") {
     return `create hosted branch "${action.name}" on model ${modelId}${action.fromRevision !== undefined ? ` from Rev ${action.fromRevision}` : ""}`;
   }
@@ -1307,7 +1316,7 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
       : `switch active branch to "${action.target}" on model ${modelId}`;
   }
   if (action.action === "close") {
-    return `close hosted branch "${action.target}" on model ${modelId} (it keeps its history and becomes read-only; nothing is deleted)${action.reason ? `: ${action.reason}` : ""}`;
+    return `close hosted branch "${closing?.name ?? action.target}" (${action.target}) on model ${modelId} (it keeps its history and becomes read-only; nothing is deleted)${action.reason ? `: ${action.reason}` : ""}`;
   }
   const name = current ? `"${current.name}" (${current.branchId})` : "current branch";
   if (action.action === "rebase_from_main") {
@@ -2800,7 +2809,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (got.output.kind === "branch_action") {
           const liveProblem = !effectiveModelId
             ? "Branch actions require model_id."
-            : validateBranchActionLive(got.output.branchAction, run);
+            : validateBranchActionLive(got.output.branchAction, run, got.closeTarget, helpers.branchWriteRefusal);
           const ok = got.check.ok && liveProblem === null;
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
@@ -2810,6 +2819,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             kind: "branch_action" as const,
             label: got.output.label,
             branch_action: got.output.branchAction,
+            ...(got.closeTarget?.ok ? { close_target: { id: got.closeTarget.branch.branchId, name: got.closeTarget.branch.name, model_id: got.closeTarget.branch.modelId } } : {}),
             ...(ownerWarning ? { markup_warning: ownerWarning } : {}),
             ...branchMeta,
             checks: checkLines(got.check),
@@ -3031,12 +3041,19 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head, allowPriv), nothing_changed: true, ...unattempted });
+        if (got.closeTarget && !got.closeTarget.ok) {
+          return json({ status: "refused", kind: "branch_action", action: "close", message: got.closeTarget.message, nothing_changed: true });
+        }
         const differs = mismatch(pinnedArgs, got, run, strictRevision, resolved.script.reads);
         if (differs) return json({ ...differs, nothing_changed: true, ...unattempted });
         const rebasedFrom = !strictRevision && run.slice.revision > args.base_revision ? args.base_revision : undefined;
         if (got.output.kind === "branch_action") {
-          const branchAction = got.output.branchAction;
-          const liveProblem = validateBranchActionLive(branchAction, run);
+          const liveProblem = validateBranchActionLive(got.output.branchAction, run, got.closeTarget, helpers.branchWriteRefusal);
+          // Dispatch by composite id even if the caller supplied a name. A host can
+          // await a human decision here, during which that name can change hands.
+          const branchAction = got.output.branchAction.action === "close" && got.closeTarget?.ok
+            ? { ...got.output.branchAction, target: got.closeTarget.branch.modelId }
+            : got.output.branchAction;
           if (liveProblem) {
             return json({ status: "refused", kind: "branch_action", action: branchAction.action, message: liveProblem, nothing_changed: true });
           }
@@ -3051,7 +3068,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             tool: SCRIPT_APPLY_TOOL,
             projectId: normArgs.project_id,
             modelId: normArgs.model_id,
-            summary: branchActionApprovalSummary(normArgs.model_id, branchAction, run.branchRef ?? null),
+            summary: branchActionApprovalSummary(normArgs.model_id, branchAction, run.branchRef ?? null, got.closeTarget?.branch),
             tier: branchAction.action === "propose_merge" || branchAction.action === "close" ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: ["Proposing a merge to Main requires approval each time."] } : {}),
