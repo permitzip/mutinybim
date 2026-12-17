@@ -6,7 +6,9 @@ import {
   len3,
   lengthText,
   MARK_MAX_LENGTH,
+  parameterUnitForKind,
   paramsOfDims,
+  resolveDim,
   runInsulationSchema,
   runNeighbours,
   sameInsulation,
@@ -28,7 +30,7 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart } from "./kit-building";
 import { levelOf } from "./levels";
@@ -1292,7 +1294,8 @@ export const mechanical = {
       if (!Number.isFinite(t.cfm) || t.cfm < 0) {
         throw new ScriptRunError(`mechanical.connectDiffusers: ${t.elementId}'s cfm is ${t.cfm}; give a design airflow of 0 CFM or more.`);
       }
-      const target = onWorking(ctx, "mechanical.connectDiffusers:cfm", (m): { readonly via: "parameter" | "airflow_key" } | { readonly fixed: string } => {
+      const cfm = t.cfm;
+      const target = onWorking(ctx, "mechanical.connectDiffusers:cfm", (m): { readonly via: "parameter"; readonly value: number } | { readonly via: "airflow_key" } | { readonly fixed: string } => {
         const part = m.elements[t.elementId] as PartInstance | undefined;
         if (part?.kind !== "part") return { via: "airflow_key" };
         const pt = m.elements[part.typeId];
@@ -1301,8 +1304,18 @@ export const mechanical = {
         const port = pt.definition.connectors.find((c) => c.id === t.port);
         // A fixed neck still controls the run even if the family also exposes a field named airflow.
         const flow = port?.flow;
-        if (airflow && (flow === undefined || paramsOfDims(pt.definition, [flow]).has(airflow.name))) return { via: "parameter" };
-        if (flow !== undefined) return { fixed: `${part.mark || part.id} (${pt.definition.familyName}, ${pt.definition.typeName})` };
+        const unit = parameterUnitForKind(airflow, "flow_air");
+        if (airflow && unit && !airflow.formula && (flow === undefined || paramsOfDims(pt.definition, [flow]).has(airflow.name))) {
+          const value = convert(cfm, "cfm", unit);
+          if (flow !== undefined) {
+            const actual = resolveDim(pt.definition, { ...part.values, airflow: value }, flow);
+            if (!Number.isFinite(actual) || Math.abs(actual - cfm) > 1e-9 * Math.max(1, cfm)) {
+              throw new ScriptRunError(`mechanical.connectDiffusers: ${part.mark || part.id}'s ${t.port} connector evaluates to ${actual} CFM for a request of ${cfm} CFM. Check the type formula or omit cfm.`);
+            }
+          }
+          return { via: "parameter", value };
+        }
+        if (flow !== undefined || (unit && airflow?.formula)) return { fixed: `${part.mark || part.id} (${pt.definition.familyName}, ${pt.definition.typeName})` };
         return { via: "airflow_key" };
       });
       if ("fixed" in target) {
@@ -1311,7 +1324,7 @@ export const mechanical = {
         );
       }
       if (target.via === "parameter") {
-        ctx.edit({ type: "set_parameters", id: t.elementId, scope: "instance", values: { airflow: t.cfm } });
+        ctx.edit({ type: "set_parameters", id: t.elementId, scope: "instance", values: { airflow: target.value } });
       } else {
         ctx.edit({ type: "set_element_values", elementIds: [t.elementId], values: { "mechanical.airflow": t.cfm } });
       }

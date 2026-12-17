@@ -1,3 +1,4 @@
+import { convert } from "@permitzip/bim-units";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
@@ -6,7 +7,7 @@ import type { ClassId, FieldDef, FieldReader, ParameterIfc, Registry, RegistryBu
 import type { Kind, UnitCode } from "../registry/units";
 import type { BimElement, ParamValue } from "../types";
 import { partCategoryClass } from "../elements/recognise";
-import { paramValue, type PartTypeDefinition } from "../parts";
+import { parameterUnitForKind, paramValue, type PartTypeDefinition } from "../parts";
 
 /**
  * Parameters a pack declares (KERNEL-FOUNDATION §3.2): one set of parameter
@@ -41,7 +42,7 @@ export interface PackParameter {
    * (`packConnectorLoad`). Leave it out for parameters that aren't a load.
    */
   readonly connectorLoad?: string;
-  /** Existing instance parameter carrying the same quantity in the same unit, if the type defines it. */
+  /** Existing instance parameter carrying the same quantity in a compatible unit, if the type defines it. */
   readonly connectorLoadParam?: string;
 }
 
@@ -129,10 +130,9 @@ export function packConnectorLoad(def: PartTypeDefinition, values: Readonly<Reco
   for (const p of byQuantity.get(quantity) ?? []) {
     if (!p.classes.includes(partCategoryClass(def.category))) continue;
     const name = p.connectorLoadParam;
-    const v = name && def.instanceParams.some((param) => param.name === name && param.unit === p.unit)
-      ? paramValue(def, values, name)
-      : values[p.key];
-    if (typeof v === "number" && Number.isFinite(v)) return v;
+    const unit = name && p.kind && parameterUnitForKind(def.instanceParams.find((param) => param.name === name), p.kind);
+    const v = name && unit ? paramValue(def, values, name) : values[p.key];
+    if (typeof v === "number" && Number.isFinite(v)) return unit && p.unit ? convert(v, unit, p.unit) : v;
   }
   return null;
 }

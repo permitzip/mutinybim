@@ -51,6 +51,8 @@ function fixedGrille(): PartTypeDefinition {
 }
 
 const FIXED = "type:exhaust-grille-fixed";
+const METRIC = "type:metric-airflow";
+const SCALED = "type:scaled-airflow";
 const UNBOUND = "type:unbound-airflow";
 const FIXED_WITH_PARAM = "type:fixed-with-param";
 const INDIRECT = "type:indirect-airflow";
@@ -79,6 +81,12 @@ function model(): ModelState {
     [INDIRECT]: type(INDIRECT, {
       ...bound,
       instanceParams: [...instanceParams, { name: "neck_load", label: "Neck load", kind: "number", unit: "cfm", formula: "airflow" }],
+      connectors: bound.connectors.map((c) => ({ ...c, flow: { param: "neck_load" } })),
+    }),
+    [METRIC]: type(METRIC, { ...bareGrille(), instanceParams: instanceParams.map((p) => p.name === "airflow" ? { ...p, unit: "L/s" } : p) }),
+    [SCALED]: type(SCALED, {
+      ...bound,
+      instanceParams: [...instanceParams, { name: "neck_load", label: "Neck load", kind: "number", unit: "cfm", formula: "airflow * 2" }],
       connectors: bound.connectors.map((c) => ({ ...c, flow: { param: "neck_load" } })),
     }),
     [UNBOUND]: type(UNBOUND, { ...bareGrille(), instanceParams }),
@@ -192,6 +200,18 @@ describe("connectDiffusers cfm on part air terminals without an airflow paramete
     if (!edit.ok) throw new Error(edit.error.message);
     expect(Math.max(...ductFlows(edit.model))).toBe(130);
     expect(paper(edit.model)).toContain('"130 CFM"');
+  });
+
+  it("converts CFM to the grille's L/s parameter and back to the duct and schedule", async () => {
+    const { model: m, output } = await run(50, METRIC);
+    const grille = m.elements[grilleIds(output)[0]!];
+    expect(grille?.kind === "part" && grille.values?.airflow).toBeCloseTo(23.59737, 5);
+    expect(Math.max(...ductFlows(m))).toBeCloseTo(100);
+    expect(JSON.stringify(scheduleV2Paper(m, AIR_DEVICE_SCHEDULE))).toContain('"100 CFM"');
+  });
+
+  it("rejects an override when the neck formula changes the requested CFM", async () => {
+    await expect(run(50, SCALED)).rejects.toThrow(/connector.*50 CFM/);
   });
 
   it("refuses a negative cfm in words", async () => {
