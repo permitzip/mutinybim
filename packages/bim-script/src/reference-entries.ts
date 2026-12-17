@@ -1332,6 +1332,20 @@ export default defineScript({
     topics: ["roof", "gable", "hip", "shed", "slope", "metal roof", "architecture", "material"],
   },
   {
+    name: "building.rafterInsulation",
+    summary: "Place insulation between two straight parallel beams, flush with their undersides. Read levels, beams and element types for the overlap check. Give each plumb cut as two plan points on the inner rafter faces, a registered material and thickness perpendicular to the roof. Supply a zero-based facetIndex for a roof with multiple faces. The field keeps its footprint if the framing moves. Returns the field id.",
+    signature: "rafterInsulation(ctx: ScriptContext, spec: { readonly id?: string; readonly roof: string; readonly facetIndex?: number; readonly rafters: readonly [string, string]; readonly startEdge: readonly [PlanPoint, PlanPoint]; readonly endEdge: readonly [PlanPoint, PlanPoint]; readonly material: string; readonly thickness: Measure }): string",
+    example: KIT_EXAMPLE_SOURCES["rafter-insulation"]!,
+    topics: ["rafter insulation", "insulate a rafter bay", "insulation between rafters", "roof insulation", "parallel rafters", "batt insulation", "insulation thickness"],
+  },
+  {
+    name: "building.setRafterInsulationThickness",
+    summary: "Change the thickness of one rafter insulation field perpendicular to its roof plane. The underside stays in place. Use building.setMaterial to change the material.",
+    signature: "setRafterInsulationThickness(ctx: ScriptContext, elementId: string, thickness: Measure): void",
+    example: KIT_EXAMPLE_SOURCES["rafter-insulation"]!,
+    topics: ["edit rafter insulation", "change insulation thickness", "resize insulation"],
+  },
+  {
     name: "building.stair",
     summary: "A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings. Returns its id. Set arrivalSlabId to check the last flight against a specific native slab. For L/U stairs, to sets the first flight direction. The level controls rise even when the arrival is bound.",
     signature: "stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string",
@@ -1773,6 +1787,24 @@ export default defineScript({
     signature: "deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix",
     example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
     topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
+  },
+  {
+    name: "documents.designFactEvidence",
+    summary: "Read one saved native design fact's value, version and public evidence pins. Planned edits, signatures and private notes are not used.",
+    signature: "designFactEvidence(ctx: ScriptContext, fact: DesignFactKey): readonly DesignFactPin[]",
+    example: `import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved design basis", documents.designFactEvidence(ctx, {
+      subjectKind: "model", subjectId: null, key: "design.nominal_clearance",
+    }));
+  },
+});`,
+    topics: ["feasibility", "design variance", "fact", "determination", "frozen baseline"],
   },
   {
     name: "documents.phaseReadiness",

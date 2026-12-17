@@ -31,6 +31,7 @@ import {
   linkAdapterId,
   loadAnchorOf,
   materialOf,
+  resolveElementMaterial,
   hostedPoints,
   localBounds,
   mountPoint,
@@ -1563,6 +1564,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const material = pipeMaterialOf(el.size);
       const spec = specOfSize(el.size);
       materialName = spec?.materialId === material.id ? spec.name : material.label;
+    } else if (cls.entity === "IfcCovering" && cls.predefinedType === "INSULATION") {
+      materialName = resolveElementMaterial(model, el)?.name;
     } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && el.category === "footing")) {
       const materialId = elementTypeValue(els, el, MATERIAL_ID_KEY);
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
