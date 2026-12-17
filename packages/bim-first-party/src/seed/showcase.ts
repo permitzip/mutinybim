@@ -7520,14 +7520,14 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTypicalFloorRejoinUnit(m));
   m = runCmds(m, showcaseTypicalFloorRejoinCopy(m));
   m = runCmds(m, showcaseTypicalFloorRejoinSheet(m));
+  // M-210: condensate drains routed square to fan coil units turned 6° and 0.41° off the model's axes (parts.connectorAt).
+  m = runCmds(m, showcaseConnectorFrameUnits());
+  m = runCmds(m, showcaseConnectorFrameRuns(m));
+  m = runCmds(m, showcaseConnectorFrameSheet(m));
   // M-208 (#1377): a unit supply tree lowered 250 mm with its tee and registers; its riser shrinks.
   m = runCmds(m, showcaseChangeHeightRuns());
   m = runCmds(m, showcaseChangeHeight(m));
   m = runCmds(m, showcaseChangeHeightSheet(m));
-  // M-209: condensate drains routed square to fan coil units turned 6° and 0.41° off the model's axes (parts.connectorAt).
-  m = runCmds(m, showcaseConnectorFrameUnits());
-  m = runCmds(m, showcaseConnectorFrameRuns(m));
-  m = runCmds(m, showcaseConnectorFrameSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));

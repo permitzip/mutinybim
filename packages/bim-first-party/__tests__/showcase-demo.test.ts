@@ -832,6 +832,7 @@ describe("createShowcaseDemoModel", () => {
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     const regionSheet = "G-907";
+    const connectorSheet = "M-210";
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
       "A-102",
@@ -933,6 +934,7 @@ describe("createShowcaseDemoModel", () => {
       "S-504",
       "S-601",
       regionSheet,
+      connectorSheet,
     ].sort());
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -993,6 +995,11 @@ describe("createShowcaseDemoModel", () => {
         // One small parking deck in plan beside the printed building-code results.
         expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
+      } else if (sh.number === connectorSheet) {
+        // This small plan must print both units and both downturned drains.
+        const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        expect(labels).toEqual(expect.arrayContaining(["FCU-A", "FCU-B"]));
+        expect(labels.filter((label) => /PVC\s+DN$/.test(label))).toHaveLength(2);
       } else if (sh.number === "M-203") {
         // One small riser plan (#1247): the riser, three takeoffs and their caps, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);

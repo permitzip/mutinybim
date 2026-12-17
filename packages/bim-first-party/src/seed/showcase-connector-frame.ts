@@ -9,22 +9,22 @@ const X0 = 440_000;
 const Y0 = 300_000;
 const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y0 + dy * FT));
 
-export const CONNECTOR_FRAME_GROUP = "group-m209-connector-frame";
-export const CONNECTOR_FRAME_SYSTEM = "sys-m209-condensate";
-export const CONNECTOR_FRAME_SHEET = "sheet-m209";
-export const CONNECTOR_FRAME_PLAN = "view-m209-connector-frame";
-const TYPE_ID = "showcase.m209.fan-coil";
+export const CONNECTOR_FRAME_GROUP = "group-m210-connector-frame";
+export const CONNECTOR_FRAME_SYSTEM = "sys-m210-condensate";
+export const CONNECTOR_FRAME_SHEET = "sheet-m210";
+export const CONNECTOR_FRAME_PLAN = "view-m210-connector-frame";
+const TYPE_ID = "showcase.m210.fan-coil";
 /** Each unit's turn off the model's axes: a few degrees, and the fraction of a degree a skewed building sits at. */
 export const CONNECTOR_FRAME_UNITS: readonly { readonly id: string; readonly mark: string; readonly turnDeg: number; readonly dx: number }[] = [
-  { id: "m209-fcu-a", mark: "FCU-A", turnDeg: 6, dx: 0 },
-  { id: "m209-fcu-b", mark: "FCU-B", turnDeg: 0.41, dx: 22 },
+  { id: "m210-fcu-a", mark: "FCU-A", turnDeg: 6, dx: 0 },
+  { id: "m210-fcu-b", mark: "FCU-B", turnDeg: 0.41, dx: 22 },
 ];
 /** The units' base above Level 1. */
 const BASE_MM = Math.round(8 * FT);
 
 const definition: PartTypeDefinition = {
   familyName: "Fan coil unit",
-  typeName: "Synthetic, side condensate (M-209 demo)",
+  typeName: "Synthetic, side condensate (M-210 demo)",
   category: "mechanical_equipment",
   typeParams: [],
   typeValues: {},
@@ -39,13 +39,13 @@ const definition: PartTypeDefinition = {
 };
 
 /**
- * M-209: two synthetic fan coil units on Level 1, one turned 6° and one
+ * M-210: two synthetic fan coil units on Level 1, one turned 6° and one
  * turned 0.41° off the model's axes (a building that sits a fraction of a
  * degree skewed). Synthetic, far outside the campus, hidden in every other view.
  */
 export function showcaseConnectorFrameUnits(): readonly Command[] {
   return [
-    { type: "save_part_types", label: "Fan coil unit (M-209 demo)", types: [{ typeId: TYPE_ID, definition }] },
+    { type: "save_part_types", label: "Fan coil unit (M-210 demo)", types: [{ typeId: TYPE_ID, definition }] },
     ...CONNECTOR_FRAME_UNITS.map((u): Command => ({ type: "place_part", partId: u.id, typeId: TYPE_ID, levelId: "L1", position: at(u.dx, 0), offsetMm: BASE_MM, rotationDeg: u.turnDeg, mark: u.mark })),
   ];
 }
@@ -60,7 +60,7 @@ export function showcaseConnectorFrameUnits(): readonly Command[] {
  * `showcaseConnectorFrameUnits`.
  */
 export function showcaseConnectorFrameRuns(model: ModelState): readonly Command[] {
-  const system = { id: CONNECTOR_FRAME_SYSTEM, kind: "condensate" as const, name: "Condensate (M-209 demo)" };
+  const system = { id: CONNECTOR_FRAME_SYSTEM, kind: "condensate" as const, name: "Condensate (M-210 demo)" };
   return CONNECTOR_FRAME_UNITS.map((u): Command => {
     const part = model.elements[u.id];
     const type = model.elements[TYPE_ID];
@@ -87,10 +87,10 @@ export function showcaseConnectorFrameRuns(model: ModelState): readonly Command[
 export function showcaseConnectorFrameSheet(model: ModelState): readonly Command[] {
   const groupId = CONNECTOR_FRAME_GROUP;
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting") && /^m209-/.test(el.id))
+    .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting") && /^m210-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId, name: "M-209 Pipe Square to a Turned Unit", description: "Two fan coil units turned off the model's axes, each drain routed square to its unit; shown only on M-209.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-210 Pipe Square to a Turned Unit", description: "Two fan coil units turned off the model's axes, each drain routed square to its unit; shown only on M-210.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
@@ -100,11 +100,11 @@ export function showcaseConnectorFrameSheet(model: ModelState): readonly Command
       crop: { min: at(-4, -8), max: at(36, 4) },
       props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
-    { type: "create_sheet", sheetId: CONNECTOR_FRAME_SHEET, number: "M-209", name: "PIPE SQUARE TO A TURNED UNIT", discipline: "mechanical", group: "Mechanical", sortOrder: 411 },
-    { type: "place_viewport", viewportId: "vp-m209-connector-frame", sheetId: CONNECTOR_FRAME_SHEET, viewId: CONNECTOR_FRAME_PLAN, center: { x: 400, y: 400 }, scale: 24 },
+    { type: "create_sheet", sheetId: CONNECTOR_FRAME_SHEET, number: "M-210", name: "PIPE SQUARE TO A TURNED UNIT", discipline: "mechanical", group: "Mechanical", sortOrder: 412 },
+    { type: "place_viewport", viewportId: "vp-m210-connector-frame", sheetId: CONNECTOR_FRAME_SHEET, viewId: CONNECTOR_FRAME_PLAN, center: { x: 400, y: 400 }, scale: 24 },
     {
       type: "create_text_note",
-      itemId: "note-m209-connector-frame",
+      itemId: "note-m210-connector-frame",
       ownerId: CONNECTOR_FRAME_SHEET,
       at: { x: 45, y: 55 },
       width: 640,

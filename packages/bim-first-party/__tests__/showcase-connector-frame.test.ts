@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase sheet M-209: two fan coil units turned 6° and 0.41° off the
+ * Showcase sheet M-210: two fan coil units turned 6° and 0.41° off the
  * model's axes, each condensate drain leaving its connector straight and
  * running square to its unit. Every level leg is on its unit's frame, none on
  * a world 22½° step: the kernel takes pipe legs square to what the run joins.
@@ -17,7 +17,7 @@ const onSteps = (deg: number, step: number) => {
   return off < 0.01 || off > step - 0.01;
 };
 
-describe("Showcase M-209: pipe square to a turned unit", () => {
+describe("Showcase M-210: pipe square to a turned unit", () => {
   const m = createShowcaseDemoModel();
 
   it.each(CONNECTOR_FRAME_UNITS.map((u) => [u.mark, u] as const))("%s: the drain leaves the connector straight and every level leg is square to the unit", (_mark, u) => {
@@ -40,13 +40,15 @@ describe("Showcase M-209: pipe square to a turned unit", () => {
   });
 
   it("the model holds no issue on the demo's elements", () => {
-    const issues = withUpgradePolicy(() => true, () => validateModel(m)).filter((i) => i.elementIds.some((id) => id.startsWith("m209-")));
+    const issues = withUpgradePolicy(() => true, () => validateModel(m)).filter((i) => i.elementIds.some((id) => id.startsWith("m210-")));
     expect(issues).toEqual([]);
   });
 
-  it("M-209 prints the plan with both drains", () => {
+  it("M-210 prints the plan with both drains", () => {
     const sheet = m.elements[CONNECTOR_FRAME_SHEET];
-    expect(sheet?.kind).toBe("sheet");
+    expect(sheet).toMatchObject({ kind: "sheet", number: "M-210", props: { sortOrder: 412 } });
+    const matching = Object.values(m.elements).filter((el) => el.kind === "sheet" && el.number === "M-210");
+    expect(matching.map((el) => el.id)).toEqual([CONNECTOR_FRAME_SHEET]);
     expect(m.elements[CONNECTOR_FRAME_PLAN]?.kind).toBe("view");
     const scene = buildSheetSceneFor(m, CONNECTOR_FRAME_SHEET, { projectName: "Showcase" });
     const svg = sceneToSvg(scene);
