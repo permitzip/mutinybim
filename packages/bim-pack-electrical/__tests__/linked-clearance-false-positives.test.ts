@@ -22,7 +22,7 @@ import { electricalStarterTypes } from "@permitzip/bim-pack-electrical";
 import { config, engineFor, FT, Model } from "../../bim-lint/__tests__/fixtures";
 
 const IN = 25.4;
-const TYPE = "builtin:panelboard-225-mcb@1";
+const TYPE = "builtin:panelboard-225-mcb@2";
 const def = electricalStarterTypes("1.0.0").find((t) => t.id === TYPE)!.definition;
 const W = Number(def.typeValues.width);
 const D = Number(def.typeValues.depth);
@@ -58,10 +58,12 @@ describe("a panel's working space against a linked model", () => {
   it("leaves out the consultant's copy of the same panel", () => {
     const copy: LinkedElement = {
       globalId: "panel-copy", name: "Eqpt-Panelboard-Surface Mounted", ifcClass: "IfcElectricDistributionBoard", kind: "mep", storey: "Level 1",
-      // A little larger than ours and standing 2 in. proud of our door.
-      box: boxAt(lp, -W / 2 - IN, -IN, 250, W / 2 + IN, D + 2 * IN, 1800),
+      // A little larger than ours, standing 4 in. proud of our door and reaching above its top.
+      box: boxAt(lp, -W / 2 - IN, -IN, -50, W / 2 + IN, D + 4 * IN, 1500),
     };
     expect(findings([copy])).toEqual([]);
+    // Taller than ours too, so it reaches into the dedicated space above.
+    expect(findings([copy], "dedicated-space-intrusion")).toEqual([]);
   });
 
   it("keeps a wall sweep whose plan hull wraps the building as an unverified warning", () => {
