@@ -319,8 +319,9 @@ function switchboards(add: AddProduct) {
   }
 }
 
-// CD-6347, cover off as drawn. Show the four bus rows and one group of
-// stacked NEMA holes per position. A terminal represents all phases + N.
+// CD-6347, cover off as drawn. Each index sits below the four bus
+// rows to mark a connection position without modeling individual holes.
+// Each electrical terminal represents all three phases plus neutral.
 function distributionTap(add: AddProduct) {
   const { box, cylinder, geometry } = productBody();
   box(finish, 0, 3, z(0.5), w(), 6, h());
@@ -338,14 +339,14 @@ function distributionTap(add: AddProduct) {
   for (const level of [0.405, 0.56, 0.715, 0.87]) {
     box(material.copperBusbar, 0, 62, z(level), w(0.85), 12, 88);
     for (const side of [-1, 1]) box(dark, w(0.40 * side), 33, z(level), 42, 60, 92);
-    for (let i = -6; i <= 6; i++) {
-      for (const offset of [-22, 22]) cylinder(dark, w(i * 0.056), 68, z(level, offset), 7, 2, "y");
-    }
+  }
+  for (let i = -6; i <= 6; i++) {
+    box(dark, w(i * 0.056), 7, z(0.315), 9, 2, 25);
   }
   add("tap-box-1200-480", {
     manufacturer: "Milbank", model: "AP6347-O · 480Y/277 V · Non-UL", material: finish, geometry,
     sheet: "https://www.milbankworks.com/specsheets/1191596_SS.pdf",
-    reference: "AP6347-O p. 1 and drawing CD-6347. Non-UL listed. Confirm utility and local approval before use. 1200 A maximum, 600 VAC maximum. 480Y/277 V project, copper bars with 13 positions per phase and neutral. Cover removed. 24⅛ in coordination depth and NEMA 3R from Multi-Position Tap Box table. CD-6347 gives 23⅞ in inside. One feed and twelve outgoing circuits assumed.",
+    reference: "AP6347-O p. 1. Non-UL. Confirm utility and local approval. 1200 A, 600 VAC max. Copper bus, 13 positions per phase and neutral. One feed and 12 taps assumed. Cover off. Multi-Position Tap Box table gives 24⅛ in depth and NEMA 3R. CD-6347 gives 23⅞ in inside.",
     values: { width: 781.05, depth: 612.775, height: 1092.2, voltage: 480 },
     connectors: [
       power("line", "Incoming service", [0, d(0.5), wallBase], false, true),
