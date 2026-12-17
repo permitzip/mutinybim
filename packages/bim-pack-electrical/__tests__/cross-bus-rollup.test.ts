@@ -105,12 +105,12 @@ describe("upstream capacity stays in line amps and within the source's limit", (
     const u1 = engine.report(b.head, "u1")!;
     const up = u1.capacity.limits.find((l) => l.kind === "upstream")!;
     const ms1 = engine.report(b.head, "ms1")!;
-    const spare = ms1.capacity.limitA! - ms1.sizingA;
+    const spare = ms1.capacity.limitA! - ms1.sizingA!;
     // Its own amps plus the bus's spare amps: never the VA-equivalent 1.73 x spare of a 3-phase bus.
     const limit = ms1.capacity.limitA!;
     expect(limit).toBeLessThanOrEqual(1_200);
     expect(up.amps).toBeLessThanOrEqual(limit + 1e-9);
-    expect(up.amps).toBeCloseTo(spare + u1.sizingA, 6);
+    expect(up.amps).toBeCloseTo(spare + u1.sizingA!, 6);
     expect(up.description).toBe(`what is left in MS-1 (${Math.round(spare)} A spare of ${Math.round(limit)} A)`);
   });
 });

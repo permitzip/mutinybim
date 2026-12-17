@@ -171,6 +171,40 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
+    const result = await run("beam-concrete-volume");
+    expect(result.model.elements).toBeDefined();
+    expect(result.report).toEqual([{
+      label: "Beam concrete takeoff",
+      value: {
+        rows: [
+          { mark: "CIP-B1", cubicYards: 2.07, measuredFrom: expect.stringContaining("Volume: width × vertical depth × plan length") },
+          { mark: "CIP-G1", cubicYards: 4.17, measuredFrom: expect.stringContaining("Volume: width × vertical depth × plan length") },
+          { mark: "CIP-G2", cubicYards: 4.17, measuredFrom: expect.stringContaining("Volume: width × vertical depth × plan length") },
+          { mark: "CIP-IT1", cubicYards: 10.67, measuredFrom: expect.stringContaining("Volume: section area × length") },
+          { mark: "CIP-X1", cubicYards: null, measuredFrom: expect.not.stringContaining("Volume") },
+        ],
+        // Add the exact volumes before rounding to two decimal places.
+        totalCubicYards: Math.round((18 * 30 * 360 * 2 + 14 * 24 * 288 + 1152 * 432) / 46656 * 100) / 100,
+      },
+    }]);
+    expect(ofKind(result.model, "beam")).toHaveLength(5);
+    expect(ofKind(result.model, "view").map((v) => field<string>(v, "name"))).toEqual(["Beam Concrete Takeoff"]);
+  }, 120_000);
+
+  it("beam-concrete-volume runs on the Showcase beside S-503's own beam concrete schedule, and lists only its own beams", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["beam-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    expect(result.report).toEqual([{
+      label: "Beam concrete takeoff",
+      value: {
+        rows: ["CIP-B1", "CIP-G1", "CIP-G2", "CIP-IT1", "CIP-X1"].map((mark) => expect.objectContaining({ mark })),
+        totalCubicYards: 21.07,
+      },
+    }]);
+    expect(ofKind(result.model, "view").filter((v) => /beam concrete takeoff/i.test(field<string>(v, "name") ?? "")).map((v) => field<string>(v, "name")).sort())
+      .toEqual(["Beam Concrete Takeoff", "Precast Bay Beam Concrete Takeoff"]);
+  }, 180_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -552,6 +586,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The tap sits on the piece through the datum, and nothing about it is out of place.
     const tap = ofKind(m, "run_fitting").find((f) => field<{ segmentId: string }>(f, "host")?.segmentId === "demo-riser-datum-s2");
     expect(tap).toBeDefined();
+  }, 120_000);
+
+  it("stack-schedule on Showcase: each stack's DFU once, building stories only (#1289, #1290, #1291)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["stack-schedule"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    const stacks = r.report?.find((x) => x.label === "Stacks")?.value as { system: string; levels: string; floors: string; dfu: string; pieces: number }[] | undefined;
+    if (!stacks) throw new Error("Expected the stack rows");
+    // The Level 1 sanitary stack prints its own 17 DFU; no range reaches the L1 Ceiling or Roof datums.
+    expect(stacks).toContainEqual(expect.objectContaining({ system: "Sanitary", levels: "Level 1", floors: "1", dfu: "17.0 DFU" }));
+    expect(stacks.some((s) => /Ceiling|Roof/.test(s.levels))).toBe(false);
+    expect(r.report?.find((x) => x.label === "DFU total, each stack once")?.value).toBe("19.0 DFU");
+    expect(r.report?.find((x) => x.label === "Datum levels (not floors)")?.value).toEqual(["L1 Ceiling", "Roof"]);
+    expect(r.model.elements["sched-stack-dfu"]).toMatchObject({ kind: "view", viewType: "schedule" });
   }, 120_000);
 
   it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {

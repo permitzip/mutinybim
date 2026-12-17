@@ -783,7 +783,7 @@ describe("createShowcaseDemoModel", () => {
     expect(lp1Loads.demand.demandVa).toBeCloseTo(lp1Standard.demand.demandVa, 6);
     const scene = buildSheetSceneFor(model, "sheet-e204", { projectName: "MutinyBIM Showcase" });
     expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
-    // What a person reads on the printed sheets: each schedule's Demand line and the note that says there are three.
+    // What a person reads on the printed sheets: each schedule's Demand line and the inventory-only comparison.
     const printedDemandLines = (sheetScene: typeof scene) =>
       sheetScene.primitives.flatMap((p) => (p.kind === "text" && p.text.startsWith("Demand:") ? [p] : []));
     const e204Lines = printedDemandLines(scene);
@@ -799,7 +799,9 @@ describe("createShowcaseDemoModel", () => {
     }
     const note = model.elements["note-e204-demand-profiles"];
     const noteText = JSON.stringify(note);
-    expect(noteText).toContain("All three schedules read panel HP-1");
+    expect(noteText).toContain("All four schedules read panel HP-1");
+    expect(scene.primitives.some((p) => p.kind === "text" && p.text.includes("Inventory only"))).toBe(true);
+    expect(scene.primitives.some((p) => p.kind === "text" && p.text.includes("INVENTORY SUBTOTAL"))).toBe(true);
     expect(noteText).not.toContain("Both schedules");
   });
 
@@ -814,6 +816,7 @@ describe("createShowcaseDemoModel", () => {
       "A-106",
       "A-107",
       "A-1076",
+      "A-1080",
       "A-151",
       "A-201",
       "A-301",
@@ -870,6 +873,7 @@ describe("createShowcaseDemoModel", () => {
       "P-105",
       "P-106",
       "P-107",
+      "P-110",
       "P-501",
       "Q-001",
       "Q-005",
@@ -883,6 +887,7 @@ describe("createShowcaseDemoModel", () => {
       "S-301",
       "S-501",
       "S-502",
+      "S-503",
       "S-504",
     ]);
 
@@ -928,6 +933,10 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "A-1080") {
+        // One small parking deck in plan beside the printed building-code results.
+        expect(scene.primitives.length).toBeGreaterThan(20);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
       } else if (sh.number === "M-203") {
         // One small riser plan (#1247): the riser, three takeoffs and their caps, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
