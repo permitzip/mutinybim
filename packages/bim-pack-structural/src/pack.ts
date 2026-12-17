@@ -24,6 +24,7 @@ import {
   FIELD_PROVIDER_POINT,
   type RuleDef,
 } from "@permitzip/bim-pack/runtime";
+import { MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STRUCTURAL_BODIES } from "./bodies";
@@ -45,6 +46,7 @@ import { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 import { FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, footingUnsupported } from "./lint";
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
+import { STRUCTURAL_MEASURE_RULES } from "./measure";
 import { STRUCTURAL_MATERIALS } from "./materials";
 import { STRUCTURAL_SCHEDULE_TEMPLATES } from "./schedules";
 import { TRIBUTARY_PURPOSE, TRIBUTARY_RULE } from "./tributary-zone";
@@ -95,6 +97,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(LINKED_PLAN_DISPLAY_POINT, STRUCTURAL_LINKED_PLAN_DISPLAY),
   contribute(LINKED_REFERENCE_POINT, STRUCTURAL_LINKED_REFERENCE),
   contribute(MATERIAL_POINT, STRUCTURAL_MATERIALS),
+  contribute(MEASURE_RULE_POINT, STRUCTURAL_MEASURE_RULES),
   // Structural and precast detail components (`structural.*`): default forms as symbols, options as parametric forms.
   contribute(SYMBOL_POINT, STRUCTURAL_DETAIL_SYMBOLS),
   contribute(COMPONENT_FORM_POINT, STRUCTURAL_COMPONENT_FORMS),

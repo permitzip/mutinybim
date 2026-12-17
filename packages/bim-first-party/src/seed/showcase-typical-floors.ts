@@ -4,8 +4,8 @@ import { builtinPartType, replaceLevelToken, type Command, type ModelState } fro
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
 const IN = 25.4;
-// Far outside the campus, east of the M-203 riser demo and clear of the G-439 proof crop.
-const X0 = 330_000;
+// Far outside the campus, east of the M-401 airflow and M-203 riser demos and clear of the G-439 proof crop.
+const X0 = 350_000;
 const Y0 = 250_000;
 const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y0 + dy * FT));
 
