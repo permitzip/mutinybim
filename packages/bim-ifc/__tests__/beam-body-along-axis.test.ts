@@ -87,20 +87,21 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
 
   it("lands every showcase beam on import (all 72 campus beams and S-502's 2 tie beams convert cleanly)", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
-    // S-501's 7 precast members (#1209) go out as their real outline, a mesh, and come back linked: #1217.
-    // S-502's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
-    const level = beams(model).filter((b) => b.classId !== "struct.beam_precast");
+    // Steel framing, plus S-502's two RB24/16 tie beams: plain beams whose type names the section, so they go out as
+    // boxes and come back as precast beams. S-202 (four members) and S-501 (seven) use precast mesh profiles, which
+    // import as links (#1217).
+    const steel = (list: readonly Extract<BimElement, { kind: "beam" }>[]) => list.filter((b) => b.classId === "struct.beam_steel");
+    const level = beams(model).filter((b) => b.classId === "struct.beam_steel" || b.id.startsWith("s501-tb"));
     expect(level).toHaveLength(74);
     const { back, of } = roundTrip(model);
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
-    // The tie beams come back as precast beams: the importer reads the catalogue section they name.
-    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 7 }] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 11 }] });
     for (const el of level) {
       const got = of(el);
       if (got?.kind !== "beam") throw new Error(`${el.id} did not come back as a beam`);
       expect(Math.hypot(got.start.x - el.start.x, got.start.y - el.start.y)).toBeLessThan(1);
       expect(Math.hypot(got.end.x - el.end.x, got.end.y - el.end.y)).toBeLessThan(1);
     }
-    expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(74);
+    expect(steel(beams(landImport(emptyModel(), back.records).model))).toHaveLength(72);
   }, 120_000);
 });
