@@ -109,3 +109,50 @@ describe("checks with ids: near them, or involving them", () => {
     expect(r.ids).toEqual({ match: "near", given: 2, notFound: ["2O2Fr$t4X7Zf8NOew3FLOH"] });
   });
 });
+
+describe("checks.clashReport findings: how many and under which key", () => {
+  /** 120 pipes crossing one duct: 120 hard clashes. */
+  function many(ctx: ScriptContext): void {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    routes.along(ctx, {
+      id: "long-duct", level: "L1", domain: "duct", size: routes.rect(inch(12), inch(8)), system: { id: "sa", kind: "supply_air", name: "Supply air" }, height: ft(9),
+      points: [{ x: ft(0), y: ft(0) }, { x: ft(250), y: ft(0) }],
+    });
+    for (let i = 0; i < 120; i += 1) {
+      routes.along(ctx, {
+        id: `cross-${i}`, level: "L1", domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(9),
+        system: { id: `cw-${i}`, kind: "domestic_cold_water", name: `CW ${i}` },
+        points: [{ x: ft(1 + i * 2), y: ft(-2) }, { x: ft(1 + i * 2), y: ft(2) }],
+      });
+    }
+  }
+
+  it("maxFindings above 100 is honoured, and every finding names its elements as elementIds", async () => {
+    // ctx.report keeps 16 KB, so the script checks the findings itself and reports what it saw.
+    const out = await run((ctx) => {
+      many(ctx);
+      const shape = (r: ClashReport) => ({
+        total: r.total, shown: r.shown, warning: r.warning ?? null,
+        allNamed: (r.findings ?? []).every((f) => "elementIds" in f && f.elementIds.length === 2),
+        sameAsElements: (r.findings ?? []).every((f) => !("elements" in f) || JSON.stringify(f.elements) === JSON.stringify(f.elementIds)),
+      });
+      ctx.report("compact", shape(checks.clashReport(ctx, { types: ["hard"], maxFindings: 1000 })));
+      ctx.report("full", shape(checks.clashReport(ctx, { types: ["hard"], detail: "full", maxFindings: 150 })));
+      ctx.report("clashes", checks.clashes(ctx, { types: ["hard"], maxFindings: 1000 }).length);
+    });
+    expect(report(out, "compact")).toEqual({ total: 120, shown: 120, warning: null, allNamed: true, sameAsElements: true });
+    expect(report(out, "full")).toEqual({ total: 120, shown: 120, warning: null, allNamed: true, sameAsElements: true });
+    expect(report<number>(out, "clashes")).toBe(120);
+  });
+
+  it("a smaller maxFindings still lists fewer, and total counts them all", async () => {
+    const out = await run((ctx) => {
+      many(ctx);
+      const r = checks.clashReport(ctx, { types: ["hard"], maxFindings: 50, detail: "summary" });
+      const listed = checks.clashReport(ctx, { types: ["hard"], maxFindings: 50 });
+      ctx.report("r", { total: r.total, shown: listed.shown });
+    });
+    expect(report(out, "r")).toEqual({ total: 120, shown: 50 });
+  });
+});
+

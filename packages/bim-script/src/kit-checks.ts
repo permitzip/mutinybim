@@ -117,7 +117,7 @@ export interface ClashCheckSpec {
   readonly softClearance?: Measure;
   /** Minimum clearance to architecture/structure (default 2"). */
   readonly structureClearance?: Measure;
-  /** Maximum findings to return (default 20, max 100). */
+  /** Maximum findings to return: `checks.clashReport` default 20, `checks.clashes` default all; at most 1000 (`MAX_CLASH_FINDINGS`; a larger number is held to it and the report says so). */
   readonly maxFindings?: number;
   /** Rules to leave out. */
   readonly skipRules?: readonly string[];
@@ -197,6 +197,9 @@ export interface CheckRulesSpec {
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: Severity;
+  /** The elements the finding names, as on a full finding (`Finding.elementIds`). */
+  readonly elementIds: readonly string[];
+  /** The same list as `elementIds`, kept for scripts that read it. */
   readonly elements: readonly string[];
   readonly linked?: readonly LinkedRef[];
   readonly level: string;
@@ -460,11 +463,19 @@ export function evaluateClashes(
   });
 }
 
+/** The most findings `checks.clashes` and `checks.clashReport` list at once (`maxFindings` is held to it; `total` still counts every finding). */
+export const MAX_CLASH_FINDINGS = 1000;
+
+function clashFindingCap(asked: number): number {
+  return Math.max(1, Math.min(MAX_CLASH_FINDINGS, Math.round(Number.isFinite(asked) ? asked : 20)));
+}
+
 /** A finding as the compact report lists it. */
 export function compactClashFinding(f: Finding): CompactClashFinding {
   return {
     rule: f.rule,
     severity: f.severity,
+    elementIds: f.elementIds,
     elements: f.elementIds,
     ...(f.linked && f.linked.length > 0 ? { linked: f.linked } : {}),
     level: f.at.level,
@@ -489,7 +500,7 @@ export function evaluateClashReport(
 ): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
   const detail: ClashDetailLevel = options.detail ?? "compact";
-  const maxFindings = Math.max(1, Math.min(100, Math.round(options.maxFindings ?? 20)));
+  const maxFindings = clashFindingCap(options.maxFindings ?? 20);
   const slice = input && "format" in input ? input : undefined;
   const resolvedLinked = linkedSources ?? slice?.linkedSources ?? [];
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
@@ -508,6 +519,9 @@ export function evaluateClashReport(
     : scope === "all" && options.level
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
+  const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS
+    ? `maxFindings is held to ${MAX_CLASH_FINDINGS}; total counts all ${all.length}. Narrow with types, level, ids or onlyRules to list the rest.`
+    : undefined;
   const turnedOff = clashRulesTurnedOff(model, options);
   const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
   const notFound = givenIds?.filter((id) => !model.elements[id]) ?? [];
@@ -517,7 +531,7 @@ export function evaluateClashReport(
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
     ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
-    ...(warning ? { warning } : {}),
+    ...(warning || capped ? { warning: [warning, capped].filter(Boolean).join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(0, maxFindings);
@@ -834,7 +848,7 @@ export const checks = {
           offReported.set(ctx, seen);
         }
       }
-      return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
+      return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
     });
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */
