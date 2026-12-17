@@ -350,8 +350,8 @@ export interface ConnectorOnFace {
   /** Outdoor air intake protection and connector-specific registered values. */
   readonly intake?: PartConnector["intake"];
   readonly values?: PartConnector["values"];
-  /** Electrical demand inputs. Voltage and motor horsepower may follow a parameter. */
-  readonly voltage?: Dim;
+  /** Supply volts, a parameter, or a list of nameplate ratings such as [208, 230]. */
+  readonly voltage?: Dim | readonly number[];
   readonly poles?: 1 | 2 | 3;
   readonly loadClass?: string;
   readonly continuous?: boolean;
@@ -718,6 +718,23 @@ const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({ ...CONNECTO
 const ASSEMBLY_OPTIONS = knownOptionKeys<NonNullable<PartStart["assembly"]>>({
   sections: true, sectionLinks: true, schematic: true, curves: true, scheduleKey: true,
 });
+
+/** Connector value listing every voltage a dual-rated electrical connector is rated at (read by the electrical add-on). */
+const RATED_VOLTAGES_KEY = "electrical.rated_voltages";
+
+/** A connector's `voltage`: one number as given; a list stores its highest as `voltage` and every rating as text ("208/230"). */
+function connectorVoltage(voltage: Dim | readonly number[] | undefined, label: string): Pick<PartConnector, "voltage" | "values"> {
+  if (voltage === undefined) return {};
+  if (typeof voltage === "number" || (typeof voltage === "object" && voltage !== null && ("param" in voltage || "formula" in voltage))) return { voltage };
+  if (!Array.isArray(voltage) || voltage.length === 0) throw new Error(`${label}: voltage is a number of volts, or a list of them for a dual-rated device ([208, 230])`);
+  for (const v of voltage) {
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw new Error(`${label}: voltage ${String(v)} isn't a number of volts above 0`);
+  }
+  const ratings = [...new Set(voltage)].sort((a, b) => a - b);
+  const highest = ratings[ratings.length - 1] as number;
+  if (ratings.length === 1) return { voltage: highest };
+  return { voltage: highest, values: { [RATED_VOLTAGES_KEY]: ratings.join("/") } };
+}
 
 export class PartBuilder {
   private readonly typeParams: ParamDef[] = [];
@@ -1390,6 +1407,7 @@ export class PartBuilder {
     const width = sized(c.width, "width");
     const height = sized(c.height, "height");
     const diameter = sized(c.diameter, "diameter");
+    const rating = connectorVoltage(c.voltage, c.label);
     this.connectors.push({
       id: c.id,
       label: c.label,
@@ -1402,13 +1420,13 @@ export class PartBuilder {
       ...(height !== undefined ? { height } : {}),
       ...(diameter !== undefined ? { diameter } : {}),
       ...(c.flow !== undefined ? { flow: c.flow } : {}),
-      ...(c.voltage !== undefined ? { voltage: c.voltage } : {}),
+      ...rating,
       ...(c.poles !== undefined ? { poles: c.poles } : {}),
       ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
       ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
       ...(c.motorHp !== undefined ? { motorHp: c.motorHp } : {}),
       ...(c.intake !== undefined ? { intake: c.intake } : {}),
-      ...(c.values !== undefined ? { values: c.values } : {}),
+      ...(c.values !== undefined ? { values: { ...c.values, ...rating.values } } : {}),
       ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
       ...(c.role ? { role: c.role } : {}),
       ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),

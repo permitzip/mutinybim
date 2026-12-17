@@ -292,13 +292,13 @@ export default defineScript({
 
 ## PartBuilder.connector
 
-A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, explicit network `role` (`"source" | "load" | "passthrough"` — e.g. `"source"` on discharge, `"load"` on equipment water/power inlets, `"passthrough"` on inline devices), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Use `widthAxis` to set a rectangular opening’s roll, `intake` for an outdoor air hood, louver or screen, and `values` for connector parameters. For power, `flow` is VA, `voltage` and `motorHp` can be parameters, and `loadClass` and `continuous` describe demand. Faces are the first body's (envelope) or, with of "body", the box around everything built.
+A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, explicit network `role` (`"source" | "load" | "passthrough"` — e.g. `"source"` on discharge, `"load"` on equipment water/power inlets, `"passthrough"` on inline devices), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Use `widthAxis` to set a rectangular opening’s roll, `intake` for an outdoor air hood, louver or screen, and `values` for connector parameters. For power, `flow` is VA, `voltage` and `motorHp` can be parameters, and `loadClass` and `continuous` describe demand. Faces are the first body's (envelope) or, with of "body", the box around everything built. Use `voltage: [208, 230]` for a dual-rated unit. A 120/208 V or 120/240 V supply selects the operating voltage for current calculations. The schedule keeps the full 208/230 V nameplate. See `dual-rated-voltage`.
 
 ```ts
 connector(face: Face, c: ConnectorOnFace, of?: "envelope" | "body"): PartBuilder
 ```
 
-Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, systemKind, system kind, compressed_air, vacuum, process_water, endType, end type, duct connection, duct connector, pipe connection, pipe connector, gas, refrigerant, flare, brazed, electrical connection, power, power connector, continuous load, motorHp, loadClass, connector values
+Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, systemKind, system kind, compressed_air, vacuum, process_water, endType, end type, duct connection, duct connector, pipe connection, pipe connector, gas, refrigerant, flare, brazed, electrical connection, power, power connector, continuous load, motorHp, loadClass, connector values, voltage, dual-rated, dual rated, 208/230, 208-230, rated voltages
 
 <details><summary>Example script</summary>
 
@@ -314,7 +314,7 @@ export default defineScript({
     b.connector("top", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(12), height: units.in(8), role: "source", endType: "mechanical.slip" });
     b.connector("front", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), role: "load", endType: "plumbing_gas.sweat" });
     b.connector("back", { id: "air", label: "Compressed air", domain: "pipe", systemKind: "compressed_air", shape: "round", diameter: units.in(0.75), role: "passthrough", endType: "plumbing_gas.threaded" });
-    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 208, poles: 3, loadClass: "motor", continuous: true, motorHp: 2, role: "load" });
+    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: [208, 230], poles: 3, loadClass: "motor", continuous: true, motorHp: 2, role: "load" });
     ctx.parts.define("acme.box.24", b.build());
   },
 });
@@ -699,13 +699,13 @@ export default defineScript({
 
 ## PartBuilder.connectorAt
 
-Place a connector at a local point (x forward, y left, z up). Set `facing` to a named face or a nonzero outward XYZ vector for an angled or curved surface. For rectangular ports, `widthAxis` sets roll and must be perpendicular to the facing. Vectors are normalized. Use `voltage`, `poles`, `loadClass`, `continuous`, and `motorHp` for power, `intake` for outdoor air and `values` for connector parameters. Accepts explicit network `role` (`"source" | "load" | "passthrough"`), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and an exact add-on `endType` ID for duct and pipe connectors (see `bim_script_reference({ topic: "Connector end types" })`).
+Place a connector at a local point (x forward, y left, z up). Set `facing` to a named face or a nonzero outward XYZ vector for an angled or curved surface. For rectangular ports, `widthAxis` sets roll and must be perpendicular to the facing. Vectors are normalized. Use `voltage`, `poles`, `loadClass`, `continuous`, and `motorHp` for power, `intake` for outdoor air and `values` for connector parameters. Accepts explicit network `role` (`"source" | "load" | "passthrough"`), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and an exact add-on `endType` ID for duct and pipe connectors (see `bim_script_reference({ topic: "Connector end types" })`). Use `voltage: [208, 230]` for a dual-rated unit. A 120/208 V or 120/240 V supply selects the operating voltage for current calculations. The schedule keeps the full 208/230 V nameplate. See `dual-rated-voltage`.
 
 ```ts
 connectorAt(c: ConnectorAtSpec): PartBuilder
 ```
 
-Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, endType, end type, pipe connector, duct connector, condensate, drain connection, refrigerant, flare, brazed, exact position, angled connector, outward vector, connector direction, curved surface, widthAxis, width axis, connector roll, radial connector, motor horsepower
+Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, endType, end type, pipe connector, duct connector, condensate, drain connection, refrigerant, flare, brazed, exact position, angled connector, outward vector, connector direction, curved surface, widthAxis, width axis, connector roll, radial connector, motor horsepower, voltage, dual-rated, 208/230
 
 <details><summary>Example script</summary>
 
