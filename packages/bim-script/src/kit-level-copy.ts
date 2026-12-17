@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { KernelError, collectHeightChange, planCopyToLevels, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
+import { KernelError, collectHeightChange, commandSchema, executeCommand, planCopyToLevels, type Command, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
@@ -188,23 +188,51 @@ export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyTo
   } catch (err) {
     if (!(err instanceof KernelError)) throw err;
   }
-  ctx.edit(command);
-  if (!plan) throw new ScriptRunError("building.copyToLevels couldn't plan the copy it applied; run the script again.");
-  // A floor set higher or lower (#1377): its copy moves up or down as routes.changeHeight moves a network, in this same script.
-  const copies = plan.copies.map((c, i) => {
-    const dzMm = heights[i] ?? 0;
-    let stretched: readonly string[] = [];
-    if (Math.abs(dzMm) >= 0.001) {
-      const copied = Object.values(c.ids);
-      const set = onWorking(ctx, "building.copyToLevels", (model) =>
-        collectHeightChange(model.elements, copied.filter((id) => HEIGHT_KINDS.has(model.elements[id]?.kind ?? ""))),
-      );
-      stretched = set.stretchIds;
-      if (set.elementIds.length > 500) throw new ScriptRunError(`building.copyToLevels levels[${i}].dzMm would move ${set.elementIds.length} pieces; one edit moves at most 500. Copy fewer at a time.`);
-      if (set.elementIds.length > 0) ctx.edit({ type: "move_elements", ids: [...set.elementIds], delta: { x: 0, y: 0 }, dzMm });
+  if (!plan) {
+    ctx.edit(command);
+    throw new ScriptRunError("building.copyToLevels couldn't plan the copy it applied; run the script again.");
+  }
+
+  // Preview the complete sequence first. A script may catch a refusal and continue;
+  // no copy or earlier floor adjustment may have been staged when that happens.
+  const moves: Command[] = [];
+  const copies = onWorking(ctx, "building.copyToLevels", (model) => {
+    let trial = model;
+    if (heights.some((dz) => dz !== 0)) {
+      const copy = executeCommand(model, command);
+      if (!copy.ok) throw new ScriptRunError(`building.copyToLevels: ${copy.error.message}`);
+      trial = copy.model;
     }
-    return { level: c.levelId, levelName: c.levelName, ids: c.ids, openEnds: c.openEnds, rejoined: c.rejoined, detached: c.detached, dzMm: Math.abs(dzMm) >= 0.001 ? dzMm : 0, stretched };
+    return plan.copies.map((c, i) => {
+      const dzMm = heights[i] ?? 0;
+      let stretched: readonly string[] = [];
+      if (dzMm !== 0) {
+        const at = `building.copyToLevels levels[${i}].dzMm`;
+        const copied = new Set(Object.values(c.ids));
+        const set = collectHeightChange(trial.elements, [...copied].filter((id) => HEIGHT_KINDS.has(trial.elements[id]?.kind ?? "")));
+        const ids = set.elementIds.filter((id) => copied.has(id));
+        if (ids.length === 0) throw new ScriptRunError(`${at} has nothing to move. Include a run or part that can move on ${c.levelName}, or omit dzMm.`);
+        if (ids.length > 500) throw new ScriptRunError(`${at} would move ${ids.length} pieces; one edit moves at most 500. Copy fewer at a time.`);
+        const move = commandSchema.safeParse({ type: "move_elements", ids, delta: { x: 0, y: 0 }, dzMm });
+        if (!move.success) throw new ScriptRunError(`${at}: ${move.error.issues[0]?.message ?? "Invalid height change"}`);
+        const result = executeCommand(trial, move.data);
+        if (!result.ok) throw new ScriptRunError(`${at}: ${result.error.message}`);
+        // The move may propagate past the selected ids. Existing target equipment
+        // and runs may take a new link, but the offset belongs only to this copy.
+        const outside = result.changedIds.find((id) => !copied.has(id));
+        if (outside) throw new ScriptRunError(`${at} would move ${outside} outside the copy. Leave it disconnected or omit dzMm.`);
+        const changed = new Set(result.changedIds);
+        const stationary = set.stretchIds.find((id) => !changed.has(id));
+        if (stationary) throw new ScriptRunError(`${at} cannot stretch ${stationary}. Include the run it meets or omit dzMm.`);
+        stretched = set.stretchIds;
+        trial = result.model;
+        moves.push(move.data);
+      }
+      return { level: c.levelId, levelName: c.levelName, ids: c.ids, openEnds: c.openEnds, rejoined: c.rejoined, detached: c.detached, dzMm, stretched };
+    });
   });
+  ctx.edit(command);
+  for (const move of moves) ctx.edit(move);
   return {
     sourceLevel: plan.sourceLevelId,
     sourceLevelName: plan.sourceLevelName,

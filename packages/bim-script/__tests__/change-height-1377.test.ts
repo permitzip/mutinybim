@@ -192,6 +192,55 @@ describe("routes.changeHeight: a supply tree and its terminals go up or down tog
 });
 
 describe("building.copyToLevels with a per-target dzMm (#1377)", () => {
+  it.each(["linkTo", "coincident"])("keeps an existing register fixed when the copied run rejoins by %s", async (by) => {
+    const { model: before } = await run(await treeModel(), (ctx) => {
+      building.copyToLevels(ctx, { ids: ["sr-1c-ne"], fromToken: "1c", levels: ["L2"] });
+    });
+    const message = await refusalOf(before, (ctx) => {
+      building.copyToLevels(ctx, {
+        ids: ["sa-1c-north-tap-s1"], fromToken: "1c",
+        levels: [{ level: "L2", dzMm: -70, ...(by === "linkTo" ? { linkTo: { "sr-1c-ne": "sr-2c-ne" } } : {}) }],
+        ...(by === "coincident" ? { rejoin: "coincident" } : {}),
+      });
+    });
+    expect(message).toMatch(/dzMm.*stays where it is/);
+  }, 120_000);
+
+  it("refuses a change that would propagate through a new link into an existing run", async () => {
+    const { model: before } = await run(await treeModel(), (ctx) => {
+      building.copyToLevels(ctx, { ids: ["sa-1c-north-tap-s1"], fromToken: "1c", levels: ["L2"] });
+    });
+    const message = await refusalOf(before, (ctx) => {
+      building.copyToLevels(ctx, {
+        ids: ["sr-1c-ne"], fromToken: "1c",
+        levels: [{ level: "L2", dzMm: 125, linkTo: { "sa-1c-north-tap-s1": "sa-2c-north-tap-s1" } }],
+      });
+    });
+    expect(message).toMatch(/dzMm.*sa-2c-north-tap-s1.*outside the copy/);
+  }, 120_000);
+
+  it("does not claim to stretch a lone plumb piece or stage a copy after a caught refusal", async () => {
+    const before = await treeModel();
+    const { model: after } = await run(before, (ctx) => {
+      expect(() => building.copyToLevels(ctx, {
+        ids: ["sa-1c-riser-s1"], fromToken: "1c",
+        levels: [{ level: "L2", dzMm: -70, linkTo: { "ah-1c": "ah-2c" } }],
+      })).toThrow(/dzMm.*nothing to move/);
+      expect(() => building.copyToLevels(ctx, {
+        prefixes: ["sa-1c-", "bt-1c", "sr-1c-"], fromToken: "1c",
+        levels: [{ level: "L2", dzMm: -2400, linkTo: { "ah-1c": "ah-2c" } }],
+      })).toThrow(/dzMm.*shortest straight piece/);
+      // The successful retry must be able to use the same ids and connector.
+      building.copyToLevels(ctx, {
+        ids: ["sa-1c-riser-s1"], fromToken: "1c",
+        levels: [{ level: "L2", linkTo: { "ah-1c": "ah-2c" } }],
+      });
+    });
+    expect(seg(after, "sa-2c-riser-s1").links.start).toEqual({ elementId: "ah-2c", port: "supply" });
+    expect(after.elements["bt-2c"]).toBeUndefined();
+    expect(validateModel(after)).toEqual([]);
+  }, 120_000);
+
   it("copies unit 1C to Level 2 joined to 2C-AH and 70 mm lower; the copied riser stretches, the source is untouched", async () => {
     const before = await treeModel();
     let stretched: readonly string[] = [];
