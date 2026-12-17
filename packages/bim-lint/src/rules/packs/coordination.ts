@@ -17,7 +17,8 @@ import type { RuleContext, RuleDef } from "../registry";
  *   structure and architecture), or overlapping within the tolerance.
  *
  * Elements that meet by design (a link, or both joined to the same fitting
- * or segment) are never a clash. Equipment on a slab or roof belongs to the
+ * or segment) are never a clash, nor are elements whose phases never overlap
+ * (one demolished before the other is built: `phasesCoexist`). Equipment on a slab or roof belongs to the
  * placement rules, not here.
  *
  * - penetration: a straight run passes through a wall inside an opening that
@@ -190,6 +191,8 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     if (other.elementId) {
       if (!OUR_OBSTACLES.has(other.kind)) continue;
       if (ctx.joined(el.id, other.elementId)) continue;
+      // Demolished before the other is built (or built after it is gone): they never meet.
+      if (!ctx.coexists(el.id, other.elementId)) continue;
     } else {
       if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
     }

@@ -629,6 +629,29 @@ export function phaseStatusAt(org: Organization, el: BimElement, at: number): Ph
   return statusAt(created, demolishedId === null ? undefined : org.phaseIndex.get(demolishedId), at);
 }
 
+/**
+ * Whether two elements ever stand in the model at the same time, by their
+ * phases. Demolition in a phase comes before that phase's new work, so an
+ * element demolished in phase P never meets one created in P or later. A
+ * temporary element (created and demolished in P) still meets the rest of
+ * P's new work. Content with no phases (views, levels…) meets everything.
+ * Constant work: two element reads and four map reads.
+ */
+export function phasesCoexist(org: Organization, a: BimElement, b: BimElement): boolean {
+  if (!isOrganized(a) || !isOrganized(b)) return true;
+  const ca = org.phaseIndex.get(phaseCreatedOf(org, a)) ?? 0;
+  const cb = org.phaseIndex.get(phaseCreatedOf(org, b)) ?? 0;
+  return !goneBy(org, a, ca, cb) && !goneBy(org, b, cb, ca);
+}
+
+/** True when `el` (created at phase index `created`) is demolished before work created at `otherCreated` is built. */
+function goneBy(org: Organization, el: BimElement, created: number, otherCreated: number): boolean {
+  const id = phaseDemolishedOf(org, el);
+  const demolished = id === null ? undefined : org.phaseIndex.get(id);
+  if (demolished === undefined) return false;
+  return demolished < otherCreated || (demolished === otherCreated && created < demolished);
+}
+
 function statusAt(created: number, demolished: number | undefined, at: number): PhaseStatus | "future" | "gone" {
   if (created > at) return "future";
   if (demolished !== undefined && demolished < at) return "gone";
