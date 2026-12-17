@@ -24,6 +24,7 @@ import {
   starterModel,
   type LocalModelServer,
 } from "@permitzip/bim-mcp/local";
+import { runConnectedScript } from "../src/examples";
 import { exportScriptRequests } from "../src/scripts/export-files";
 import { confirmedExportModel, exportSourceArgs, writeScriptExports } from "../src/scripts/deferred-export";
 
@@ -135,6 +136,15 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(created).toMatchObject({ status: "saved", action: "create", thread: "switched" });
     const branchId = (created.branch as { id: string }).id;
     const copyId = `demo~${branchId}`;
+    expect((await models.head("demo"))!.revision).toBe((await models.head(copyId))!.revision);
+    // The thread can switch between a preview and approval. Both generated
+    // calls must retain the original destination, even at matching revisions.
+    const editAndFile = { source: levelScript("pinned", 12000, true), reads: { levels: true } };
+    const pinnedCopy = await call("bim_run_script", { model_id: "demo", script: editAndFile });
+    expect(pinnedCopy).toMatchObject({ export_manifest: { destination: { model_id: copyId } }, apply_with: { args: { model_id: copyId } } });
+    const pinnedMain = await call("bim_run_script", { model_id: "demo", branch: "main", script: editAndFile });
+    expect(pinnedMain).toMatchObject({ export_manifest: { destination: { model_id: "demo" } }, apply_with: { args: { model_id: "demo", branch: "main" } } });
+
     // Move the branch ahead of Main so a wrong source shows as a wrong revision.
     expect(await apply(await call("bim_run_script", { model_id: "demo", script: { source: levelScript("branch-only", 4000), reads: { levels: true } } }))).toMatchObject({ status: "saved" });
     const branchRev = (await models.head(copyId))!.revision;
@@ -151,14 +161,6 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(onThread).toMatchObject({ status: "reported", branch: { id: branchId } });
     expect(fileOf(onThread)).toMatchObject({ target: "glb", revision: branchRev });
     expect(seen).toEqual([{ destination: copyId, source: copyId }]);
-
-    // The thread can switch between a preview and approval. Both generated
-    // calls must retain the original destination, even at matching revisions.
-    const editAndFile = { source: levelScript("pinned", 12000, true), reads: { levels: true } };
-    const pinnedCopy = await call("bim_run_script", { model_id: "demo", script: editAndFile });
-    expect(pinnedCopy).toMatchObject({ export_manifest: { destination: { model_id: copyId } }, apply_with: { args: { model_id: copyId } } });
-    const pinnedMain = await call("bim_run_script", { model_id: "demo", branch: "main", script: editAndFile });
-    expect(pinnedMain).toMatchObject({ export_manifest: { destination: { model_id: "demo" } }, apply_with: { args: { model_id: "demo", branch: "main" } } });
 
     // branch: "main" while the thread is on the branch exports Main, not the thread's branch.
     seen.length = 0;
@@ -189,6 +191,17 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(fileOf(await call("bim_run_script", { model_id: copyId, script: { source: EXPORT_ONLY, reads: {} } }))).toMatchObject({ revision: branchRev });
     expect(seen).toEqual([{ destination: copyId, source: copyId }]);
 
+    const part = `import { defineScript, parts, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "part", reads: {}, parameters: {}, run(ctx) {
+        const part = parts.part("Branch fixture", { type: "Box", category: "mechanical_equipment" });
+        part.box({ length: units.mm(300), width: units.mm(200), height: units.mm(100) });
+        ctx.parts.define("example.branch-box", part.build());
+        ctx.export({ target: "glb", scope: { kind: "elements", ids: ["example.branch-box"] }, label: "Box" });
+      } });`;
+    const planned = await call("bim_run_script", { model_id: "demo", branch: "Export option", script: { source: part, reads: {} } });
+    expect(planned).toMatchObject({ status: "previewed", export_manifest: { destination: { model_id: copyId } },
+      apply_with: { tool: "bim_save_part_type", args: { model_id: copyId } } });
+
     // An approved edit with an export on the named branch saves the file from the saved branch revision.
     seen.length = 0;
     const preview = await call("bim_run_script", { model_id: "demo", branch: "Export option", script: { source: levelScript("with-file", 5000, true), reads: { levels: true } } });
@@ -201,5 +214,11 @@ describe("script exports on a branch (hosted identity check)", () => {
     expect(seen).toEqual([{ destination: copyId, source: copyId }]);
     expect((await models.head("demo"))!.revision).toBe(mainRev);
     expect((await models.head("demo"))!.elements["with-file"]).toBeUndefined();
+    // The example client rejects retargeted calls but must accept an
+    // explicitly pinned Main export when its own preview was on Main.
+    const main = await runConnectedScript(client, { model_id: "demo" }, levelScript("main-example", 7800, true), { apply: true });
+    expect(main).toMatchObject({ ok: true, preview: { branch: null, apply_with: { args: { branch: "main" } } },
+      applied: { status: "saved", exported_files: [{ revision: mainRev + 1 }] } });
+    expect((await models.head(copyId))!.elements["main-example"]).toBeUndefined();
   }, 180_000);
 });
