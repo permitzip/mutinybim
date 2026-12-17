@@ -3739,6 +3739,12 @@ export interface PlumbingCodeRulesSpec {
     readonly maxSpacingFt?: number; readonly maxSpacingSmallDrainFt?: number;
     readonly spacingBySize?: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
     readonly maxDirectionChangeDeg?: number; readonly requireAtStackBase?: boolean; readonly requireAtBuildingExit?: boolean;
+    /** IPC 708.1.4: the cleanout at one change of direction serves the changes in this run after it (ft, default 40). */
+    readonly directionChangeRunFt?: number;
+    /** Upper terminal of each horizontal drain (UPC 707.4); default by codeBasis. requireAtStackBase defaults on only for IPC 2015 and earlier (708.3.4). */
+    readonly requireAtUpperEnd?: boolean;
+    /** Count cleanout equivalents (IPC 708.1.6): a water closet, a removable P-trap for drains up to one size larger (708.1.5 Ex. 1). Default true. */
+    readonly creditEquivalents?: boolean;
     readonly existingClearanceFt?: number;
   };
   readonly venting?: {
@@ -3767,6 +3773,7 @@ export interface PlumbingCodeRulesResolved {
     readonly maxSpacingFt: number; readonly maxSpacingSmallDrainFt: number;
     readonly spacingBySize: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
     readonly maxDirectionChangeDeg: number; readonly requireAtStackBase: boolean; readonly requireAtBuildingExit: boolean;
+    readonly directionChangeRunFt: number; readonly requireAtUpperEnd: boolean; readonly creditEquivalents: boolean;
     readonly existingClearanceFt: number;
   };
   readonly venting: {

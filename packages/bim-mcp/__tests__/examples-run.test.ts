@@ -581,6 +581,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(unvented.map((f) => field<string>(f, "mark"))).toEqual([]);
   }, 120_000);
 
+  it("cleanout-equivalents: proposes exactly what the cleanout check flags, crediting fixture traps, and the check is then clear (#1301, #1302)", async () => {
+    const r = await run("cleanout-equivalents");
+    const value = (r.report?.find((x) => x.label === "Cleanouts")?.value ?? {}) as { checkBefore?: string[]; proposed?: string[]; placed?: string[]; checkAfter?: number; rules?: Record<string, unknown> };
+    expect(r.label).toBe("2 cleanouts proposed; 0 still flagged");
+    expect(value.checkBefore?.join(" | ")).toMatch(/708\.1\.3.*\| .*708\.1\.4/);
+    expect(value.proposed?.map((p) => p.split(":")[0]).sort()).toEqual(["direction_change", "sewer_connection"]);
+    expect(value.placed?.every((id) => id.endsWith("-part"))).toBe(true);
+    expect(value.checkAfter).toBe(0);
+    expect(value.rules).toMatchObject({ requireAtStackBase: false, requireAtUpperEnd: false, creditEquivalents: true, directionChangeRunFt: 40 });
+    const placed = (value.placed ?? []).map((id) => field<string>(r.model.elements[id], "typeId"));
+    expect(placed.sort()).toEqual(["plumbing.cleanout_inline.pvc.0200", "plumbing.cleanout_inline.pvc.0400"]);
+  }, 120_000);
+
   it("plumbing-venting-check: the venting rules run by name; a floor drain 6 ft from its wet vent passes, 10 ft is reported (#1128)", async () => {
     const value = (r: ExampleRun) => (r.report?.find((x) => x.label === "Venting check")?.value ?? {}) as { rules?: string[]; findings?: number; byRule?: Record<string, number>; messages?: string[]; trapToVentMaxFtByTrapIn?: Record<string, number> };
     const pass = await run("plumbing-venting-check");
