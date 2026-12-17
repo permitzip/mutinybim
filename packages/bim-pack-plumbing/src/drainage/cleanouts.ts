@@ -247,24 +247,22 @@ export function cleanoutClearanceMm(nominalIn: number): number {
   return (nominalIn > 6 + 0.01 ? 36 : 18) * IN;
 }
 
-/** Plastic drains take a plastic cleanout with solvent-weld ends; anything else the starter cast iron, no-hub one. */
-const PLASTIC_PIPE = /^(pvc|abs|cpvc|pp|pe|hdpe|plastic)/i;
-
 /**
- * The in-line cleanout type for a drain of `nominalIn` inches of `material` (the pipe's `size.material`). On cast iron
- * (or a pipe with no material) it is the starter cast iron no-hub cleanout at the drain's size; on PVC or ABS a PVC
- * one with solvent-weld ends (#1306). Its `cleanout_clearance` (the 708.1.10 zone in front of the plug) follows the size.
+ * The starter catalogue supplies cast iron no-hub and PVC solvent-weld cleanouts only.
+ * Keep the legacy cast iron default for callers without a material. Never substitute
+ * a different material or assume a transition fitting on an explicitly sized run.
  */
 export function cleanoutInlineType(nominalIn: number, material?: string): { readonly typeId: string; readonly definition: PartTypeDefinition } | null {
   const base = builtinPartType(CLEANOUT_INLINE_TYPE_ID);
   if (!base) return null;
-  const plastic = material !== undefined && PLASTIC_PIPE.test(material);
+  if (material !== undefined && material !== "cast_iron" && material !== "pvc") return null;
+  const pvc = material === "pvc";
   const clearance = cleanoutClearanceMm(nominalIn);
-  if (!plastic && Math.abs(nominalIn - 4) < 0.01 && base.definition.typeValues.cleanout_clearance === clearance) return { typeId: CLEANOUT_INLINE_TYPE_ID, definition: base.definition };
+  if (!pvc && Math.abs(nominalIn - 4) < 0.01 && base.definition.typeValues.cleanout_clearance === clearance) return { typeId: CLEANOUT_INLINE_TYPE_ID, definition: base.definition };
   const label = `${Math.round(nominalIn * 100) / 100}"`;
   const size = String(Math.round(nominalIn * 100)).padStart(4, "0");
   const typeValues = { ...base.definition.typeValues, connection_size: nominalIn * IN, cleanout_clearance: clearance };
-  if (!plastic) {
+  if (!pvc) {
     return { typeId: `plumbing.cleanout_inline.${size}`, definition: { ...base.definition, typeName: `${label} wye with plug`, typeValues } };
   }
   return {
@@ -389,8 +387,6 @@ interface RequirementOptions {
   readonly units: UnitSystem;
   /** Override the spacing bands (the proposer's `spacingFt` option). */
   readonly spacing?: CleanoutSpacingOptions;
-  /** The model's cleanouts, when the caller has them indexed already (cells at least 10 ft). */
-  readonly existing?: ModelCleanouts;
 }
 
 /**
@@ -416,13 +412,14 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
   const stackNearMm = Math.max(nearMm, 5 * FT);
   const exitNearMm = Math.max(nearMm, 10 * FT);
   const runMm = cr.directionChangeRunFt * FT;
-  const existing = opts.existing ?? new ModelCleanouts(elements, exitNearMm);
+  // Distance qualifies an access point only after the run links establish which drain it serves.
+  const anchorsByLine = new Map<readonly Piece[], readonly RunPoint[]>();
   const out: CleanoutRequirement[] = [];
 
   for (const line of lines) {
     const anchors = connectedCleanoutAnchors(elements, line);
+    if (cr.requireAtStackBase) anchorsByLine.set(line, anchors);
     const near = (point: RunPoint, distance: number) => {
-      if (existing.near(point, distance)) return "an existing cleanout";
       return anchors.some((p) => nearCleanout(p, point, distance)) ? "an existing cleanout" : null;
     };
     const lengths = line.map((p) => len3(sub3(p.seg.end, p.seg.start)));
@@ -559,7 +556,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
       stationMm += total;
     }
   }
-  if (cr.requireAtStackBase) out.push(...stackBaseRequirements(elements, lines, existing, { stackNearMm, units, code }));
+  if (cr.requireAtStackBase) out.push(...stackBaseRequirements(elements, lines, anchorsByLine, { stackNearMm, units, code }));
   return out;
 }
 
@@ -571,13 +568,12 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
 function stackBaseRequirements(
   elements: Elements,
   lines: readonly (readonly Piece[])[],
-  existing: ModelCleanouts,
+  anchorsByLine: ReadonlyMap<readonly Piece[], readonly RunPoint[]>,
   opts: { readonly stackNearMm: number; readonly units: UnitSystem; readonly code: string },
 ): CleanoutRequirement[] {
   const systems = new Set(lines.flatMap((l) => l.map((p) => p.seg.systemId)));
-  const pieces = lines.flatMap((line) => line.map((piece) => ({ piece, line })));
+  const pieces = new Map(lines.flatMap((line) => line.map((piece) => [piece.seg.id, { piece, line }] as const)));
   const out: CleanoutRequirement[] = [];
-  const flagged = new Set<string>();
   for (const seg of elementsOfKind(elements, "run_segment")) {
     if (seg.domain !== "pipe" || !systems.has(seg.systemId) || !upright(seg)) continue;
     const zStart = levelElevationOf(elements, seg.levelId) + seg.start.z;
@@ -587,34 +583,29 @@ function stackBaseRequirements(
     if (uprightPieceBeyond(elements, seg, lowEnd)) continue;
     if (stackHeightAbove(elements, seg, lowEnd) < 6 * FT) continue;
     const base = worldPtOf(elements, seg.levelId, seg[lowEnd]);
-    const key = `${Math.round(base.x / 100)},${Math.round(base.y / 100)},${Math.round(base.z / 100)}`;
-    if (flagged.has(key)) continue;
-    flagged.add(key);
-    // The line piece nearest the base: the cleanout goes on it, as near the base as fits.
-    let best: { piece: Piece; line: readonly Piece[]; fromHeadMm: number; d: number } | null = null;
-    for (const { piece, line } of pieces) {
-      const s0 = worldPtOf(elements, piece.seg.levelId, piece.seg.start);
-      const s1 = worldPtOf(elements, piece.seg.levelId, piece.seg.end);
-      const axis = sub3(s1, s0);
-      const length = len3(axis);
-      if (length < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((base.x - s0.x) * axis.x + (base.y - s0.y) * axis.y + (base.z - s0.z) * axis.z) / (length * length)));
-      const d = len3(sub3(add3(s0, scale3(axis, t)), base));
-      if (d > 3 * FT || (best && d >= best.d)) continue;
-      const fromStart = t * length;
-      best = { piece, line, fromHeadMm: Math.max(CLEAR_MM, piece.reversed ? length - fromStart : fromStart), d };
-    }
-    if (!best) continue;
+    // A different drain can cross the base at exactly the same coordinates.
+    const joint = elements[seg.links[lowEnd]?.elementId ?? ""];
+    const drainId = stepFrom(elements, seg, lowEnd)?.seg.id ?? (joint?.kind === "run_fitting" ? joint.host?.segmentId : undefined);
+    const connected = drainId && pieces.get(drainId);
+    if (!connected || connected.piece.seg.systemId !== seg.systemId) continue;
+    const { piece, line } = connected;
+    const s0 = worldPtOf(elements, piece.seg.levelId, piece.seg.start);
+    const s1 = worldPtOf(elements, piece.seg.levelId, piece.seg.end);
+    const axis = sub3(s1, s0);
+    const length = len3(axis);
+    if (length < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, ((base.x - s0.x) * axis.x + (base.y - s0.y) * axis.y + (base.z - s0.z) * axis.z) / (length * length)));
+    const fromStart = t * length;
     const name = runLabel(elements, seg);
     out.push({
       reason: "stack_base",
       elementId: seg.id,
       levelId: seg.levelId,
       at: seg[lowEnd],
-      piece: best.piece,
-      line: best.line,
-      fromHeadMm: best.fromHeadMm,
-      servedBy: existing.near(base, opts.stackNearMm, seg.systemId) ? "an existing cleanout" : null,
+      piece,
+      line,
+      fromHeadMm: Math.max(CLEAR_MM, piece.reversed ? length - fromStart : fromStart),
+      servedBy: anchorsByLine.get(line)?.some((p) => nearCleanout(p, base, opts.stackNearMm)) ? "an existing cleanout" : null,
       message: `Base of drainage stack ${name} has no cleanout within ${lengthText(opts.stackNearMm, opts.units, { round: "down" })} (${opts.code} / ${cleanoutEditionDefaults(opts.code).stackBaseCite})`,
       words: `the base of the stack (${name})`,
     });
@@ -684,9 +675,9 @@ export function proposeCleanouts(model: Pick<ModelState, "elements" | "settings"
   const optBands = parseSpacingBands(request.options?.spacingBySize);
   const spacing: CleanoutSpacingOptions | undefined = optSpacingFt !== undefined ? { spacingFt: optSpacingFt } : optBands !== undefined ? { spacingBySize: optBands } : undefined;
   const nearExistingMm = Math.max(CLEANOUT_OVERLAP_CLEARANCE_MM, codeRules.cleanouts.existingClearanceFt * FT);
-  // One index of the model's cleanouts for the rule and the ghosts, its cells as wide as the widest search (10 ft at the sewer).
-  const existing = new ModelCleanouts(elements, Math.max(nearExistingMm, 10 * FT));
-  const required = cleanoutRequirements(elements, lines, { rules: codeRules, units, existing, ...(spacing ? { spacing } : {}) });
+  // Unconnected parts still occupy space, even though they cannot serve a drain.
+  const existing = new ModelCleanouts(elements, CLEANOUT_OVERLAP_CLEARANCE_MM);
+  const required = cleanoutRequirements(elements, lines, { rules: codeRules, units, ...(spacing ? { spacing } : {}) });
   const unserved = required.filter((r) => r.servedBy === null);
   const raw = unserved.map((r): RawSpot => ({ piece: r.piece, line: r.line, fromHeadMm: r.fromHeadMm, spot: SPOT_OF[r.reason], reason: r.words, ...(r.alt ? { alt: r.alt } : {}) }));
   const answer = placeGhosts(model, raw, { nearExistingMm, notes, units, existing, drains: lines.length, pieces: lines.reduce((n, l) => n + l.length, 0) });
@@ -754,8 +745,11 @@ function placeGhosts(
       const total = len3(sub3(seg.end, seg.start));
       const type = cleanoutInlineType(nominalInOf(seg.size), seg.size.shape === "pipe" ? seg.size.material : undefined);
       if (!type) {
-        notes.push("The starter in-line cleanout isn't in this model's add-ons");
-        break spots;
+        if (c < candidates.length - 1) continue;
+        const material = seg.size.shape === "pipe" ? seg.size.material : undefined;
+        notes.push(`No compatible in-line cleanout for ${name(r.piece)} (${material ?? "unknown material"}) at ${r.reason}. Select a matching fitting manually.`);
+        unplaced += 1;
+        continue spots;
       }
       const half = halfLength(type.definition);
       const min = model.settings.minStraightMm;
@@ -794,7 +788,12 @@ function placeGhosts(
       }
       const point = add3(seg.start, scale3(ax, atMm));
       const worldPoint = { x: point.x, y: point.y, z: levelElevationOf(elements, seg.levelId) + point.z };
-      if (existing.near(worldPoint, nearExistingMm) || anchors.some((p) => nearCleanout(p, worldPoint, nearExistingMm))) continue spots;
+      if (existing.near(worldPoint, CLEANOUT_OVERLAP_CLEARANCE_MM) || anchors.some((p) => nearCleanout(p, worldPoint, nearExistingMm))) {
+        if (c < candidates.length - 1) continue;
+        notes.push(`A nearby cleanout blocks placement at ${r.reason} without serving it. Verify access on ${name(r.piece)}.`);
+        unplaced += 1;
+        continue spots;
+      }
       if (tooShort) {
         // A bend's cleanout may go on the pipe past it instead.
         if (c < candidates.length - 1) continue;
@@ -828,7 +827,7 @@ function placeGhosts(
   const where = opts.drains === 1 ? "this drain" : `these ${opts.drains} drains`;
   return {
     ghosts: worded,
-    summary: total === 0 ? `No cleanout to add on ${where} (${opts.pieces} piece${opts.pieces === 1 ? "" : "s"})` : `${total} cleanout${total === 1 ? "" : "s"} proposed on ${where}`,
+    summary: total === 0 ? `${unplaced ? "No cleanout could be placed" : "No cleanout to add"} on ${where} (${opts.pieces} piece${opts.pieces === 1 ? "" : "s"})` : `${total} cleanout${total === 1 ? "" : "s"} proposed on ${where}`,
     passes: total === 0,
     notes,
     unplaced,
@@ -890,7 +889,7 @@ function nearCleanout(point: RunPoint, worldPoint: RunPoint, nearMm: number): bo
   return len3(d) < nearMm || (Math.hypot(d.x, d.y) < CLEANOUT_OVERLAP_CLEARANCE_MM && Math.abs(d.z) < 1500);
 }
 
-/** Freestanding/nearby cleanouts from the kind index, collected once per proposal or audit. */
+/** Spatial index for placement conflicts only. Proximity cannot prove drainage access. */
 export class ModelCleanouts {
   private readonly cells = new Map<string, Array<{ readonly point: RunPoint; readonly systemId?: ElementId }>>();
 

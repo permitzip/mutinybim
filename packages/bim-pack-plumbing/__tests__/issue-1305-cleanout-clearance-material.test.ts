@@ -39,6 +39,29 @@ describe("#1306 the in-line cleanout follows the drain's material", () => {
     expect(cleanoutInlineType(4)?.typeId).toBe(CLEANOUT_INLINE_TYPE_ID);
   });
 
+  it.each(["abs", "cpvc", "pp_r", "pe", "hdpe", "steel"])("declines an unlisted %s connection", (material) => {
+    expect(cleanoutInlineType(3, material)).toBeNull();
+  });
+
+  it("keeps unsupported ABS open for review and still proposes on the next PVC drain", () => {
+    const b = new TestBuilding();
+    for (const material of ["abs", "pvc"] as const) {
+      const x = material === "abs" ? 0 : 30 * FT;
+      b.ok({ type: "route_run", idPrefix: material, levelId: "lvl-1", domain: "pipe", size: pipe(3, material), elevationMm: -FT, system: SAN,
+        points: [{ x, y: 0 }, { x: x + 10 * FT, y: 0 }, { x: x + 10 * FT, y: 10 * FT }] });
+    }
+    const ids = elementsOfKind(b.head.elements, "run_segment").map((s) => s.id);
+    const a = proposeCleanouts(b.head, { roomIds: ids });
+    if ("refused" in a) throw new Error(a.refused);
+    expect(a.passes).toBe(false);
+    expect(a.notes.join(" ")).toMatch(/no compatible.*abs/i);
+    expect(a.ghosts.map((g) => g.typeId)).toEqual(["plumbing.cleanout_inline.pvc.0300"]);
+    const cmd = acceptCleanoutsCommand(b.head, a.ghosts);
+    if (typeof cmd === "string") throw new Error(cmd);
+    b.ok(cmd);
+    expect(proposeCleanouts(b.head, { roomIds: ids })).toMatchObject({ passes: false, ghosts: [] });
+  });
+
   it("the proposer puts a PVC cleanout on a PVC drain", () => {
     const b = new TestBuilding();
     b.ok({ type: "route_run", idPrefix: "d", levelId: "lvl-1", domain: "pipe", size: pipe(4, "pvc"), elevationMm: -2 * FT, system: SAN, points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }] });

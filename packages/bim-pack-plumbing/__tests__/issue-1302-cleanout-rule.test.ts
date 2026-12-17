@@ -15,7 +15,7 @@
  *    VPC 2021 asks for neither. Condensate drains aren't 708's.
  */
 import { asElementId, builtinPartType, elementsOfKind, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
-import { acceptCleanoutsCommand, cleanoutEditionDefaults, fixtureCleanoutEquivalent, missingCleanoutFindings, proposeCleanouts, resolvePlumbingCodeRulesFromEntry, type CleanoutAnswer } from "../src";
+import { acceptCleanoutsCommand, cleanoutEditionDefaults, cleanoutInlineType, fixtureCleanoutEquivalent, missingCleanoutFindings, proposeCleanouts, resolvePlumbingCodeRulesFromEntry, type CleanoutAnswer } from "../src";
 import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
 
 class TestBuilding extends DrainageBuilding {
@@ -198,5 +198,44 @@ describe("#1303 the code edition decides the stack-base and upper-end spots", ()
     expect(a.ghosts).toEqual([]);
     expect(a.notes.join(" ")).toMatch(/Left out 1 condensate drain: the cleanout rules \(IPC 708\) are for sanitary and grease waste drains/);
     expect(missingCleanoutFindings(b.head.elements, asElementId(CONDENSATE.id))).toEqual([]);
+  });
+});
+
+describe("cleanout access follows the connected drain", () => {
+  it("a loose cleanout two feet from a tub bend cannot serve it, but an inserted one can", () => {
+    const b = new TestBuilding();
+    fixtureDrain(b, "t:tub", TUB, 1.5, [{ x: 0, y: 0 }, { x: 4 * FT, y: 0 }, { x: 4 * FT, y: 4 * FT }], "BT-1");
+    const co = cleanoutInlineType(1.5, "pvc")!;
+    b.ok({ type: "place_part", partId: "loose", typeId: co.typeId, partType: co.definition, levelId: "lvl-1", position: { x: 6 * FT, y: 0 }, offsetMm: -2 * FT, rotationDeg: 0, mark: "CO-17" });
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    expectAgree(b);
+  });
+
+  it("does not credit a loose part even when it blocks placement at the stack base", () => {
+    const b = new TestBuilding();
+    code(b, { codeBasis: "IPC 2015" });
+    b.ok({ type: "route_run", idPrefix: "stack", levelId: "lvl-1", domain: "pipe", size: PVC(4), elevationMm: 12 * FT, system: SAN,
+      points: [{ x: 0, y: 0, elevationMm: 12 * FT }, { x: 0, y: 0, elevationMm: 0 }, { x: 30 * FT, y: 0, elevationMm: 0 }] });
+    const ghost = proposal(b.head).ghosts[0]!;
+    expect(ghost.spot).toBe("stack_base");
+    b.ok({ type: "place_part", partId: "loose", typeId: ghost.typeId, partType: ghost.partType, levelId: "lvl-1",
+      position: ghost.position, offsetMm: ghost.heightMm, rotationDeg: 0, mark: "CO-18" });
+    expect(reasons(b.head)).toEqual(["stack_base"]);
+    const blocked = proposal(b.head);
+    expect(blocked).toMatchObject({ passes: false, ghosts: [] });
+    expect(blocked.notes.join(" ")).toMatch(/blocks placement/);
+  });
+
+  it.each([SAN.id, "other"])("an inserted cleanout cannot serve a separate line on %s", (id) => {
+    const b = new TestBuilding();
+    b.ok({ type: "route_run", idPrefix: "first", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -FT, system: SAN,
+      points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }] });
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    expectAgree(b);
+    b.ok({ type: "route_run", idPrefix: "second", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: -FT, system: { ...SAN, id },
+      points: [{ x: 0, y: -FT }, { x: 11 * FT, y: -FT }, { x: 11 * FT, y: 10 * FT }] });
+    expect(missingCleanoutFindings(b.head.elements, asElementId(id)).map((f) => f.reason)).toEqual(["direction_change"]);
+    const ids = elementsOfKind(b.head.elements, "run_segment").filter((s) => s.id.startsWith("second")).map((s) => s.id);
+    expect(proposeCleanouts(b.head, { roomIds: ids })).toMatchObject({ passes: false });
   });
 });
