@@ -403,7 +403,8 @@ export function showcaseDataHall(): readonly Command[] {
     { prefix: "supply-dh1", elevationMm: 2500, domain: "pipe", size: branchPipeSize, system: supSys, points: [pt(154 * FT, 64 * FT), pt(154 * FT, 35 * FT), pt(118 * FT, 35 * FT), pt(118 * FT, 11 * FT)] },
     { prefix: "supply-dh2", elevationMm: 2500, domain: "pipe", size: branchPipeSize, system: supSys, points: [pt(170 * FT, 67 * FT), pt(170 * FT, 62 * FT), pt(182 * FT, 62 * FT), pt(182 * FT, 11 * FT), pt(206 * FT, 11 * FT)] },
     { prefix: "return", elevationMm: 2680, domain: "pipe", size: pipeSize, system: retSys, points: [pt(182 * FT, 81 * FT), pt(182 * FT, 69 * FT), pt(154 * FT, 69 * FT), pt(154 * FT, 57 * FT)] },
-    { prefix: "return-dh1", elevationMm: 2680, domain: "pipe", size: branchPipeSize, system: retSys, points: [pt(156 * FT, 67 * FT), pt(156 * FT, 37 * FT), pt(120 * FT, 37 * FT), pt(120 * FT, 13 * FT)] },
+    // Keep the return between the 120 ft and 124 ft rack drops in rows B and C.
+    { prefix: "return-dh1", elevationMm: 2680, domain: "pipe", size: branchPipeSize, system: retSys, points: [pt(156 * FT, 67 * FT), pt(156 * FT, 37 * FT), pt(122 * FT, 37 * FT), pt(122 * FT, 13 * FT)] },
     { prefix: "return-dh2", elevationMm: 2680, domain: "pipe", size: branchPipeSize, system: retSys, points: [pt(172 * FT, 67 * FT), pt(172 * FT, 60 * FT), pt(186 * FT, 60 * FT), pt(186 * FT, 13 * FT), pt(206 * FT, 13 * FT)] },
   ];
 

@@ -176,7 +176,10 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
 
     const gn = gasNetwork(model, "sys-gas");
     expect(gn).not.toBeNull();
-    expect(gn?.totalMbh).toBe(271);
+    // The 48FCDA06 low-gas unit draws 67 MBH to deliver 54 MBH. Size the line on input.
+    expect(gn?.appliances.find(a => a.elementId === "rtu-1")?.mbh).toBe(67);
+    expect(gn?.appliances.find(a => a.elementId === "wh-2")?.mbh).toBe(199);
+    expect(gn?.totalMbh).toBe(67 + 199);
     expect(gn?.zones).toHaveLength(2);
     expect(gn?.zones[0]?.inletInWc).toBeCloseTo(55.4, 1);
     expect(gn?.zones[1]?.inletInWc).toBeCloseTo(7, 1);
