@@ -65,6 +65,11 @@ describe("reference-did-you-mean", () => {
       .toEqual(KIT_RECIPES.map((recipe) => recipe.name).sort());
   });
 
+  it("finds development feasibility under checks", async () => {
+    const result = await reference({ stage: "check", search: "pro forma" });
+    expect(result.recipes).toContainEqual(expect.objectContaining({ name: "Schematic development pro forma from the model" }));
+  });
+
   it("searches inside one stage, describes declared pack gaps and gives a stable content revision", async () => {
     const args = { stage: "model", search: "rooftop unit", target_add_ons: ["architecture"] };
     const answer = await reference(args);

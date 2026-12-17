@@ -4418,7 +4418,12 @@ export default defineScript({
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
 
-export const KIT_RECIPES: readonly KitRecipe[] = [
+// Keep the literal titles for the planning catalogue without narrowing the public recipe API.
+function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { readonly name: Name })[]) {
+  return rows;
+}
+
+const authoredRecipes = defineRecipes([
   {
     name: "Part definition",
     task: "parts",
@@ -5348,4 +5353,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     topics: ["rendering", "realistic", "photorealistic", "pbr", "material", "materials", "layer set", "assembly", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "walkthrough", "glb", "gltf", "draco", "ktx2", "visual asset", "library", "solar", "atmosphere", "site", "massing", "trees", "scatter"],
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(8), y: units.m(0) }, height: units.m(3.2), thickness: units.mm(268) });\n    rendering.setLayerSet(ctx, w, "architecture.ext_wall_cedar_rainscreen");\n    const viewId = rendering.realisticView(ctx, {\n      name: "3D — Exterior Hero (Realistic)",\n      eye: [units.m(14), units.m(-10), units.m(4)],\n      target: [units.m(4), units.m(0), units.m(1.6)],\n      fovDeg: 45,\n    });\n    ctx.report("Realistic setup", { sets: rendering.layerSets(ctx).length, viewId });`, "{ levels: true }"),
   },
-];
+]);
+
+export type AuthoredRecipeName = (typeof authoredRecipes)[number]["name"];
+export const KIT_RECIPES: readonly KitRecipe[] = authoredRecipes;
