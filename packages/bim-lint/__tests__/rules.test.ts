@@ -6,7 +6,7 @@
  * model that shows the case (LINT-CLASH-ENGINE.md § Proof).
  */
 import { executeCommand, type BimElement, type Command, type ModelState, type Sheet, type ViewElement, type Viewport } from "@permitzip/bim-kernel";
-import { lintEdit, type Finding } from "../src";
+import { LintEngine, lintEdit, type Finding } from "../src";
 import { FT, IN, linkedBuilding, Model, RETURN, ROOF_ELEVATION, rulesFired, SUPPLY, id, config, engineFor } from "./fixtures";
 import { Building, referenceDistribution, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -207,6 +207,67 @@ describe("placement (bug log #27)", () => {
   // RTUs on the Roof level. The lint said "RTU-1 floats 13'-7" above room 101 Dining / Bar".
   const room = (roomId: string, number: string, name: string, x0: number, y0: number, x1: number, y1: number) =>
     ({ ...meta, id: id(roomId), kind: "room", number, name, outline: [{ x: x0 * FT, y: y0 * FT }, { x: x1 * FT, y: y0 * FT }, { x: x1 * FT, y: y1 * FT }, { x: x0 * FT, y: y1 * FT }], areaSqM: 1, partition: { level: "Level 1", zone: "Z1", discipline: "architecture" } }) as BimElement;
+
+  it("gives add-on rules the same linked scope for models, bodies, obstacles and surfaces", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT });
+    const seen: boolean[][] = [];
+    const e = new LintEngine([{
+      id: "sample.linked", version: 1, pack: "sample", title: "Linked coverage", severity: "info",
+      scope: "element", kinds: ["part"],
+      run(ctx, el) {
+        const box = ctx.body(el.id)!.box;
+        seen.push([
+          ctx.linked.length > 0,
+          ctx.bodiesNear(box).some(b => b.linked !== null),
+          ctx.obstaclesNear(box).some(b => b.linked !== null),
+          ctx.surfacesNear(box).some(s => s.linked !== null),
+          ctx.surfacesAt(40 * FT, 20 * FT).some(s => s.linked !== null),
+        ]);
+      },
+    }]);
+    e.build(m.head, [linkedBuilding()]);
+    for (const include_linked of [true, false, true]) e.check({ config: config({ ruleset: "issue", include_linked }) });
+    expect(seen).toEqual([Array(5).fill(true), Array(5).fill(false), Array(5).fill(true)]);
+  });
+
+  it("switches linked placement coverage on and off on a warm index without hiding native gaps", () => {
+    const m = new Model();
+    m.put(room("r-1", "1", "Office", 0, 0, 20, 40));
+    m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT }, 0, "lvl-1");
+    const e = engineFor(m.head, [linkedBuilding()]);
+    const use = (include_linked: boolean) => config({ ruleset: "issue", include_linked });
+    const gaps = (include: boolean) => e.check({ config: use(include), onlyRules: ["outside-building"] });
+    expect(gaps(true)).toEqual([]);
+    const native = gaps(false);
+    expect(native).toHaveLength(1);
+    expect(native[0]).toMatchObject({
+      id: "outside-building:rtu-1", severity: "error",
+      message: `RTU-1 is outside every room on its level: 20'-0" past room 1 Office`,
+    });
+    expect(native[0]?.linked).toBeUndefined();
+    expect(gaps(true)).toEqual([]);
+    expect(e.availability(use(false))).toEqual(engineFor(m.head, []).availability(use(false)));
+  });
+
+  it("measures a linked corner from the equipment center in model units and respects link exclusion", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT }, 0, "lvl-1");
+    m.ok({ type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    const site = { ...linkedBuilding(), elements: [{
+      globalId: "corner", name: "East", kind: "slab" as const, ifcClass: "IFCSLAB", storey: "LEVEL 01",
+      box: [43 * FT, 24 * FT, -FT, 53 * FT, 34 * FT, 0] as const,
+    }] };
+    const e = engineFor(m.head, [site]);
+    const gaps = (include_linked: boolean) => e.check({ config: config({ ruleset: "issue", include_linked }), onlyRules: ["outside-building"] });
+    expect(gaps(false)).toEqual([]);
+    expect(gaps(true)).toMatchObject([{
+      id: "outside-building:rtu-1|linked:corner", severity: "error",
+      message: "RTU-1 is outside the modeled footprint, 1 524 mm past the edge of East (linked)",
+      fix: { hint: "Verify model coverage and alignment on this level before moving the equipment." },
+    }]);
+    expect(gaps(false)).toEqual([]);
+  });
 
   it("a Level 1 room is not what a roof-top unit stands on (7352: RTU-1 'floats 13 ft above room 101')", () => {
     const m = new Model(false);
