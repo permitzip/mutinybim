@@ -74,15 +74,23 @@ function runOn(model: ModelState, prefix: string): ModelState["elements"][string
   return piece;
 }
 
-/** A 2" dry vent off the top of each closet's drain, 2 ft past the second turn, rising open to 8 ft. Run after `showcaseClosetBendRuns`. */
+/**
+ * A 2" dry vent off the top of each closet's drain, 2 ft past the second turn,
+ * rising open to 8 ft, and a cleanout 16 in. along from that turn: the two turns
+ * change the drain's direction more than 45° (IPC 708.1.4). Run after
+ * `showcaseClosetBendRuns`.
+ */
 export function showcaseClosetBendVents(model: ModelState): readonly Command[] {
-  return [CLOSET_BEND_RUN, CLOSET_BEND_RUN_LONG].map((prefix): Command => {
+  return [CLOSET_BEND_RUN, CLOSET_BEND_RUN_LONG].flatMap((prefix): Command[] => {
     const piece = runOn(model, prefix);
     const at = pt((piece.start.x + piece.end.x) / 2, (piece.start.y + piece.end.y) / 2);
-    return {
-      type: "route_run", idPrefix: `${prefix}-vent`, levelId: "L1", domain: "pipe", size: pvc(2), system: VENT, elevationMm: Math.round(8 * FT),
-      from: { kind: "run_branch", segmentId: piece.id, face: "top" }, points: [{ ...at, elevationMm: Math.round(8 * FT) }],
-    };
+    return [
+      { type: "place_run_accessory", accessoryId: `${prefix}-co`, segmentId: piece.id, atMm: Math.round(16 * IN), family: "dwv.cleanout_wye" },
+      {
+        type: "route_run", idPrefix: `${prefix}-vent`, levelId: "L1", domain: "pipe", size: pvc(2), system: VENT, elevationMm: Math.round(8 * FT),
+        from: { kind: "run_branch", segmentId: piece.id, face: "top" }, points: [{ ...at, elevationMm: Math.round(8 * FT) }],
+      },
+    ];
   });
 }
 
@@ -122,7 +130,17 @@ export function showcaseClosetBendSheet(model: ModelState): readonly Command[] {
       type: "add_drawing_item", itemId: `tag-p107-${id}`, ownerId: CLOSET_BEND_VIEW, shape: "tag", points: [at],
       tag: { elementId: element, template: "mark", leader: true, mask: true },
     })),
-    { type: "place_viewport", viewportId: CLOSET_BEND_VIEWPORT, sheetId: CLOSET_BEND_SHEET, viewId: CLOSET_BEND_VIEW, center: { x: 400, y: 360 }, scale: 12 },
+    { type: "place_viewport", viewportId: CLOSET_BEND_VIEWPORT, sheetId: CLOSET_BEND_SHEET, viewId: CLOSET_BEND_VIEW, center: { x: 300, y: 380 }, scale: 12 },
+    // WC-1A close up: the closet bend under the outlet, the 16 in. leg and the long sweep at the level turn.
+    {
+      type: "create_view",
+      viewId: `${CLOSET_BEND_VIEW}-wc-1a`,
+      name: "WC-1A closet bend, enlarged",
+      viewType: "floor_plan",
+      crop: { min: pt(X0 - 1.5 * FT, Y0 - 2.2 * FT), max: pt(X0 + 1.6 * FT, Y0 + 1.4 * FT) },
+      props: { level: "Level 1", discipline: "plumbing", scale: 4, viewBottomMm: Math.round(-3 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [CLOSET_BEND_GROUP]: "show" } },
+    },
+    { type: "place_viewport", viewportId: `${CLOSET_BEND_VIEWPORT}-wc-1a`, sheetId: CLOSET_BEND_SHEET, viewId: `${CLOSET_BEND_VIEW}-wc-1a`, center: { x: 640, y: 380 }, scale: 4 },
     {
       type: "create_text_note",
       itemId: "note-p107-closet-bend",
@@ -131,7 +149,7 @@ export function showcaseClosetBendSheet(model: ModelState): readonly Command[] {
       width: 560,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: WATER CLOSET WASTE ON A CLOSET BEND (PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "Each 3\" PVC waste drops from its closet's outlet to 2 ft below the floor, turns level and turns again. A 2\" dry vent rises off each drain 2 ft past its second turn. The drains end capped and show the fitting take-outs only." }] },
+        { runs: [{ text: "Each 3\" PVC waste drops from its closet's outlet to 2 ft below the floor, turns level and turns again. A 2\" dry vent rises off each drain 2 ft past its second turn, with a cleanout just past that turn. The drains end capped and show the fitting take-outs only." }] },
         { runs: [{ text: `1. WC-1A (LEFT). The level leg is ${CLOSET_BEND_LEG_IN} in. The system's long sweep at each turn would need 1'-8 13/16" of it, so the route is refused: "the two elbows there need 1'-8 13/16" (1/4 bend, long sweep). Move the point or pick a shorter fitting: fittings.drain_turn_vh = dwv.quarter_bend_short_sweep leaves room." This route names a closet bend for the drop instead (fittings: { drain_turn_vh: { family: "dwv.closet_bend" } }). The level turn keeps the long sweep, because a 3" short sweep or 1/4 bend isn't made for a level change of direction.` }] },
         { runs: [{ text: `2. WC-1B (RIGHT). The same closet on the default long sweeps needs a ${LONG_LEG_IN} in. leg.` }] },
         { runs: [{ text: "A fittings slot the run doesn't fill, such as elbow_round on pipe, is refused with the slots it takes (routes.fittingSlots) rather than ignored. On a drain, pipe_elbow_90 names one family for every 90° turn it is made for. The wc-closet-bend example script makes WC-1A." }] },

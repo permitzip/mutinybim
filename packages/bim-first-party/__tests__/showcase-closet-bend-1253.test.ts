@@ -55,7 +55,7 @@ describe("Showcase P-107: a water closet's waste on a closet bend (#1253)", () =
   it("is on sheet P-107 in its own view, inside the drawing area and hidden everywhere else", () => {
     expect(m.elements[CLOSET_BEND_SHEET]).toMatchObject({ kind: "sheet", number: "P-107" });
     expect(m.elements[CLOSET_BEND_VIEWPORT]).toMatchObject({ kind: "viewport", sheetId: CLOSET_BEND_SHEET, viewId: CLOSET_BEND_VIEW });
-    expect(storedViewportOverhangs(m, [CLOSET_BEND_VIEWPORT])).toEqual([]);
+    expect(storedViewportOverhangs(m, [CLOSET_BEND_VIEWPORT, `${CLOSET_BEND_VIEWPORT}-wc-1a`])).toEqual([]);
     for (const id of ["view-plumb-riser-dwv", "view-plumb-iso"]) {
       const view = m.elements[id];
       expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toContain(CLOSET_BEND_SYSTEM);
