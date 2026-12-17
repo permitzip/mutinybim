@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { Link2 } from 'lucide-react'
 import { parseFormula, type Dim, type ParamDef } from '@permitzip/bim-kernel'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -44,7 +45,13 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
     setLastShown(shown)
     setText(shown)
   }
+  const options = params.filter(p => p.kind === (unit === 'in' ? 'length' : 'angle'))
+  const linked = typeof value !== 'number' && 'param' in value && !value.add && (value.scale ?? 1) === 1
+    ? options.find(p => p.name === value.param) : undefined
   const commit = () => {
+    // The readable text of a scaled or offset link isn't its stored formula.
+    // Leaving it untouched must preserve the original dimension exactly.
+    if (text === shown) { setError(null); return }
     const r = parseDim(text, params, unit)
     if ('error' in r) {
       setError(r.error)
@@ -57,19 +64,37 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        value={text}
-        disabled={disabled}
-        aria-invalid={error ? true : undefined}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit()
-        }}
-      />
+      <div className="flex min-w-0 items-center gap-1">
+        <Input
+          className="min-w-0 flex-1"
+          id={id}
+          value={text}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+          }}
+        />
+        {!!options.length && <span className="relative flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs focus-within:ring-2 focus-within:ring-ring">
+          <Link2 className="size-3.5" />{linked ? 'Linked' : 'Link'}
+          <select aria-label={'Link ' + label + ' to parameter'} title={linked ? 'Linked to ' + linked.label : 'Use a parameter'}
+            disabled={disabled} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+            value={linked?.name ?? ''} onChange={e => {
+              const param = e.target.value
+              if (!param) return
+              setError(null)
+              setText(param)
+              onChange({ param })
+            }}>
+            <option value="" disabled>Use a parameter</option>
+            {options.map(p => <option value={p.name} key={p.name}>{p.label}</option>)}
+          </select>
+        </span>}
+      </div>
       <FieldDescription className={error ? 'text-danger-600' : undefined} role={error ? 'alert' : undefined}>
-        {error ?? (unit === 'in' ? 'Inches, a parameter (e.g. height) or a formula (e.g. height / 2 + 1in)' : 'Degrees, a parameter or a formula')}
+        {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : 'Degrees or a formula')}
       </FieldDescription>
     </Field>
   )

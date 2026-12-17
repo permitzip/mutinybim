@@ -1,4 +1,4 @@
-import { connectorEndTypeTable, type Dim, type PartConnector } from '@permitzip/bim-kernel'
+import { connectorEndTypeTable, resolveDim, type Dim, type PartConnector } from '@permitzip/bim-kernel'
 import { addCircle, addConnector, addExtrude, addSketch, editorModel, MM_PER_IN, sizedDefinition, updateFeature, type Draft } from './draft'
 
 export function starterCylinder(draft: Draft): Draft {
@@ -27,14 +27,56 @@ export type SurfaceHit = { point: Vec3; normal: Vec3 }
 export function starterProfile(draft: Draft) {
   const model = editorModel(draft.definition)
   const feature = model?.features[0]
-  if (!model || model.features.length !== 1 || feature?.kind !== 'extrude' || feature.start !== 0 ||
-    typeof feature.end === 'number' || !('param' in feature.end) || feature.end.param !== 'height' ||
-    feature.end.add || (feature.end.scale ?? 1) !== 1) return null
+  if (!model || model.features.length !== 1 || feature?.kind !== 'extrude' || feature.start !== 0) return null
   const sketch = model.sketches.find(s => s.id === feature.sketch)
   if (!sketch || sketch.plane !== 'base' || sketch.entities.length !== 1) return null
   if (sketch.name === 'Box outline on Base' && sketch.entities[0]?.kind === 'rectangle') return 'box'
   if (sketch.name === 'Cylinder outline' && sketch.entities[0]?.kind === 'circle') return 'cylinder'
   return null
+}
+
+type Drivers = [string | undefined, string | undefined, string | undefined]
+
+/** The geometry, rather than a conventional parameter name, determines
+ * which lengths a port follows after a dimension is relinked. */
+export function starterAxes(draft: Draft): Drivers {
+  const model = editorModel(draft.definition)
+  const shape = starterProfile(draft)
+  const feature = model?.features[0]
+  if (!model || !shape || feature?.kind !== 'extrude') return [undefined, undefined, undefined]
+  const name = (dim?: Dim, scale = 1) => dim && typeof dim !== 'number' && 'param' in dim &&
+    !dim.add && (dim.scale ?? 1) === scale ? dim.param : undefined
+  const z = name(feature.end)
+  if (shape === 'cylinder') {
+    const entity = model.sketches.find(s => s.id === feature.sketch)?.entities[0]
+    const diameter = entity?.kind === 'circle' ? name(entity.radius, 0.5) : undefined
+    return [diameter, diameter, z]
+  }
+  const plane = (id: string) => model.referencePlanes.find(p => p.id === id)?.offset
+  const pair = (lo: string, hi: string) => {
+    const param = name(plane(lo), -0.5)
+    return param && param === name(plane(hi), 0.5) ? param : undefined
+  }
+  return [pair('back', 'front'), pair('right', 'left'), z]
+}
+
+/** Only migrate proportional port locations from the original starter
+ * driver. Leave custom formulas, offsets and dimensions on other axes alone. */
+export function followStarterAxes(before: Draft, after: Draft): Draft {
+  if (!before.definition.connectors.length || !starterProfile(before)) return after
+  const old = starterAxes(before)
+  const next = starterAxes(after)
+  const sized = sizedDefinition(before)
+  const position = (dim: Dim, i: number): Dim => {
+    if (!old[i] || old[i] === next[i] || typeof dim === 'number' || !('param' in dim) || dim.param !== old[i] || dim.add) return dim
+    const param = next[i]
+    return param ? { ...dim, param } : resolveDim(sized, {}, dim)
+  }
+  const connectors = after.definition.connectors.map(c => {
+    const [x, y, z] = c.position
+    return { ...c, position: [position(x, 0), position(y, 1), position(z, 2)] as PartConnector['position'] }
+  })
+  return { ...after, definition: { ...after.definition, connectors } }
 }
 
 /** Only offer an end the active project can write. Match the catalog's equipment connections. */
@@ -47,22 +89,25 @@ export function defaultEnd(domain: string): Pick<PartConnector, 'endType'> {
  * Other solids have no guaranteed size mapping, so preserve the exact hit. */
 export function connectAt(draft: Draft, service: QuickService, { point, normal }: SurfaceHit) {
   const shape = starterProfile(draft)
+  const [xDriver, yDriver, zDriver] = starterAxes(draft)
   const values = sizedDefinition(draft).typeValues
+  const diameter = xDriver && values[xDriver]
   // The viewer intersects a faceted display mesh. Restore the true radius
   // and radial normal before binding the coordinates to the diameter.
-  if (shape === 'cylinder' && Math.abs(normal[2]) < 1e-6 && typeof values.width === 'number') {
+  if (shape === 'cylinder' && Math.abs(normal[2]) < 1e-6 && typeof diameter === 'number') {
     const r = Math.hypot(point[0], point[1])
     if (r > 0) {
       normal = [point[0] / r, point[1] / r, 0]
-      point = [normal[0] * values.width / 2, normal[1] * values.width / 2, point[2]]
+      point = [normal[0] * diameter / 2, normal[1] * diameter / 2, point[2]]
     }
   }
-  const axis = (param: string, mm: number): Dim => {
+  const axis = (param: string | undefined, mm: number): Dim => {
+    if (!param) return +mm.toFixed(3)
     const length = values[param]
     if (!shape || typeof length !== 'number' || length <= 0 || Math.abs(mm) < 0.001) return +mm.toFixed(3)
     return { param, scale: +(mm / length).toFixed(6) }
   }
-  const position: PartConnector['position'] = [axis(shape === 'cylinder' ? 'width' : 'length', point[0]), axis('width', point[1]), axis('height', point[2])]
+  const position: PartConnector['position'] = [axis(xDriver, point[0]), axis(yDriver, point[1]), axis(zDriver, point[2])]
   const [x, y] = normal
   const horizontal = Math.hypot(x, y)
   const widthAxis: Vec3 = horizontal > 1e-6 ? [-y / horizontal, x / horizontal, 0] : [0, 1, 0]
