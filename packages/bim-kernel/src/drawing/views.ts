@@ -103,6 +103,8 @@ import { slabSlopeGradient, slabTop } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
+import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
+import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
 import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
@@ -135,6 +137,12 @@ export interface SheetDrawOptions {
   /** The firm named at the head of the title block, unless the sheet's own `firm_name` field says otherwise. */
   readonly firmName?: string;
   readonly backgrounds?: ViewBackgrounds;
+  /**
+   * Linked models (the host's linked index, `LinkedSurfaceSource`) drawn as
+   * halftone context in saved 3D views (`linked-3d.ts`), within each view's
+   * crop box and as each view's linked-model display allows. Absent: none.
+   */
+  readonly linked3d?: readonly LinkedSurfaceSource[];
   /** Issued copies: block id → the rendered value frozen at issue. Absent: live. */
   readonly frozenBlocks?: FrozenBlocks;
   /** A library title block's project address, state (picks the firm's registration number), owner and consultants by role, and seal statement; the sheet's own fields win. */
@@ -2249,7 +2257,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
  * edges with hidden-line removal, cut shapes with poche, and single-line duct
  * and pipe at coarse detail.
  */
-function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: ReadonlyMap<string, Tone>, display: Display, projector: Projector, extraCuts: ReadonlyArray<{ poly: Vec2[]; tone: Tone }> = [], dashed: ReadonlySet<string> = NONE_DASHED, schematic2d = false, afterElevation?: (p: Painter, occluderIndex: FaceIndex | null) => void): void {
+function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: ReadonlyMap<string, Tone>, display: Display, projector: Projector, extraCuts: ReadonlyArray<{ poly: Vec2[]; tone: Tone }> = [], dashed: ReadonlySet<string> = NONE_DASHED, schematic2d = false, afterElevation?: (p: Painter, occluderIndex: FaceIndex | null) => void, context: readonly ProjectedSolid[] = []): void {
   const style = display.style;
   const toneOf = (owner: string) => tones.get(owner) ?? "ink";
   const solidOf = new Map<string, ElementSolid>(projected.map((x) => [x.solid.owner, x.solid]));
@@ -2280,6 +2288,21 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
     }
   }
+  // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
+  let contextIndex: FaceIndex | null = null;
+  if (context.length > 0) {
+    contextIndex = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+    const contextFaces: Face[] = [];
+    for (const f of faces) contextIndex.add(f);
+    for (const x of context) {
+      for (const f of x.faces) {
+        contextIndex.add(f);
+        contextFaces.push(f);
+      }
+    }
+    // Under the work: the view's own fills paint over the context's.
+    if (fillsFaces(style)) fillFaces(p, contextFaces, () => "architecture", () => "halftone");
+  }
   if (fillsFaces(style)) fillFaces(p, faces, (o) => solidOf.get(o)?.role ?? "mep", toneOf);
 
   const drawEdge = (a: { u: number; v: number; near: number }, b: { u: number; v: number; near: number }, pen: Pen, tone: Tone, category: ViewCategory | null, edge?: ProjEdge) => {
@@ -2309,6 +2332,28 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
       const pen = display.pen(s.category, "projection", s.role === "architecture" ? "thin" : "medium", s.owner);
       for (const e of x.edges) drawEdge(e.a, e.b, pen, tone, s.category, e);
+    }
+  }
+
+  if (contextIndex && drawsEdges(style)) {
+    const ci = contextIndex;
+    p.dash = undefined;
+    for (const x of context) {
+      const pen = display.pen(x.solid.category, "projection", "thin", x.solid.owner);
+      for (const e of x.edges) {
+        if (!hidesEdges(style)) {
+          lineIn(p, { x: e.a.u, y: e.a.v }, { x: e.b.u, y: e.b.v }, pen, "halftone");
+          continue;
+        }
+        if (e.facing === "back") continue;
+        const split = splitHidden(e.a, e.b, ci, undefined, e.facing === "front" ? (f) => f.owner === e.owner && f.piece === e.piece : undefined);
+        for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, "halftone");
+      }
+      // Where the crop box cuts through it: its outline, light.
+      for (const poly of x.cuts) {
+        const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
+        if (ring.length >= 3) polygonIn(p, ring, pen, "halftone");
+      }
     }
   }
 
@@ -2647,7 +2692,7 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
  * style and hidden lines. With crop off it shows the content's plan extent at
  * the box's heights. Each element stands on its own level's floor.
  */
-function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
+function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display: Display, linked3d: readonly LinkedSurfaceSource[] = []): void {
   const camera = view.props?.camera3d;
   if (!camera) return;
   const own = viewCropBox3d(model, view);
@@ -2659,8 +2704,6 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
   const tones = new Map<string, Tone>();
   const dashed = new Set<string>();
   const shownAs = organizationDisplay(model, view);
-  // An element's floor is its level's: resolve each level once.
-  const floorByLevel = new Map<string, number>();
   for (const el of camera3dElements(model, view, bounds.min.z, bounds.max.z)) {
     if (hidden(model, view, el)) continue;
     // Cheap reject in plan before building a solid: nothing of it can reach the box.
@@ -2679,13 +2722,11 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     if (maxX < bounds.min.x - REJECT_MARGIN_MM || minX > bounds.max.x + REJECT_MARGIN_MM || maxY < bounds.min.y - REJECT_MARGIN_MM || minY > bounds.max.y + REJECT_MARGIN_MM) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const levelName = el.partition?.level ?? DEFAULT_PARTITION.level;
-    let floor = floorByLevel.get(levelName);
-    if (floor === undefined) {
-      floor = elementFloorMm(model, el);
-      floorByLevel.set(levelName, floor);
-    }
-    const solid = elementSolid(model, el, floor);
+    // Each element stands on its own level's floor, resolved the way the fit
+    // (`elementsAabb`) resolves it. A partition can hold elements measured from
+    // different levels (a run filed under the storey it sits in, with heights from
+    // the level below), so the partition's name is not a key for the floor.
+    const solid = elementSolid(model, el, elementFloorMm(model, el));
     if (!solid) continue;
     const proj = projectSolidInBox(solid, projector, planes);
     if (proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
@@ -2694,7 +2735,12 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     tones.set(el.id, solid.role === "architecture" || shown.halftone ? "halftone" : toneFor(model, view, el));
     if (shown.dashed) dashed.add(el.id);
   }
-  drawProjected(p, projected, tones, display, projector, [], dashed);
+  const context: ProjectedSolid[] = [];
+  for (const solid of linkedContextSolids(linked3d, view, bounds)) {
+    const proj = projectSolidInBox(solid, projector, planes);
+    if (proj.faces.length > 0 || proj.edges.length > 0) context.push(proj);
+  }
+  drawProjected(p, projected, tones, display, projector, [], dashed, false, undefined, context);
 }
 
 // ── Detail views (drawing-only) ──────────────────────────────────────────────
@@ -2946,10 +2992,11 @@ export function drawView(
   backgrounds: readonly SheetReference[] = [],
   blocks: TextBlock[] = [],
   clipRegions?: Record<string, SheetClipRegion>,
+  linked3d: readonly LinkedSurfaceSource[] = [],
 ): void {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions));
+  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d));
 }
 
 function drawViewBody(
@@ -2961,6 +3008,7 @@ function drawViewBody(
   backgrounds: readonly SheetReference[],
   blocks: TextBlock[],
   clipRegions?: Record<string, SheetClipRegion>,
+  linked3d: readonly LinkedSurfaceSource[] = [],
 ): void {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
@@ -3011,7 +3059,7 @@ function drawViewBody(
       modelBodyEnd = body.length;
       break;
     case "three_d":
-      if (view.props?.camera3d) drawCamera3d(model, view, p, display);
+      if (view.props?.camera3d) drawCamera3d(model, view, p, display, linked3d);
       else drawIso(model, view, p, display);
       modelBodyEnd = body.length;
       break;
@@ -3454,7 +3502,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       maxX: frame.center.x + frame.size.x / 2,
       maxY: frame.center.y + frame.size.y / 2,
     });
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions);
+    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? []);
     // A schedule carries its own title row.
     if (view.viewType === "schedule") continue;
     const shown = viewportTitleShows(viewport.title);
@@ -3722,8 +3770,11 @@ export function markupViewportContext(model: ModelState, sheetId: string, item: 
   return hits;
 }
 
-/** One view on its own, framed with a small margin (the detail editor and view previews). */
-export function buildViewScene(model: ModelState, viewId: string, backgrounds: readonly SheetReference[] = []): { scene: SheetScene; frame: ViewFrame } {
+/**
+ * One view on its own, framed with a small margin (the detail editor and view
+ * previews). `opts.linked3d`: linked models drawn as context in a saved 3D view.
+ */
+export function buildViewScene(model: ModelState, viewId: string, backgrounds: readonly SheetReference[] = [], opts: { readonly linked3d?: readonly LinkedSurfaceSource[] } = {}): { scene: SheetScene; frame: ViewFrame } {
   const rawView = model.elements[viewId];
   if (!rawView || rawView.kind !== "view" || rawView.deleted) throw new Error(`View ${viewId} does not exist`);
   const view = resolveViewElement(model.elements, rawView);
@@ -3737,7 +3788,7 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
   const tags: TagPlacement[] = [];
   const blocks: TextBlock[] = [];
   const clipRegions: Record<string, SheetClipRegion> = {};
-  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions);
+  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? []);
   const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
   return {
     scene: {

@@ -3150,6 +3150,7 @@ export interface ScriptRenderRequest {
   readonly includeResolvedMarkups?: boolean;
   readonly monochromeSheet?: boolean;
   readonly highlightIds?: readonly string[];
+  readonly linkedModels?: boolean;
   readonly dpi?: number;
   readonly maxPx?: number;
 }
