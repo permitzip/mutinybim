@@ -4212,9 +4212,10 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "Save a room template (save_catalog_entry, type circuit_template); ctx.read(\"electrical.circuit_template_plan\") plans the circuits for whole rooms and ctx.editSteps sends them.",
       "One circuit by hand: each circuit is a service link from the panel to the devices it feeds, sent with ctx.edit({ type: \"create_service_link\", sourceId: panel.id, positions: [1], members: [{ elementId, connector: \"power\" }], electrical: { ratingA: 20 } }) (bim_script_reference({ command: \"create_service_link\" }) lists its fields).",
       "ctx.read(\"electrical.loads\") for connected and demand loads per phase, \"electrical.rebalance_plan\" to even the phases, \"electrical.check\" for overloads and unbalance, and \"electrical.feeder_proposal\" for feeder sizing. All three code-aware reads resolve demand factors in unified code-of-record order: explicit nec_edition -> model code_of_record.electrical -> model jurisdiction -> connected-load-only fallback (feeder_proposal requires an NEC edition from one of the first three). A panel schedule is a form: make it with documents.formSchedule and documents.place it on an E sheet. documents.editSchedule refuses a form; use it on list schedules such as the lighting fixture schedule.",
+      "electrical.feeder_proposal refuses a board with incomplete loads or no load (0 VA) instead of proposing the smallest feeder. For a fed board it returns `installed` (link, breakerA, conductors, feederType) and `comparison: { installedBreakerA, proposedBreakerA, smallerThanInstalled }`; a proposal smaller than the installed breaker leads `issues` with a warning. Never replace an installed feeder from the proposal alone.",
     ],
     uses: ["equipment.place", "ctx.propose", "ctx.acceptGhosts", "ctx.read", "ctx.editSteps", "documents.place"],
-    topics: ["electrical panel", "panelboard", "panel schedule", "circuits", "circuit", "panel loads", "receptacles", "electrical.loads", "electrical.check", "electrical.feeder_proposal", "code_of_record", "nec_edition"],
+    topics: ["electrical panel", "panelboard", "panel schedule", "circuits", "circuit", "panel loads", "receptacles", "electrical.loads", "electrical.check", "electrical.feeder_proposal", "code_of_record", "nec_edition", "installed feeder", "installed breaker", "proposed vs installed"],
   },
   {
     name: "What is on each circuit of a panel",
@@ -4485,6 +4486,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["documents.recordReferenceMeasurement", "documents.reviewReferenceMeasurement", "documents.takeoffSchedule"],
     topics: ["takeoff", "PDF", "quantity", "handoff", "reference measurement", "preflight"],
     example: layout('    documents.takeoffSchedule(ctx, { name: "Quantity handoff" });'),
+  },
+  {
+    name: "Beam concrete volume",
+    task: "beam concrete volume",
+    summary: "Read the concrete volume of beams drawn as plain beams (cast-in-place, or precast drawn as a box with a type that names its section) from a schedule of struct.beam with qto.volume in cubic yards and a total. A beam that names a catalogue section is measured by that section's area; any other is width × vertical depth × plan length from its own size, else its type's; a beam with no size has no volume (a blank cell, never zero).",
+    steps: [
+      "building.beam with width and depth (or typeId of a sized type); add values: { \"struct.section\": \"IT42/24\" } to a plain beam that is a catalogue section drawn as its box.",
+      "documents.schedule with classes [\"struct.beam\"] and columns qto.length, { path: \"qto.volume\", unit: \"yd3\", total: true } and qto.measured_from (which basis gave each number); totals: true.",
+      "documents.scheduleRows: cells[\"qto.volume\"] is m³ (null when the beam states no size); totals[\"qto.volume\"] is the sum.",
+      "cost.takeoff: the same values by classId (struct.beam, struct.beam_precast, struct.beam_steel) for pricing.",
+    ],
+    uses: ["building.beam", "documents.schedule", "documents.scheduleRows", "cost.takeoff"],
+    topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "width x depth", "measured from", "concrete takeoff"],
+    example: KIT_EXAMPLE_SOURCES["beam-concrete-volume"]!,
   },
   {
     name: "Precast concrete framing and its concrete volume",
