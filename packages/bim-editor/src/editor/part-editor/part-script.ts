@@ -26,6 +26,11 @@ export function partScript(def: Definition): string | null {
   return compact.length <= MAX_SCRIPT_SOURCE_CHARS ? compact : null
 }
 
+export function isCustomProgram(text: string) {
+  const source = text.trim().replaceAll('\r\n', '\n')
+  return source !== '' && !source.startsWith('{') && !(source.startsWith(before) && source.endsWith(after))
+}
+
 export const fileLimit = 4 * 1024 * 1024
 export type Convert = (d: Definition) => Definition | string
 

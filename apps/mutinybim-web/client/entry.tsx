@@ -71,6 +71,7 @@ const authorityUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://
 const localHost = createLocalEditorHost({
   authorityUrl,
   userId: data.userId,
+  partPreview: true,
   displayName: data.displayName,
   token: 'session',
   connectHint: 'Connect your own AI assistant to this model: Connect an assistant, in the bar above.',

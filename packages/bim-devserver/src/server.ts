@@ -311,6 +311,22 @@ async function serveFirmParts(req: IncomingMessage, res: ServerResponse, url: UR
 
 async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () => Promise<string>, css: string, firmParts: LocalFirmParts | null, drawingSets: ReturnType<typeof localDrawingSets> | null) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  if (url.pathname === "/api/part-preview") {
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("content-type", "application/json");
+    const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
+    if (!drawingSets || !loopback || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      || !req.headers["x-part-user"] || req.headers.host !== url.host || req.headers.origin !== url.origin) {
+      res.statusCode = 403;
+      res.end(JSON.stringify({ error: "Preview requires the local editor on localhost." }));
+      return;
+    }
+    const { localPartPreview } = await import("./part-preview");
+    const answer = await localPartPreview(req, root);
+    res.statusCode = answer.status;
+    res.end(JSON.stringify(answer.body));
+    return;
+  }
   if (nativeSignIn && req.method === "GET" && url.pathname === "/auth/native/callback" && editor) {
     res.setHeader("referrer-policy", "no-referrer");
     res.setHeader("cache-control", "no-store");

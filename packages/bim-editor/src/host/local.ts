@@ -28,6 +28,7 @@ export { sonnerNotifier }
  * through the tool server, not through the editor.
  */
 export interface LocalEditorHostOptions {
+  readonly partPreview?: boolean
   /** Trusted decoder directories for Draco geometry and KTX2 textures. */
   readonly visualAssetDecoderConfig?: EditorHost['shell']['visualAssetDecoderConfig']
   /** The authority issued this tab a native session and serves model memberships. */
@@ -158,6 +159,18 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
   const merges = options.devProposalQueue && data.responsibilities
     ? { responsibilities: { ...data.responsibilities, ...devMergePort(options.userId ?? 'local-user') } } : {}
   return {
+    ...(options.partPreview ? {
+      previewPartScript: async (source: string, values: Readonly<Record<string, number | string | boolean>>, signal: AbortSignal) => {
+        const response = await fetch('/api/part-preview', {
+          method: 'POST', signal, credentials: 'same-origin', redirect: 'error',
+          headers: { 'content-type': 'application/json', 'x-part-user': options.userId ?? 'local-user' },
+          body: JSON.stringify({ source, values }),
+        })
+        const result: unknown = await response.json()
+        if (!response.ok && (!result || typeof result !== 'object' || !('error' in result))) throw new Error('Could not preview the script.')
+        return result
+      },
+    } : {}),
     data: { ...data, ...merges, ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
       ? { modelMembers: nativeModelMembers(options.authorityUrl, options.token) } : {}) },
     shell: createLocalShellHost({ visualAssetDecoderConfig: options.visualAssetDecoderConfig }),

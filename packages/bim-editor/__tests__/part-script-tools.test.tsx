@@ -1,3 +1,5 @@
+import { EditorHostProvider } from '../src/host/context'
+import { createLocalEditorHost } from '../src/host/local'
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { partDefinition } from '@permitzip/bim-kernel'
@@ -106,4 +108,45 @@ test('select one part from multiple runner outputs without executing code or app
   click('Apply changes')
   expect(change).toHaveBeenCalledTimes(1)
   expect(change).toHaveBeenCalledWith({ ...plate, typeName: 'Wide plate' })
+})
+
+test('preview needs an explicit click, shows required inputs, then imports one reviewed result', async () => {
+  const change = jest.fn()
+  const preview = jest.fn()
+  const inputs = { parameters: { span: { type: 'quantity', label: 'Width', kind: 'length', unit: 'mm' } },
+    presets: [{ id: 'wide', title: 'Wide', values: { span: 1.2 } }] }
+  preview.mockResolvedValueOnce({ ...inputs, error: 'Width is required' })
+    .mockResolvedValueOnce({ ...inputs, output: { kind: 'part_types', types: [{ typeId: 'plate', definition: plate }] } })
+  const host = { ...createLocalEditorHost({ authorityUrl: 'ws://localhost/sync' }), previewPartScript: preview }
+  render(<EditorHostProvider host={host}><ScriptTools def={plate} change={change} /></EditorHostProvider>)
+  const program = 'export default defineScript({kind: "part", run() {}})'
+  type(program)
+  expect(preview).not.toHaveBeenCalled()
+  click('Run & review')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Width is required')
+  fireEvent.change(screen.getByLabelText('Load preset'), { target: { value: 'wide' } })
+  const width = screen.getByRole('spinbutton', { name: /Width/ })
+  expect(width).toHaveValue(1200)
+  fireEvent.change(width, { target: { value: '700' } })
+  click('Run & review')
+  await screen.findByText('Apply changes')
+  expect(preview).toHaveBeenLastCalledWith(program, { span: expect.closeTo(0.7) }, expect.any(AbortSignal))
+  expect(change).not.toHaveBeenCalled()
+  click('Apply changes')
+  expect(change).toHaveBeenCalledWith(plate)
+  click('Reopen original script')
+  expect(area().value).toBe(program)
+})
+
+test('changing the source cancels an outstanding preview and discards the response', async () => {
+  const preview = jest.fn().mockReturnValue(new Promise(() => {}))
+  const host = { ...createLocalEditorHost({ authorityUrl: 'ws://localhost/sync' }), previewPartScript: preview }
+  render(<EditorHostProvider host={host}><ScriptTools def={plate} change={jest.fn()} /></EditorHostProvider>)
+  type('export default defineScript({})')
+  click('Run & review')
+  type(JSON.stringify(plate))
+  expect(preview.mock.calls[0][2].aborted).toBe(true)
+  expect(screen.queryByText('Apply changes')).toBeNull()
+  click('Review changes')
+  expect(preview).toHaveBeenCalledTimes(1)
 })

@@ -1,12 +1,16 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useOptionalEditorHost } from '../../host'
+import { ScriptInputs, readPreview, type Inputs, type Values } from './ScriptInputs'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, CodeXml, Copy, Download, FolderOpen, RotateCcw } from 'lucide-react'
 import type { PartTypeDefinition as Definition } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
-import { fileLimit, partScript, reviewPartScript, runnerTypeLabels, type Convert } from './part-script'
+import { fileLimit, isCustomProgram, partScript, reviewPartScript, runnerTypeLabels, type Convert } from './part-script'
 
 interface Props {
+  original?: string
+  remember?: (source: string) => void
   def: Definition
   change?: (d: Definition) => void
   convert?: Convert
@@ -23,7 +27,7 @@ function summary(def: Definition) {
   ].join(' · ')
 }
 
-export function ScriptTools({ def, change, convert }: Props) {
+export function ScriptTools({ def, change, convert, original, remember }: Props) {
   const script = useMemo(() => partScript(def), [def])
   const json = useMemo(() => JSON.stringify(def, null, 2), [def])
   const [format, setFormat] = useState<'Script' | 'JSON'>('Script')
@@ -41,21 +45,60 @@ export function ScriptTools({ def, change, convert }: Props) {
   const text = draft?.text ?? base
   const stale = draft != null && draft.base !== json
 
-  function reset() {
-    setDraft(null)
+  const preview = useOptionalEditorHost()?.previewPartScript
+  const custom = preview && isCustomProgram(text)
+  const [running, setRunning] = useState(false)
+  const [inputs, setInputs] = useState<Inputs>()
+  const [values, setValues] = useState<Values>({})
+  const [output, setOutput] = useState('')
+  const [localSource, setLocalSource] = useState('')
+  const lastSource = original ?? localSource
+  const active = useRef<AbortController | null>(null)
+  useEffect(() => () => active.current?.abort(), [])
+
+  function invalidate() {
+    active.current?.abort()
+    setRunning(false)
+    setOutput('')
     setReview(null)
-    setTypes([])
     setChosen('')
+    setTypes([])
     setNotice('')
     setError('')
   }
+
+  async function run() {
+    if (!preview || stale || running) return
+    invalidate()
+    const request = new AbortController()
+    active.current = request
+    setRunning(true)
+    try {
+      const result = readPreview(await preview(text, values, request.signal))
+      if (request.signal.aborted) return
+      if (result.parameters) setInputs({ parameters: result.parameters, presets: result.presets })
+      if (result.error) throw new Error(result.error)
+      const raw = JSON.stringify(result.output)
+      setOutput(raw)
+      inspect('', raw)
+    } catch (err) {
+      if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Could not run the part script.')
+    } finally {
+      if (!request.signal.aborted) setRunning(false)
+    }
+  }
+
+  function reset() {
+    setDraft(null)
+    invalidate()
+    setInputs(undefined)
+    setValues({})
+  }
   function edit(value: string) {
     setDraft({ text: value, base: draft?.base ?? json })
-    setReview(null)
-    setTypes([])
-    setChosen('')
-    setNotice('')
-    setError('')
+    invalidate()
+    setInputs(undefined)
+    setValues({})
   }
   async function copy() {
     try {
@@ -87,18 +130,18 @@ export function ScriptTools({ def, change, convert }: Props) {
       setLoading(false)
     }
   }
-  function inspect(selection = '') {
+  function inspect(selection = '', source = output || text) {
     setReview(null)
     setChosen(selection)
     setNotice('')
     setError('')
     try {
       if (!selection) {
-        const labels = runnerTypeLabels(text)
+        const labels = runnerTypeLabels(source)
         setTypes(labels)
         if (labels.length > 1) return
       }
-      setReview(reviewPartScript(text, def, convert, Number(selection)))
+      setReview(reviewPartScript(source, def, convert, Number(selection)))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Check the part definition.')
     }
@@ -120,7 +163,8 @@ export function ScriptTools({ def, change, convert }: Props) {
     </div>
     <p className="leading-relaxed text-muted-foreground">
       {script == null ? 'This part exceeds the script size limit. Export its full JSON definition.'
-        : editable ? 'Edit the JSON or open a part definition or script result. Run custom code in the MutinyBIM script runner.'
+        : editable && preview ? 'Open a part script or JSON file. Custom scripts run in isolation without access to this project.'
+          : editable ? 'Edit the JSON or open a part definition or script result. Run custom code in the MutinyBIM script runner.'
           : 'Export this definition to run in the MutinyBIM script runner. Make a copy to edit it.'}
     </p>
     <div className="space-y-1.5">
@@ -135,6 +179,9 @@ export function ScriptTools({ def, change, convert }: Props) {
         spellCheck={false} autoCapitalize="off" autoCorrect="off" readOnly={!editable || loading} wrap="off"
         className="block h-56 min-h-32 w-full min-w-0 resize-y rounded-lg border bg-background p-2 font-mono text-xs leading-5 focus-visible:ring-1 focus-visible:ring-ring" />
     </div>
+    {lastSource && !draft && editable && <Button type="button" size="xs" variant="outline" onClick={() => edit(lastSource)}>Reopen original script</Button>}
+    {custom && inputs && !stale && <ScriptInputs inputs={inputs} values={values} setValues={next => { invalidate(); setValues(next) }} />}
+    {running && <p role="status">Building parts in the sealed runner…</p>}
     {notice && <p role="status" className="break-words text-muted-foreground">{notice}</p>}
     {(stale || error) && <p role="alert" className="break-words text-destructive">
       {stale ? 'The part changed while this draft was open. Copy the draft before you reset.' : error}
@@ -152,16 +199,19 @@ export function ScriptTools({ def, change, convert }: Props) {
       <div>{summary(review.next)}</div>
       {review.copy && <p>Creates an independent copy. The original part stays unchanged.</p>}
       {review.converted && <p>Solid shapes become editable sketches.</p>}
+      {custom && <p>Imports the result. Download the original program to keep its code after you close the part.</p>}
       <p>You can undo this change. Save the part to keep it.</p>
     </div>}
     {editable && <div className="flex flex-wrap justify-end gap-2">
       {draft && <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={reset}><RotateCcw />Reset</Button>}
       {review && !stale
         ? <Button type="button" size="sm" disabled={loading} onClick={() => {
+          if (custom) (remember ?? setLocalSource)(text)
           change(review.next)
           reset()
           setNotice('Applied to this draft.')
         }}><Check />Apply changes</Button>
+        : custom ? <Button type="button" size="sm" disabled={!draft || stale || loading || running} onClick={run}>Run &amp; review</Button>
         : <Button type="button" variant="outline" size="sm" disabled={!draft || stale || !text.trim() || loading} onClick={() => inspect()}>Review changes</Button>}
     </div>}
   </section>
