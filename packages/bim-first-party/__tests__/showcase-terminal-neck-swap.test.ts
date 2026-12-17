@@ -52,9 +52,10 @@ describe("Showcase M-402 terminal neck size swap (#1327)", () => {
       const view = model.elements[id];
       const hidden = view?.kind === "view" ? view.props?.diagram?.hints?.hidden : undefined;
       expect(hidden).toContain(NECK_SWAP_SYSTEM);
-      // The HVAC schematic draws every air terminal as a node, so the grilles are hidden there by id too.
-      if (id === "view-diag-hvac-system") expect(hidden).toEqual(expect.arrayContaining([...NECK_SWAP_GRILLES]));
     }
+    // A hidden system's terminals stay off the HVAC system schematic too (#1313): M-202 prints neither grille.
+    const m202 = sceneToSvg(buildSheetSceneFor(model, "sheet-m202", { projectName: "Showcase" }));
+    for (const mark of ["EK-1", "EK-2"]) expect(m202).not.toContain(mark);
   });
 
   it("schedules each grille's type and draws M-402 clear of collisions", () => {
