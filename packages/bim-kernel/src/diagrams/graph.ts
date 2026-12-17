@@ -35,6 +35,14 @@ export interface DiagramEdge {
   readonly invert?: string;
   /** Piping: the piece rises or falls more than it runs (a stack or riser). */
   readonly vertical?: boolean;
+  /**
+   * Piping, additive: the numbers the printed `label`, `slope` and length stand for, so a
+   * layout reads a size or slope as a number (a capacity check) and prints a length in the
+   * drawing's units, never parsing text. Nominal size in mm as stored (3" is 76.2).
+   */
+  readonly nominalMm?: number;
+  readonly slopeInPerFt?: number;
+  readonly lengthMm?: number;
 }
 
 /** Piping: what a node is on its line. A branch starts a line of its own; a device sits on the line; a terminal ends it. */
