@@ -171,7 +171,7 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
       viewId: AAV_VIEW,
       name: "Air admittance valve on a trap arm",
       viewType: "floor_plan",
-      crop: { min: pt(X0 - 700, Y - 700), max: pt(X0 + Math.round(6 * FT) + 800, Y + 700) },
+      crop: { min: pt(X0 - 700, Y - 700), max: pt(X0 + Math.round(6 * FT) + 950, Y + 700) },
       props: { level: "Level 1", discipline: "plumbing", scale: 25, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     // The automatic mark sits over the branch to the stack. Keep a live mark beside the valve in this plan.
@@ -202,7 +202,7 @@ export function showcaseAavTrapArmSheet(model: ModelState, otherVentSystems: rea
         { runs: [{ text: "All three drains join a 3\" stack vented through the roof (IPC 918.7). Check valve listing, access and location (918.1, 918.5, 918.8)." }] },
       ],
     },
-    { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 453, y: 525 }, scale: 25 },
+    { type: "place_viewport", viewportId: AAV_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_VIEW, center: { x: 450, y: 525 }, scale: 25 },
     { type: "place_viewport", viewportId: AAV_RISER_VIEWPORT, sheetId: "sheet-p001", viewId: AAV_RISER_VIEW, center: { x: 497, y: 265 } },
   ];
 }
