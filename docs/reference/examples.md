@@ -158,7 +158,7 @@ export default defineScript({
 
 ## AAV trap arm
 
-Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer.
+Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.
 
 Run it: `npm run example -- aav-trap-arm`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/aav-trap-arm.ts`](../../packages/bim-script/examples/aav-trap-arm.ts).
 
@@ -186,6 +186,14 @@ Run it: `npm run example -- aav-trap-arm`, or paste it to an assistant connected
  * is refused with the reason; one off to the side in plan needs a height and
  * points (two elbows).
  *
+ * A third, AAV-3, sits 6 in. above a lavatory riser whose top is an elbow
+ * turning into its trap arm. `routes.branch({ trunk: <riser>, face: "top",
+ * to: <valve inlet> })` makes that elbow the sanitary tee (the riser running
+ * on just past the arm's branch) and rises straight up into the valve.
+ *
+ * These are connection details. P-001 also models a shared vented stack. This
+ * script leaves the drains open and does not establish a path to open air.
+ *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- aav-trap-arm`.
  */
@@ -198,7 +206,7 @@ const at = (x: number, y: number) => ({ x: ft(600 + x), y: ft(600 + y) });
 export default defineScript({
   kind: "route",
   notes: { publicNote: "Vent an island sink with an air admittance valve joined to its trap arm." },
-  reads: { levels: true, kinds: ["mep_system", "part_type"], calc: ["plumbing.size_system"] },
+  reads: { levels: true, kinds: ["mep_system", "part_type", "run_segment", "run_fitting"], calc: ["plumbing.size_system"] },
   parameters: {},
   run(ctx) {
     // Saving a type by an existing id can replace it throughout the project.
@@ -267,7 +275,18 @@ export default defineScript({
     if (piece?.kind !== "run_segment") throw new Error("The vent pipe onto the riser's top was not made.");
     const rise = ((piece.end as { z: number }).z - (piece.start as { z: number }).z) / 25.4;
     ctx.report("aav-on-riser-top", { valve: topValve.id, riser: lavRiser.segment(1), ventPipe: topVent.segment(1), ventPipeRiseIn: Math.round(rise * 100) / 100, reducerAtRiserTop: (piece.links as { start?: { elementId: string } }).start?.elementId ?? null, openEndsOnValve: openTop.total });
-    ctx.label("AAV-1 joined to the trap arm of KS-AAV with a vent riser; AAV-2 straight on a lavatory riser's top");
+
+    // AAV-3 over a riser whose top turns into the lavatory's trap arm: turn at 2 ft, then pitch the 2 ft arm back toward the riser at 1/4 in. per ft.
+    const lav3 = at(8, 1.5);
+    const lavDrain = routes.along(ctx, { level, domain: "pipe", size: pipe, system: lavSanitary, height: ft(1), slope: { rise: units.in(0.25), per: ft(1) }, flow: "against_points", points: [lav3, { ...lav3, height: ft(2) }, at(10, 1.5)] });
+    const elbowValve = equipment.place(ctx, { level, type: smallValveTypeId, at: lav3, height: ft(2.5), mark: "AAV-3" });
+    // The top elbow becomes the sanitary tee; the vent rises straight up out of the riser into the valve.
+    const teeVent = routes.branch(ctx, { trunk: lavDrain.segment(1), face: "top", level, domain: "pipe", size: routes.pipe(units.in(1.5), "pvc"), system: lavVent, to: elbowValve.connector("vent_in") });
+    const openTee = checks.openEnds(ctx, { ids: [elbowValve.id] });
+    if (openTee.total > 0) throw new Error(`${openTee.summary}: AAV-3's vent inlet should be connected.`);
+    const tee = ctx.model.ofKind("run_fitting").find((f) => f.host?.segmentId === lavDrain.segment(1));
+    ctx.report("aav-over-riser-elbow", { valve: elbowValve.id, riser: lavDrain.segment(1), tee: tee ? { id: tee.id, family: tee.family ?? null, label: tee.label } : null, ventPipe: teeVent.segment(1), openEndsOnValve: openTee.total });
+    ctx.label("AAV-1 on the trap arm of KS-AAV; AAV-2 on a lavatory riser's open top; AAV-3 over a riser's top tee");
   },
 });
 ```
@@ -373,21 +392,25 @@ export default defineScript({
 
 ## DWV fitting rules
 
-Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance.
+Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance. Then joins two back-to-back lavatories to one 2 in. riser: the second routes.branch, opposite the first at the same height, makes the sanitary tee a double sanitary tee (or, with long_turn, the double fixture fitting); routes.hostedOn shows the one fitting with both openings, and the trap-arm-length and common-vent rules see both lavatories on it.
 
 Run it: `npm run example -- dwv-fitting-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwv-fitting-rules.ts`](../../packages/bim-script/examples/dwv-fitting-rules.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Sanitary details that need real fitting rules: a 45° wye branch, a short
-// stub, and a trunk resized while its branch fitting slides clear of the elbow.
-import { building, defineScript, routes, units } from "@permitzip/bim-script";
+// stub, a trunk resized while its branch fitting slides clear of the elbow,
+// and back-to-back lavatories sharing one riser through a double sanitary tee.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
-  parameters: { slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true } },
-  run(ctx, { slide_hosted }) {
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {
+    slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true },
+    long_turn: { type: "boolean", label: "Back-to-back lavatories share a long-turn double fixture fitting (else a double sanitary tee)", default: false },
+  },
+  run(ctx, { slide_hosted, long_turn }) {
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     // Outside the building in the Showcase demo, on a separate synthetic system.
     const X = 210_000;
@@ -415,8 +438,32 @@ export default defineScript({
     routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
     routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
 
-    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub and a trunk resize that slides its branch fitting, on a synthetic sanitary system." });
-    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide");
+    // 4. Back-to-back lavatories (#1176). Their drains reach a 2" riser in the wall from opposite sides at the
+    //    same height: the first routes.branch places a sanitary tee, and the second, opposite it at the same
+    //    point, makes that tee one double sanitary tee (or the double named in `fittings`: long_turn asks for the double fixture fitting). A branch on the
+    //    same side, or a little higher, is still refused as an overlap, saying how far apart the two are.
+    //    Two laterals from opposite sides at one point of a level drain make a double wye the same way.
+    const R = { x: 6000, y: -1500 };
+    const vent = { id: ctx.id("dwv-rules-vent"), kind: "vent" as const, name: "Fitting rules vent" };
+    const riser = routes.along(ctx, { ...base, id: "demo-dwv-riser", size: pvc(2), height: units.ft(-4), points: [{ ...pt(R.x, R.y), height: units.ft(-4) }, { ...pt(R.x, R.y), height: units.ft(3) }] });
+    // Continue the vent from the actual open end so both systems share a joint.
+    routes.along(ctx, { level, domain: "pipe", system: vent, id: "demo-dwv-vtr", size: pvc(2), height: units.ft(12),
+      from: routes.atRunEnd(riser.segment(1), "end"), points: [{ ...pt(R.x, R.y), height: units.ft(12) }] });
+    // The starter lavatory's waste is 20 mm behind its centre: each is set 20 mm off the line to put both wastes on it.
+    const lav = (id: string, dx: number, behind: number, rotationDeg: number, mark: string) =>
+      equipment.place(ctx, { id, level, type: "builtin:plumbing-lavatory@1", at: pt(R.x + dx, R.y + behind), rotationDeg, mark });
+    const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
+    const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
+    const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
+    const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
+    const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
+    ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
+
+    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
+    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
   },
 });
 ```
@@ -1583,6 +1630,80 @@ export default defineScript({
 });
 ```
 
+## Campus discipline handoff
+
+Read-only studio and data hall handoff. Separates exact native scopes, missing zone evidence and routes outside a building footprint.
+
+Run it: `npm run example -- campus-discipline-handoff --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/campus-discipline-handoff.ts`](../../packages/bim-script/examples/campus-discipline-handoff.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, type CampusDisciplineHandoff } from "@permitzip/bim-script";
+
+const input: CampusDisciplineHandoff = { datumLevelId: "L1", buildings: [
+  { buildingId: "studio", buildingType: "Design studio", slabId: "slab-l1-main", levelIds: ["L1", "L2"],
+    spaceIds: ["sp-102", "sp-103", "sp-104", "sp-105"], structureIds: ["col-l1-1"], equipmentIds: ["rtu-1"], zoneIds: ["zone-thermal-rtu1"],
+    systems: [{ systemId: "sys-sa", memberIds: ["sa-main-s3"] }] },
+  { buildingId: "data-hall", buildingType: "Data hall", slabId: "slab-dh-l1", levelIds: ["L1"],
+    spaceIds: ["sp-214", "sp-217"], structureIds: ["col-dh-D2-DB"], equipmentIds: ["dc-cdu-1", "dc-ups-a1"], zoneIds: [],
+    systems: [{ systemId: "show-hall-supply", memberIds: ["show-hall-supply-s1", "show-hall-supply-s2"] },
+      { systemId: "show-hall-tray", memberIds: ["show-hall-tray-s1"] }] },
+] };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["slab-l1-main", "sp-102", "sp-103", "sp-104", "sp-105", "col-l1-1", "rtu-1", "zone-thermal-rtu1", "sys-sa", "sa-main-s3",
+    "slab-dh-l1", "sp-214", "sp-217", "col-dh-D2-DB", "dc-cdu-1", "dc-ups-a1", "show-hall-supply", "show-hall-supply-s1", "show-hall-supply-s2",
+    "show-hall-tray", "show-hall-tray-s1"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review each synthetic building's selected discipline records");
+    ctx.report("Campus discipline handoff", building.readCampusDisciplineHandoff(ctx, input));
+  },
+});
+```
+
+## Campus footprint handoff
+
+Reads the Showcase studio and data hall footprints, ready for a separate scaffold with building-scoped levels.
+
+Run it: `npm run example -- campus-footprint-handoff --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/campus-footprint-handoff.ts`](../../packages/bim-script/examples/campus-footprint-handoff.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, type CampusFootprint } from "@permitzip/bim-script";
+
+// Read this sample on Showcase. Copy the reported footprints into this constant
+// only in a separate synthetic target. Do not copy the full Showcase or its systems.
+const footprints: readonly CampusFootprint[] = [];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab"], ids: ["slab-l1-main", "slab-dh-l1", "campus-studio-l1", "campus-studio-slab",
+    "campus-data-hall-l1", "campus-data-hall-slab"] },
+  parameters: {
+    target_model: { type: "text", label: "Reviewed synthetic target model ID", default: "", maxLength: 160 },
+    target_revision: { type: "text", label: "Reviewed target revision", default: "", maxLength: 16 },
+  },
+  run(ctx, { target_model, target_revision }) {
+    ctx.label("Review a synthetic campus footprint handoff");
+    if (footprints.length === 0) {
+      ctx.report("Campus source", building.readCampusFootprints(ctx, { datumLevelId: "L1", sources: [
+        { buildingId: "studio", buildingType: "Design studio", slabId: "slab-l1-main" },
+        { buildingId: "data-hall", buildingType: "Data hall", slabId: "slab-dh-l1" },
+      ] }));
+      return;
+    }
+    const stage = target_model && /^\d+$/.test(target_revision) ? { modelId: target_model, revision: Number(target_revision) } : undefined;
+    const result = building.scaffoldCampus(ctx, { datumLevelId: "level-1", footprints, ...(stage ? { stage } : {}) });
+    if (result.state === "staged") {
+      ctx.note({ publicNote: "Create levels and slabs in the synthetic target to review the selected campus footprints." });
+    }
+    ctx.report("Campus target", result);
+  },
+});
+```
+
 ## Check data hall route continuity
 
 Independent native cooling supply and return systems and a review sheet. The report distinguishes selected route continuity from approved clearance, capacity or fabrication.
@@ -1626,6 +1747,74 @@ export default defineScript({
         { runs: [{ text: "Continuity does not establish clearance, performance, manufacturability, or readback." }] },
       ],
     });
+  },
+});
+```
+
+## Phase readiness
+
+Shows a shared basis with two reviewers, a matching receipt for one consultant, and a pending handoff for another.
+
+Run it: `npm run example -- phase-readiness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/phase-readiness.ts`](../../packages/bim-script/examples/phase-readiness.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents, type DeliverableEvidence, type DeliverableScope, type DeliverableTemplate, type PhaseReadinessPlan } from "@permitzip/bim-script";
+
+const layout = { phase: "basis", discipline: "layout", deliverable: "layout" } satisfies DeliverableScope;
+const support = { phase: "basis", discipline: "support", deliverable: "support" } satisfies DeliverableScope;
+const survey = { phase: "field", discipline: "field", deliverable: "site" } satisfies DeliverableScope;
+const lead = { organizationId: "layout-studio", role: "layout lead" };
+const checker = { organizationId: "frame-studio", role: "support lead" };
+const workshop = { organizationId: "sample-workshop", role: "process designer" };
+const consultant = { organizationId: "sample-services", role: "service designer" };
+
+const template: DeliverableTemplate = {
+  id: "sample-basis-deliveries", version: "1",
+  rules: [layout, support, survey].map(({ phase, discipline, deliverable }) => ({
+    phases: [phase], disciplines: [discipline], requirements: [{ id: deliverable, label: deliverable,
+      kind: "report", requiredStanding: "reviewed" }],
+  })),
+};
+const plan: PhaseReadinessPlan = {
+  id: "sample-work-sequence", version: "1",
+  phases: [
+    { id: "basis", label: "Shared layout and support basis", deliverables: [layout, support], freezeBy: [lead, checker] },
+    { id: "field", label: "Independent field check", deliverables: [survey] },
+    { id: "process", label: "Process layout", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: workshop }] },
+    { id: "services", label: "Consultant services", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: consultant }] },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // Sample receipts only. On a project, read the current files and keep their real review and handoff references.
+    const receipts = [layout, support, survey].map((scope, i) => ({ ...scope, receiptRef: `sample-file-${i}`,
+      artifact: { sourceId: `${scope.deliverable}.pdf`, revision: "1", digest: "sha256:" + (i + 1).toString().repeat(64) } }));
+    const deliveries: DeliverableEvidence = { receipts, reviews: receipts.map(({ artifact, ...scope }, i) =>
+      ({ ...scope, artifact, reviewRef: `sample-review-${i}` })) };
+    const initial = documents.phaseReadiness(ctx, { template, plan, deliveries });
+    const basisDigest = initial.rows.find(({ id }) => id === "basis")?.basisDigest;
+    if (!basisDigest) throw new Error("Review both source files before freezing the shared basis.");
+    const report = documents.phaseReadiness(ctx, { template, plan, deliveries, readiness: {
+      freezes: [lead, checker].map((party, i) => ({ phaseId: "basis", party, basisDigest, receiptRef: `sample-freeze-${i}` })),
+      handoffs: [{ fromPhaseId: "basis", toPhaseId: "process", recipient: workshop, basisDigest, receiptRef: "sample-received-01" }],
+    } });
+    ctx.report("Phase readiness", report);
+
+    // Optional Showcase display. The report above needs no edit or file export.
+    const sheet = documents.sheet(ctx, { number: "G-961", name: "Synthetic phase readiness" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("readiness"), ownerId: sheet,
+      at: { x: 70, y: 120 }, width: 420, textSize: 5,
+      paragraphs: [
+        { runs: [{ text: "SAMPLE PHASE READINESS", bold: true }] },
+        ...report.rows.map((row) => ({ runs: [{ text: `${row.label} — ${row.state}${row.blockers.some(({ kind }) => kind === "missing-handoff") ? " (waiting for exact handoff receipt)" : ""}` }] })),
+      ] });
+    ctx.note({ publicNote: "Place a synthetic phase-readiness summary. It does not issue, send or share any file." });
+    ctx.label("Show the reviewed basis and pending consultant handoff");
   },
 });
 ```
@@ -3606,98 +3795,6 @@ export default defineScript({
 });
 ```
 
-## Concrete footings and columns (ACI 318-19)
-
-Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.
-
-Run it: `npm run example -- concrete-foundation-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/concrete-foundation-design.ts`](../../packages/bim-script/examples/concrete-foundation-design.ts).
-
-```ts
-// SPDX-License-Identifier: Apache-2.0
-/**
- * Concrete foundations and columns of a precast parking garage, checked to
- * ACI 318-19 with three Structural calcs (#1225), report only (no edits):
- *
- * - struct.spread_footing: F9 (9 x 9 x 2 ft, 9 #7 each way) and F16
- *   (16 x 16 x 3 ft, 16 #8 each way) under 34 x 34 in. precast columns;
- * - struct.wall_footing: WF4 (6 ft x 24 in., #6 at 10 in.) under a 10 in.
- *   precast wall panel;
- * - struct.rc_column: the 34 x 34 in. precast column, 12 #9, f'c 6000 psi.
- *
- * Loads are service dead and live; each calc factors them (the larger of
- * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
- * allowable bearing pressure is the geotechnical report's number: 4,000 psf
- * here is an assumption for the example. A licensed engineer reviews any
- * result before it is used.
- *
- * Set showcase to true on the Showcase model to check pad footing F2B with
- * the dead and live load its gravity load path carries, read from the Pad
- * Footing Schedule (the same check S-101 prints live).
- *
- * Run it: `npm run example -- concrete-foundation-design`.
- */
-import { defineScript, documents } from "@permitzip/bim-script";
-
-const ALLOWABLE_PSF = 4000;
-const COLUMN = { column_x_in: 34, column_y_in: 34 };
-
-export default defineScript({
-  kind: "layout",
-  reads: { levels: true, kinds: ["view", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
-  parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
-  run(ctx, { showcase }) {
-    // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
-    const check = (calc: string, inputs: Record<string, unknown>, keys: readonly string[]) => {
-      const r = ctx.calc({ calc, inputs });
-      if (!r.ok) throw new Error(r.reason);
-      const v = (key: string) => r.run.values.find((x) => x.key === key);
-      const errors = (r.run.issues as { severity: string; message: string }[]).filter((i) => i.severity === "error").map((i) => i.message);
-      return {
-        mark: String(inputs.mark),
-        passes: v("passes")?.value === true,
-        governing: v("governing")?.value ?? "Axial load and bending",
-        largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
-        values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
-        errors,
-      };
-    };
-
-    if (showcase) {
-      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule", { units: "display" });
-      const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
-      if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
-      const n = (id: string) => Number(f2b.cells[id]);
-      const result = check(
-        "struct.spread_footing",
-        {
-          mark: "F2B", width_x_ft: n("width"), width_y_ft: n("depth"), thickness_in: n("thickness") * 12,
-          column_x_in: 10, column_y_in: 10, column_type: "steel_base_plate", base_plate_x_in: 14, base_plate_y_in: 14,
-          dead_kip: n("gravity_dead") + n("gravity_equipment"), live_kip: n("gravity_live"),
-          allowable_bearing_psf: 2500, bars_x: { size: "#6", count: 7 },
-        },
-        ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
-      );
-      ctx.report("Showcase F2B spread footing (ACI 318-19)", result);
-      return;
-    }
-
-    const footings = [
-      check("struct.spread_footing", { mark: "F9", width_x_ft: 9, width_y_ft: 9, thickness_in: 24, ...COLUMN, dead_kip: 180, live_kip: 70, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#7", count: 9 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "mu_y", "phi_mn_y"]),
-      check("struct.spread_footing", { mark: "F16", width_x_ft: 16, width_y_ft: 16, thickness_in: 36, ...COLUMN, dead_kip: 600, live_kip: 250, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#8", count: 16 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "vu_one_way_y", "phi_vc_one_way_y", "as_min_y", "as_provided_y"]),
-    ];
-    const wall = check("struct.wall_footing", { mark: "WF4", width_ft: 6, thickness_in: 24, wall_thickness_in: 10, dead_klf: 10, live_klf: 4, allowable_bearing_psf: 3000, transverse_bars: { size: "#6", spacing_in: 10 }, longitudinal_bars: { size: "#6", count: 8 } }, ["bearing_pressure", "vu", "phi_vc", "mu", "phi_mn", "as_min", "as_provided"]);
-    const column = check("struct.rc_column", { mark: "C-34", b_in: 34, h_in: 34, fc_psi: 6000, bar_size: "#9", bars_per_b_face: 4, bars_per_h_face: 4, tie_size: "#4", tie_spacing_in: 16, pu_kip: 1400, mu_kip_ft: 250, unsupported_length_ft: 10.5 }, ["phi_pn_max", "phi_pn", "phi_mn", "rho_g", "klu_r"]);
-    ctx.report("Precast garage foundations and columns (ACI 318-19)", {
-      basis: `f'c 4,000 psi foundations, 6,000 psi precast column, Grade 60 bars; allowable soil pressure ${ALLOWABLE_PSF.toLocaleString("en-US")} psf (assumed: use the geotechnical report's value)`,
-      footings,
-      wall,
-      column,
-      allPass: [...footings, wall, column].every((c) => c.passes),
-    });
-  },
-});
-```
-
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -5069,7 +5166,7 @@ export default defineScript({
 });
 ```
 
-## Export 3D
+## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
 
@@ -5175,6 +5272,234 @@ export default defineScript({
       publicNote: "Built AHU-1 in the mechanical room for external 3D coordination. Fine-detail GLB and OBJ exports were requested.",
     });
     ctx.label("Built AHU-1 and queued fine-detail GLB and OBJ exports");
+  },
+});
+```
+
+## Native equipment interface
+
+Places mounted equipment on two synthetic levels. Compares the same facing ports before and after a native join, reports a different opening as incompatible, and leaves a missing route unresolved.
+
+Run it: `npm run example -- native-equipment-interface`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/native-equipment-interface.ts`](../../packages/bim-script/examples/native-equipment-interface.ts).
+
+```ts
+/**
+ * Synthetic, stored equipment witness that uses the native mounting and join
+ * commands. The four devices describe test geometry, not selected equipment.
+ */
+import { building, defineScript, equipment, parts, units, type NativeSubsystemRecipe } from "@permitzip/bim-script";
+
+const { mm } = units;
+const tol = { toleranceMm: 0.05, toleranceDeg: 1 };
+const port = (id: string) => ({ elementId: id, port: "mate" });
+const zones = ["fixture lower service zone", "fixture upper service zone"] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part_type", "part", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic evidence: compare mounted ports before and after a deliberate native join. Keep incompatible and missing paths distinct." });
+    const low = building.level(ctx, { id: "b04-low", name: "Synthetic lower equipment datum", elevation: mm(3200) });
+    const high = building.level(ctx, { id: "b04-high", name: "Synthetic upper equipment datum", elevation: mm(4500) });
+    const type = (typeId: string, rectangular: boolean) => {
+      const fixture = parts.part("Synthetic mounted adapter", { type: typeId, category: "generic" });
+      fixture.box({ length: mm(40), width: mm(60), height: mm(80) });
+      const common = { id: "mate", label: "Fixture opening", domain: "duct", systemKind: "supply_air", facing: "bottom",
+        at: [mm(20), mm(30), mm(40)] } as const;
+      if (rectangular) fixture.connectorAt({ ...common, at: [...common.at], shape: "rect", width: mm(100), height: mm(50) });
+      else fixture.connectorAt({ ...common, at: [...common.at], shape: "round", diameter: mm(100) });
+      const definition = fixture.build();
+      return { typeId, definition: rectangular ? {
+        ...definition, connectors: definition.connectors.map((c) => ({ ...c, widthAxis: [1, 0, 0] as [number, number, number] })),
+      } : definition };
+    };
+    ctx.edit({ type: "save_part_types", label: "Distinct synthetic mounted connector profiles",
+      types: [type("b04.adapter", true), type("b04.round", false)] });
+
+    const member = (id: string, typeId: string, x: number, y: number, upper: boolean): NativeSubsystemRecipe["members"][number] => ({
+      id, role: "Test adapter", typeId, levelId: upper ? high : low, zone: upper ? zones[1] : zones[0],
+      pose: { atMm: { x, y, z: upper ? 300 : 1600 }, rotationDeg: upper ? 210 : 30, mount: "on_side", ...tol },
+    });
+    const a = member("b04-a", "b04.adapter", 1000, 2000, false);
+    const b = member("b04-b", "b04.adapter", 900.718, 2011.962, true);
+    const c = member("b04-c", "b04.adapter", 3000, 2000, false);
+    const d = member("b04-d", "b04.round", 2900.718, 2011.962, true);
+    const members = [a, b, c, d];
+    equipment.placeSubsystem(ctx, members.map(({ id, typeId, levelId, zone, pose }) => ({
+      id, type: typeId, level: levelId, zone, at: { x: mm(pose.atMm.x), y: mm(pose.atMm.y) }, height: mm(pose.atMm.z),
+      rotationDeg: pose.rotationDeg, mount: "on_side",
+    })));
+    const recipe: NativeSubsystemRecipe = { id: "b04-mounted-equipment", members, interfaces: [
+      { id: "mounted-mates", kind: "attachment", connectorDomain: "duct", service: "supply_air", from: port(a.id), to: port(b.id), ...tol },
+      { id: "incompatible-opening", kind: "attachment", connectorDomain: "duct", service: "supply_air", from: port(c.id), to: port(d.id), ...tol },
+      { id: "missing-route", kind: "route", domain: "duct", service: "supply_air", systemId: "b04-not-routed", from: port(a.id), to: port(b.id), ...tol },
+    ] };
+    const before = equipment.reviewSubsystem(ctx, recipe);
+    if (before.interfaces[0]?.geometry !== "verified" || before.interfaces[0]?.continuity !== "unjoined"
+      || before.interfaces[1]?.geometry !== "incompatible" || before.interfaces[2]?.continuity !== "missing_route") {
+      throw new Error("The authored synthetic cases stopped separating alignment, incompatible geometry and a route not supplied.");
+    }
+
+    ctx.edit({ type: "join_parts", a: port(a.id), b: port(b.id) });
+    const after = equipment.reviewSubsystem(ctx, recipe);
+    const witness = after.interfaces[0];
+    if (witness?.status !== "native_attachment_verified" || witness.continuity !== "reciprocal" || witness.geometry !== "verified") {
+      throw new Error("The saved native join was not independently confirmed by the review.");
+    }
+    const report = (rows: typeof after.interfaces) => rows.map(({ id, status, geometry, continuity, joints }) => ({ id, status, geometry, continuity, joints }));
+    ctx.label("Review mounted native equipment ports and explicit join");
+    ctx.report("Native equipment before explicit join", report(before.interfaces));
+    ctx.report("Native equipment after explicit join", report(after.interfaces));
+  },
+});
+```
+
+## Native subsystem layout
+
+Places two synthetic assemblies on different levels. The greenhouse has hydronic and gutter routes, a screen and climate connector reference, and an unresolved fertigation route. A separate mechanical room uses the same contract for supply air.
+
+Run it: `npm run example -- native-subsystem-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/native-subsystem-layout.ts`](../../packages/bim-script/examples/native-subsystem-layout.ts).
+
+```ts
+/**
+ * Two deliberately synthetic layouts share one exact native interface contract.
+ * All dimensions, services, locations and pipe materials are fixture inputs,
+ * not equipment selections, manufacturer data or engineering recommendations.
+ */
+import { building, defineScript, equipment, parts, routes, units, type NativeSubsystemRecipe } from "@permitzip/bim-script";
+
+const { mm } = units;
+const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const tolerances = { toleranceMm: 0.1, toleranceDeg: 2 };
+type Service = "heating_water_supply" | "storm" | "domestic_cold_water" | "supply_air" | "power";
+type PortDomain = "pipe" | "duct" | "electrical";
+type RecipeMember = NativeSubsystemRecipe["members"][number];
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["part_type", "part", "run_segment", "run_fitting", "mep_system"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Placed and reviewed synthetic greenhouse services and a separate mechanical room with the same native interface contract." });
+    // Separate levels also prove that connector evidence uses the elevation datum.
+    const greenhouse = building.level(ctx, { id: "g58-greenhouse", name: "Synthetic greenhouse deck", elevation: mm(1200) });
+    const room = building.level(ctx, { id: "g58-room", name: "Synthetic mechanical floor", elevation: mm(4500) });
+    const fixture = (typeId: string, label: string, domain: PortDomain, service: Service, face: "front" | "back", size: number) => {
+      const part = parts.part(label, { category: "generic", type: "Synthetic geometry only" });
+      part.box({ length: mm(200), width: mm(150), height: mm(200) });
+      const local: [ReturnType<typeof mm>, ReturnType<typeof mm>, ReturnType<typeof mm>] = [mm(face === "front" ? 100 : -100), mm(0), mm(100)];
+      const common = { id: "interface", label: "Authored interface", domain, systemKind: service, at: local, facing: face };
+      if (domain === "electrical") part.connectorAt({ ...common, shape: "none" });
+      else part.connectorAt({ ...common, shape: "round", diameter: mm(size) });
+      return { typeId, definition: part.build() };
+    };
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic native subsystem fixture types",
+      types: [
+        fixture("g58.buffer", "Hydronic buffer", "pipe", "heating_water_supply", "front", 25.4),
+        fixture("g58.growpipe", "Growpipe inlet", "pipe", "heating_water_supply", "front", 25.4),
+        fixture("g58.gutter", "Gutter outlet", "pipe", "storm", "front", 76.2),
+        fixture("g58.drain", "Drain header inlet", "pipe", "storm", "back", 76.2),
+        fixture("g58.fertigation", "Fertigation cabinet", "pipe", "domestic_cold_water", "front", 25.4),
+        fixture("g58.manifold", "Fertigation manifold", "pipe", "domestic_cold_water", "back", 25.4),
+        fixture("g58.screen", "Screen track motor", "electrical", "power", "front", 0),
+        fixture("g58.climate", "Climate control disconnect", "electrical", "power", "front", 0),
+        fixture("g58.handler", "Air handler", "duct", "supply_air", "front", 150),
+        fixture("g58.terminal", "Supply terminal", "duct", "supply_air", "back", 150),
+      ],
+    });
+
+    const define = (name: string, role: string, levelId: string, zone: string, x: number, y: number, z: number, rotationDeg = 0): RecipeMember => ({
+      id: `g58-${name}`, role, typeId: `g58.${name}`, levelId, zone,
+      pose: { atMm: { x, y, z }, rotationDeg, ...tolerances },
+    });
+    const glass = [
+      define("buffer", "Hydronic buffer", greenhouse, "plant", 0, 0, 300),
+      define("growpipe", "Growpipe inlet", greenhouse, "beds", 1800, 0, 300, 180),
+      define("gutter", "Gutter outlet", greenhouse, "roof drainage", 0, 1800, 1700),
+      define("drain", "Drain header", greenhouse, "roof drainage", 1420, 1800, 1674.583),
+      define("fertigation", "Fertigation cabinet", greenhouse, "wet services", 0, 3600, 400),
+      define("manifold", "Fertigation manifold", greenhouse, "wet services", 1800, 3600, 400),
+      define("screen", "Screen motor", greenhouse, "canopy", 0, 5400, 2300, 90),
+      define("climate", "Climate control disconnect", greenhouse, "canopy", 0, 5600, 2300, -90),
+    ];
+    const mechanical = [
+      define("handler", "Air handler", room, "plant room", 0, 0, 1100),
+      define("terminal", "Supply terminal", room, "service bay", 1800, 1000, 1100, 90),
+    ];
+    equipment.placeSubsystem(ctx, [...glass, ...mechanical].map(({ id, typeId, levelId, zone, pose }) => ({
+      id, type: typeId, level: levelId, zone, at: point(pose.atMm.x, pose.atMm.y), height: mm(pose.atMm.z), rotationDeg: pose.rotationDeg,
+    })));
+
+    const end = (name: string) => ({ elementId: `g58-${name}`, port: "interface" });
+    const at = (name: string) => routes.atConnector(end(name).elementId, end(name).port);
+    const heat = routes.along(ctx, {
+      id: "g58-heat", level: greenhouse, domain: "pipe", size: routes.pipe(mm(25.4), "copper"),
+      system: { id: "g58-heat-system", name: "Fixture hydronic loop", kind: "heating_water_supply" },
+      from: at("buffer"), to: at("growpipe"), points: [point(100, 0), point(1700, 0)],
+    });
+    const drainage = routes.along(ctx, {
+      id: "g58-drainage", level: greenhouse, domain: "pipe", size: routes.pipe(mm(76.2), "pvc"),
+      system: { id: "g58-storm-system", name: "Fixture gutter drain", kind: "storm" },
+      from: at("gutter"), points: [point(100, 1800), point(1320, 1800)],
+      slope: { rise: mm(6.35), per: mm(304.8) },
+    });
+    ctx.edit({ type: "connect_runs", a: { elementId: drainage.segment(1), port: "end" }, b: end("drain") });
+    const air = routes.along(ctx, {
+      id: "g58-air", level: room, domain: "duct", size: routes.round(mm(150)),
+      system: { id: "g58-air-system", name: "Fixture supply air", kind: "supply_air" },
+      from: at("handler"), to: at("terminal"), points: [point(100, 0), point(1800, 0), point(1800, 900)],
+    });
+
+    const path = (elementId: string) => [{ elementId, enter: "start", exit: "end" }];
+    const greenhouseReview = equipment.reviewSubsystem(ctx, {
+      id: "g58-greenhouse-layout", members: glass,
+      interfaces: [
+        { id: "heat-to-growpipe", kind: "route", domain: "pipe", service: "heating_water_supply", systemId: "g58-heat-system", from: end("buffer"), to: end("growpipe"), path: path(heat.segment(1)), ...tolerances },
+        { id: "gutter-to-drain", kind: "route", domain: "pipe", service: "storm", systemId: "g58-storm-system", from: end("gutter"), to: end("drain"), path: path(drainage.segment(1)), ...tolerances },
+        { id: "fertigation-to-manifold", kind: "route", domain: "pipe", service: "domestic_cold_water", systemId: "g58-fertigation-system", from: end("fertigation"), to: end("manifold"), ...tolerances },
+        { id: "screen-climate-reference", kind: "attachment", connectorDomain: "electrical", service: "power", from: end("screen"), to: end("climate"), ...tolerances },
+      ],
+    });
+    const roomReview = equipment.reviewSubsystem(ctx, {
+      id: "g58-mechanical-layout", members: mechanical,
+      interfaces: [
+        { id: "mechanical-supply", kind: "route", domain: "duct", service: "supply_air", systemId: "g58-air-system", from: end("handler"), to: end("terminal"), path: [...path(air.segment(1)), { elementId: "g58-air-f1", enter: "a", exit: "b" }, ...path(air.segment(2))], ...tolerances },
+      ],
+    });
+    if (roomReview.status !== "layouts_verified" ||
+        greenhouseReview.interfaces.map((row) => row.status).join("/") !== "native_route_verified/native_route_verified/unresolved/references_aligned") {
+      const problems = [...greenhouseReview.interfaces, ...roomReview.interfaces].map((row) => `${row.id}: ${row.issues.map((issue) => `${issue.code} ${issue.subject}`).join(", ")}`);
+      throw new Error(`The synthetic subsystem witness changed: ${problems.join(" | ")}`);
+    }
+    const report = (receipt: typeof roomReview) => ({
+      status: receipt.status, digest: receipt.digest,
+      interfaces: receipt.interfaces.map(({ id, status, issues }) => ({ id, status, issues })),
+    });
+    const assemble = (assemblyId: string, fromSubsystem: string, left: RecipeMember, toSubsystem: string, right: RecipeMember,
+      boundary: NativeSubsystemRecipe["interfaces"][number]) =>
+      equipment.reviewSubsystemAssembly(ctx, { id: assemblyId,
+        subsystems: [{ id: fromSubsystem, members: [left] }, { id: toSubsystem, members: [right] }],
+        boundaries: [{ fromSubsystem, toSubsystem, interface: boundary }] });
+    const heatingAssembly = assemble("greenhouse-heat", "plant", glass[0]!, "growing-area", glass[1]!,
+      { id: "heating-connection", kind: "route", domain: "pipe", service: "heating_water_supply", systemId: "g58-heat-system",
+        from: end("buffer"), to: end("growpipe"), path: path(heat.segment(1)), ...tolerances });
+    const roomAssembly = assemble("room-air", "air-handler-plant", mechanical[0]!, "supply-terminal-zone", mechanical[1]!,
+      { id: "supply-boundary", kind: "route", domain: "duct", service: "supply_air", systemId: "g58-air-system", from: end("handler"),
+        to: end("terminal"), path: [...path(air.segment(1)), { elementId: "g58-air-f1", enter: "a", exit: "b" }, ...path(air.segment(2))], ...tolerances });
+    const screenAssembly = assemble("canopy-reference", "screen", glass[6]!, "climate", glass[7]!,
+      { id: "unjoined-canopy-reference", kind: "attachment", connectorDomain: "electrical", service: "power",
+        from: end("screen"), to: end("climate"), ...tolerances });
+    if (heatingAssembly.status !== "assembly_verified" || roomAssembly.status !== "assembly_verified" || screenAssembly.status !== "unresolved") {
+      throw new Error("The authored subsystem boundary evidence changed.");
+    }
+    const assemblies = [heatingAssembly, roomAssembly, screenAssembly].map(({ assemblyId, status, digest, boundaries }) =>
+      ({ assemblyId, status, digest, boundaries: boundaries.map(({ id, geometry, continuity }) => ({ id, geometry, continuity })) }));
+    ctx.report("Verified native subsystem boundaries", assemblies);
+    ctx.report("Greenhouse subsystem interface evidence", report(greenhouseReview));
+    ctx.report("Mechanical space subsystem interface evidence", report(roomReview));
   },
 });
 ```
@@ -5684,6 +6009,83 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Parking ramp
+
+Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.
+
+Run it: `npm run example -- parking-ramp`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parking-ramp.ts`](../../packages/bim-script/examples/parking-ramp.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A precast parking ramp bay: four 12 ft double tees, 59.5 ft long, sloping
+ * 5% from Level 1, two spandrel beams that follow them, and a 3 in topping
+ * that slopes with them. Reads the topping's height back mid-ramp and the
+ * members' sloped lengths, then shows a floor too steep to be one refused
+ * in words.
+ *
+ * Run locally with `npm run example -- parking-ramp`.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, inch } = { ft: units.ft, inch: units.in };
+const RAMP_FT = 59.5;
+const PITCH = 0.05;
+const RISE_FT = RAMP_FT * PITCH;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "beam"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+    // The double tees run up the ramp (east): each top starts on Level 1 and ends 2.975 ft higher.
+    for (let i = 0; i < 4; i++) {
+      const y = 6 + 12 * i;
+      building.beam(ctx, {
+        id: `pr-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
+        startOffset: ft(0), endOffset: ft(RISE_FT), mark: `DT-R${i + 1}`,
+      });
+    }
+    // Spandrels along both edges follow the same slope, 3 ft above the tees' tops.
+    for (const [side, y] of [["S", -0.33], ["N", 48.33]] as const) {
+      building.beam(ctx, {
+        id: `pr-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
+        startOffset: ft(3), endOffset: ft(3 + RISE_FT), mark: `SP-${side}`,
+      });
+    }
+    // The topping: 3 in over the tees along its low (west) edge, rising 5% toward east (0°).
+    building.floor(ctx, {
+      id: "pr-topping", level, thickness: inch(3), baseOffset: inch(3),
+      points: [p(0, 0), p(RAMP_FT, 0), p(RAMP_FT, 48), p(0, 48)],
+      slope: { directionDeg: 0, pitch: PITCH }, mark: "RAMP TOPPING",
+    });
+
+    // Mid-ramp (30 ft up), the topping's top is 3 in + 1.5 ft above Level 1: 533 mm.
+    const mid = building.surfacesAt(ctx, { at: p(30, 6), level, elevation: ft(6) });
+    ctx.report("Topping top, 30 ft up the ramp", {
+      slab: mid.floor?.source.kind === "slab" ? mid.floor.source.id : null,
+      topMm: mid.floor ? Math.round(mid.floor.elevationMm) : null,
+      expectedMm: Math.round(units.in_(inch(3), "mm") + units.in_(ft(30 * PITCH), "mm")),
+    });
+
+    // A sloped beam is measured along its slope: 59.574 ft, not its 59.5 ft plan length.
+    const lines = cost.takeoff(ctx).filter((l) => l.measure.key === "qto.length" || l.measure.key === "qto.area_surface");
+    ctx.report("Sloped quantities", lines.map((l) => ({ group: l.group, measure: l.measure.key, value: Math.round(l.value * 1000) / 1000, unit: l.measure.unit, elements: l.elementCount })));
+
+    // A floor steeper than 45° isn't a floor: the kit says so instead of drawing it.
+    try {
+      building.floor(ctx, { level, thickness: inch(3), points: [p(70, 0), p(80, 0), p(80, 10), p(70, 10)], slope: { directionDeg: 0, pitch: 5 } });
+    } catch (err) {
+      ctx.report("Refused", { reason: err instanceof Error ? err.message : String(err) });
+    }
+    ctx.label("Draw a sloped precast parking ramp");
   },
 });
 ```

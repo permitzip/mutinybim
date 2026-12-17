@@ -80,11 +80,11 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 54 |
+| Fitting families | 60 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 39 |
+| Lint rules | 40 |
 | Load sections | 3 |
 | Materials | 15 |
 | Measure rules | 1 |
@@ -199,10 +199,8 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
-| Block dependencies | 1 |
 | Bodies by class | 3 |
-| Calculation sheets | 1 |
-| Calculations | 4 |
+| Calculations | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 9 |
 | Field providers | 1 |
