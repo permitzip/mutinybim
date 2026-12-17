@@ -447,6 +447,8 @@ export interface EditorSiteContextPort {
 
 /** Everything the editor asks of a host's server. Every port is optional. */
 export interface EditorDataHost {
+  /** Explicit showcase fixture switch. Absent on real projects, including external models. */
+  readonly sampleDecisionTemplates?: boolean
   readonly modelMembers?: EditorModelMembersPort
   readonly siteContext?: EditorSiteContextPort
   readonly blocks?: EditorBlocksPort
