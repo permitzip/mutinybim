@@ -46,6 +46,7 @@ interface Duct {
 }
 
 interface Plenum {
+  readonly along?: number;
   readonly id: string;
   /** Width along the wall, depth across it, height; mm. */
   readonly size: readonly [number, number, number];
@@ -83,7 +84,7 @@ function unit(ducts: readonly Duct[], openings = true, opts: { readonly turnDeg?
         points: d.reversed ? [...ends].reverse() : ends });
     }
     for (const [i, p] of (opts.plenums ?? []).entries()) {
-      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size), levelId: "lvl-2", position: on(LOUVER_AT, 1 * IN), rotationDeg: opts.turnDeg ?? 0, offsetMm: CENTRE, mark: `PL-${i + 1}` });
+      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size), levelId: "lvl-2", position: on(p.along ?? LOUVER_AT, 1 * IN), rotationDeg: opts.turnDeg ?? 0, offsetMm: CENTRE, mark: `PL-${i + 1}` });
     }
     return m.head;
   });
@@ -200,5 +201,49 @@ describe("a run through a wall opening made for it", () => {
     const hard = got.filter((f) => f.rule === "clash-hard" && f.elementIds.includes("w"));
     expect(hard).toHaveLength(1);
     expect(hard[0]!.message).toMatch(/opening L-1 is too small for it \(needs 1'-4" x 0'-8" clear\)/);
+  });
+});
+
+describe("host opening lifecycle and profile", () => {
+  const run = () => unit([{ id: "run", x: ROUND_AT, endY: 2 * IN }]);
+  const part = () => unit([], true, { plenums: [{ id: "plenum", size: [12 * IN, 10 * IN, 8 * IN] }] });
+
+  it.each([
+    ["future", "phase-later", undefined],
+    ["gone", "phase-existing", "phase-new"],
+    ["removed while occupied", "phase-new", "phase-later"],
+  ] as const)("does not clear a run end or a plenum with a cut that is %s", (_, phaseCreated, phaseDemolished) => {
+    for (const [state, opening, subject] of [[run(), "oa-bore", "run"], [part(), "louver", "plenum"]] as const) {
+      const m = new Model(false);
+      m.head = state;
+      m.ok({ type: "create_phase", phaseId: "phase-later", name: "Later" });
+      m.ok({ type: "set_element_phases", ids: [opening], phaseCreated, ...(phaseDemolished ? { phaseDemolished } : {}) });
+      expect(findings(m.head, subject).filter((f) => f.elementIds.includes("w")).map((f) => f.rule)).toEqual(["clash-hard"]);
+    }
+  });
+
+  it("a centred square in a round bore must clear the corners, for both runs and parts", () => {
+    const square = unit([{ id: "run", x: ROUND_AT, endY: 2 * IN, size: { shape: "rect", width: 6 * IN, height: 6 * IN } }]);
+    const plenum = unit([], true, { plenums: [{ id: "plenum", along: ROUND_AT, size: [6 * IN, 10 * IN, 6 * IN] }] });
+    for (const [model, id] of [[square, "run"], [plenum, "plenum"]] as const) {
+      const hard = findings(model, id).filter((f) => f.rule === "clash-hard");
+      expect(hard).toHaveLength(1);
+      expect(hard[0]!.message).toContain("does not clear its profile even when centred");
+      expect(hard[0]!.hint).toContain("reshape");
+    }
+  });
+
+  it("uses 0.5 mm slack at each jamb for both open ends and parts", () => {
+    // Routes and parts round their stations to whole mm. The hosted
+    // opening keeps its 3657.6 mm station. Measure the worse jamb.
+    const offset = Math.abs(Math.round(LOUVER_AT) - LOUVER_AT);
+    for (const [overhang, clipped] of [[0.49, false], [0.50, false], [0.51, true]] as const) {
+      const width = 13 * IN + 2 * (overhang - offset);
+      const duct = unit([{ id: "run", x: LOUVER_AT, endY: 0, size: { shape: "rect", width, height: 8 * IN } }]);
+      const plenum = unit([], true, { plenums: [{ id: "plenum", size: [width, 10 * IN, 8 * IN] }] });
+      for (const [model, id] of [[duct, "run"], [plenum, "plenum"]] as const) {
+        expect(findings(model, id).some((f) => f.rule === "clash-hard")).toBe(clipped);
+      }
+    }
   });
 });
