@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Box, Check, CirclePlus, PencilRuler, Search, X } from 'lucide-react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Box, Boxes, Check, CirclePlus, Layers, Library, Palette, PencilRuler, Search, X } from 'lucide-react'
 import { partGroupName } from '@permitzip/bim-kernel'
-import { MutinyIcon, useStudioAppearance } from '@permitzip/bim-ui'
+import { EditCatalogPart } from './EditCatalogPart'
+import type { AssetLibraryTab } from '../architecture/AssetLibraryPanel'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { cn } from '../../ui/cn'
@@ -17,7 +18,20 @@ import { partEditBlockedReason } from './part-edit'
 const sources = ['All', 'Products', 'Project', 'Starter', 'Firm'] as const
 const sourceOf = (entry: CatalogEntry) => entry.inModel ? 'Project' : entry.library === 'firm' ? 'Firm' : 'Starter'
 
+type LibrarySection = 'parts' | AssetLibraryTab
+const sections = [
+  ['parts', 'Parts', Boxes],
+  ['materials', 'Materials', Palette],
+  ['assemblies', 'Layer assemblies', Layers],
+  ['assets', 'Visual assets', Box],
+] as const
+
 interface Props {
+  section?: LibrarySection
+  onSectionChange?: (tab: LibrarySection) => void
+  placementLabel?: string
+  children?: ReactNode
+  onSaveCopy?: (entry: CatalogEntry) => string | null
   entries: readonly CatalogEntry[]
   selectedId: string | null
   title: string
@@ -31,7 +45,7 @@ interface Props {
   onPlace: (entry: CatalogEntry) => void
 }
 
-export default function PartLibrary({ entries, selectedId, title, canEdit, usePlan, firm, retry, onClose, onNew, onEdit, onPlace }: Props) {
+export default function PartLibrary({ section = 'parts', onSectionChange, placementLabel, children, onSaveCopy, entries, selectedId, title, canEdit, usePlan, firm, retry, onClose, onNew, onEdit, onPlace }: Props) {
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const [focus, setFocus] = useState<boolean>()
   const [details, setDetails] = useState(false)
@@ -41,18 +55,29 @@ export default function PartLibrary({ entries, selectedId, title, canEdit, usePl
   const [picked, setPicked] = useState(selectedId)
   const [limit, setLimit] = useState(60)
   const grid = useRef<HTMLDivElement>(null)
-  const studio = useStudioAppearance()
+  const [editing, setEditing] = useState<CatalogEntry | null>(null)
   const groups = useMemo(() => {
     const visible = source === 'All' ? preferredEntries(entries)
       : source === 'Products' ? entries.filter(productEntry)
       : entries.filter(e => sourceOf(e) === source && (source !== 'Starter' || !productEntry(e)))
-    return groupParts(visible, search)
+    // An exact brand query takes priority over terms in a port label
+    // (for example, a plumbing carrier on a fixture).
+    const term = search.trim().toLowerCase()
+    const branded = source === 'Products' && term
+      ? visible.filter(e => String(e.definition.typeValues.manufacturer).toLowerCase() === term)
+      : []
+    return groupParts(branded.length ? branded : visible, search)
   }, [source, entries, search])
   const results = groups.filter(g => !category || category === g.category).flatMap(g => g.families.flatMap(f => f.types))
   const selection = results.find(e => e.typeId === picked) ?? results[0]
   const product = !!selection && productEntry(selection)
   const expanded = product && (focus ?? results.length === 1)
-  const blocked = selection ? partEditBlockedReason(selection, canEdit) : null
+  const canCopy = !!(selection && onSaveCopy && canEdit && !selection.definition.model && selection.definition.geometry.length)
+  const blocked = selection && !canCopy ? partEditBlockedReason(selection, canEdit) : null
+  function edit(entry: CatalogEntry) {
+    if (canCopy) setEditing(entry)
+    else onEdit(entry)
+  }
   function reset() {
     setFocus(undefined)
     setLimit(60)
@@ -73,21 +98,51 @@ export default function PartLibrary({ entries, selectedId, title, canEdit, usePl
       <span className="min-w-0 truncate">{label}</span><span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{count}</span>
     </Button>
   )
+  if (editing && onSaveCopy) {
+    return <div className="min-w-0 flex-1" onKeyDown={event => event.stopPropagation()}>
+      <EditCatalogPart entry={editing} onClose={() => setEditing(null)} onSave={copy => {
+        const error = onSaveCopy(copy)
+        if (!error) {
+          clear()
+          setDetails(false)
+          setPicked(copy.typeId)
+          setSource('Project')
+          setEditing(null)
+        }
+        return error
+      }} />
+    </div>
+  }
   return (
-    <section aria-label="Part library" data-testid="part-library" className="flex size-full min-h-0 flex-col bg-background" onKeyDown={event => {
+    <section aria-label="Library" data-testid="part-library" className="relative flex min-w-0 flex-1 flex-col bg-background" onKeyDown={event => {
       event.stopPropagation()
-      if (event.key === 'Escape') details ? setDetails(false) : focus ? setFocus(false) : search ? setSearch('') : onClose()
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (section !== 'parts') onClose()
+      else if (details) setDetails(false)
+      else if (focus) setFocus(false)
+      else if (search) setSearch('')
+      else onClose()
     }}>
-      <header className="dark flex h-12 shrink-0 items-center gap-3 border-b bg-(--mutiny-panel) px-3 text-(--mutiny-text)" style={studio?.headerVars}>
-        <MutinyIcon className="size-6" />
-        <Button variant="ghost" size="sm" className="min-w-0 shrink" onClick={onClose} aria-label="Return to project">
-          <ArrowLeft /><span className="max-w-56 truncate max-sm:hidden">{title}</span>
-        </Button>
-        <h1 className="shrink-0 border-l pl-3 text-sm font-semibold">Part library</h1>
-        <Button size="sm" className="ml-auto" disabled={!canEdit} onClick={onNew}><CirclePlus />New part</Button>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 border-b px-3 max-md:pt-2">
+        <div className="flex items-center gap-2 text-sm font-semibold md:border-r md:pr-4">
+          <Library className="size-4" />Library
+        </div>
+        {onSectionChange && <nav aria-label="Library sections" className="flex h-11 gap-3 overflow-x-auto max-md:order-last max-md:w-full md:gap-5">
+          {sections.map(([id, name, Icon]) => (
+            <button key={id} type="button" data-testid={'library-section-' + id} aria-pressed={section === id}
+              className="flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-0.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground md:text-sm"
+              onClick={() => onSectionChange(id)}>
+              <Icon className="size-4 max-lg:hidden" />{name}
+            </button>
+          ))}
+        </nav>}
+        <div className="ml-auto flex h-11 shrink-0 items-center gap-2">
+          {section === 'parts' && <Button size="sm" variant="outline" disabled={!canEdit} onClick={onNew}><CirclePlus />New part</Button>}
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Return to project" title={'Return to ' + title}><X /></Button>
+        </div>
       </header>
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-3 md:flex">
+      {section === 'parts' ? <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-44 xl:w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-3 md:flex">
           <h2 className="px-2 py-2 text-xs font-medium text-muted-foreground">Categories</h2>
           {categoryButton('', 'All categories', groups.reduce((n, g) => n + g.count, 0))}
           {groups.map(g => categoryButton(g.category, g.label, g.count))}
@@ -137,12 +192,12 @@ export default function PartLibrary({ entries, selectedId, title, canEdit, usePl
           {selection && product && <Button size="sm" className="m-2 lg:hidden" onClick={() => setDetails(true)}><span className="truncate">Inspect {selection.definition.typeName}</span></Button>}
           {selection && !product && <div className="flex items-center gap-2 border-t p-2 lg:hidden">
             <span className="min-w-0 flex-1 truncate text-xs">{selection.definition.typeName}</span>
-            <Button size="sm" variant="outline" disabled={!!blocked} title={blocked ?? undefined} onClick={() => onEdit(selection)}>Edit</Button>
+            <Button size="sm" variant="outline" disabled={!!blocked} title={blocked ?? undefined} onClick={() => edit(selection)}>Edit</Button>
             <Button size="sm" disabled={!canEdit} onClick={() => onPlace(selection)}>{usePlan ? 'Place in plan' : 'Place part'}</Button>
           </div>}
         </div>
         {selection && product && <aside aria-label="Selected product" className={cn('min-h-0 shrink-0 border-l lg:block lg:w-[300px] xl:w-[340px]', details ? 'max-lg:absolute max-lg:inset-0 max-lg:z-10' : 'hidden')}>
-          <ProductInspector key={selection.typeId} entry={selection} stage={expanded ? stage : null} onExpand={() => setFocus(!expanded)} usePlan={usePlan} canEdit={canEdit} onPlace={onPlace} onClose={() => setDetails(false)} />
+          <ProductInspector key={selection.typeId} entry={selection} stage={expanded ? stage : null} onExpand={() => setFocus(!expanded)} placementLabel={placementLabel} onEdit={canCopy ? edit : undefined} usePlan={usePlan} canEdit={canEdit} onPlace={onPlace} onClose={() => setDetails(false)} />
         </aside>}
         {selection && !product && <aside className="hidden w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l p-4 lg:flex xl:w-[340px]" aria-label="Selected part">
           <PartPreview definition={selection.definition} className="aspect-[1.4] w-full" />
@@ -152,8 +207,9 @@ export default function PartLibrary({ entries, selectedId, title, canEdit, usePl
             <p className="text-sm">{selection.definition.typeName}</p>
           </div>
           <div className="flex flex-col gap-2">
+            {placementLabel && <span className="truncate text-xs text-muted-foreground" title={placementLabel}>Place in <strong>{placementLabel}</strong></span>}
             <Button disabled={!canEdit} onClick={() => onPlace(selection)}><Box />{usePlan ? 'Place in plan' : 'Place part'}</Button>
-            <Button variant="outline" disabled={!!blocked} onClick={() => onEdit(selection)}><PencilRuler />Edit part</Button>
+            <Button variant="outline" disabled={!!blocked} onClick={() => edit(selection)}><PencilRuler />{canCopy ? 'Edit a copy' : 'Edit part'}</Button>
             {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-3 border-t pt-4 text-xs">
@@ -162,7 +218,7 @@ export default function PartLibrary({ entries, selectedId, title, canEdit, usePl
             <dt>Parameters</dt><dd>{selection.definition.typeParams.length + selection.definition.instanceParams.length}</dd>
           </dl>
         </aside>}
-      </div>
+      </div> : <div className="min-h-0 flex-1">{children}</div>}
     </section>
   )
 }

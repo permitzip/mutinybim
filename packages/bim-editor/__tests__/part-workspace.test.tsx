@@ -80,3 +80,28 @@ test('a product search can inspect, resize and place a separate type without mod
   expect(resolveConnectors(placed.definition)[0]?.diameter).toBeCloseTo(152.4)
   expect(resolveConnectors(entries.find(e => e.definition.typeName.includes('TMS'))!.definition)[0]?.diameter).toBeCloseTo(203.2)
 })
+
+test('the integrated library keeps a part search while visiting all three original asset sections', () => {
+  const props = {
+    entries: [{ typeId: 'first', definition: builtinPartTypes().find(e => e.definition.typeValues.manufacturer === 'Carrier')!.definition, inModel: true, categoryLabel: 'Mechanical equipment' }],
+    selectedId: null, title: 'A-101', canEdit: true, usePlan: true, placementLabel: 'Level 1 Plan',
+    firm: { state: 'none' as const }, retry: jest.fn(), onPlace: jest.fn(), onClose: jest.fn(),
+    onEdit: jest.fn(), onNew: jest.fn(), onSectionChange: jest.fn(), onSaveCopy: jest.fn(),
+  }
+  const library = (section: 'parts' | 'materials' | 'assets' | 'assemblies') => (
+    <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny">
+      <PartLibrary {...props} section={section}><div>Original panel</div></PartLibrary>
+    </MutinyThemeProvider>
+  )
+  const view = render(library('parts'))
+  fireEvent.change(screen.getByLabelText('Search parts'), { target: { value: 'Mechanical' } })
+  expect(screen.getByText('Level 1 Plan')).toBeVisible()
+  for (const tab of ['materials', 'assemblies', 'assets', 'parts'] as const) {
+    fireEvent.click(screen.getByTestId('library-section-' + tab))
+    expect(props.onSectionChange).toHaveBeenLastCalledWith(tab)
+    view.rerender(library(tab))
+    if (tab !== 'parts') expect(screen.getByText('Original panel')).toBeVisible()
+  }
+  expect(screen.getByLabelText('Search parts')).toHaveValue('Mechanical')
+  expect(screen.getByText('Edit a copy')).toBeEnabled()
+})

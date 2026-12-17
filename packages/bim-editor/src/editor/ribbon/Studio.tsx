@@ -79,7 +79,7 @@ interface Tools {
 const modeClass = 'h-14 w-full flex-col gap-1.5 rounded-lg px-0.5 text-[10px] font-medium text-(--mutiny-muted) hover:bg-(--mutiny-subtle) hover:text-(--mutiny-text) aria-pressed:bg-(--mutiny-accent) aria-pressed:text-(--mutiny-accent-foreground)'
 
 /** All jobs are derived from the registered tabs, including transient selections and add-ons. */
-export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, quick, openLibrary }: Tools & { openLibrary: () => void }) {
+export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, quick, openLibrary, libraryOpen }: Tools & { openLibrary: () => void; libraryOpen?: boolean }) {
   const studio = useStudioAppearance()
   const workspace = useWorkspace()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -110,21 +110,21 @@ export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, qui
           const Icon = modes[tab.id] ?? Wrench
           return (
             <TooltipHint key={tab.id} text={tab.label}>
-              <Button ref={tab.id === value ? active : undefined} variant="ghost" className={modeClass} aria-label={tab.label} aria-pressed={tab.id === value} onClick={() => onValueChange(tab.id)} data-testid={`ribbon-tab-${tab.id}`}>
+              <Button ref={tab.id === value ? active : undefined} variant="ghost" className={modeClass} aria-label={tab.label} aria-pressed={!libraryOpen && tab.id === value} onClick={() => onValueChange(tab.id)} data-testid={`ribbon-tab-${tab.id}`}>
                 <Icon className="size-5" strokeWidth={1.7} />
                 <span className="max-w-full truncate max-sm:hidden">{tab.label}</span>
               </Button>
             </TooltipHint>
           )
         })}
-        <Button variant="ghost" className={modeClass} aria-label="Part library" title="Browse part library" onClick={openLibrary}>
+        <Button variant="ghost" className={modeClass} aria-label="Library" aria-pressed={libraryOpen} title="Parts, materials, layer assemblies and visual assets" onClick={openLibrary}>
           <Boxes className="size-5" />
-          <span className="max-sm:hidden">Parts</span>
+          <span className="max-sm:hidden">Library</span>
         </Button>
         {trades.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className={modeClass} aria-label="Disciplines" aria-pressed={!!trade} title={trade?.label ?? 'Disciplines'}>
+              <Button variant="ghost" className={modeClass} aria-label="Disciplines" aria-pressed={!libraryOpen && !!trade} title={trade?.label ?? 'Disciplines'}>
                 <Layers className="size-5" />
                 <span className="max-w-full truncate max-sm:hidden">{trade?.label ?? 'Trades'}</span>
               </Button>

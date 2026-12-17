@@ -48,13 +48,15 @@ function triangles(def: PartTypeDefinition, emit: (xyz: ArrayLike<number>, visit
 
 // Orthographic thumbnails use a small depth buffer so overlapping solids
 // occlude correctly without allocating a WebGL context per result.
-type Preview = { url: string; pins: { id: string; x: number; y: number }[] }
+type Preview = { url: string; pick?: Uint8Array; pins: { id: string; x: number; y: number }[] }
 const CACHE = new WeakMap<PartTypeDefinition, Map<number, Preview>>()
 
-function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolean): Preview {
+function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolean, selected?: number): Preview {
   const W = large ? 1080 : 432, H = W * 2 / 3
   const key = angle + (large ? 8 : 0)
-  const cached = CACHE.get(def)
+  // Keep selection buffers transient. Grid thumbnails only cache the final image.
+  const pick = selected === undefined ? undefined : new Uint8Array(W * H)
+  const cached = pick ? undefined : CACHE.get(def)
   const hit = cached?.get(key)
   if (hit) return hit
   const yaw = Math.PI * (angle % 4) / 2 + (def.hosting === 'wall_face' ? Math.PI : 0) + 0.56
@@ -71,9 +73,11 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
   const depth = new Float32Array(W * H).fill(-Infinity)
   const vertices: number[] = [], faces: number[] = []
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  let solid = 0
   triangles(def, (xyz, visit, material) => {
+    const index = solid++
     const swatch = materialOf(material ?? String(def.typeValues.material_id ?? ''))
-    const rgb = swatch ? parseInt(swatch.color.slice(1), 16) : 0xa1b6bd
+    const rgb = index === selected ? 0x509bff : swatch ? parseInt(swatch.color.slice(1), 16) : 0xa1b6bd
     const start = vertices.length / 3
     for (let i = 0; i < xyz.length; i += 3) {
       const x = xyz[i]!, y = xyz[i + 1]!, z = xyz[i + 2]!
@@ -85,7 +89,7 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
       top = Math.min(top, v)
       bottom = Math.max(bottom, v)
     }
-    visit((a, b, c) => faces.push(3 * (start + a), 3 * (start + b), 3 * (start + c), rgb))
+    visit((a, b, c) => faces.push(3 * (start + a), 3 * (start + b), 3 * (start + c), rgb, index))
   })
   const scale = Math.min((W - 24) / (right - left), (H - 24) / (bottom - top))
   if (!faces.length || !Number.isFinite(scale)) throw new Error('No solid geometry')
@@ -94,7 +98,7 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
     vertices[i + 1] = H / 2 + (vertices[i + 1]! - (top + bottom) / 2) * scale
     vertices[i + 2] = vertices[i + 2]! * scale
   }
-  for (let i = 0; i < faces.length; i += 4) {
+  for (let i = 0; i < faces.length; i += 5) {
     const a = faces[i]!, b = faces[i + 1]!, c = faces[i + 2]!
     const x = vertices[a]!, y = vertices[a + 1]!, z = vertices[a + 2]!
     const bx = vertices[b]! - x, by = vertices[b + 1]! - y, bz = vertices[b + 2]! - z
@@ -114,6 +118,7 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
         const k = row * W + col, d = z + bz * u + cz * v
         if (d < depth[k]!) continue
         depth[k] = d
+        if (pick) pick[k] = faces[i + 4]! + 1
         image.data.set(color, k * 4)
       }
     }
@@ -124,19 +129,31 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
     }
   }
   ctx.putImageData(image, 0, 0)
-  const pins = def.typeValues.reference_type ? resolveConnectors(def).map(({ id, position: [x,y,z] }) => ({
+  const pins = def.typeValues.reference_type || large ? resolveConnectors(def).map(({ id, position: [x,y,z] }) => ({
     id,
     x: 50 + 100 * (screenX(x,y) - (left + right)/2) * scale / W,
     y: 50 + 100 * (screenY(x,y,z) - (top + bottom)/2) * scale / H,
   })) : []
   const result = { url: canvas.toDataURL(), pins }
+  if (pick) return { ...result, pick }
   const map = cached ?? new Map<number, Preview>()
   map.set(key, result)
   CACHE.set(def, map)
   return result
 }
 
-export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, port, large = false }: { large?: boolean; definition: PartTypeDefinition; className?: string; angle?: number; port?: string }) {
+interface Props {
+  definition: PartTypeDefinition
+  className?: string
+  large?: boolean
+  angle?: number
+  port?: string
+  selectedSolid?: number
+  onPickSolid?: (index: number) => void
+  onPickPort?: (id: string) => void
+}
+
+export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, port, large = false, selectedSolid, onPickSolid, onPickPort }: Props) {
   const host = useRef<HTMLSpanElement>(null)
   const [result, setResult] = useState<{ def: PartTypeDefinition; angle: number; view: Preview }>()
   useEffect(() => {
@@ -148,7 +165,7 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
       void (async () => {
         try {
           if (definition.model) await initPartGeometry()
-          if (active) setResult({ def: definition, angle, view: renderPartPreview(definition, angle, large) })
+          if (active) setResult({ def: definition, angle, view: renderPartPreview(definition, angle, large, selectedSolid) })
         } catch {
           if (active) setResult({ def: definition, angle, view: { url: '', pins: [] } })
         }
@@ -156,7 +173,7 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
     }, { rootMargin: '120px' })
     observer.observe(host.current)
     return () => { active = false; observer.disconnect() }
-  }, [definition, angle, large])
+  }, [definition, angle, large, selectedSolid])
   const view = result?.def === definition && result.angle === angle ? result.view : undefined
   const src = view?.url
   const pin = port ? view?.pins.find(p => p.id === port) : undefined
@@ -164,9 +181,22 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
     <span ref={host} className={cn('relative flex items-center justify-center rounded-md bg-(--mutiny-panel)', className)} data-testid="part-preview">
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element -- locally rasterized geometry
-        <img src={src} alt="" className="size-full object-contain drop-shadow-sm" />
+        <img src={src} alt="" draggable={false} className={cn("size-full object-contain drop-shadow-sm", onPickSolid && 'cursor-crosshair')} onClick={onPickSolid && (e => {
+          const { width, height, left, top } = e.currentTarget.getBoundingClientRect()
+          const w = large ? 1080 : 432, h = w * 2 / 3
+          const scale = Math.min(width / w, height / h)
+          const x = Math.floor((e.clientX - left - width / 2) / scale + w / 2)
+          const y = Math.floor((e.clientY - top - height / 2) / scale + h / 2)
+          const hit = x >= 0 && x < w ? view?.pick?.[x + y * w] : undefined
+          if (hit) onPickSolid(hit - 1)
+        })} />
       ) : src === '' ? <span className="text-center text-[10px] text-muted-foreground">No preview</span> : null}
-      {pin && <span aria-hidden="true" data-testid="product-port-pin" className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow-[0_0_0_5px_#2563eb55]" style={{ left: pin.x+'%', top: pin.y+'%' }} />}
+      {onPickPort && view?.pins.map(marker =>
+        <button key={marker.id} type="button" aria-label={'Select ' + marker.id} title={definition.connectors.find(c => c.id === marker.id)?.label}
+          aria-pressed={marker.id === port} onClick={() => onPickPort(marker.id)}
+          className="absolute size-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-white bg-slate-600 shadow hover:scale-125 aria-pressed:z-10 aria-pressed:bg-blue-600 aria-pressed:ring-4 aria-pressed:ring-blue-500/40"
+          style={{ left: marker.x+'%', top: marker.y+'%' }} />)}
+      {!onPickPort && pin && <span aria-hidden="true" data-testid="product-port-pin" className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow-[0_0_0_5px_#2563eb55]" style={{ left: pin.x+'%', top: pin.y+'%' }} />}
     </span>
   )
 })

@@ -63,6 +63,7 @@ import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
 import { selectionLabel as questionSelectionLabel } from './questions/question-rows'
 import { ask as askBranch, type BranchChannel } from './branches/useBranches'
+import { catalogTarget, isCatalogPlan } from './parts-list/placement-target'
 import { useFirmPartLibrary } from './part-editor/use-firm-part-library'
 import { BranchHeader, CANT_START_BRANCHES } from './branches/BranchHeader'
 import { useFollowThreadBranchFrom } from '@permitzip/bim-editor/editor/branches/useFollowThreadBranch'
@@ -151,7 +152,8 @@ const AtmosphereControlsPopover = dynamic(() => import('./lighting/AtmosphereCon
 const RenderExportDialog = dynamic(() => import('./lighting/RenderExportDialog').then((m) => m.RenderExportDialog), { ssr: false })
 const SiteContextImportDialog = dynamic(() => import('./lighting/SiteContextImportDialog').then((m) => m.SiteContextImportDialog), { ssr: false })
 const DecalPlacementDialog = dynamic(() => import('./lighting/DecalPlacementDialog').then((m) => m.DecalPlacementDialog), { ssr: false })
-const AssetLibraryDialog = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryDialog), { ssr: false })
+type LibrarySection = 'parts' | import('./architecture/AssetLibraryPanel').AssetLibraryTab
+const AssetLibraryPanel = dynamic(() => import('./architecture/AssetLibraryPanel').then((m) => m.AssetLibraryPanel), { ssr: false })
 const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay').then((m) => m.CropBox3dOverlay), {
   ssr: false,
   loading: () => (
@@ -410,7 +412,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [lightingPreset, setLightingPresetState] = useState<SceneLightingPreset>('noon')
   const [renderQuality, setRenderQualityState] = useState<'draft' | 'standard' | 'high'>('standard')
   const [exportingGlb, setExportingGlb] = useState(false)
-  const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  const [librarySection, setLibrarySection] = useState<LibrarySection>('parts')
   const [renderExportOpen, setRenderExportOpen] = useState(false)
   const [siteContextOpen, setSiteContextOpen] = useState(false)
   const [decalPlacementOpen, setDecalPlacementOpen] = useState(false)
@@ -689,6 +691,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; spot?: InPlaceSpot | null } | null>(null)
   const partPage = libraryOpen || partEditor !== null
+  function browseLibrary(section: LibrarySection) {
+    setLibrarySection(section)
+    setLibraryOpen(true)
+  }
   const editProjectPart = (definition: PartTypeDefinition) => setPartEditor({
     definition, projectDefinition: sessionRef.current?.partFamilyForEditing(definition) ?? definition,
   })
@@ -1563,6 +1569,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const openItem = useCallback(
     (item: OpenItem, display?: ViewDisplay, remember = true) => {
+      setLibraryOpen(false)
       const from = requested.kind === 'view' ? index?.views.find((v) => v.id === requested.id) : undefined
       shownRef.current = item
       setOpen(item)
@@ -2368,6 +2375,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [arbiter, finishDrag, tool, offsetArmed, inheritArmed, orbitClicks, routeResult])
 
   const chooseTool = useCallback((next: BuildingModelTool) => {
+    setLibraryOpen(false)
     const session = sessionRef.current
     arbiter.cancel()
     if (plannedPlacingRef.current) {
@@ -4158,7 +4166,31 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   )
 
   const selectSpace = (id: ElementId) => void live?.selectElement(id).catch((err: unknown) => console.error('[BuildingModelSurface] selecting the space failed', err))
-  const placementInPlan = open.kind === 'hub' || scheduleGridOpen || (showDrawing && placeSurface.on !== 'drawing')
+  // Remember the last actual visits independently of the order of the tabs.
+  const recentPlans = useRef<{ scope: string; ids: string[] }>({ scope: openScopeKey, ids: [] })
+  useEffect(() => {
+    const previous = recentPlans.current
+    const ids = previous.scope === openScopeKey ? previous.ids : []
+    const kept = new Set(tabs.flatMap(tab => tab.kind === 'view' ? [tab.id] : []))
+    const visited = ids.filter(id => kept.has(id) && id !== openView?.id)
+    if (openView && isCatalogPlan(openView)) visited.unshift(openView.id)
+    recentPlans.current = { scope: openScopeKey, ids: visited }
+  }, [openView, tabs, openScopeKey])
+  const placementTarget = libraryOpen ? catalogTarget({
+    open, active: placeSurface, tabs,
+    recentPlanIds: recentPlans.current.scope === openScopeKey ? recentPlans.current.ids : [],
+    views: index?.views ?? [],
+    frames: openSheet ? index?.viewportsBySheet.get(openSheet.id) ?? [] : [],
+  }) : null
+  const placementInPlan = !!placementTarget?.item
+  const placementLabel = placementTarget?.label ?? placeSurface.label
+  const openPlacementTarget = () => {
+    if (!placementTarget?.item) return
+    // Override a saved print-preview preference for this visit only. The live
+    // session can then arm the new part on the destination view's own level.
+    openItem(placementTarget.item, 'model')
+    if (openSheet && placementTarget.item.kind === 'view') setReturnSheet(openSheet.id)
+  }
   const pickPart = (entry: CatalogEntry) => {
     setPlaceType(entry)
     setToolHint(`Click in the view to place ${entry.definition.typeName}. R rotates, Esc stops.`)
@@ -4240,7 +4272,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             levels,
             selectedTypeId: placeType?.typeId ?? null,
             onSelectType: pickPart,
-            onBrowse: studio ? () => setLibraryOpen(true) : undefined,
+            onBrowse: () => browseLibrary('parts'),
             levelId: activeLevel,
             onLevel: setPlaceLevel,
             heightFt: placeHeightFt,
@@ -4423,7 +4455,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
       data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
     >
-      <div className={partPage ? 'hidden' : 'contents'} inert={partPage}>
+      <div className={partEditor ? 'hidden' : 'contents'} inert={!!partEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
       {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
       {hosted || studio ? null : (
@@ -4447,7 +4479,136 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       </WorkspaceBand>
 
       <div className="relative flex min-h-0 flex-1">
-        {studio && <ToolDock openLibrary={() => setLibraryOpen(true)} tabs={ribbonTabs} value={ribbonTab} onValueChange={onRibbonTab} quick={ribbonQuick} />}
+        {studio && <ToolDock libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
+        {libraryOpen && (
+          <PartLibrary
+            section={librarySection}
+            onSectionChange={setLibrarySection}
+            placementLabel={placementLabel}
+            onSaveCopy={entry => {
+              const err = submitWithUndo({
+                type: 'save_part_types',
+                label: 'Save library copy',
+                types: [{ typeId: entry.typeId, definition: entry.definition }],
+              }, 'Save library copy')
+              if (!err) toast.success('Saved to project parts')
+              return err
+            }}
+            entries={catalog}
+            selectedId={placeType?.typeId ?? null}
+            title={openTitle}
+            canEdit={canEdit}
+            usePlan={placementInPlan}
+            firm={firmLibrary.status}
+            retry={() => void firmLibrary.retry()}
+            onClose={() => setLibraryOpen(false)}
+            onNew={() => setPartEditor({ definition: null })}
+            onEdit={editCatalogPart}
+            onPlace={entry => {
+              openPlacementTarget()
+              chooseTool('place')
+              pickPart(entry)
+              setLibraryOpen(false)
+            }}
+          >
+            {librarySection !== 'parts' && model && (() => {
+              const selectedSingle = selection?.kind === 'authored' ? selection.element : null
+              const selectedPart = selectedSingle?.kind === 'part' ? selectedSingle : null
+              const selectedPartTypeEl = selectedPart ? model.elements[selectedPart.typeId] : null
+              const selectedPartType = selectedPartTypeEl?.kind === 'part_type' ? selectedPartTypeEl : null
+              const layerHostKinds = new Set(['wall', 'slab', 'ceiling', 'roof', 'floor'])
+              const hasLayerHost = selectedIds.some((id) => {
+                const el = model.elements[id]
+                return el !== undefined && layerHostKinds.has(el.kind)
+              })
+              return (
+                <AssetLibraryPanel
+                  activeTab={librarySection}
+                  onTabChange={setLibrarySection}
+                  integrated
+                  className="p-3"
+                  hasSelectedPart={selectedPartType !== null}
+                  selectedPartLabel={selectedPartType ? selectedPartType.definition.typeName : null}
+                  hasSelectedElement={selectedIds.length > 0}
+                  selectedElementLabel={selectedSingle ? `${selectedSingle.kind} ${selectedSingle.id}` : selectedIds.length > 0 ? `${selectedIds.length} elements` : null}
+                  hasSelectedLayerHost={hasLayerHost}
+                  disabledReason={!canEdit ? (blockedReason ?? 'Read-only view') : null}
+                  onApplyMaterial={(material) => {
+                    if (!canEdit || selectedIds.length === 0) return
+                    const label = `Apply material ${material.name}`
+                    const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.id': material.id } }, label)
+                    if (err) toast.error(err)
+                    else toast.success(`Applied ${material.name}.`)
+                  }}
+                  onApplyLayerSet={(layerSet) => {
+                    if (!canEdit || selectedIds.length === 0) return
+                    const label = `Apply assembly ${layerSet.name}`
+                    const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set': layerSet.id } }, label)
+                    if (err) toast.error(err)
+                    else toast.success(`Applied ${layerSet.name}.`)
+                  }}
+                  onAttachVisualAsset={(asset) => {
+                    if (!canEdit || !selectedPartType) return
+                    const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
+                    const err = submitWithUndo(
+                      {
+                        type: 'save_part_types',
+                        label,
+                        types: [
+                          {
+                            typeId: selectedPartType.id,
+                            definition: {
+                              ...selectedPartType.definition,
+                              visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
+                            },
+                          },
+                        ],
+                      },
+                      label,
+                    )
+                    if (err) toast.error(err)
+                    else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+                  }}
+                  onScatterAsset={(asset) => {
+                    if (!canEdit) return
+                    const currentSite = site
+                    const prevCtx = currentSite.visualContext ?? {}
+                    const existingGroups = prevCtx.scatterGroups ?? []
+                    const groupId = `scatter-${asset.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`
+                    const ringRadiusMm = 18000
+                    const count = 8
+                    const instances = Array.from({ length: count }, (_, idx) => {
+                      const angle = (idx / count) * Math.PI * 2 + 0.35
+                      return {
+                        x: Math.round(Math.cos(angle) * ringRadiusMm),
+                        y: Math.round(Math.sin(angle) * ringRadiusMm),
+                        rotationDeg: Math.round((idx * 47) % 360),
+                        scale: Number((0.9 + (idx % 3) * 0.12).toFixed(2)),
+                      }
+                    })
+                    const nextGroups = [
+                      ...existingGroups.filter((g) => g.id !== groupId),
+                      { id: groupId, assetId: asset.id, label: asset.name, instances },
+                    ]
+                    const err = submitWithUndo(
+                      {
+                        type: 'set_site_visual_context',
+                        scatterGroups: nextGroups.map((g) => ({
+                          ...g,
+                          instances: [...g.instances],
+                        })),
+                      },
+                      `Scatter ${asset.name} on site`,
+                    )
+                    if (err) toast.error(err)
+                    else toast.success(`Scattered ${count} instances of ${asset.name} on site.`)
+                  }}
+                />
+              )
+            })()}
+          </PartLibrary>
+        )}
+        <div className={libraryOpen ? 'hidden' : 'contents'} inert={libraryOpen}>
         <SurfaceRail {...rail} />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -5598,7 +5759,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </div>
         {studio && <ToolTray tabs={ribbonTabs} value={ribbonTab} title={openTitle} />}
         </div>
+        </div>
       </div>
+      <div className={libraryOpen ? 'hidden' : 'contents'} inert={libraryOpen}>
       <WorkspaceBand settings>
       <div className="flex h-8 shrink-0 items-center border-t bg-(--mutiny-field) px-2 text-xs">
         <ScrollStrip label="view settings" rowClassName="justify-between gap-2 px-1 [&_button]:px-1.5 [&_button]:text-xs [&_button[data-variant=outline]]:border-transparent [&_button[data-variant=outline]]:bg-transparent [&_button[data-variant=outline]]:hover:bg-muted">
@@ -5781,7 +5944,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => setAssetLibraryOpen(true)}
+                    onClick={() => browseLibrary('materials')}
                     data-testid="asset-library-trigger"
                     className="h-7 gap-1 bg-background/95 px-2.5 text-xs shadow-xs"
                     title="Browse curated Visual Assets, PBR Materials, and Layer Assemblies across all trades"
@@ -5797,121 +5960,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       </div>
       </WorkspaceBand>
       </div>
-      {libraryOpen && (
-        <div className={partEditor ? 'hidden' : 'min-h-0 flex-1'}>
-          <PartLibrary
-            entries={catalog}
-            selectedId={placeType?.typeId ?? null}
-            title={openTitle}
-            canEdit={canEdit}
-            usePlan={placementInPlan}
-            firm={firmLibrary.status}
-            retry={() => void firmLibrary.retry()}
-            onClose={() => setLibraryOpen(false)}
-            onNew={() => setPartEditor({ definition: null })}
-            onEdit={editCatalogPart}
-            onPlace={entry => {
-              if (placementInPlan) openItem({ kind: 'model', mode: 'plan' })
-              chooseTool('place')
-              pickPart(entry)
-              setLibraryOpen(false)
-            }}
-          />
-        </div>
-      )}
-      {assetLibraryOpen && model && (() => {
-        const selectedSingle = selection?.kind === 'authored' ? selection.element : null
-        const selectedPart = selectedSingle?.kind === 'part' ? selectedSingle : null
-        const selectedPartTypeEl = selectedPart ? model.elements[selectedPart.typeId] : null
-        const selectedPartType = selectedPartTypeEl?.kind === 'part_type' ? selectedPartTypeEl : null
-        const layerHostKinds = new Set(['wall', 'slab', 'ceiling', 'roof', 'floor'])
-        const hasLayerHost = selectedIds.some((id) => {
-          const el = model.elements[id]
-          return el !== undefined && layerHostKinds.has(el.kind)
-        })
-        return (
-          <AssetLibraryDialog
-            open={assetLibraryOpen}
-            onOpenChange={setAssetLibraryOpen}
-            hasSelectedPart={selectedPartType !== null}
-            selectedPartLabel={selectedPartType ? selectedPartType.definition.typeName : null}
-            hasSelectedElement={selectedIds.length > 0}
-            selectedElementLabel={selectedSingle ? `${selectedSingle.kind} ${selectedSingle.id}` : selectedIds.length > 0 ? `${selectedIds.length} elements` : null}
-            hasSelectedLayerHost={hasLayerHost}
-            disabledReason={!canEdit ? (blockedReason ?? 'Read-only view') : null}
-            onApplyMaterial={(material) => {
-              if (!canEdit || selectedIds.length === 0) return
-              const label = `Apply material ${material.name}`
-              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.id': material.id } }, label)
-              if (err) toast.error(err)
-              else toast.success(`Applied ${material.name}.`)
-            }}
-            onApplyLayerSet={(layerSet) => {
-              if (!canEdit || selectedIds.length === 0) return
-              const label = `Apply assembly ${layerSet.name}`
-              const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.layer_set': layerSet.id } }, label)
-              if (err) toast.error(err)
-              else toast.success(`Applied ${layerSet.name}.`)
-            }}
-            onAttachVisualAsset={(asset) => {
-              if (!canEdit || !selectedPartType) return
-              const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
-              const err = submitWithUndo(
-                {
-                  type: 'save_part_types',
-                  label,
-                  types: [
-                    {
-                      typeId: selectedPartType.id,
-                      definition: {
-                        ...selectedPartType.definition,
-                        visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
-                      },
-                    },
-                  ],
-                },
-                label,
-              )
-              if (err) toast.error(err)
-              else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
-            }}
-            onScatterAsset={(asset) => {
-              if (!canEdit) return
-              const currentSite = site
-              const prevCtx = currentSite.visualContext ?? {}
-              const existingGroups = prevCtx.scatterGroups ?? []
-              const groupId = `scatter-${asset.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`
-              const ringRadiusMm = 18000
-              const count = 8
-              const instances = Array.from({ length: count }, (_, idx) => {
-                const angle = (idx / count) * Math.PI * 2 + 0.35
-                return {
-                  x: Math.round(Math.cos(angle) * ringRadiusMm),
-                  y: Math.round(Math.sin(angle) * ringRadiusMm),
-                  rotationDeg: Math.round((idx * 47) % 360),
-                  scale: Number((0.9 + (idx % 3) * 0.12).toFixed(2)),
-                }
-              })
-              const nextGroups = [
-                ...existingGroups.filter((g) => g.id !== groupId),
-                { id: groupId, assetId: asset.id, label: asset.name, instances },
-              ]
-              const err = submitWithUndo(
-                {
-                  type: 'set_site_visual_context',
-                  scatterGroups: nextGroups.map((g) => ({
-                    ...g,
-                    instances: [...g.instances],
-                  })),
-                },
-                `Scatter ${asset.name} on site`,
-              )
-              if (err) toast.error(err)
-              else toast.success(`Scattered ${count} instances of ${asset.name} on site.`)
-            }}
-          />
-        )
-      })()}
+      </div>
       {membersOpen && host.data.modelMembers && (
         <ManageMembersDialog key={JSON.stringify([membersModelId, userId])} port={host.data.modelMembers} modelId={membersModelId}
           actorId={userId} onClose={() => setMembersOpen(false)} />
@@ -5977,7 +6026,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       {partEditor && (
         <PartEditorWindow
-          backLabel={libraryOpen ? 'Part library' : openTitle}
+          backLabel={libraryOpen ? 'Library' : openTitle}
           initial={partEditor.definition}
           projectDefinition={partEditor.projectDefinition}
           canEdit={canEdit}

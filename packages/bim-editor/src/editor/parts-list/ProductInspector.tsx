@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUpRight, Box, Maximize2, Minimize2, FlipVertical2, RotateCw, RotateCcw, X } from 'lucide-react'
+import { ArrowUpRight, Box, Maximize2, Minimize2, PencilRuler, FlipVertical2, RotateCw, RotateCcw, X } from 'lucide-react'
 import {
   localBounds, materialOf, partGroupName, partTypeIssues, partTypeImportReport, resolveConnectors, resolveGeometry,
   serviceLabel, type ResolvedConnector,
@@ -31,7 +31,9 @@ function referenceUrl(value: unknown) {
   } catch { return null }
 }
 
-export function ProductInspector({ entry, usePlan, canEdit, onPlace, onClose, stage, onExpand }: {
+export function ProductInspector({ entry, usePlan, canEdit, onPlace, onClose, stage, onExpand, placementLabel, onEdit }: {
+  placementLabel?: string
+  onEdit?: (entry: CatalogEntry) => void
   stage: HTMLDivElement | null
   onExpand: () => void
   entry: CatalogEntry
@@ -155,7 +157,11 @@ export function ProductInspector({ entry, usePlan, canEdit, onPlace, onClose, st
         {href && <a href={href} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-medium hover:underline">Manufacturer literature <ArrowUpRight className="size-3.5" /></a>}
         {invalid || !preview || preview.warning ? <div role="alert">{invalid ? 'Choose a service allowance between '+allowance?.min+' and '+allowance?.max+' mm.' : preview?.warning ?? 'Check the part geometry before placing.'}</div> :
           definition !== initial && <p>Placing creates a new size in this project.</p>}
-        <Button className="w-full" disabled={!canEdit || !!invalid || !preview || !!preview.warning} onClick={place}><Box />{usePlan ? 'Place in plan' : 'Place part'}</Button>
+        {placementLabel && <div className="truncate text-muted-foreground" title={placementLabel}>Place in <strong>{placementLabel}</strong></div>}
+        <div className="flex flex-wrap gap-1.5">
+          {onEdit && <Button variant="outline" className="flex-1" onClick={() => onEdit({ ...entry, definition })}><PencilRuler />Edit a copy</Button>}
+          <Button className="flex-1" disabled={!canEdit || !!invalid || !preview || !!preview.warning} onClick={place}><Box />{usePlan ? 'Place in plan' : 'Place part'}</Button>
+        </div>
       </div>
     </section>
   )
