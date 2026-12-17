@@ -141,7 +141,7 @@ export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyRes
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
-import { hasSliceFeature, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { hasSliceFeature, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
@@ -1018,6 +1018,17 @@ function phaseSlug(name: string): string {
   return `phase-${slug || "new"}`;
 }
 
+/** A phase name or position depends on the project's complete phase order, even for one wall. */
+function withPhaseOrder<T>(ctx: ScriptContext, helper: string, read: (model: ModelState) => T): T {
+  return onWorking(ctx, helper, (model) => {
+    const slice = sliceOf(ctx);
+    if (!slice || !sliceHoldsAll(slice, "organization")) {
+      throw new ScriptReadError(`${helper} needs the saved phase order. Include "organization" in reads.kinds along with the elements to check.`);
+    }
+    return read(model);
+  });
+}
+
 /** A live phase by id, else by name (case-insensitive); refused in words, listing the phases, when neither matches. */
 function phaseIdIn(model: ModelState, ref: string): string {
   const org = organizationOf(model);
@@ -1201,7 +1212,10 @@ export const building = {
    */
   createPhase(ctx: ScriptContext, spec: PhaseSpec): string {
     const id = spec.id ?? phaseSlug(spec.name);
-    const after = spec.after === undefined || spec.after === null ? spec.after : onWorking(ctx, "building.createPhase", (model) => phaseIdIn(model, spec.after as string));
+    // The preview counts work in every later phase. Check completeness before staging the edit.
+    const after = onCompleteWorking(ctx, "building.createPhase", (model) =>
+      spec.after === undefined || spec.after === null ? spec.after : phaseIdIn(model, spec.after),
+    );
     ctx.edit({ type: "create_phase", phaseId: id, name: spec.name, ...(after !== undefined ? { after } : {}) });
     const hidden = onWorking(ctx, "building.createPhase", (model) => {
       const org = organizationOf(model);
@@ -1219,7 +1233,7 @@ export const building = {
    * as one set_element_phases edit. A demolition before creation is refused in words.
    */
   setPhases(ctx: ScriptContext, ids: readonly string[], spec: { readonly created?: string; readonly demolished?: string | null }): void {
-    const [created, demolished] = onWorking(ctx, "building.setPhases", (model) => [
+    const [created, demolished] = withPhaseOrder(ctx, "building.setPhases", (model) => [
       spec.created === undefined ? undefined : phaseIdIn(model, spec.created),
       spec.demolished === undefined || spec.demolished === null ? spec.demolished : phaseIdIn(model, spec.demolished),
     ] as const);
@@ -1232,7 +1246,7 @@ export const building = {
    * earlier: not drawn). Ids that aren't organized model elements (views, levels, sheets) are left out. Reads only.
    */
   phaseStatus(ctx: ScriptContext, ids: readonly string[], phase: string): Readonly<Record<string, PhaseStatus | "future" | "gone">> {
-    return onWorking(ctx, "building.phaseStatus", (model) => {
+    return withPhaseOrder(ctx, "building.phaseStatus", (model) => {
       const org = organizationOf(model);
       const at = org.phaseIndex.get(phaseIdIn(model, phase)) ?? 0;
       const out: Record<string, PhaseStatus | "future" | "gone"> = {};
