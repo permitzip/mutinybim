@@ -1,5 +1,6 @@
 'use client'
 
+import { FileCheck2 } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { SheetScene } from '@permitzip/bim-kernel'
@@ -379,7 +380,12 @@ export function PrintedPdfLayer({
   const box: CSSProperties = { left: `${placement.left * 100}%`, top: `${placement.top * 100}%`, width: `${placement.width * 100}%`, height: `${placement.height * 100}%` }
   const status = (
     <div className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status" data-testid="printed-pdf-status">
-      {current && `Printed PDF, Rev ${scene.revision}`}
+      {current && (
+        <span className="flex items-center gap-1.5" title={`Printed PDF, Rev ${scene.revision}`}>
+          <FileCheck2 className="size-4" aria-hidden />
+          <span className="@max-[1280px]/tray:sr-only">{`Printed PDF, Rev ${scene.revision}`}</span>
+        </span>
+      )}
       {failed && <span className="text-danger-600">The printed PDF couldn&apos;t be drawn: {failed} The preview underneath is the same drawing.</span>}
       {!current && !failed && (
         <>

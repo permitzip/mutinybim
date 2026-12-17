@@ -1,5 +1,7 @@
 'use client'
 
+import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
+import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from 'react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
@@ -260,7 +262,7 @@ import { ViewPhaseFields } from './organization/ViewPhaseFields'
 import { Portal } from 'radix-ui'
 import type { EditorFileChrome } from '@permitzip/bim-editor-host'
 import { useEditorHost } from '@permitzip/bim-editor/host'
-import { ScrollStrip, MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
+import { ScrollStrip, useStudioAppearance, MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
 import { SessionChromeStore, useSessionChrome } from './state/session-chrome-store'
 import { partTypeEditBlockedReason } from './parts-list/part-edit'
 
@@ -290,6 +292,10 @@ interface Props {
   userName: string
   userId: string
   initialView: BuildingModelView
+  /** An explicit sheet link takes priority over the last open document. */
+  initialSheetNumber?: string
+  /** Navigation and actions supplied by a standalone web host. */
+  workspaceActions?: ReactElement
   /** The standalone native host can end the current tab's session. */
   onSignOut?: () => void
   /** Open this view (a schedule from the project tree) as soon as the model shows it; a new id opens that one. */
@@ -360,7 +366,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -1621,6 +1627,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setRestoredOpenScope(scopeKey)
     const scope = { projectId, modelId: authorityModelId, userId }
     const savedTabs = (readOpenTabs(scope) ?? []).filter((item) => tabStillThere(item, index))
+    const requested = initialView === 'sheet' && initialSheetNumber ? index.sheets.find(sheet => sheet.number === initialSheetNumber) : null
+    if (requested) {
+      const item = { kind: 'sheet', id: requested.id } as const
+      const next = withOpenedTab(savedTabs, item)
+      tabsRef.current = next
+      setTabs(next)
+      openItem(item)
+      return
+    }
     const saved = readLastOpenItem(scope)
     const session = restoredTabSession(savedTabs, saved !== null && tabStillThere(saved, index) ? saved : null, initialView === 'plan')
     if (!session) return
@@ -1628,7 +1643,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setTabs(session.tabs)
     writeOpenTabs(scope, session.tabs)
     openItem(session.active)
-  }, [index, openViewId, initialView, projectId, authorityModelId, userId, openItem])
+  }, [index, openViewId, initialView, initialSheetNumber, projectId, authorityModelId, userId, openItem])
 
   const closeTab = useCallback(
     (item: OpenItem) => {
@@ -4072,6 +4087,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }
   const ribbonTabs = useStableRibbonTabs(buildingModelRibbon(ribbonInput))
   const ribbonQuick = useStableCommands(buildingModelQuickCommands({ undoLabel: undoState.undo, redoLabel: undoState.redo, undo, redo: () => runUndo('redo'), editBlocked }))
+  const studio = useStudioAppearance()
   const ribbonTrailingId = useId()
   const onRibbonTab = ribbonMemory.pick
   const ribbonTab = ribbonMemory.picked !== null && ribbonTabs.some((t) => t.id === ribbonMemory.picked) ? ribbonMemory.picked : autoTab
@@ -4280,31 +4296,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const documentTabs = <DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} />
 
-  return (
-    <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
-    <div
-      ref={surfaceRef}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
-      data-rail-container=""
-      data-testid="building-model-root"
-      data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
-      data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
-    >
-      {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
-      <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />
-      {hosted ? null : (
-        <RibbonTrailing targetId={ribbonTrailingId}>
-          <div className="flex min-w-0 items-center">
-            <span className="sr-only" data-testid="open-title">
-              {openTitle}
-            </span>
-            {headerStatus}
-          </div>
-        </RibbonTrailing>
-      )}
-      <CodeStudyModelLinkHost projectId={projectId} modelId={model?.modelId ?? null} session={live} />
-      <StaleAnswerNoticesHost store={modelStore} me={questionMe} projectId={projectId} modelId={authorityModelId} />
-      {showBranches ? (
+  const documents = showBranches ? (
         <ModelFromStore store={modelStore}>
           {(shown) => (
             <BranchHeader
@@ -4317,7 +4309,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onPersonChose={personChose}
               onBranchesLoaded={setKnownBranches}
               projectName={projectName}
-              railWidth={railWidth <= SIDE_RAIL_STRIP_PX ? undefined : railWidth}
+              railWidth={studio ? 200 : railWidth <= SIDE_RAIL_STRIP_PX ? undefined : railWidth}
               actions={
                 <>
                   <Button
@@ -4334,7 +4326,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     data-testid="visual-branch-diff-toggle"
                   >
                     <GitCompare className="size-4" aria-hidden />
-                    <span className="hidden md:inline">Compare</span>
+                    <span className="hidden 2xl:inline">Compare</span>
                   </Button>
                   {pendingMergeApprovals.count > 0 ? (
                     <Button
@@ -4345,7 +4337,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       data-testid="merge-approvals-badge"
                     >
                       <ShieldCheck className="size-4" aria-hidden />
-                      <span className="hidden md:inline">Approvals</span>
+                      <span className="hidden 2xl:inline">Approvals</span>
                       <Badge className="ml-1.5 px-1.5 py-0 text-[10px]" variant="default">
                         {pendingMergeApprovals.count}
                       </Badge>
@@ -4366,7 +4358,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       data-testid="agent-proposal-queue-toggle"
                     >
                       <Inbox className="size-4" aria-hidden />
-                      <span className="hidden md:inline">Review queue</span>
+                      <span className="hidden 2xl:inline">Review queue</span>
                       {proposalQueue.pendingCount > 0 ? (
                         <Badge className="ml-1.5 px-1.5 py-0 text-[10px]" variant="default">
                           {proposalQueue.pendingCount}
@@ -4400,15 +4392,50 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
         </ModelFromStore>
       ) : (
-        <div className="flex min-w-0 items-center border-b border-border bg-(--mutiny-panel)">
-          <div className="shrink-0 border-r border-border" style={{ width: railWidth }} />
+        <div className={studio ? "flex h-12 min-w-0 items-center" : "flex min-w-0 items-center border-b border-border bg-(--mutiny-panel)"}>
+          <div className="max-w-[35%] shrink-0 truncate border-r border-border px-3 text-[13px] font-semibold" style={{ width: studio ? 176 : railWidth }}>{(studio || railWidth > SIDE_RAIL_STRIP_PX) && projectName}</div>
           {documentTabs}
         </div>
-      )}
+      )
 
-      <div className="flex min-h-0 flex-1">
+  return (
+    <WorkspaceProvider enabled={!!studio}>
+    <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
+    <div
+      ref={surfaceRef}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+      data-rail-container=""
+      data-testid="building-model-root"
+      data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
+      data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
+    >
+      {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
+      {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
+      {hosted || studio ? null : (
+        <RibbonTrailing targetId={ribbonTrailingId}>
+          <div className="flex min-w-0 items-center">
+            <span className="sr-only" data-testid="open-title">
+              {openTitle}
+            </span>
+            {headerStatus}
+          </div>
+        </RibbonTrailing>
+      )}
+      <CodeStudyModelLinkHost projectId={projectId} modelId={model?.modelId ?? null} session={live} />
+      <StaleAnswerNoticesHost store={modelStore} me={questionMe} projectId={projectId} modelId={authorityModelId} />
+      <WorkspaceBand>
+        {studio ? (
+          <ProjectBar status={hosted ? null : <><span className="sr-only" data-testid="open-title">{openTitle}</span>{headerStatus}</>} actions={workspaceActions}>
+            {documents}
+          </ProjectBar>
+        ) : documents}
+      </WorkspaceBand>
+
+      <div className="relative flex min-h-0 flex-1">
+        {studio && <ToolDock tabs={ribbonTabs} value={ribbonTab} onValueChange={onRibbonTab} quick={ribbonQuick} />}
         <SurfaceRail {...rail} />
 
+        <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative min-w-0 flex-1 bg-muted/40">
           <div
             ref={canvasRef}
@@ -5554,8 +5581,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </ModelFromStore>
           )}
         </div>
+        {studio && <ToolTray tabs={ribbonTabs} value={ribbonTab} title={openTitle} />}
+        </div>
       </div>
-      <div className="flex h-9 shrink-0 items-center border-t bg-(--mutiny-field) px-2 text-xs">
+      <WorkspaceBand settings>
+      <div className="flex h-8 shrink-0 items-center border-t bg-(--mutiny-field) px-2 text-xs">
         <ScrollStrip label="view settings" rowClassName="justify-between gap-2 px-1 [&_button]:px-1.5 [&_button]:text-xs [&_button[data-variant=outline]]:border-transparent [&_button[data-variant=outline]]:bg-transparent [&_button[data-variant=outline]]:hover:bg-muted">
           <ModelFromStore store={modelStore} zones={ORGANIZATION_ZONES}>
             {(shown) => <OrganizationStatusBar model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onRefused={(message) => toast.error(message)} />}
@@ -5750,6 +5780,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
         </ScrollStrip>
       </div>
+      </WorkspaceBand>
       {assetLibraryOpen && model && (() => {
         const selectedSingle = selection?.kind === 'authored' ? selection.element : null
         const selectedPart = selectedSingle?.kind === 'part' ? selectedSingle : null
@@ -6210,6 +6241,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
     </div>
     </LayoutPrefsProviderFrom>
+    </WorkspaceProvider>
   )
 }
 

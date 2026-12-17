@@ -116,8 +116,8 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
 
   return (
     <div className="flex shrink-0 flex-col border-b border-border bg-(--mutiny-panel)" data-testid="building-model-branches">
-      <div className="flex h-10 min-w-0 items-center">
-        <div className="flex h-full max-w-[30%] shrink-0 items-center justify-between gap-1 border-r border-border px-2" style={railWidth === undefined ? undefined : { width: railWidth }}>
+      <div className="flex h-12 min-w-0 items-center">
+        <div className="flex h-full max-w-[30%] shrink-0 items-center justify-between gap-1 border-r border-border px-2 max-sm:max-w-12 max-sm:px-0" style={railWidth === undefined ? undefined : { width: railWidth }}>
           {railWidth && projectName ? <span className="hidden min-w-0 truncate pl-2 text-[13px] font-semibold sm:block" title={projectName}>{projectName}</span> : null}
           <BranchPicker
             current={current}
@@ -132,7 +132,7 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
           />
         </div>
         {children}
-        {actions ? <div className="ml-auto flex shrink-0 items-center gap-1 px-2">{actions}</div> : null}
+        {actions ? <div className="ml-auto flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-x-auto px-2 max-sm:max-w-[40%] max-sm:gap-0 max-sm:px-0 [scrollbar-width:none]">{actions}</div> : null}
       </div>
       {current ? (
         <div className="border-t border-border px-3 py-1.5">

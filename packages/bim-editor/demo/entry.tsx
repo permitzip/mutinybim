@@ -7,7 +7,7 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
-import { MutinyThemeProvider, useMutinyPortalContainer, type MutinyThemeOverrides } from '@permitzip/bim-ui'
+import { MutinyThemeProvider, useMutinyPortalContainer } from '@permitzip/bim-ui'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
 import { createLocalEditorHost } from '@permitzip/bim-editor/host/local'
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
@@ -23,10 +23,6 @@ import { createDemoReferenceUnderlays } from './quantity-reference'
 import { registerOptInAddOns } from './opt-in-addons'
 
 registerOptInAddOns()
-
-const THEME: MutinyThemeOverrides = {
-  brand: { logoUrl: '/assets/bim-ui/mutiny-logo.png', iconUrl: '/assets/bim-ui/mutiny-icon.svg' },
-}
 
 const callback = readNativeCallback()
 const userName = new URLSearchParams(location.search).get('name') ?? 'You'
@@ -65,7 +61,7 @@ const root = createRoot(mount)
 function renderFrame(content: ReactNode) {
   root.render(
     <StrictMode>
-      <MutinyThemeProvider presentation="standalone" theme={THEME} hostVars={mutinyToShadcnVars} applyToDocument className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-(--mutiny-surface)" data-testid="mutiny-root">
+      <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny" hostVars={mutinyToShadcnVars} applyToDocument className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-(--mutiny-surface)" data-testid="mutiny-root">
         <TooltipProvider><Overlays>{content}</Overlays></TooltipProvider>
         <Toaster />
       </MutinyThemeProvider>
@@ -104,7 +100,7 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
   } : undefined
   renderFrame(
     <EditorHostProvider host={host}>
-      <BuildingModelSurface projectId={projectId} projectName={external?.requireWriteGrant ? projectId : 'Local demo'} projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'} userId={userId} userName={displayName} initialView={initialView} onSignOut={signOut} />
+      <BuildingModelSurface projectId={projectId} projectName={external?.requireWriteGrant ? projectId : 'Local demo'} projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'} userId={userId} userName={displayName} initialView={initialView} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined} onSignOut={signOut} />
     </EditorHostProvider>
   )
   void firmParts?.recoverPending((ok, message) => ok ? host.notify.success(message) : host.notify.error(message))
