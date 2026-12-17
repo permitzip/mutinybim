@@ -558,6 +558,75 @@ export default defineScript({
 });
 ```
 
+## Vent dead leg trim
+
+Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
+
+Run it: `npm run example -- vent-dead-leg-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-dead-leg-trim.ts`](../../packages/bim-script/examples/vent-dead-leg-trim.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Trim a capped dead leg below a vent's header tee, and raise the vent
+ * through the roof, along the riser's own axis.
+ *
+ * A 3 in. PVC vent-through-roof (VTR) riser has a header tee partway up it.
+ * Below the tee the riser runs on as a capped dead leg with no drain stack
+ * beneath it. A vent has to drain back by gravity (IPC 905.2), so the leg
+ * comes out: `routes.trimExtend` with `mode: "axis"` and `toFitting` trims
+ * the riser back to the tee, removes the leg's cap, and turns the tee into
+ * the elbow the header and the riser now need, in one undo step. Then the
+ * same call with `toHeight` extends the top so the terminal stands 12 in.
+ * above the roof.
+ *
+ * When no elbow fits (a smaller header, say), the tee stays and the riser
+ * is capped just below it; `closeWith: "cap"` asks for that outright and
+ * `closeWith: "elbow"` refuses with the reason instead.
+ *
+ * The script draws its own synthetic riser first (outside the building in
+ * the Showcase demo), so it runs on any model. To trim a riser already in
+ * your model, keep only the `routes.trimExtend` calls and give `primaryId`
+ * the riser piece's id and `toFitting` the tee's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-dead-leg-trim`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the demo base (12 in. over a 16 ft reference roof)", default: units.ft(17) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the run above or below the header tee.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(240000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("vtr-vent"), kind: "vent" as const, name: "VTR dead leg exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(3), "pvc") };
+
+    // The riser as found: from 16 ft down to a capped foot at 6 ft, with the header tee at 10 ft.
+    const riser = routes.along(ctx, { ...base, id: "demo-vtr-riser", height: units.ft(16), points: [{ ...at(0, 0), height: units.ft(16) }, { ...at(0, 0), height: units.ft(6) }], capEnd: true });
+    routes.branch(ctx, { ...base, id: "demo-vtr-header", trunk: riser.segment(1), height: units.ft(10), points: [at(0, 0), at(12, 0)] });
+    const piece = riser.segment(1);
+    const tee = (Reflect.get(ctx.model.get(piece), "branches") as readonly string[])[0];
+    if (!tee) throw new Error("The header tee is missing.");
+
+    // Trim the dead leg back to the tee: the leg and its cap go, the tee becomes an elbow.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, toFitting: tee, id: "demo-vtr-trim" });
+    // Raise the terminal to 12 in. above the 16 ft reference roof (the top is the riser's open end).
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, end: "top", toHeight: v.terminal, id: "demo-vtr-raise" });
+
+    ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
+    ctx.label("Trim the VTR's dead leg back to its header tee (now an elbow) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
 ## Pipe plan offset
 
 Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
@@ -5166,7 +5235,7 @@ export default defineScript({
 });
 ```
 
-## Export 3D
+## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
 
@@ -6085,6 +6154,83 @@ export default defineScript({
     ctx.report("The rules and their settings", checks.rules(ctx, { ids: ["struct.member_clash", "struct.bearing_length"] })
       .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`) })));
     ctx.label("Check precast bearing and member clashes");
+  },
+});
+```
+
+## Parking ramp
+
+Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.
+
+Run it: `npm run example -- parking-ramp`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parking-ramp.ts`](../../packages/bim-script/examples/parking-ramp.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A precast parking ramp bay: four 12 ft double tees, 59.5 ft long, sloping
+ * 5% from Level 1, two spandrel beams that follow them, and a 3 in topping
+ * that slopes with them. Reads the topping's height back mid-ramp and the
+ * members' sloped lengths, then shows a floor too steep to be one refused
+ * in words.
+ *
+ * Run locally with `npm run example -- parking-ramp`.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, inch } = { ft: units.ft, inch: units.in };
+const RAMP_FT = 59.5;
+const PITCH = 0.05;
+const RISE_FT = RAMP_FT * PITCH;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "beam"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+    // The double tees run up the ramp (east): each top starts on Level 1 and ends 2.975 ft higher.
+    for (let i = 0; i < 4; i++) {
+      const y = 6 + 12 * i;
+      building.beam(ctx, {
+        id: `pr-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
+        startOffset: ft(0), endOffset: ft(RISE_FT), mark: `DT-R${i + 1}`,
+      });
+    }
+    // Spandrels along both edges follow the same slope, 3 ft above the tees' tops.
+    for (const [side, y] of [["S", -0.33], ["N", 48.33]] as const) {
+      building.beam(ctx, {
+        id: `pr-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
+        startOffset: ft(3), endOffset: ft(3 + RISE_FT), mark: `SP-${side}`,
+      });
+    }
+    // The topping: 3 in over the tees along its low (west) edge, rising 5% toward east (0°).
+    building.floor(ctx, {
+      id: "pr-topping", level, thickness: inch(3), baseOffset: inch(3),
+      points: [p(0, 0), p(RAMP_FT, 0), p(RAMP_FT, 48), p(0, 48)],
+      slope: { directionDeg: 0, pitch: PITCH }, mark: "RAMP TOPPING",
+    });
+
+    // Mid-ramp (30 ft up), the topping's top is 3 in + 1.5 ft above Level 1: 533 mm.
+    const mid = building.surfacesAt(ctx, { at: p(30, 6), level, elevation: ft(6) });
+    ctx.report("Topping top, 30 ft up the ramp", {
+      slab: mid.floor?.source.kind === "slab" ? mid.floor.source.id : null,
+      topMm: mid.floor ? Math.round(mid.floor.elevationMm) : null,
+      expectedMm: Math.round(units.in_(inch(3), "mm") + units.in_(ft(30 * PITCH), "mm")),
+    });
+
+    // A sloped beam is measured along its slope: 59.574 ft, not its 59.5 ft plan length.
+    const lines = cost.takeoff(ctx).filter((l) => l.measure.key === "qto.length" || l.measure.key === "qto.area_surface");
+    ctx.report("Sloped quantities", lines.map((l) => ({ group: l.group, measure: l.measure.key, value: Math.round(l.value * 1000) / 1000, unit: l.measure.unit, elements: l.elementCount })));
+
+    // A floor steeper than 45° isn't a floor: the kit says so instead of drawing it.
+    try {
+      building.floor(ctx, { level, thickness: inch(3), points: [p(70, 0), p(80, 0), p(80, 10), p(70, 10)], slope: { directionDeg: 0, pitch: 5 } });
+    } catch (err) {
+      ctx.report("Refused", { reason: err instanceof Error ? err.message : String(err) });
+    }
+    ctx.label("Draw a sloped precast parking ramp");
   },
 });
 ```

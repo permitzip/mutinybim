@@ -364,13 +364,20 @@ describe("createShowcaseDemoModel", () => {
     const scale = view?.kind === "view" ? view.props?.scale : undefined;
     if (!cut || !scale) throw new Error("the Showcase has no partial section");
     const cutOnPaper = Math.hypot(cut.end.x - cut.start.x, cut.end.y - cut.start.y) / scale;
-    // The Level 1 slab, the Level 2 slab and the west roof deck all lie under the whole cut line.
-    const fullWidthCuts = buildViewScene(model, "view-sec-partial-west").scene.primitives.filter((p) => {
-      if (p.kind !== "fill" || p.grey <= 0 || p.grey >= 1) return false;
+    // The Level 1 slab and the west roof deck lie under the whole cut line. The cut ends inside the Level 2 stair
+    // opening, so the Level 2 slab is cut from the start of the line to the opening's edge and no floor is drawn across the hole.
+    const l2 = model.elements["slab-l2-main"];
+    const stairHole = l2?.kind === "slab" && l2.placement?.kind === "area" ? l2.placement.holes?.find((h) => h.some((q) => q.x > cut.start.x && q.x < cut.end.x) && Math.min(...h.map((q) => q.y)) < cut.start.y && Math.max(...h.map((q) => q.y)) > cut.start.y && h.length === 4) : undefined;
+    if (!stairHole) throw new Error("the Showcase's Level 2 stair opening no longer crosses the partial section");
+    const toOpeningOnPaper = (Math.min(...stairHole.map((q) => q.x)) - cut.start.x) / scale;
+    const widths = buildViewScene(model, "view-sec-partial-west").scene.primitives.flatMap((p) => {
+      if (p.kind !== "fill" || p.grey <= 0 || p.grey >= 1) return [];
       const xs = p.points.map((q) => q.x);
-      return Math.abs(Math.max(...xs) - Math.min(...xs) - cutOnPaper) < 0.5;
+      return [Math.max(...xs) - Math.min(...xs)];
     });
-    expect(fullWidthCuts.length).toBeGreaterThanOrEqual(3);
+    expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5).length).toBeGreaterThanOrEqual(2);
+    expect(widths.filter((w) => Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(1);
+    expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5 || Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(3);
     expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
@@ -772,6 +779,7 @@ describe("createShowcaseDemoModel", () => {
       "P-103",
       "P-104",
       "P-105",
+      "P-106",
       "P-501",
       "Q-001",
       "Q-005",
@@ -780,6 +788,7 @@ describe("createShowcaseDemoModel", () => {
       "S-102",
       "S-151",
       "S-201",
+      "S-202",
       "S-301",
       "S-601",
     ]);
@@ -1083,12 +1092,18 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
+    // The campus frame bears on columns everywhere. The S-202 ramp (#1208) shows sloped framing only: its supports aren't modeled, and the walk says so.
     // S-601's precast bay (#1226) is left out: the load path doesn't yet follow a tee onto a girder's ledge (#1214),
     // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
     const bay = new Set<string>(Object.values(SHOWCASE_PRECAST_BAY_IDS).flat());
     const marks = ["IT-1", "IT-2", "DT-1", "DT-2", "PC-1", "PC-2", "PC-3", "PC-4", "PF-1", "PF-2", "PF-3", "PF-4"];
-    expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId))).toEqual([]);
-    expect(lp.problems.filter((p) => !marks.some((m) => p.includes(m)))).toEqual([]);
+    const unsupported = lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId));
+    expect(unsupported.filter((u) => !u.beamId.startsWith("ramp-"))).toEqual([]);
+    expect(new Set(unsupported.map((u) => u.beamId))).toEqual(new Set(["ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"]));
+    // Precast members have no steel catalogue section, so the walk names the ramp's four and counts no self-weight for them.
+    const problems = lp.problems.filter((p) => !marks.some((m) => p.includes(m)));
+    expect(problems.filter((p) => !/^(DT-R\d|SP-[SN])'s section/.test(p))).toEqual([]);
+    expect(problems).toHaveLength(4);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(48);
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(39);
