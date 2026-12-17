@@ -7,7 +7,7 @@
  * is computed from the model by the kernel's sightline test, so it reads the
  * same as `sightlines.study` would from a script.
  */
-import { buildSheetSceneFor, sceneToSvg, sightlineVisibility, SIGHTLINE_EYE_HEIGHT_MM, storedViewportOverhangs } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, sightlineVisibility, SIGHTLINE_EYE_HEIGHT_MM, storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
 const FT = 304.8;
@@ -32,6 +32,7 @@ describe("Showcase A-1090: line-of-sight study", () => {
     const viewports = Object.values(model.elements).filter((e) => e.kind === "viewport" && e.sheetId === sheetId).map((e) => e.id).sort();
     expect(viewports).toEqual(["vp-a1090-table", "vp-a1090-vp1-eye", "vp-a1090-vp1-section", "vp-a1090-vp2-eye", "vp-a1090-vp2-section"]);
     expect(storedViewportOverhangs(model, viewports)).toEqual([]);
+    expect(sheetProof(model, sheetId).findings).toEqual([]);
     expect(model.elements["view-a1090-vp1-eye"]).toMatchObject({ kind: "view", viewType: "three_d", props: { projection: "perspective" } });
     const rows = (model.elements["view-a1090-sightline-table"] as { props?: { scheduleV2?: { source?: { rows?: Array<Record<string, string>> } } } }).props?.scheduleV2?.source?.rows ?? [];
     expect(rows.find((r) => r.viewpoint === "VP-1 Sidewalk" && r.target === "RTU-1")).toMatchObject({ verdict: "HIDDEN", screen: "Wall, 15'-0\"" });

@@ -1,11 +1,12 @@
 import { layoutResolved, resolveNote } from "./annotation/text-note";
 import type { Command } from "./commands";
 import { lengthText, type UnitSystem } from "./display-units";
-import { elementSolid, planPointsOf, type Piece } from "./drawing/solids";
+import { elementSolid, type Piece } from "./drawing/solids";
 import { levelOf } from "./fields/providers/level-room";
 import { segmentSpansInOutline } from "./geometry";
 import { viewFloorMm } from "./levels";
 import { resolveElementMaterial } from "./materials";
+import { displayResolver, organizationOf } from "./organization/model";
 import { slabTop } from "./placement/slab-top";
 import type { RunPoint } from "./routing/types";
 import { materialVisibleTransmittance, rayIntersectsAabb, spatialOcclusionOf } from "./spatial-occlusion";
@@ -24,7 +25,8 @@ import { boxFromAabb, elementsAabb, type Aabb3, type Point3 } from "./view3d";
  * (never its underside): a grid of points per face, points along each side
  * face's top edge and the critical point (below). A segment from the eye to
  * each point is tested against every occluder's solid. The bounding box is
- * never smaller than the body, so the sampling errs toward "visible".
+ * an envelope. A clear sample may miss the actual body and small gaps can
+ * fall between samples. This is a study, not proof of continuous coverage.
  * See-through elements never occlude: openings, glazed walls (the same
  * transmittance the shared occlusion index reads) and anything whose material
  * transmits light.
@@ -101,14 +103,16 @@ export interface SightlineTargetResult {
 }
 
 export interface SightlineReport {
+  /** The phase used for both the completed model and its saved views. */
+  readonly phaseId: string;
   readonly eye: Point3;
   readonly groundMm: number;
   /** One per target that has a body, in the order asked. */
   readonly targets: readonly SightlineTargetResult[];
   /** Targets with no body to sample (not found, deleted, or annotation only). */
   readonly unmeasured: readonly string[];
-  /** Worst case over the targets: visible if any is visible, else partly visible if any is, else hidden. */
-  readonly verdict: SightlineVerdict;
+  /** A missing target prevents a positive screening claim. */
+  readonly verdict: SightlineVerdict | "unmeasured";
   /** Elements tested as occluders between the eye and the targets. */
   readonly occludersTested: number;
   /** Segments tested (samples over all targets). */
@@ -308,26 +312,10 @@ function planBoxes(model: ModelState): readonly PlanBox[] {
   const out: PlanBox[] = [];
   for (const el of Object.values(model.elements)) {
     if (NEVER_OCCLUDE.has(el.kind) || isDeleted(el)) continue;
-    const pts = planPointsOf(el);
-    if (pts.length === 0) {
-      // No plan points to reject on: measure the body itself.
-      const occ = occluderOf(model, el.id);
-      if (occ) out.push({ id: el.id, minX: occ.min.x, minY: occ.min.y, maxX: occ.max.x, maxY: occ.max.y });
-      continue;
-    }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const q of pts) {
-      if (q.x < minX) minX = q.x;
-      if (q.y < minY) minY = q.y;
-      if (q.x > maxX) maxX = q.x;
-      if (q.y > maxY) maxY = q.y;
-    }
-    // Plan points are a wall's centre line or a part's insertion point: pad for thickness and size.
-    const pad = 3000;
-    out.push({ id: el.id, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad });
+    // Insertion points and path endpoints cannot bound wide parts or curved
+    // routes. Keep just the extents here and build ray geometry on demand.
+    const box = el.kind === "slab" ? occluderOf(model, el.id) : elementsAabb(model, [el.id], { solidOnly: true });
+    if (box) out.push({ id: el.id, minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y });
   }
   PLAN_CACHE.set(model.elements, out);
   return out;
@@ -601,26 +589,32 @@ function occluderLabel(model: ModelState, id: string): string {
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const round3 = (q: Point3): Point3 => ({ x: round1(q.x), y: round1(q.y), z: round1(q.z) });
 
-function worst(verdicts: readonly SightlineVerdict[]): SightlineVerdict {
+const COMPLETE = "pf-complete";
+
+function worst(verdicts: readonly SightlineVerdict[], incomplete: boolean): SightlineReport["verdict"] {
   if (verdicts.includes("visible")) return "visible";
   if (verdicts.includes("partly_visible")) return "partly_visible";
-  return "hidden";
+  return incomplete || !verdicts.length ? "unmeasured" : "hidden";
 }
 
 /**
  * Line of sight from `query.eye` to each target. Reads the model only.
- * Occluders are every element with a body whose plan bounds meet the plan
+ * Occluders come from the completed active phase, using the same visibility
+ * as the saved study views. Their plan bounds must meet the plan
  * bounds of the eye and the targets (or exactly `query.occluders`), less the
  * targets, `query.ignore` and see-through elements.
  */
 export function sightlineVisibility(model: ModelState, query: SightlineQuery): SightlineReport {
   const eye = query.eye;
+  const phaseId = organizationOf(model).activePhaseId;
+  const display = displayResolver(model, { phaseId, phaseFilterId: COMPLETE });
   const groundMm = query.groundMm ?? eye.z - SIGHTLINE_EYE_HEIGHT_MM;
   const n = Math.max(1, Math.min(SIGHTLINE_SAMPLES_MAX, Math.round(query.samplesPerSide ?? SIGHTLINE_SAMPLES_DEFAULT)));
   const boxes: Array<{ id: string; box: Aabb3 }> = [];
   const unmeasured: string[] = [];
   for (const id of query.targets) {
-    const box = elementsAabb(model, [id]);
+    const el = model.elements[id];
+    const box = el && display(el).visible ? elementsAabb(model, [id], { solidOnly: true }) : null;
     if (box) boxes.push({ id, box });
     else unmeasured.push(id);
   }
@@ -641,7 +635,7 @@ export function sightlineVisibility(model: ModelState, query: SightlineQuery): S
   for (const id of candidates) {
     if (skip.has(id) || clear.has(id)) continue;
     const el = model.elements[id];
-    if (!el || isDeleted(el) || NEVER_OCCLUDE.has(el.kind) || transmits(model, el)) continue;
+    if (!el || isDeleted(el) || NEVER_OCCLUDE.has(el.kind) || !display(el).visible || transmits(model, el)) continue;
     const occ = occluderOf(model, id);
     if (!occ || occ.max.x < minX || occ.min.x > maxX || occ.max.y < minY || occ.min.y > maxY) continue;
     occluders.push(occ);
@@ -671,11 +665,12 @@ export function sightlineVisibility(model: ModelState, query: SightlineQuery): S
     });
   }
   return {
+    phaseId,
     eye: round3(eye),
     groundMm: round1(groundMm),
     targets,
     unmeasured,
-    verdict: worst(targets.map((t) => t.verdict)),
+    verdict: worst(targets.map((t) => t.verdict), unmeasured.length > 0),
     occludersTested: occluders.length,
     rays,
   };
@@ -720,7 +715,7 @@ export interface SightlineViewSpec {
  * stays in the view while the rest of the model is cut away (a printed 3D
  * view draws from the camera's direction, as wide as the box across it).
  */
-export function sightlineViewCommand(report: SightlineReport, target: SightlineTargetResult, spec: SightlineViewSpec): Command {
+export function sightlineViewCommands(report: SightlineReport, target: SightlineTargetResult, spec: SightlineViewSpec): Command[] {
   const eye = report.eye;
   const box = target.box;
   const aim = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 };
@@ -734,14 +729,14 @@ export function sightlineViewCommand(report: SightlineReport, target: SightlineT
   const centre = { x: eye.x + (dir.x * far) / 2, y: eye.y + (dir.y * far) / 2, z: (zMin + zMax) / 2 };
   const half = { x: far / 2, y: side, z: (zMax - zMin) / 2 };
   const rotationDeg = Math.round(((Math.atan2(dir.y, dir.x) * 180) / Math.PI) * 1000) / 1000;
-  return {
+  return [{
     type: "create_3d_view",
     viewId: spec.viewId,
     name: spec.name,
     camera: { eye, target: round3(aim), up: { x: 0, y: 0, z: 1 }, fovDeg: spec.fovDeg ?? 50, orthoHeightMm: round1(zMax - zMin) },
     projection: "perspective",
     cropBox: boxFromAabb({ min: { x: centre.x - half.x, y: centre.y - half.y, z: centre.z - half.z }, max: { x: centre.x + half.x, y: centre.y + half.y, z: centre.z + half.z } }, rotationDeg),
-  };
+  }, { type: "set_view_properties", viewId: spec.viewId, props: { phaseId: report.phaseId, phaseFilterId: COMPLETE } }];
 }
 
 export interface SightlineSectionSpec {
@@ -792,7 +787,10 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
   const scale = spec.scale ?? SECTION_SCALES.find((s) => (back + far + past(s)) / s <= SECTION_PAPER_MM.width && (top + over(s) - ground + below) / s <= SECTION_PAPER_MM.height) ?? 768;
   const beyond = far - reach + past(scale);
   const start = { x: eye.x - dir.x * back, y: eye.y - dir.y * back };
-  const end = { x: c.target.x + dir.x * beyond, y: c.target.y + dir.y * beyond };
+  // The crop includes paper room for labels. Keep the model cut local so
+  // a smaller print scale does not pull distant geometry into that margin.
+  const cutBeyond = far - reach + 6 * FT_MM;
+  const end = { x: c.target.x + dir.x * cutBeyond, y: c.target.y + dir.y * cutBeyond };
   const leftReach = Math.max(0, ...across);
   const rightReach = Math.max(0, ...across.map((a) => -a));
   const direction: 1 | -1 = leftReach >= rightReach ? 1 : -1;
@@ -864,6 +862,8 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
       crop: { min: { ...crop.min }, max: { ...crop.max } },
       props: {
         scale,
+        phaseId: report.phaseId,
+        phaseFilterId: COMPLETE,
         ...(spec.level ? { level: spec.level } : {}),
         ...(spec.discipline ? { discipline: spec.discipline } : {}),
         section: { start: { x: round1(start.x), y: round1(start.y) }, end: { x: round1(end.x), y: round1(end.y) }, direction, depthMm: round1(depthMm) },
@@ -936,7 +936,7 @@ export function sightlineTableCommand(viewId: string, name: string, rows: readon
         itemize: true,
         presentation: { kind: "list" },
         display: { textSizeMm: 2.2, emptyText: "—" },
-        footerNotes: ["Seen: sample points on the faces turned to the eye with a clear line to it.", "At element top: the clear line over the screen, above (screened) or below (exposed) the top."],
+        footerNotes: ["Seen: clear samples on the target box. Small gaps may escape sampling. Recheck after edits.", "At element top: the clear line over the screen, above (screened) or below (exposed) the top."],
       },
     },
   };

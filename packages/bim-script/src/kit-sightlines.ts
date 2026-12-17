@@ -3,7 +3,7 @@ import {
   sightlineClearanceText,
   sightlineSectionCommands,
   sightlineTableCommand,
-  sightlineViewCommand,
+  sightlineViewCommands,
   sightlineVisibility,
   unitSystemOf,
   type BimElement,
@@ -183,7 +183,7 @@ function targetIds(model: ModelState, spec: SightlineTargetsSpec): string[] {
     if (!isLive(model.elements[id])) throw new ScriptRunError(`No element "${id}" to test. Check the id, or name the target by mark or category.`);
     out.add(id);
   }
-  const els = Object.values(model.elements).filter(isLive);
+  const els = spec.marks?.length || spec.category !== undefined || spec.system !== undefined ? Object.values(model.elements).filter(isLive) : [];
   for (const mark of spec.marks ?? []) {
     const hits = els.filter((e) => markOf(e) === mark).map((e) => e.id);
     if (hits.length === 0) throw new ScriptRunError(`No element is marked "${mark}".`);
@@ -216,7 +216,7 @@ function targetIds(model: ModelState, spec: SightlineTargetsSpec): string[] {
     for (const r of runs) {
       if (!systemIds.has(r.systemId) || r.kind !== "run_segment") continue;
       for (const link of [r.links.start, r.links.end]) {
-        if (link && model.elements[link.elementId]?.kind === "part" && !out.has(link.elementId)) {
+        if (link && model.elements[link.elementId]?.kind === "part") {
           out.add(link.elementId);
           found++;
         }
@@ -302,6 +302,9 @@ export const sightlines = {
       const targets = targetIds(model, spec.targets);
       return spec.viewpoints.map((viewpoint) => visibilityOn(model, { ...spec, viewpoint }, targets));
     }, NEEDS_ALL("sightlines.study"));
+    for (const r of viewpoints) {
+      if (r.unmeasured.length) throw new ScriptRunError(`Cannot draw a complete study. Check the phase, visibility and geometry of ${r.unmeasured.join(", ")}.`);
+    }
     const rows = rowsOf(viewpoints);
     const summary: Record<SightlineVerdict, number> = { hidden: 0, partly_visible: 0, visible: 0 };
     for (const row of rows) summary[row.verdict]++;
@@ -314,7 +317,7 @@ export const sightlines = {
     if (spec.fovDeg !== undefined && !(spec.fovDeg >= 5 && spec.fovDeg <= 120)) throw new ScriptRunError(`Lens angle (${spec.fovDeg}°) must be between 5° and 120°.`);
     return spec.study.viewpoints.map((r) => {
       const viewId = ctx.id("sightline-view");
-      ctx.edit(sightlineViewCommand(r, pickTarget(r, spec.target), { viewId, name: `${r.viewpoint}${spec.nameSuffix ?? " eye level"}`, ...(spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}) }));
+      for (const cmd of sightlineViewCommands(r, pickTarget(r, spec.target), { viewId, name: `${r.viewpoint}${spec.nameSuffix ?? " eye level"}`, ...(spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}) })) ctx.edit(cmd);
       return viewId;
     });
   },

@@ -3,7 +3,7 @@ import {
   SIGHTLINE_EYE_HEIGHT_MM,
   sightlineSectionCommands,
   sightlineTableCommand,
-  sightlineViewCommand,
+  sightlineViewCommands,
   sightlineVisibility,
   type Command,
   type ModelState,
@@ -52,7 +52,7 @@ export function showcaseSightlines(model: ModelState): Command[] {
   for (const { name, key, sectionScale, report } of reports) {
     const unit = report.targets.find((t) => t.id === "rtu-1");
     if (!unit) continue;
-    cmds.push(sightlineViewCommand(report, unit, { viewId: `view-a1090-${key}-eye`, name: `${name} eye level` }));
+    cmds.push(...sightlineViewCommands(report, unit, { viewId: `view-a1090-${key}-eye`, name: `${name} eye level` }));
     cmds.push(...sightlineSectionCommands(report, unit, { viewId: `view-a1090-${key}-section`, name: `${name} sightline to RTU-1`, scale: sectionScale, label: name.split(" ")[0], targetLabel: "RTU-1", discipline: "architecture" }));
     for (const t of report.targets) rows.push({ viewpoint: name, target: label(t.id), result: t, groundMm: report.groundMm });
   }
@@ -63,7 +63,7 @@ export function showcaseSightlines(model: ModelState): Command[] {
       type: "create_text_note", itemId: "note-a1090-sightlines", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "ROOFTOP EQUIPMENT SCREENING: EYE 5'-6\" ABOVE GRADE ON THE STREET SOUTH OF THE BUILDING", bold: true }] },
-        { runs: [{ text: "Each element is sampled on its faces turned toward the eye; a sample is seen when no solid stands on the line to it. The section cuts along the line from the eye to the element's near top and dimensions it against the lowest clear line over the screen. Computed by sightlines.study." }] },
+        { runs: [{ text: "Read the section and table for each sightline. Printed 3D views show orthographic context. Open the saved views for eye-level perspective. The study samples target boxes in the completed phase. Recheck after edits." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-a1090-vp1-section", sheetId: SHEET, viewId: "view-a1090-vp1-section", center: { x: 122, y: 84 } },

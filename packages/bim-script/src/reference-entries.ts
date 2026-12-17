@@ -4263,7 +4263,7 @@ export default defineScript({
   },
   {
     name: "sightlines.visibility",
-    summary: "Line of sight from one eye to target elements: is rooftop equipment or an exhaust discharge hidden behind a parapet or screen from where people stand? The eye stands 5'-6\" above the ground (a length, or a level's elevation; default 0) unless eyeHeight or z is given. Targets by element id, part mark, part category or kind, or system. Each target is sampled on the faces turned toward the eye (a grid, its top edge, and its top when the eye is above it); a sample is seen when no solid stands on the line from the eye to it. Glazed walls, glass and openings are see-through; trees and other buildings block. Per target: hidden / partly_visible / visible, the visible fraction, the blocking ids, and the critical sightline: from the eye to the target's top at its near edge, the screen the lowest clear line grazes, and the clearance (positive: screened by that much; negative: exposed). Reads the whole model: declare reads: { all: true }. Read-only.",
+    summary: "Line of sight from one eye to target elements: is rooftop equipment or an exhaust discharge hidden behind a parapet or screen from where people stand? The eye stands 5'-6\" above the ground (a length, or a level's elevation; default 0) unless eyeHeight or z is given. Targets by element id, part mark, part category or kind, or system. Samples the eye-facing sides of each target box in the completed active phase. Small gaps can fall between samples. Check unmeasured ids before using a result. Glazed walls, glass and openings are see-through; trees and other buildings block. Per target: hidden / partly_visible / visible, the visible fraction, the blocking ids, and the critical sightline: from the eye to the target's top at its near edge, the screen the lowest clear line grazes, and the clearance (positive: screened by that much; negative: exposed). Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "visibility(ctx: ScriptContext, spec: SightlineVisibilitySpec): SightlineVisibilityResult",
     example: KIT_EXAMPLE_SOURCES["sightline-study"] ?? "",
     searchPhrases: ["is the rooftop unit visible from the street", "line of sight to rooftop equipment", "prove the equipment is screened by the parapet", "sightline from eye level"],
@@ -4271,7 +4271,7 @@ export default defineScript({
   },
   {
     name: "sightlines.study",
-    summary: "The same test from many viewpoints at once (up to 50, names unique): each viewpoint's sightlines.visibility result, one row per viewpoint and target (verdict, samples seen, grazed screen, clearance in words) and a count of hidden, partly visible and visible. Declare reads: { all: true }.",
+    summary: "The same test from many viewpoints at once (up to 50, names unique): each viewpoint's sightlines.visibility result, one row per viewpoint and target (verdict, samples seen, grazed screen, clearance in words) and a count of hidden, partly visible and visible. Requires measurable targets in the completed active phase. Declare reads: { all: true }.",
     signature: "study(ctx: ScriptContext, spec: SightlineStudySpec): SightlineStudyResult",
     example: KIT_EXAMPLE_SOURCES["sightline-study"] ?? "",
     searchPhrases: ["line-of-sight study", "viewpoints around the property", "sightline study for planning"],

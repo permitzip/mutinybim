@@ -39,7 +39,7 @@ export default defineScript({
 
     // A 60 ft x 40 ft one-story building, its flat roof at 14 ft, a 3'-0" parapet all round.
     const ground = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const roof = building.level(ctx, { name: "Roof", elevation: ft(14) });
+    const roof = building.level(ctx, { name: "Sightline study roof", elevation: ft(14), buildingStory: false });
     building.walls(ctx, { level: ground, points: rect(0, 0, 60, 40), closed: true, thickness: units.in(8), height: ft(14) });
     building.floor(ctx, { level: roof, points: rect(0, 0, 60, 40), thickness: units.in(10) });
     building.walls(ctx, { level: roof, points: rect(0, 0, 60, 40), closed: true, thickness: units.in(8), height: ft(3) });
@@ -50,12 +50,12 @@ export default defineScript({
     const fanType = parts.part("Exhaust fan", { type: "Example upblast", category: "mechanical_equipment" });
     fanType.box({ length: ft(2.5), width: ft(2.5), height: ft(5) });
     ctx.edit({ type: "save_part_types", types: [{ typeId: "example.sightline.unit", definition: unitType.build() }, { typeId: "example.sightline.fan", definition: fanType.build() }] });
-    equipment.place(ctx, { level: roof, type: "example.sightline.unit", at: at(30, 14.5), height: ft(0), mark: "RTU-1" });
-    equipment.place(ctx, { level: roof, type: "example.sightline.fan", at: at(45, 35.75), height: ft(0), mark: "EF-1" });
+    const unit = equipment.place(ctx, { level: roof, type: "example.sightline.unit", at: at(30, 14.5), height: ft(0), mark: "ST-RTU-1" });
+    const fan = equipment.place(ctx, { level: roof, type: "example.sightline.fan", at: at(45, 35.75), height: ft(0), mark: "ST-EF-1" });
 
     // Three viewpoints at 5'-6" above grade (the default eye height).
     const study = sightlines.study(ctx, {
-      targets: { marks: ["RTU-1", "EF-1"] },
+      targets: { ids: [unit.id, fan.id] },
       viewpoints: [
         { name: "VP-1 South sidewalk", at: at(30, -25), level: ground },
         { name: "VP-2 Across the street", at: at(30, -160), level: ground },
@@ -63,15 +63,15 @@ export default defineScript({
       ],
     });
     const verdict = (vp: string, mark: string) => study.rows.find((r) => r.viewpoint.startsWith(vp) && r.target === mark)?.verdict;
-    if (verdict("VP-1", "RTU-1") !== "hidden" || verdict("VP-2", "RTU-1") === "hidden" || verdict("VP-3", "EF-1") === "hidden") {
+    if (verdict("VP-1", "ST-RTU-1") !== "hidden" || verdict("VP-2", "ST-RTU-1") === "hidden" || verdict("VP-3", "ST-EF-1") === "hidden") {
       throw new Error(`Unexpected study: ${JSON.stringify(study.rows)}`);
     }
 
     // An eye-level view from each viewpoint, sections along two critical sightlines, and the verdict table.
-    const views = sightlines.viewpoints(ctx, { study, target: "RTU-1" });
-    const near = sightlines.section(ctx, { result: study.viewpoints[0]!, target: "RTU-1" });
-    const far = sightlines.section(ctx, { result: study.viewpoints[1]!, target: "RTU-1" });
-    const table = sightlines.table(ctx, { study, name: "Line-of-sight study" });
+    const views = sightlines.viewpoints(ctx, { study, target: "ST-RTU-1" });
+    const near = sightlines.section(ctx, { result: study.viewpoints[0]!, target: "ST-RTU-1" });
+    const far = sightlines.section(ctx, { result: study.viewpoints[1]!, target: "ST-RTU-1" });
+    const table = sightlines.table(ctx, { study, name: "Sightline example results" });
 
     // Sections down the left; the eye-level views at 1/16" = 1'-0" (a printed 3D view draws square to the camera); the table below them.
     const sheet = documents.sheet(ctx, { number: "A-801", name: "Line-of-sight study" });
@@ -81,8 +81,8 @@ export default defineScript({
     documents.place(ctx, sheet, table, { x: units.mm(570), y: units.mm(340) });
 
     ctx.report("Line-of-sight study", { summary: study.summary, rows: study.rows });
-    ctx.report("Critical sightlines to RTU-1", study.viewpoints.map((r) => {
-      const unit = r.targets.find((t) => t.mark === "RTU-1")!;
+    ctx.report("Critical sightlines to ST-RTU-1", study.viewpoints.map((r) => {
+      const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
   },

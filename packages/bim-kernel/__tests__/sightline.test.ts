@@ -8,7 +8,7 @@ import {
   executeCommand,
   sightlineSectionCommands,
   sightlineTableCommand,
-  sightlineViewCommand,
+  sightlineViewCommands,
   sightlineVisibility,
   withUpgradePolicy,
   type Command,
@@ -148,6 +148,38 @@ describe("sightlineVisibility", () => {
     expect(r.occludersTested).toBe(0);
   });
 
+  it.each([
+    { phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
+    { phaseCreated: "phase-new", phaseDemolished: "phase-new" },
+    { phaseCreated: "phase-later" },
+  ])("uses only completed screens in the active phase, even for explicit blockers (%j)", (phase) => {
+    const base = runCmds(m, [{ type: "create_phase", phaseId: "phase-later", name: "Later" }]);
+    const scene = { ...base, elements: { ...base.elements, parapet: { ...base.elements.parapet!, ...phase } } };
+    const query = { eye: eyeSouth(30), targets: ["unit"] };
+    const report = sightlineVisibility(scene, query);
+    expect(report.phaseId).toBe("phase-new");
+    expect(report.verdict).not.toBe("hidden");
+    expect(report.targets[0]!.critical.occluderId).not.toBe("parapet");
+    expect(sightlineVisibility(scene, { ...query, occluders: ["parapet"] }).verdict).toBe("visible");
+    expect(sightlineVisibility(scene, { ...query, targets: ["parapet"] })).toMatchObject({ verdict: "unmeasured", unmeasured: ["parapet"] });
+  });
+
+  it("frames a room outline in the viewer but does not test it as a solid target", () => {
+    const outline = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }];
+    const scene = runCmds(m, [{
+      type: "add_architecture", levelId: "L1", walls: [], openings: [], casework: [],
+      rooms: [{ roomId: "rm-1", number: "101", name: "Office", outline }],
+    }]);
+    expect(elementsAabb(scene, ["rm-1"])).toMatchObject({ max: { x: 4000, y: 4000, z: 0 } });
+    expect(sightlineVisibility(scene, { eye: eyeSouth(30), targets: ["rm-1"] })).toMatchObject({ verdict: "unmeasured", rays: 0 });
+  });
+
+  it("never claims screening with missing geometry", () => {
+    for (const targets of [[], ["L1"], ["unit", "unknown"]]) {
+      expect(sightlineVisibility(m, { eye: eyeSouth(30), targets }).verdict).toBe("unmeasured");
+    }
+  });
+
   it("looks at the top too when the eye is above the unit (from a taller building)", () => {
     const r = sightlineVisibility(m, { eye: { ...eyeSouth(60), z: 40 * FT }, targets: ["unit"] });
     expect(r.targets[0]!.samples).toBe(21 + 16);
@@ -164,7 +196,7 @@ describe("sightline drawings", () => {
     const cmds = sightlineSectionCommands(report, unit, { viewId: "sec-vp1", name: "VP-1 Sightline", label: "VP-1" });
     const after = runCmds(m, cmds);
     const view = after.elements["sec-vp1"];
-    expect(view).toMatchObject({ kind: "view", viewType: "section" });
+    expect(view).toMatchObject({ kind: "view", viewType: "section", props: { phaseId: report.phaseId, phaseFilterId: "pf-complete" } });
     const section = view!.kind === "view" ? view!.props?.section : undefined;
     // The cut starts 6 ft behind the eye and runs north toward the unit.
     expect(section!.start.x).toBeCloseTo(20 * FT, 3);
@@ -209,13 +241,14 @@ describe("sightline drawings", () => {
   });
 
   it("names a perspective eye-level 3D view and a verdict table that both land as commands", () => {
-    const view = sightlineViewCommand(report, unit, { viewId: "v3d-vp1", name: "VP-1 Eye level" });
+    const view = sightlineViewCommands(report, unit, { viewId: "v3d-vp1", name: "VP-1 Eye level" });
     const table = sightlineTableCommand("tbl-vp", "Line of sight", [{ viewpoint: "VP-1", target: "U-1", result: unit }]);
-    const after = runCmds(m, [view, table]);
+    const after = runCmds(m, [...view, table]);
     const v = after.elements["v3d-vp1"];
     expect(v).toMatchObject({ kind: "view", viewType: "three_d" });
     const props = v!.kind === "view" ? v!.props : undefined;
     expect(props?.projection).toBe("perspective");
+    expect(props).toMatchObject({ phaseId: report.phaseId, phaseFilterId: "pf-complete" });
     expect(props?.camera3d?.eye).toEqual(report.eye);
     const rows = (after.elements["tbl-vp"] as { props?: { scheduleV2?: { source?: { rows?: unknown[] } } } }).props?.scheduleV2?.source?.rows;
     expect(rows).toEqual([expect.objectContaining({ viewpoint: "VP-1", target: "U-1", verdict: "HIDDEN", seen: "0/21" })]);

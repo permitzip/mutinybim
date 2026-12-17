@@ -5509,8 +5509,9 @@ export interface SightlineTargetVerdict {
   readonly clearance: Measure | null; readonly clearanceText: string;
 }
 export interface SightlineVisibilityResult {
+  readonly phaseId: string;
   readonly viewpoint: string; readonly eye: SightlinePoint; readonly groundMm: number; readonly targets: readonly SightlineTargetVerdict[];
-  readonly unmeasured: readonly string[]; readonly verdict: SightlineVerdict; readonly occludersTested: number; readonly rays: number;
+  readonly unmeasured: readonly string[]; readonly verdict: SightlineVerdict | "unmeasured"; readonly occludersTested: number; readonly rays: number;
 }
 export interface SightlineStudyRow { readonly viewpoint: string; readonly target: string; readonly verdict: SightlineVerdict; readonly samplesSeen: string; readonly screen: string | null; readonly screenId: string | null; readonly clearanceText: string }
 export interface SightlineStudyResult { readonly viewpoints: readonly SightlineVisibilityResult[]; readonly rows: readonly SightlineStudyRow[]; readonly summary: Readonly<Record<SightlineVerdict, number>> }
