@@ -57,6 +57,13 @@ describe("sheetProof", () => {
     expect(collisions(["office-a", "office-b"])).toEqual([]);
   });
 
+  it("distinguishes bearing marks from lengths after a turn", () => {
+    expect(imperialUnitIn("S 12° 04′ 09.5″ W")).toBeNull();
+    expect(imperialUnitIn("45°20′30″")).toBeNull();
+    expect(imperialUnitIn("ELBOW 90° 6' TO WALL")).toBe("feet");
+    expect(imperialUnitIn("N 45°30′ E  6′-4″")).toBe("ft-in");
+  });
+
   it("estimates a text box from its anchor and cap height", () => {
     const box = estimatedTextBox({ text: "WC-1", at: { x: 100, y: 50 }, size: 2.5, anchor: "middle" });
     expect(box[0]!.y).toBeCloseTo(47.5);

@@ -90,3 +90,47 @@ describe('schedule grid: a field stored in US units on a metric model', () => {
     expect(csv(AIRFLOW, scheduleGridUnits(AIRFLOW, 'imperial'))).toEqual(csv(AIRFLOW, createScheduleUnits()))
   })
 })
+
+describe('unit markers on schedules saved before {unit}', () => {
+  beforeAll(() => installFirstPartyAddOns())
+
+  function columns(def: ScheduleDefinitionV2, unitSystem: 'metric' | 'imperial') {
+    return openSchedule(
+      { elements: {}, connections: [], settings: { unitSystem } } as never,
+      def, { viewId: 'v', revision: 1, registry: fieldProviderRegistry() },
+    ).rows().columns
+  }
+
+  it('uses the final field-unit marker as a pin, including the precision, without changing the saved definition', () => {
+    const def: ScheduleDefinitionV2 = {
+      ...base, name: 'Easements', source: { kind: 'classes', classes: ['civil.easement'], includeSubclasses: true },
+      columns: [{ id: 'width', kind: 'field', path: 'civil.easement_width_ft', heading: 'WIDTH (FT)', precision: { kind: 'decimals', digits: 1 } }],
+    }
+    const saved = JSON.stringify(def)
+    const [width] = columns(def, 'metric')
+    expect(width!.heading).toBe('WIDTH (M)')
+    const units = scheduleGridUnits(def, 'metric')
+    const display = columnDisplayOf(units, width!)
+    expect(units.heading('length', display)).toBe('m')
+    expect(units.format('length', 3.048, display)).toBe('3.05')
+    expect(units.parse('3.05', 'length', display)).toEqual({ ok: true, si: 3.05 })
+    expect(formatSchedulePaperCell(width!, def.columns[0], scheduleProfile(def, 'metric'), 3.048)).toBe('3.05 m')
+    const [original] = columns(def, 'imperial')
+    expect(original!.heading).toBe('WIDTH (FT)')
+    expect(formatSchedulePaperCell(original!, def.columns[0], scheduleProfile(def, 'imperial'), 3.048)).toBe('10.0 ft')
+    expect(JSON.stringify(def)).toBe(saved)
+  })
+
+  it('pairs terminal unit markers only, leaving custom words and embedded abbreviations alone', () => {
+    const def: ScheduleDefinitionV2 = {
+      ...base, name: 'Drainage', source: { kind: 'classes', classes: ['civil.storm_pipe'], includeSubclasses: true },
+      columns: ['INC. AC', 'TOTAL AC', 'FROM (AC) DESIGN', 'LOAD HVAC', 'TOTAL AC DESIGN'].map((heading, i) => ({
+        id: 'area-' + i, kind: 'field', path: 'civil.pipe_inc_acres', unit: 'acre', heading, precision: { kind: 'decimals', digits: 3 },
+      })),
+    }
+    const metric = columns(def, 'metric')
+    expect(metric.map(c => c.heading)).toEqual(['INC. HA', 'TOTAL HA', 'FROM (AC) DESIGN', 'LOAD HVAC', 'TOTAL AC DESIGN'])
+    expect(formatSchedulePaperCell(metric[0]!, def.columns[0], scheduleProfile(def, 'metric'), 4046.8564224)).toBe('0.405 ha')
+    expect(columns(def, 'imperial').map(c => c.heading)).toEqual(def.columns.map(c => c.heading))
+  })
+})

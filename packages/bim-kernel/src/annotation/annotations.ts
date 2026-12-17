@@ -68,7 +68,7 @@ export const TERMINATORS = ["tick", "arrow", "dot"] as const;
 
 export interface DimensionStyle {
   readonly units: (typeof DIMENSION_UNITS)[number];
-  /** Round to this many inches (ft_in, in) or millimetres (mm, m). */
+  /** Round to this many feet (ft), inches (ft_in, in) or millimetres (mm, m). */
   readonly roundTo: number;
   readonly terminator: (typeof TERMINATORS)[number];
   /** Cap height of the value, paper mm. */
@@ -608,14 +608,22 @@ export function formatLength(mm: number, style: DimensionStyle): string {
  * millimetres print feet and inches on an imperial one (the same pairing as
  * a schedule column's pinned unit, `unitForProfile`).
  */
-const DIMENSION_UNIT_PAIR: Readonly<Record<UnitSystem, Partial<Record<DimensionStyle["units"], Pick<DimensionStyle, "units" | "roundTo">>>>> = {
-  metric: { ft_in: { units: "mm", roundTo: 1 }, in: { units: "mm", roundTo: 1 }, ft: { units: "m", roundTo: 1 } },
-  imperial: { mm: { units: "ft_in", roundTo: 0.125 }, m: { units: "ft", roundTo: 0.01 } },
+const DIMENSION_UNIT_PAIR: Readonly<Record<UnitSystem, Partial<Record<DimensionStyle["units"], DimensionStyle["units"]>>>> = {
+  metric: { ft_in: "mm", in: "mm", ft: "m" },
+  imperial: { mm: "ft_in", m: "ft" },
 };
+
+/** A rounding step can be kept only when both formats measure it in the same unit. */
+export function dimensionUnitStyle(units: DimensionStyle["units"], previous?: DimensionStyle): Pick<DimensionStyle, "units" | "roundTo"> {
+  const stepUnit = (u: DimensionStyle["units"]) => u === "ft" ? "ft" : u === "mm" || u === "m" ? "mm" : "in";
+  if (previous && stepUnit(previous.units) === stepUnit(units)) return { units, roundTo: previous.roundTo };
+  const roundTo = units === "ft" ? 0.01 : stepUnit(units) === "mm" ? METRIC_DIMENSION_STYLE.roundTo : DEFAULT_DIMENSION_STYLE.roundTo;
+  return { units, roundTo };
+}
 
 /** Dimension or tag style units as a model in `system` prints them: units from the other system read as their pair. */
 export function unitsInSystem<U extends DimensionStyle["units"]>(units: U, system: UnitSystem): DimensionStyle["units"] {
-  return DIMENSION_UNIT_PAIR[system][units]?.units ?? units;
+  return DIMENSION_UNIT_PAIR[system][units] ?? units;
 }
 
 /** The dimension units a model in `system` prints: a choice from the other system reads as its pair. */
@@ -634,7 +642,7 @@ export function styleOf(spec: Pick<DimSpec, "style"> | undefined, units: UnitSys
   const own = spec?.style ?? {};
   const base = units === "metric" && own.units === undefined ? METRIC_DIMENSION_STYLE : DEFAULT_DIMENSION_STYLE;
   const pair = own.units === undefined ? undefined : DIMENSION_UNIT_PAIR[units][own.units];
-  return pair ? { ...base, ...own, ...pair } : { ...base, ...own };
+  return pair ? { ...base, ...own, ...dimensionUnitStyle(pair) } : { ...base, ...own };
 }
 
 // ── Drawing ──────────────────────────────────────────────────────────────────

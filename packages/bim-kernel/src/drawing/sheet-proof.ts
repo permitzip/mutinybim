@@ -262,7 +262,9 @@ const IMPERIAL: ReadonlyArray<{ readonly family: string; readonly re: RegExp }> 
 ];
 
 /** Angles in degrees, minutes and seconds (`N 90°00'00" E`): the same marks as feet and inches, and no length. */
-const DMS_ANGLE = /\d+\s*°\s*\d+(?:\.\d+)?\s*['′](?:\s*\d+(?:\.\d+)?\s*["″])?/g;
+// Allow spaces in compass bearings. A freestanding degree value followed
+// by a separate length (e.g. a bend and its offset) must keep that length.
+const DMS_ANGLE = /\b[NS]\s*\d{1,3}\s*°\s*[0-5]?\d(?:\.\d+)?\s*['′](?:\s*[0-5]?\d(?:\.\d+)?\s*["″])?\s*[EW]\b|\d{1,3}°[0-5]?\d(?:\.\d+)?['′](?:[0-5]?\d(?:\.\d+)?["″])?/gi;
 
 /** The imperial unit family a printed string uses, or null. */
 export function imperialUnitIn(text: string): string | null {

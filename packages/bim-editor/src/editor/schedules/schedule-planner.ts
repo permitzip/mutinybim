@@ -1,4 +1,4 @@
-import { commandSchema, displayProfileOf, type Command, type ModelState, type ScheduleDefinitionV2, type UnitSystem } from '@permitzip/bim-kernel'
+import { commandSchema, displayProfileOf, scheduleColumnPin, type Command, type ModelState, type ScheduleDefinitionV2, type UnitSystem } from '@permitzip/bim-kernel'
 import { ScheduleDefinitionError, scheduleProfile, V1_SCHEDULE_PROFILE_ID, type RowSet, type ScheduleSession } from '@permitzip/bim-kernel/schedules'
 import { pinnedForProfile, PROFILE_US_FEET_INCHES, type DisplayProfile } from '@permitzip/bim-units'
 import { createScheduleUnits, type ColumnDisplay, type ScheduleUnits } from '@permitzip/bim-schedules-ui'
@@ -48,9 +48,10 @@ export function scheduleGridUnits(definition: ScheduleDefinitionV2 | null, units
     const def = definition?.columns.find((c) => c.id === column.id)
     const kind = column.quantityKind
     // The unit the definition pins, as the sheet prints it: one from the other system reads as its pair (`ft` is `m` here).
-    const pinned = def?.unit !== undefined && kind ? pinnedForProfile(def.unit, def.precision, kind, profile) : undefined
+    const pin = scheduleColumnPin(def, column.unit)
+    const pinned = pin && kind ? pinnedForProfile(pin, def?.precision, kind, profile) : undefined
     // A sub-list column can share a top-level column's id; it carries the definition's unit only if it is that column.
-    if (pinned && (def?.unit === column.unit || pinned.unit === column.unit)) {
+    if (pinned && (pin === column.unit || pinned.unit === column.unit)) {
       const precision = pinned.precision ?? column.precision
       return { unit: pinned.unit, ...(precision ? { precision } : {}) }
     }

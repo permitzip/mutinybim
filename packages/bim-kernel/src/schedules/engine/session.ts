@@ -36,7 +36,7 @@ import type { ObjectClass, Registry, RelationshipDef } from "../../registry/type
 import { elementOrder, elementsOfKind } from "../../store";
 import { connectorEndsTable } from "../../kinds/ends";
 import type { BimElement, ElementKind, ModelState } from "../../types";
-import type { ScheduleColumnDef, ScheduleDefinitionV2, ScheduleFilter, SchedulePin } from "../definition";
+import { scheduleColumnPin, type ScheduleColumnDef, type ScheduleDefinitionV2, type ScheduleFilter, type SchedulePin } from "../definition";
 import { planFieldEdit, type CellEditPlan, type ScheduleCellEdit } from "./edit";
 import { V1_SCHEDULE_PROFILE_ID } from "./v1";
 import { FieldReaders, resolveStep, type Elements, type FieldType, type PathReader } from "./fields";
@@ -282,7 +282,16 @@ class Planner {
     // A heading saved before `{unit}` names the pinned unit itself: `LENGTH (FT)` follows it to `LENGTH (M)`.
     if (col.unit !== undefined && unit !== undefined && unit !== col.unit) {
       const was = symbolOf(col.unit);
-      if (was !== "") text = text.split(`(${was})`).join(`(${symbolOf(unit)})`);
+      // Restrict legacy substitutions to a terminal unit marker. Embedded
+      // abbreviations in custom descriptions and other words stay untouched.
+      const suffix = `(${was})`;
+      const trimmed = text.trimEnd();
+      if (was && (trimmed.endsWith(suffix) || (was.length > 1 && trimmed.endsWith(` ${was}`)))) {
+        const bracketed = trimmed.endsWith(suffix);
+        const prefix = trimmed.slice(0, -(bracketed ? suffix.length : was.length));
+        const next = symbolOf(unit);
+        text = prefix + (bracketed ? `(${next})` : next) + text.slice(trimmed.length);
+      }
     }
     if (text.includes("{unit}")) {
       const symbol = symbolOf(kind === undefined ? undefined : (unit ?? displayUnit(kind, this.profile)));
@@ -408,11 +417,14 @@ class Planner {
       if (!this.checkUnit(col, t.kind)) return null;
       const storage = storageOf(t);
       const fallbackUnit = t.unit && (t.kind === undefined || unitAllowed(t.kind, t.unit)) ? t.unit : undefined;
-      const shown = this.display(col, t.kind, col.heading ?? t.label);
-      const columnUnit = shown.unit ?? fallbackUnit;
+      // Unpinned field metadata stays in storage units. The grid and paper
+      // use the same legacy heading rule to derive the display unit from it.
+      const pin = scheduleColumnPin(col, fallbackUnit);
+      const shown = this.display(pin && !col.unit ? { ...col, unit: pin } : col, t.kind, col.heading ?? t.label);
+      const columnUnit = col.unit === undefined ? fallbackUnit : shown.unit;
       const out: RowSetColumn = {
         ...base,
-        ...(shown.precision === undefined ? {} : { precision: shown.precision }),
+        ...(col.unit === undefined || shown.precision === undefined ? {} : { precision: shown.precision }),
         heading: shown.heading,
         kind: col.kind,
         valueType: t.valueType,

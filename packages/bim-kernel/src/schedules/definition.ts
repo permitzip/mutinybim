@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Precision, UnitCode } from "@permitzip/bim-units";
+import { UNITS, type Precision, type UnitCode } from "@permitzip/bim-units";
 import type { SheetTableGraphics } from "../drawing/table-graphics";
 import { PART_CATEGORY_LABELS } from "../parts";
 import type { FormScheduleDefinition } from "./forms/types";
@@ -417,4 +417,15 @@ export interface ScheduleDefinitionV2 {
   readonly pins?: readonly SchedulePin[];
   /** Optional general notes rendered below the table / grand totals on sheets. */
   readonly footerNotes?: readonly string[];
+}
+
+/**
+ * An old field column may pin its unit only in the heading ("WIDTH (FT)").
+ * Accept only a final parenthesized symbol matching the field's storage unit.
+ * Never guess from a name, free text or a different quantity's symbol.
+ */
+export function scheduleColumnPin(def: ScheduleColumnDef | undefined, fieldUnit: UnitCode | undefined): UnitCode | undefined {
+  if (def?.unit !== undefined || !fieldUnit || !def?.heading) return def?.unit;
+  const symbol = UNITS[fieldUnit]?.symbol.toUpperCase();
+  return symbol && def.heading.trimEnd().endsWith(`(${symbol})`) ? fieldUnit : undefined;
 }
