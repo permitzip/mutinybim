@@ -35,7 +35,7 @@ export {
 export * from "./rules/format";
 export { isSiteSlabName, mountingOf, type Mounting } from "./rules/packs/placement";
 export { measurePair, penetration, distance, loftConvex, prismConvex, boxConvex, growAabb, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";
-export { memberFrame, frameBox, framePoint, frameStations, engagedInterval, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";
+export { memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";
 export { UniformGrid } from "./spatial/grid";
 export { elementShape, elementName, convexHull2 } from "./shapes";
 export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";

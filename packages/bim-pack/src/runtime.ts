@@ -124,7 +124,7 @@ export { type QuestionForward, questionForwards, questionAddresseePeople, QUESTI
 // Lint.
 export { LINT_RULE_POINT, type RuleContext, type RuleDef, type RuleScope, type Finding, type Severity } from "@permitzip/bim-lint";
 // Lint geometry an add-on rule measures with: a body's convex pieces, the separating-axis overlap, and a member's oriented box.
-export { penetration, distance, growAabb, memberFrame, frameBox, framePoint, frameStations, engagedInterval, deepestOverlap, type Aabb, type Convex, type P3, type BodyRecord, type MemberFrame, type MemberRanges, type MemberAxis } from "@permitzip/bim-lint";
+export { penetration, distance, growAabb, memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type Aabb, type Convex, type P3, type BodyRecord, type MemberFrame, type MemberRanges, type MemberAxis } from "@permitzip/bim-lint";
 
 // Calcs and code editions.
 export { CALC_POINT, CODE_EDITION_POINT, defineCalc, isCalcUnit, type CalcUnit, type CalcValue, type RunRequest, type RunResult, type CalcContext, type CalcOutput, type CalcPlugin, type CodeEdition, type CodeFamilyDef, type CodeRequest, type CodeResolution, type RegisteredCalc } from "@permitzip/bim-calc";

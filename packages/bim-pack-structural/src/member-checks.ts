@@ -1,6 +1,6 @@
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
-import { deepestOverlap, distance, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { deepestOverlap, distance, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { beamEndColumn } from "./load-path";
 import { sectionById } from "./sections";
 
@@ -113,11 +113,14 @@ function deepest(a: readonly Convex[], b: readonly Convex[]): number {
 function jointAtEnd(m: Member, other: Member, endZoneMm: number): boolean {
   if (!m.frame) return false;
   for (const axis of m.endAxes) {
-    const at = engagedInterval(m.frame, axis, other.pieces, m.frame.ranges, EPS_MM);
-    if (!at) continue;
     const [lo, hi] = m.frame.ranges[axis];
-    const atLo = at[0] <= lo + endZoneMm;
-    const atHi = at[1] >= hi - endZoneMm;
+    // The other solid can only reach an end it comes near.
+    const [olo, ohi] = stationRange(m.frame, axis, other.pieces);
+    if (olo > lo + endZoneMm && ohi < hi - endZoneMm) continue;
+    // Two separating-axis tests, not the whole interval: does the overlap reach into each end's zone?
+    const zone = Math.max(endZoneMm, EPS_MM);
+    const atLo = olo <= lo + endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame, axis, lo, lo + zone)), other.pieces) > EPS_MM;
+    const atHi = ohi >= hi - endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame, axis, hi - zone, hi)), other.pieces) > EPS_MM;
     if (atLo !== atHi) return true;
   }
   return false;
@@ -244,12 +247,18 @@ function withRange(f: MemberFrame, k: MemberAxis, a: number, b: number): MemberR
 function seatAt(f: MemberFrame, end: "start" | "end", support: Member, seatGapMm: number, endZoneMm: number): number | null {
   const [lo0, hi0] = f.ranges[0];
   const [lo2] = f.ranges[2];
+  const [olo, ohi] = stationRange(f, 0, support.pieces);
+  if (end === "start" ? olo > lo0 + endZoneMm : ohi < hi0 - endZoneMm) return null;
   // A thin box just under the bottom face, the whole length, a hair inside the end faces and the sides.
   const probe = f.ranges.map((r, i) => (i === 0 ? [lo0 + END_INSET_MM, hi0 - END_INSET_MM] : i === 1 ? [r[0] + END_INSET_MM, r[1] - END_INSET_MM] : [lo2 - seatGapMm, lo2 + END_INSET_MM])) as unknown as MemberRanges;
-  const at = engagedInterval(f, 0, support.pieces, probe, EPS_MM);
-  if (!at) return null;
-  if (end === "start") return at[0] <= lo0 + endZoneMm ? Math.min(at[1], hi0) - lo0 : null;
-  return at[1] >= hi0 - endZoneMm ? hi0 - Math.max(at[0], lo0) : null;
+  // The seat must reach the end: one test on the end's zone of the probe, then one bisection for how far it runs.
+  const zone = Math.max(endZoneMm, 2 * END_INSET_MM);
+  const [p0, p1] = probe[0];
+  const zoneRanges = probe.map((r, i) => (i === 0 ? (end === "start" ? [p0, lo0 + zone] : [hi0 - zone, p1]) : r)) as unknown as MemberRanges;
+  if (deepestOverlap(frameBox(f, zoneRanges), support.pieces) <= EPS_MM) return null;
+  const edge = engagedEdge(f, 0, support.pieces, end === "start" ? "last" : "first", probe, EPS_MM);
+  if (edge === null) return null;
+  return end === "start" ? Math.min(edge, hi0) - lo0 : hi0 - Math.max(edge, lo0);
 }
 
 /** A support the end frames into: it touches the end and reaches at least down to the beam's bottom. */

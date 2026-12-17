@@ -85,11 +85,27 @@ export function frameStations(f: MemberFrame, q: P3): readonly [number, number, 
   return [dot(d, f.axes[0]), dot(d, f.axes[1]), dot(d, f.axes[2])];
 }
 
-/** The frame's box over `ranges`, a convex piece. */
+/** The frame's box over `ranges`, a convex piece. Its face normals and edges are the frame's axes. */
 export function frameBox(f: MemberFrame, ranges: Ranges): Convex {
   const [[a, b], [c, d], [e, g]] = ranges;
   const ring = (s: number) => [framePoint(f, s, c, e), framePoint(f, s, d, e), framePoint(f, s, d, g), framePoint(f, s, c, g)];
-  return loftConvex(ring(a), ring(b));
+  if (!(b - a > 1e-9) || !(d - c > 1e-9) || !(g - e > 1e-9)) return loftConvex(ring(a), ring(b));
+  return { points: [...ring(a), ...ring(b)], normals: f.axes, edges: f.axes };
+}
+
+/** The range of stations `pieces` cover on one axis of the frame. */
+export function stationRange(f: MemberFrame, axis: Axis, pieces: readonly Convex[]): readonly [number, number] {
+  const a = f.axes[axis];
+  const o = dot(f.origin, a);
+  let lo = Infinity, hi = -Infinity;
+  for (const piece of pieces) {
+    for (const q of piece.points) {
+      const s = dot(q, a) - o;
+      if (s < lo) lo = s;
+      if (s > hi) hi = s;
+    }
+  }
+  return [lo, hi];
 }
 
 /** The deepest overlap of one piece with any of `others` (positive: overlapping). */
@@ -113,25 +129,32 @@ const RESOLUTION_MM = 0.1;
  * (a thin probe under the bottom face) to test only that part.
  */
 export function engagedInterval(f: MemberFrame, axis: Axis, others: readonly Convex[], ranges: Ranges = f.ranges, depthMm = 0): readonly [number, number] | null {
+  const first = engagedEdge(f, axis, others, "first", ranges, depthMm);
+  if (first === null) return null;
+  const last = engagedEdge(f, axis, others, "last", ranges, depthMm, first);
+  return [first, Math.max(first, last ?? first)];
+}
+
+/**
+ * One edge of the engaged stations: the first (lowest) or the last. A seat
+ * at a member's start needs only how far it reaches (`last`), so it costs one
+ * bisection, not two. `from` narrows the search (a known first station).
+ */
+export function engagedEdge(f: MemberFrame, axis: Axis, others: readonly Convex[], edge: "first" | "last", ranges: Ranges = f.ranges, depthMm = 0, from?: number): number | null {
   const [lo, hi] = ranges[axis];
   if (!(hi - lo > RESOLUTION_MM)) return null;
   const sub = (a: number, b: number): Ranges => ranges.map((r, k) => (k === axis ? [a, b] : r)) as unknown as Ranges;
   const engaged = (a: number, b: number) => deepestOverlap(frameBox(f, sub(a, b)), others) > depthMm;
-  if (!engaged(lo, hi)) return null;
-  // First station: the shortest box from `lo` that already overlaps.
-  let x0 = lo, x1 = hi;
+  if (from === undefined && !engaged(lo, hi)) return null;
+  // The engagement lies within the stations the other solid covers: search only there.
+  const [olo, ohi] = stationRange(f, axis, others);
+  let x0 = Math.max(lo, from ?? olo - RESOLUTION_MM), x1 = Math.min(hi, ohi + RESOLUTION_MM);
+  if (!(x1 > x0)) return null;
   while (x1 - x0 > RESOLUTION_MM) {
     const m = (x0 + x1) / 2;
-    if (engaged(lo, m)) x1 = m;
+    // First: the shortest box from `lo` that already overlaps. Last: the shortest box ending at `hi` that does.
+    if (edge === "first" ? engaged(lo, m) : !engaged(m, hi)) x1 = m;
     else x0 = m;
   }
-  const first = x0;
-  // Last station: the shortest box ending at `hi` that already overlaps.
-  let y0 = first, y1 = hi;
-  while (y1 - y0 > RESOLUTION_MM) {
-    const m = (y0 + y1) / 2;
-    if (engaged(m, hi)) y0 = m;
-    else y1 = m;
-  }
-  return [first, Math.max(first, y1)];
+  return edge === "first" ? x0 : x1;
 }
