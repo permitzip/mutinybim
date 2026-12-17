@@ -34,7 +34,6 @@ const at = (dx: number, dy: number) => ({ x: units.mm(X + dx), y: units.mm(Y + d
 
 export default defineScript({
   kind: "route",
-  notes: { publicNote: "Route a water closet's 3 in. waste on a closet bend where a long sweep doesn't fit." },
   reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
   parameters: {
     closet_bend: { type: "boolean", label: "Use a closet bend under the outlet (off: the default long sweep, refused)", default: true },
@@ -66,6 +65,7 @@ export default defineScript({
 
     const placed = ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith(run.prefix) && f.fittingType === "elbow").map((f) => ({ id: f.id, family: f.family, label: f.label }));
     ctx.report("Elbows placed", placed);
+    ctx.note({ publicNote: "Route a water closet's 3 in. waste on a closet bend where a long sweep doesn't fit." });
     ctx.label(closet_bend ? "WC-1A waste: closet bend under the outlet, long sweep at the level turn" : "WC-1A waste on the default long sweeps");
   },
 });

@@ -81,7 +81,8 @@ describe("#1253 a closet bend shortens the leg under a water closet", () => {
   });
 
   it("a closet bend under the outlet routes the leg, by its slot or by pipe_elbow_90; the level turn keeps the long sweep", () => {
-    for (const fittings of [{ drain_turn_vh: { family: "dwv.closet_bend" } }, { pipe_elbow_90: { family: "dwv.closet_bend" } }]) {
+    const picks: Record<string, { family: string }>[] = [{ drain_turn_vh: { family: "dwv.closet_bend" } }, { pipe_elbow_90: { family: "dwv.closet_bend" } }];
+    for (const fittings of picks) {
       const done = commit(m, closetLeg(16, fittings));
       const families = elbows(done).map((f) => f.family);
       expect(families.sort()).toEqual(["dwv.closet_bend", "dwv.quarter_bend_long_sweep"]);
