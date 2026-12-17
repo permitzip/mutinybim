@@ -417,9 +417,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(secBatch).toBeDefined();
     expect(secBatch!.segmentCount).toBeGreaterThan(10);
 
-    // The sill and P-107 door clearance demonstrations sit outside the campus DWG.
+    // The sill and P-109 door clearance demonstrations sit outside the campus DWG.
     // Every campus wall must still align, and each of the three demo walls must be unmatched.
-    const offCampus = ["showcase-sill-wall", "p107-entry-wall", "p107-interior-wall"];
+    const offCampus = ["showcase-sill-wall", "p109-entry-wall", "p109-interior-wall"];
     const campusWallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !offCampus.includes(el.id) && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));

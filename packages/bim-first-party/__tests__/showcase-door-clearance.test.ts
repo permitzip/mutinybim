@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase P-107: the door clearance check on the Showcase model itself. The drain stack in front of the exterior
+ * Showcase P-109: the door clearance check on the Showcase model itself. The drain stack in front of the exterior
  * entry door is an error, the sink in the interior door's swing a warning, and the pipe above the head and the sink
  * beside the door are clear. The sheet's note says what the check reports; this holds the note to the model.
  */
@@ -12,7 +12,7 @@ import { installFirstPartyAddOns } from "../src";
 import { createShowcaseDemoModel } from "../src/seed";
 import { DOOR_CLEARANCE_ENTRY, DOOR_CLEARANCE_IDS, DOOR_CLEARANCE_INTERIOR, DOOR_CLEARANCE_SHEET, DOOR_CLEARANCE_SYSTEM, DOOR_CLEARANCE_VIEW } from "../src/seed/showcase-door-clearance";
 
-describe("Showcase P-107: pipes and fixtures in front of doors", () => {
+describe("Showcase P-109: pipes and fixtures in front of doors", () => {
   let m: ModelState;
   let found: Finding[];
   let all: Finding[];
@@ -31,7 +31,7 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
     expect(stack).toHaveLength(1);
     expect(stack[0]).toMatchObject({ rule: EXTERIOR_DOOR_LANDING_RULE, severity: "error" });
     expect(stack[0]!.elementIds).toContain(DOOR_CLEARANCE_ENTRY);
-    expect(stack[0]!.message).toMatch(/^Door P107-1 \(exterior\): .* is in its leaf swing and landing below the head \(clear floor: IRC R311\.3\/VRC 36 in\.\)$/);
+    expect(stack[0]!.message).toMatch(/^Door P109-1 \(exterior\): .* is in its leaf swing and landing below the head \(clear floor: IRC R311\.3\/VRC 36 in\.\)$/);
     // No hard clash with the door or its wall: the gap this check closes.
     expect(all.filter((f) => f.rule === "clash-hard" && f.elementIds.includes(DOOR_CLEARANCE_IDS.stack))).toEqual([]);
   });
@@ -41,7 +41,7 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
     expect(sink).toHaveLength(1);
     expect(sink[0]).toMatchObject({ rule: DOOR_CLEARANCE_RULE, severity: "warning" });
     expect(sink[0]!.elementIds).toContain(DOOR_CLEARANCE_INTERIOR);
-    expect(sink[0]!.message).toMatch(/Door P107-2: ".*P107-C2" is in its leaf swing and landing below the head/);
+    expect(sink[0]!.message).toMatch(/Door P109-2: ".*P109-C2" is in its leaf swing and landing below the head/);
   });
 
   // What the check finds in the rest of the Showcase on its first run: real items in door landings (a transformer, two
@@ -52,7 +52,7 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
     ["d-203", "vanity-l2"], ["d-dh-103", "site-bol-4"], ["d-dh-106", "dc-rack-dh2-F1"],
   ];
   it("reports nothing else on the Showcase beyond the known obstructions", () => {
-    const others = found.filter((f) => !/P107-/.test(f.message)).map((f) => [...f.elementIds].sort().join(" + "));
+    const others = found.filter((f) => !/P109-/.test(f.message)).map((f) => [...f.elementIds].sort().join(" + "));
     const known = KNOWN.map((pair) => [...pair].sort().join(" + "));
     expect(others.filter((pair) => !known.includes(pair))).toEqual([]);
     // Wall-mounted items allowed as protruding objects (a dimmer beside D201) and a wall light above 80 in. are not among them.
@@ -84,9 +84,9 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
     expect(corners.map((p) => [Math.round(p.x), Math.round(p.y)])).toEqual([[11, 16], [11, 24], [9, 24], [9, 16]]);
   });
 
-  it("puts the plan and its note on sheet P-107, and the demo adds no model problems", () => {
+  it("puts the plan and its note on sheet P-109, and the demo adds no model problems", () => {
     const sheet = m.elements[DOOR_CLEARANCE_SHEET];
-    expect(sheet).toMatchObject({ kind: "sheet", number: "P-107" });
+    expect(sheet).toMatchObject({ kind: "sheet", number: "P-109" });
     const viewports = Object.values(m.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === DOOR_CLEARANCE_SHEET);
     expect(viewports.map((v) => (v as { viewId?: string }).viewId)).toEqual([DOOR_CLEARANCE_VIEW]);
     // The demo stack keeps out of the P-102 DWV riser and isometric, and has its base cleanout (no plumbing finding of its own).
@@ -95,7 +95,7 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
       if (view?.kind === "view") expect(view.props?.diagram?.hints?.hidden).toContain(DOOR_CLEARANCE_SYSTEM);
     }
     expect(all.filter((f) => f.rule === "cleanout-required-missing" && f.elementIds.includes(DOOR_CLEARANCE_SYSTEM))).toEqual([]);
-    const issues = validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("p107-")));
+    const issues = validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("p109-")));
     expect(issues).toEqual([]);
   });
 });
