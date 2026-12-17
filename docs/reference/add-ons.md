@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 46 |
+| Built-in part types | 51 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 1 |
@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -199,9 +199,10 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
+| Block dependencies | 1 |
 | Bodies by class | 3 |
-| Calculation sheets | 1 |
-| Calculations | 2 |
+| Calculation sheets | 2 |
+| Calculations | 5 |
 | Derived-zone rules | 1 |
 | Element classes | 9 |
 | Field providers | 1 |
@@ -211,11 +212,13 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Materials | 5 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
+| Parametric detail components | 13 |
 | Plan graphics by class | 5 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil

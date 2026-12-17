@@ -22,6 +22,7 @@ import {
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
+  autoDimensionCommand,
   planAutoTags,
   querySurfaceElevation,
   START_INVERT_KEY,
@@ -132,13 +133,14 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
 import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
 import { showcaseProjectTemplatePlate } from "./showcase-project-templates";
 import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
+import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_COFFEE_TABLE,
@@ -165,10 +167,12 @@ import {
 } from "./showcase-parts";
 import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
+import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
+import { AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -177,6 +181,7 @@ import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittin
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
+import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -208,6 +213,10 @@ const IN = 25.4;
 const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
 const dbOutsideMm = conduitOutsideDiameterMm(pvc4);
 const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
+
+// These detail sheets illustrate isolated runs without equipment. Keep them out of
+// the building air schematics while preserving normal disconnected-unit checks.
+const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM];
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -561,7 +570,7 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
   return withUpgradePolicy(
     () => true,
     () => {
-      const model = addOverviewTags(buildShowcase(modelId));
+      const model = addStructuralGridDimensions(addStructuralTags(addOverviewTags(buildShowcase(modelId))));
       const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
       return options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks;
     },
@@ -591,6 +600,61 @@ function addOverviewTags(model: ModelState): ModelState {
     commands: overviewPlan.items.map((item) => ({
       type: "add_drawing_item", itemId: item.itemId, ownerId: overview, shape: "tag", points: [item.at], tag: item.tag,
     })),
+  }]);
+}
+
+/** S-101 dimensions its grid lines the way a framing plan is dimensioned (#1239). */
+export const SHOWCASE_S101_GRID_DIMENSIONS = { numbers: "dim-s101-grid-1-4", letters: "dim-s101-grid-a-c" } as const;
+
+function addStructuralGridDimensions(model: ModelState): ModelState {
+  // The same edit as documents.autoDimension: bay strings just inside the grid bubbles,
+  // numbers along the top with the overall further out, letters down the left. The
+  // letters carry no overall: its words would print on the grid B section head.
+  const view = model.elements["view-struct-fnd"];
+  if (view?.kind !== "view") throw new Error("showcase: missing the S-101 foundation plan");
+  const chains = [
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.numbers, grids: ["grid-1", "grid-2", "grid-3", "grid-4"], side: "top" as const, overall: true },
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.letters, grids: ["grid-a", "grid-b", "grid-c"], side: "left" as const, overall: false },
+  ];
+  return runCmds(model, chains.map((c) => {
+    // The top string must clear the north edge of the 5 ft pad footings.
+    const command = autoDimensionCommand(model, view.id, view, c.grids, {
+      mode: "chain", side: c.side, overall: c.overall, idPrefix: c.idPrefix,
+      ...(c.overall ? { offsetMm: IN / 5, overallSpacingMm: IN / 4 } : {}),
+    });
+    if (typeof command === "string") throw new Error(`showcase: S-101 grid dimensions: ${command}`);
+    return command;
+  }));
+}
+
+/**
+ * S-103, the Level 2 piece-mark plan (#1238): the Level 2 framing plan again, each beam and column
+ * tagged with its piece mark (values.mark) instead of its size. S-102 keeps the sizes: a placed tag
+ * replaces the plan's own label for its element, so the marks get their own plan, as an erection plan does.
+ */
+export const SHOWCASE_PIECE_MARK_PLAN = { viewId: "view-struct-l2-marks", sheetId: "sheet-s103", categories: ["beam", "column"] } as const;
+
+function addStructuralTags(model: ModelState): ModelState {
+  const { viewId, sheetId, categories } = SHOWCASE_PIECE_MARK_PLAN;
+  const withPlan = runCmds(model, [
+    {
+      type: "create_view",
+      viewId,
+      name: "Level 2 Framing Piece-Mark Plan",
+      viewType: "floor_plan",
+      crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_ALL + 7 * FT, D_ALL + 7 * FT) },
+      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
+    },
+    { type: "create_sheet", sheetId, number: "S-103", name: "LEVEL 2 FRAMING PIECE-MARK PLAN", discipline: "structure", group: "Structural", sortOrder: 352.5 },
+    { type: "place_viewport", viewportId: "vp-struct-l2-marks", sheetId, viewId, center: { x: 400, y: 300 } },
+  ]);
+  // The same automatic placement as documents.autoTag: each beam's tag at midspan, clear of the beams
+  // beside it, the grid lines, the section cuts and the other tags; one tag per mark.
+  const tagged = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark" });
+  return runCmds(withPlan, [{
+    type: "batch_documents",
+    label: "Tag Level 2 piece marks",
+    commands: tagged.items.map((item) => ({ type: "add_drawing_item", itemId: item.itemId, ownerId: viewId, shape: "tag", points: [item.at], tag: item.tag })),
   }]);
 }
 
@@ -1252,8 +1316,8 @@ function buildShowcase(modelId: string): ModelState {
   const rg = { ...rgRaw, definition: { ...rgRaw.definition, typeMark: "RG-1" } };
   const egRaw = mustBuiltin("builtin:exhaust-grille-12@1");
   const eg = { ...egRaw, definition: { ...egRaw.definition, typeMark: "EG-1" } };
-  const swb = mustBuiltin("builtin:switchboard-800-480@1");
-  const hpnl = mustBuiltin("builtin:panelboard-225-480@1");
+  const swb = mustBuiltin("builtin:switchboard-800-480@2");
+  const hpnl = mustBuiltin("builtin:panelboard-225-480@2");
   const xfmr = mustBuiltin("builtin:transformer-75kva@1");
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
@@ -2635,7 +2699,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     // Distribution gear inside MEP / Electrical Room 101 — MDP & HP-1 sit adjacent so their NEC 110.26 working clearances merge cleanly!
     { type: "place_part", partId: "mdp", typeId: swb.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-w", stationMm: Math.round(4.2 * FT), side: -1 }, mark: "MDP", values: { available_fault_current: 42000, aic: 65000 } },
-    { type: "place_part", partId: "hp-1", typeId: hpnl.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-w", stationMm: Math.round(7.1 * FT), side: -1 }, mark: "HP-1", values: { aic: 42000 } },
+    { type: "place_part", partId: "hp-1", typeId: hpnl.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-w", stationMm: Math.round(7.1 * FT), side: -1 }, offsetMm: 300, mark: "HP-1", values: { aic: 42000 } },
     { type: "place_part", partId: "sd-1e", typeId: discFused.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(6.8 * FT), side: 1 }, mark: "SD-1(E)" },
     { type: "place_part", partId: "sd-2d", typeId: discFused.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(5.0 * FT), side: 1 }, mark: "SD-2(D)" },
     // Local NEMA 3R non-fused disconnect wall-mounted on the East Roof parapet beside RTU-1 (NEC 440.14 within sight of equipment)
@@ -3213,7 +3277,8 @@ function buildShowcase(modelId: string): ModelState {
       viewType: "section",
       crop: { min: pt(-2 * FT, -3 * FT), max: pt(D_ALL + 14 * FT, 31 * FT) },
       props: {
-        scale: 64,
+        // 3/32" = 1'-0" (1:128): a standard architect's scale, so A-201 titles it as one rather than 1:128.
+        scale: 128,
         discipline: "architecture",
         categoryOverrides: { pipe: { detailLevel: "fine" } },
         section: { start: pt(24 * FT, -4 * FT), end: pt(24 * FT, D_ALL + 4 * FT), depthMm: Math.round(22 * FT), direction: -1, referencingViewId: "view-plan-l1", showInDisciplines: ["architecture"] },
@@ -3435,7 +3500,8 @@ function buildShowcase(modelId: string): ModelState {
       name: "Foundation & Level 1 Column Plan",
       viewType: "floor_plan",
       crop: { min: pt(-8 * FT, -10 * FT), max: pt(W_ALL + 8 * FT, D_ALL + 8 * FT) },
-      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE },
+      // The architectural CAD reference labels these same grid lines A-D. Print only the structural grids here.
+      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE, hiddenElementIds: ["cad-arch-plan-l1"] },
     },
     {
       type: "create_view",
@@ -3509,11 +3575,29 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_SCHEDULE } },
+    // The steel framing schedule: precast members (ramp, precast bay) carry no steel grade and print on their own sheets.
+    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), { path: "grade", op: "present" }] } } },
 
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
     { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },
+    // Live ACI 318-19 spread footing check (struct.spread_footing, #1225) on the most heavily loaded pad, F2B: its plan size,
+    // thickness and load-path dead and live load come from the model; the allowable bearing pressure and the bars are the
+    // block's options (assumed for the demo; on a project they come from the geotechnical report and the footing schedule).
+    {
+      type: "add_field_block",
+      itemId: "calc-footing-f2b",
+      sheetId: "sheet-s101",
+      // Above the footing schedule, clear of the plan's grid bubbles and the title block.
+      at: { x: 597, y: 24 },
+      textSize: 1.6,
+      block: {
+        template: "Spread Footing Check (ACI 318-19)",
+        subjectId: "ftg-2b",
+        title: "SPREAD FOOTING F2B — ACI 318-19 CHECK",
+        calc: { template: SPREAD_FOOTING_SHEET_ID, options: { allowable_bearing_psf: 2500, bars_x_size: "#6", bars_x_count: 7, base_plate_x_in: 14, base_plate_y_in: 14 } },
+      },
+    },
 
     { type: "create_sheet", sheetId: "sheet-s102", number: "S-102", name: "LEVEL 2 & ROOF FRAMING PLANS", discipline: "structure", group: "Structural", sortOrder: 352 },
     { type: "place_viewport", viewportId: "vp-struct-l2", sheetId: "sheet-s102", viewId: "view-struct-l2", center: { x: 245, y: 300 } },
@@ -3523,9 +3607,10 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-struct-sec-ew", sheetId: "sheet-s201", viewId: "view-struct-sec-ew", center: { x: 400, y: 170 } },
     { type: "place_viewport", viewportId: "vp-struct-sec-ns", sheetId: "sheet-s201", viewId: "view-struct-sec-ns", center: { x: 400, y: 440 } },
 
-    { type: "create_sheet", sheetId: "sheet-s301", number: "S-301", name: "STRUCTURAL COLUMN & BEAM SCHEDULES", discipline: "structure", group: "Structural", sortOrder: 354 },
-    { type: "place_viewport", viewportId: "vp-sched-columns", sheetId: "sheet-s301", viewId: "view-sched-columns", center: { x: 205, y: 240 } },
-    { type: "place_viewport", viewportId: "vp-sched-beams", sheetId: "sheet-s301", viewId: "view-sched-beams", center: { x: 590, y: 295 } },
+    { type: "create_sheet", sheetId: "sheet-s301", number: "S-301", name: "STRUCTURAL SCHEDULES - COLUMN SCHEDULE & BEAM SCHEDULE", discipline: "structure", group: "Structural", sortOrder: 354 },
+    // Leave room below the expanded column schedule for the basis note.
+    { type: "place_viewport", viewportId: "vp-sched-columns", sheetId: "sheet-s301", viewId: "view-sched-columns", center: { x: 205, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-sched-beams", sheetId: "sheet-s301", viewId: "view-sched-beams", center: { x: 590, y: 180 } },
     { type: "place_viewport", viewportId: "vp-sched-column-pieces", sheetId: "sheet-s301", viewId: "view-sched-column-pieces", center: { x: 368, y: 120 } },
     {
       type: "create_text_note",
@@ -3740,7 +3825,7 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true, hidden: [RISER_TAKEOFF_SYSTEM] } } } },
+    { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true, hidden: STANDALONE_AIR_SYSTEMS } } } },
     { type: "create_sheet", sheetId: "sheet-m101", number: "M-101", name: "MECHANICAL HVAC PLAN & SCHEDULES", discipline: "mechanical", group: "Mechanical", sortOrder: 401 },
     { type: "place_viewport", viewportId: "vp-mech-l1", sheetId: "sheet-m101", viewId: "view-mech-l1", center: { x: 245, y: 195 } },
     { type: "place_viewport", viewportId: "vp-sched-air", sheetId: "sheet-m101", viewId: "view-sched-air", center: { x: 635, y: 185 } },
@@ -4566,7 +4651,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-water-enlarged", sheetId: "sheet-p101", viewId: "view-plumb-water-enlarged", center: { x: 145, y: 265 } },
     { type: "place_viewport", viewportId: "vp-water-l2", sheetId: "sheet-p101", viewId: "view-plumb-water-l2", center: { x: 145, y: 420 } },
     { type: "place_viewport", viewportId: "vp-riser-water", sheetId: "sheet-p101", viewId: "view-plumb-riser-water", center: { x: 600, y: 155 } },
-    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 595, y: 365 } },
+    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 589, y: 365 } },
     { type: "place_viewport", viewportId: "vp-sched-wh", sheetId: "sheet-p101", viewId: "view-sched-wh", center: { x: 600, y: 460 } },
     { type: "place_viewport", viewportId: "vp-sched-pumps", sheetId: "sheet-p101", viewId: "view-sched-pumps", center: { x: 600, y: 525 } },
     {
@@ -4905,6 +4990,9 @@ function buildShowcase(modelId: string): ModelState {
   // Append CAD-standard Mechanical & Plumbing Drafting Details sheets (M-501 & P-501 + live P-001 Plumbing Legend)
   m = appendShowcaseDetails(m);
 
+  // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
+  m = appendShowcasePrecastDetails(m);
+
   // Expand two registered SMACNA 2D detail assemblies onto Mechanical Details sheet M-501 via `detailAssemblyCommands`
   const smacnaDetailCmds = withModelStatePacks(m, (): Command[] => {
     const takeoff = detailAssemblyById("mechanical.duct_branch_takeoff_45");
@@ -4955,7 +5043,7 @@ function buildShowcase(modelId: string): ModelState {
         viewportId: "vp-detail-smacna-trapeze",
         sheetId: "sheet-m501",
         viewId: "view-detail-smacna-trapeze",
-        center: { x: 670, y: 185 },
+        center: { x: 664, y: 185 },
       },
     ];
   });
@@ -7169,7 +7257,7 @@ function buildShowcase(modelId: string): ModelState {
           hints: {
             showInternalSections: true,
             showControls: true,
-            hidden: [RISER_TAKEOFF_SYSTEM],
+            hidden: STANDALONE_AIR_SYSTEMS,
           },
         },
       },
@@ -7212,6 +7300,7 @@ function buildShowcase(modelId: string): ModelState {
     }))),
     ...showcaseDeliverableMatrix(m),
     ...actionReviewShowcaseCommands(),
+    ...branchCloseShowcaseCommands(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
     { type: "set_strict_provenance", enabled: true },
@@ -7344,6 +7433,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseOpeningSills());
+  m = runCmds(m, showcaseAirTerminalAirflowRuns());
+  m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
@@ -7364,6 +7455,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
+  // M-204 (#1251): a supply riser cut only at building stories, with a branch tapped 6" above the L1 Ceiling datum.
+  m = runCmds(m, showcaseRiserDatumRuns(m));
+  m = runCmds(m, showcaseRiserDatumSheet(m));
   m = runCmds(m, showcaseAcoustics());
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);

@@ -1,4 +1,4 @@
-import { roundBore } from "@permitzip/bim-kernel";
+import { isBuildingStoryLevel, roundBore } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -19,6 +19,8 @@ import {
   assemblyThermalSummary,
   bagFromTotals,
   builtinPartType,
+  builtinPartTypes,
+  supersededBuiltinPartTypes,
   ceilingGrid,
   ceilingGridCellCenter,
   connectionTypeOf,
@@ -993,6 +995,24 @@ export const building = {
     };
     ctx.edit(command);
     return command.levelId;
+  },
+  /**
+   * Marks a level a building story (true) or a reference datum (false: a
+   * ceiling, beam underside, top of steel, roof bearing), over what its name
+   * says; null goes back to reading it from the name. Risers routed after this
+   * are cut, and their pieces filed, at building stories only, so a branch can
+   * be tapped right next to a datum line.
+   */
+  setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void {
+    if (buildingStory !== null && typeof buildingStory !== "boolean") throw new ScriptRunError("building.setBuildingStory takes true (a building story), false (a datum) or null (read it from the level's name).");
+    ctx.edit({ type: "update_level", levelId: levelOf(ctx, level), buildingStory });
+  },
+  /** Whether a level is a building story: its own `buildingStory` when set, else what its name says ("U.S. 4TH FLOOR BEAM", "T.O. STEEL", "Ceiling" are datums). Read the levels (`reads.levels`). */
+  isBuildingStory(ctx: ScriptContext, level: string): boolean {
+    const id = levelOf(ctx, level);
+    const el = ctx.model.find(id);
+    if (el?.kind !== "level") throw new ScriptRunError(`building.isBuildingStory: "${level}" isn't a level this script read. Set reads.levels to true.`);
+    return isBuildingStoryLevel(el);
   },
   /** A room found from the walls around a point; the kernel refuses an open room in words. Returns the space's id. */
   spaceInWalls(ctx: ScriptContext, spec: SpaceInWallsSpec): string {
@@ -2532,6 +2552,22 @@ export interface WallMountSpec {
   readonly offset?: Measure;
 }
 
+const supersededNoted = new WeakMap<ScriptContext, Set<string>>();
+
+/** A script placing an earlier built-in version (kept readable for models that have it) is told, once, which version the library offers now. */
+function noteSupersededType(ctx: ScriptContext, typeId: string): void {
+  if (!supersededBuiltinPartTypes().some((t) => t.id === typeId)) return;
+  const seen = supersededNoted.get(ctx) ?? new Set<string>();
+  if (seen.has(typeId)) return;
+  seen.add(typeId);
+  supersededNoted.set(ctx, seen);
+  const base = typeId.replace(/@\d+$/, "@");
+  const current = builtinPartTypes().find((t) => t.id.startsWith(base));
+  ctx.report("Earlier part type version", current
+    ? `${typeId} is an earlier version kept for models that placed it; the library offers ${current.id}${current.definition.description ? ` (${current.definition.description})` : ""}.`
+    : `${typeId} is an earlier version kept for models that placed it.`);
+}
+
 export interface PlaceSpec {
   readonly level: string;
   /**
@@ -2544,7 +2580,11 @@ export interface PlaceSpec {
   readonly type: string;
   /** Plan position. Required unless `onWall` names a wall with `along` or `toward`. */
   readonly at?: PlanPoint;
-  /** Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF). */
+  /**
+   * Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF).
+   * For a wall cabinet (panelboard, switchboard) at version 2, the bottom of the enclosure; version 1
+   * (`builtin:panelboard-…@1`) drew the enclosure 300 mm above this height.
+   */
   readonly height?: Measure;
   readonly rotationDeg?: number;
   readonly mark?: string;
@@ -2664,6 +2704,7 @@ export const equipment = {
     // The working model when the script has one (it sees types outside the script's reads), else the slice.
     const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
     const libraryDefinition = known ? undefined : (builtinPartType(spec.type)?.definition ?? ctx.model.libraryPart(spec.type));
+    if (!known && libraryDefinition) noteSupersededType(ctx, spec.type);
     const host: PartHost | undefined = wallMount ? wallMount.host : spec.onSlab ? { kind: "slab", elementId: spec.onSlab } : undefined;
     const rotationDeg = wallMount ? wallMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {
