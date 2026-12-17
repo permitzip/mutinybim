@@ -184,17 +184,19 @@ describe("pipe.material_code, default pipe TagStyle on auto run labels, and gran
       const imperial = { ...m, elements: { ...m.elements, [id]: pipe } };
       const metric = run(imperial, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
       expect(tagLines(imperial, spec)).toEqual(['3"']);
-      expect(tagLines(metric, spec)).toEqual(["NPS 3"]);
-      expect(resolveField(metric.elements, id, "pipe.size", { unitSystem: "metric" })).toMatchObject({ value: 3, text: "NPS 3" });
+      expect(tagLines(metric, spec)).toEqual(["DN80"]);
+      expect(resolveField(metric.elements, id, "pipe.size", { unitSystem: "metric" })).toMatchObject({ value: 3, text: "DN80" });
     }
     const metricSize = (size: RunSize) => fieldText({ ...m.elements, [id]: { ...seg, size } }, id, "pipe.size", { unitSystem: "metric" });
-    expect(metricSize(pipeSize(1.5, "pvc"))).toBe("NPS 1.5");
+    expect(metricSize(pipeSize(1.5, "pvc"))).toBe("DN40");
     expect(metricSize(pipeSize(13, "pvc"))).toBe('13"');
     const pvc = pipeSize(3, "pvc");
     if (pvc.shape !== "pipe") throw new Error("missing pipe");
     expect(metricSize({ ...pvc, spec: "missing_product" })).toBe('3"');
-    expect(metricSize(pipeSize(3, "copper"))).toBe('3"');
+    expect(metricSize(pipeSize(3, "copper"))).toBe("DN80");
     expect(metricSize(pipeSize(3, "pvc", "custom.absent"))).toBe('3"');
+    expect(metricSize(pipeSize(3, "pp_r"))).toBe("90 mm");
+    expect(metricSize(pipeSize(0.5, "csst"))).toBe('½"');
   });
 
   it("formats automatic pipe run labels with the model's default pipe TagStyle when defined", () => {
