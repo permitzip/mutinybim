@@ -313,7 +313,10 @@ describe("bim-script branches kit (#672)", () => {
       expect(searchReference(query)[0]?.name).toBe("branches.close");
     }
     expect(searchReference("close pipe branch")[0]?.name).toMatch(/^routes\./);
-    for (const phrase of ["close branch", "close a branch", "close hosted branch", "close a hosted branch", "branch close", "close the branch", "closing a branch"]) {
+    for (const query of ["merge branch", "merge a branch into main", "propose branch merge", "send branch for review", "merge to main"]) {
+      expect(searchReference(query)[0]?.name).toBe("branches.proposeMerge");
+    }
+    for (const phrase of ["close branch", "close a branch", "close hosted branch", "close a hosted branch", "branch close", "close the branch", "closing a branch", "close branches", "closing branches", "close hosted branches"]) {
       expect(searchReference(phrase.toUpperCase() + "?")[0]?.name).toBe("branches.close");
       expect(queryKitNamespace("branches", phrase)?.functions[0]?.name).toBe("branches.close");
       // A direct topic lookup still prefers the existing recipe when both are tagged.
