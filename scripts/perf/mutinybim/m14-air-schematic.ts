@@ -85,7 +85,7 @@ let entries = 0;
 gc();
 withPackSet(set, () => {
   for (let i = 0; i < samples; i++) {
-    const t = timeSync(() => evaluateDiagram(elements, viewOf(i)));
+    const t = timeSync(() => evaluateDiagram(elements, viewOf(i), model.settings.unitSystem ?? "imperial"));
     const ev = t.value;
     if (!ev || ev.boxes.length === 0) {
       console.error(`[perf/m14-air-schematic] the air schematic drew nothing on the ${tier} model`);

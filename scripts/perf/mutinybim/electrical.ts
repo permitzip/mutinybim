@@ -101,7 +101,7 @@ function diagramSamples(samples: number): { evaluate: number[]; afterEdit: numbe
   for (let i = 0; i < samples; i++) {
     // A fresh element map each sample: no evaluation cache to hit.
     const fresh = { ...model.elements };
-    const t = timeSync(() => evaluateDiagram(fresh, view));
+    const t = timeSync(() => evaluateDiagram(fresh, view, model.settings.unitSystem ?? "imperial"));
     evaluate.push(t.ms);
     nodes = t.value?.equipment.length ?? 0;
     const bytes = JSON.stringify(t.value?.items ?? []);
@@ -116,7 +116,7 @@ function diagramSamples(samples: number): { evaluate: number[]; afterEdit: numbe
     if (!edited.ok) throw new Error(`[perf/electrical] diagram edit refused: ${edited.error.message}`);
     model = edited.model;
     const head = model;
-    afterEdit.push(timeSync(() => evaluateDiagram(head.elements, view)).ms);
+    afterEdit.push(timeSync(() => evaluateDiagram(head.elements, view, head.settings.unitSystem ?? "imperial")).ms);
   }
   return { evaluate, afterEdit, nodes, elements: Object.keys(model.elements).length, nondeterministic };
 }
