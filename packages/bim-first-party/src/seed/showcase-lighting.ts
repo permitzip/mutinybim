@@ -56,7 +56,7 @@ export function troffer(): Fixture {
   return f;
 }
 
-export function downlight(): Fixture {
+export function downlight(lumenPackage: 1000 | 1500 = 1500): Fixture {
   const { box, cylinder, geometry } = productBody();
   const h = 5.6875 * inch;
   cylinder(body, 0, 0, 3, 3.75 * inch, 6);
@@ -71,16 +71,18 @@ export function downlight(): Fixture {
   box(metal, 143, 0, 46, 95, 160, 80);
   box(body, 143, 0, 88, 98, 162, 4);
   for (const y of [-55, 0, 55]) cylinder(dark, 143, y, 91, 11, 2);
-  const f = lighting("Lithonia LDN6 35/15 MVOLT", "564909/ldn6.pdf",
-    "LDN6 pp. 1, 4. 1500 lm package, 6¼ in aperture, 7⅛ in ceiling opening and 7½ in trim. Bar hangers for 12–24 in centers.",
-    body, 17.5, 1514, [143, -55, 92], [0, 0, 1], geometry, allowance("top", 100));
+  const roof = lumenPackage === 1000;
+  const f = lighting(roof ? "Lithonia LDN6 35/10 LO6AR MVOLT" : "Lithonia LDN6 35/15 MVOLT", "564909/ldn6.pdf",
+    (roof ? "LDN6 35/10 LO6AR photometry, 987.1 lm at 10.44 W." : "LDN6 pp. 1, 4. 1500 lm package.") +
+    " 6¼ in aperture, 7⅛ in ceiling opening and 7½ in trim. Bar hangers for 12–24 in centers.",
+    body, roof ? 10.44 : 17.5, roof ? 987.1 : 1514, [143, -55, 92], [0, 0, 1], geometry, allowance("top", 100));
   f.connectors.push(signal("control", "Dimming", [143, 55, 92], [0, 0, 1]));
   f.typeParams.push(length("hanger_span", "Joist spacing", 12 * inch, 24 * inch), length("length", "Trim diameter", 190.5, 190.5), length("width", "Trim width", 190.5, 190.5));
   Object.assign(f.typeValues, { length: 190.5, width: 190.5, hanger_span: 16 * inch });
   return f;
 }
 
-export function sconce(): Fixture {
+export function sconce(rating: "P1" | "P2" = "P2"): Fixture {
   const { box, cylinder, geometry } = productBody();
   const w = 11.5 * inch, d = 7 * inch, h = 9 * inch;
   box(bronze, 0, 19.05, h / 2, w - 16, 38.1, h - 8);
@@ -92,9 +94,9 @@ export function sconce(): Fixture {
     box(dark, x, 100, h - 5, 6, 135, 10);
   }
   for (const x of [-46, 46]) cylinder(metal, x, 2, 103, 12, 4, "y");
-  const f = lighting("Lithonia WDGE2 LED P2 35K", "1008038/wdge2-led_precision_refractive_optic.pdf?abl_version=07%2f21%2f2026+04%3a06%3a17&DOC_Type=SPEC_SHEET",
-    "WDGE2 pp. 1–2. 11½ W × 7 D × 9 H in with 1½ in return. P2 input 19 W. 1200 lm is the original project target, verify optics, 3500 K photometry and battery before scheduling.",
-    bronze, 19, 1200, [-46, 0, 103], [0, -1, 0], geometry, allowance("left", 300));
+  const f = lighting(`Lithonia WDGE2 LED ${rating} 30K T3M`, "1008038/wdge2-led_precision_refractive_optic.pdf?abl_version=07%2f21%2f2026+04%3a06%3a17&DOC_Type=SPEC_SHEET",
+    "WDGE2 pp. 1–2. 11½ W × 7 D × 9 H in with 1½ in return. Type III medium, 3000 K, 80 CRI. Verify emergency driver and actual photometry separately.",
+    bronze, rating === "P1" ? 11 : 19, rating === "P1" ? 1205 : 1964, [-46, 0, 103], [0, -1, 0], geometry, allowance("left", 300));
   f.connectors.push(signal("control", "Lighting control", [46, 0, 103], [0, -1, 0]));
   f.typeParams.push(length("length", "Overall width", w, w), length("width", "Projection", d, d));
   Object.assign(f.typeValues, { length: w, width: d });

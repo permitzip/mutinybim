@@ -129,6 +129,8 @@ import {
   SHOWCASE_DIFFUSER,
   SHOWCASE_DOWNLIGHT_6,
   SHOWCASE_EXTERIOR_SCONCE,
+  SHOWCASE_ROOF_DOWNLIGHT,
+  SHOWCASE_BALCONY_SCONCE,
   SHOWCASE_GAS_SERVICE_REGULATOR,
   SHOWCASE_GRAVITY_HOOD,
   SHOWCASE_INLINE_FAN,
@@ -2665,8 +2667,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "lt-215", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L2", position: pt(30.0 * FT, 22.0 * FT), offsetMm: Math.round(9.5 * FT), mark: "F1-20", values: { switch_leg: "e", control_type: "0-10v", emergency: true, emergency_mode: "unswitched", type_mark: "F1E" } },
 
     // Roof Mechanical R1 (rooftop room on the Roof level, sheet A-106)
-    { type: "place_part", partId: "lt-r1", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "ROOF", position: pt(6.0 * FT, 10.0 * FT), offsetMm: Math.round(8.0 * FT), mark: "F1-21", values: { switch_leg: "e", control_type: "line_voltage", type_mark: "F1" } },
-    { type: "place_part", partId: "lt-r2", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "ROOF", position: pt(12.0 * FT, 10.0 * FT), offsetMm: Math.round(8.0 * FT), mark: "F1-22", values: { switch_leg: "e", control_type: "line_voltage", type_mark: "F1" } },
+    { type: "place_part", partId: "lt-r1", typeId: SHOWCASE_ROOF_DOWNLIGHT.id, levelId: "ROOF", position: pt(6.0 * FT, 10.0 * FT), offsetMm: Math.round(8.0 * FT), mark: "F1-21", values: { switch_leg: "e", control_type: "line_voltage", type_mark: "F1R" } },
+    { type: "place_part", partId: "lt-r2", typeId: SHOWCASE_ROOF_DOWNLIGHT.id, levelId: "ROOF", position: pt(12.0 * FT, 10.0 * FT), offsetMm: Math.round(8.0 * FT), mark: "F1-22", values: { switch_leg: "e", control_type: "line_voltage", type_mark: "F1R" } },
 
     // Emergency Exit / Combo Units above Studio corridor door D104 & L2 Stair Head
     { type: "place_part", partId: "exit-1", typeId: exit.id, levelId: "L1", position: pt(34.5 * FT, 10.5 * FT), offsetMm: Math.round(8.5 * FT), mark: "EX-1", values: { emergency: true, emergency_mode: "unswitched", type_mark: "EX" } },
@@ -2676,7 +2678,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "wp-1", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-s-west", stationMm: Math.round(6.5 * FT), side: -1 }, offsetMm: Math.round(8.0 * FT), mark: "WP-1", values: { switch_leg: "d", control_type: "low_voltage", emergency: true, emergency_mode: "switched", type_mark: "WP" } },
     { type: "place_part", partId: "wp-2", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-n-main", stationMm: Math.round(4.0 * FT), side: 1 }, offsetMm: Math.round(8.0 * FT), mark: "WP-2", values: { switch_leg: "d", control_type: "low_voltage", emergency: true, emergency_mode: "switched", type_mark: "WP" } },
     { type: "place_part", partId: "wp-3", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-e-solid", stationMm: Math.round(9.5 * FT), side: -1 }, offsetMm: Math.round(8.0 * FT), mark: "WP-3", values: { switch_leg: "d", control_type: "low_voltage", emergency: false, emergency_mode: "none", type_mark: "WP" } },
-    { type: "place_part", partId: "wp-4", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L2", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l2-s-cedar", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(7.5 * FT), mark: "WP-4", values: { switch_leg: "d", control_type: "low_voltage", emergency: false, emergency_mode: "none", type_mark: "WP" } },
+    { type: "place_part", partId: "wp-4", typeId: SHOWCASE_BALCONY_SCONCE.id, levelId: "L2", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l2-s-cedar", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(7.5 * FT), mark: "WP-4", values: { switch_leg: "d", control_type: "low_voltage", emergency: false, emergency_mode: "none", type_mark: "WP1" } },
 
     // Attach explicit IES LM-63 photometric profiles, LLF (0.90 × 0.92 = 0.828), and NFPA 101 emergency battery pack ratings
     {
@@ -4166,9 +4168,9 @@ function buildShowcase(modelId: string): ModelState {
             { id: "family", kind: "field", path: "family", heading: "DESCRIPTION" },
             { id: "count", kind: "field", path: "count", heading: "QTY", total: true },
             { id: "lumens", kind: "parameter", path: "lumens", heading: "LUMENS", hideWhenEmpty: true },
-            // WATTS is each fixture's input; TOTAL W totals, so each type's row shows QTY × its watts and the grand total the connected load.
-            { id: "watts", kind: "parameter", path: "watts", heading: "WATTS", hideWhenEmpty: true },
-            { id: "total_watts", kind: "parameter", path: "watts", heading: "TOTAL W", total: true, hideWhenEmpty: true },
+            // Print hundredths for both columns so the published fixture inputs reconcile with the grouped totals.
+            { id: "watts", kind: "parameter", path: "watts", heading: "WATTS", precision: { kind: "decimals", digits: 2 }, hideWhenEmpty: true },
+            { id: "total_watts", kind: "parameter", path: "watts", heading: "TOTAL W", precision: { kind: "decimals", digits: 2 }, total: true, hideWhenEmpty: true },
             { id: "voltage", kind: "parameter", path: "voltage", heading: "VOLTS", hideWhenEmpty: true },
             { id: "emergency", kind: "parameter", path: "emergency", heading: "EM", hideWhenEmpty: true },
             { id: "cut_sheet", kind: "parameter", path: "cut_sheet", heading: "CUT SHEET", hideWhenEmpty: true },
@@ -4524,7 +4526,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-water-enlarged", sheetId: "sheet-p101", viewId: "view-plumb-water-enlarged", center: { x: 145, y: 265 } },
     { type: "place_viewport", viewportId: "vp-water-l2", sheetId: "sheet-p101", viewId: "view-plumb-water-l2", center: { x: 145, y: 420 } },
     { type: "place_viewport", viewportId: "vp-riser-water", sheetId: "sheet-p101", viewId: "view-plumb-riser-water", center: { x: 600, y: 155 } },
-    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 589, y: 365 } },
+    // Align the live schedule's right edge with the water riser and leave space above the Hunter curve.
+    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 575, y: 340 } },
     { type: "place_viewport", viewportId: "vp-sched-wh", sheetId: "sheet-p101", viewId: "view-sched-wh", center: { x: 600, y: 460 } },
     { type: "place_viewport", viewportId: "vp-sched-pumps", sheetId: "sheet-p101", viewId: "view-sched-pumps", center: { x: 600, y: 525 } },
     {
@@ -4739,8 +4742,8 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_sheet", sheetId: "sheet-p103", number: "P-103", name: "FUEL GAS PLAN, RISER & SCHEDULES", discipline: "plumbing", group: "Plumbing", sortOrder: 603 },
     { type: "place_viewport", viewportId: "vp-gas-l1", sheetId: "sheet-p103", viewId: "view-plumb-gas-l1", center: { x: 155, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-gas-roof", sheetId: "sheet-p103", viewId: "view-plumb-gas-roof", center: { x: 390, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-riser-gas", sheetId: "sheet-p103", viewId: "view-plumb-riser-gas", center: { x: 635, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-gas-roof", sheetId: "sheet-p103", viewId: "view-plumb-gas-roof", center: { x: 348, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-riser-gas", sheetId: "sheet-p103", viewId: "view-plumb-riser-gas", center: { x: 608, y: 150 } },
     { type: "place_viewport", viewportId: "vp-sched-gas-equip", sheetId: "sheet-p103", viewId: "view-sched-gas-equip", center: { x: 220, y: 350 } },
     { type: "place_viewport", viewportId: "vp-sched-gas-conn", sheetId: "sheet-p103", viewId: "view-sched-gas-conn", center: { x: 220, y: 490 } },
     {
@@ -7632,15 +7635,17 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "sched-plumbing-riser-loads",
       center: { x: 355, y: 350 },
     },
+    // Individual power and data circuits make the directory too long for G-026.
+    // Keep every system name accessible in the browser and print counts by service.
     {
       type: "create_view",
-      viewId: "sched-mep-systems-summary",
-      name: "MEP Systems Schedule",
+      viewId: "sched-mep-systems-directory",
+      name: "MEP Systems Directory",
       viewType: "schedule",
       props: {
         discipline: "general",
         scheduleV2: {
-          name: "MEP SYSTEMS SCHEDULE",
+          name: "MEP SYSTEMS DIRECTORY",
           source: { kind: "classes", classes: ["mep.system"], includeSubclasses: true },
           columns: [
             { id: "name", kind: "field", path: "name", heading: "SYSTEM NAME", widthMm: 62 },
@@ -7658,11 +7663,40 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     {
+      type: "create_view",
+      viewId: "sched-mep-systems-summary",
+      name: "MEP Systems Schedule",
+      viewType: "schedule",
+      props: {
+        discipline: "general",
+        scheduleV2: {
+          name: "MEP SYSTEMS BY SERVICE",
+          source: { kind: "classes", classes: ["mep.system"], includeSubclasses: true },
+          columns: [
+            { id: "domain", kind: "field", path: "domain", heading: "DOMAIN", widthMm: 36 },
+            { id: "system_kind", kind: "field", path: "system_kind", heading: "SERVICE", widthMm: 74 },
+            { id: "count", kind: "field", path: "count", heading: "SYSTEMS", widthMm: 26, total: true },
+          ],
+          filters: [],
+          sort: [{ path: "domain", direction: "asc" }, { path: "system_kind", direction: "asc" }],
+          groups: [
+            { path: "domain", header: false, footer: false, totals: false },
+            { path: "system_kind", header: false, footer: false, totals: false },
+          ],
+          grandTotals: true,
+          itemize: false,
+          presentation: { kind: "list" },
+          display: { textSizeMm: 2.3, emptyText: "—" },
+          footerNotes: ["For individual system names, see the MEP Systems Directory in the model."],
+        },
+      },
+    },
+    {
       type: "place_viewport",
       viewportId: "vp-g026-systems",
       sheetId: "sheet-g026",
       viewId: "sched-mep-systems-summary",
-      center: { x: 565, y: 390 },
+      center: { x: 565, y: 375 },
     },
   ]);
 

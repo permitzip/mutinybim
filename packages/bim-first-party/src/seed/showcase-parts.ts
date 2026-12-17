@@ -925,6 +925,17 @@ export const SHOWCASE_EXTERIOR_SCONCE: { readonly id: string; readonly definitio
   },
 };
 
+/** Separate schedule entries keep the lower-output roof and balcony trims tied to their own driver ratings. */
+export const SHOWCASE_ROOF_DOWNLIGHT = {
+  id: "showcase:light-lithonia-ldn6-35-10@1",
+  definition: { ...SHOWCASE_DOWNLIGHT_6.definition, ...downlight(1000) },
+};
+
+export const SHOWCASE_BALCONY_SCONCE = {
+  id: "showcase:light-lithonia-wdge2-p1@1",
+  definition: { ...SHOWCASE_EXTERIOR_SCONCE.definition, ...sconce("P1") },
+};
+
 // =============================================================================
 // 9. Real Architectural Millwork & Casework (With Cut-Out Countertop Openings!)
 // =============================================================================
@@ -1076,6 +1087,8 @@ export const SHOWCASE_PART_TYPES = [
   SHOWCASE_TROFFER_2X4,
   SHOWCASE_DOWNLIGHT_6,
   SHOWCASE_EXTERIOR_SCONCE,
+  SHOWCASE_ROOF_DOWNLIGHT,
+  SHOWCASE_BALCONY_SCONCE,
   SHOWCASE_VANITY_DUAL,
   SHOWCASE_KITCHENETTE_COUNTER,
   SHOWCASE_WORKTABLE,
