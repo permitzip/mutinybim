@@ -15,7 +15,7 @@ function fixture(model: string) {
 
 it("keeps the original types registered and resolves all manufacturer services and finishes", () => {
   const registered = new Set(builtinPartTypes().map(row => row.id));
-  expect(new Set(products.map(row => row.id)).size).toBe(26);
+  expect(new Set(products.map(row => row.id)).size).toBe(27);
   for (const { id, definition } of products) {
     const v = definition.typeValues;
     expect(registered.has(id)).toBe(true);
@@ -69,4 +69,16 @@ it("distinguishes hot water, optional tempering, pumped discharge, signal and sw
 it("retains separate basket outlets for each stainless sink bowl", () => {
   const ports = resolveConnectors(fixture("E3C16X20-2-18X"));
   expect(ports.filter(port => port.systemKind === "sanitary").map(port => port.id)).toEqual(["w", "w2", "w3"]);
+});
+
+it("moves the LR2522 bowl, faucet and rough-in points together with the countertop", () => {
+  const sink = fixture("LR2522");
+  const lowered = { ...sink, typeValues: { ...sink.typeValues, deck_height: 840 } };
+  expect(lowered.typeValues).toMatchObject({ width: 635, depth: 22 * 25.4, height: 8.125 * 25.4 });
+  expect(partTypeImportReport(lowered).problems).toEqual([]);
+  expect(resolveGeometry(lowered)).not.toEqual(resolveGeometry(sink));
+  const ports = Object.fromEntries(resolveConnectors(lowered).map(c => [c.id, c]));
+  expect(ports.w).toMatchObject({ position: [0, -25.4, 840 - 8.125 * 25.4 - 56], flowDirection: "out" });
+  expect(ports.cw).toMatchObject({ position: [101.6, 8.25 * 25.4, 720], flowDirection: "in" });
+  expect(ports.hw).toMatchObject({ position: [-101.6, 8.25 * 25.4, 720], flowDirection: "in" });
 });

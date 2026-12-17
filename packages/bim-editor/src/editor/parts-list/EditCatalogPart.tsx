@@ -3,12 +3,13 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Cylinder, PenLine, Scissors, Rotate3D, ZoomIn, ZoomOut, Maximize2, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
 import {
-  CLEARANCE_FACES, CONNECTOR_ROLES, ELECTRICAL_LOAD_CLASSES, allMaterials, connectorEndTypeTable, localBounds, materialOf,
+  CONNECTOR_ROLES, allMaterials, connectorEndTypeTable, localBounds, materialOf,
   partTypeDefinitionSchema, partTypeImportReport, partTypeIssues, resolveDim, resolveGeometry, routeServiceChoices,
   type Dim, type ParamDef, type PartConnector, type PartPrimitive, type PartTypeDefinition as Definition,
 } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import type { CatalogEntry } from '../model-session'
+import { LoadClassField, continuousDefault } from '../part-editor/LoadClassField'
 import { PartSnap } from '../part-editor/PartSnap'
 import { usePartHistory } from '../part-editor/use-part-history'
 import { CatalogSize, SizeButtons } from './CatalogSize'
@@ -21,6 +22,7 @@ import { FaceOffsets } from './FaceOffsets'
 import { connectorFace, placeOnSurface, type Hit } from './catalog-surface'
 import { turnSolid } from './transform-solid'
 import { ProfileTool } from './ProfileTool'
+import { ClearancesPanel } from '../part-editor/ClearancesPanel'
 import { ScriptTools } from '../part-editor/ScriptTools'
 import { MoreShapes } from '../part-editor/BodyToolbar'
 import type { CatalogSketchAction } from './catalog-sketch'
@@ -341,7 +343,7 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
         {power && <>
           <Dimension name="Voltage (V)" value={c.voltage ?? 0} def={def} change={voltage => edit({ voltage })} />
           <Options name="Poles" choices={['','1','2','3']} value={String(c.poles ?? '')} change={v => edit({ poles: v ? Number(v) : undefined })} />
-          <Options name="Load class" choices={['',...ELECTRICAL_LOAD_CLASSES]} value={c.loadClass ?? ''} change={v => edit({ loadClass: v || undefined })} />
+          <LoadClassField id={`catalog-load-${c.id}`} value={c.loadClass} change={loadClass => edit({ loadClass })} />
           <Dimension name="Motor (hp)" value={c.motorHp ?? 0} def={def} change={motorHp => edit({ motorHp: motorHp === 0 ? undefined : motorHp })} />
         </>}
         {(!electrical || power) && <Dimension name={power ? 'Load (VA)' : c.domain === 'duct' ? 'Flow (CFM)' : 'Flow (GPM)'} value={c.flow ?? 0} def={def} change={flow => edit({ flow })} />}
@@ -352,34 +354,11 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
         <Options name="Flow direction" choices={['','in','out','bidirectional'] as const} value={c.flowDirection ?? ''} change={v => edit({ flowDirection: v || undefined })} />
         <Options name="Network role" choices={['',...CONNECTOR_ROLES] as const} value={c.role ?? ''} change={v => edit({ role: v || undefined })} />
       </div>
-      {power && <label className="flex gap-2"><input type="checkbox" checked={c.continuous ?? false} onChange={e => edit({ continuous: e.target.checked })} />Continuous load</label>}
+      {power && <label className="flex gap-2"><input type="checkbox" checked={c.continuous ?? continuousDefault(c.loadClass)} onChange={e => edit({ continuous: e.target.checked })} />Continuous load</label>}
       <label className="flex gap-2"><input type="checkbox" checked={c.openAsDesigned ?? false} onChange={e => edit({ openAsDesigned: e.target.checked })} />Open by design</label>
       {dimensionHelp}
       </details>
     </>}
-  </>
-}
-
-function Access({ def, update }: { def: Definition; update: Change }) {
-  const zones = def.clearances ?? []
-  return <>
-    <p className="text-muted-foreground">Reserve space for maintenance. Face directions use the part’s local axes.</p>
-    {zones.map((z,i) => {
-      const edit = (patch: Partial<typeof z>) => update({ clearances: replace(zones,i,{ ...z, ...patch }) })
-      return <div className="space-y-2 border-b pb-3" key={z.id}>
-        <div className="flex items-center gap-1">
-          <input aria-label={'Zone ' + (i+1)} className={field} value={z.name} onChange={e => edit({ name: e.target.value })} />
-          <Button variant="ghost" size="icon" aria-label={'Delete ' + z.name} onClick={() => update({ clearances: zones.length > 1 ? omit(zones,i) : undefined })}><Trash2 /></Button>
-        </div>
-        <div className={pair}>
-          <Options name="Face" value={z.face} choices={CLEARANCE_FACES} change={face => edit({ face })} />
-          <Dimension name="Depth" def={def} value={z.depth} change={depth => edit({ depth })} />
-        </div>
-        {z.cite && <div className="text-muted-foreground">{z.cite}</div>}
-      </div>
-    })}
-    <Button variant="outline" disabled={zones.length >= 12} onClick={() => update({ clearances: [...zones, { id: nextId('access_', zones), name: 'Service access', purpose: 'service_access', face: 'front', depth: 900 }] })}><Plus />Add clearance</Button>
-    {dimensionHelp}
   </>
 }
 
@@ -618,7 +597,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
             {tab === 'Solids' && <Solids def={def} editOutline={check.extent ? () => { setDimension(null); setProfile(solidIndex) } : undefined} update={update} index={solidIndex} pick={n => select('solid',n)} />}
             {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={n => select('port',n)} placing={placing} place={() => { setView('3d'); setPlacing(!placing) }} />}
             {tab === 'Script' && <ScriptTools def={def} change={next => { update({}, next); setTab('Parameters') }} />}
-            {tab === 'Access' && <Access def={def} update={update} />}
+            {tab === 'Access' && <ClearancesPanel def={def} unit="mm" canEdit change={clearances => update({ clearances })} />}
           </div>
           <div className="max-h-32 shrink-0 overflow-y-auto border-t px-4 py-3 leading-relaxed text-muted-foreground">
             {check.error || failure ? <div role="alert" className="text-destructive">{check.error || failure}

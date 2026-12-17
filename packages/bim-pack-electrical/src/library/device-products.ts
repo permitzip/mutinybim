@@ -18,11 +18,11 @@ const p = (param: string, scale = 1, add = 0): Dim => ({ param, scale, add });
 /** Ports represent wiring groups. Keep one design load on the supply. A
  * traveler, switched leg or feed-through must never double the load. */
 function power(base: LibraryEntry, position: Point, direction: Axis, label = "Power"): PartConnector {
-  return { ...base.definition.connectors[0]!, position, direction, label };
+  return { ...base.definition.connectors[0]!, position, direction, label, flowDirection: "in" };
 }
 
-function leg(source: PartConnector, id: string, label: string, position: Point): PartConnector {
-  return { ...source, id, label, position, role: "passthrough", flow: 0 };
+function leg(source: PartConnector, id: string, label: string, position: Point, flowDirection: "in" | "out" | "bidirectional"): PartConnector {
+  return { ...source, id, label, position, flowDirection, role: "passthrough", flow: 0 };
 }
 
 function control(id: string, label: string, position: Point, direction: Axis, flowDirection: "in" | "out"): PartConnector {
@@ -61,7 +61,7 @@ function junction(base: LibraryEntry, equipment: boolean): LibraryEntry {
   cylinder(metal, 0, -d + 2, h, 6, 4, "y");
   cylinder(brass, 0, -d + 4, h, 3, 3, "y");
   const line = power(base, [0, -d / 2, size + 0.4], up, "Supply knockout");
-  const outlet = leg(line, "out", equipment ? "Equipment whip" : "Branch continuation", [0, -d / 2, -0.4]);
+  const outlet = leg(line, "out", equipment ? "Equipment whip" : "Branch continuation", [0, -d / 2, -0.4], "out");
   outlet.direction = down;
   const suffix = equipment ? " · " + line.poles + "P" : "";
   return productOption(base, {
@@ -117,11 +117,14 @@ function wallDevice(base: LibraryEntry, slug: string): LibraryEntry {
       box(white, 0, 18, h + 6, 9, 4, 9);
     }
     if (three || four) {
+      // A 3-way may terminate either end of the run. The 4-way pair
+      // labels explicitly designate its orientation in the circuit.
       line.label = four ? "Traveler A in" : "Common";
-      connectors.push(leg(line, "traveler_a", four ? "Traveler A out" : "Traveler A", [-7, -depth, h + 12]));
-      connectors.push(leg(line, "traveler_b", four ? "Traveler B out" : "Traveler B", [7, -depth, h + 12]));
-      if (four) connectors.push(leg(line, "traveler_b_in", "Traveler B in", [7, -depth, h - 12]));
-    } else connectors.push(leg(line, "switched", "Switched leg", [0, -depth, h + 12]));
+      if (three) line.flowDirection = "bidirectional";
+      connectors.push(leg(line, "traveler_a", four ? "Traveler A out" : "Traveler A", [-7, -depth, h + 12], four ? "out" : "bidirectional"));
+      connectors.push(leg(line, "traveler_b", four ? "Traveler B out" : "Traveler B", [7, -depth, h + 12], four ? "out" : "bidirectional"));
+      if (four) connectors.push(leg(line, "traveler_b_in", "Traveler B in", [7, -depth, h - 12], "in"));
+    } else connectors.push(leg(line, "switched", "Switched leg", [0, -depth, h + 12], "out"));
   } else if (locking) {
     detail.sheet = "https://leviton.com/content/dam/leviton/commercial-industrial/product_documents/dimensional_drawing/CATSTD-02320-000-D01.PDF";
     detail.model = "2320";
@@ -142,12 +145,12 @@ function wallDevice(base: LibraryEntry, slug: string): LibraryEntry {
       box(white, 0, 5.5, h, 34, 4, 67);
       for (const z of [-4, 4]) box(dark, 0, 8, h + z, 13, 1.6, 5);
       cylinder(mat.copperBusbar, 10, 8, h, 1, 1.5, "y");
-      connectors.push(leg(line, "protected", "Protected load", [0, -depth, h + 12]));
+      connectors.push(leg(line, "protected", "Protected load", [0, -depth, h + 12], "out"));
     } else if (controlled) {
       detail.model = "5362-1PW";
       detail.sheet = OUTLETS;
       detail.reference = "Straight blade catalog p. 39 • split circuit, one outlet marked controlled. Coordination envelope based on the 5362 family.";
-      connectors.push(leg(line, "controlled", "Switched half", [0, -depth, h + 12]));
+      connectors.push(leg(line, "controlled", "Switched half", [0, -depth, h + 12], "in"));
     } else if (horizontal) {
       detail.model = "5462-W";
       detail.sheet = "https://leviton.com/content/dam/leviton/commercial-industrial/product_documents/dimensional_drawing/CATSTD-05462-00X-D01.pdf";
@@ -224,7 +227,7 @@ function floorBox(base: LibraryEntry, dual: boolean): LibraryEntry {
   box(brass, 0, 0, 1.5, w, 121, 3);
   const line = power(base, [dual ? -23 : 0, 0, -80], down);
   const connectors = [line];
-  if (dual) connectors.push(leg(line, "second", "Second gang", [23, 0, -80]));
+  if (dual) connectors.push(leg(line, "second", "Second gang", [23, 0, -80], "in"));
   for (const x of dual ? [-23, 23] : [0]) {
     for (const row of [-1, 1]) {
       const y = row * 21;
@@ -292,7 +295,7 @@ function troffer(base: LibraryEntry, emergency: boolean): LibraryEntry {
   if (emergency) box(mat.switchgearAnsi61, 390, 0, 47, 280, 108, 23);
   const line = power(base, [120, 0, height], up, emergency ? "Switched power" : "Power");
   const connectors = [line, control("dim", "0–10 V pair", [-120, 0, height], up, "in")];
-  if (emergency) connectors.push(leg(line, "unswitched", "Unswitched charger", [390, 0, 58.5]));
+  if (emergency) connectors.push(leg(line, "unswitched", "Unswitched charger", [390, 0, 58.5], "in"));
   return productOption(withProtocol(base, "0-10v"), {
     manufacturer: "Lithonia Lighting", model: "BLC 2X4 4000LM 35K" + (emergency ? " E10WLCP" : ""), sheet: "https://img.acuitybrands.com/public-assets/catalog/853029/d/blc.pdf?abl_version=09%2f11%2f2025+07%3a46%3a09&DOC_Type=SPEC_SHEET",
     reference: "BLC pp. 1–2 • 47¾ × 23¾ × 2⅜ in, 3,500 K. Base photometry 4,034 lm, 32 W. " + (emergency ? "10 W emergency pack shown schematically. Verify charger load." : "0–10 V driver."),

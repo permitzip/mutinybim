@@ -13,6 +13,7 @@ const dataSheet = (sku: string) => ref(sku + "_DATASHEET") + "&p_enDocType=Produ
 const w = (scale = 1, add = 0): Dim => ({ param: "width", scale, add });
 const d = (scale = 1, add = 0): Dim => ({ param: "depth", scale, add });
 const h = (scale = 1, add = 0): Dim => ({ param: "height", scale, add });
+const c150d6dSubmittal = "https://csdieselgenerators.com/Images/Generators/2712/CSDG-C150D6D-submittal.pdf";
 const wallBase = 300;
 const z = (scale: number, add = 0) => h(scale, wallBase + add);
 type Point = PartConnector["position"];
@@ -25,8 +26,8 @@ function power(id: string, label: string, position: Point, up: boolean, input: b
   };
 }
 
-function control(id: string, label: string, x: Dim, y: Dim, bottom: number): PartConnector {
-  return { id, label, domain: "electrical", systemKind: "electrical.controls", shape: "none", position: [x, y, bottom], direction: [0, 0, -1] };
+function control(id: string, label: string, x: Dim, y: Dim, bottom: number, flowDirection: "in" | "out"): PartConnector {
+  return { id, label, flowDirection, domain: "electrical", systemKind: "electrical.controls", shape: "none", position: [x, y, bottom], direction: [0, 0, -1] };
 }
 
 function cabinet() {
@@ -146,11 +147,12 @@ function disconnects(add: AddProduct) {
   }
 }
 
-type AddProduct = (slug: string, product: ProductOption, defaults?: Record<string, number>, specs?: Record<string, number>) => void;
+type EntryOffset = { name: string; label: string; value: number; min: number; max: number };
+type AddProduct = (slug: string, product: ProductOption, defaults?: Record<string, number>, specs?: Record<string, number>, offsets?: EntryOffset[]) => void;
 
 export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
   const rows: LibraryEntry[] = [];
-  const add: AddProduct = (slug, product, defaults = {}, specs = {}) => {
+  const add: AddProduct = (slug, product, defaults = {}, specs = {}, offsets = []) => {
     const base = bases.find(b => b.id.startsWith("builtin:" + slug + "@"));
     if (!base) return;
     const option = productOption(base, { ...product,
@@ -161,6 +163,7 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
     const def = option.definition;
     if (slug.startsWith("switchboard") || slug.startsWith("ct-cabinet")) def.hosting = "floor";
     const manual = product.model.startsWith("RS150") ? "https://norwall.com/content/norwall-pim-app/assets/documents/63ade399-0918-4c34-bc3a-f51be2d1f88d_RS125RS150InstallationA056K3962019.pdf"
+      : product.model.startsWith("C150D6D A061T474") ? c150d6dSubmittal
       : product.model.startsWith("MSX-") ? "https://content.greenheck.com/public/DAMProd/Original/10001/470658MSX_iom.pdf"
       : product.manufacturer === "ASCO" ? ref("ASC-TS-DS-300-GROUP-G") : undefined;
     if (manual) {
@@ -169,6 +172,10 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
     }
     for (const [name, value] of Object.entries(specs)) {
       def.typeParams.push({ name, label: name.replace(/_/g, " "), kind: name.endsWith("_mm") ? "length" : "number", unit: name.endsWith("_mm") ? "mm" : "none", min: name.endsWith("_mm") ? 1 : 0 });
+      def.typeValues[name] = value;
+    }
+    for (const { name, label, value, min, max } of offsets) {
+      def.typeParams.push({ name, label, kind: "length", unit: "mm", min, max });
       def.typeValues[name] = value;
     }
     // Fault duty depends on the selected overcurrent protective devices.
@@ -246,10 +253,10 @@ function transfer(add: AddProduct) {
       power("normal", "Normal source", [w(-0.26), d(0.5), z(1)], true, true),
       power("emergency", "Emergency source", [w(0.26), d(0.5), z(1)], true, true),
       power("load", "Transferred load", [0, d(0.5), wallBase], false, false),
-      control("engine_start", "Engine start contacts", w(-0.39), d(0.33), wallBase),
-      control("remote_test", "Remote test", w(-0.28), d(0.33), wallBase),
-      control("normal_aux", "Normal position contacts", w(0.28), d(0.33), wallBase),
-      control("emergency_aux", "Emergency position contacts", w(0.39), d(0.33), wallBase),
+      control("engine_start", "Engine start contacts", w(-0.39), d(0.33), wallBase, "out"),
+      control("remote_test", "Remote test", w(-0.28), d(0.33), wallBase, "in"),
+      control("normal_aux", "Normal position contacts", w(0.28), d(0.33), wallBase, "out"),
+      control("emergency_aux", "Emergency position contacts", w(0.39), d(0.33), wallBase, "out"),
     ],
   }, {}, { shipping_weight_lb: 270 });
 }
@@ -280,7 +287,7 @@ function switchboards(add: AddProduct) {
           box(finish, x(226 * side), d(1, -12), h(0.509), w(0.5, -14), 8, h(0.26));
           cylinder(steel, x(28 * side), d(1, -4), h(0.509), 17, 8, "y");
         }
-        connectors.push(control("meter", "CT secondary to meter", w(0.34), d(0.24), 0));
+        connectors.push(control("meter", "CT secondary to meter", w(0.34), d(0.24), 0, "out"));
       } else if (i === 0) {
         box(finish, x(), d(1, -12), h(0.705), span(18), 8, h(0.393));
         box(dark, x(), d(1, -6), h(0.68), 238, 4, 325);
@@ -371,18 +378,105 @@ function makeupAir(add: AddProduct) {
       { id: "outdoor_air", label: "Outdoor air", domain: "duct", systemKind: "outside_air", position: [l(0.5), 0, h(0.5)], direction: [1, 0, 0], shape: "rect", width: inlet, height: inletHeight, endType: "mechanical.flanged", intake: "hood", flow: { param: "outdoor_cfm" }, flowDirection: "in" },
       { id: "supply", label: "Supply downblast", domain: "duct", systemKind: "supply_air", position: [l(-0.31), 0, 0], direction: [0, 0, -1], widthAxis: [0, 1, 0], shape: "rect", width: outlet, height: outletHeight, endType: "mechanical.flanged", flow: { param: "supply_cfm" }, flowDirection: "out" },
       { ...power("power", "Fan and heater", [0, w(0.35), 0], false, true), flow: { param: "load_va" }, loadClass: "hvac" },
-      control("remote", "Remote enable · 24 V", l(0.14), w(0.35), 0),
-      control("thermostat", "Room sensor", l(0.18), w(0.35), 0),
+      control("remote", "Remote enable · 24 V", l(0.14), w(0.35), 0, "in"),
+      control("thermostat", "Room sensor", l(0.18), w(0.35), 0, "in"),
     ],
   }, {}, { inlet_width_mm: 762, inlet_height_mm: 457.2, outlet_width_mm: 609.6, outlet_height_mm: 304.8 });
 }
 
+// Cummins A060C858, sheets 1–2. Centered on the skid, radiator toward +X.
+// The tabulated ADS-209 alternator matches B943-2, 277/480 V, R002-2.
+// Positions inside the shaded stub-up areas are project choices.
+function diesel480(add: AddProduct) {
+  const { geometry, box, cylinder } = productBody();
+  const fuelX = (add: number): Dim => ({ param: "fuel_entry_mm", add: add - 1434 });
+  const breakerX: Dim = { param: "breaker_entry_mm", add: -1434 };
+  const fuelY = 726 - 508;
+  const exhaustX = 1434 - 795;
+  const exhaustY = 726 - 508;
+  const intakeX = 330;
+  const intakeZ = 1050;
+
+  // Rails, cross members and mounting points.
+  for (const sign of [-1, 1]) {
+    box(dark, 0, sign * 483, 85, 2868, 50, 170);
+    for (const offset of [50, 1671, 2818]) cylinder(dark, 1434 - offset, sign * 483, 170, 10.5, 3);
+  }
+  for (const offset of [170, 2620]) box(steel, 1434 - offset, 0, 110, 90, 916, 120);
+  // Breaker enclosure, access covers, PowerCommand panel and E-stop.
+  box(finish, -790, 0, 527, 910, 690, 714);
+  for (const x of [-1010, -790, -570]) {
+    box(dark, x, -347, 566, 162, 6, 206);
+    box(finish, x, -352, 566, 150, 6, 194);
+  }
+  box(dark, -508, 349, 701, 146, 10, 112);
+  box(enamel, -508, 356, 718, 112, 4, 54);
+  cylinder(dark, -378, 357, 701, 32, 24, "y");
+  box(steel, -1298, 0, 506, 98, 590, 570);
+
+  // QSB7 inline six, intake cleaner, exhaust stub and radiator.
+  cylinder(dark, -242, 0, 526, 300, 186, "x");
+  box(finish, 281, 0, 557, 860, 465, 758);
+  for (let i = 0; i < 6; i++) {
+    box(steel, -72 + i * 139, 0, 971, 128, 410, 70);
+    cylinder(dark, -72 + i * 139, 270, 819, 36, 110, "y");
+  }
+  cylinder(steel, 282, 309, 819, 50, 796, "x");
+  cylinder(finish, intakeX, 0, intakeZ, 106, 556, "y");
+  cylinder(dark, exhaustX, exhaustY, 1047, 44, 456);
+  box(finish, 1158, 0, 768, 212, 915, 1140);
+  box(dark, 1267, 0, 666, 6, 807, 900);
+  for (let i = 0; i < 4; i++) box(steel, 1273, 0, 360 + 200 * i, 6, 807, 12);
+  box(finish, 1158, 0, 1357, 212, 915, 38);
+  cylinder(steel, 1208, 0, 1390.5, 37, 29);
+  cylinder(dark, 886, 0, 665, 386, 332, "x");
+  for (const y of [-416, 416]) {
+    for (const z of [228, 665, 1112]) cylinder(steel, 1270, y, z, 7, 12, "x");
+  }
+
+  // Flexible hoses terminate in ¼ in male NPT at the foundation. Model
+  // nominal services separately from the larger outside fitting diameters.
+  for (const side of [-1, 1]) {
+    cylinder(steel, fuelX(40 * side), fuelY, 95, 9, 190);
+    cylinder(dark, fuelX(40 * side), fuelY, 20, 14, 22);
+  }
+  cylinder(steel, breakerX, -390, 85, 44, 170);
+  for (const x of [-704, -544, -464]) cylinder(steel, x, 390, 85, 18, 170);
+
+  add("generator-150kw-480", {
+    manufacturer: "Cummins", model: "C150D6D B943-2 · 480 V diesel", geometry, material: finish,
+    sheet: c150d6dSubmittal,
+    reference: "Open skid, 150 kW standby at 0.8 PF (188 kVA rounded). NAD-6372 pp. 7–9, B943-2 / ADS-209. A060C858 pp. 16–17 governs over the nominal envelope on p. 5. Fuel and breaker entries measured from the alternator end. Confirm breaker stub-up, heater allowance and internal details with supplier. Fuel consumption differs from circulating flow.",
+    values: { width: 2868, depth: 1016, height: 1405, kva: 187.5, voltage: 480, phases: "3", fuel: "Diesel" },
+    connectors: [
+      power("output", "Emergency 277/480 V", [breakerX, -390, 0], false, false),
+      { ...power("heater", "Coolant heater allowance", [-704, 390, 0], false, true, "aux_voltage", 1), flow: { param: "aux_va" } },
+      control("remote_start", "ATS start contacts", -544, 390, 0, "in"),
+      control("alarm", "Common alarm", -464, 390, 0, "out"),
+      { id: "diesel", label: "Diesel supply · ¼ in MNPT", domain: "pipe", systemKind: "plumbing_gas.diesel_supply", shape: "round", endType: "plumbing_gas.threaded", position: [fuelX(-40), fuelY, 0], direction: [0, 0, -1], diameter: 6.35, flowDirection: "in", role: "load" },
+      { id: "return", label: "Diesel return · ¼ in MNPT", domain: "pipe", systemKind: "plumbing_gas.diesel_return", shape: "round", endType: "plumbing_gas.threaded", position: [fuelX(40), fuelY, 0], direction: [0, 0, -1], diameter: 6.35, flowDirection: "out", role: "source" },
+      { id: "intake", label: "Air cleaner", domain: "duct", systemKind: "mechanical.combustion_air", shape: "round", position: [intakeX, -278, intakeZ], direction: [0, -1, 0], diameter: 212, flowDirection: "in", flow: { param: "combustion_scfm" }, endType: "mechanical.atmosphere", openAsDesigned: true },
+      { id: "exhaust", label: "Engine exhaust · 3 in NPT", domain: "duct", systemKind: "mechanical.flue", shape: "round", endType: "mechanical.threaded_flue", position: [exhaustX, exhaustY, 1275], direction: [0, 0, 1], diameter: 76.2, flowDirection: "out", flow: { param: "exhaust_cfm" } },
+      { id: "radiator", label: "Radiator discharge", domain: "duct", systemKind: "exhaust_air", shape: "rect", position: [1276, 0, 666], direction: [1, 0, 0], widthAxis: [0, 1, 0], width: 807, height: 900, flowDirection: "out", flow: { param: "cooling_scfm" }, endType: "mechanical.atmosphere", openAsDesigned: true },
+    ],
+  }, {}, {
+    aux_voltage: 120, aux_va: 1500, wet_mass_kg: 1390, rated_rpm: 1800,
+    combustion_scfm: 522, exhaust_cfm: 1258, cooling_scfm: 10800,
+    exhaust_temp_f: 872, max_back_pressure_kpa: 10, standby_us_gph: 11.7, max_fuel_flow_us_gph: 27,
+    fuel_supply_hose_mm: 670, fuel_return_hose_mm: 930,
+  }, [
+    { name: "fuel_entry_mm", label: "Fuel pair center from alternator end", value: 1403, min: 1357, max: 1449 },
+    { name: "breaker_entry_mm", label: "Breaker stub from alternator end", value: 658, min: 261, max: 1055 },
+  ]);
+}
+
 function generators(add: AddProduct) {
+  diesel480(add);
   // The controls are dry contacts. The jacket heater is an independent load,
   // not a tap from the emergency output of the generator.
   const signals = [
-    control("remote_start", "ATS start contacts", w(0.28), d(0.3), 0),
-    control("alarm", "Common alarm", w(0.32), d(0.3), 0),
+    control("remote_start", "ATS start contacts", w(0.28), d(0.3), 0, "in"),
+    control("alarm", "Common alarm", w(0.32), d(0.3), 0, "out"),
   ];
   const gasBody = productBody();
   const { box, cylinder } = gasBody;
@@ -451,7 +545,7 @@ function generators(add: AddProduct) {
   add("generator-150kw-480", {
     manufacturer: "Cummins", model: "C150D6D A061T474 · 240 V diesel", geometry: skid.geometry, material: finish,
     sheet: "https://norwall.com/content/norwall-pim-app/assets/documents/835b5aca-feb0-414d-ba72-b6a29c5cdbbe_PreconfigureddieselAgSpecSheet.pdf",
-    reference: "Agricultural NAS-6317 pp. 1–3. Single phase 120/240 V, 150 kVA, 800 A adjustable breaker. Open skid. Confirm estimated connections, pipe sizes, heater circuit and internal arrangement with supplier.",
+    reference: "Agricultural NAS-6317 pp. 1–3. A061T474 open skid, 150 kVA, 800 A adjustable breaker. Single-phase 120/240 V selection per supplemental NAD-6372 p. 9. Confirm ordered alternator, voltage, estimated connections, pipe sizes and heater circuit with supplier.",
     values: { width: 2867, depth: 1016, height: 1415, kva: 150, voltage: 240, phases: "1" },
     connectors: [
       power("output", "Emergency 120/240 V", [w(0.32), 0, 0], false, false, "voltage", 2),

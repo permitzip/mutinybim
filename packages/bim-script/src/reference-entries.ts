@@ -1012,7 +1012,7 @@ export default defineScript({
   {
     name: "parts.part",
     summary: "Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.",
-    signature: "part(name: string, start: { type: string; category: PartCategory; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[] }): PartBuilder",
+    signature: "part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[] }): PartBuilder",
     example: part(`${BOX}\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["custom part", "equipment", "rooftop unit", "rtu", "water heater", "panel", "family", "wall_face", "hosting", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "degrees", "atan2 quadrants", "inverse-trig-part-formulas"],
   },
@@ -1053,8 +1053,8 @@ export default defineScript({
   },
   {
     name: "PartBuilder.param",
-    summary: "A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.",
-    signature: "param(name: string, spec: { label: string; value: Measure | number | string | boolean; unit?: string }): Dim",
+    summary: "Declare a type parameter. Use a value or a numeric formula with a kind. Lengths and their limits are in millimetres, angles in degrees. Use the returned dimension on a body, connector or clearance.",
+    signature: "param(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number } & ({ value: Measure | number | string | boolean; kind?: \"length\" | \"angle\" | \"number\" | \"material\" | \"text\" | \"choice\" | \"boolean\" } | { formula: string; kind: \"length\" | \"number\" | \"angle\" })): Dim",
     example: part(`    const b = parts.part("Box", { type: "24", category: "generic" });\n    const w = b.param("width", { label: "Width", value: v.width });\n    b.box({ length: w, width: units.in(12), height: units.in(12) });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["parameter", "size", "formula", "type parameter"],
   },
@@ -1201,9 +1201,9 @@ export default defineScript({
   },
   {
     name: "PartBuilder.clearance",
-    summary: "Space kept clear in front of a face (service_access, combustible, economizer_access, working_space, keep_out, dedicated_space, mechanical.airflow — or shorthand \"airflow\" when the mechanical add-on is loaded); never solid, checked by clash.",
-    signature: "clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; fromFloor?: boolean }): PartBuilder",
-    example: part(`${BOX}\n    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36) });\n    ctx.parts.define("acme.box.24", b.build());`),
+    summary: "Keep space clear at one face. Width and height normally follow the face. A signed offset slides the zone. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).",
+    signature: "clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; offset?: Length; fromFloor?: boolean; excludes?: \"solid\" | \"foreign_systems\"; toStructure?: boolean; endsAtSuspendedCeiling?: boolean; cite?: string; basis?: { code: \"nec_110_26\"; edition: \"2020\" | \"2023\"; voltageToGround: number; condition: 1 | 2 | 3; depthMultiplier?: number } }): PartBuilder",
+    example: part(`${BOX}\n    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["clearance", "service access", "working space", "keep clear", "airflow"],
   },
   {
@@ -1216,8 +1216,8 @@ export default defineScript({
   },
   {
     name: "PartBuilder.instanceParam",
-    summary: "A value each placed copy carries for itself, with an optional default. Numeric values and angles can set minimum and maximum values. Angles are in degrees and can drive a joint.",
-    signature: "instanceParam(name: string, spec: { label: string; kind: \"text\" | \"number\" | \"boolean\" | \"choice\" | \"angle\"; default?: string | number | boolean; unit?: string; choices?: readonly string[]; min?: number; max?: number }): PartBuilder",
+    summary: "Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.",
+    signature: "instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: \"length\" | \"angle\" | \"number\" | \"material\" | \"text\" | \"choice\" | \"boolean\"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder",
     example: part(`${BOX}\n    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["instance parameter", "per copy", "panel name", "property"],
   },

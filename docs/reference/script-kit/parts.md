@@ -62,7 +62,7 @@ export default defineScript({
 Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`"wall_face"` snaps flush onto walls and auto-rotates, `"ceiling"`, `"floor"`, `"free"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.
 
 ```ts
-part(name: string, start: { type: string; category: PartCategory; description?: string; hosting?: "free" | "wall_face" | "ceiling" | "floor"; tagFields?: string[] }): PartBuilder
+part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: "free" | "wall_face" | "ceiling" | "floor"; tagFields?: string[] }): PartBuilder
 ```
 
 Topics: custom part, equipment, rooftop unit, rtu, water heater, panel, family, wall_face, hosting, formula, inverse trig, asin, acos, atan, atan2, degrees, atan2 quadrants, inverse-trig-part-formulas

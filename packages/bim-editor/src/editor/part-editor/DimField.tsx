@@ -2,26 +2,30 @@
 
 import { useState } from 'react'
 import { Link2 } from 'lucide-react'
-import { parseFormula, type Dim, type ParamDef } from '@permitzip/bim-kernel'
+import { formulaNames, parseLengthText, parseFormula, type Dim, type ParamDef } from '@permitzip/bim-kernel'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { MM_PER_IN, dimText } from './draft'
 
-/** Text to a dimension: a number is inches, a parameter's name binds to it, anything else is a formula. */
-export function parseDim(text: string, params: readonly ParamDef[], unit: 'in' | 'deg' | 'number' = 'in'): { dim: Dim } | { error: string } {
+/** A bare value uses the field's unit. An explicit length suffix overrides that unit. */
+export function parseDim(text: string, params: readonly ParamDef[], unit: 'in' | 'mm' | 'deg' | 'number' = 'in'): { dim: Dim } | { error: string } {
   const t = text.trim()
   if (t === '') return { error: 'Give a number, a parameter name or a formula' }
-  if (/^-?\d+(\.\d+)?$/.test(t)) return { dim: unit === 'in' ? Math.round(Number(t) * MM_PER_IN * 1000) / 1000 : Number(t) }
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(t)) return { dim: unit === 'in' ? Math.round(Number(t) * MM_PER_IN * 1000) / 1000 : Number(t) }
+  if (unit === 'in' || unit === 'mm') {
+    const n = parseLengthText(unit === 'in' && /^[+-]?(?:\d+\s+)?\d+\/\d+$/.test(t) ? t + '"' : t, 'metric')
+    if (n !== null && Number.isFinite(n)) return { dim: Math.round(n * 1000) / 1000 }
+  }
   const param = params.find((p) => p.name === t)
   if (param) return { dim: { param: param.name } }
   try {
-    parseFormula(t)
+    const known = new Set(params.map(p => p.name))
+    for (const name of formulaNames(parseFormula(t))) {
+      if (!known.has(name)) return { error: name + ' is not a parameter' }
+    }
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Not a formula' }
   }
-  const known = new Set(params.map((p) => p.name))
-  const unknown = t.match(/[a-z_][a-z0-9_]*/gi)?.filter((w) => !known.has(w) && !['in', 'ft', 'mm', 'if', 'min', 'max', 'abs', 'sqrt', 'round', 'floor', 'ceil', 'sin', 'cos', 'tan', 'and', 'or', 'not', 'true', 'false'].includes(w))
-  if (unknown && unknown.length > 0) return { error: `${unknown[0]} is not a parameter` }
   return { dim: { formula: t } }
 }
 
@@ -30,12 +34,13 @@ interface Props {
   label: string
   value: Dim
   params: readonly ParamDef[]
-  unit?: 'in' | 'deg' | 'number'
+  unit?: 'in' | 'mm' | 'deg' | 'number'
   onChange: (dim: Dim) => void
   disabled?: boolean
+  validate?: (dim: Dim) => string | undefined
 }
 
-export function DimField({ id, label, value, params, unit = 'in', onChange, disabled }: Props) {
+export function DimField({ id, label, value, params, unit = 'in', onChange, disabled, validate }: Props) {
   const shown = unit === 'in' ? dimText(value) : typeof value === 'number' ? String(value) :
     'formula' in value ? value.formula : [(value.scale ?? 1) === 1 ? '' : value.scale + ' * ', value.param, value.add ? ' + '+value.add : ''].join('')
   const [text, setText] = useState(shown)
@@ -46,7 +51,7 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
     setLastShown(shown)
     setText(shown)
   }
-  const options = params.filter(p => p.kind === (unit === 'in' ? 'length' : unit === 'deg' ? 'angle' : 'number'))
+  const options = params.filter(p => p.kind === (unit === 'in' || unit === 'mm' ? 'length' : unit === 'deg' ? 'angle' : 'number'))
   const linked = typeof value !== 'number' && 'param' in value && !value.add && (value.scale ?? 1) === 1
     ? options.find(p => p.name === value.param) : undefined
   const commit = () => {
@@ -58,6 +63,8 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
       setError(r.error)
       return
     }
+    const problem = validate?.(r.dim)
+    if (problem) return setError(problem)
     setError(null)
     // Leaving the field without a change (e.g. clicking Undo) must not add a step to undo.
     if (JSON.stringify(r.dim) !== JSON.stringify(value)) onChange(r.dim)
@@ -85,6 +92,8 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
             value={linked?.name ?? ''} onChange={e => {
               const param = e.target.value
               if (!param) return
+              const problem = validate?.({ param })
+              if (problem) return setError(problem)
               setError(null)
               setText(param)
               onChange({ param })
@@ -95,7 +104,7 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
         </span>}
       </div>
       <FieldDescription className={error ? 'text-danger-600' : undefined} role={error ? 'alert' : undefined}>
-        {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : unit === 'deg' ? 'Degrees or a formula' : 'Number or a formula')}
+        {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : unit === 'mm' ? 'Millimetres or a formula' : unit === 'deg' ? 'Degrees or a formula' : 'Number or a formula')}
       </FieldDescription>
     </Field>
   )

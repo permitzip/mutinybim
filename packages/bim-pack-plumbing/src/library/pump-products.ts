@@ -97,8 +97,8 @@ function booster(base: LibraryEntry, gpm: 20 | 60): LibraryEntry {
   box(grey, panelX, -79, height - 98, 165, 11, 52);
   for (const x of [-45, 0, 45]) cylinder(x === 45 ? M.castBrass : blue, panelX + x, -83, height - 169, 13, 19, "y");
   connectors.push(
-    { id: "power", label: "Single feeder to monitor panel", domain: "electrical", systemKind: "power", shape: "none", position: [panelX - 40, 0, height], direction: [0, 0, 1], voltage: param("voltage"), poles: 3, loadClass: "motor" },
-    { id: "bms", label: "BMS interface (optional)", domain: "electrical", systemKind: "electrical.controls", shape: "none", position: [panelX + 40, 0, height], direction: [0, 0, 1], openAsDesigned: true },
+    { id: "power", label: "Single feeder to monitor panel", domain: "electrical", systemKind: "power", flowDirection: "in", shape: "none", position: [panelX - 40, 0, height], direction: [0, 0, 1], voltage: param("voltage"), poles: 3, loadClass: "motor" },
+    { id: "bms", label: "BMS interface (optional)", domain: "electrical", systemKind: "electrical.controls", flowDirection: "bidirectional", shape: "none", position: [panelX + 40, 0, height], direction: [0, 0, 1], openAsDesigned: true },
   );
   return productOption(basis(base, [
     length("header_centres", "Manifold spacing"), length("header_elevation", "Manifold centre above base"),
@@ -186,8 +186,8 @@ function sump(base: LibraryEntry): LibraryEntry {
     connectors: [
       { id: "in", label: "Field pit inlet", domain: "pipe", systemKind: "storm", shape: "round", position: [0, r + 66, pit - 160], direction: [0, 1, 0], diameter: param("inlet_size"), endType: "plumbing_gas.solvent_weld", flowDirection: "in" },
       { id: "out", label: "Pumped storm discharge riser", domain: "pipe", systemKind: "plumbing_gas.sump_discharge", shape: "round", position: [offset, 0, pit], direction: [0, 0, 1], diameter: param("connection_size"), endType: "plumbing_gas.solvent_weld", flowDirection: "out", flow: param("pump_rated_gpm") },
-      { id: "v", label: "Field cover vent", domain: "pipe", systemKind: "vent", shape: "round", position: [-offset, 84, pit], direction: [0, 0, 1], diameter: param("vent_size"), endType: "plumbing_gas.solvent_weld" },
-      { id: "power", label: "Piggyback float switch plug", domain: "electrical", systemKind: "power", shape: "none", position: [0, 0, pit], direction: [0, 0, 1], voltage: param("voltage"), poles: 1, motorHp: param("motor_hp"), loadClass: "motor" },
+      { id: "v", label: "Field cover vent", domain: "pipe", systemKind: "vent", flowDirection: "bidirectional", shape: "round", position: [-offset, 84, pit], direction: [0, 0, 1], diameter: param("vent_size"), endType: "plumbing_gas.solvent_weld" },
+      { id: "power", label: "Piggyback float switch plug", domain: "electrical", systemKind: "power", flowDirection: "in", shape: "none", position: [0, 0, pit], direction: [0, 0, 1], voltage: param("voltage"), poles: 1, motorHp: param("motor_hp"), loadClass: "motor" },
     ],
   });
 }
@@ -284,15 +284,15 @@ function ejector(base: LibraryEntry): LibraryEntry {
   const connectors: PartConnector[] = [
     { id: "in", label: "4 in DWV · EPDM grommet", domain: "pipe", systemKind: "sanitary", position: [0, -538, inletHeight], direction: [0, -1, 0], shape: "round", diameter: param("connection_size"), endType: "plumbing_gas.hub_gasket", flowDirection: "in" },
     { id: "out", label: "Force main · 1¼ in female NPT", domain: "pipe", systemKind: "plumbing_gas.force_main", position: [-527, 0, dischargeHeight], direction: [-1, 0, 0], shape: "round", diameter: param("discharge_size"), endType: "plumbing_gas.threaded", flowDirection: "out" },
-    { id: "v", label: "Factory well vent to accessway", domain: "pipe", systemKind: "vent", position: [0, -352, h - 116], direction: [0, -1, 0], shape: "round", diameter: param("vent_size"), endType: "plumbing_gas.open_termination", openAsDesigned: true },
+    { id: "v", label: "Factory well vent to accessway", domain: "pipe", systemKind: "vent", flowDirection: "bidirectional", position: [0, -352, h - 116], direction: [0, -1, 0], shape: "round", diameter: param("vent_size"), endType: "plumbing_gas.open_termination", openAsDesigned: true },
   ];
   for (const s of [-1, 1]) {
     const pump = s === -1 ? 1 : 2;
     const z = h - 190;
     cylinder(M.hdpe, s * 351, 0, z, 37, 76, "x");
     connectors.push(
-      { id: "power_" + pump, label: "Pump " + pump + " from alarm panel", domain: "electrical", systemKind: "power", position: [s * 389, -12, z], direction: [s, 0, 0], shape: "none", poles: 2, voltage: 240, motorHp: 1, loadClass: "motor" },
-      { id: "alarm_" + pump, label: "Pump " + pump + " alarm and manual run", domain: "electrical", systemKind: "electrical.controls", position: [s * 389, 12, z], direction: [s, 0, 0], shape: "none" },
+      { id: "power_" + pump, label: "Pump " + pump + " from alarm panel", domain: "electrical", systemKind: "power", flowDirection: "in", position: [s * 389, -12, z], direction: [s, 0, 0], shape: "none", poles: 2, voltage: 240, motorHp: 1, loadClass: "motor" },
+      { id: "alarm_" + pump, label: "Pump " + pump + " alarm and manual run", domain: "electrical", systemKind: "electrical.controls", flowDirection: "bidirectional", position: [s * 389, 12, z], direction: [s, 0, 0], shape: "none" },
     );
   }
   const product = productOption(basis(base, [

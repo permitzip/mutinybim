@@ -13,11 +13,13 @@ import {
   partConnectorServiceProblems,
   partConnectorWarnings,
   partDefinition,
+  paramValue,
   partModelSchema2,
   partTypeDefinitionSchema,
   partTypeIssues,
   previewPartReloadImpact,
   type PartReloadImpact,
+  type ClearanceZone,
   type ConnectorDisposition,
   type ConnectorRole,
   planeFrame,
@@ -302,6 +304,8 @@ function polygonProfile(points: readonly (readonly [Length, Length])[], opts: { 
 export interface PartStart {
   /** The size's name (the type name people see: "24x12"). */
   readonly type: string;
+  /** Shared mark used by drawing tags and schedules. */
+  readonly typeMark?: string;
   /** One of the kernel's part categories. */
   readonly category: (typeof PART_CATEGORIES)[number];
   readonly description?: string;
@@ -451,33 +455,53 @@ const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   id: true,
 });
 
-const PART_PARAM_OPTIONS = knownOptionKeys<{
+type ParameterOptions = {
   readonly label: string;
-  readonly value: Measure | number | string | boolean;
   readonly unit?: ParamDef["unit"];
-}>({
-  label: true,
-  value: true,
-  unit: true,
-});
-
-const PART_INSTANCE_PARAM_OPTIONS = knownOptionKeys<{
-  readonly label: string;
-  readonly kind: "text" | "number" | "boolean" | "choice" | "angle";
-  readonly default?: string | number | boolean;
-  readonly unit?: ParamDef["unit"];
-  readonly choices?: readonly string[];
   readonly min?: number;
   readonly max?: number;
-}>({
-  label: true,
-  kind: true,
-  default: true,
-  unit: true,
-  choices: true,
-  min: true,
-  max: true,
-});
+  readonly choices?: readonly string[];
+  readonly required?: boolean;
+  readonly maxLength?: number;
+};
+
+type TypeParameter = ParameterOptions & (
+  | { readonly kind?: ParamDef["kind"]; readonly value: Measure | ParamValue; readonly formula?: never }
+  | { readonly kind: "number" | "length" | "angle"; readonly formula: string; readonly value?: never }
+);
+
+type InstanceParameter = ParameterOptions & {
+  readonly kind: ParamDef["kind"];
+  readonly default?: Measure | ParamValue;
+  readonly showDefaultAsBlank?: boolean;
+  readonly formula?: string;
+};
+
+const PARAMETER_OPTIONS = {
+  label: true, unit: true, min: true, max: true, choices: true, required: true, maxLength: true, kind: true, formula: true,
+} as const;
+const PART_PARAM_OPTIONS = knownOptionKeys<TypeParameter>({ ...PARAMETER_OPTIONS, value: true });
+const PART_INSTANCE_PARAM_OPTIONS = knownOptionKeys<InstanceParameter>({ ...PARAMETER_OPTIONS, default: true, showDefaultAsBlank: true });
+
+function parameterOptions(name: string, kind: ParamDef["kind"], spec: ParameterOptions): ParamDef {
+  if (spec.min !== undefined && spec.max !== undefined && spec.min > spec.max) throw new PartBuildError(`${spec.label} has a minimum greater than its maximum.`);
+  if (kind === "choice" && !spec.choices?.length) throw new PartBuildError(`${spec.label} is a choice: give its choices.`);
+  return {
+    name, label: spec.label, kind,
+    ...(kind === "length" ? { unit: "mm" } : spec.unit ? { unit: spec.unit } : {}),
+    ...(spec.choices ? { choices: [...spec.choices] } : {}),
+    ...(spec.min !== undefined ? { min: spec.min } : {}),
+    ...(spec.max !== undefined ? { max: spec.max } : {}),
+    ...(spec.required !== undefined ? { required: spec.required } : {}),
+    ...(spec.maxLength !== undefined ? { maxLength: spec.maxLength } : {}),
+  };
+}
+
+function parameterValue(value: Measure | ParamValue, p: ParamDef): ParamValue {
+  if (!isMeasure(value)) return value;
+  if (p.kind !== "length") throw new PartBuildError(`${p.label} needs a length parameter for a measured value.`);
+  return fixed(value, p.label);
+}
 
 const PART_EXTRUDE_OPTIONS = knownOptionKeys<{
   readonly on?: View;
@@ -644,24 +668,16 @@ const PART_SYMBOL_DRAW_OPTIONS = knownOptionKeys<{
   mask: true,
 });
 
-const PART_CLEARANCE_OPTIONS = knownOptionKeys<{
-  readonly id: string;
-  readonly name: string;
-  readonly purpose: string;
-  readonly face: Face;
+type ClearanceSpec = Omit<Readonly<ClearanceZone>, "depth" | "width" | "height" | "offset"> & {
   readonly depth: Length;
   readonly width?: Length;
   readonly height?: Length;
-  readonly fromFloor?: boolean;
-}>({
-  id: true,
-  name: true,
-  purpose: true,
-  face: true,
-  depth: true,
-  width: true,
-  height: true,
-  fromFloor: true,
+  readonly offset?: Length;
+};
+
+const PART_CLEARANCE_OPTIONS = knownOptionKeys<ClearanceSpec>({
+  id: true, name: true, purpose: true, face: true, depth: true, width: true, height: true, offset: true,
+  fromFloor: true, basis: true, excludes: true, toStructure: true, endsAtSuspendedCeiling: true, cite: true,
 });
 
 const CONNECTOR_OPTIONS = {
@@ -731,43 +747,35 @@ export class PartBuilder {
    * connector and that dimension follows the parameter on every size. A
    * measure becomes a length parameter in millimetres; a number keeps its unit.
    */
-  param(name: string, spec: { readonly label: string; readonly value: Measure } | { readonly label: string; readonly value: number; readonly unit?: ParamDef["unit"] } | { readonly label: string; readonly value: string | boolean }): Dim {
+  param(name: string, spec: TypeParameter): Dim {
     assertKnownOptions(spec, PART_PARAM_OPTIONS, "PartBuilder.param");
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
     const v = spec.value;
-    if (v === undefined || v === null) {
-      throw new PartBuildError(`Parameter ${name} (${spec.label}) value is required (got ${v === null ? "null" : "undefined"}).`);
-    }
-    if (typeof v === "object") {
-      this.typeParams.push({ name, label: spec.label, kind: "length", unit: "mm" });
-      this.typeValues[name] = mm(v, spec.label) as number;
-    } else if (typeof v === "number") {
-      const unit = "unit" in spec ? spec.unit : undefined;
-      this.typeParams.push({ name, label: spec.label, kind: "number", ...(unit ? { unit } : {}) });
-      this.typeValues[name] = v;
+    if (spec.formula !== undefined) {
+      if (v !== undefined) throw new PartBuildError(`${spec.label} is calculated. Omit its value.`);
+      if (!spec.kind) throw new PartBuildError(`${spec.label} needs a kind for its formula.`);
+      this.typeParams.push({ ...parameterOptions(name, spec.kind, spec), formula: spec.formula });
     } else {
-      this.typeParams.push({ name, label: spec.label, kind: typeof v === "boolean" ? "boolean" : "text" });
-      this.typeValues[name] = v;
+      if (v === undefined || v === null) throw new PartBuildError(`${spec.label} value is required (got ${describeInvalidValue(v)}).`);
+      const kind = spec.kind ?? (typeof v === "object" ? "length" : typeof v === "number" ? "number" : typeof v === "boolean" ? "boolean" : "text");
+      const param = parameterOptions(name, kind, spec);
+      this.typeValues[name] = parameterValue(v, param);
+      this.typeParams.push(param);
     }
     return { param: name };
   }
 
-  /**
-   * A value each placed copy carries for itself (a panel's name, its mains,
-   * an RTU's mark-up note), with an optional default; it shows in the
-   * properties and schedules, not in the shape.
-   */
-  instanceParam(name: string, spec: { readonly label: string; readonly kind: "text" | "number" | "boolean" | "choice" | "angle"; readonly default?: string | number | boolean; readonly unit?: ParamDef["unit"]; readonly choices?: readonly string[]; readonly min?: number; readonly max?: number }): this {
+  /** A value for each placement. Lengths are in millimetres, angles in degrees. */
+  instanceParam(name: string, spec: InstanceParameter): this {
     assertKnownOptions(spec, PART_INSTANCE_PARAM_OPTIONS, "PartBuilder.instanceParam");
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
-    if (spec.kind === "choice" && (!spec.choices || spec.choices.length === 0)) throw new PartBuildError(`${spec.label} is a choice: give its choices.`);
+    const param = parameterOptions(name, spec.kind, spec);
+    if (spec.formula !== undefined && spec.default !== undefined) throw new PartBuildError(`${spec.label} is calculated. Omit its default.`);
     this.instanceParams.push({
-      name, label: spec.label, kind: spec.kind,
-      ...(spec.unit ? { unit: spec.unit } : {}),
-      ...(spec.choices ? { choices: [...spec.choices] } : {}),
-      ...(spec.default !== undefined ? { default: spec.default } : {}),
-      ...(spec.min !== undefined ? { min: spec.min } : {}),
-      ...(spec.max !== undefined ? { max: spec.max } : {}),
+      ...param,
+      ...(spec.formula !== undefined ? { formula: spec.formula } : {}),
+      ...(spec.default !== undefined ? { default: parameterValue(spec.default, param) } : {}),
+      ...(spec.showDefaultAsBlank !== undefined ? { showDefaultAsBlank: spec.showDefaultAsBlank } : {}),
     });
     return this;
   }
@@ -792,7 +800,7 @@ export class PartBuilder {
   private readonly num = (d: Dim): number => {
     if (typeof d === "number") return d;
     const value = (n: string): number => {
-      const v = this.typeValues[n];
+      const v = this.typeValues[n] ?? paramValue(this.draft(), {}, n);
       if (typeof v === "number") return v;
       if (typeof v === "boolean") return v ? 1 : 0;
       throw new PartBuildError(`Parameter ${n} has no number value.`);
@@ -1295,7 +1303,7 @@ export class PartBuilder {
   }
 
   /** Space kept clear in front of a face (service access, combustibles, working space, airflow); never solid. */
-  clearance(zone: { readonly id: string; readonly name: string; readonly purpose: string; readonly face: Face; readonly depth: Length; readonly width?: Length; readonly height?: Length; readonly fromFloor?: boolean }): this {
+  clearance(zone: ClearanceSpec): this {
     assertKnownOptions(zone, PART_CLEARANCE_OPTIONS, "PartBuilder.clearance");
     if (!(CLEARANCE_FACES as readonly string[]).includes(zone.face)) throw new PartBuildError(`A clearance goes on a face: ${CLEARANCE_FACES.join(", ")}.`);
     let purpose = zone.purpose;
@@ -1313,7 +1321,13 @@ export class PartBuilder {
       depth: mm(zone.depth, `${zone.name} depth`),
       ...(zone.width !== undefined ? { width: mm(zone.width, `${zone.name} width`) } : {}),
       ...(zone.height !== undefined ? { height: mm(zone.height, `${zone.name} height`) } : {}),
-      ...(zone.fromFloor ? { fromFloor: true } : {}),
+      ...(zone.offset !== undefined ? { offset: mm(zone.offset, `${zone.name} offset`) } : {}),
+      ...(zone.fromFloor !== undefined ? { fromFloor: zone.fromFloor } : {}),
+      ...(zone.basis ? { basis: { ...zone.basis } } : {}),
+      ...(zone.excludes !== undefined ? { excludes: zone.excludes } : {}),
+      ...(zone.toStructure !== undefined ? { toStructure: zone.toStructure } : {}),
+      ...(zone.endsAtSuspendedCeiling !== undefined ? { endsAtSuspendedCeiling: zone.endsAtSuspendedCeiling } : {}),
+      ...(zone.cite !== undefined ? { cite: zone.cite } : {}),
     });
     return this;
   }
@@ -1453,6 +1467,7 @@ export class PartBuilder {
     };
     return partDefinition(this.name, {
       typeName: this.start.type,
+      ...(this.start.typeMark !== undefined ? { typeMark: this.start.typeMark } : {}),
       category: this.start.category,
       ...(this.start.description ? { description: this.start.description } : {}),
       ...(this.start.hosting ? { hosting: this.start.hosting } : {}),

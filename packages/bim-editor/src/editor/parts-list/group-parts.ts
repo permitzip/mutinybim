@@ -1,4 +1,4 @@
-import { partGroupName } from '@permitzip/bim-kernel'
+import { partGroupName, serviceLabel } from '@permitzip/bim-kernel'
 import type { CatalogEntry } from '../model-session'
 
 /** One family (a part group) and its types, in display order. */
@@ -51,7 +51,7 @@ function matches(entry: CatalogEntry, words: readonly string[]): boolean {
   if (words.length === 0) return true
   const { definition: d } = entry
   const v = d.typeValues
-  const ports = d.connectors?.map(c => [c.label, c.systemKind?.replaceAll('_', ' ')].join(' ')).join(' ')
+  const ports = d.connectors?.map(c => [c.label, c.domain, c.systemKind?.replaceAll('_', ' '), c.systemKind && serviceLabel(c.systemKind)].join(' ')).join(' ')
   const text = [entry.categoryLabel, partGroupName(d), d.typeName, v?.manufacturer, v?.model_number, v?.model, v?.material_id, ports].join(' ').toLowerCase()
   return words.every((w) => text.includes(w))
 }

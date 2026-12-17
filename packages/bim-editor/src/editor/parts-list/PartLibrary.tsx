@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Boxes, Check, CirclePlus, Layers, Library, Palette, PencilRuler, Search, X } from 'lucide-react'
-import { partGroupName, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { partGroupName, serviceLabel, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { EditCatalogPart } from './EditCatalogPart'
 import type { AssetLibraryTab } from '../architecture/AssetLibraryPanel'
 import { Button } from '../../ui/button'
@@ -55,14 +55,20 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   const [source, setSource] = useState<typeof sources[number]>('All')
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
+  const [service, setService] = useState('')
+  const services = useMemo(() => {
+    const ids = new Set(entries.flatMap(e => e.definition.connectors.map(c => c.systemKind)))
+    return [...ids].map(id => ({ id, name: serviceLabel(id) })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [entries])
   const [picked, setPicked] = useState(selectedId)
   const [limit, setLimit] = useState(60)
   const grid = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState<CatalogEntry | null>(null)
   const groups = useMemo(() => {
-    const visible = source === 'All' ? preferredEntries(entries)
+    const candidates = source === 'All' ? preferredEntries(entries)
       : source === 'Products' ? entries.filter(productEntry)
       : entries.filter(e => sourceOf(e) === source && (source !== 'Starter' || !productEntry(e)))
+    const visible = service ? candidates.filter(e => e.definition.connectors.some(c => c.systemKind === service)) : candidates
     // An exact brand query takes priority over terms in a port label
     // (for example, a plumbing carrier on a fixture).
     const term = search.trim().toLowerCase()
@@ -70,7 +76,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
       ? visible.filter(e => String(e.definition.typeValues.manufacturer).toLowerCase() === term)
       : []
     return groupParts(branded.length ? branded : visible, search)
-  }, [source, entries, search])
+  }, [source, entries, search, service])
   const results = groups.filter(g => !category || category === g.category).flatMap(g => g.families.flatMap(f => f.types))
   const selection = results.find(e => e.typeId === picked) ?? results[0]
   // An editable feature copy keeps its product metadata, but must reopen as a
@@ -93,6 +99,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   function clear() {
     setSearch('')
     setSource('All')
+    setService('')
     setCategory('')
     reset()
   }
@@ -173,11 +180,17 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-2 px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
             <strong>{results.length} {results.length === 1 ? 'part' : 'parts'}</strong>
             {category && <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => chooseCategory('')}>{entries.find(e => e.definition.category === category)?.categoryLabel}<X /></Button>}
             {firm.state === 'loading' && <span>Loading firm library…</span>}
             {firm.state === 'failed' && <Button size="sm" variant="ghost" onClick={retry}>Retry firm library</Button>}
+            {services.length > 0 && <select aria-label="Filter by connection" value={service}
+              className={cn('ml-auto h-7 max-w-44 cursor-pointer rounded-md border bg-background px-2 text-xs', service && 'border-(--mutiny-selection)')}
+              onChange={event => { setService(event.target.value); reset() }}>
+              <option value="">All connections</option>
+              {services.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select>}
             <select aria-label="Category" className="ml-auto max-w-36 bg-background md:hidden" value={category} onChange={e => chooseCategory(e.target.value)}>
               <option value="">All categories</option>
               {groups.map(g => <option key={g.category} value={g.category}>{g.label}</option>)}

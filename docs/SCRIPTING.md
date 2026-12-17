@@ -311,8 +311,45 @@ The common format is the kernel's `PartTypeDefinition`. The exported
 `ctx.parts.define` call captures the current definition, including feature
 order, parameters and connectors. It cannot reconstruct loops or functions
 that produced that definition. Run custom TypeScript through the script
-runner. The editor only reads the JSON definition and its own export wrapper.
-Use JSON when a definition exceeds the script runner's source limit.
+runner. Use JSON when a definition exceeds the script runner's source limit.
+
+You can also open the JSON output of a part script directly. For example,
+if you have a saved library script item, run
+`mutinybim-script run my-item.json --out parts.json` for your own trusted
+script. Open `parts.json` in **Script** and choose **Review changes**.
+When the result contains several types, pick the one to bring into this
+draft. Applying imports that definition only. Other script results such as
+reports or model edits stay outside the part. The browser reads data in the
+export wrapper, plain JSON definition or `part_types` output. It never runs
+pasted TypeScript.
+
+### Link a clearance to a size
+
+In **Parameters**, add a length named Reach. Open **Clearances**, select a
+purpose and click **Add**. Pick a face, then use **Link** next to Depth to
+choose Reach. The plan and elevation diagrams show the reserved space for
+the current size. Under **Width, height and offset**, leave an extent matched
+to the part or customize it. A positive offset slides toward the part's left
+on front and back faces, and toward its front on other faces. For a top
+clearance, **Coordination rules and source** controls whether structure or a
+suspended ceiling can shorten the zone on a placed part.
+
+The scripting equivalent below uses the same lengths, formulas and placement
+settings. Numeric length limits are in millimetres. A calculated parameter
+uses a formula in place of a value.
+
+```ts
+const b = parts.part("Cabinet", { type: "600", category: "generic", typeMark: "CB-1" });
+const width = b.param("width", { label: "Width", value: units.mm(600), min: 300 });
+const reach = b.param("reach", { label: "Reach", kind: "length", formula: "width * 1.5" });
+b.instanceParam("slide", { label: "Slide", kind: "length", default: units.mm(0) });
+b.box({ length: units.mm(450), width, height: units.mm(800) });
+b.clearance({
+  id: "access", name: "Service access", purpose: "service_access", face: "front",
+  depth: reach, offset: { param: "slide" },
+});
+ctx.parts.define("cabinet", b.build());
+```
 
 Imported bodies store a content reference. A local OBJ, GLB or glTF supplies
 geometry for the current tab. Keep the original file for reopening on a

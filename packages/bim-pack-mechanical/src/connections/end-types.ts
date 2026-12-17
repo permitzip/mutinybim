@@ -10,6 +10,7 @@ export const MECHANICAL_END_TYPES: readonly ConnectorEndTypeItem[] = [
   { id: "mechanical.slip", label: "Slip", domains: ["duct"], joinsVia: [{ endType: "mechanical.flanged", fitting: "slip-to-flange adapter" }, { endType: "mechanical.formed_flange", fitting: "slip-to-flange adapter" }] },
   { id: "mechanical.flanged", label: "Flanged", domains: ["duct"], joinsVia: [{ endType: "mechanical.formed_flange", fitting: "companion flange" }] },
   { id: "mechanical.formed_flange", label: "Formed flange (TDC / TDF)", domains: ["duct"] },
+  { id: "mechanical.threaded_flue", label: "Threaded flue (NPT)", domains: ["duct"], joinsVia: [{ endType: "mechanical.flanged", fitting: "threaded flue to flange adapter" }] },
   { id: "mechanical.atmosphere", label: "Open to atmosphere", domains: ["duct"], joinsItself: false },
   {
     id: "mechanical.brazed",

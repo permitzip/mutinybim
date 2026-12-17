@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 101 |
+| Built-in part types | 102 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 1 |
@@ -65,7 +65,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 107 |
+| Built-in part types | 108 |
 | Calculation sheets | 5 |
 | Calculations | 15 |
 | Catalog record types | 2 |
@@ -118,7 +118,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Calculations | 12 |
 | Clearance purposes | 1 |
 | Commands | 6 |
-| Connector end types | 5 |
+| Connector end types | 6 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |

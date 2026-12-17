@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Check, CodeXml, Copy, Download, FolderOpen, RotateCcw } from 'lucide-react'
 import type { PartTypeDefinition as Definition } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
-import { fileLimit, partScript, reviewPartScript, type Convert } from './part-script'
+import { fileLimit, partScript, reviewPartScript, runnerTypeLabels, type Convert } from './part-script'
 
 interface Props {
   def: Definition
@@ -31,6 +31,8 @@ export function ScriptTools({ def, change, convert }: Props) {
   const [review, setReview] = useState<Review | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [types, setTypes] = useState<string[]>([])
+  const [chosen, setChosen] = useState('')
   const [loading, setLoading] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
@@ -42,12 +44,16 @@ export function ScriptTools({ def, change, convert }: Props) {
   function reset() {
     setDraft(null)
     setReview(null)
+    setTypes([])
+    setChosen('')
     setNotice('')
     setError('')
   }
   function edit(value: string) {
     setDraft({ text: value, base: draft?.base ?? json })
     setReview(null)
+    setTypes([])
+    setChosen('')
     setNotice('')
     setError('')
   }
@@ -81,11 +87,18 @@ export function ScriptTools({ def, change, convert }: Props) {
       setLoading(false)
     }
   }
-  function inspect() {
+  function inspect(selection = '') {
+    setReview(null)
+    setChosen(selection)
     setNotice('')
     setError('')
     try {
-      setReview(reviewPartScript(text, def, convert))
+      if (!selection) {
+        const labels = runnerTypeLabels(text)
+        setTypes(labels)
+        if (labels.length > 1) return
+      }
+      setReview(reviewPartScript(text, def, convert, Number(selection)))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Check the part definition.')
     }
@@ -107,7 +120,7 @@ export function ScriptTools({ def, change, convert }: Props) {
     </div>
     <p className="leading-relaxed text-muted-foreground">
       {script == null ? 'This part exceeds the script size limit. Export its full JSON definition.'
-        : editable ? 'Edit the JSON in this script or paste a part definition. The editor reads data only. Run code in the MutinyBIM script runner.'
+        : editable ? 'Edit the JSON or open a part definition or script result. Run custom code in the MutinyBIM script runner.'
           : 'Export this definition to run in the MutinyBIM script runner. Make a copy to edit it.'}
     </p>
     <div className="space-y-1.5">
@@ -126,6 +139,14 @@ export function ScriptTools({ def, change, convert }: Props) {
     {(stale || error) && <p role="alert" className="break-words text-destructive">
       {stale ? 'The part changed while this draft was open. Copy the draft before you reset.' : error}
     </p>}
+    {editable && !stale && types.length > 1 && <label className="block space-y-1.5">
+      <span>Choose a part to import</span>
+      <select value={chosen} disabled={loading} onChange={e => inspect(e.target.value)}
+        className="h-8 w-full rounded-md border bg-background px-1.5 text-xs">
+        <option value="" disabled>{types.length} parts in this file</option>
+        {types.map((name, i) => <option key={i} value={i}>{name}</option>)}
+      </select>
+    </label>}
     {review && !stale && <div className="space-y-1.5 rounded-lg border bg-muted/40 p-2 leading-relaxed" aria-live="polite">
       <strong className="block break-words">{review.next.familyName} · {review.next.typeName}</strong>
       <div>{summary(review.next)}</div>
@@ -141,7 +162,7 @@ export function ScriptTools({ def, change, convert }: Props) {
           reset()
           setNotice('Applied to this draft.')
         }}><Check />Apply changes</Button>
-        : <Button type="button" variant="outline" size="sm" disabled={!draft || stale || !text.trim() || loading} onClick={inspect}>Review changes</Button>}
+        : <Button type="button" variant="outline" size="sm" disabled={!draft || stale || !text.trim() || loading} onClick={() => inspect()}>Review changes</Button>}
     </div>}
   </section>
 }

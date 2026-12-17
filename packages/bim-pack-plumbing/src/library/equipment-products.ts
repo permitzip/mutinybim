@@ -89,7 +89,7 @@ function assembly() {
     stub(position, direction, typeof size === "number" ? size / 2 - 1 : radial(size.param, -1), 1, black);
   }
   function electric(position: Point, direction: Point, voltage: number, flow?: number, id = "power") {
-    connectors.push({ id, label: id === "power" ? "Power" : "Second circuit", domain: "electrical", systemKind: "power", position, direction, shape: "none", voltage, poles: voltage > 120 ? 2 : 1, ...(flow ? { flow } : {}) });
+    connectors.push({ id, label: id === "power" ? "Power" : "Second circuit", domain: "electrical", systemKind: "power", flowDirection: "in", position, direction, shape: "none", voltage, poles: voltage > 120 ? 2 : 1, ...(flow ? { flow } : {}) });
     stub(position, direction, 9, 18, black);
   }
   function inline(system: string, width: number, z: number, end = threaded, length = 23) {
@@ -97,7 +97,7 @@ function assembly() {
     port("out", "Outlet", system, [width / 2, 0, z], R, diameter, "out", end, length);
   }
   function controls(position: Point, direction: Point) {
-    connectors.push({ id: "control", label: "Optional controller", domain: "electrical", systemKind: "electrical.controls", shape: "none", position, direction, openAsDesigned: true });
+    connectors.push({ id: "control", label: "Optional controller", domain: "electrical", systemKind: "electrical.controls", flowDirection: "bidirectional", shape: "none", position, direction, openAsDesigned: true });
     stub(position, direction, 6, 18, black);
   }
   return { geometry, box, cylinder, port, electric, inline, controls, connectors };

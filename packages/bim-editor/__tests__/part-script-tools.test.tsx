@@ -38,7 +38,9 @@ test('imports kit programs into independent drafts, retaining profiles, paramete
   const source = partScript(scripted)!
   const review = reviewPartScript(source, blank)
   expect(review.copy).toBe(true)
-  expect(review.next).toEqual({ ...scripted, source: blank.source, model: { ...scripted.model, id: blank.model!.id } })
+  expect(review.next).toEqual({ ...scripted, source: blank.source, model: {
+    ...scripted.model, id: blank.model!.id, types: [{ name: 'Type A', values: scripted.typeValues }],
+  } })
   expect(() => reviewPartScript(source, scripted)).toThrow(/editable copy/)
   expect(() => reviewPartScript(source, plate)).toThrow(/different source/)
   expect(() => reviewPartScript(partScript(review.next)!, plate)).toThrow(/different source/)
@@ -87,4 +89,21 @@ test('manual review precedes one change and can be reset or rejected if the unde
   rerender(<ScriptTools def={plate} />)
   expect(screen.queryByText('Open file')).toBeNull()
   expect(area()).toHaveAttribute('readonly')
+})
+
+test('select one part from multiple runner outputs without executing code or applying its siblings', () => {
+  const change = jest.fn()
+  const output = { kind: 'part_types', types: [
+    { typeId: 'plate-1', definition: plate },
+    { typeId: 'plate-2', definition: { ...plate, typeName: 'Wide plate' } },
+  ] }
+  expect(reviewPartScript(JSON.stringify(output), plate).next).toEqual(plate)
+  render(<ScriptTools def={plate} change={change} />)
+  type(JSON.stringify({ ok: true, output }))
+  click('Review changes')
+  expect(screen.queryByText('Apply changes')).toBeNull()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Choose a part to import' }), { target: { value: '1' } })
+  click('Apply changes')
+  expect(change).toHaveBeenCalledTimes(1)
+  expect(change).toHaveBeenCalledWith({ ...plate, typeName: 'Wide plate' })
 })

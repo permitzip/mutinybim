@@ -33,7 +33,8 @@ test('a manufacturer copy keeps its cut sheet and links edited geometry, nominal
   change('Port label', 'Lobby supply')
   click('Clearance')
   click('Add clearance')
-  change('Depth', '475')
+  change('Depth (mm)', '475')
+  fireEvent.blur(screen.getByLabelText('Depth (mm)'))
   click('Save copy')
   expect(save).toHaveBeenCalledTimes(1)
   const copy = save.mock.calls[0]![0]

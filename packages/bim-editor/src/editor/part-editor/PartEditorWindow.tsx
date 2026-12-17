@@ -904,7 +904,8 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}
             {panel === 'parameters' && <InstanceTools definition={definition} change={applyDefinition} unit={unit} canEdit={canEdit} />}
             {panel === 'connectors' && <ConnectorsPanel focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
-            {panel === 'clearances' && <ClearancesPanel draft={draft} canEdit={canEdit} edit={edit} />}
+            {panel === 'clearances' && <ClearancesPanel def={sized} unit={unit} canEdit={canEdit}
+              change={clearances => edit(d => ({ ...d, definition: { ...d.definition, clearances } }))} />}
             {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
           </aside>
         </div>

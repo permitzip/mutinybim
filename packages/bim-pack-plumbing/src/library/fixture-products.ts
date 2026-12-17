@@ -308,6 +308,75 @@ function sink(base: LibraryEntry, bowls: 1 | 2 | 3) {
   });
 }
 
+// LR2522 rev 10282026. The countertop elevation is a project dimension.
+// Keep the catalog's physical rim, bowl and drilling pattern fixed.
+function dropInSink(base: LibraryEntry) {
+  const body = productBody();
+  const { box, cylinder, geometry } = body;
+  const w = 25 * IN, d = 22 * IN, h = 8.125 * IN;
+  const bw = 21 * IN, bd = 15.75 * IN, bh = 7.75 * IN, r = 1.75 * IN;
+  const y = -IN, deck = 8.25 * IN;
+  const z = (add: number) => p("deck_height", 1, add);
+  const t = 1.2;
+  const profile: [number, number][] = [];
+  // Fold four corner sectors around the open well rather than covering
+  // the drain with a solid slab. Round the same corners in the plan symbol.
+  for (let corner = 0; corner < 4; corner++) {
+    const q = corner * Math.PI / 2;
+    const sx = corner === 0 || corner === 3 ? 1 : -1, sy = corner < 2 ? 1 : -1;
+    const x0 = sx * (bw / 2 - r), y0 = y + sy * (bd / 2 - r);
+    const arc = (radius: number) => Array.from({ length: 9 }, (_, i): [number, number] =>
+      [x0 + radius * Math.cos(q + i * Math.PI / 16), y0 + radius * Math.sin(q + i * Math.PI / 16)]);
+    const inside = arc(r);
+    profile.push(...inside);
+    geometry.push({ kind: "extrusion", material: steel, z: z(-bh), height: bh,
+      profile: [...arc(r + t), ...inside.slice().reverse()] });
+    geometry.push({ kind: "extrusion", material: steel, z: z(-t), height: t,
+      profile: [[sx * bw / 2, y + sy * bd / 2], ...inside.slice().reverse()] });
+  }
+  geometry.push({ kind: "extrusion", material: steel, z: z(-bh), height: t, profile });
+  for (const side of [-1, 1]) {
+    box(steel, side * (bw + t) / 2, y, z(-bh / 2), t, bd - 2 * r, bh);
+    box(steel, 0, y + side * (bd + t) / 2, z(-bh / 2), bw - 2 * r, t, bh);
+    box(steel, side * (w + bw) / 4, 0, z(-t / 2), (w - bw) / 2, d, t);
+    const trim = (d - bd) / 2 - side * y;
+    box(steel, 0, side * (d - trim) / 2, z(-t / 2), bw, trim, t);
+    box(steel, side * (w / 2 - 19), 0, z(-10), 9, d - 48, 18);
+    box(dark, side * (bw / 2 + 2), y, z(-bh / 2), 2, 197, 104);
+  }
+  cylinder(chrome, 0, y, z(2 - bh), 1.75 * IN, 4);
+  cylinder(dark, 0, y, z(5 - bh), 1.25 * IN, 2);
+  for (let i = 0; i < 8; i++) cylinder(steel, Math.cos(i * Math.PI / 4) * 21, y + Math.sin(i * Math.PI / 4) * 21, z(7 - bh), 4, 2);
+  cylinder(chrome, 0, y, z(-bh - (h - bh) / 2), 36, h - bh);
+  cylinder(chrome, 0, y, z(-h - 28), p("connection_size", 0.5), 56);
+  const symbol: SymbolPrimitive[] = [
+    { kind: "rect", center: [0, 0], size: [w, d] }, { kind: "polyline", closed: true, points: profile },
+    { kind: "circle", center: [0, y], radius: 1.75 * IN },
+  ];
+  const connectors = [pipe("w", "Basket tailpiece", sanitary, [0, y, z(-h - 56)], down, size)];
+  // Three-hole deck, 4 in centers. Faucet, strainer and tails by others.
+  for (const x of [-4 * IN, 0, 4 * IN]) {
+    cylinder(chrome, x, deck, z(4), 23, 8);
+    symbol.push({ kind: "circle", center: [x, deck], radius: 0.75 * IN });
+    if (!x) continue;
+    const name = x > 0 ? "cw_connection_size" : "hw_connection_size";
+    cylinder(chrome, x, deck, z(-60), p(name, 0.5), 120);
+    cylinder(chrome, x, deck, z(29), 15, 42);
+    connectors.push(pipe(x > 0 ? "cw" : "hw", x > 0 ? "Cold" : "Hot", x > 0 ? inlet : hot, [x, deck, z(-120)], down, p(name), npt));
+  }
+  cylinder(chrome, 0, deck, z(125), 12, 250);
+  cylinder(chrome, 0, deck - 99, z(250), 12, 220, "y");
+  cylinder(chrome, 0, deck - 199, z(228), 11, 42);
+  const entry = option(base, body, {
+    manufacturer: "Elkay", model: "LR2522", sheet: elkay("LR2522"), connectors, symbol,
+    dimensions: [w, d, h], material: steel, access: ["front", 760],
+    reference: "Lustertone Classic, pp. 1–2. Drop-in 18 gauge 304 stainless bowl. 24⅜ × 21⅜ in cutout with 1½ in corner radius. Minimum 30 in cabinet. Three-hole drilling shown. Deck setback, faucet, supply and tailpiece are project allowances. Vent at field trap.",
+  });
+  entry.definition.typeParams.push({ name: "deck_height", label: "Countertop elevation above floor", kind: "length", unit: "mm", min: 350, max: 1500 });
+  entry.definition.typeValues.deck_height = 36 * IN;
+  return entry;
+}
+
 function handSink(base: LibraryEntry) {
   const body = productBody();
   const { box, cylinder } = body;
@@ -451,7 +520,7 @@ function dishwasher(base: LibraryEntry) {
     aux("feeder", "E3 detergent feeder DPS1/DPS2", -51, 15.6875),
     aux("rinsePower", "E3 rinse feeder RPS1/RPS2", -32, 15.6875),
     aux("fan", "E4 switched exhaust interlock", -28, 17.1875),
-    { id: "probe", label: "P3 detergent probe", systemKind: "electrical.controls", domain: "electrical", shape: "none", position: [-318, 102, 16.375 * IN], direction: left, openAsDesigned: true },
+    { id: "probe", label: "P3 detergent probe", systemKind: "electrical.controls", flowDirection: "bidirectional", domain: "electrical", shape: "none", position: [-318, 102, 16.375 * IN], direction: left, openAsDesigned: true },
     { ...pipe("detergent", "P4 detergent feed opening", "plumbing_gas.detergent", [318, 170, 30.75 * IN], right, 22.225, "plumbing_gas.bulkhead"), openAsDesigned: true },
     { ...pipe("rinse", "P5 rinse agent", "plumbing_gas.rinse_agent", r(108, 58.75), rear, 3.175, npt), openAsDesigned: true },
   ];
@@ -653,7 +722,7 @@ export function fixtureProducts(bases: readonly LibraryEntry[]): LibraryEntry[] 
   return [
     closet(fixture("wc-flush-tank"), "K-3999"), closet(fixture("wc-flushometer"), "K-4325"), urinal(fixture("urinal")),
     lavatory(fixture("lavatory"), false), handSink(fixture("hand-sink")),
-    sink(fixture("sink-1"), 1), sink(fixture("sink-2"), 2), sink(fixture("sink-3"), 3), mop(fixture("mop-sink")),
+    sink(fixture("sink-1"), 1), dropInSink(fixture("sink-1")), sink(fixture("sink-2"), 2), sink(fixture("sink-3"), 3), mop(fixture("mop-sink")),
     floorDrain(fixture("floor-drain")), floorSink(fixture("floor-sink")), trench(fixture("trench-drain")), hoseBibb(fixture("hose-bibb")),
     fountain(fixture("drinking-fountain")), iceMaker(fixture("ice-maker")), dishwasher(fixture("dishwasher")),
     floorCleanout(fixture("cleanout-floor")), ferrule(fixture("cleanout-wall"), true), inline(fixture("cleanout-inline"), false),

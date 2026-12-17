@@ -41,20 +41,51 @@ function checkFields(raw: unknown, parsed: unknown, path = '') {
   }
 }
 
-function decode(text: string) {
+function readSource(text: string): unknown {
   if (text.length > fileLimit) throw new Error('Choose a part file under 4 MB.')
   const source = text.trim().replaceAll('\r\n', '\n')
   const literal = source.startsWith(before) && source.endsWith(after) ? source.slice(before.length, -after.length) : source
   if (!literal.trimStart().startsWith('{')) throw new Error('Open an exported part script or its JSON definition. Run other scripts with the MutinyBIM script runner.')
-  let raw: unknown
   try {
-    raw = JSON.parse(literal, (key, value) => {
+    return JSON.parse(literal, (key, value) => {
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') throw new Error('Invalid key')
       return value
     })
   } catch {
     throw new Error('Check the JSON for missing quotes, brackets or commas. Only the part definition can change.')
   }
+}
+
+// The command-line runner writes the output itself. A host can wrap the
+// same output in {ok: true, output}. Neither form is executable here.
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function runnerTypes(value: unknown) {
+  const output = record(value) && value.ok === true ? value.output : value
+  if (!record(output) || output.kind !== 'part_types') return
+  if (!Array.isArray(output.types) || !output.types.length || output.types.length > 200) {
+    throw new Error('Choose runner output with 1 to 200 part types.')
+  }
+  return output.types.map((row: unknown) => {
+    if (!record(row) || typeof row.typeId !== 'string' || !row.typeId.trim() || !record(row.definition)) {
+      throw new Error('Each part in the runner output needs a type ID and definition.')
+    }
+    const { familyName, typeName } = row.definition
+    const label = [familyName, typeName, row.typeId].filter(v => typeof v === 'string').join(' · ')
+    return { label, definition: row.definition }
+  })
+}
+
+export function runnerTypeLabels(text: string) {
+  return runnerTypes(readSource(text))?.map(row => row.label) ?? []
+}
+
+function decode(text: string, index: number) {
+  const payload = readSource(text)
+  const types = runnerTypes(payload)
+  const raw = types ? types[index]?.definition : payload
   const result = partTypeDefinitionSchema.safeParse(raw)
   if (!result.success) {
     const issue = result.error.issues[0]!
@@ -64,9 +95,9 @@ function decode(text: string) {
   return result.data
 }
 
-export function reviewPartScript(text: string, current: Definition, convert?: Convert) {
+export function reviewPartScript(text: string, current: Definition, convert?: Convert, index = 0) {
   if (current.source.kind === 'script') throw new Error('Open an editable copy to change this script-owned part.')
-  let next = decode(text)
+  let next = decode(text, index)
   const blank = current.source.kind === 'builtin' && current.source.libraryVersion === 'part-editor' &&
     !!current.model && !current.model.features.length && !current.model.sketches.length && !current.geometry.length
   const copy = next.source.kind === 'script' || !!(blank && next.model && isSolidProgramModel(next.model) && !editableInPartEditor(next))
@@ -87,7 +118,10 @@ export function reviewPartScript(text: string, current: Definition, convert?: Co
   if (current.model && next.model) {
     const collision = sizeNameCollision(next.model.types)
     if (collision) throw new Error(collision)
-    next = { ...next, model: { ...next.model, id: current.model.id } }
+    // The kit produces one size with no table rows. Expose that size in
+    // Parameters immediately, just as opening an editable library copy does.
+    const types = copy && !next.model.types.length ? [{ name: next.typeName, values: { ...next.typeValues } }] : next.model.types
+    next = { ...next, model: { ...next.model, id: current.model.id, types } }
     if (!editableInPartEditor(next)) throw new Error('Use the script runner to edit this kind of model.')
   }
   const issue = partTypeIssues(next)[0] ?? partConnectorServiceProblems(next)[0]
