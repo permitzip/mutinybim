@@ -185,7 +185,7 @@ export function ScriptTools({ def, change, convert, original, remember }: Props)
         className="block h-56 min-h-32 w-full min-w-0 resize-y rounded-lg bg-background p-2 font-mono text-xs leading-5 md:text-xs" />
     </div>
     {lastSource && !draft && editable && <Button type="button" size="xs" variant="outline" onClick={() => edit(lastSource)}>Reopen original script</Button>}
-    {custom && inputs && !stale && <ScriptInputs inputs={inputs} values={values} setValues={next => { invalidate(); setValues(next) }} />}
+    {editable && custom && inputs && !stale && <ScriptInputs inputs={inputs} values={values} setValues={next => { invalidate(); setValues(next) }} />}
     {running && <p role="status">Building parts in the sealed runner…</p>}
     {notice && <p role="status" className="break-words text-muted-foreground">{notice}</p>}
     {(stale || error) && <p role="alert" className="break-words text-destructive">

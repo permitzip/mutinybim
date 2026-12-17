@@ -168,3 +168,28 @@ test('increasing and decreasing a metric size in inches does not round the under
   expect(screen.getByLabelText('Length')).toHaveValue(250)
   expect(screen.getByLabelText('Height')).toHaveValue(550)
 })
+
+test.each(['light', 'dark'] as const)('losing write access keeps a catalog draft but blocks saving and placement (%s)', scheme => {
+  const item = builtinPartTypes().find(t => t.id === 'builtin:supply-diffuser-24@1')!
+  const entry = { typeId: item.id, definition: item.definition, inModel: true, categoryLabel: 'Mechanical' }
+  const onPlace = jest.fn()
+  const onSaveCopy = jest.fn(() => null)
+  const library = (canEdit: boolean) => (
+    <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny" colorScheme={scheme}>
+      <PartLibrary entries={[entry]} selectedId={entry.typeId} title="A-101" canEdit={canEdit} usePlan
+        firm={{ state: 'none' }} retry={jest.fn()} onPlace={onPlace} onSaveCopy={onSaveCopy}
+        onClose={jest.fn()} onEdit={jest.fn()} onNew={jest.fn()} />
+    </MutinyThemeProvider>
+  )
+  const { rerender } = render(library(true))
+  fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0]!)
+  fireEvent.change(screen.getByLabelText('Type name'), { target: { value: 'Lobby grille' } })
+  rerender(library(false))
+  expect(screen.getByRole('button', { name: 'Save copy' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save & place' })).toBeDisabled()
+  expect(onSaveCopy).not.toHaveBeenCalled()
+  expect(onPlace).not.toHaveBeenCalled()
+  rerender(library(true))
+  expect(screen.getByLabelText('Type name')).toHaveValue('Lobby grille')
+  expect(screen.getByRole('button', { name: 'Save copy' })).toBeEnabled()
+})

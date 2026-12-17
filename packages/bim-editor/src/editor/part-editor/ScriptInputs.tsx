@@ -21,24 +21,19 @@ export function readPreview(data: unknown) {
   return result.data
 }
 
-const PRESET_PLACEHOLDER = '__preset__'
-const CHOICE_PLACEHOLDER = '__choose__'
-const EMPTY_CHOICE = '__empty__'
-
 export function ScriptInputs({ inputs, values, setValues }: { inputs: Inputs; values: Values; setValues: (v: Values) => void }) {
   const entries = Object.entries(inputs.parameters)
   if (!entries.length) return null
   return <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border p-2">
     <legend className="px-1 font-semibold">Script inputs</legend>
-    {inputs.presets.length > 0 && <Select value={PRESET_PLACEHOLDER} onValueChange={v => {
+    {inputs.presets.length > 0 && <Select value="" onValueChange={v => {
       const preset = inputs.presets.find(p => p.id === v)
       if (preset) setValues(preset.values)
     }}>
       <SelectTrigger size="sm" aria-label="Load preset" className="h-8 w-full text-xs">
-        <SelectValue />
+        <SelectValue placeholder="Load preset…" />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={PRESET_PLACEHOLDER} disabled>Load preset…</SelectItem>
         {inputs.presets.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
       </SelectContent>
     </Select>}
@@ -58,16 +53,12 @@ export function ScriptInputs({ inputs, values, setValues }: { inputs: Inputs; va
           <>
             <span>{title}</span>
             {p.type === 'choice' ? (
-              <Select
-                value={value === '' ? EMPTY_CHOICE : String(value ?? '') || CHOICE_PLACEHOLDER}
-                onValueChange={v => { if (v !== CHOICE_PLACEHOLDER) update(v === EMPTY_CHOICE ? '' : v) }}
-              >
+              <Select value={String(value ?? '')} onValueChange={update}>
                 <SelectTrigger size="sm" aria-label={p.label} className="h-8 w-full text-xs">
-                  <SelectValue />
+                  <SelectValue placeholder="Choose…" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={CHOICE_PLACEHOLDER} disabled>Choose…</SelectItem>
-                  {p.choices.map(c => <SelectItem key={c.value} value={c.value === '' ? EMPTY_CHOICE : c.value}>{c.label}</SelectItem>)}
+                  {p.choices.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             ) : (

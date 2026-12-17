@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { pickerOwnsKey } from '../escape-step'
 
 // Canvas clicks, pointer capture and removing a focused handle can all leave
 // focus on <body>. Claim only history shortcuts while this editor is mounted,
@@ -10,7 +11,7 @@ export function usePartHistory(undo: () => void, redo: () => void, blocked = fal
     function history(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.isComposing || !(event.metaKey || event.ctrlKey)) return
       const key = event.key.toLowerCase()
-      if (key !== 'z' && key !== 'y') return
+      if ((key !== 'z' && key !== 'y') || pickerOwnsKey(event.target)) return
       if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable="true"]')) return
       event.preventDefault()
       event.stopPropagation()

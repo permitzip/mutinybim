@@ -1,5 +1,6 @@
 'use client'
 
+import { localShortcut, pickerOwnsKey } from '../escape-step'
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { ArrowUpFromLine, Check, Link2, PenLine, Redo2, RotateCw, Undo2 } from 'lucide-react'
 import {
@@ -254,7 +255,7 @@ export function ProfileTool({ index, def, snapMm, onAdd, onClose }: Props) {
     // The parent pauses part-level undo while the profile is being drawn.
     // A canvas click can leave the keyboard on the document body.
     const keydown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.altKey || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable="true"]'))) return
+      if (e.defaultPrevented || e.isComposing || e.altKey || pickerOwnsKey(e.target) || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable="true"]'))) return
       const key = e.key.toLowerCase()
       if ((e.metaKey || e.ctrlKey) && (key === 'z' || key === 'y')) {
         e.preventDefault()
@@ -298,7 +299,7 @@ export function ProfileTool({ index, def, snapMm, onAdd, onClose }: Props) {
       : points.length === 64 ? '64 corners reached. Close the outline or undo a corner.'
         : 'Click the first point to close, or keep drawing.'
   return <section className="flex size-full min-h-0 flex-col bg-(--mutiny-panel) text-xs" aria-label="Draw an extrusion" onKeyDown={e => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+    if (e.key === 'Escape' && localShortcut(e)) { e.stopPropagation(); onClose() }
   }}>
     <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-background px-3 py-2">
       <Button type="button" variant="ghost" size="sm" aria-pressed={!closed} className="aria-pressed:bg-(--mutiny-accent-subtle)"

@@ -110,3 +110,18 @@ test('reopen an extrusion at capacity, reshape and preserve its material and dri
   click('Apply outline')
   expect(add.mock.calls[0]?.[0]).toMatchObject({...profile,profile:[[-10,0],[{param:'depth',add:10},0],[-10,120]]})
 })
+
+test('Escape in the height picker leaves the unsaved extrusion and its undo history intact', () => {
+  const { close, add } = open()
+  click('L shape')
+  const trigger = screen.getByRole('combobox', { name: 'Link height' })
+  fireEvent.keyDown(trigger, { key: 'Enter' })
+  const depth = screen.getByRole('option', { name: /Depth/ })
+  fireEvent.keyDown(depth, { key: 'z', ctrlKey: true })
+  fireEvent.keyDown(depth, { key: 'Escape' })
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(trigger).toHaveTextContent('Fixed height')
+  click('Add extrusion')
+  expect(add).toHaveBeenCalledTimes(1)
+})

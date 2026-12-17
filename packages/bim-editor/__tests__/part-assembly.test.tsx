@@ -218,3 +218,16 @@ test('size rows cannot resolve to the same library id', () => {
   b.box({length:10,width:20,height:10})
   expect(() => b.build()).toThrow(/same id/)
 })
+
+test('a user choice named __none__ is distinct from clearing a property default', () => {
+  const change = jest.fn()
+  render(<TypeSettings definition={blankDraft().definition} change={change} />)
+  fireEvent.click(screen.getByText('Labels, limits and choices'))
+  pick('Type property', /Add a property/i)
+  enter('Field label', 'Finish')
+  pick('Field type', /Choice/i)
+  enter('Choices, one per line', 'Standard\n__none__')
+  pick('Value for every size', '__none__')
+  click('Add field')
+  expect(change).toHaveBeenCalledWith(expect.objectContaining({ typeValues: expect.objectContaining({ finish: '__none__' }) }))
+})

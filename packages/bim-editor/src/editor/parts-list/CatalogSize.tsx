@@ -1,3 +1,4 @@
+import { localShortcut } from '../escape-step'
 import { useState } from 'react'
 import { Link2, Minus, Plus, X } from 'lucide-react'
 import { parseLengthText, resolveDim, type PartTypeDefinition as Definition } from '@permitzip/bim-kernel'
@@ -65,7 +66,7 @@ export function CatalogSize({ def, index, open, axis, step, update }: Props & {
     open(null)
   }
   return <form aria-label={'Edit '+label+' dimension'} className="absolute top-1 right-1 z-30 grid grid-cols-1 max-h-full w-80 max-w-full gap-3 overflow-auto rounded-xl border bg-background p-4 text-xs shadow-xl"
-    onSubmit={e => { e.preventDefault(); apply() }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); open(null) } }}>
+    onSubmit={e => { e.preventDefault(); apply() }} onKeyDown={e => { if (e.key === 'Escape' && localShortcut(e)) { e.stopPropagation(); open(null) } }}>
     <div className="flex items-center justify-between"><strong className="text-sm">{label}</strong><Button type="button" size="icon-xs" variant="ghost" aria-label="Close dimension" onClick={() => open(null)}><X /></Button></div>
     <div className="flex min-w-0 items-center gap-1">
       <Button type="button" size="icon-sm" variant="outline" disabled={!!fixed} aria-label="Decrease size" onClick={() => change(Math.max(0.1,(inputMm() ?? mm)-step))}><Minus /></Button>

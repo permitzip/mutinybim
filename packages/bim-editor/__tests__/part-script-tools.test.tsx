@@ -8,6 +8,7 @@ import { parts } from '@permitzip/bim-script'
 import { blankDraft } from '../src/editor/part-editor/draft'
 import { partScript, reviewPartScript } from '../src/editor/part-editor/part-script'
 import { ScriptTools } from '../src/editor/part-editor/ScriptTools'
+import { ScriptInputs } from '../src/editor/part-editor/ScriptInputs'
 import { catalogSketchCopy } from '../src/editor/parts-list/catalog-sketch'
 
 const plate = partDefinition('Pump support', {
@@ -151,4 +152,18 @@ test('changing the source cancels an outstanding preview and discards the respon
   expect(screen.queryByText('Apply changes')).toBeNull()
   click('Review changes')
   expect(preview).toHaveBeenCalledTimes(1)
+})
+
+test('script choice values are never treated as placeholder commands', () => {
+  const setValues = jest.fn()
+  const choices = [{ value: '__choose__', label: 'First' }, { value: '__empty__', label: 'Second' }]
+  const inputs = { parameters: { stock: { type: 'choice' as const, label: 'Stock', choices } }, presets: [] }
+  render(<ScriptInputs inputs={inputs} values={{}} setValues={setValues} />)
+  const trigger = screen.getByRole('combobox', { name: 'Stock' })
+  expect(trigger).toHaveTextContent('Choose')
+  for (const choice of choices) {
+    fireEvent.keyDown(trigger, { key: 'Enter' })
+    fireEvent.keyDown(screen.getByRole('option', { name: choice.label }), { key: 'Enter' })
+    expect(setValues).toHaveBeenLastCalledWith({ stock: choice.value })
+  }
 })

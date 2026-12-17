@@ -1,5 +1,6 @@
 'use client'
 
+import { localShortcut } from '../escape-step'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Cylinder, PenLine, Scissors, Rotate3D, ZoomIn, ZoomOut, Maximize2, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
 import {
@@ -464,7 +465,7 @@ function inspect(def: Definition) {
 interface Props {
   entry: CatalogEntry
   onClose: () => void
-  onSave: (entry: CatalogEntry) => string | null
+  onSave?: (entry: CatalogEntry) => string | null
   onPlace?: (entry: CatalogEntry) => void
   placementLabel?: string
   placed?: boolean
@@ -547,7 +548,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
     }
   }
   function save(place = false) {
-    if (check.error || voltage.error) return
+    if (!onSave || check.error || voltage.error) return
     const copy = { typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: PART_CATEGORY_LABELS[def.category] }
     const error = onSave(copy)
     setFailure(error)
@@ -556,6 +557,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col bg-background text-xs" aria-label="Edit catalog part" onKeyDown={e => {
       e.stopPropagation()
+      if (!localShortcut(e)) return
       if (e.key === 'Escape') {
         if (placing) setPlacing(false)
         else if (profiling) setProfile(null)
@@ -570,9 +572,10 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
         <div className="min-w-0 flex-1 truncate border-l pl-3 text-sm font-semibold">{def.typeName}</div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Undo edit" title="Undo part edit (⌘Z / Ctrl+Z)" disabled={profiling || !step} onClick={() => go(step-1)}><Undo2 /></Button>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Redo edit" title="Redo part edit (⇧⌘Z / Ctrl+Shift+Z)" disabled={profiling || step >= drafts.length-1} onClick={() => go(step+1)}><Redo2 /></Button>
-        <Button type="button" className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={profiling || !!check.error || !!voltage.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
-        {onPlace && <Button type="button" disabled={profiling || !!check.error || !!voltage.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
+        <Button type="button" className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={!onSave || profiling || !!check.error || !!voltage.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
+        {onPlace && <Button type="button" disabled={!onSave || profiling || !!check.error || !!voltage.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
       </header>
+      {!onSave && <p role="status" className="px-3 py-1">Read-only. Your copy is still open, but saving and placement are unavailable.</p>}
       {discard && <div className="flex flex-wrap items-center justify-end gap-2 border-b bg-muted px-3 py-2">
         <strong className="mr-auto">Discard your changes?</strong>
         <Button type="button" variant="outline" size="sm" onClick={() => setDiscard(false)}>Keep editing</Button>

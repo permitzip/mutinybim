@@ -341,15 +341,19 @@ function InstanceField({ definition, change, original, unit, close, typeField, c
       <p className="text-muted-foreground">Formulas use millimeters for lengths and degrees for angles.</p>
     </div> :
       <Field label={(typeField ? original ? 'Fallback value' : 'Value for every size' : 'Default value') + suffix}>
-        {kind === 'boolean' || kind === 'choice' ? <Select value={value || NONE} disabled={!canEdit} onValueChange={v => { clearNotice(); setValue(v === NONE ? '' : v) }}>
+        {kind === 'boolean' || kind === 'choice' ? <Select value={value ? 'value:' + value : NONE} disabled={!canEdit} onValueChange={v => {
+          if (!canEdit) return
+          clearNotice()
+          setValue(v === NONE ? '' : v.slice('value:'.length))
+        }}>
           <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label={(typeField ? original ? 'Fallback value' : 'Value for every size' : 'Default value') + suffix}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
               <SelectItem value={NONE}>No default</SelectItem>
-              {kind === 'boolean' ? <><SelectItem value="true">Yes</SelectItem><SelectItem value="false">No</SelectItem></> :
-                [...new Set(list)].map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              {kind === 'boolean' ? <><SelectItem value="value:true">Yes</SelectItem><SelectItem value="value:false">No</SelectItem></> :
+                [...new Set(list)].map(c => <SelectItem key={c} value={'value:' + c}>{c}</SelectItem>)}
             </SelectGroup>
           </SelectContent>
         </Select> : kind === 'text' ? <Textarea rows={2} placeholder="Optional" value={value} onChange={e => setValue(e.target.value)} /> :

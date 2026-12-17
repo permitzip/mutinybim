@@ -1,5 +1,6 @@
 'use client'
 
+import { localShortcut } from '../escape-step'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, PanelLeft, PanelRight, Box, Cylinder, Circle, Cable, Eye, ListChecks, FlaskConical, Layers, Library, Maximize, PenLine, Plus, Redo2, Ruler, RotateCw, Save, Slash, Spline, Square, Trash2, Undo2 } from 'lucide-react'
 import {
@@ -430,7 +431,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
       data-testid="part-editor"
       onKeyDown={event => {
         event.stopPropagation()
-        if (event.defaultPrevented || confirmClose || publishing || !event.currentTarget.contains(event.target as Node)) return
+        if (confirmClose || publishing || !localShortcut(event)) return
         if (event.key === 'Escape') {
           if (moving) setMovingPort(null)
           else if (service) setService(null)
@@ -1316,18 +1317,17 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
                   {p.formula ? (
                     <span className="text-xs text-muted-foreground" title={p.formula}>= {p.formula}</span>
                   ) : p.kind === 'choice' || p.kind === 'boolean' ? (
-                    <Select disabled={!canEdit} value={cell(row, p) || NO_END_TYPE}
+                    <Select disabled={!canEdit} value={cell(row, p)}
                       onValueChange={v => {
-                        if (v === NO_END_TYPE) return
+                        if (!canEdit) return
                         edit(d => setTypeValue(d, row.name, p.name, p.kind === 'boolean' ? v === 'true' : v))
                         setShown(row.name)
                       }}>
                       <SelectTrigger aria-label={p.label + ' for ' + row.name} size="sm" className="h-7 max-w-32 text-xs">
-                        <SelectValue />
+                        <SelectValue placeholder="Choose" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          {!cell(row, p) && <SelectItem value={NO_END_TYPE} disabled>Choose</SelectItem>}
                           {p.kind === 'choice' ? p.choices?.filter(Boolean).map(v => <SelectItem key={v} value={v}>{v}</SelectItem>) :
                             <><SelectItem value="true">Yes</SelectItem><SelectItem value="false">No</SelectItem></>}
                         </SelectGroup>

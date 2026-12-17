@@ -1,5 +1,6 @@
 'use client'
 
+import { localShortcut } from '../escape-step'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Boxes, Check, CirclePlus, Layers, Library, Palette, PencilRuler, Search, X } from 'lucide-react'
 import { partGroupName, serviceLabel, type PartTypeDefinition } from '@permitzip/bim-kernel'
@@ -114,7 +115,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
       <span className="min-w-0 truncate">{label}</span><span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{count}</span>
     </Button>
   )
-  if (editing && onSaveCopy) {
+  if (editing) {
     return <div className="min-w-0 flex-1" onKeyDown={event => event.stopPropagation()}>
       <EditCatalogPart entry={editing} onOpenSketch={onOpenSketch && canEdit ? (def, action) => {
         const copy = catalogSketchCopy(def)
@@ -122,7 +123,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
         setEditing(null)
         onOpenSketch(copy, action)
         return null
-      } : undefined} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={copy => {
+      } : undefined} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={!canEdit || !onSaveCopy ? undefined : copy => {
         const error = onSaveCopy(copy)
         if (!error) {
           clear()
@@ -138,7 +139,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   return (
     <section aria-label="Library" data-testid="part-library" className="relative flex min-w-0 flex-1 flex-col bg-background" onKeyDown={event => {
       event.stopPropagation()
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key !== 'Escape' || !localShortcut(event)) return
       if (section !== 'parts') onClose()
       else if (details) setDetails(false)
       else if (focus) setFocus(false)
