@@ -15,7 +15,7 @@ import { ProductInspector } from './ProductInspector'
 import { groupParts, preferredEntries, productEntry } from './group-parts'
 import { partEditBlockedReason } from './part-edit'
 import { canSketchScript, scriptSketchCopy } from '../part-editor/draft'
-import { catalogSketchCopy } from './catalog-sketch'
+import { catalogSketchCopy, type CatalogSketchAction } from './catalog-sketch'
 
 const sources = ['All', 'Products', 'Project', 'Starter', 'Firm'] as const
 const sourceOf = (entry: CatalogEntry) => entry.inModel ? 'Project' : entry.library === 'firm' ? 'Firm' : 'Starter'
@@ -33,7 +33,7 @@ interface Props {
   onSectionChange?: (tab: LibrarySection) => void
   placementLabel?: string
   children?: ReactNode
-  onOpenSketch?: (definition: PartTypeDefinition) => void
+  onOpenSketch?: (definition: PartTypeDefinition, action?: CatalogSketchAction) => void
   onSaveCopy?: (entry: CatalogEntry) => string | null
   entries: readonly CatalogEntry[]
   selectedId: string | null
@@ -107,11 +107,11 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   )
   if (editing && onSaveCopy) {
     return <div className="min-w-0 flex-1" onKeyDown={event => event.stopPropagation()}>
-      <EditCatalogPart entry={editing} onOpenSketch={onOpenSketch && canEdit ? def => {
+      <EditCatalogPart entry={editing} onOpenSketch={onOpenSketch && canEdit ? (def, action) => {
         const copy = catalogSketchCopy(def)
         if (typeof copy === 'string') return copy
         setEditing(null)
-        onOpenSketch(copy)
+        onOpenSketch(copy, action)
         return null
       } : undefined} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={copy => {
         const error = onSaveCopy(copy)

@@ -51,6 +51,7 @@ import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from '
 import { ConnectionShelf, QuickModel } from './QuickModel'
 import { connectAt, defaultEnd, moveConnectorAt, starterCylinder, starterProfile, type QuickService } from './quick-model'
 import { usePartHistory } from './use-part-history'
+import type { CatalogSketchAction } from '../parts-list/catalog-sketch'
 import { PartSnap } from './PartSnap'
 import { FeatureLinks } from './FeatureLinks'
 import { PartView3D } from './PartView3D'
@@ -114,6 +115,7 @@ interface Props {
   /** The definition to edit, or null for a new part. */
   initial: PartTypeDefinition | null
   freshCopy?: boolean
+  sketchAction?: CatalogSketchAction
   backLabel?: string
   /** Project row values at open; initial still identifies the library revision for publishing. */
   projectDefinition?: PartTypeDefinition
@@ -140,12 +142,23 @@ type EngineState = { status: 'loading' } | { status: 'ready' } | { status: 'fail
  * parameters and sizes, connectors, plan / front / side / 3D views, and a Test
  * tab that flexes every size. Save writes every size to the project library.
  */
-export default function PartEditorWindow({ backLabel, initial, freshCopy, projectDefinition, canEdit, onSave, firmLibrary, onClose, placesAt = null, newCategory }: Props) {
+export default function PartEditorWindow({ backLabel, initial, freshCopy, sketchAction, projectDefinition, canEdit, onSave, firmLibrary, onClose, placesAt = null, newCategory }: Props) {
   const studio = useStudioAppearance()
   const [guides, setGuides] = useState(false)
   const [contents, setContents] = useState(() => typeof window === 'undefined' || window.innerWidth >= 960)
   const [inspector, setInspector] = useState(() => typeof window === 'undefined' || window.innerWidth >= 760)
-  const [draft, setDraft] = useState<Draft>(() => (initial ? draftFromDefinition(projectDefinition ?? initial) : blankDraft(undefined, newCategory)))
+  // Opening a tool starts a profile in this unsaved copy only. No effect
+  // runs on later model updates, so undo cannot create another sketch.
+  const [opening] = useState(() => {
+    const base = initial ? draftFromDefinition(projectDefinition ?? initial) : blankDraft(undefined, newCategory)
+    const action = freshCopy && initial && canEdit ? sketchAction : undefined
+    if (!action) return { draft: base, id: null, action }
+    const profile = action === 'revolve'
+      ? addSketch(base, 'center_lr', 'Revolve profile')
+      : addSketch(base, 'base', action === 'cut' ? 'Cut profile' : 'Extrusion profile')
+    return { ...profile, action }
+  })
+  const [draft, setDraft] = useState<Draft>(opening.draft)
   const modelId = draft.definition.model?.id
   const [baseRevision, setBaseRevision] = useState<number>()
   // Pin the original definition's revision once, even if the catalog arrives after editing starts.
@@ -155,21 +168,21 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
   const [past, setPast] = useState<Draft[]>([])
   const [future, setFuture] = useState<Draft[]>([])
   const [saved, setSaved] = useState<Draft | null>(initial && !freshCopy ? draft : null)
-  const [view, setView] = useState<EditorView>('3d')
+  const [view, setView] = useState<EditorView>(opening.action === 'revolve' ? 'front' : opening.action ? 'plan' : '3d')
   const [unit, setUnit] = useState<'in' | 'mm'>(freshCopy ? 'mm' : 'in')
   const [snap, setSnap] = useState(freshCopy ? 10 : 1)
   const snapMm = unit === 'in' ? snap * 25.4 : snap
-  const [tool, setTool] = useState<DrawTool>('select')
+  const [tool, setTool] = useState<DrawTool>(opening.action ? 'rectangle' : 'select')
   const [panel, setPanel] = useState<Panel>('create')
-  const [showTools, setShowTools] = useState(false)
+  const [showTools, setShowTools] = useState(!!opening.action)
   const [service, setService] = useState<QuickService | null>(null)
   const [movingPort, setMovingPort] = useState<string | null>(null)
   const moving = movingPort ? draft.definition.connectors.find(c => c.id === movingPort) : null
   const [portFocus, setPortFocus] = useState<{ id: string } | null>(null)
   const selectedPort = panel === 'connectors' ? portFocus?.id : null
-  const [activeSketch, setActiveSketch] = useState<string | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [operation, setOperation] = useState<'join' | 'cut'>('join')
+  const [activeSketch, setActiveSketch] = useState<string | null>(opening.id)
+  const [selected, setSelected] = useState<string | null>(opening.id)
+  const [operation, setOperation] = useState<'join' | 'cut'>(opening.action === 'cut' ? 'cut' : 'join')
   const [engine, setEngine] = useState<EngineState>({ status: 'loading' })
   const [saveMessage, setSaveMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
@@ -347,6 +360,9 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
   const saveBlocked = !canEdit ? 'You can view this part but not change the project library' : allIssues[0] ? `Fix first: ${allIssues[0].message}` : !dirty ? 'No unsaved changes' : null
   const firmBlocked = !firmLibrary ? null : !firmLibrary.canWrite ? (firmLibrary.reason ?? 'You can’t add parts to the firm library') : allIssues[0] ? `Fix first: ${allIssues[0].message}` : publishing ? 'Publishing…' : null
   const noFeatures = (model?.features.length ?? 0) === 0
+  const activeAction = activeSketchRow && activeSketch === opening.id ? opening.action : undefined
+  const hasProfile = activeSketchRow?.entities.some(e => e.kind !== 'line' || !e.construction)
+  const hasAxis = activeSketchRow?.entities.some(e => e.kind === 'line' && e.construction)
   const drawBlocked = activeSketchRow ? null : 'Choose Sketch on plane first'
   const sketchesWithProfile = model?.sketches.filter((s) => s.entities.some((e) => e.kind !== 'line' || !e.construction)) ?? []
 
@@ -501,13 +517,19 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
             </ToggleGroup>
             <Button
               size="sm"
-              variant={activeSketchRow?.entities.length ? 'default' : 'outline'}
-              disabled={!canEdit || !activeSketchRow?.entities.some(e => e.kind !== 'line' || !e.construction)}
+              variant={hasProfile && activeAction !== 'revolve' ? 'default' : 'outline'}
+              disabled={!canEdit || !hasProfile}
               title={activeSketchRow ? undefined : 'Draw a closed shape in a sketch first'}
               data-testid="pe-extrude"
               onClick={() => {
                 if (!activeSketchRow) return
-                const r = addExtrude(current.current, activeSketchRow.id, operation, 0, params.some((p) => p.name === 'height') ? { param: 'height' } : 12 * MM_PER_IN)
+                const bounds = activeAction && activeSketchRow.plane === 'base' ? geometry.mesh?.bounds : undefined
+                // Cover the entire existing body, even below the insertion
+                // level. An additive extrusion rises above the existing top.
+                const start = bounds ? (operation === 'cut' ? Math.floor(bounds.min[2]) - 1 : Math.min(0, bounds.min[2])) : 0
+                const end = bounds ? Math.ceil(bounds.max[2]) + (operation === 'cut' ? 1 : 25)
+                  : params.some(p => p.name === 'height') ? { param: 'height' } : 12 * MM_PER_IN
+                const r = addExtrude(current.current, activeSketchRow.id, operation, start, end)
                 edit(r.draft)
                 setSelected(r.id)
                 setShowTools(false)
@@ -521,8 +543,8 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
             </Button>
             <Button
               size="sm"
-              variant="outline"
-              disabled={!canEdit || !activeSketchRow?.entities.some((e) => e.kind === 'line' && e.construction)}
+              variant={hasAxis && hasProfile ? 'default' : 'outline'}
+              disabled={!canEdit || !hasAxis || !hasProfile}
               title="Draw an axis line in the sketch first"
               onClick={() => {
                 const axis = activeSketchRow?.entities.find((e) => e.kind === 'line' && e.construction)
@@ -767,6 +789,13 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, projec
                 </Empty>
               )}
             </div>
+            {activeAction && panel === 'create' && <div className="border-t bg-muted px-3 py-2 text-xs" data-testid="pe-action-hint">
+              {activeAction === 'revolve'
+                ? !hasProfile ? 'Draw a closed profile on one side of the axis you want to turn around.'
+                  : !hasAxis ? 'Choose Axis and drag a line outside the profile, then click Revolve.' : 'Click Revolve to turn the profile around the axis.'
+                : operation === 'cut' ? 'Draw a closed shape over the part, then click Extrude cut to cut through it.'
+                  : 'Draw a closed shape, then click Extrude. Drag the height handle in 3D to adjust it.'}
+            </div>}
             <footer className="flex flex-wrap items-center gap-3 border-t px-3 py-1.5 text-xs" role="status" data-testid="pe-status">
               {sizeIssues.length > 0 ? (
                 <span className="text-danger-600">{sizeIssues.length} problem{sizeIssues.length === 1 ? '' : 's'} in {draft.typeName}: {sizeIssues[0]?.message}</span>

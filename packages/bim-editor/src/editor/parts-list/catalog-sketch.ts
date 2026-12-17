@@ -3,26 +3,12 @@ import {
   type Dim, type PartModel, type PartTypeDefinition, type Sketch,
 } from '@permitzip/bim-kernel'
 import { newElementId } from '../placement'
+import { sumDimensions } from './transform-solid'
 
-function expression(d: Dim): string {
-  if (typeof d === 'number') return String(d)
-  if ('formula' in d) return d.formula
-  return d.param + ' * ' + (d.scale ?? 1) + ' + ' + (d.add ?? 0)
-}
+export type CatalogSketchAction = 'cut' | 'revolve' | 'extrude'
 
-// Keep affine expressions as first-class bindings so the grips can drive them.
 function combine(a: Dim, b: Dim, factor: number): Dim {
-  if (typeof a === 'number' && typeof b === 'number') return a + factor * b
-  if (typeof a !== 'number' && 'param' in a) {
-    if (typeof b === 'number') return { ...a, add: (a.add ?? 0) + factor * b }
-    if ('param' in b && b.param === a.param) {
-      return { param: a.param, scale: (a.scale ?? 1) + (b.scale ?? 1) * factor, add: (a.add ?? 0) + (b.add ?? 0) * factor }
-    }
-  }
-  if (typeof a === 'number' && typeof b !== 'number' && 'param' in b) {
-    return { param: b.param, scale: (b.scale ?? 1) * factor, add: a + (b.add ?? 0) * factor }
-  }
-  return { formula: '(' + expression(a) + ') + (' + expression(b) + ') * ' + factor }
+  return sumDimensions([[a, 1], [b, factor]])
 }
 
 /** Continue on a new model ID without changing the pinned type or any placement.

@@ -269,7 +269,7 @@ import { useEditorHost } from '@permitzip/bim-editor/host'
 import { ScrollStrip, useStudioAppearance, MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
 import { SessionChromeStore, useSessionChrome } from './state/session-chrome-store'
 import { partTypeEditBlockedReason } from './parts-list/part-edit'
-import { catalogSketchCopy } from './parts-list/catalog-sketch'
+import { catalogSketchCopy, type CatalogSketchAction } from './parts-list/catalog-sketch'
 
 /** The session's sync channel (branch, version and merge requests). */
 type SurfaceSyncChannel = NonNullable<ReturnType<ModelSession['syncChannel']>>
@@ -692,7 +692,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [editTypeRequest, setEditTypeRequest] = useState(0)
   /** The part editor; `spot`: Model in place, whose first save also places the part there. */
   const [libraryOpen, setLibraryOpen] = useState(false)
-  const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; freshCopy?: boolean; spot?: InPlaceSpot | null } | null>(null)
+  const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; freshCopy?: boolean; sketchAction?: CatalogSketchAction; spot?: InPlaceSpot | null } | null>(null)
   const [shapeEditor,setShapeEditor] = useState<{ entry: CatalogEntry; partId?: string } | null>(null)
   const partPage = libraryOpen || partEditor !== null || shapeEditor !== null
   function browseLibrary(section: LibrarySection) {
@@ -4519,7 +4519,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             retry={() => void firmLibrary.retry()}
             onClose={() => setLibraryOpen(false)}
             onNew={() => setPartEditor({ definition: null })}
-            onOpenSketch={definition => setPartEditor({ definition, freshCopy: true })}
+            onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
             onPlace={entry => {
               openPlacementTarget()
@@ -6043,11 +6043,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       {shapeEditor && (
         <EditCatalogPart entry={shapeEditor.entry} placed={!!shapeEditor.partId} onClose={() => setShapeEditor(null)}
-          onOpenSketch={shapeEditor.partId || !canEdit ? undefined : def => {
+          onOpenSketch={shapeEditor.partId || !canEdit ? undefined : (def, sketchAction) => {
             const copy = catalogSketchCopy(def)
             if (typeof copy === 'string') return copy
             setShapeEditor(null)
-            setPartEditor({ definition: copy, freshCopy: true })
+            setPartEditor({ definition: copy, freshCopy: true, sketchAction })
             return null
           }}
           onSave={copy => {
@@ -6073,6 +6073,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           backLabel={libraryOpen ? 'Library' : openTitle}
           initial={partEditor.definition}
           freshCopy={partEditor.freshCopy}
+          sketchAction={partEditor.sketchAction}
           projectDefinition={partEditor.projectDefinition}
           canEdit={canEdit}
           onSave={(definition, baseline) => {
