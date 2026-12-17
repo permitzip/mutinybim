@@ -82,6 +82,27 @@ describe("c5x structural member checks edit scope (pairsOnly + obstacle wake-up)
     expect(structNew.some((f) => f.ids.includes("B1"))).toBe(true);
   });
 
+  it("rechecks a load-path column below the seat search distance in both directions", () => {
+    const frame = twoBayFrame();
+    const column = frame.elements["C1A"] as Column;
+    if (column.placement?.kind !== "line") throw new Error("C1A has no line placement");
+    // Its top level still ties this short column to the roof in the load path.
+    // The beam's actual gap is larger than any allowed bearing pad.
+    const short = { ...column, placement: { ...column.placement, topOffsetMm: -4 * FT } };
+    const before: ModelState = { ...frame, elements: { ...frame.elements, C1A: short } };
+    const after = moveColumn(before, "C1A", -10 * FT);
+    const engine = new LintEngine();
+    engine.build(before);
+    const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.bearing_length", "struct.beam_end_unsupported"] };
+    const gap = engine.check(options).find((f) => f.rule === "struct.bearing_length" && f.elementIds.includes("B1"));
+    if (!gap) throw new Error("Expected a load-path gap at B1");
+    const lost = lintEdit(engine, { before, after, changedIds: ["C1A"], options });
+    expect(lost.resolved).toContain(gap.id);
+    expect(lost.new).toContainEqual(expect.objectContaining({ rule: "struct.beam_end_unsupported", ids: ["B1"] }));
+    const restored = lintEdit(engine, { before: after, after: { ...before, revision: asRevision(after.revision + 1) }, changedIds: ["C1A"], options });
+    expect(restored.new).toContainEqual(expect.objectContaining({ rule: "struct.bearing_length", ids: expect.arrayContaining(["B1", "C1A"]) }));
+  });
+
   it("moving a beam into an existing MEP duct still reports clash-hard in lintEdit", () => {
     const base = twoBayFrame();
     const beam = base.elements["B1"] as Beam;

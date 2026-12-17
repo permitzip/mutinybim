@@ -311,7 +311,10 @@ export class LintEngine {
       let entry = byKind.get(kind);
       if (!entry) {
         const all = elementRules.filter((r) => !r.kinds || r.kinds.some((k) => k === kind));
-        entry = { all, outside: all.filter((r) => !r.pairsOnly) };
+        // A non-contact association can change outside the geometric pair
+        // search. Only the rule declaring that dependency gets a wider read.
+        const outside = all.filter((r) => !r.pairsOnly || r.pairObstacles?.fullScopeOn?.some((k) => scope.changedKinds?.has(k)));
+        entry = { all, outside };
         byKind.set(kind, entry);
       }
       return entry;
