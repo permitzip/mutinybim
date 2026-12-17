@@ -352,6 +352,7 @@ Contract version: **1.14.0**
 - `type DrawnSourceCheck`
 - `type DrawnSourceRow`
 - `dualScaleLabel`
+- `effectiveRuleParams`
 - `ELECTRICAL_MANIFEST`
 - `ELEMENT_KIND_POINT`
 - `type ElementFaceMaterials`
