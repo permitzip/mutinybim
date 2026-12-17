@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type PointerEvent } from 'react'
-import { activeSymbolRegistry, allPlanes, partSymbolLines, partSymbolSchema, resolveSymbol,
+import { activeSymbolRegistry, allPlanes, canonicalJson, partSymbolLines, partSymbolSchema, resolveSymbol,
   type PartSymbol, type ResolvedSymbol, type Sketch } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
@@ -54,7 +54,7 @@ function editableStrokes(model: ToolProps['model'], symbol?: PartSymbol): Shape[
       shapes.push({ kind: 'Circle', a, b: [a[0] + e.radius, a[1]] })
     } else return null
   }
-  return JSON.stringify(symbolSketch(id, shapes)) === JSON.stringify(sketch) ? shapes : null
+  return canonicalJson(symbolSketch(id, shapes)) === canonicalJson(sketch) ? shapes : null
 }
 
 function stroke(shape: ResolvedSymbol, i: number) {
