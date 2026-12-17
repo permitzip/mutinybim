@@ -108,11 +108,16 @@ describe("p10-old-models-open-identically", () => {
     R9.products.forEach((was, i) => {
       const p = now[i];
       if (!p) throw new Error(`missing ${was.material} ${was.id}`);
-      expect({ name: p.name, standard: p.standard, services: p.services, sizes: p.sizes, roughnessMm: p.roughnessMm, hazenWilliamsC: p.hazenWilliamsC, manningN: p.manningN, pressureClass: p.pressureClass, note: p.note }).toEqual({ name: was.name, standard: was.standard, services: was.services, sizes: was.sizes, roughnessMm: was.roughnessMm, hazenWilliamsC: was.hazenWilliamsC, manningN: was.manningN, pressureClass: was.pressureClass, note: was.note });
+      // Every round 9 size row is the same, field for field; a metric sheet designation (#1325) is the only field added since.
+      const sizes = p.sizes.map(({ metricLabel: _metricLabel, ...row }) => row);
+      expect({ name: p.name, standard: p.standard, services: p.services, sizes, roughnessMm: p.roughnessMm, hazenWilliamsC: p.hazenWilliamsC, manningN: p.manningN, pressureClass: p.pressureClass, note: p.note }).toEqual({ name: was.name, standard: was.standard, services: was.services, sizes: was.sizes, roughnessMm: was.roughnessMm, hazenWilliamsC: was.hazenWilliamsC, manningN: was.manningN, pressureClass: was.pressureClass, note: was.note });
+      // Schedule 40 steel prints its ASME B36.10M designation on metric sheets; no other round 9 product names one.
+      expect(p.sizes.map((row) => row.metricLabel)).toEqual(p.sizes.map((row) => (p.spec.includes("sch40") ? `NPS ${row.nominalIn}` : undefined)));
       expect(p.endTypes.map((e) => storedJointName(e))).toEqual(was.joints);
       expect(storedJointName(p.defaultEndType)).toBe(was.defaultJoint);
       expect(p.id.startsWith("plumbing_gas.")).toBe(true);
     });
+    expect(now.filter((p) => p.sizes.some((row) => row.metricLabel !== undefined)).map((p) => p.spec).length).toBeGreaterThan(0);
     for (const [material, spec] of Object.entries(R9.defaultSpec)) expect(defaultPipeSpec(material)).toBe(spec);
     for (const [spec, label] of Object.entries(R9.specLabel)) expect(pipeSpecLabel(spec)).toBe(label);
     for (const [joint, label] of Object.entries(R9.jointLabel)) expect(pipeJointLabel(joint)).toBe(label);
