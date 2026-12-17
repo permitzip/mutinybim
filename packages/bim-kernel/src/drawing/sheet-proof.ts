@@ -26,6 +26,13 @@
  *   `nominal` (a trade size such as 4" PVC, a name in metric markets too).
  *   The words inside text boxes are read too: a note's are typed, a live
  *   diagram's labels and a field block's lines are the kernel's.
+ * - `title_block_overflow`: a title block value that does not fit its slot
+ *   even wrapped and shrunk to the legible minimum (`title-block-fit.ts`),
+ *   so it prints cut short with "…". The sheet is not issuable as drawn.
+ *   A value that wrapped or shrank to fit is not a finding.
+ * - `viewport_overhang`: a viewport's printed frame runs past the sheet's
+ *   drawing area (inside the border, left of the title block), the same rule
+ *   and words as the warning an edit gets (`frameOverhang`).
  *
  * Pure: it builds scenes and reads the model, and changes nothing.
  */
@@ -47,9 +54,9 @@ import { pointInPolygon } from "./polygon-clip";
 import type { Primitive } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
-import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchor, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, sheetViewportOverhangs, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchor, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang";
 
 /** Where an imperial string on a metric sheet came from. */
 export type UnitLeakSource = "generated" | "typed" | "nominal";
@@ -384,7 +391,25 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     }
   }
 
-  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0 };
+  if (!opts.labelsOnly) {
+    // The title block's own values: one finding per value that cannot fit its slot even at the legible minimum.
+    for (const fit of scene.titleBlockFits ?? []) {
+      if (fit.fits) continue;
+      findings.push({
+        kind: "title_block_overflow",
+        ids: [sheetId],
+        at: round(fit.at),
+        message: `title block ${fit.field.replace(/_/g, " ")} "${fit.text}" does not fit its ${fit.widthMm.toFixed(1)} mm slot even at ${fit.size.toFixed(1)} mm text; it prints as "${fit.lines.join(" ")}". Shorten it, or use a title block with a wider slot.`,
+      });
+    }
+    for (const o of sheetViewportOverhangs(model, sheetId)) {
+      const vp = model.elements[o.viewportId];
+      const at = vp?.kind === "viewport" ? round(vp.center) : { x: 0, y: 0 };
+      findings.push({ kind: "viewport_overhang", ids: [o.viewportId, o.viewId], at, viewId: o.viewId, message: o.message });
+    }
+  }
+
+  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return { sheetId, sheetNumber: sheet.number, findings, counts, crowdedLabels: crowded.size, views };
 }
