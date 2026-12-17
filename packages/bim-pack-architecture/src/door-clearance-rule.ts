@@ -20,7 +20,7 @@
  * the element in the way, so an edit to that element re-checks it, and the check's scope radius re-checks elements
  * near a door that moved.
  */
-import { elementsOfKind, hostLineOf, linkedPlanFrame, type BimElement, type Component, type Opening, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, componentPlanOutline, hostLineOf, linkedPlanFrame, type BimElement, type Opening, type Vec2 } from "@permitzip/bim-kernel";
 import { clip, convexHull2, feet, UniformGrid, type BodyRecord, type LinkedRef, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { doorLeafSweeps, resolveDoorOperation, type DoorLeafSweep } from "./graphics";
 import { valueOf } from "./values";
@@ -282,16 +282,6 @@ function inSweep(outline: readonly Vec2[], s: DoorLeafSweep): boolean {
   return near < s.r - TOUCH_MM;
 }
 
-/** A component's plan outline: its size about its position, turned by its rotation. */
-function componentOutline(c: Component): Vec2[] {
-  const a = (c.rotationDeg * Math.PI) / 180;
-  const ax = { x: Math.cos(a), y: Math.sin(a) };
-  const ay = { x: -ax.y, y: ax.x };
-  const hx = c.size.x / 2;
-  const hy = c.size.y / 2;
-  return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([i, j]) => add(c.position, add(mul(ax, i as number), mul(ay, j as number))));
-}
-
 /**
  * The plan outlines of the body's part between two heights: each convex piece cut by the two planes, then seen
  * from above. A chord between two of a convex piece's points stays inside it, so the hull of the points between the
@@ -370,7 +360,7 @@ interface DoorHit {
 function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
   if (el.kind === "component") {
     if (EXCLUDED_COMPONENTS.has(el.category)) return [];
-    const outlines = [componentOutline(el)];
+    const outlines = [componentPlanOutline(el)];
     const floor = ctx.elevationOfLevel(ctx.levelNameOf(el));
     const { min, max } = boundsOf(outlines[0]!);
     const index = doorIndex(ctx);

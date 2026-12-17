@@ -81,6 +81,13 @@ export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[
       crop: { min: at(-2, -5), max: at(16, 17) },
       props: { level: "Level 1", discipline: "plumbing", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
+    ...[
+      { target: DOOR_CLEARANCE_IDS.sinkBeside, point: at(12.5, 4.5) },
+      { target: DOOR_CLEARANCE_IDS.sinkInSwing, point: at(6.25, 16) },
+    ].map(({ target, point }): Command => ({
+      type: "add_drawing_item", itemId: "tag-" + target, ownerId: DOOR_CLEARANCE_VIEW, shape: "tag", points: [point],
+      tag: { elementId: target, template: "fixture", leader: true },
+    })),
     { type: "create_sheet", sheetId: DOOR_CLEARANCE_SHEET, number: "P-107", name: "DOOR CLEARANCE FOR PIPES AND FIXTURES", discipline: "plumbing", group: "Plumbing", sortOrder: 607 },
     { type: "place_viewport", viewportId: "vp-p107-door-clearance", sheetId: DOOR_CLEARANCE_SHEET, viewId: DOOR_CLEARANCE_VIEW, center: { x: 300, y: 330 }, scale: 24, title: "none" },
     {
