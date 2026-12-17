@@ -100,6 +100,17 @@ describe("a sloped side branch off a vertical riser to a fixture's connector", (
 });
 
 describe("no refusal suggests leaving the height out when that is refused too", () => {
+  it("does not offer to omit the route height when a waypoint controls the end height", () => {
+    const { m, waste } = site();
+    const points = [{ x: 0, y: 4 * FT }, { x: 0, y: 2 * FT, elevationMm: waste.z + 300 }, { x: 0, y: 0 }];
+    const id = riser(m).id;
+    for (const command of [arm({ points, elevationMm: waste.z }, id), arm({ points }, id)]) {
+      const message = m.refused(command);
+      expect(message).toMatch(/last height change/);
+      expect(message).not.toMatch(/leave the height out/);
+    }
+  });
+
   it("a connector at the other end at a different height: the hint is withheld (leaving it out would take the start's height)", () => {
     const m = new K15Model();
     m.place("lav", LAV, 0, 0, 0, "LAV-1");
