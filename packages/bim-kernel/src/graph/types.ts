@@ -560,7 +560,7 @@ export interface DecisionImpactSummary {
   /** Anchored element/space/zone id, or `"model"` for model-wide records. */
   readonly subjectId: string;
   readonly key: string;
-  /** A determination's decided value ("NEC 2023" for `code_of_record.electrical`); absent on rules and requirement states. */
+  /** A determination's decided value (a code of record's edition, a chosen method); absent on rules and requirement states. */
   readonly value?: number | string | boolean;
   /** The value's unit, when the determination gives one. */
   readonly unit?: string;
