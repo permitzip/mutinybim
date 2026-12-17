@@ -21,8 +21,8 @@ import {
   ceilingSlope,
   columnVerticalSpan,
   wallBaseAtMm,
+  slabTop,
   wallBodyProfile,
-  flatSlabTopOffsetMm,
   fittingBody,
   fittingMesh,
   flexPoints,
@@ -1249,8 +1249,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       product = writeElement(el, cls, el.wallType || null, null, placement, body);
       if (cls.typeEntity && el.wallType && !elementTypeOf(els, el)) writeType(`wall:${el.wallType}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
     } else if (el.kind === "slab") {
-      const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: flatSlabTopOffsetMm(el) }));
-      product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, el.placement?.kind === "area" ? el.placement.holes : undefined));
+      const plane = slabTop(el);
+      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
+      const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: plane.topMm }));
+      product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, holes, plane.tilt));
     } else if (el.kind === "opening") {
       // Turned with its host and boxed through it, from its sill to its head, so a reader sees the door's own shape.
       const hostEl = els[el.hostId];
@@ -1461,10 +1463,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const body =
         len > 0
           ? isSloped
-            ? geo.slopedBeam(
+            ? geo.plumbSweep(
                 { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
                 { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
-                width, depth,
+                { width, height: depth },
               )
             : // Its section swept along its axis (local x), as a beam is: an importer reads the sweep as the beam's line.
               geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, { width, height: depth })
