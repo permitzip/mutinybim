@@ -21,14 +21,14 @@ describe("Showcase P-107: a water closet's waste on a closet bend (#1253)", () =
       .map((f) => f.family ?? "")
       .sort();
 
-  it("WC-1A turns down into a closet bend; its level turn keeps the long sweep", () => {
-    expect(elbowsOf(CLOSET_BEND_RUN)).toEqual(["dwv.closet_bend", "dwv.quarter_bend_long_sweep"]);
+  it("WC-1A turns down into a closet bend; its level turns keep the long sweep", () => {
+    expect(elbowsOf(CLOSET_BEND_RUN)).toEqual(["dwv.closet_bend", "dwv.quarter_bend_long_sweep", "dwv.quarter_bend_long_sweep"]);
     const first = Object.values(m.elements).find((el) => el.kind === "run_segment" && el.id === `${CLOSET_BEND_RUN}-s1`);
     expect(first?.kind === "run_segment" && first.links.start?.elementId).toBe(CLOSET_BEND_WC);
   });
 
   it("WC-1B is on the system's long sweeps", () => {
-    expect(elbowsOf(CLOSET_BEND_RUN_LONG)).toEqual(["dwv.quarter_bend_long_sweep", "dwv.quarter_bend_long_sweep"]);
+    expect(elbowsOf(CLOSET_BEND_RUN_LONG)).toEqual(["dwv.quarter_bend_long_sweep", "dwv.quarter_bend_long_sweep", "dwv.quarter_bend_long_sweep"]);
   });
 
   it("the same 16 in. leg on the long sweeps is refused, naming the family and the shorter one that fits", () => {
