@@ -417,27 +417,24 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(secBatch).toBeDefined();
     expect(secBatch!.segmentCount).toBeGreaterThan(10);
 
-    // The sill and P-109 door clearance demonstrations sit outside the campus DWG.
-    // Every campus wall must still align, and each of the three demo walls must be unmatched.
-    const offCampus = ["showcase-sill-wall", "p109-entry-wall", "p109-interior-wall"];
-    const campusWallIds = Object.values(showcase.elements)
-      .filter((el) => el.kind === "wall" && !offCampus.includes(el.id) && !("deleted" in el && el.deleted))
+    // Keep every wall in the check. Only the remote sill, the A-1080 garage and the P-109 door clearance demo are outside the campus DWG.
+    // The 24 in north curb is the only upper deck wall whose probe is within 4 m of the plan.
+    const offCampus = [
+      "showcase-sill-wall",
+      "a1080-wall-p1-w", "a1080-wall-p1-e", "a1080-wall-p1-s", "a1080-wall-p1-n", "a1080-wall-p2-n", "p109-entry-wall", "p109-interior-wall",
+    ];
+    const wallIds = Object.values(showcase.elements)
+      .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
     const align = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
-      elementIds: campusWallIds,
+      elementIds: wallIds,
       toleranceMm: 30,
       searchRadiusMm: 500,
     });
-    expect(align.checkedCount).toBeGreaterThan(5);
-    expect(align.alignedCount).toBe(align.checkedCount);
+    expect(align.alignedCount).toBeGreaterThan(5);
+    expect(align.alignedCount).toBe(align.checkedCount - offCampus.length);
     expect(align.shiftedCount).toBe(0);
-
-    const demoWalls = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
-      elementIds: offCampus.map((id) => asElementId(id)),
-      toleranceMm: 30,
-      searchRadiusMm: 500,
-    });
-    expect(demoWalls.items.map((i) => [i.elementId, i.status]).sort()).toEqual(offCampus.map((id) => [id, "unmatched"]).sort());
+    expect(align.items.filter((i) => i.status === "unmatched").map((i) => i.elementId).sort()).toEqual(offCampus.sort());
 
     // Export Showcase Building Section — East-West to binary DWG (AC1018)
     const secDwg = exportDwg(
