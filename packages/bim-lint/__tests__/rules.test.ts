@@ -151,8 +151,30 @@ describe("placement (bug log #27)", () => {
   it("outside-building and floating-equipment: an RTU off the roof edge", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 70 * FT, y: 20 * FT });
-    expect(fired(m.head, "outside-building")[0]).toMatch(/RTU-1 is outside the building: 10'-0" past the edge of ROOF \(linked\)/);
+    expect(fired(m.head, "outside-building")[0]).toMatch(/RTU-1 is outside the modeled footprint, 10'-0" past the edge of ROOF \(linked\)/);
     expect(fired(m.head, "floating-equipment")[0]).toMatch(/no floor, roof or curb under it/);
+  });
+
+  it("reports the nearest linked slab edge without prescribing a move across a gap in coverage", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT }, 0, "lvl-1");
+    const site = linkedBuilding();
+    const patch = (name: string, x: number) => ({
+      globalId: name, name, ifcClass: "IFCSLAB", kind: "slab" as const, storey: "LEVEL 01",
+      box: [x * FT, 10 * FT, -FT, (x + 10) * FT, 30 * FT, 0] as const,
+    });
+    const partial = { ...site, elements: [patch("West", 0), patch("East", 60)] };
+    const hits = engineFor(m.head, [partial]).check({ config: config({ ruleset: "issue" }) }).filter((f) => f.rule === "outside-building");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({
+      elementIds: ["rtu-1"],
+      severity: "error",
+      linked: [{ globalId: "East" }],
+      message: `RTU-1 is outside the modeled footprint, 20'-0" past the edge of East (linked)`,
+      fix: { hint: expect.stringContaining("Verify model coverage") },
+    });
+    expect(hits[0]?.fix?.hint).not.toContain("21'-0");
+    expect(fired(m.head, "outside-building", [site])).toEqual([]);
   });
 
   it("near miss: the same RTU on the roof", () => {
@@ -217,7 +239,7 @@ describe("placement (bug log #27)", () => {
     const m = new Model();
     m.placeRtu("rtu-4", { x: 90 * FT, y: 20 * FT });
     const all = rulesFired(m.head, [linked]);
-    expect(all.get("outside-building")?.[0]).toMatch(/RTU-4 is outside the building: 30'-0" past the edge of ROOF \(linked\)/);
+    expect(all.get("outside-building")?.[0]).toMatch(/RTU-4 is outside the modeled footprint, 30'-0" past the edge of ROOF \(linked\)/);
     expect(all.get("floating-equipment") ?? []).toEqual([]);
   });
 
