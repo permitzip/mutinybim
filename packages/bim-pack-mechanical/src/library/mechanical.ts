@@ -1,4 +1,5 @@
 import type { BuiltinPartTypeRow, Dim, LibraryEntry, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive } from "@permitzip/bim-kernel";
+import { mechanicalProducts } from "./products";
 
 /**
  * Starter mechanical types (ceiling air terminals, packaged rooftop units,
@@ -219,16 +220,17 @@ function buildMechanicalStarterTypes(version: string): { readonly offered: reado
     },
   };
 
+  const generic = [
+    ceilingTerminal("builtin:supply-diffuser-24@1", '24x24, 8" neck', "supply_air", 24, 8, 150),
+    ceilingTerminal("builtin:return-grille-24@1", '24x24, 12" neck', "return_air", 24, 12, 400),
+    ceilingTerminal("builtin:exhaust-grille-12@1", '12x12, 6" neck', "exhaust_air", 12, 6, 75),
+    RTU_V2,
+    INLINE_FAN,
+    INLINE_FAN_OA,
+    VAV_V2,
+  ];
   return {
-    offered: [
-      ceilingTerminal("builtin:supply-diffuser-24@1", '24x24, 8" neck', "supply_air", 24, 8, 150),
-      ceilingTerminal("builtin:return-grille-24@1", '24x24, 12" neck', "return_air", 24, 12, 400),
-      ceilingTerminal("builtin:exhaust-grille-12@1", '12x12, 6" neck', "exhaust_air", 12, 6, 75),
-      RTU_V2,
-      INLINE_FAN,
-      INLINE_FAN_OA,
-      VAV_V2,
-    ],
+    offered: [...generic, ...mechanicalProducts(generic)],
     superseded: [RTU, VAV],
   };
 }

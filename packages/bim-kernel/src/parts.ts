@@ -1269,6 +1269,7 @@ export type ResolvedSymbol =
   | ({ readonly kind: "text"; readonly at: Vec2; readonly text: string; readonly heightMm: number; readonly anchor?: "start" | "middle" | "end"; readonly uprightOffset?: readonly [number, number]; readonly mask?: boolean; readonly orientation?: "upright" | "with_part" } & ResolvedSymbolCommon);
 
 export interface ResolvedConnector {
+  readonly flowDirection?: PartConnector["flowDirection"];
   readonly id: string;
   readonly label: string;
   readonly domain: ConnectorDomain;
@@ -1396,6 +1397,7 @@ export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Reco
     ...(c.height !== undefined ? { height: r(c.height) } : {}),
     ...(c.diameter !== undefined ? { diameter: r(c.diameter) } : {}),
     ...(c.flow !== undefined ? { flow: r(c.flow) } : {}),
+    ...(c.flowDirection !== undefined ? { flowDirection: c.flowDirection } : {}),
     ...(c.voltage !== undefined ? { voltage: r(c.voltage) } : {}),
     ...(c.poles !== undefined ? { poles: c.poles } : {}),
     ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),

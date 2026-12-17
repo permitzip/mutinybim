@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { exampleRooftopUnit } from '@permitzip/bim-kernel'
+import { builtinPartTypes, exampleRooftopUnit, resolveConnectors } from '@permitzip/bim-kernel'
 import { MutinyThemeProvider } from '@permitzip/bim-ui'
 import PartLibrary from '../src/editor/parts-list/PartLibrary'
 import PartEditorWindow from '../src/editor/part-editor/PartEditorWindow'
@@ -52,4 +52,31 @@ test('the full-page part editor keeps an unsaved draft on tab changes and asks b
   fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(close).not.toHaveBeenCalled()
   expect(name).toHaveValue('Supply unit')
+})
+
+test('a product search can inspect, resize and place a separate type without modifying the catalog', () => {
+  const onPlace = jest.fn()
+  const entries = builtinPartTypes().filter(e => e.definition.typeValues.manufacturer === 'Titus').map(e => ({
+    typeId: e.id, definition: e.definition, inModel: false, categoryLabel: 'Air terminals',
+  }))
+  render(
+    <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny">
+      <PartLibrary entries={entries} selectedId={null} title="A-101" canEdit usePlan
+        firm={{ state: 'none' }} retry={jest.fn()} onPlace={onPlace} onClose={jest.fn()} onEdit={jest.fn()} onNew={jest.fn()} />
+    </MutinyThemeProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Products' }))
+  fireEvent.change(screen.getByLabelText('Search parts'), { target: { value: 'Titus TMS supply air' } })
+  fireEvent.click(screen.getByLabelText('Show results grid'))
+  fireEvent.click(screen.getByLabelText('Enlarge preview'))
+  const select = screen.getByRole('combobox', { name: /neck/i })
+  fireEvent.change(select, { target: { value: (select as HTMLSelectElement).options[0]!.value } })
+  fireEvent.click(screen.getByRole('button', { name: /^Ports/ }))
+  expect(screen.getByText(/Ø 152.4 mm/)).toBeVisible()
+  expect(screen.getByRole('link', { name: /Manufacturer literature/ })).toHaveAttribute('href', 'https://www.titus-hvac.com/file/287/TMS.pdf')
+  fireEvent.click(screen.getByText('Place in plan'))
+  const placed = onPlace.mock.calls[0]![0]
+  expect(entries.some(e => e.typeId === placed.typeId)).toBe(false)
+  expect(resolveConnectors(placed.definition)[0]?.diameter).toBeCloseTo(152.4)
+  expect(resolveConnectors(entries.find(e => e.definition.typeName.includes('TMS'))!.definition)[0]?.diameter).toBeCloseTo(203.2)
 })

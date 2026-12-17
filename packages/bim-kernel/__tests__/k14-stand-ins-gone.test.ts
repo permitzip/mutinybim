@@ -83,6 +83,13 @@ describe("k14-stand-ins-gone", () => {
     expect(base.rows.slice(builtins.length).map((r) => r.id)).toEqual([
       "electrical.data_tray",
       "electrical.busway_path",
+      "electrical.controls",
+      "plumbing_gas.force_main",
+      "plumbing_gas.sump_discharge",
+      "plumbing_gas.detergent",
+      "plumbing_gas.rinse_agent", "plumbing_gas.diesel_supply", "plumbing_gas.diesel_return",
+      "mechanical.flue",
+      "mechanical.combustion_air",
       "struct.gravity_load",
       "civil.storm",
       "civil.water",
