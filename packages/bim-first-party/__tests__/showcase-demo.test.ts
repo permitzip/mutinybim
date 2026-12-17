@@ -614,9 +614,11 @@ describe("createShowcaseDemoModel", () => {
     const swMaxX = Math.round(33.5 * 304.8);
     const swMinY = Math.round(15.2 * 304.8);
     const swMaxY = Math.round(27.4 * 304.8);
+    // The campus building's plenum: synthetic demos far outside the lot (-48'..264' x -40'..108'), such as M-204's riser, keep their own heights.
+    const onCampus = (d: { start: { x: number; y: number } }) => d.start.x > -48 * 304.8 && d.start.x < 264 * 304.8 && d.start.y > -40 * 304.8 && d.start.y < 108 * 304.8;
     for (const d of ducts) {
       const isHoriz = Math.abs(d.start.z - d.end.z) < 20;
-      if (isHoriz && d.start.z < 3658) {
+      if (isHoriz && d.start.z < 3658 && onCampus(d)) {
         const halfH = d.size.shape === "rect" ? d.size.height / 2 : d.size.shape === "round" ? d.size.diameter / 2 : 0;
         expect(d.start.z - halfH).toBeGreaterThanOrEqual(2896);
         expect(d.start.z + halfH).toBeLessThanOrEqual(3454);
@@ -840,6 +842,7 @@ describe("createShowcaseDemoModel", () => {
       "G-439",
       "G-700",
       "G-706",
+      "G-707",
       "G-721",
       "G-901",
       "G-902",
@@ -850,6 +853,7 @@ describe("createShowcaseDemoModel", () => {
       "M-201",
       "M-202",
       "M-203",
+      "M-204",
       "M-301",
       "M-302",
       "M-303",
@@ -867,6 +871,7 @@ describe("createShowcaseDemoModel", () => {
       "Q-211",
       "S-101",
       "S-102",
+      "S-103",
       "S-151",
       "S-201",
       "S-202",
@@ -899,7 +904,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-706") {
+      } else if (sh.number === "G-706" || sh.number === "G-707") {
         expect(scene.textBlocks).toHaveLength(1);
       } else if (sh.number === "G-439") {
         expect(scene.primitives.length).toBeGreaterThanOrEqual(10);
@@ -1015,6 +1020,12 @@ describe("createShowcaseDemoModel", () => {
           { regionId: "region-fit-a", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"inside_plan" }, {id:"headroom",status:"unmeasurable"}] },
           { regionId: "region-fit-b", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"crosses_plan" }, {id:"headroom",status:"unmeasurable"}] },
         ]);
+      }
+      if (sh.number === "G-707") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("CLOSE A FINISHED BRANCH WITHOUT DELETING IT");
+        expect(plainSvg).toContain("MEP test branch (carried into unified set)");
+        expect(plainSvg).toContain("nothing is deleted");
       }
       if (sh.number === "G-706") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -1152,6 +1163,10 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("FLOOR DECK (50 PSF LL)");
         expect(svg).toContain("ROOF DECK (20 PSF LL)");
         expect(svg).toContain("W18×35");
+      }
+      if (sh.number === "S-103") {
+        // The Level 2 framing piece-mark plan (#1238): beams and columns tagged with their marks.
+        expect(svg).toContain("B2-A3");
       }
       if (sh.number === "S-301") {
         expect(svg).toContain("STRUCTURAL COLUMN SCHEDULE");
