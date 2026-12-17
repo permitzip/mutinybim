@@ -233,6 +233,7 @@ export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: s
 export function electricalNodeSizingReport(...args: Parameters<typeof electricalNodeDisplayReport>) {
   const result = electricalNodeDisplayReport(...args);
   const { report, refused } = result;
+  if (!refused && report?.demand.sizingHold) return { ...result, refused: report.demand.sizingHold.message };
   if (refused || !report || !hasIncompleteLoad(report)) return result;
   return { ...result, refused: `${report.name} has incomplete loads. Check its circuits and downstream feeders before sizing.` };
 }
