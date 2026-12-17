@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ceilingCovers, ceilingHeightAtPoint, ceilingRoleId } from "../ceilings/read";
 import type { Ceiling } from "../ceilings/types";
-import { segmentCenterlineZMm, segmentLevelElevationMm, segmentOuterDiameterMm } from "../connections/regimes/from-model";
+import { OUTER_DIAMETER_KEY, runSizePlanWidthMm, segmentCenterlineZMm, segmentLevelElevationMm, segmentOuterDiameterMm } from "../connections/regimes/from-model";
 import { layerSetOf } from "../elements/material-layers";
 import { elementTypeOf } from "../elements/types";
 import { findingRefId, findingSubjects, findingWords, localFindingId, type FindingRef, type FindingSeverity } from "../findings/ref";
@@ -11,6 +11,7 @@ import { organizationOf } from "../organization/model";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
 import { RATING_KIND_POINT } from "../registry/rating-kind-point";
+import { runOuterSize } from "../routing/run-insulation";
 import { RUN_DOMAINS, type MepSystem, type RunDomain, type RunSegment } from "../routing/types";
 import { activeServiceRegistry } from "../services/registry";
 import { boxOf, containsPoint, spaceOutlines } from "../spaces/space-geometry";
@@ -88,6 +89,12 @@ export interface RoutingZoneRule {
   readonly plenumClearanceMm?: number;
   /** Extra lateral tolerance (mm) added to half wall thickness for `wall_cavity` containment (default 25 mm). */
   readonly wallCavityToleranceMm?: number;
+  /**
+   * Opt in to a continuous wall-face check. Reserve this much space (mm)
+   * beyond the wrapped run on each side, measured from the modeled faces.
+   * Zero requires a flush fit. Omit to keep the tolerant centerline test.
+   */
+  readonly wallFaceClearanceMm?: number;
   /** Who set it and when, for firm and project rows. */
   readonly setBy?: { readonly name: string; readonly at: string };
 }
@@ -116,6 +123,7 @@ export const routingZoneRuleSchema = z
     disallowedWallTags: tagList.optional(),
     exemptSpacePatterns: tagList.optional(),
     plenumClearanceMm: z.number().finite().positive().max(100_000).optional(),
+    wallFaceClearanceMm: z.number().finite().nonnegative().optional(),
     wallCavityToleranceMm: z.number().finite().min(0).max(2_000).optional(),
     setBy: z.object({ name: z.string().trim().min(1).max(200), at: z.string().trim().min(1).max(64) }).strict().optional(),
   })
@@ -190,6 +198,8 @@ export function readRoutingZoneRule(raw: unknown): RoutingZoneRule | null {
     ...(disallowedWallTags && disallowedWallTags.length > 0 ? { disallowedWallTags } : {}),
     ...(exemptSpacePatterns && exemptSpacePatterns.length > 0 ? { exemptSpacePatterns } : {}),
     ...(plenumClearanceMm !== undefined ? { plenumClearanceMm } : {}),
+    ...(typeof r.wallFaceClearanceMm === "number" && Number.isFinite(r.wallFaceClearanceMm) && r.wallFaceClearanceMm >= 0
+      ? { wallFaceClearanceMm: r.wallFaceClearanceMm } : {}),
     ...(wallCavityToleranceMm !== undefined ? { wallCavityToleranceMm } : {}),
     ...(setBy ? { setBy } : {}),
   };
@@ -891,6 +901,20 @@ interface WallContainmentHit {
   readonly tHi: number;
 }
 
+/** Use the same product dimensions and external wrap as the collision envelope.
+ * A site-measured bare OD takes precedence over a product size. */
+function runFaceInsetMm(seg: RunSegment): number {
+  const od = seg.values?.[OUTER_DIAMETER_KEY];
+  const size = typeof od === "number" && Number.isFinite(od) && od > 0
+    ? { shape: "round" as const, diameter: od } : seg.size;
+  const outside = runOuterSize(size, seg.insulation);
+  // A flat riser may be rotated in plan. Bound its section in any orientation.
+  if ("width" in outside && Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) <= VERTICAL_RISER_PLAN_MM) {
+    return Math.hypot(outside.width, outside.height) / 2;
+  }
+  return runSizePlanWidthMm(outside) / 2;
+}
+
 function testSegmentInWall(
   seg: RunSegment,
   sLen: number,
@@ -898,16 +922,21 @@ function testSegmentInWall(
   z1: number,
   pw: PreparedWall,
   tolMm: number,
+  faceInsetMm?: number,
 ): WallContainmentHit | null {
   // Keep Z and plan coverage on the same directed segment parameter so
   // successive wall heights can cover a riser without hiding an exposed end.
-  const zRange = clipLinearInterval(z0, z1, pw.baseZMm - WALL_VERTICAL_TOL_MM, pw.topZMm + WALL_VERTICAL_TOL_MM, 0, 1);
+  const zTol = faceInsetMm === undefined ? WALL_VERTICAL_TOL_MM : 0;
+  const zRange = clipLinearInterval(z0, z1, pw.baseZMm - zTol, pw.topZMm + zTol, 0, 1);
   if (!zRange || zRange[1] <= zRange[0]) return null;
 
-  const cavityHalf = pw.halfThickMm + tolMm;
+  const cavityHalf = pw.halfThickMm + tolMm - (faceInsetMm ?? 0);
+  // A reversed interval would be sorted by clipLinearInterval and appear to fit.
+  if (cavityHalf < 0) return null;
 
   // Vertical riser / drop inside a wall cavity.
-  if (sLen <= VERTICAL_RISER_PLAN_MM) {
+  const riser = sLen <= VERTICAL_RISER_PLAN_MM;
+  if (riser && faceInsetMm === undefined) {
     const mx = (seg.start.x + seg.end.x) / 2;
     const my = (seg.start.y + seg.end.y) / 2;
     const along = (mx - pw.x0) * pw.ux + (my - pw.y0) * pw.uy;
@@ -921,8 +950,7 @@ function testSegmentInWall(
   // Horizontal / sloped run: distinguish parallel embedded run vs perpendicular crossing/penetration.
   const sx = seg.end.x - seg.start.x;
   const sy = seg.end.y - seg.start.y;
-  const cosAngle = Math.abs((sx * pw.ux + sy * pw.uy) / sLen);
-  if (cosAngle < PARALLEL_COS_THRESHOLD) return null;
+  if (!riser && Math.abs(sx * pw.ux + sy * pw.uy) < sLen * PARALLEL_COS_THRESHOLD) return null;
 
   const a0 = (seg.start.x - pw.x0) * pw.ux + (seg.start.y - pw.y0) * pw.uy;
   const a1 = (seg.end.x - pw.x0) * pw.ux + (seg.end.y - pw.y0) * pw.uy;
@@ -937,7 +965,7 @@ function testSegmentInWall(
   const [tLo, tHi] = fullRange;
   const coveredLenMm = (tHi - tLo) * sLen;
   const minEmbedLen = Math.min(sLen * 0.5, Math.max(pw.halfThickMm * 2 * 1.5, 150));
-  if (coveredLenMm + EPS < minEmbedLen) return null;
+  if (faceInsetMm === undefined && coveredLenMm + EPS < minEmbedLen) return null;
 
   return { wall: pw, tLo, tHi };
 }
@@ -1184,6 +1212,7 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
       const middle = sampleAt(mid, segMidZ);
       const samples = [middle, sampleAt(seg.start, z0), sampleAt(seg.end, z1)];
 
+      let faceInset: number | undefined;
       for (const resolved of rules) {
         const rule = resolved.rule;
         const wallTol = rule.wallCavityToleranceMm ?? DEFAULT_WALL_CAVITY_TOLERANCE_MM;
@@ -1237,7 +1266,17 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
 
         // Classify all zones satisfied by this segment.
         const zonesDetected: RoutingZoneKind[] = [];
-        if (wallHits.length > 0) {
+        if (rule.wallFaceClearanceMm !== undefined) {
+          // A failed fit must never hide a prohibited embed. Evaluate clearance
+          // separately, using the same indexed candidates and no outward tolerance.
+          faceInset ??= runFaceInsetMm(seg);
+          const spans: [number, number][] = [];
+          for (const index of candidateWallIndices) {
+            const hit = testSegmentInWall(seg, sLen, z0, z1, preparedWalls[index]!, 0, faceInset + rule.wallFaceClearanceMm);
+            if (hit) spans.push([hit.tLo, hit.tHi]);
+          }
+          if (mergedCoverage(spans) >= 1 - EPS) zonesDetected.push("wall_cavity");
+        } else if (wallHits.length > 0) {
           const coverage = mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
           if (coverage >= 0.85) zonesDetected.push("wall_cavity");
         }
