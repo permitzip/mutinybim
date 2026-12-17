@@ -13,11 +13,11 @@
  * some down and casts some wider. A double tee's `width` is its flange width:
  * both edges move alike and the stems stay 6 ft apart. Hand checks, in.²:
  *
- * - DT-1, 12'-0" (nominal): flange 144 x 2 = 288; two stems 32 deep tapering
+ * - FT-1, 12'-0" (nominal): flange 144 x 2 = 288; two stems 32 deep tapering
  *   from 5.75 at the bottom to 8.95 under the flange, 2 x 32 x 7.35 = 470.4;
  *   758.4 in all (a pretopped 12DT34 is 1,011).
- * - DT-2, cut down to 9'-6": 114 x 2 + 470.4 = 698.4.
- * - DT-3, cast 12'-7" wide: 151 x 2 + 470.4 = 772.4.
+ * - FT-2, cut down to 9'-6": 114 x 2 + 470.4 = 698.4.
+ * - FT-3, cast 12'-7" wide: 151 x 2 + 470.4 = 772.4.
  *
  * A 6 ft flange would stop inside its stems' outer faces (80.95 in. apart),
  * so it is refused in words.
@@ -40,9 +40,9 @@ const SCHEDULE = "Field-Topped Tee Takeoff";
 
 /** The tees side by side, west to east: mark and flange width, in. */
 const TEES = [
-  ["DT-1", 144],
-  ["DT-2", 114],
-  ["DT-3", 151],
+  ["FT-1", 144],
+  ["FT-2", 114],
+  ["FT-3", 151],
 ] as const;
 
 export default defineScript({
@@ -65,7 +65,7 @@ export default defineScript({
     // A flange narrower than its stems is no tee.
     let refused: string | null = null;
     try {
-      building.beam(ctx, { level: l2, from: at(0, SPAN + 10), to: at(0, 2 * SPAN + 10), section: "12DT34+3", width: ft(6), mark: "DT-X" });
+      building.beam(ctx, { level: l2, from: at(0, SPAN + 10), to: at(0, 2 * SPAN + 10), section: "12DT34+3", width: ft(6), mark: "FT-X" });
     } catch (err) {
       refused = scriptRefusalOf(err)?.message ?? (err instanceof Error ? err.message : String(err));
     }
@@ -78,7 +78,7 @@ export default defineScript({
         { id: "section", kind: "field", path: "section", heading: "SECTION" },
         { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", unit: "yd3", total: true },
       ],
-      filters: [{ path: "mark", op: "contains", value: "DT-" }],
+      filters: [{ path: "mark", op: "contains", value: "FT-" }],
       sort: ["mark"],
       totals: true,
     });
