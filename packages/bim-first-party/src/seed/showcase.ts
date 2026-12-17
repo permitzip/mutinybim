@@ -174,10 +174,10 @@ import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
-import { AIRFLOW_GRILLE_MARKS, AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
+import { AIRFLOW_GRILLE_MARKS, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcaseCrossBusLineup } from "./showcase-cross-bus";
-import { TYPICAL_FLOOR_MARKS, TYPICAL_FLOOR_SYSTEM, TYPICAL_FLOOR_TERMINALS, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
+import { TYPICAL_FLOOR_MARKS, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
@@ -187,6 +187,7 @@ import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittin
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
+import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet } from "./showcase-vent-header-slope";
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
 
@@ -4769,14 +4770,14 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-dwv",
       name: "Sanitary, Vent & Storm Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM] } } },
     },
     {
       type: "create_view",
       viewId: "view-plumb-iso",
       name: "Sanitary, Vent & Storm Isometric Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM] } } },
     },
     { type: "create_sheet", sheetId: "sheet-p102", number: "P-102", name: "SANITARY, VENT & STORM PLANS, RISER & ISO", discipline: "plumbing", group: "Plumbing", sortOrder: 602 },
     { type: "place_viewport", viewportId: "vp-dwv-l1", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l1", center: { x: 145, y: 100 } },
@@ -7279,9 +7280,7 @@ function buildShowcase(modelId: string): ModelState {
           hints: {
             showInternalSections: true,
             showControls: true,
-            // The combined schematic also draws standalone equipment. Exclude the
-            // M-401 and M-205 demo terminals alongside their runs, leaving building equipment visible.
-            hidden: [...STANDALONE_AIR_SYSTEMS, ...AIRFLOW_GRILLES, ...TYPICAL_FLOOR_TERMINALS],
+            hidden: STANDALONE_AIR_SYSTEMS,
           },
         },
       },
@@ -7298,8 +7297,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
-    // The schematic's frame sits below its anchor and grew with the air terminals' design airflow: anchored at y 255 it stays inside the border.
-    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 265, y: 255 } },
+    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 265, y: 315 } },
     { type: "place_viewport", viewportId: "vp-diag-chw-hydronic", sheetId: "sheet-m202", viewId: "view-diag-chw-hydronic", center: { x: 645, y: 315 } },
     // The campus 3D views were created before Building B existed: their crop boxes were fitted to
     // Building A only and they showed no phase, so Building B (Phase 2 new construction) never drew.
@@ -7493,6 +7491,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
+  m = runCmds(m, showcaseDoorClearance(m));
+  m = runCmds(m, showcaseDoorClearanceSheet(m));
   m = runCmds(m, showcaseVentHeaderRuns(m));
   m = runCmds(m, showcaseVentHeaderRegrade(m));
   m = runCmds(m, showcaseVentHeaderSheet(m));
