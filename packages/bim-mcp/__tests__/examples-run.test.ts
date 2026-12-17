@@ -366,7 +366,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
     expect(near[0]?.elements).not.toContain(east);
     expect(report?.slice(2)).toEqual([
-      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 } }) },
+      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 }, ids: { match: "near", given: 2 } }) },
+      { label: "Clashes the new pipes are in", value: [near[0]?.elements] },
       { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
     ]);
   }, 120_000);
@@ -608,6 +609,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
     expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
+  }, 120_000);
+
+  it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
+    const r = await run("title-block-fit");
+    expect(r.label).toBe("Fit long title block values and proof the sheets");
+    const value = r.report?.find((x) => x.label.startsWith("S-611:"))?.value as { fits: { findings: string[] }; tooLong: { findings: string[]; messages: string[] } };
+    expect(value.fits.findings).toEqual([]);
+    expect(value.tooLong).toMatchObject({ counts: { title_block_overflow: 1, viewport_overhang: 1 } });
+    expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
+    expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 3\.701" slot even at 0\.071" text/);
+    expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);
   }, 120_000);
 
   it("duct-riser-opposed-branches: unit exhaust branches leave a shaft riser north and south at one height; an opposed pair on a level main is a warning (#1247)", async () => {
