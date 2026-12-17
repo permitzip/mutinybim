@@ -260,6 +260,39 @@ describe("examples: every showcase script runs through the core tools", () => {
       .toEqual(["Beam Concrete Takeoff", "Precast Bay Beam Concrete Takeoff"]);
   }, 180_000);
 
+  it("footing-concrete-volume schedules a pad's and a strip footing's concrete, and a blank for the strip footing with no thickness", async () => {
+    const result = await run("footing-concrete-volume");
+    expect(result.report).toEqual([{
+      label: "Footing concrete takeoff",
+      value: {
+        rows: [
+          { mark: "FV-P1", cubicYards: 1.85 },
+          { mark: "FV-S1", cubicYards: 2.22 },
+          { mark: "FV-S2", cubicYards: null },
+        ],
+        totalCubicYards: Math.round((5 * 5 * 2 + 30 * 2 * 1) / 27 * 100) / 100,
+      },
+    }]);
+    expect(ofKind(result.model, "component").map((c) => field<string>(c, "classId")).sort()).toEqual(["struct.footing", "struct.footing", "struct.footing_pad"]);
+  }, 120_000);
+
+  it("footing-concrete-volume runs on the Showcase, beside S-505's own footing takeoff", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["footing-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toEqual([{
+      label: "Footing concrete takeoff",
+      value: {
+        rows: [
+          { mark: "FV-P1", cubicYards: 1.85 },
+          { mark: "FV-S1", cubicYards: 2.22 },
+          { mark: "FV-S2", cubicYards: null },
+        ],
+        totalCubicYards: Math.round((5 * 5 * 2 + 30 * 2 * 1) / 27 * 100) / 100,
+      },
+    }]);
+    const schedules = ofKind(result.model, "view").filter((v) => field<string>(v, "viewType") === "schedule").map((v) => field<string>(v, "name"));
+    expect(schedules).toEqual(expect.arrayContaining(["Footing Concrete Takeoff", "Footing Concrete Example"]));
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
