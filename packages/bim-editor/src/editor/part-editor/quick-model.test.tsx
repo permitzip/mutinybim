@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { partTypeIssues, resolveConnectors } from '@permitzip/bim-kernel'
+import { partTypeImportReport, partTypeIssues, resolveConnectors } from '@permitzip/bim-kernel'
 import { addStarterBox, blankDraft, MM_PER_IN, setTypeValue, sizedDefinition, type Draft } from './draft'
 import { connectAt, services, starterCylinder, type SurfaceHit } from './quick-model'
 import { QuickModel } from './QuickModel'
@@ -53,4 +53,32 @@ test('quick controls give click and drag paths to the same service and respect r
   expect(service).toBeDisabled()
   expect(service).toHaveAttribute('draggable', 'false')
   expect(screen.getByLabelText('Height')).toBeDisabled()
+})
+
+test('oblique drops stay on the real cylinder after resizing and use available end types', () => {
+  let d = starterCylinder(blankDraft())
+  d = setTypeValue(d, d.typeName, 'height', 36 * MM_PER_IN)
+  d = setTypeValue(d, d.typeName, 'width', 25 * MM_PER_IN)
+  for (const [index, service] of [services[0], services[3], services[4]].entries()) {
+    d = connectAt(d, service!, { point: [224, -224, 240 + index * 200], normal: [0.7, -0.71, 0] }).draft
+  }
+  d = setTypeValue(d, d.typeName, 'width', 26 * MM_PER_IN)
+  const def = sizedDefinition(d)
+  const ports = resolveConnectors(def)
+  for (const c of ports) {
+    expect(Math.hypot(c.position[0], c.position[1])).toBeCloseTo(13 * MM_PER_IN, 3)
+    expect(c.direction[0]).toBeCloseTo(Math.SQRT1_2)
+  }
+  expect(ports[0]?.endType).toBe('mechanical.flanged')
+  expect(ports[1]?.endType).toBeUndefined()
+  expect(ports[2]?.endType).toBe('plumbing_gas.threaded')
+  expect(partTypeImportReport(def).problems).toEqual([])
+  const port = def.connectors[0]!
+  const check = (position: [number, number, number], direction = port.direction) =>
+    partTypeImportReport({ ...def, connectors: [{ ...port, position, direction }] }).problems[0]?.message
+  expect(check([200, -200, 300])).toMatch(/inside/)
+  expect(check([300, -300, 300])).toMatch(/off the part/)
+  expect(check([233.5, -233.5, 300], [-1, 1, 0])).toMatch(/faces into/)
+  expect(check([0, 0, 36 * MM_PER_IN], [0, 0, 1])).toBeUndefined()
+  expect(check([0, 0, 0], [0, 0, 1])).toMatch(/faces into/)
 })

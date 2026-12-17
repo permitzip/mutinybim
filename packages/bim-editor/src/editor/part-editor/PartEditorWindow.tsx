@@ -49,7 +49,7 @@ import { ClearancesPanel } from './ClearancesPanel'
 import { DimField } from './DimField'
 import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from './PartCanvas'
 import { ConnectionShelf, QuickModel } from './QuickModel'
-import { connectAt, starterCylinder, type QuickService } from './quick-model'
+import { connectAt, defaultEnd, starterCylinder, starterProfile, type QuickService } from './quick-model'
 import { PartView3D } from './PartView3D'
 import { PublishPartDialog } from './PublishPartDialog'
 import {
@@ -1192,14 +1192,16 @@ function ConnectorsPanel({ draft, params, canEdit, edit }: PanelProps & { params
   const has = (n: string) => params.some((p) => p.name === n)
   const add = () => {
     const frame = FACE_FRAMES[face]
+    const frontDimension = starterProfile(draft) === 'cylinder' ? 'width' : 'length'
     const half = (n: string, sign: number): Dim => (has(n) ? { param: n, scale: 0.5 * sign } : 0)
     const position: [Dim, Dim, Dim] =
-      face === 'top' ? [0, 0, has('height') ? { param: 'height' } : 0] : face === 'bottom' ? [0, 0, 0] : face === 'front' ? [half('length', 1), 0, has('height') ? { param: 'height', scale: 0.5 } : 0] : face === 'back' ? [half('length', -1), 0, has('height') ? { param: 'height', scale: 0.5 } : 0] : face === 'left' ? [0, half('width', 1), has('height') ? { param: 'height', scale: 0.5 } : 0] : [0, half('width', -1), has('height') ? { param: 'height', scale: 0.5 } : 0]
+      face === 'top' ? [0, 0, has('height') ? { param: 'height' } : 0] : face === 'bottom' ? [0, 0, 0] : face === 'front' ? [half(frontDimension, 1), 0, has('height') ? { param: 'height', scale: 0.5 } : 0] : face === 'back' ? [half(frontDimension, -1), 0, has('height') ? { param: 'height', scale: 0.5 } : 0] : face === 'left' ? [0, half('width', 1), has('height') ? { param: 'height', scale: 0.5 } : 0] : [0, half('width', -1), has('height') ? { param: 'height', scale: 0.5 } : 0]
     const label = domain === 'electrical' ? 'Power' : system.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
     edit((d) =>
       addConnector(d, {
         label,
         domain,
+        ...defaultEnd(domain),
         systemKind: domain === 'electrical' ? 'power' : system,
         position,
         direction: frame.direction,

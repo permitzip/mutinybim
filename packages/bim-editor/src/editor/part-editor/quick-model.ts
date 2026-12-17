@@ -1,4 +1,4 @@
-import { type Dim, type PartConnector } from '@permitzip/bim-kernel'
+import { connectorEndTypeTable, type Dim, type PartConnector } from '@permitzip/bim-kernel'
 import { addCircle, addConnector, addExtrude, addSketch, editorModel, MM_PER_IN, sizedDefinition, updateFeature, type Draft } from './draft'
 
 export function starterCylinder(draft: Draft): Draft {
@@ -37,11 +37,26 @@ export function starterProfile(draft: Draft) {
   return null
 }
 
+/** Only offer an end the active project can write. Match the catalog's equipment connections. */
+export function defaultEnd(domain: string): Pick<PartConnector, 'endType'> {
+  const id = domain === 'duct' ? 'mechanical.flanged' : domain === 'pipe' ? 'plumbing_gas.threaded' : null
+  return id && connectorEndTypeTable().forDomain(domain).some(r => r.id === id) ? { endType: id } : {}
+}
+
 /** Keep a port on the same relative spot when a starter changes size.
  * Other solids have no guaranteed size mapping, so preserve the exact hit. */
 export function connectAt(draft: Draft, service: QuickService, { point, normal }: SurfaceHit) {
   const shape = starterProfile(draft)
   const values = sizedDefinition(draft).typeValues
+  // The viewer intersects a faceted display mesh. Restore the true radius
+  // and radial normal before binding the coordinates to the diameter.
+  if (shape === 'cylinder' && Math.abs(normal[2]) < 1e-6 && typeof values.width === 'number') {
+    const r = Math.hypot(point[0], point[1])
+    if (r > 0) {
+      normal = [point[0] / r, point[1] / r, 0]
+      point = [normal[0] * values.width / 2, normal[1] * values.width / 2, point[2]]
+    }
+  }
   const axis = (param: string, mm: number): Dim => {
     const length = values[param]
     if (!shape || typeof length !== 'number' || length <= 0 || Math.abs(mm) < 0.001) return +mm.toFixed(3)
@@ -53,7 +68,7 @@ export function connectAt(draft: Draft, service: QuickService, { point, normal }
   const widthAxis: Vec3 = horizontal > 1e-6 ? [-y / horizontal, x / horizontal, 0] : [0, 1, 0]
   const { domain } = service
   return addConnector(draft, {
-    ...service, position, direction: normal,
+    ...service, ...defaultEnd(domain), position, direction: normal,
     flowDirection: domain === 'electrical' ? 'in' : 'bidirectional',
     ...(domain === 'duct' ? { shape: 'rect', width: 12 * MM_PER_IN, height: 8 * MM_PER_IN, widthAxis }
       : domain === 'pipe' ? { shape: 'round', diameter: MM_PER_IN }
