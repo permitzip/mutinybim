@@ -37,6 +37,8 @@ export function showcasePrecastBearing(): readonly Command[] {
   const at = (x: number, y: number) => ({ x: Math.round(400_000 + x * FT), y: Math.round(400_000 + y * FT) });
   const ids = SHOWCASE_PRECAST_BAY_IDS;
   const seat = SHOWCASE_PRECAST_SEAT_IN / 12;
+  // A stored note is literal text. Keep its nominal dimensions readable after a model unit change.
+  const dual = (inches: number) => `${inches} [${(inches * IN).toFixed(1)}]`;
   const corners: readonly (readonly [number, number])[] = [[0, 0], [30, 0], [0, 40], [30, 40]];
   const columns: Command[] = corners.flatMap(([x, y], i) => [
     {
@@ -92,11 +94,12 @@ export function showcasePrecastBearing(): readonly Command[] {
     {
       type: "create_text_note", itemId: "note-s601-checks", ownerId: sheetId, at: { x: 470, y: 330 }, width: 260, textSize: 2.4,
       paragraphs: [
-        { runs: [{ text: "STRUCTURE AGAINST STRUCTURE", bold: true }] },
+        { runs: [{ text: "STRUCTURE AGAINST STRUCTURE    NOMINAL DIMENSIONS IN INCHES [MM]", bold: true }] },
         { runs: [{ text: "1. MEMBER CLASH (struct.member_clash): BEAMS, COLUMNS AND WALLS OVERLAPPING AWAY FROM A JOINT, AND A BEAM ABOVE ITS SLAB. SEATS, FRAMED ENDS AND THE TOPPING OVER THE TEES ARE JOINTS." }] },
-        { runs: [{ text: `2. BEARING (struct.bearing_length): DT-1 AND DT-2 SIT ${SHOWCASE_PRECAST_SEAT_IN}" ON THE IT LEDGES; REQUIRED IS THE LARGER OF CLEAR SPAN/180 (2.5") AND 3" (ACI 318-19 16.2.6.2). IT-1 AND IT-2 SIT 17" ON THE COLUMNS.` }] },
+        { runs: [{ text: `2. BEARING (struct.bearing_length). DT-1 AND DT-2 SIT ${dual(SHOWCASE_PRECAST_SEAT_IN)} ON THE IT LEDGES. IT-1 AND IT-2 SIT ${dual(17)} ON THE COLUMNS.` }] },
+        { runs: [{ text: `THIS EXAMPLE CHECKS THE GREATER OF CLEAR SPAN/180 AND ${dual(3)} (ACI 318-19 16.2.6.2). THE VIEW SHOWS ENVELOPES. VERIFY STEM AND PAD CONTACT, TOLERANCES AND CAPACITY SEPARATELY.` }] },
         { runs: [{ text: "3. FREE END (struct.beam_end_unsupported): A BEAM END WITH NO SEAT, NO MEMBER IT FRAMES INTO AND NO COLUMN UNDER IT IS A WARNING UNDER ITS OWN RULE, SINCE IT MAY BE A CANTILEVER. THE S-202 RAMP SPANDRELS SP-N AND SP-S SHOW IT." }] },
-        { runs: [{ text: "4. RUN checks.clashReport(ctx, { types: [\"structure\"] }) OR THE precast-bearing-check EXAMPLE TO SEE A 1\" SEAT AND A BEAM THROUGH A COLUMN REPORTED." }] },
+        { runs: [{ text: `4. RUN checks.clashReport(ctx, { types: ["structure"] }) TO CHECK THIS BAY. THE precast-bearing-check EXAMPLE SHOWS A ${dual(1)} SEAT AND A BEAM THROUGH A COLUMN.` }] },
       ],
     },
   ];

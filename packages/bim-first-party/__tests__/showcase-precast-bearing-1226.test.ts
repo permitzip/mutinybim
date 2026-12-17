@@ -11,9 +11,9 @@
  * seats are measured: a project minimum of 5 in. reports each at 4 in.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { buildSheetSceneFor, sceneToSvg } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding, type LintConfig } from "@permitzip/bim-lint";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
 
 const model = createShowcaseDemoModel("showcase-1226");
@@ -69,6 +69,16 @@ describe("Showcase S-601: precast bearing and member coordination (#1226)", () =
       "DT-2 bears 4\" on IT-2 at its end; it needs 5\" (clear span/180, at least 5\")",
     ]);
     for (const f of found) expect(f.elementIds).toEqual(expect.arrayContaining([expect.stringMatching(/^pc-dt-/), expect.stringMatching(/^pc-it-/)]));
+  });
+
+  it("keeps both nominal seat dimensions readable on the metric copy of S-601", () => {
+    const metric = showcaseInUnits(model, "metric");
+    const id = "sheet-s601-precast-bearing";
+    const svg = sceneToSvg(buildSheetSceneFor(metric, id, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("INCHES [MM]");
+    expect(svg).toContain("4 [101.6]");
+    expect(svg).toContain("3 [76.2]");
+    expect(sheetProof(metric, id, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
   });
 
   it("prints the bay, its section and the check basis on S-601", () => {
