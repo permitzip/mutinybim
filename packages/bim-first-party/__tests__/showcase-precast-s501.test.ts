@@ -62,6 +62,9 @@ it("schedules each member's designation, concrete volume and weight from the tak
   const cut = to((doubleTeeOfWidth(precastSectionById("12DT30+3")!, 114 * 25.4) as PrecastSection).area, "m2");
   const rampVolume = (a("12DT30+3") + cut + 2 * a("SP60/8")) * Math.round(59.5 * FT) * 1e-3;
   expect(vol).toBeCloseTo(bayVolume + rampVolume, 6);
+  const rampPage = sceneToSvg(buildSheetSceneFor(model, "sheet-s202", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+  expect(rampPage).toContain("PLAN LENGTH FOR PLUMB ENDS");
+  expect(rampPage).not.toContain("MEASURE MEMBERS ALONG THEIR SLOPE");
   const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
   for (const text of ["12DT30", "IT42/24", "L42/24", "SP72/8", "PC24X24", "PRECAST CONCRETE MEMBER SCHEDULE"]) expect(page).toContain(text);
 });
