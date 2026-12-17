@@ -557,7 +557,7 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
   return withUpgradePolicy(
     () => true,
     () => {
-      const model = addOverviewTags(buildShowcase(modelId));
+      const model = addStructuralTags(addOverviewTags(buildShowcase(modelId)));
       const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
       return options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks;
     },
@@ -588,6 +588,35 @@ function addOverviewTags(model: ModelState): ModelState {
       type: "add_drawing_item", itemId: item.itemId, ownerId: overview, shape: "tag", points: [item.at], tag: item.tag,
     })),
   }]);
+}
+
+/**
+ * S-103, the Level 2 piece-mark plan (#1238): the Level 2 framing plan again, each beam and column
+ * tagged with its piece mark (values.mark) instead of its size. S-102 keeps the sizes: a placed tag
+ * replaces the plan's own label for its element, so the marks get their own plan, as an erection plan does.
+ */
+export const SHOWCASE_PIECE_MARK_PLAN = { viewId: "view-struct-l2-marks", sheetId: "sheet-s103", categories: ["beam", "column"] } as const;
+
+function addStructuralTags(model: ModelState): ModelState {
+  const { viewId, sheetId, categories } = SHOWCASE_PIECE_MARK_PLAN;
+  const withPlan = runCmds(model, [
+    {
+      type: "create_view",
+      viewId,
+      name: "Level 2 Framing Piece-Mark Plan",
+      viewType: "floor_plan",
+      crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_ALL + 7 * FT, D_ALL + 7 * FT) },
+      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
+    },
+    { type: "create_sheet", sheetId, number: "S-103", name: "LEVEL 2 FRAMING PIECE-MARK PLAN", discipline: "structure", group: "Structural", sortOrder: 352.5 },
+    { type: "place_viewport", viewportId: "vp-struct-l2-marks", sheetId, viewId, center: { x: 400, y: 300 } },
+  ]);
+  // The same automatic placement as documents.autoTag: each beam's tag at midspan, clear of the beams
+  // beside it, the grid lines, the section cuts and the other tags; one tag per mark.
+  const commands = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark" }).items.map((item): Command => ({
+    type: "add_drawing_item", itemId: item.itemId, ownerId: viewId, shape: "tag", points: [item.at], tag: item.tag,
+  }));
+  return runCmds(withPlan, [{ type: "batch_documents", label: "Tag Level 2 piece marks", commands }]);
 }
 
 /** The Showcase switched to other display units, as Model settings would switch it (one recorded edit). */
