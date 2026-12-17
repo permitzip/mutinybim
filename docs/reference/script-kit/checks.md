@@ -271,7 +271,7 @@ export default defineScript({
     }
 
     // Doors in a linked architectural model, when one is attached: every element in their landings, model-wide.
-    const linkedDoors = ctx.model.linkedOpenings({ levelId: level.id, kind: "door" });
+    const linkedDoors = ctx.model.linkedOpenings({ levelId: ctx.model.levels().find((l) => l.name === "Level 1")?.id, kind: "door" });
     const linked = linkedDoors.length > 0 ? checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 50 }).filter((f) => (f.linked?.length ?? 0) > 0) : [];
 
     const rules = checks.rules(ctx, { ids: RULES });
