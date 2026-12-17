@@ -1884,7 +1884,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], reads = scriptAddO
     parts: "parts.part+ctx.parts.define->equipment.place",
     reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
