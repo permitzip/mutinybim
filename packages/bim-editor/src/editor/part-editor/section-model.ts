@@ -99,7 +99,7 @@ export function sectionDraft(def: PartTypeDefinition, tool: SectionTool, index?:
     name: f?.name ?? tool[0]!.toUpperCase() + tool.slice(1),
     operation: f?.operation ?? 'join', material: f?.material ?? '',
     axis: profilePlane(def, ids[0] ?? '')?.axis ?? (tool === 'loft' ? 'z' : 'x'),
-    path: own ? '' : path?.id ?? '', segments: own ? readPath(path) : [straight],
+    path: own ? '' : path?.id ?? '', segments: own ? readPath(path) : [{ ...straight }],
     sections: f ? ids.map(id => readSection(def, id)) : tool === 'sweep'
       ? [{ shape: 'round', at: 0, width: 100, height: 100 }]
       : [{ shape: 'rect', at: 0, width: 300, height: 200 },

@@ -73,5 +73,8 @@ test('sweep adapts to an existing closed sketch, retaining its drawing and plane
   expect(second.model!.sketches[0]).toEqual(def.model!.sketches[0])
   const bounds = resolvePartModel(second.model!, d => resolveDim(second, {}, d)).featureBounds[0]!
   expect(bounds.max[1]).toBeCloseTo(450)
-  expect(partMesh(second).positions.length).toBeGreaterThan(100)
+  const mesh = partMesh(second)
+  const ys = mesh.positions.filter((_, i) => i % 3 === 1)
+  expect(Math.min(...ys)).toBeCloseTo(0)
+  expect(Math.max(...ys)).toBeCloseTo(450)
 })

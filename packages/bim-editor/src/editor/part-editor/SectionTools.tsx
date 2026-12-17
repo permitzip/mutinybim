@@ -6,7 +6,7 @@ import { allMaterials, isSolidProgramModel, resolveDim, type Dim, type PartTypeD
 import { MM_PER_IN } from './draft'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
-import { applySections, outlineEdges, sectionDraft, type SectionDraft, type SectionTool, type Segment } from './section-model'
+import { applySections, outlineEdges, profilePlane, sectionDraft, sweepSketch, type SectionDraft, type SectionTool, type Segment } from './section-model'
 
 interface Props {
   def: PartTypeDefinition
@@ -40,6 +40,41 @@ function Size({ def, label, value, edit, factor }: { factor: number, def: PartTy
     </div>
     {linked && <span className="block truncate">{options.find(p => p.name === param)?.label ?? 'Formula'}</span>}
   </div>
+}
+
+// Draw the very same path the feature will use. Sample arc points to fit
+// the whole turn, including the outermost point of a half-circle.
+function RoutePreview({ d, def }: { d: SectionDraft, def: PartTypeDefinition }) {
+  if (!d.segments.some(s => s.turn !== 'straight')) return null
+  const shape = d.sections[0]!.shape
+  const axis = shape.startsWith('profile:') ? profilePlane(def, shape.slice(8))?.axis ?? d.axis : d.axis
+  let route
+  try { route = sweepSketch('preview', 'Preview', d.segments, axis, 0) }
+  catch { return null }
+  const points = new Map(route.points.map(p => [p.id, p]))
+  const samples = [points.get('p0')!]
+  for (const [i, s] of d.segments.entries()) {
+    if (s.turn !== 'straight') {
+      const a = points.get('p' + i)!, c = points.get('c' + i)!
+      const angle = Math.atan2(a.v - c.v, a.u - c.u)
+      for (let n = 1; n < 24; n++) {
+        const theta = angle + (s.turn === 'left' ? 1 : -1) * s.angle * Math.PI / 180 * n / 24
+        samples.push({ id: '', u: c.u + s.length * Math.cos(theta), v: c.v + s.length * Math.sin(theta) })
+      }
+    }
+    samples.push(points.get('p' + (i + 1))!)
+  }
+  const xs = samples.map(p => p.u), ys = samples.map(p => p.v)
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys)
+  const scale = Math.min(212 / w, 58 / h)
+  if (!Number.isFinite(scale)) return null
+  const cx = Math.min(...xs) + w / 2, cy = Math.min(...ys) + h / 2
+  const xy = samples.map(p => ({ id: p.id, x: 120 + (p.u - cx) * scale, y: 38 - (p.v - cy) * scale }))
+  return <svg viewBox="0 0 240 76" role="img" aria-label="Sweep path from solid dot to open circle" className="h-20 w-full rounded-md bg-muted">
+    <polyline points={xy.map(p => p.x + ',' + p.y).join(' ')} stroke="currentColor" fill="none" strokeLinejoin="round" strokeWidth="2" />
+    {xy.filter(p => p.id).map((p, i) => <circle key={p.id} cx={p.x} cy={p.y} r={i === 0 || i === d.segments.length ? 4 : 2}
+      stroke="currentColor" strokeWidth="2" fill={i === d.segments.length ? 'var(--mutiny-panel,Canvas)' : 'currentColor'} />)}
+  </svg>
 }
 
 export function SectionTools(props: Props) {
@@ -121,6 +156,7 @@ function SectionPanel({ def, change, tool, index, unit = 'mm' }: Props) {
         </select>}
       </div>
       {d.path ? <p className="text-muted-foreground">The path must start perpendicular to the section.</p> : <>
+        <RoutePreview d={d} def={def} />
         {d.segments.map((s, i) => {
           const update = (partial: Partial<Segment>) => patch({ segments: d.segments.map((x, j) => j === i ? { ...s, ...partial } : x) })
           return <div key={i} className="flex min-w-0 items-end gap-1.5">
