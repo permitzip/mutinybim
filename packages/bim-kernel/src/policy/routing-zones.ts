@@ -877,7 +877,7 @@ function clipLinearInterval(f0: number, f1: number, lo: number, hi: number, tLo:
   return nextHi >= nextLo ? [nextLo, nextHi] : null;
 }
 
-function mergedCoverage(spans: readonly (readonly [number, number])[]): number {
+function mergedCoverage(spans: readonly (readonly [number, number])[], joinTolerance = EPS): number {
   if (spans.length === 0) return 0;
   const sorted = [...spans].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let total = 0;
@@ -885,7 +885,7 @@ function mergedCoverage(spans: readonly (readonly [number, number])[]): number {
   let curHi = sorted[0]![1];
   for (let i = 1; i < sorted.length; i++) {
     const [lo, hi] = sorted[i]!;
-    if (lo <= curHi + EPS) {
+    if (lo <= curHi + joinTolerance) {
       if (hi > curHi) curHi = hi;
     } else {
       total += curHi - curLo;
@@ -1279,7 +1279,10 @@ export function evaluateRoutingZones(model: ModelState, options: EvaluateRouting
         // Classify all zones satisfied by this segment.
         const zonesDetected: RoutingZoneKind[] = [];
         if (faceSpans) {
-          if (mergedCoverage(faceSpans) >= 1 - EPS) zonesDetected.push("wall_cavity");
+          // Spans are normalized. Bound roundoff in physical units at seams
+          // and ends, even on long runs and plumb risers with no plan length.
+          const tTol = WALL_FACE_ROUNDOFF_MM / Math.max(1, Math.hypot(sLen, z1 - z0));
+          if (mergedCoverage(faceSpans, tTol) >= 1 - tTol) zonesDetected.push("wall_cavity");
         } else if (wallHits.length > 0) {
           const coverage = mergedCoverage(wallHits.map((h) => [h.tLo, h.tHi] as const));
           if (coverage >= 0.85) zonesDetected.push("wall_cavity");

@@ -297,6 +297,23 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
     expect(evaluateRoutingZones(model, { rules: [rule] }).violations.map(v => v.segmentId)).toEqual(["outside"]);
   });
 
+  it("keeps strict roundoff in millimetres across wall seams and at exposed run and riser ends", () => {
+    const at = (x: number, z = 500) => ({ x, y: 0, z });
+    const model = makeModel("rz-face-seams", [
+      levelEl(), systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
+      wallEl("left", { x: 0, y: 0 }, { x: 5_000, y: 0 }),
+      wallEl("right", { x: 5_000.001, y: 0 }, { x: 10_000, y: 0 }),
+      pipeSegmentEl("touch", at(0), at(5_000)),
+      pipeSegmentEl("seam", at(0), at(10_000)),
+      pipeSegmentEl("end", at(10_000.001), at(6_000)),
+      pipeSegmentEl("riser", at(500, 100), at(500, 3_200.001)),
+    ]);
+    const rule: RoutingZoneRule = { ...CONCEAL_PIPE_RULE, allowedZones: ["wall_cavity"] };
+    expect(evaluateRoutingZones(model, { rules: [rule] }).violations).toEqual([]);
+    const strict = evaluateRoutingZones(model, { rules: [{ ...rule, wallFaceClearanceMm: 5 }] });
+    expect(strict.violations.map((v) => v.segmentId).sort()).toEqual(["end", "riser", "seam"]);
+  });
+
   it("checks a short wall used for continuous coverage without treating a point contact as an embed", () => {
     const model = makeModel("rz-short-embed", [
       levelEl(), systemEl(SYS_DCW, "Domestic Cold Water", "domestic_cold_water", "pipe"),
