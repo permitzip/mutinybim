@@ -814,6 +814,7 @@ describe("createShowcaseDemoModel", () => {
       "A-106",
       "A-107",
       "A-1076",
+      "A-1080",
       "A-151",
       "A-201",
       "A-301",
@@ -880,7 +881,9 @@ describe("createShowcaseDemoModel", () => {
       "S-201",
       "S-202",
       "S-301",
+      "S-501",
       "S-502",
+      "S-503",
       "S-504",
     ]);
 
@@ -926,6 +929,10 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "A-1080") {
+        // One small parking deck in plan beside the printed building-code results.
+        expect(scene.primitives.length).toBeGreaterThan(20);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
       } else if (sh.number === "M-203") {
         // One small riser plan (#1247): the riser, three takeoffs and their caps, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1209,15 +1216,15 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
-    // The campus frame bears on columns everywhere. The S-202 ramp (#1208) shows sloped framing only: its supports aren't modeled, and the walk says so.
-    expect(lp.unsupportedBeamEnds.filter((u) => !u.beamId.startsWith("ramp-"))).toEqual([]);
-    expect(new Set(lp.unsupportedBeamEnds.map((u) => u.beamId))).toEqual(new Set(["ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"]));
-    // Precast members have no steel catalogue section, so the walk names the ramp's four and counts no self-weight for them.
-    expect(lp.problems.filter((p) => !/^(DT-R\d|SP-[SN])'s section/.test(p))).toEqual([]);
-    expect(lp.problems).toHaveLength(4);
+    // S-501's tee-on-ledge and face-hung spandrel bearings are not yet
+    // represented (#1214). S-202 intentionally has no modeled supports.
+    const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
+    expect(lp.unsupportedBeamEnds.map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
+    expect(lp.problems).toEqual([]);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.length).toBe(48);
-    expect(lp.footings.length).toBe(39);
+    expect(lp.columns.length).toBe(52); // 48 campus columns + S-501's four PC24X24s
+    expect(lp.footings.length).toBe(43); // 39 campus pads + S-501's four
     for (const f of lp.footings) {
       expect(f.load.total).toBeGreaterThan(0);
     }

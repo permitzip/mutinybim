@@ -5,7 +5,7 @@ import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/b
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { stepRefusal } from "./output";
-import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
+import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
  * The kit's reference, generated: the kit's functions (`reference-entries`),
@@ -489,6 +489,19 @@ function words(text: string): string[] {
 /** Normalize a search phrase by stripping trailing wildcards/punctuation (e.g. `"plumbing."`, `"plumbing.*"`, `"sizeSystem()"`). */
 function normalizeSearchPhrase(query: string): string {
   return query.toLowerCase().trim().replace(/[()]+$/g, "").replace(/[.*?!,:;]+$/g, "").trim();
+}
+
+/** Phrase aliases contribute only when the whole query matches. Ignore filler
+ * words and word order as in the regular search, but keep every subject term. */
+function searchTopics(entry: KitEntry, phrase: string): string {
+  const topics = entry.topics.join(" ");
+  if (!entry.searchPhrases) return topics;
+  const query = words(phrase);
+  const matches = entry.searchPhrases.some((alias) => {
+    const terms = words(alias);
+    return terms.length === query.length && terms.every((word) => query.includes(word));
+  });
+  return matches ? `${topics} ${phrase}` : topics;
 }
 
 /** Detect an explicit kit namespace query such as `"plumbing."`, `"mechanical."`, or `"plumbing.*"`. */
@@ -1366,7 +1379,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
         .map((e) => {
           const options = kitOptions(e);
           const s = score(q, phrase, [
-            { text: e.topics.join(" "), weight: 3 },
+            { text: searchTopics(e, phrase), weight: 3 },
             { text: e.name, weight: 3 },
             { text: e.summary, weight: 2 },
             { text: options.join(" "), weight: 2 },
@@ -1498,7 +1511,7 @@ export function referenceTopic(name: string): KitTopicResult | null {
       example: taggedRecipe.example,
     };
   }
-  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key));
+  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key) || e.searchPhrases?.some((t) => t.toLowerCase() === key));
   if (taggedEntry) {
     return {
       kind: "function",
@@ -1553,7 +1566,10 @@ function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
 export function searchReference(query: string, limit = 8): readonly ReferenceHit[] {
   const q = words(query);
   const phrase = normalizeSearchPhrase(query);
-  const nsPrefix = namespacePrefixOf(query);
+  const explicitPrefix = namespacePrefixOf(query);
+  // Bare aliases share the namespace ranking pass. Only explicit requests
+  // like "branches.*" may expand the caller's result limit.
+  const nsPrefix = explicitPrefix ?? KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase) ?? null;
   if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = allKitRecipes();
@@ -1569,7 +1585,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
-    const baseScore = score(q, phrase, [{ text: e.topics.join(" "), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
+    const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
     const s = baseScore + (inNs ? 25 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
@@ -1598,7 +1614,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
       score: s,
     });
   }
-  const effectiveLimit = nsPrefix && nsMatches > limit ? nsMatches : limit;
+  const effectiveLimit = explicitPrefix && nsMatches > limit ? nsMatches : limit;
   return hits
     .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)
@@ -2906,6 +2922,13 @@ export interface StairArrivalCheck {
   readonly uncoveredWidthMm?: number;
   readonly gapMm?: number;
 }
+/** checks.buildingCode: which rules (ids from checks.rules), which stairs and slabs, which results, how many items. */
+export interface BuildingCodeSpec { readonly rules?: readonly string[]; readonly ids?: readonly string[]; readonly status?: readonly ("fail" | "pass" | "unverified")[]; readonly maxItems?: number; }
+/** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. at is a marker in feet. */
+export interface BuildingCodeItem { readonly rule: string; readonly section: string; readonly status: "fail" | "pass" | "unverified"; readonly elementIds: readonly string[]; readonly subject: string; readonly measured?: number; readonly required?: number; readonly unit?: "in" | "ft" | "%"; readonly message: string; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly values?: Readonly<Record<string, number>>; }
+/** One building-code rule as it ran: its section, whether a setting turned it off, and every limit in force. */
+export interface BuildingCodeRuleState { readonly id: string; readonly section: string; readonly enabled: boolean; readonly severity: "error" | "warning" | "info"; readonly parameters: readonly { readonly name: string; readonly value: number | string | boolean | readonly string[]; readonly default: number | string | boolean | readonly string[]; readonly unit?: string; readonly overridden: boolean }[]; }
+export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
@@ -3977,7 +4000,9 @@ export interface StorybookIndex {
 }
 export interface DecisionImpactSummary {
   readonly kind: "determination" | "rule" | "requirement_state"; readonly id: string; readonly subjectId: string;
-  readonly key: string; readonly title: string; readonly status: string; readonly publicNote?: string; readonly privateNote?: string;
+  /** The decision's key ("code_of_record.electrical"); value is a determination's decided value ("NEC 2023"), absent on rules and requirement states. */
+  readonly key: string; readonly value?: number | string | boolean; readonly unit?: string; readonly edition?: string;
+  readonly title: string; readonly status: string; readonly publicNote?: string; readonly privateNote?: string;
 }
 export interface ScriptDetailImpact {
   readonly viewId: string; readonly viewName: string; readonly matchedElementIds: readonly string[];
@@ -4609,7 +4634,9 @@ export interface CostRateBreakdown {
   readonly subcontract?: Money; readonly indirectPct?: number; readonly markupPct?: number;
 }
 export interface CostRate {
-  readonly classification: { readonly system: string; readonly code: string; readonly label?: string };
+  /** A classification code, or one of the native selectors below (classId, groupKey, typeId, …). */
+  readonly classification?: { readonly system: string; readonly code: string; readonly label?: string };
+  readonly classId?: string; readonly groupKey?: string; readonly sizeGroup?: string; readonly systemId?: string; readonly systemKind?: string;
   readonly stageId?: string; readonly typeId?: string; readonly unitRate: Money;
   readonly breakdown?: CostRateBreakdown; readonly description?: string;
   readonly measure: string; readonly per: string; readonly provenance: CostProvenance;
@@ -4625,10 +4652,14 @@ export interface TakeoffOptions {
   readonly system?: string; readonly stageId?: string;
 }
 export interface TakeoffTotal {
-  readonly key: string; readonly group: { readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
-  readonly stageId: string | null; readonly typeId: string | null;
-  readonly measure: { readonly key: string; readonly unit: string }; readonly quantity: number;
-  readonly elementCount: number; readonly elementIds: readonly string[];
+  readonly key: string; readonly group: { readonly key: string; readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
+  /** The line's class ("struct.beam_precast"), or null when unclassed. */
+  readonly classId: string | null; readonly sizeGroup: string | null;
+  readonly stageId: string | null; readonly typeId: string | null; readonly systemId: string | null; readonly systemKind: string | null;
+  readonly measure: { readonly key: string; readonly kind: string; readonly unit: string; readonly from: string; readonly label?: string };
+  /** SI, in measure.unit (m, m2, m3, kg, ea). */
+  readonly value: number;
+  readonly elementCount: number;
 }
 export interface PriceTakeoffOptions { readonly sources?: ReaderCostSources; }
 export interface PricedBreakdownTotals {

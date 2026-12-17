@@ -1,3 +1,4 @@
+import { readPartition } from "./element-discipline";
 import {
   headlineKindValue,
   noteText,
@@ -14,7 +15,6 @@ import {
   evaluateRoutingZones,
   partitionKey,
   partitionOf,
-  reviewPartition,
   GLOBAL_LEVEL,
   resolveFitting,
   runLabel,
@@ -105,7 +105,7 @@ export function summarizeModel(model: ModelState, coverage: "whole-model" | "vis
     liveCount += 1;
     if (el.kind === "mep_system") routedSystems.push({ id: el.id, name: el.name, system: systemRules(el.systemKind).label, carriedIn: el.domain });
     countsByKind[el.kind] = (countsByKind[el.kind] ?? 0) + 1;
-    const p = reviewPartition(el);
+    const p = readPartition(el);
     const key = partitionKey(p);
     const area = areas.get(key) ?? { partition: p, elements: 0 };
     area.elements += 1;
@@ -600,7 +600,7 @@ export function queryElements(model: ModelState, query: ElementQuery): { readonl
     if (!isLiveElement(el)) continue;
     if (kinds && !kinds.has(el.kind)) continue;
     if (ids && !ids.has(el.id)) continue;
-    const p = reviewPartition(el);
+    const p = readPartition(el);
     if (query.level && p.level !== query.level) continue;
     if (query.zone && p.zone !== query.zone) continue;
     if (query.discipline && p.discipline !== query.discipline) continue;
@@ -659,7 +659,7 @@ export function inspectNetwork(model: ModelState, elementId: string): NetworkIns
   }
   const row = (id: string): ElementRow | null => {
     const found = model.elements[id];
-    return found ? { id: found.id, kind: found.kind, area: partitionKey(reviewPartition(found)), facts: factsOf(found, model) } : null;
+    return found ? { id: found.id, kind: found.kind, area: partitionKey(readPartition(found)), facts: factsOf(found, model) } : null;
   };
   const connectedTo = [...new Set(neighbors.get(elementId) ?? [])].map(row).filter((r): r is ElementRow => r !== null);
 
