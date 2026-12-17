@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { DIMENSION_UNITS, TAG_TEMPLATES, TERMINATORS, clearSpotForTag, detailsLinkedToElement, dimensionLabels, documentIndex, formatSeeDetailRef, organizationOf, styleOf, tagHasLeader, tagLines, tagLinkedDetail, tagSituation, tagStyleCategoryOf, tagStyleName, unitSystemOf, type DimSpec, type DrawingItem, type ModelState, type TagSpec, type UnitSystem, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
+import { DIMENSION_UNITS, TAG_TEMPLATES, TERMINATORS, clearSpotForTag, detailsLinkedToElement, dimensionLabels, dimensionUnitsOf, documentIndex, formatSeeDetailRef, organizationOf, styleOf, tagHasLeader, tagLines, tagLinkedDetail, tagSituation, tagStyleCategoryOf, tagStyleName, unitSystemOf, type DimSpec, type DrawingItem, type ModelState, type TagSpec, type UnitSystem, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
 import { CopyPlus, ExternalLink } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
@@ -163,7 +163,7 @@ function DimensionFields({ dim, prints, units, canEdit, onDim }: { dim: DimSpec;
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
-              {DIMENSION_UNITS.map((u) => (
+              {dimensionUnitsOf(units).map((u) => (
                 <SelectItem key={u} value={u}>
                   {UNIT_LABEL[u]}
                 </SelectItem>

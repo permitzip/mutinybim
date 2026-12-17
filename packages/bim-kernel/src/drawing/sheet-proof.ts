@@ -261,9 +261,13 @@ const IMPERIAL: ReadonlyArray<{ readonly family: string; readonly re: RegExp }> 
   { family: "inches", re: /\d\s*["″]|\d\s*(?:in\.|IN\.|inch(?:es)?|INCH(?:ES)?)(?!\s*w\.?\s*[gc])/i },
 ];
 
+/** Angles in degrees, minutes and seconds (`N 90°00'00" E`): the same marks as feet and inches, and no length. */
+const DMS_ANGLE = /\d+\s*°\s*\d+(?:\.\d+)?\s*['′](?:\s*\d+(?:\.\d+)?\s*["″])?/g;
+
 /** The imperial unit family a printed string uses, or null. */
 export function imperialUnitIn(text: string): string | null {
-  for (const { family, re } of IMPERIAL) if (re.test(text)) return family;
+  const lengths = text.replace(DMS_ANGLE, "°");
+  for (const { family, re } of IMPERIAL) if (re.test(lengths)) return family;
   return null;
 }
 

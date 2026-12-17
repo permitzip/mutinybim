@@ -1,6 +1,6 @@
 import { withModelPacks, withModelStatePacks } from "../packs/scope";
 import { pushTo } from "../collections";
-import { displayUnit, formatter, fromSI, type DisplayOverride, type DisplayProfile, type Measure, type UnitCode } from "@permitzip/bim-units";
+import { displayUnit, formatter, fromSI, pinnedForProfile, type DisplayOverride, type DisplayProfile, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { Primitive } from "../drawing/sheet";
 import type { Vec2 } from "../types";
 import type { ScheduleColumnDef, ScheduleDefinitionV2, StaticScheduleAlign } from "./definition";
@@ -94,9 +94,11 @@ export function columnDisplayOverride(
   const kind = column.quantityKind;
   if (!kind) return undefined;
   const base = profile.kinds[kind];
-  const explicitUnit = def?.unit;
+  // A unit pinned from the other system reads in its pair (a template's `ft` is `m` on a metric model).
+  const pinned = def?.unit === undefined ? undefined : pinnedForProfile(def.unit, def.precision, kind, profile);
+  const explicitUnit = pinned?.unit;
   const unit = explicitUnit ?? (base ? undefined : column.unit);
-  const explicitPrecision = def?.precision ?? column.precision;
+  const explicitPrecision = pinned ? (pinned.precision ?? column.precision) : (def?.precision ?? column.precision);
   const wantsDecimalLength =
     kind === "length" &&
     ((explicitUnit !== undefined && base?.format === "feet_inches" && explicitUnit === base.unit) ||

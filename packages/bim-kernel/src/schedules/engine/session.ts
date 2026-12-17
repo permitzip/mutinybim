@@ -5,11 +5,15 @@ import {
   PROFILE_METRIC_MM,
   PROFILE_US_FEET_INCHES,
   toSI,
+  displayUnit,
+  pinnedForProfile,
   unitAllowed,
+  UNITS,
   type AggregationRule,
   type DisplayProfile,
   type Kind,
   type Measure,
+  type Precision,
   type Quantity,
   type UnitCode,
 } from "@permitzip/bim-units";
@@ -259,8 +263,33 @@ class Planner {
     readonly registry: Registry,
     readonly readers: FieldReaders,
     readonly classes: readonly string[],
-    readonly calculations: ReadonlyMap<string, NamedCalculationSignature> = new Map(),
+    readonly calculations: ReadonlyMap<string, NamedCalculationSignature>,
+    readonly profile: DisplayProfile,
   ) {}
+
+  /**
+   * A column's pinned unit and precision as this profile shows them: a unit
+   * from the other system reads in its pair (`ft` is `m` on a metric model),
+   * with its decimals moved to match. `{unit}` in the heading names the unit
+   * the cells show (`LENGTH ({unit})` prints `LENGTH (FT)` or `LENGTH (M)`).
+   */
+  private display(col: ScheduleColumnDef, kind: Kind | undefined, heading: string): { readonly unit?: UnitCode; readonly precision?: Precision; readonly heading: string } {
+    const pinned = col.unit !== undefined && kind !== undefined ? pinnedForProfile(col.unit, col.precision, kind, this.profile) : undefined;
+    const unit = pinned ? pinned.unit : col.unit;
+    const precision = pinned ? pinned.precision : col.precision;
+    const symbolOf = (u: UnitCode | undefined) => (u === undefined ? "" : (UNITS[u].symbol || "").toUpperCase());
+    let text = heading;
+    // A heading saved before `{unit}` names the pinned unit itself: `LENGTH (FT)` follows it to `LENGTH (M)`.
+    if (col.unit !== undefined && unit !== undefined && unit !== col.unit) {
+      const was = symbolOf(col.unit);
+      if (was !== "") text = text.split(`(${was})`).join(`(${symbolOf(unit)})`);
+    }
+    if (text.includes("{unit}")) {
+      const symbol = symbolOf(kind === undefined ? undefined : (unit ?? displayUnit(kind, this.profile)));
+      text = (symbol === "" ? text.replace(/\s*\(\{unit\}\)/g, "").replace(/\{unit\}/g, "") : text.replace(/\{unit\}/g, symbol)).trim();
+    }
+    return { ...(unit === undefined ? {} : { unit }), ...(precision === undefined ? {} : { precision }), heading: text };
+  }
 
   private problem(code: ScheduleProblem["code"], message: string, columnId?: string): void {
     this.problems.push({ code, message, ...(columnId === undefined ? {} : { columnId }) });
@@ -379,10 +408,12 @@ class Planner {
       if (!this.checkUnit(col, t.kind)) return null;
       const storage = storageOf(t);
       const fallbackUnit = t.unit && (t.kind === undefined || unitAllowed(t.kind, t.unit)) ? t.unit : undefined;
-      const columnUnit = col.unit ?? fallbackUnit;
+      const shown = this.display(col, t.kind, col.heading ?? t.label);
+      const columnUnit = shown.unit ?? fallbackUnit;
       const out: RowSetColumn = {
         ...base,
-        heading: col.heading ?? t.label,
+        ...(shown.precision === undefined ? {} : { precision: shown.precision }),
+        heading: shown.heading,
         kind: col.kind,
         valueType: t.valueType,
         ...(t.kind === undefined ? {} : { quantityKind: t.kind }),
@@ -419,13 +450,15 @@ class Planner {
       const kind = t.type === "quantity" ? t.kind : undefined;
       if (!this.checkUnit(col, kind)) return null;
       const rel = col.kind === "aggregate" ? this.registry.relationship(col.relationship) : undefined;
+      const shown = this.display(col, kind, col.heading ?? (rel ? `${rel.label} ${col.kind === "aggregate" ? col.fn : ""}`.trim().toUpperCase() : col.id.toUpperCase()));
       const out: RowSetColumn = {
         ...base,
-        heading: col.heading ?? (rel ? `${rel.label} ${col.kind === "aggregate" ? col.fn : ""}`.trim().toUpperCase() : col.id.toUpperCase()),
+        ...(shown.precision === undefined ? {} : { precision: shown.precision }),
+        heading: shown.heading,
         kind: col.kind,
         valueType: t.type,
         ...(kind === undefined ? {} : { quantityKind: kind }),
-        ...(t.type === "quantity" ? { unit: col.unit ?? t.unit } : {}),
+        ...(t.type === "quantity" ? { unit: shown.unit ?? t.unit } : {}),
         writer: null,
         lockedReason: rel ? `Calculated from what it ${rel.label.toLowerCase()}` : `Calculated: ${expression}`,
         source: rel
@@ -464,7 +497,7 @@ class Planner {
         ...(t.lockedReason === undefined ? {} : { lockedReason: t.lockedReason }),
       });
     }
-    const out: RowSetColumn = { ...base, heading: col.heading ?? rel.label.toUpperCase(), kind: "expand", valueType: "text", writer: null, lockedReason: `The elements it ${rel.label.toLowerCase()}`, source: { kind: "relationship", label: rel.label, target: rel.id }, childColumns, expandLabel: rel.label };
+    const out: RowSetColumn = { ...base, heading: this.display(col, undefined, col.heading ?? rel.label.toUpperCase()).heading, kind: "expand", valueType: "text", writer: null, lockedReason: `The elements it ${rel.label.toLowerCase()}`, source: { kind: "relationship", label: rel.label, target: rel.id }, childColumns, expandLabel: rel.label };
     return { def: col, out, storage: "text", expand: { relationship: rel, paths: col.columns, columns: childColumns }, highlights: [], totalRule: null };
   }
 }
@@ -674,7 +707,7 @@ class Session implements ScheduleSession {
     this.registry = registry;
     this.elements = model.elements;
     this.revision = revision;
-    this.readers = new FieldReaders(registry, () => this.elements);
+    this.readers = new FieldReaders(registry, () => this.elements, model.settings?.unitSystem === "metric" ? "metric" : model.settings?.unitSystem === "imperial" ? "imperial" : undefined);
     this.profile = scheduleProfile(definition, model.settings?.unitSystem);
 
     const problems: ScheduleProblem[] = [];
@@ -707,7 +740,7 @@ class Session implements ScheduleSession {
 
     const pinned = pinnedCalculations(definition.pins);
     problems.push(...pinned.problems);
-    const planner = new Planner(registry, this.readers, classes, pinned.calculations);
+    const planner = new Planner(registry, this.readers, classes, pinned.calculations, this.profile);
     const plans: ColumnPlan[] = [];
     for (const c of definition.columns) {
       const p = planner.column(c);

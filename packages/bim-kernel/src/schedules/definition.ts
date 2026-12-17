@@ -95,9 +95,14 @@ export interface ColumnHighlight {
 
 interface ColumnDefBase {
   readonly id: ScheduleColumnId;
-  /** Absent: the field's label. */
+  /** Absent: the field's label. `{unit}` names the unit the cells show: `LENGTH ({unit})` prints `LENGTH (FT)` or `LENGTH (M)`. */
   readonly heading?: string;
-  /** Display unit, overriding the profile for this column. */
+  /**
+   * Display unit, overriding the profile for this column. A unit from the
+   * other system than the profile's reads in its pair, with `precision`
+   * moved to match: a template's `ft` at 2 places prints `m` at 3 on a
+   * metric model (`unitForProfile`, `precisionForUnit` in bim-units).
+   */
   readonly unit?: UnitCode;
   readonly precision?: Precision;
   /** Show a total in group footers and the grand total. Refused when the kind or relationship can't add. */

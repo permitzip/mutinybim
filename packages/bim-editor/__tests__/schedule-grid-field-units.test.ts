@@ -6,8 +6,9 @@
  * field's own unit on its column (`ft` on a gas pipe length, `in` on a pipe
  * size, `cfm` on a nameplate airflow); the grid used to treat that as the
  * column's display unit, so a 3.81 m gas pipe showed "13" under "ft". A unit
- * the schedule gives a column still wins, and an imperial model's grid shows
- * what it showed before. The columns come from a real schedule session, so
+ * the schedule gives a column reads in the model's system, as the sheet prints
+ * it (`ft` is metres here), and an imperial model's grid shows what it showed
+ * before. The columns come from a real schedule session, so
  * they carry the metadata the grid gets from the model server.
  */
 import { fieldProviderRegistry, formatSchedulePaperCell, type ScheduleDefinitionV2 } from '@permitzip/bim-kernel'
@@ -59,7 +60,7 @@ describe('schedule grid: a field stored in US units on a metric model', () => {
 
   it('shows lengths in millimetres and airflow in L/s, as the sheet prints them', () => {
     const [head, row] = csv(GAS, scheduleGridUnits(GAS, 'metric'))
-    expect(head).toBe('Gas pipe developed length (mm),Pipe nominal size (mm),LENGTH IN FEET (ft)')
+    expect(head).toBe('Gas pipe developed length (mm),Pipe nominal size (mm),LENGTH IN FEET (m)')
     expect(row?.split(',').slice(0, 2)).toEqual(['3 810', '51'])
     const [airHead, airRow] = csv(AIRFLOW, scheduleGridUnits(AIRFLOW, 'metric'))
     expect(airHead).toBe('Supply airflow (L/s)')
@@ -70,16 +71,18 @@ describe('schedule grid: a field stored in US units on a metric model', () => {
     const units = scheduleGridUnits(GAS, 'metric')
     const [length, , inFeet] = rowSet(GAS).columns
     expect(units.parse('3810', 'length', columnDisplayOf(units, length!))).toEqual({ ok: true, si: expect.closeTo(3.81, 9) })
-    expect(units.parse('10', 'length', columnDisplayOf(units, inFeet!))).toEqual({ ok: true, si: expect.closeTo(3.048, 9) })
+    expect(units.parse('10', 'length', columnDisplayOf(units, inFeet!))).toEqual({ ok: true, si: expect.closeTo(10, 9) })
     const air = scheduleGridUnits(AIRFLOW, 'metric')
     expect(air.parse('100', 'flow_air', columnDisplayOf(air, rowSet(AIRFLOW).columns[0]!))).toEqual({ ok: true, si: expect.closeTo(0.1, 9) })
   })
 
-  it('keeps a unit the schedule gives a column, at the precision the sheet prints it with', () => {
+  it('reads a unit the schedule pins from the other system as its pair, at the precision the sheet prints it with', () => {
+    // A template written in feet: the grid and the sheet both show metres on a metric model, never feet.
     const [, row] = csv(GAS, scheduleGridUnits(GAS, 'metric'))
-    expect(row?.split(',')[2]).toBe('13')
+    expect(row?.split(',')[2]).toBe('3.810')
     const inFeet = rowSet(GAS).columns[2]!
-    expect(formatSchedulePaperCell(inFeet, GAS.columns[2], scheduleProfile(GAS, 'metric'), 3.81)).toBe('13 ft')
+    expect(formatSchedulePaperCell(inFeet, GAS.columns[2], scheduleProfile(GAS, 'metric'), 3.81)).toBe('3.810 m')
+    expect(formatSchedulePaperCell(inFeet, GAS.columns[2], scheduleProfile(GAS, 'imperial'), 3.81)).toBe('12.50 ft')
   })
 
   it('shows an imperial model exactly as before', () => {
