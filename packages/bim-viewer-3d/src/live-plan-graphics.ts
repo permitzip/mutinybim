@@ -94,7 +94,7 @@ function take(g: PlanGraphic, owner: string, segments: LivePlanSegment[], texts:
 
 /** The plan symbols the live plan draws over its cut, for the records on its levels. */
 export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LivePlanSymbols {
-  const ctx = planGraphicsContext(model, { scale: opts.scale, levelId: opts.levelId, detail: opts.detail, drawing: "view", ...(opts.lookingUp !== undefined ? { lookingUp: opts.lookingUp } : {}) });
+  const ctx = planGraphicsContext(model, { scale: opts.scale, levelId: opts.levelId, detail: opts.detail, drawing: "view", ...(opts.lookingUp !== undefined ? { lookingUp: opts.lookingUp } : {}), ...(opts.view?.props ? { viewHints: opts.view.props } : {}) });
   const segments: LivePlanSegment[] = [];
   const texts: LivePlanText[] = [];
   for (const el of elementValues(model.elements)) {
