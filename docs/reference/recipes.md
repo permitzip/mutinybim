@@ -425,6 +425,19 @@ A schedule of rooms, spaces or zones (any class) with fields, totals, sorting an
 
 Uses: `documents.scheduleFields`, `documents.schedule`, `documents.place`
 
+## Stack DFU schedule
+
+Task: schedule values
+
+Each stack's DFU once per row and total; floors are stories only.
+
+1. documents.schedule(ctx, { classes: ["mep.pipe"], columns: ["system", "stack.level_range", "stack.floors", "stack.dfu"], filters: [{ path: "stack.level_range", op: "present" }], groups: ["system", "stack.level_range"], itemize: false, totals: true }).
+2. Read it with documents.scheduleRows on reads: { all: true }: the stack fields walk pipes, fittings, fixtures, load points and levels, and a narrower reads is refused with the kinds to add.
+3. A level read as the wrong kind: building.setBuildingStory(ctx, level, false) makes it a datum (true a story).
+4. Why: every piece of a stack carries the stack's DFU, so a combined row and the total fold it once per stack (5 pieces of a 21 DFU stack read 21, not 105); a datum level ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is never a floor; a total on stack.size is refused.
+
+Uses: `documents.schedule`, `documents.scheduleRows`, `building.isBuildingStory`, `building.setBuildingStory`
+
 ## Read a schedule's numbers
 
 Task: schedule values

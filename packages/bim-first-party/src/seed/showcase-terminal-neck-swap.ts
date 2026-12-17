@@ -5,9 +5,9 @@ import type { Command, ModelState, PartTypeDefinition } from "@permitzip/bim-ker
 const pt = (x: number, y: number) => ({ x, y });
 const IN = 25.4;
 const FT = 304.8;
-// Far outside the campus, east of M-401's bath exhaust run.
+// Far outside the campus, south of the M-401 and M-205 demos (every other standalone demo sits at Y >= 250 000).
 const X0 = 345_000;
-const Y = 250_000;
+const Y = 240_000;
 
 export const NECK_SWAP_SYSTEM = "sys-m402-ea";
 export const NECK_SWAP_SHEET = "sheet-m402";
@@ -103,7 +103,7 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
   return [
     { type: "create_group", groupId, name: "M-402 Terminal neck size swap", description: "Two kitchen exhaust grilles and their branches, shown only on M-402.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
-    { type: "create_sheet", sheetId: NECK_SWAP_SHEET, number: "M-402", name: "TERMINAL NECK SIZE SWAP", discipline: "mechanical", group: "Mechanical", sortOrder: 407 },
+    { type: "create_sheet", sheetId: NECK_SWAP_SHEET, number: "M-402", name: "TERMINAL NECK SIZE SWAP", discipline: "mechanical", group: "Mechanical", sortOrder: 408 },
     {
       type: "create_view",
       viewId: NECK_SWAP_VIEW,
