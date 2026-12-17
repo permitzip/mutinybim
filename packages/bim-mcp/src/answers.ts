@@ -194,7 +194,12 @@ function cappedWrites(writes: Writes): CappedWrites {
 
 /** An edit's answer as tools return it. Open issues as a count: the message names the first, bim_validation_issues reads them all. */
 export function editResultBody(result: AgentEditResult, modelId: string) {
-  if (result.status !== "saved") return { ...result, message: describeEditResult(result), model_id: modelId };
+  if (result.status !== "saved") {
+    // A refusal or conflict names the elements involved: the first MAX_CHANGED_IDS, and how many in all.
+    const many = "elementIds" in result && result.elementIds.length > MAX_CHANGED_IDS;
+    const ids = many ? { elementIds: result.elementIds.slice(0, MAX_CHANGED_IDS), elementIdCount: result.elementIds.length } : {};
+    return { ...result, ...ids, message: describeEditResult(result), model_id: modelId };
+  }
   const { openIssues, savedSnapshot, ...facts } = result;
   const receipt = savedSnapshot ? { kind: "confirmed_model_save", model_id: savedSnapshot.modelId, committed_revision: result.revision, basis: "authority_snapshot" } : undefined;
   return { ...cappedFacts(facts, modelId), message: describeEditResult(result), model_id: modelId, ...(openIssues ? { open_issues: openIssues.length } : {}), ...(receipt ? { save_receipt: receipt } : {}) };

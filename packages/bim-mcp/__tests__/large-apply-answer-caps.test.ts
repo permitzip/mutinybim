@@ -23,6 +23,7 @@ import {
   createBimToolServer,
   editResultBody,
   stringifyToolJson,
+  withRefusalShape,
 } from "../src";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 
@@ -96,6 +97,17 @@ describe("editResultBody: a large apply answers in a few KB with the true counts
   it("numbers inside ids are not folded", () => {
     const lines = Array.from({ length: 13 }, (_, i) => `Drew wall wall-a1-${i + 1} on Level 1`);
     expect(compactSummary(lines)).toEqual(lines);
+  });
+
+  it("a refusal or conflict naming many elements lists the first ones and counts them all", () => {
+    const refused = editResultBody({ status: "refused", code: "overlap", message: "Walls overlap", elementIds: ids(600), latestRevision: 2 }, "demo");
+    const answer = JSON.parse(stringifyToolJson(withRefusalShape(refused))) as Body;
+    expect(answer.element_ids).toEqual(ids(MAX_CHANGED_IDS));
+    expect(answer.elementIdCount).toBe(600);
+    expect(JSON.stringify(answer).length).toBeLessThan(ANSWER_BUDGET_CHARS);
+    const few = editResultBody({ status: "conflict", message: "Changed by someone else", elementIds: ids(2), withActor: null, withRevision: 3, latestRevision: 3 }, "demo") as Body;
+    expect(few.elementIds).toEqual(ids(2));
+    expect(few).not.toHaveProperty("elementIdCount");
   });
 
   it("observed writes are capped with their true counts", () => {
