@@ -198,8 +198,12 @@ export class LintEngine {
       const k = before.elements[id]?.kind ?? after.elements[id]?.kind;
       return k === "part_type" || k === "element_type";
     });
-    if (types.length === 0 || !this.state) return ids;
+    const levelChange = ids.some(id => before.elements[id]?.kind === "level" || after.elements[id]?.kind === "level");
+    if (!this.state || (!types.length && !levelChange)) return ids;
     const out = new Set(ids);
+    if (levelChange) {
+      for (const el of this.state.levelDependents(before.elements, after.elements, ids)) out.add(el.id);
+    }
     for (const typeId of types) {
       for (const instId of this.state.instancesOfType(typeId)) out.add(instId);
     }
@@ -273,7 +277,7 @@ export class LintEngine {
       const s = elementShape(model.elements, el, levelElevation);
       if (s) {
         out.push(s.box);
-        if (el.kind !== "slab" && el.kind !== "room") obstacles?.push(s.box);
+        if (el.kind !== "room") obstacles?.push(s.box);
       }
     }
     return out;
@@ -372,8 +376,8 @@ export class LintEngine {
     if (zoneRules.length > 0 && obstacleBoxes) {
       for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
         if (inScope.has(id)) continue;
-        const part = model.elements[id];
-        if (part?.kind === "part") for (const r of zoneRules) r.run(ctx, part);
+        const owner = model.elements[id];
+        if (owner) for (const r of zoneRules) if (r.kinds?.some(kind => kind === owner.kind)) r.run(ctx, owner);
         tick();
       }
     }

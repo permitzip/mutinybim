@@ -2,8 +2,11 @@ import {
   activeClassRegistry,
   beamDimensions,
   classSolidsOf,
+  clipPolygonToConvex,
   columnVerticalSpan,
+  hostVoidsOf,
   slabTop,
+  surfaceFaceRow,
   wallBaseAtMm,
   runOuterSize,
   mountedGeometry,
@@ -59,7 +62,7 @@ const DEFAULT_WALL_HEIGHT_MM = 10 * 304.8;
 /** A run or part whose level is missing is read at project zero (validation reports the missing level). */
 const ASSUMED_FLOOR_FALLBACK = 0;
 
-export type BodyRole = "mep" | "equipment" | "architecture" | "structure";
+export type BodyRole = "mep" | "equipment" | "architecture" | "structure" | "roof";
 
 export interface ElementShape {
   readonly role: BodyRole;
@@ -503,6 +506,36 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
   return out;
 }
 
+/** Build the material between the roof's underside and top at each planar facet. */
+function roofShape(elements: Elements, el: BimElement): ElementShape | null {
+  const row = surfaceFaceRow(el.kind);
+  if (row?.role !== "roof") return null;
+  const outer = row.footprint(el, elements);
+  const facets = row.planarFacets?.(el, elements);
+  if (!outer || !facets?.length) return null;
+  const holes = hostVoidsOf(elements, el.id).map(v => v.profile);
+  const footprint = areaConvexPieces(outer, holes);
+  // Split only at changes of roof plane. A gable ridge can be higher than
+  // every perimeter corner. Clipping also preserves cutouts and concavities.
+  const regions = facets.length === 1 && facets[0] === outer ? footprint :
+    facets.flatMap(facet => areaConvexPieces(facet).flatMap(plane =>
+      footprint.map(piece => convexHull2(clipPolygonToConvex(piece, plane)))));
+  const pieces: Convex[] = [];
+  for (const region of regions) {
+    if (region.length < 3) continue;
+    const lower: P3[] = [];
+    const upper: P3[] = [];
+    for (const q of region) {
+      const face = row.faceAt(el, elements, q);
+      if (!face) return null;
+      lower.push(p3(q.x, q.y, face.underside));
+      upper.push(p3(q.x, q.y, face.top));
+    }
+    pieces.push(loftConvex(lower, upper));
+  }
+  return pieces.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
   switch (el.kind) {
@@ -712,7 +745,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       };
     }
     default:
-      return null;
+      // An id such as "toString" reads an Object.prototype member, which has no kind.
+      return typeof el.kind === "string" && el.kind.includes(".") ? roofShape(elements, el) : null;
   }
 }
 

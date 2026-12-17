@@ -139,14 +139,17 @@ describe("c6x-lint-order", () => {
     expect(activeLintRules().filter((r) => r.id === "feeder-raceway").map(lintRuleRank)).toEqual([710]);
     // Conduit checks are add-on rules between distribution and shared loads.
     // Keep every baseline row intact and check the new rows in place.
-    const firstLoad = BATCH_5C.findIndex(([id]) => id === "load-unserved");
+    // Fixed opening keep-outs extend the existing part clearance rule.
+    const baseline = BATCH_5C.map((row): Row => row[0] === "clearance-intrusion"
+      ? [...row.slice(0, 5), "Something inside a part's clearance or an opening's fixed keep-out zone"] as unknown as Row : row);
+    const firstLoad = baseline.findIndex(([id]) => id === "load-unserved");
     expect(firstLoad).toBeGreaterThan(0);
     const conduit: readonly Row[] = [
       ["conduit-bend-radius", "error", "electrical", 1, undefined, "Conduit or SE cable bend radius below minimum or unverifiable"],
       ["conduit-size-unlisted", "warning", "electrical", 1, undefined, "Conduit or SE cable segment uses an unlisted trade size"],
       ["conduit-fill", "warning", "electrical", 1, ["service_link", "service_catalog", "determination"], "Assigned conduit exceeds its fill limit or cannot be verified"],
     ];
-    expect(now).toEqual([...BATCH_5C.slice(0, firstLoad), ...conduit, ...BATCH_5C.slice(firstLoad)]);
+    expect(now).toEqual([...baseline.slice(0, firstLoad), ...conduit, ...baseline.slice(firstLoad)]);
     expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650]);
   });
 
