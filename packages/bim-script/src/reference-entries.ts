@@ -1755,6 +1755,13 @@ export default defineScript({
     topics: ["view", "plan", "floor plan", "view range", "under-slab", "underslab", "below slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "single line", "double line", "line code", "stacked runs", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "wall chase", "chase tag", "schematic offset", "section references", "tags", "callouts", "hide drafting", "run_labels", "pipe_labels", "run_insulation", "part_marks", "space_labels", "room_labels", "explicit_tags", "hide pipe labels", "hide room labels", "hide insulation"],
   },
   {
+    name: "documents.planPicks",
+    summary: "Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility. Requires a complete model read. Does not read linked models, live camera state or editor selection locks. See the plan-picks example.",
+    signature: "planPicks(ctx: ScriptContext, spec: { view: string; at: PlanPoint; tolerance?: Measure }): readonly { id: string; kind: string }[]",
+    example: layout(`    ctx.note({ publicNote: "Create a sample wall and plan to review overlapping picks." });\n${WALLS}\n${PLAN}\n    ctx.report("Plan picks", documents.planPicks(ctx, { view: plan, at: { x: units.ft(15), y: units.ft(0) } }));`, "{ all: true }"),
+    topics: ["overlap", "pick", "selection", "floor plan", "plan drawing"],
+  },
+  {
     name: "documents.setView",
     summary: "Changes a view's `viewTopRef` (\"level_above\" | \"associated_level\" | \"unlimited\"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `hideDrafting: [\"tags\"]` hides equipment labels & marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently; enlarged-plan callouts stay until `\"callouts\"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`.",
     signature: "setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void",
@@ -2768,6 +2775,27 @@ export default defineScript({
     topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue", "SMACNA", "rectangular tee", "turning vanes", "bullhead tee", "pants wye", "twin-elbow"],
   },
   {
+    name: "parts.previewParameterDefinitions",
+    summary: "Preview the parameter definitions in one portable parts/<id>.json library item (up to 262144 text characters) against an existing project part type with the exact same key. Reports additions, unchanged definitions and conflicts by native name and field key, not by label. The receipt includes original and resolved units, item revision/hash, and known value and tag use on the type and up to 24 explicitly named part IDs. It counts every submitted declaration key and samples up to 24 rows, with conflicts first. A locally changed type or part is marked working, not input. Type and instance values, geometry, target-only declarations and the library do not change. This does not verify a package signature, stage a save, or assess every use.",
+    signature: "previewParameterDefinitions(ctx: ScriptContext, spec: PartParameterReviewSpec): PartParameterReview",
+    example: layout(`    ctx.note({ publicNote: "Set up a sample part to compare portable parameter definitions." });\n    const typeId = "demo.portable_box";
+    const make = (unit: "kw" | "w") => {
+      const box = parts.part("Portable box", { type: "Standard", category: "generic" });
+      box.param("declared_power", { label: "Declared load", value: 10, unit });
+      return box;
+    };
+    const previous = make("kw");
+    previous.box({ length: units.mm(800), width: units.mm(400), height: units.mm(400) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: previous.build() }] });
+    const incoming = make("w");
+    incoming.box({ length: units.mm(800), width: units.mm(400), height: units.mm(400) });
+    incoming.instanceParam("review_tag", { label: "Review tag", kind: "text" });
+    const sourceJson = JSON.stringify({ id: "demo.portable_box", key: typeId, name: "Portable box", revision: 2, definition: incoming.build() });
+    // The sample creates the prior type only. Matching identities with different units conflict, and no proposed definitions are saved.
+    ctx.report("Review portable parameter definitions", parts.previewParameterDefinitions(ctx, { typeId, sourceJson }));`, '{ kinds: ["part_type"] }'),
+    topics: ["portable part item", "library", "definitions", "parameter identity", "schema preview", "units"],
+  },
+  {
     name: "parts.systemKinds",
     summary: "Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`\"supply_air\"`, `\"domestic_cold_water\"`, `\"compressed_air\"`, `\"vacuum\"`, `\"process_water\"`, `\"other\"`, …), optionally filtered by connector domain (`\"duct\"`, `\"pipe\"`, `\"electrical\"`). Works in both part scripts and edit scripts.",
     signature: "systemKinds(domain?: string): readonly RegisteredSystemKind[]",
@@ -2900,6 +2928,13 @@ export default defineScript({
   },
 });
 `,
+  },
+  {
+    name: "checks.groupedClashReport",
+    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked.",
+    signature: "groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport",
+    example: route(`    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });\n    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(28, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 18)] });\n    ctx.report("Grouped coordination findings", checks.groupedClashReport(ctx));`, '{ levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] }'),
+    topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported"],
   },
   {
     name: "documents.scheduleRows",
