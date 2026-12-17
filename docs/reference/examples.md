@@ -4286,10 +4286,10 @@ export default defineScript({
       ctx.edit({
         type: "create_text_note", itemId: "note-schematic-pro-forma", ownerId: sheetId, at: { x: 25, y: 25 }, width: 360, textSize: 2.2,
         paragraphs: [
-          row(["SCHEMATIC PRO FORMA BY STAGE — PLACEHOLDER ASSUMPTIONS, NOT FOR UNDERWRITING"], true),
-          row([`Model revision ${report.basis.revision}. Areas, units and stalls from the model where drawn; rents, costs, cap rate (${(report.assumptions.capRate * 100).toFixed(2)}%), vacancy and land are the script's own and are not saved in the model.`]),
+          row(["SCHEMATIC PRO FORMA BY STAGE — PLACEHOLDER ASSUMPTIONS"], true),
           row(report.table.header, true),
           ...report.table.rows.map((r) => row(r)),
+          row([`Model revision ${report.basis.revision}. Areas, units and stalls from the model where drawn; rents, costs, cap rate (${(report.assumptions.capRate * 100).toFixed(2)}%), vacancy and land are the script's own and are not saved in the model. Not for underwriting.`]),
         ],
       });
     }

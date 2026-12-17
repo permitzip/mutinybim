@@ -746,5 +746,5 @@ function summaryTable(columns: readonly ProFormaColumn[], total: ProFormaFigures
     row("Margin on cost", (f) => pct(f.margin)),
     row("Residual land value", (f) => formatMoney(f.residualLandValue)),
   ];
-  return { header: ["", ...columns.map((c) => c.label), "Total"], rows };
+  return { header: ["Line item", ...columns.map((c) => c.label), "Total"], rows };
 }

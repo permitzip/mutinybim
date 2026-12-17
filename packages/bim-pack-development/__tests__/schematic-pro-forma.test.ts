@@ -139,7 +139,7 @@ describe("schematic pro forma: model areas, units and stalls to development cost
       760_000_000, 190_000_000, 200_000_000, 1_150_000_000, 21_223_800, 424_476_000,
     ]);
     expect([t.units, t.stalls]).toEqual([12, 45]);
-    expect(report.table.header).toEqual(["", "Phase 1", "Phase 2", "Total"]);
+    expect(report.table.header).toEqual(["Line item", "Phase 1", "Phase 2", "Total"]);
     expect(report.table.rows.find((r) => r[0] === "Net operating income")).toEqual(["Net operating income", "$82,212.00", "$130,026.00", "$212,238.00"]);
     expect(report.table.rows.find((r) => r[0] === "GSF total (SF)")).toEqual(["GSF total (SF)", "30,000", "10,000", "40,000"]);
   });

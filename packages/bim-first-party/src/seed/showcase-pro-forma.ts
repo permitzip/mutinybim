@@ -49,8 +49,8 @@ const FLOORS: readonly Floor[] = [
 export function showcaseProFormaMassing(): readonly Command[] {
   return [
     { type: "create_group", groupId: PRO_FORMA_GROUP, name: "G-908 Pro forma massing", description: "A schematic two-building massing the G-908 pro forma reads, shown only on G-908.", defaultVisibility: "hide" },
-    { type: "add_construction_stage", stageId: PRO_FORMA_STAGES[0], name: "Pro forma Phase 1 — Wrap and garage" },
-    { type: "add_construction_stage", stageId: PRO_FORMA_STAGES[1], name: "Pro forma Phase 2 — Liner and garage" },
+    { type: "add_construction_stage", stageId: PRO_FORMA_STAGES[0], name: "PF-1 Wrap and garage" },
+    { type: "add_construction_stage", stageId: PRO_FORMA_STAGES[1], name: "PF-2 Liner and garage" },
     ...FLOORS.map((f): Command => ({
       type: "create_element", elementId: f.id, kind: "slab", levelId: f.level, classId: "struct.floor_deck",
       placement: { kind: "area", outline: f.outline, ...(f.hole ? { holes: [f.hole] } : {}) },
@@ -115,12 +115,12 @@ export function showcaseProFormaSheet(model: ModelState): readonly Command[] {
     { type: "create_sheet", sheetId: SHEET, number: "G-908", name: "SCHEMATIC DEVELOPMENT PRO FORMA", discipline: "general", group: "General", sortOrder: 908 },
     { type: "place_viewport", viewportId: "vp-g908-pro-forma-massing", sheetId: SHEET, viewId: VIEW, center: { x: 385, y: 140 } },
     {
-      type: "create_text_note", itemId: "note-g908-pro-forma", ownerId: SHEET, at: { x: 45, y: 262 }, width: 680, textSize: 2.35,
+      type: "create_text_note", itemId: "note-g908-pro-forma", ownerId: SHEET, at: { x: 45, y: 282 }, width: 680, textSize: 2.35,
       paragraphs: [
-        p("SCHEMATIC DEVELOPMENT PRO FORMA BY CONSTRUCTION STAGE — PLACEHOLDER ASSUMPTIONS, NOT FOR UNDERWRITING (USD)", true),
-        p(`Worked live from the massing at model revision ${r.basis.revision} with cost.proForma: GSF from each floor's use tag; units and stalls from the model where drawn, else the assumptions. Rents, costs, cap rate and land are the reader's own and are never saved in the model.`),
+        p("SCHEMATIC PRO FORMA BY STAGE (USD) — PLACEHOLDER ASSUMPTIONS", true),
         p(r.table.header.join(" | "), true),
         ...r.table.rows.map((row) => p(row.join(" | "))),
+        p(`Worked live from the massing at model revision ${r.basis.revision} with cost.proForma: GSF from each floor's use tag; units and stalls from the model where drawn, else the assumptions. Rents, costs, cap rate and land are the reader's own and are never saved in the model. Not for underwriting.`),
         p(`Assumptions: cap rate ${pct(a.capRate)} · vacancy ${pct(a.vacancy)} (parking 10.0%) · opex 35.0% of EGI · soft cost ${pct(a.softCostShare)} of hard · land $2.5M spread by GSF · target profit ${a.targetProfit ? `${pct(a.targetProfit.share)} on ${a.targetProfit.of}` : "none"}`),
         p(`Sources: ${counts.map((s) => `${label(s.column)} ${s.quantity} ${s.count} from ${s.source === "model" ? "the model" : "the assumptions"}`).join(" · ")}`),
         ...r.warnings.map((w) => p(`WARNING: ${w.message}`)),

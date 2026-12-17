@@ -20,10 +20,11 @@ describe("Showcase G-908: schematic development pro forma", () => {
     expect(model.elements[PRO_FORMA_GROUP]).toMatchObject({ entry: { defaultVisibility: "hide" } });
     expect(storedViewportOverhangs(model, ["vp-g908-pro-forma-massing"])).toEqual([]);
     const note = JSON.stringify(model.elements["note-g908-pro-forma"]);
-    expect(note).toContain("PLACEHOLDER ASSUMPTIONS, NOT FOR UNDERWRITING");
-    expect(note).toContain("Pro forma Phase 1 — Wrap and garage | Pro forma Phase 2 — Liner and garage | Total");
+    expect(note).toContain("SCHEMATIC PRO FORMA BY STAGE (USD) — PLACEHOLDER ASSUMPTIONS");
+    expect(note).toContain("Not for underwriting.");
+    expect(note).toContain("Line item | PF-1 Wrap and garage | PF-2 Liner and garage | Total");
     expect(note).toContain("Net operating income | $667,056.00 | $134,550.00 | $801,606.00");
-    expect(note).toContain("WARNING: Pro forma Phase 1 — Wrap and garage, Structured parking: the model counts 80 stalls, the input says 76.");
+    expect(note).toContain("WARNING: PF-1 Wrap and garage, Structured parking: the model counts 80 stalls, the input says 76.");
   });
 
   it("reads only the massing, one column per construction stage, and says where each count came from", () => {
