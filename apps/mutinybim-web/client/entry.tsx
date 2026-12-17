@@ -72,7 +72,7 @@ const params = new URLSearchParams(window.location.search)
 const viewParam = params.get('view')
 const initialView: BuildingModelView = viewParam === '3d' || viewParam === 'sheet' ? viewParam : 'plan'
 const authorityUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`
-const localHost = createLocalEditorHost({
+const editor = createLocalEditorHost({
   authorityUrl,
   userId: data.userId,
   partPreview: true,
@@ -118,9 +118,9 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     },
   },
 } : {}
+const localHost = { ...editor, data: { ...editor.data, ...uploadPorts } }
 const host = {
   ...localHost,
-  data: { ...localHost.data, ...uploadPorts },
   shell: createLocalShellHost({ connectAgentHref: '/connect' }),
   capabilities: { ...localHost.capabilities, hostName: 'MutinyBIM' },
 }
