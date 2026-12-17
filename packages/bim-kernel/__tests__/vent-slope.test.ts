@@ -62,12 +62,12 @@ describe("route_run on a vent system", () => {
 
   it("refuses flow with no slope on a vent instead of dropping it", () => {
     const m = new K15Model();
-    expect(m.refused({ type: "route_run", idPrefix: "vh", levelId: "lvl-1", domain: "pipe", size: PVC(2), system: VENT, elevationMm: 9 * FT, flow: "with_points", points: [at(0), at(16)] })).toMatch(/A vent \(Vent\) stays level unless you give a slope/);
+    expect(m.refused({ type: "route_run", idPrefix: "vh", levelId: "lvl-1", domain: "pipe", size: PVC(2), system: VENT, elevationMm: 9 * FT, flow: "with_points", points: [at(0), at(16)] })).toMatch(/Vent stays level unless you give a slope/);
   });
 
   it("refuses a slope on domestic water instead of dropping it", () => {
     const m = new K15Model();
-    expect(m.refused({ type: "route_run", idPrefix: "cw", levelId: "lvl-1", domain: "pipe", size: PVC(1), system: CW, elevationMm: 9 * FT, slopeInPerFt: 0.125, points: [at(0), at(16)] })).toMatch(/runs as drawn: slope and flow grade drains and vents/);
+    expect(m.refused({ type: "route_run", idPrefix: "cw", levelId: "lvl-1", domain: "pipe", size: PVC(1), system: CW, elevationMm: 9 * FT, slopeInPerFt: 0.125, points: [at(0), at(16)] })).toMatch(/runs as drawn: slope and flow grade gravity pipe/);
   });
 
   it("a drain still takes its system minimum when no slope is given (control)", () => {
@@ -104,6 +104,6 @@ describe("set_slope re-grades a level vent header in place", () => {
 
   it("refuses a vent with no slope given, in words", () => {
     const m = levelHeader();
-    expect(m.refused({ type: "set_slope", segmentId: "vh-s1" })).toMatch(/A vent \(Vent\) has no slope rule of its own; give the slope/);
+    expect(m.refused({ type: "set_slope", segmentId: "vh-s1" })).toMatch(/Vent has no slope rule of its own; give the slope/);
   });
 });

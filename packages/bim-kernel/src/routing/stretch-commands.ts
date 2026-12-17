@@ -72,7 +72,7 @@ export const stretchCommandSchemas = [
     delta: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }),
     /**
      * Move only this end of a straight piece (the elbow there, or an open end), e.g. to make a rise taller.
-     * Everything joined beyond that end moves with it, so a level piece held at both ends (a vent header
+     * Everything joined beyond that end moves with it, so a level piece held at both ends (a header
      * between a stack and a riser) is refused. To put a grade on a level piece in place, use `set_slope`
      * (`routes.slope`): one end holds and plumb runs beyond the other stretch.
      */
