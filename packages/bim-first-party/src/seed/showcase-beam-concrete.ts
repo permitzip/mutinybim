@@ -3,7 +3,7 @@ import type { Command, ModelState, ScheduleDefinitionV2 } from "@permitzip/bim-k
 import { PRECAST_GROUP } from "./showcase-precast";
 
 /**
- * S-502: the S-501 precast bay's beam concrete, read from the takeoff.
+ * S-503: the S-501 precast bay's beam concrete, read from the takeoff.
  *
  * Two RB24/16 tie beams join the bay's columns 3 ft above Level 1, drawn the
  * way a construction set often draws precast: plain beams (no precast class)
@@ -12,13 +12,13 @@ import { PRECAST_GROUP } from "./showcase-precast";
  * classed members; a plain beam with only a size is measured as width ×
  * vertical depth × plan length, and one with neither has no volume.
  *
- * Sheet S-502 holds a Level 1 plan of the bay, a section across the tie
+ * Sheet S-503 holds a Level 1 plan of the bay, a section across the tie
  * beams and the ledger beams above them, and a BEAM CONCRETE TAKEOFF
- * schedule: every concrete beam in the bay (classed precast and plain), its
+ * schedule: the project's precast beams (classed precast and plain), its
  * section, length and concrete volume (in the model's units, so a metric
  * model reads m³) with a grand total.
  *
- * Synthetic, in the S-501 group, shown only on S-501 and S-502.
+ * Synthetic, in the S-501 group, shown only on S-501 and S-503.
  */
 
 const FT = 304.8;
@@ -32,12 +32,12 @@ const SPAN = 62;
 
 export const TIE_BEAM_TYPE = "type-s501-rb24-16";
 export const TIE_BEAM_IDS: readonly string[] = ["s501-tb1", "s501-tb2"];
-export const BEAM_CONCRETE_SHEET = "sheet-s502";
-export const BEAM_CONCRETE_PLAN_VIEW = "view-s502-l1-plan";
-export const BEAM_CONCRETE_SCHEDULE_VIEW = "view-s502-beam-concrete";
-export const BEAM_CONCRETE_SECTION_VIEW = "view-s502-section";
+export const BEAM_CONCRETE_SHEET = "sheet-s503";
+export const BEAM_CONCRETE_PLAN_VIEW = "view-s503-l1-plan";
+export const BEAM_CONCRETE_SCHEDULE_VIEW = "view-s503-beam-concrete";
+export const BEAM_CONCRETE_SECTION_VIEW = "view-s503-section";
 
-/** Every concrete beam: the precast class and plain beams. Steel members carry a steel grade (`struct.grade`, A992 on the campus) and are left out. */
+/** Include only members with the precast material stated on the beam or its type. */
 export const BEAM_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
   name: "BEAM CONCRETE TAKEOFF",
   source: { kind: "classes", classes: ["struct.beam"], includeSubclasses: true },
@@ -48,7 +48,7 @@ export const BEAM_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH" },
     { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", total: true },
   ],
-  filters: [{ path: "grade", op: "absent" }],
+  filters: [{ path: "material.id", op: "equals", value: "struct.precast_concrete" }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: true,
@@ -84,7 +84,7 @@ export function showcaseConcreteTieBeams(): readonly Command[] {
   ];
 }
 
-/** The Level 1 plan, the schedule and sheet S-502. Run after `showcasePrecastSheet`. */
+/** The Level 1 plan, the schedule and sheet S-503. Run after `showcasePrecastSheet`. */
 export function showcaseBeamConcreteSheet(model: ModelState): readonly Command[] {
   const ids = TIE_BEAM_IDS.filter((id) => model.elements[id] !== undefined);
   return [
@@ -112,13 +112,13 @@ export function showcaseBeamConcreteSheet(model: ModelState): readonly Command[]
       },
     },
     { type: "create_view", viewId: BEAM_CONCRETE_SCHEDULE_VIEW, name: "Precast Bay Beam Concrete Takeoff", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_CONCRETE_SCHEDULE } },
-    { type: "create_sheet", sheetId: BEAM_CONCRETE_SHEET, number: "S-502", name: "PRECAST BAY BEAM CONCRETE TAKEOFF", discipline: "structure", group: "Structural", sortOrder: 356 },
-    { type: "place_viewport", viewportId: "vp-s502-plan", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_PLAN_VIEW, center: { x: 170, y: 300 } },
-    { type: "place_viewport", viewportId: "vp-s502-section", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_SECTION_VIEW, center: { x: 520, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-s502-schedule", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_SCHEDULE_VIEW, center: { x: 540, y: 300 } },
+    { type: "create_sheet", sheetId: BEAM_CONCRETE_SHEET, number: "S-503", name: "PRECAST BAY BEAM CONCRETE TAKEOFF", discipline: "structure", group: "Structural", sortOrder: 358 },
+    { type: "place_viewport", viewportId: "vp-s503-plan", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_PLAN_VIEW, center: { x: 170, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s503-section", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_SECTION_VIEW, center: { x: 520, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-s503-schedule", sheetId: BEAM_CONCRETE_SHEET, viewId: BEAM_CONCRETE_SCHEDULE_VIEW, center: { x: 540, y: 300 } },
     {
       type: "create_text_note",
-      itemId: "note-s502-basis",
+      itemId: "note-s503-basis",
       ownerId: BEAM_CONCRETE_SHEET,
       at: { x: 400, y: 440 },
       width: 250,
@@ -128,7 +128,7 @@ export function showcaseBeamConcreteSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "1. A BEAM THAT NAMES A CATALOGUE SECTION (ITS PRECAST CLASS, OR A PLAIN BEAM WHOSE TYPE NAMES ONE, AS TB-1 AND TB-2 DO): SECTION AREA × PLAN LENGTH, NOT THE BOX AROUND IT." }] },
         { runs: [{ text: "2. ANY OTHER BEAM WITH A STATED SIZE: WIDTH × VERTICAL DEPTH × PLAN LENGTH, FROM ITS OWN SIZE OR ITS TYPE'S." }] },
         { runs: [{ text: "3. A BEAM WITH NO SIZE AND NO SECTION HAS NO CONCRETE VOLUME: ITS CELL STAYS BLANK, NEVER ZERO OR A GUESS." }] },
-        { runs: [{ text: "4. SYNTHETIC DEMONSTRATION FRAMING, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "4. TOTAL INCLUDES PRECAST MATERIAL IN THE BAY AND ON RAMP S-202. SYNTHETIC DEMONSTRATION FRAMING, NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

@@ -7279,7 +7279,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
   m = runCmds(m, showcasePrecastBay());
   m = runCmds(m, showcasePrecastSheet(m));
-  // S-502: the bay's beam concrete from the takeoff, with two tie beams drawn as plain beams that name their section.
+  // S-503: the bay's beam concrete from the takeoff, with two tie beams drawn as plain beams that name their section.
   m = runCmds(m, showcaseConcreteTieBeams());
   m = runCmds(m, showcaseBeamConcreteSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
