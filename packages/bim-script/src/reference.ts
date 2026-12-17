@@ -2534,6 +2534,7 @@ export interface TrimExtendRunsOptions {
 export interface ResizeRunsOptions {
   readonly segments: readonly string[];
   readonly size: RunSize;
+  /** One segment: only this stretch of it. An end on a tap moves just clear of it, the tap staying on the larger main. */
   readonly from?: Measure;
   readonly to?: Measure;
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
@@ -2932,6 +2933,8 @@ export interface ClashCheckSpec {
   readonly level?: string;
   /** Only findings within the scope radius (10 ft) of each id, or that depend on one. Scattered ids never check the span between them. */
   readonly ids?: readonly string[];
+  /** With ids: only findings that name one of the ids (the panel and the duct in its space), not every finding near them. */
+  readonly involving?: boolean;
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
@@ -2947,6 +2950,9 @@ export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
+  /** The elements the finding names (as Finding.elementIds on detail "full"). */
+  readonly elementIds: readonly string[];
+  /** Same list as elementIds, kept for older scripts. */
   readonly elements: readonly string[];
   readonly linked?: readonly LinkedRef[];
   readonly level: string;
@@ -2965,6 +2971,8 @@ export interface ClashReport {
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
+  /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
+  readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   readonly turned_off?: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
 }
