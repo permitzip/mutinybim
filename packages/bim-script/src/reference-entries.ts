@@ -886,10 +886,10 @@ export default defineScript({
   },
   {
     name: "routes.slope",
-    summary: "Grade level pipe already drawn, in place (`set_slope`, one per piece): a vent header drawn level, which has to drain back to the drainage pipe by gravity (IPC 905.2), or a drain re-sloped. List the run's straight pieces in drain order (the first meets the stack, drain or trunk); plumb pieces between them are passed over and stretch. `slope` is `{ rise, per }` (1/8 in per ft, or 1% as `{ rise: units.mm(1), per: units.mm(100) }`). `keep: \"downstream\"` (default) holds the drainage end and raises the far end; `\"upstream\"` holds the far end and drops the drainage end. `toward` names the first piece's low end when the kernel can't tell (absent: the way it slopes, else the end at a trunk or fixture). What is joined beyond a moving end follows: level runs move, plumb runs stretch, a fixed part refuses with the reason. A piece already at the slope is left alone. Returns the ids graded. Not `drag_run` with `grip`: that moves one end together with everything joined there (a taller rise), so a header held at both ends refuses it. A vent route drawn new takes `slope` on `routes.along` / `routes.branch` instead.",
+    summary: "Grade level pipe already drawn, in place (`set_slope`, one per piece): a vent header drawn level, which has to drain back to the drainage pipe by gravity (IPC 905.2), or a drain re-sloped. List the run's straight pieces in drain order (the first meets the stack, drain or trunk); plumb pieces between them are passed over and stretch. `slope` is `{ rise, per }` (1/8 in per ft, or 1% as `{ rise: units.mm(1), per: units.mm(100) }`). `keep: \"downstream\"` (default) holds the drainage end and raises the far end; `\"upstream\"` holds the far end and drops the drainage end. `toward` names the first piece's low end when the kernel can't tell (absent: the way it slopes, else the end at a trunk or fixture). What is joined beyond a moving end follows: level runs move, plumb runs stretch, a fixed part refuses with the reason. A tee, wye or double vent tee hosted partway along a piece keeps its station on the graded centreline, and the branch runs it carries (both sides of a double fitting) follow it the same way. A piece already at the slope is left alone. Returns the ids graded. Not `drag_run` with `grip`: that moves one end together with everything joined there (a taller rise), so a header held at both ends refuses it. A vent route drawn new takes `slope` on `routes.along` / `routes.branch` instead.",
     signature: "slope(ctx: ScriptContext, opts: SlopeRunOptions): readonly string[]",
     example: KIT_EXAMPLE_SOURCES["vent-header-slope"]!,
-    topics: ["slope", "regrade", "re-grade", "grade", "pitch", "set_slope", "set slope", "slope existing pipe", "vent slope", "vent grade", "vent header", "dry vent", "horizontal vent", "drain back", "IPC 905.2", "905.2", "vent pipe grade", "level vent", "drag_run", "grip", "re-slope", "fall", "1/8 in per ft", "percent slope", "drain"],
+    topics: ["slope", "regrade", "re-grade", "grade", "pitch", "set_slope", "set slope", "slope existing pipe", "vent slope", "vent grade", "vent header", "dry vent", "horizontal vent", "drain back", "IPC 905.2", "905.2", "vent pipe grade", "level vent", "drag_run", "grip", "re-slope", "fall", "1/8 in per ft", "percent slope", "drain", "branch vent", "double vent tee", "hosted tee", "header with branches"],
   },
   {
     name: "routes.align",
@@ -4317,11 +4317,11 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "A horizontal dry vent has to fall back to the drainage pipe by gravity (IPC 905.2). Route a new header with a slope, or re-grade one already drawn level in place.",
     steps: [
       "New header: routes.branch / routes.along on the vent system with slope { rise: units.in(0.125), per: units.ft(1) }: a branch falls into the stack it leaves; a run on its own falls the way flow says (with_points by default). With no slope a vent stays level.",
-      "Header already drawn level: routes.slope({ segments: [<piece at the stack>, …], slope }) grades each piece in drain order; the end at the stack holds, the far end rises and the vent riser there stretches (keep: \"upstream\" drops the stack end instead).",
+      "Header already drawn level: routes.slope({ segments: [<piece at the stack>, …], slope }) grades each piece in drain order; the end at the stack holds, the far end rises and the vent riser there stretches (keep: \"upstream\" drops the stack end instead). A branch tee or double vent tee on a piece rides the graded centreline; its level branch vents move with it, their drops stretch, and a branch ending on a fixture connector refuses with the reason.",
       "Check the raised end still clears the framing it runs in before applying.",
     ],
     uses: ["routes.slope", "routes.branch", "routes.along"],
-    topics: ["vent slope", "vent grade", "vent header", "dry vent", "IPC 905.2", "drain back", "regrade", "level vent", "slope existing pipe", "set_slope"],
+    topics: ["vent slope", "vent grade", "vent header", "dry vent", "IPC 905.2", "drain back", "regrade", "level vent", "slope existing pipe", "set_slope", "branch vent", "double vent tee", "header with branches"],
   },
   {
     name: "Trim a vent dead leg back to its tee",

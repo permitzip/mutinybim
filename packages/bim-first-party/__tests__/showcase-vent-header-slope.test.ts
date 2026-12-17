@@ -6,9 +6,10 @@
  * a slope on the vent route, the other drawn level and graded in place with
  * `set_slope`. Both use an example grade of 1/8" per ft toward the stack for gravity drainage (IPC 905.2).
  */
-import { slopeInPerFt, validateModel, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { slopeInPerFt, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
+  VENT_HEADER_SLOPE_BRANCHES,
   VENT_HEADER_SLOPE_ELEVATION,
   VENT_HEADER_SLOPE_IN_PER_FT,
   VENT_HEADER_SLOPE_LEVEL_MM,
@@ -47,6 +48,25 @@ describe("Showcase P-110: vent headers graded back to their stack", () => {
     expect(near.z).toBeCloseTo(VENT_HEADER_SLOPE_LEVEL_MM, 3);
     const riser = Object.values(m.elements).find((el): el is RunSegment => el.kind === "run_segment" && el.id.startsWith(`${VENT_HEADER_SLOPE_REGRADED}-`) && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) < 1);
     expect(riser).toBeDefined();
+  });
+
+  it("the double vent tee stayed on the graded header and both branch vents rose with it (#1358)", () => {
+    const header = seg(`${VENT_HEADER_SLOPE_REGRADED}-s1`);
+    const tee = Object.values(m.elements).find((el): el is RunFitting => el.kind === "run_fitting" && el.host?.segmentId === header.id);
+    expect(tee?.family).toBe("dwv.double_vent_tee");
+    if (!tee?.host) throw new Error("no tee on the regraded header");
+    const t = tee.host.s / Math.hypot(header.end.x - header.start.x, header.end.y - header.start.y, header.end.z - header.start.z);
+    const zOnAxis = header.start.z + (header.end.z - header.start.z) * t;
+    expect(tee.position.z).toBeCloseTo(zOnAxis, 2);
+    expect(tee.position.z).toBeGreaterThan(VENT_HEADER_SLOPE_LEVEL_MM + 1);
+    expect(tee.ports.map((p) => p.link?.elementId).sort()).toEqual(VENT_HEADER_SLOPE_BRANCHES.map((b) => `${b}-s1`).sort());
+    for (const port of tee.ports) {
+      const branch = seg(port.link!.elementId);
+      const end = branch[port.link!.port as "start" | "end"];
+      expect(Math.hypot(end.x - port.position.x, end.y - port.position.y, end.z - port.position.z)).toBeLessThan(0.01);
+      expect(branch.start.z).toBeCloseTo(branch.end.z, 3);
+      expect(branch.start.z).toBeCloseTo(tee.position.z, 0);
+    }
   });
 
   it("raises no issue on the demo's runs, and is drawn only on its own sheet", () => {
