@@ -593,7 +593,8 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1");
+    // The campus's terminals: M-204's typical-floor demo (#1275) sits far outside the campus on its own system.
+    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !p.id.startsWith("m204-"));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
     expect(l1AirTerminals.length).toBe(7);
 
@@ -849,6 +850,7 @@ describe("createShowcaseDemoModel", () => {
       "M-201",
       "M-202",
       "M-203",
+      "M-204",
       "M-301",
       "M-302",
       "M-303",

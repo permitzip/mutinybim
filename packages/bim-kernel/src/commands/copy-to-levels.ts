@@ -7,6 +7,7 @@ import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { TrackedReader } from "../model";
 import { leavesStorey, levelsByHeight } from "../routing/levels-across";
 import type { PortRef, RunFitting, RunSegment } from "../routing/types";
+import { unlinkedCopyValues } from "../part-commands";
 import { draftElements } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type ElementId, type Level, type ModelState, type PartInstance } from "../types";
 
@@ -245,9 +246,9 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
       const fresh = { id: newId, version: 0, authoredRev: {}, levelId: level.id, ...partition(src) };
       switch (src.kind) {
         case "part": {
-          // A copy is on no circuit and served by nothing; the typed text that stands in for those links goes too.
+          // Served by nothing and feeding nothing; the typed text that stands in for those links goes too.
           const { links, served: _s, feeds: _f, host, planeId, provenance: _p, locked: _l, ...rest } = src as PartInstance & { locked?: unknown };
-          const { circuit: _c, fed_from: _ff, ...values } = src.values;
+          const values = unlinkedCopyValues(src.values);
           const nextLinks: Record<string, PortRef> = {};
           for (const [connector, link] of Object.entries(links ?? {})) {
             const to = rewire(src.id, connector, link);
