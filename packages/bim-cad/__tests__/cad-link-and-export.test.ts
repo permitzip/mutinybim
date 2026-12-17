@@ -417,11 +417,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(secBatch).toBeDefined();
     expect(secBatch!.segmentCount).toBeGreaterThan(10);
 
-    // Every campus wall on Level 1 aligns with the linked architectural floor-plan DWG. The sill-rule demo
-    // wall sits far outside the DWG, so it is checked on its own below instead of loosening this check.
-    const SILL_DEMO_WALL = "showcase-sill-wall";
+    // The sill and P-107 door clearance demonstrations sit outside the campus DWG.
+    // Every campus wall must still align, and each of the three demo walls must be unmatched.
+    const offCampus = ["showcase-sill-wall", "p107-entry-wall", "p107-interior-wall"];
     const campusWallIds = Object.values(showcase.elements)
-      .filter((el) => el.kind === "wall" && el.id !== SILL_DEMO_WALL && !("deleted" in el && el.deleted))
+      .filter((el) => el.kind === "wall" && !offCampus.includes(el.id) && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
     const align = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
       elementIds: campusWallIds,
@@ -432,12 +432,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(align.alignedCount).toBe(align.checkedCount);
     expect(align.shiftedCount).toBe(0);
 
-    const sillWall = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
-      elementIds: [asElementId(SILL_DEMO_WALL)],
+    const demoWalls = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
+      elementIds: offCampus.map((id) => asElementId(id)),
       toleranceMm: 30,
       searchRadiusMm: 500,
     });
-    expect(sillWall.items.map((i) => [i.elementId, i.status])).toEqual([[SILL_DEMO_WALL, "unmatched"]]);
+    expect(demoWalls.items.map((i) => [i.elementId, i.status]).sort()).toEqual(offCampus.map((id) => [id, "unmatched"]).sort());
 
     // Export Showcase Building Section — East-West to binary DWG (AC1018)
     const secDwg = exportDwg(
