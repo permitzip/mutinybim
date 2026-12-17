@@ -124,6 +124,20 @@ describe("plumbing.moveStack with a multi-leg foot lateral (#1266)", () => {
     expect(riser.end.z).toBe(seg(before, "cd-1a-lat-s3").end.z);
   });
 
+  it("a cleanout on a leg rides along at its distance from the turn", async () => {
+    const drawn = await stackModel();
+    const { model: before } = await run(drawn, (ctx) => void ctx.edit({ type: "place_run_accessory", accessoryId: "cd-1a-co", segmentId: "cd-1a-lat-s2", atMm: 2 * 304.8, family: "dwv.cleanout_wye" }));
+    const { model: m } = await run(before, (ctx) => void plumbing.moveStack(ctx, { stack: "cd-1a-s1", by: { x: ft(1), y: ft(1) } }));
+    expect(validateModel(m)).toEqual([]);
+    const east = seg(m, "cd-1a-lat-s2");
+    const co = fit(m, "cd-1a-co");
+    expect(co.host).toEqual(fit(before, "cd-1a-co").host);
+    const along = { x: co.position.x - east.start.x, y: co.position.y - east.start.y, z: co.position.z - east.start.z };
+    expect(Math.hypot(along.x, along.y, along.z)).toBeCloseTo(2 * 304.8, 2);
+    expect(along.y).toBeCloseTo(0, 3);
+    expect(along.z / along.x).toBeCloseTo(slopeOf(east), 5);
+  });
+
   it("refuses, naming the leg, when the move would shrink a leg shorter than its fittings need", async () => {
     const m = await stackModel();
     const why = await refusalOf(m, (ctx) => void plumbing.moveStack(ctx, { stack: "cd-1a-s1", by: { x: ft(-5.9), y: ft(0) } }));

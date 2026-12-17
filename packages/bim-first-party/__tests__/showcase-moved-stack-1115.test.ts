@@ -108,8 +108,8 @@ describe("Showcase P-104: a stack moved with its lateral on a sloped drain (#111
     }
     const pieces = Object.values(m.elements).filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && el.systemId === MOVED_STACK_SYSTEM);
     // The drain, and for stacks A and B 9 pipes (6 plumb, 2 stubs, the lateral) and 5 fittings (2 takeoffs, the elbow at the foot, the wye and the cleanout).
-    // Stack C: 8 pipes (5 plumb, a stub, two lateral legs) and 4 fittings (the stub's takeoff, two elbows, the wye).
-    expect(pieces.length).toBe(1 + 2 * 14 + 12);
+    // Stack C: 8 pipes (5 plumb, a stub, two lateral legs) and 5 fittings (the stub's takeoff, two elbows, the wye and the cleanout).
+    expect(pieces.length).toBe(1 + 2 * 14 + 13);
     for (const el of pieces) expect("groupId" in el && el.groupId).toBe("group-p104-moved-stack");
   });
 
@@ -131,6 +131,13 @@ describe("Showcase P-104: a stack moved with its lateral on a sloped drain (#111
     const foot = seg(`${MOVED_STACK_LEGS}-lateral-s3`);
     expect(foot.start.z).toBeCloseTo(east.end.z, 3);
     expect(foot.end.z).toBe(stack.start.z);
+    // The cleanout on the east leg stayed 2 ft past the turn, on the leg's centreline and slope.
+    const cleanout = fit(`${MOVED_STACK_LEGS}-co`);
+    expect(cleanout.host?.segmentId).toBe(east.id);
+    const along = { x: cleanout.position.x - east.start.x, y: cleanout.position.y - east.start.y, z: cleanout.position.z - east.start.z };
+    expect(Math.hypot(along.x, along.y, along.z)).toBeCloseTo(2 * FT, 2);
+    expect(along.y).toBeCloseTo(0, 3);
+    expect(along.z / along.x).toBeCloseTo(slope(east), 5);
   });
 
   it("leaves no finding on its own pieces", () => {

@@ -400,7 +400,12 @@ export class RunPropagator {
     let takeoff: RunFitting | null = null;
     let takeoffRef: PortRef | null = null;
     for (let guard = 0; guard < 32 && !takeoff; guard++) {
-      if (cur.domain !== "pipe" || cur.flex || cur.branches.length > 0 || this.moving.has(cur.id) || (cur.id !== seg.id && this.moved.has(cur.id))) return false;
+      if (cur.domain !== "pipe" || cur.flex || this.moving.has(cur.id) || (cur.id !== seg.id && this.moved.has(cur.id))) return false;
+      // Hosted fittings that join nothing (a cleanout on the lateral) ride along; a branch off a leg is left to the usual rules.
+      for (const bid of cur.branches) {
+        const b = this.current(bid);
+        if (b.kind !== "run_fitting" || !b.host || this.moving.has(b.id) || b.ports.some((p) => p.link)) return false;
+      }
       const other: "start" | "end" = foot === "start" ? "end" : "start";
       const v = sub3(cur[foot], cur[other]);
       const planLength = Math.hypot(v.x, v.y);
@@ -527,6 +532,19 @@ export class RunPropagator {
       if (joint && len3(carried) > EPS) {
         const f = this.current(joint) as RunFitting;
         this.set({ ...f, position: round3(add3(f.position, carried)), ports: f.ports.map((p) => ({ ...p, position: round3(add3(p.position, carried)) })) });
+      }
+    }
+    // A fitting hosted on a leg keeps its distance from the leg's takeoff end, so it stays where it was along the lateral.
+    for (const [i, leg] of legs.entries()) {
+      const el = this.current(leg.id) as RunSegment;
+      const grew = leg.foot === "start" && leg.along ? (stretch.get(i) ?? 0) * len3(leg.along) : 0;
+      for (const bid of el.branches) {
+        const b = this.current(bid);
+        if (b.kind !== "run_fitting" || !b.host) continue;
+        const host = { ...b.host, s: Math.round((b.host.s + grew) * 1000) / 1000 };
+        const at = hostedPortsAt(this.working, el, host, b.ports);
+        this.moved.set(b.id, d);
+        this.set({ ...b, host, position: at.onAxis, ports: at.ports });
       }
     }
     const dz = Math.round(carried.z * 1000) / 1000;

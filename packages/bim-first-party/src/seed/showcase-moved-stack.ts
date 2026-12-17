@@ -73,6 +73,8 @@ export function showcaseMovedStackBranches(model: ModelState): readonly Command[
     { ...BASE, idPrefix: `${MOVED_STACK_LEGS}-l2`, levelId: "L2", size: pipe(3), elevationMm: 8 * FT, points: [{ ...legsStackAt, elevationMm: 8 * FT }], from: { kind: "run_end", elementId: legsTop.id, port: "end" } },
     { ...BASE, idPrefix: `${MOVED_STACK_LEGS}-stub2`, levelId: "L2", size: pipe(3), elevationMm: 1 * FT, points: [legsStackAt, pt(legsStackAt.x + FT, legsStackAt.y)], from: { kind: "run_branch", segmentId: `${MOVED_STACK_LEGS}-l2-s1` } },
     { ...BASE, idPrefix: `${MOVED_STACK_LEGS}-lateral`, levelId: "L1", size: pipe(3), slopeInPerFt: 0.25, points: [wyeAt, pt(wyeAt.x, legsStackAt.y), legsStackAt], from: { kind: "run_branch", segmentId: `${MOVED_STACK_DRAIN}-s1` }, to: { kind: "run_end", elementId: legsFoot.id, port: "start" } },
+    // One cleanout on the east leg, 2 ft past the turn: it serves the turn and the base of the stack, and rides along when the leg stretches.
+    { type: "place_run_accessory", accessoryId: `${MOVED_STACK_LEGS}-co`, segmentId: `${MOVED_STACK_LEGS}-lateral-s2`, atMm: 2 * FT, family: "dwv.cleanout_wye" },
   ];
   return [...STATIONS_FT.flatMap(([prefix, station]): Command[] => {
     const at = stackAt(station);
