@@ -121,6 +121,7 @@ export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";
 export * from "./annotation/detailing";
+export * from "./annotation/component-forms";
 export * from "./annotation/detail-modify";
 export * from "./annotation/detail-curves";
 export * from "./annotation/detail-lines";

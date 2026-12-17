@@ -86,6 +86,7 @@ import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
@@ -1424,6 +1425,11 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   if (shape === "component" || shape === "repeat") {
     if (!fields.component) fail(`A ${shape === "repeat" ? "repeating detail" : "detail component"} needs a component.`, [itemId]);
     if (!detailComponent(fields.component.symbolId)) fail(`There is no detail component "${fields.component.symbolId}". List detail components first.`, [itemId], "element_not_found");
+    const optionProblems = componentOptionProblems(fields.component.symbolId, componentFormOf(fields.component.symbolId), fields.component.options);
+    if (optionProblems.length > 0) fail(optionProblems.join(" "), [itemId]);
+    if (fields.component.options && Object.keys(fields.component.options).length > 0 && !peerReads(DRAFTING_COMPONENT_OPTIONS_FEATURE)) {
+      fail("Detail component options can't be saved yet: the model server this model is open on is an older version. Place the component without options, or try again once it is updated.", [itemId]);
+    }
   }
   if (shape === "batt" && !fields.batt) fail("Insulation needs its thickness.", [itemId]);
   if (fields.fill && shape !== "region") fail("Only a region takes a fill.", [itemId]);
