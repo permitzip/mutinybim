@@ -319,6 +319,78 @@ export default defineScript({
 });
 ```
 
+## Copy a unit to typical floors
+
+Copies unit 1B's supply trunk, its tapped branch, two diffusers and the bulkhead soffit from Level 1 to Levels 2 and 3 in one edit with building.copyToLevels: ids and marks follow the level token (sa-1b-* to sa-2b-*, 1B-SD-1 to 2B-SD-1), heights stay above each floor, links inside the unit are rewired to the copies and the trunk's start on the shared main comes back as an open end per floor.
+
+Run it: `npm run example -- copy-to-typical-floors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/copy-to-typical-floors.ts`](../../packages/bim-script/examples/copy-to-typical-floors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Typical floors: copy one unit's finished supply ductwork, its diffusers and
+ * its bulkhead soffit from Level 1 to Levels 2 and 3 in one edit (#1275), the
+ * way Revit's Paste Aligned to Selected Levels repeats a floor.
+ *
+ * Demonstrates:
+ * - `building.copyToLevels` taking parts, run segments, fittings (the tap on
+ *   the trunk goes with it) and a soffit, all on Level 1, picked by id prefix;
+ * - ids named by the level token: `sa-1b-trunk-s1` becomes `sa-2b-trunk-s1`
+ *   and `sa-3b-trunk-s1`; marks renumbered the same way (`1B-SD-1` → `2B-SD-1`);
+ * - heights kept above each copy's own floor (the trunk at 10'-0", the
+ *   diffusers at 8'-0", the soffit at 9'-0");
+ * - every link inside the unit rewired to the copies, and the one link that
+ *   leaves it (the trunk's start, on the shared main, which stays on Level 1)
+ *   reported as an open end per floor.
+ *
+ * A riser that runs through the floors is one object: copying it is refused
+ * in words, as are an id that already exists and the source level as a target.
+ *
+ * Run it: `npm run example -- copy-to-typical-floors`.
+ */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "ceiling"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    const l3 = building.level(ctx, { name: "Level 3", elevation: ft(24) });
+    const sa = { id: "sa-typical", kind: "supply_air", name: "Supply Air" } as const;
+
+    // 1. The shared main on Level 1 (not copied), and unit 1B's trunk off its end, down onto diffuser 1B-SD-1.
+    const main = routes.along(ctx, { id: "sa-main", level: l1, domain: "duct", size: routes.rect(inch(14), inch(10)), system: sa, height: ft(10), points: [at(-10, 0), at(0, 0)] });
+    const sd1 = equipment.place(ctx, { id: "sd-1b-1", type: "builtin:supply-diffuser-24@1", level: l1, at: at(20, 0), height: ft(8), mark: "1B-SD-1" });
+    const sd2 = equipment.place(ctx, { id: "sd-1b-2", type: "builtin:supply-diffuser-24@1", level: l1, at: at(10, 4), height: ft(8), mark: "1B-SD-2" });
+    const trunk = routes.along(ctx, { id: "sa-1b-trunk", level: l1, domain: "duct", size: routes.rect(inch(14), inch(10)), system: sa, height: ft(10), from: routes.atRunEnd(main.segment(1), "end"), to: sd1.connector("neck"), points: [] });
+    // 2. A tap off the trunk to 1B-SD-2.
+    routes.branch(ctx, { id: "sa-1b-br", trunk: trunk.segment(1), level: l1, domain: "duct", size: routes.round(inch(8)), system: sa, height: ft(10), points: [at(8, 0), at(8, 4)], to: sd2.connector("neck") });
+    // 3. The bulkhead soffit the trunk runs in.
+    building.ceiling(ctx, { id: "soffit-1b-1", level: l1, form: "soffit", height: ft(9), outline: [at(0, -2), at(22, -2), at(22, 2), at(0, 2)] });
+
+    // 4. Unit 1B: everything whose id carries 1b. One copy per typical floor; tokens follow the level numbers (1b → 2b, 3b).
+    const copy = building.copyToLevels(ctx, { prefixes: ["sa-1b-", "sd-1b-", "soffit-1b-"], levels: [l2, l3], fromToken: "1b", marks: "renumber" });
+    const perFloor = Object.keys(copy.copies[0]?.ids ?? {}).length;
+
+    ctx.report("copied", {
+      from: copy.sourceLevelName,
+      to: copy.copies.map((c) => c.levelName),
+      perFloor,
+      copied: copy.copied,
+      openEnds: copy.copies.map((c) => c.openEnds.map((e) => `${e.copyId} ${e.port} (was on ${e.wasLinkedTo.elementId})`)),
+      level2: copy.copies[0]?.ids,
+    });
+    ctx.label(`Copied ${perFloor} elements of unit 1B from ${copy.sourceLevelName} to ${copy.copies.map((c) => c.levelName).join(" and ")}; ${copy.openEnds} open ends where the unit meets the shared main`);
+  },
+});
+```
+
 ## Linked wall receptacle
 
 Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
@@ -484,6 +556,97 @@ export default defineScript({
     const tee = ctx.model.ofKind("run_fitting").find((f) => f.host?.segmentId === lavDrain.segment(1));
     ctx.report("aav-over-riser-elbow", { valve: elbowValve.id, riser: lavDrain.segment(1), tee: tee ? { id: tee.id, family: tee.family ?? null, label: tee.label } : null, ventPipe: teeVent.segment(1), openEndsOnValve: openTee.total });
     ctx.label("AAV-1 on the trap arm of KS-AAV; AAV-2 on a lavatory riser's open top; AAV-3 over a riser's top tee");
+  },
+});
+```
+
+## Door clearance for pipes and fixtures
+
+Draws an exterior entry door with a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
+
+Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-clearance-mep.ts`](../../packages/bim-script/examples/door-clearance-mep.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Pipes and fixtures in front of a door: the door clearance check.
+//
+// A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
+// touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
+// swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
+// jamb, 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
+// IBC 1010.1.5 / VCC). The landing screen stops at the lower of the head and 80 in.
+// Check the full native swing to the head. Confirm applicable code and exceptions separately.
+// An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
+// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
+//
+// `checks.doorClearance` runs the rule alone; `checks.clashes` runs it with every other coordination rule.
+// It checks doors in a linked architectural IFC the same way (both landings; a linked door's swing
+// isn't in the link). With a linked model attached, the last report lists those findings.
+//
+// Run with `bim_run_script` or `npm run example -- door-clearance-mep`.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// The warning, and the error for an element in an exterior door's landing, each under its own rule id.
+const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] },
+  parameters: { stackOffset: { type: "quantity", kind: "length", unit: "in", label: "Drain stack in front of the door's wall face", default: inch(12), min: inch(2), max: inch(120) } },
+  run(ctx, { stackOffset }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Well clear of the Showcase building.
+    const X = 260000;
+    const Y = 200000;
+    const at = (xFt: number, yIn: number) => ({ x: units.mm(X + Math.round(xFt * 304.8)), y: units.mm(Y + Math.round(yIn * 25.4)) });
+
+    // A 6 in. exterior wall along +x with a 36 x 80 in. exterior entry door at its middle; the door swings to +y.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), thickness: inch(6), height: ft(9) });
+    const door = building.door(ctx, { wall, along: ft(6), width: inch(36), height: inch(80), mark: "DC-1", swing: "inward", external: true });
+
+    // A 2 in. drain stack in front of the door: wall face (3 in.) plus the offset.
+    const system = { id: ctx.id("door-clearance-san"), kind: "sanitary" as const, name: "Laundry drain" };
+    const y = 3 + units.in_(stackOffset, "in");
+    const stack = routes.along(ctx, { id: "door-clearance-stack", level, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system,
+      height: ft(0), points: [{ ...at(6.3, y), height: ft(0) }, { ...at(6.3, y), height: ft(8.5) }] });
+    // A pipe above the 80 in. door head, crossing in front of the door: clears the doorway, not flagged.
+    const overhead = routes.along(ctx, { id: "door-clearance-overhead", level, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system,
+      height: ft(8.5), points: [at(2, 24), at(10, 24)] });
+    // A utility sink 4 ft along the wall from the door's edge: outside both landings, not flagged.
+    const beside = equipment.place(ctx, { id: "door-clearance-sink", level, type: "builtin:plumbing-mop-sink@1", at: at(11, 18), mark: "DC-MS1" });
+
+    // The check on what this script drew, then the same check under the IBC landing depth.
+    const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
+    // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
+    const ibc = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5", scope: "touched" });
+    const deeper = checks.clashes(ctx, { onlyRules: RULES, scope: "touched", ruleParams: Object.fromEntries(RULES.map((id) => [id, { landing_depth_in: 60 }])) });
+    const stackIds = new Set([stack.segment(1), stack.segment(2)]);
+    const onStack = found.filter((f) => f.elementIds.some((id) => stackIds.has(id)));
+    if (onStack.length === 0 || !onStack.every((f) => f.elementIds.includes(door) && f.severity === "error")) {
+      throw new Error(`Expected the stack in front of exterior door DC-1 to be an error; got ${JSON.stringify(found.map((f) => f.message))}`);
+    }
+    if (found.some((f) => f.elementIds.includes(overhead.segment(1)) || f.elementIds.includes(beside.id))) {
+      throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
+    }
+
+    // Doors in a linked architectural model, when one is attached: every element in their landings, model-wide.
+    const linkedDoors = ctx.model.linkedOpenings({ levelId: ctx.model.levels().find((l) => l.name === "Level 1")?.id, kind: "door" });
+    const linked = linkedDoors.length > 0 ? checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 50 }).filter((f) => (f.linked?.length ?? 0) > 0) : [];
+
+    const rules = checks.rules(ctx, { ids: RULES });
+    ctx.report("Door clearance", {
+      rules: rules.map((r) => ({ id: r.id, severity: r.severity })),
+      parameters: rules[0]?.parameters.map((p) => ({ name: p.name, value: p.value, default: p.default })),
+      findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
+      ibc: ibc.map((f) => f.message),
+      landing60in: deeper.map((f) => f.message),
+      linkedDoors: linkedDoors.length,
+      linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
+    });
+    ctx.note({ publicNote: "Check a drain stack, an overhead pipe and a sink against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack; overhead pipe and sink clear`);
   },
 });
 ```
@@ -758,6 +921,92 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Draw one precast parking bay from the precast catalogue and price its concrete." });
     ctx.label("Precast parking bay: columns, L-beam, inverted tee, double tees and spandrels");
+  },
+});
+```
+
+## Beam concrete volume
+
+Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.
+
+Run it: `npm run example -- beam-concrete-volume`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-concrete-volume.ts`](../../packages/bim-script/examples/beam-concrete-volume.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Concrete volume of beams drawn as plain beams, read from a schedule.
+ *
+ * A construction set often draws its concrete framing as plain beams: a
+ * cast-in-place girder or beam with a width and depth, or a precast inverted
+ * tee drawn as the box around it with a type that names its section. This
+ * script draws four such beams and one sketched beam with no size yet, then
+ * puts a beam concrete schedule (`qto.volume` on `struct.beam`, in cubic
+ * yards, with a grand total) in the model and reads it back:
+ *
+ * - CIP-G1, CIP-G2: 18 x 30 in. cast-in-place girders, 30 ft. Width x depth
+ *   x plan length: 18 x 30 x 360 / 46,656 = 4.17 yd3 each.
+ * - CIP-B1: a 14 x 24 in. beam framing between them, 24 ft: 2.07 yd3.
+ * - CIP-IT1: an IT42/24 inverted tee drawn as a plain 32 x 42 in. box that
+ *   names its section. The takeoff uses the catalogue's section area, 1,152
+ *   in2 (24 x 42 web + two 6 x 12 ledges), not the 1,344 in2 box: 10.67 yd3
+ *   over 36 ft, where the box would say 12.44.
+ * - CIP-X1: no size and no section. Its length is measured, its volume is
+ *   left blank: an unsized beam is no quantity to price.
+ *
+ * The MEASURED FROM column says, per row, which basis gave the number.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- beam-concrete-volume`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the precast parking bay example.
+const X0 = 820;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const M3_PER_YD3 = 0.764554857984;
+const SCHEDULE = "Beam Concrete Takeoff";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "view", "element_type", "opening", "room"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // Cast-in-place girders and a beam: a stated width and depth, no catalogue section.
+    building.beam(ctx, { level: l2, from: at(0, 0), to: at(30, 0), width: inch(18), depth: inch(30), material: "architecture.concrete_slab", mark: "CIP-G1" });
+    building.beam(ctx, { level: l2, from: at(0, 24), to: at(30, 24), width: inch(18), depth: inch(30), material: "architecture.concrete_slab", mark: "CIP-G2" });
+    building.beam(ctx, { level: l2, from: at(15, 0), to: at(15, 24), width: inch(14), depth: inch(24), material: "architecture.concrete_slab", mark: "CIP-B1" });
+    // A precast inverted tee drawn as a plain beam: the 32 x 42 in. box around it, and the section it names.
+    building.beam(ctx, { level: l2, from: at(0, 40), to: at(36, 40), width: inch(32), depth: inch(42), values: { "struct.section": "IT42/24" }, mark: "CIP-IT1" });
+    // Sketched, not sized yet.
+    building.beam(ctx, { level: l2, from: at(0, 50), to: at(20, 50), mark: "CIP-X1" });
+
+    documents.schedule(ctx, {
+      name: SCHEDULE,
+      classes: ["struct.beam"],
+      columns: [
+        "mark",
+        { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH", unit: "ft" },
+        { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", unit: "yd3", total: true },
+        { id: "qto.measured_from", kind: "field", path: "qto.measured_from", heading: "MEASURED FROM" },
+      ],
+      filters: [{ path: "mark", op: "contains", value: "CIP-" }],
+      sort: ["mark"],
+      totals: true,
+    });
+
+    const read = documents.scheduleRows(ctx, SCHEDULE);
+    const yd3 = (m3: unknown) => (typeof m3 === "number" ? Math.round((m3 / M3_PER_YD3) * 100) / 100 : null);
+    ctx.report("Beam concrete takeoff", {
+      rows: read.rows.map((r) => ({ mark: r.cells["mark"], cubicYards: yd3(r.cells["qto.volume"]), measuredFrom: r.cells["qto.measured_from"] })),
+      totalCubicYards: yd3(read.totals["qto.volume"]),
+    });
+    ctx.note({ publicNote: "Draw plain concrete beams and read their concrete volume from a beam schedule." });
+    ctx.label("Beam concrete takeoff: cast-in-place beams, an inverted tee drawn as a plain beam, an unsized beam");
   },
 });
 ```
@@ -1040,6 +1289,182 @@ export default defineScript({
 });
 ```
 
+## Move stack with a multi-leg lateral
+
+Draws a four-storey 1 in. PVC condensate stack on a lateral that leaves a sloped drain on a combination wye, runs north, then east, then up into the stack, and moves the stack diagonally with plumbing.moveStack. Each leg that runs the way the stack moves stretches on its own slope, the wye stays, and the vertical piece at the foot takes up the height.
+
+Run it: `npm run example -- move-stack-legs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/move-stack-legs.ts`](../../packages/bim-script/examples/move-stack-legs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Move a condensate stack whose foot lateral has more than one leg.
+ *
+ * Stack A rises through four storeys from a lateral that leaves a sloped
+ * condensate drain on a combination wye, runs north, turns east, and turns up
+ * into the stack. `plumbing.moveStack` moves the stack in plan and the kernel
+ * re-fits the lateral: each leg that runs the way the stack moves stretches or
+ * shrinks on its own slope (north for a move north, east for a move east,
+ * both for a diagonal one), the other legs move square to themselves, the wye
+ * stays where it is on the drain, and the vertical piece at the foot takes up
+ * the change in height. A move that would shrink a leg shorter than its
+ * fittings need is refused, naming the leg: move less that way, or re-route.
+ *
+ * The script draws its own synthetic stack first (outside the building in the
+ * Showcase demo), so it runs on any model. To move a stack that is already in
+ * your model, keep only the `plumbing.moveStack` call and give `stack` one of
+ * its pipes' ids, or a named stack's number ("CD-1A").
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- move-stack-legs`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const SLOPE = { rise: units.in(0.25), per: units.ft(1) };
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "part", "mep_system", "vertical_run"] },
+  parameters: {
+    east: { type: "quantity", kind: "length", unit: "ft", label: "Move east", default: units.ft(1) },
+    north: { type: "quantity", kind: "length", unit: "ft", label: "Move north", default: units.ft(1) },
+  },
+  run(ctx, v) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(220000 + x * 304.8), y: units.mm(205000 + y * 304.8) });
+    const system = { id: ctx.id("move-stack-legs-condensate"), kind: "condensate" as const, name: "Move stack legs exercise" };
+    const pipe = (inches: number) => routes.pipe(units.in(inches), "pvc");
+    const base = { level, domain: "pipe" as const, system };
+    const lengthOf = (id: string) => {
+      const el = ctx.model.get(id);
+      const [a, b] = (["start", "end"] as const).map((k) => Reflect.get(el, k) as { x: number; y: number });
+      return Math.round(Math.hypot(b!.x - a!.x, b!.y - a!.y) * 1000) / 1000;
+    };
+
+    // The condensate drain runs east, 3 ft under the floor, falling 1/4 in. per foot.
+    const drain = routes.along(ctx, { ...base, id: "demo-move-stack-legs-drain", size: pipe(2), height: units.ft(-3), slope: SLOPE, flow: "with_points", points: [at(0, 0), at(30, 0)] });
+    // Stack A: 1 in. PVC from 2 ft under the floor up four storeys.
+    routes.along(ctx, { ...base, id: "demo-move-stack-legs-cd-1a", size: pipe(1), height: units.ft(-2), points: [at(16, 4), { ...at(16, 4), height: units.ft(44) }] });
+    // The lateral: off a combination wye on the drain, north 4 ft, east 6 ft, then up into the foot of the stack; each leg rises 1/4 in. per foot.
+    const lateral = routes.branch(ctx, {
+      ...base, id: "demo-move-stack-legs-lateral", trunk: drain.segment(1), size: pipe(1), slope: SLOPE,
+      points: [at(10, 0), at(10, 4), at(16, 4)], to: routes.atRunEnd("demo-move-stack-legs-cd-1a-s1", "start"),
+    });
+
+    const north = lateral.segment(1);
+    const east = lateral.segment(2);
+    const before = { north: lengthOf(north), east: lengthOf(east) };
+
+    // The redline: move the stack, named by its lowest piece.
+    const moved = plumbing.moveStack(ctx, { stack: "demo-move-stack-legs-cd-1a-s1", by: { x: v.east, y: v.north } });
+
+    ctx.report("Stack moved", {
+      verticalPieces: moved.segmentIds.length,
+      movedMm: moved.delta,
+      // Each leg that runs the way the stack moved got longer (or shorter) by that much; its slope is unchanged.
+      northLegChangeMm: Math.round((lengthOf(north) - before.north) * 1000) / 1000,
+      eastLegChangeMm: Math.round((lengthOf(east) - before.east) * 1000) / 1000,
+    });
+    ctx.note({ publicNote: "Move a synthetic condensate stack whose foot lateral runs north, then east, off a sloped drain." });
+    ctx.label("Move the stack and stretch the legs of its lateral");
+  },
+});
+```
+
+## Cap an open duct riser end
+
+Draws three 8"x8" outside air risers, each with an 8"x3" tap 3 ft up and an open foot below it. Caps riser A's foot where it is with routes.capEnd; trims riser B's dead leg back to the tap's end clearance and caps it there (routes.trimExtend with toFitting and closeWith "cap"); trims riser C's leg to a chosen height and caps it in the same step (toHeight with cap: true). checks.openEnds then lists none of the three feet.
+
+Run it: `npm run example -- cap-open-duct-riser`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cap-open-duct-riser.ts`](../../packages/bim-script/examples/cap-open-duct-riser.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cap a duct riser's open end in place, and cap a dead leg at its tap's
+ * end clearance (#1345).
+ *
+ * Three 8"x8" outside air risers each feed a side branch through a straight
+ * 8"x3" tap 3 ft up. Each riser's foot was left open below the tap when its
+ * branches were rerouted, so `checks.openEnds` lists it.
+ *
+ * - Riser A: `routes.capEnd` caps the open foot where it is. Nothing moves:
+ *   the riser keeps its length and its tap. The system's cap fitting
+ *   (duct.cap.flat) closes the end.
+ * - Riser B: `routes.trimExtend` with `mode: "axis"`, `toFitting` (the tap)
+ *   and `closeWith: "cap"` shortens the dead leg as far as the tap allows.
+ *   That is the tap's end clearance (Model settings › tap end clearance,
+ *   0'-11 13/16" by default) or just past the tap's body, whichever is
+ *   further. The cap goes there.
+ * - Riser C: `routes.trimExtend` with `toHeight` and `cap: true` shortens the
+ *   leg to a height you choose and caps it in the same step. A height inside
+ *   the tap's clearance is refused, and the refusal says how far to stop.
+ *
+ * After the edits `checks.openEnds` lists none of the three feet. Each edit
+ * is one undo step.
+ *
+ * The script draws its own synthetic risers first, outside the building in
+ * the Showcase demo, so it runs on any model. To cap a riser already in
+ * your model, keep only the `routes.capEnd` / `routes.trimExtend` calls. Give
+ * them the riser piece's id, and the tap's id for `toFitting`.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- cap-open-duct-riser`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    footC: { type: "quantity", kind: "length", unit: "ft", label: "Riser C: height to trim its foot to (at least 0'-11 13/16\" below the 3 ft tap)", default: ft(2) },
+  },
+  run(ctx, v) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(400000 + x * 304.8), y: units.mm(250000 + y * 304.8) });
+    const oa = { id: ctx.id("oa-riser-demo"), kind: "outside_air" as const, name: "Outside air (riser cap demo)" };
+    const base = { level, domain: "duct" as const, system: oa };
+
+    /** An 8"x8" riser drawn top-down from 11 ft to an open foot at 1 ft, with an 8"x3" tap 3 ft up feeding a branch east. */
+    const riser = (name: string, x: number) => {
+      const r = routes.along(ctx, { ...base, id: `demo-oa-${name}`, size: routes.rect(inch(8), inch(8)), height: ft(11), points: [{ ...at(x, 0), height: ft(11) }, { ...at(x, 0), height: ft(1) }] });
+      routes.branch(ctx, { ...base, id: `demo-oa-${name}-tap`, trunk: r.segment(1), size: routes.rect(inch(8), inch(3)), height: ft(3), points: [at(x, 0), at(x + 6, 0)], capEnd: true });
+      const piece = r.segment(1);
+      const tap = (Reflect.get(ctx.model.get(piece), "branches") as readonly string[])[0];
+      if (!tap) throw new Error(`Riser ${name} has no tap.`);
+      return { piece, tap };
+    };
+    const a = riser("a", 0);
+    const b = riser("b", 10);
+    const c = riser("c", 20);
+    const pieces = [a.piece, b.piece, c.piece];
+    const openFeet = () => checks.openEnds(ctx, { ids: pieces }).runEnds.filter((e) => Reflect.get(ctx.model.get(e.elementId), "kind") === "run_segment" && footPort(e.elementId) === e.port).length;
+    const footPort = (id: string) => {
+      const seg = ctx.model.get(id) as unknown as { start: { z: number }; end: { z: number } };
+      return seg.start.z < seg.end.z ? "start" : "end";
+    };
+    const before = openFeet();
+
+    // A: cap the open foot where it is.
+    routes.capEnd(ctx, { at: routes.atRunEnd(a.piece, "bottom"), id: "demo-oa-a-cap" });
+    // B: trim the dead leg back to the tap's end clearance and cap it there.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: b.piece, end: "bottom", toFitting: b.tap, closeWith: "cap", id: "demo-oa-b-trim" });
+    // C: trim the dead leg to a chosen height and cap it in the same step.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: c.piece, end: "bottom", toHeight: v.footC, cap: true, id: "demo-oa-c-trim" });
+
+    const after = openFeet();
+    const footOf = (piece: string) => Math.round((Reflect.get(ctx.model.get(piece), footPort(piece)) as { z: number }).z);
+    ctx.report("capped", { openFeetBefore: before, openFeetAfter: after, footMm: { a: footOf(a.piece), b: footOf(b.piece), c: footOf(c.piece) } });
+    ctx.note({ publicNote: "Cap three open duct riser feet: one in place, one at its tap's end clearance, one at a chosen height." });
+    ctx.label(`Capped ${before - after} open riser feet: A in place, B at its tap's end clearance, C at the height given`);
+  },
+});
+```
+
 ## Vent dead leg trim
 
 Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
@@ -1119,6 +1544,83 @@ export default defineScript({
 
     ctx.note({ publicNote: "Trim capped vent dead legs back to their header tees (a reducer goes on a smaller header) and raise the VTR above the roof." });
     ctx.label("Trim the VTRs' dead legs back to their header tees (now elbows; a 3x2 reducer on the 2 in. header) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
+## Vent header slope
+
+Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).
+
+Run it: `npm run example -- vent-header-slope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-header-slope.ts`](../../packages/bim-script/examples/vent-header-slope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Grade horizontal dry vents back to their stack.
+ *
+ * A vent has to be "graded and connected so as to drain back to the drainage
+ * pipe by gravity" (IPC 2021 905.2), so a horizontal vent header falls toward
+ * the stack it joins. Two ways to get there:
+ *
+ * 1. A new header: `routes.branch` (or `routes.along`) on the vent system
+ *    with `slope`. A branch falls into the stack it leaves; a run on its own
+ *    falls the way `flow` says. With no slope a vent stays level.
+ * 2. A header already drawn level: `routes.slope` grades it in place. List
+ *    its straight pieces in drain order (the one at the stack first). The
+ *    stack end holds, the far end rises, and the vent riser hanging off the
+ *    far end stretches. `keep: "upstream"` drops the stack end instead.
+ *
+ * Not `drag_run` with `grip`: that moves one end of a piece together with
+ * everything joined at that end (how a rise is made taller), so a header
+ * held at both ends refuses it.
+ *
+ * The script draws its own synthetic stack and headers first (outside the
+ * building in the Showcase demo), so it runs on any model. To grade a header
+ * already in your model, keep only the `routes.slope` call and list its
+ * pieces' ids.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-header-slope`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    fall: { type: "quantity", kind: "length", unit: "in", label: "Fall per foot of header (1/8 in. per ft)", default: units.in(0.125) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the stack and move the header tees.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic vent system.
+    const at = (x: number, y: number) => ({ x: units.mm(260000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("graded-vent"), kind: "vent" as const, name: "Graded vent header exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(2), "pvc") };
+    const slope = { rise: v.fall, per: units.ft(1) };
+
+    // A 3 in. vent stack from 2 ft to 14 ft.
+    const stack = routes.along(ctx, { ...base, id: "demo-graded-stack", size: routes.pipe(units.in(3), "pvc"), height: units.ft(2), points: [at(0, 0), { ...at(0, 0), height: units.ft(14) }] });
+
+    // 1. A new header routed graded: it leaves the stack at 10 ft and rises 1/8 in. per ft away from it.
+    routes.branch(ctx, { ...base, id: "demo-graded-new", trunk: stack.segment(1), height: units.ft(10), slope, points: [at(0, 0), at(14, 0)] });
+
+    // 2. A header drawn level at 11 ft (as found), turning once, then down to a lavatory's vent riser at 5 ft.
+    const level11 = routes.branch(ctx, {
+      ...base,
+      id: "demo-graded-old",
+      trunk: stack.segment(1),
+      height: units.ft(11),
+      points: [at(0, 0), at(0, -10), at(8, -10), { ...at(8, -10), height: units.ft(5) }],
+    });
+    // Grade it in place, in drain order: the piece at the stack first. The riser (piece 3) stretches.
+    routes.slope(ctx, { segments: [level11.segment(1), level11.segment(2)], slope });
+
+    ctx.note({ publicNote: "Grade horizontal vent headers to drain back to the stack (IPC 905.2): one routed with a slope, one re-graded in place." });
+    ctx.label("Grade two vent headers back to their stack at 1/8 in. per ft: one routed sloped, one re-graded in place");
   },
 });
 ```
@@ -1210,6 +1712,80 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Route a riser through a beam datum and tap a branch just above it; the riser is cut only at building stories." });
     ctx.label("Tap a branch just above a beam datum on a riser");
+  },
+});
+```
+
+## Stack schedule
+
+A stack schedule on mep.pipe: system, level range, floors, DFU and WSFU, combined by system and level range, with a DFU total that counts each stack once (a stack drawn in 5 pieces reads its own DFU, not 5 times it). Floors and level ranges count building stories only, so the L1 Ceiling and Roof datums are not floors. Reads the whole model, as the stack fields need; a narrower reads is refused with the kinds to add.
+
+Run it: `npm run example -- stack-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stack-schedule.ts`](../../packages/bim-script/examples/stack-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A stack schedule that reads what the sheet prints (#1289, #1290, #1291).
+ *
+ * Lists every drainage stack and water riser with the stories it spans, its
+ * floor count and its fixture units, combined by system and level range, with
+ * a DFU total.
+ *
+ * - Every piece of a stack carries the stack's own DFU, so a combined row and
+ *   the total count each stack once: a stack drawn in 5 pieces reads 21 DFU,
+ *   not 105.
+ * - Floors and level ranges count building stories only: a datum level the
+ *   stack passes ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is not a floor.
+ * - `documents.scheduleRows` reads the schedule through the same engine the
+ *   sheet prints with. It needs every kind the stack fields walk (pipes,
+ *   fittings, fixtures, load points, levels…), so this script reads the whole
+ *   model; a narrower `reads` is refused with the kinds to add, never answered
+ *   with a smaller number than the sheet's.
+ *
+ * On Showcase it lists the G-026 stacks; on a new model the schedule is empty.
+ * Run it: `npm run example -- stack-schedule --showcase`.
+ */
+import { building, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add a stack DFU schedule that totals each stack once over building stories." });
+    const schedule = documents.schedule(ctx, {
+      id: "sched-stack-dfu",
+      name: "Stack DFU Schedule",
+      classes: ["mep.pipe"],
+      columns: ["system", "stack.level_range", "stack.floors", "stack.dfu", "stack.wsfu"],
+      filters: [
+        { path: "stack.level_range", op: "present" },
+        // Match G-026. The three stacks on P-111 are a separate worked example.
+        { path: "group_id", op: "not_equals", value: "group-p109-vent-header" },
+      ],
+      sort: ["system", "stack.level_range"],
+      groups: [
+        { path: "system", header: false, footer: false },
+        { path: "stack.level_range", header: false, footer: false },
+      ],
+      itemize: false,
+      // A total on every column that adds: DFU and WSFU, once per stack.
+      totals: true,
+    });
+    const read = documents.scheduleRows(ctx, schedule, { units: "display" });
+    ctx.report("Stacks", read.rows.map((r) => ({
+      system: r.display.system,
+      levels: r.display.stack_level_range,
+      floors: r.display.stack_floors,
+      dfu: r.display.stack_dfu,
+      pieces: r.cells.count,
+    })));
+    ctx.report("DFU total, each stack once", read.displayTotals.stack_dfu ?? "");
+    // Which levels count as floors: a datum reads from its name, or from building.setBuildingStory.
+    ctx.report("Datum levels (not floors)", ctx.model.ofKind("level")
+      .filter((level) => !building.isBuildingStory(ctx, level.id))
+      .map((level) => level.name));
+    ctx.label("Stack DFU schedule: each stack once, building stories only");
   },
 });
 ```
@@ -3413,6 +3989,100 @@ export default defineScript({
 });
 ```
 
+## Merge one branch into another
+
+Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). Main is never a target: it only changes through proposeMerge.
+
+Run it: `npm run example -- branch-merge-into`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-merge-into.ts`](../../packages/bim-script/examples/branch-merge-into.ts).
+
+```ts
+/**
+ * Integrate trade branches on a shared branch before Main (#1339): start a
+ * branch from another branch, merge one branch into another, and pull the
+ * parent's changes into a branch.
+ *
+ * Step "inspect" (the default) reports the branches on this model with their
+ * parents. It changes nothing, so it also runs on a model server without
+ * branches.
+ *
+ * Step "fork" starts `name` from the `target` branch (`branches.create` with
+ * `from`). Step "merge" merges `source` into `target` (`branches.mergeInto`):
+ * the preview lists new, changed and removed records and any conflicts, a
+ * person approves it, and it lands as one revision on the target with the
+ * same element ids. Settle a conflict with `choose` (ours = target, theirs =
+ * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
+ * into the current branch (`branches.rebase`).
+ *
+ * Main is never a target: it only changes through `branches.proposeMerge`,
+ * reviewed by the engineer of record.
+ *
+ * On Showcase (`npm run demo`), sheet G-708 walks through merging
+ * "Plumbing (condensate interface)" into "Unified construction set".
+ *
+ * Read-only start: npm run example -- branch-merge-into
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Merge one hosted branch into another; Main only changes through the reviewed merge." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List branches and their parents" },
+        { value: "fork", label: "Start a branch from the target branch" },
+        { value: "merge", label: "Merge the source branch into the target branch" },
+        { value: "rebase", label: "Pull the parent's changes into the current branch" },
+      ],
+    },
+    source: { type: "text", label: "Source branch (id or exact name; blank: current)", default: "Plumbing (condensate interface)", maxLength: 80 },
+    target: { type: "text", label: "Target branch (id or exact name)", default: "Unified construction set", maxLength: 80 },
+    name: { type: "text", label: "New branch name (fork)", default: "Mechanical (condensate interface)", maxLength: 80 },
+    conflictId: { type: "text", label: "Conflicting element id to settle (optional)", default: "", maxLength: 200 },
+    choose: {
+      type: "choice", label: "Settle it with", default: "theirs",
+      choices: [
+        { value: "theirs", label: "The source's value" },
+        { value: "ours", label: "The target's value" },
+      ],
+    },
+  },
+  run(ctx, { step, source, target, name, conflictId, choose }) {
+    const all = branches.list(ctx);
+    const nameOf = (id: string | null | undefined) => (id ? (all.find((b) => b.id === id)?.name ?? id) : "Main");
+    if (step === "fork") {
+      branches.create(ctx, { name, from: target });
+      ctx.label(`Start "${name.trim()}" from "${target.trim()}"`);
+      return;
+    }
+    if (step === "merge") {
+      if (target.trim().toLowerCase() === "main") throw new Error("Main only changes through branches.proposeMerge; pick a branch as the target.");
+      branches.mergeInto(ctx, {
+        target,
+        ...(source.trim() ? { source } : {}),
+        summary: "Integrate before Main",
+        ...(conflictId.trim() ? { resolutions: [{ elementId: conflictId.trim(), choose: choose === "ours" ? "ours" : "theirs" }] } : {}),
+      });
+      ctx.label(`Merge "${source.trim() || "current branch"}" into "${target.trim()}"`);
+      return;
+    }
+    if (step === "rebase") {
+      branches.rebase(ctx, { summary: "Pick up the parent's latest changes" });
+      ctx.label("Rebase this branch onto its parent");
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect, fork, merge or rebase.");
+    ctx.report("Branches", {
+      current: branches.current(ctx),
+      branches: all.map((b) => ({ id: b.id, name: b.name, state: b.state, parent: nameOf(b.parentId), baseRevision: b.baseRevision })),
+      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : 'Run again with step "merge" to merge source into target.',
+    });
+  },
+});
+```
+
 ## Grouped lengths
 
 Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.
@@ -4175,6 +4845,11 @@ export default defineScript({
     // The panel names the profile as its own, with the reason. A read that asks for no method now follows the panel,
     // and the schedule prints "Set on LP-1: <reason>". Without a reason the profile is not used and the schedule says so.
     electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
+    // Review the same subtotal without selecting a device or feeder.
+    const inventory = ctx.read<{ sizingA: number | null; demand: { demandVa: number; minimumDeviceA: number | null; sizingHold?: { code: string } } }>(
+      "electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: { ...LAB_BENCHES, id: "example.review", inventoryOnly: true } },
+    );
+    ctx.report("Inventory only", { subtotalVa: inventory.demand.demandVa, sizingA: inventory.sizingA, deviceA: inventory.demand.minimumDeviceA, hold: inventory.demand.sizingHold });
     const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
 
     // The load classes a profile line can name: the eight the standard method has a row for, and any an add-on
@@ -4185,6 +4860,72 @@ export default defineScript({
     const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });
     ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel), loadClasses: classes.map((c) => `${c.id}: ${c.label}`) });
     ctx.label(`LP-1 ${Math.round(standard.connectedVa)} VA connected: ${Math.round(standard.demand.demandVa)} VA standard, ${Math.round(derived.demand.demandVa)} VA lab benches, ${Math.round(byArea.demand.demandVa)} VA by area`);
+  },
+});
+```
+
+## Dual-rated (208/230 V) equipment
+
+A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.
+
+Run it: `npm run example -- dual-rated-voltage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dual-rated-voltage.ts`](../../packages/bim-script/examples/dual-rated-voltage.ts).
+
+```ts
+/**
+ * Dual-rated voltage: a 208/230 V air handler on a 120/208 V unit panel.
+ *
+ * Most residential split systems, air handlers and heat pumps are rated
+ * 208/230 V: they run on a 208 V or a 240 V system. Their power connector
+ * lists both ratings, `voltage: [208, 230]`, so a 120/208 V single-phase
+ * panel can serve them (a 230 V-only unit is refused there). The load is
+ * read at the voltage the panel supplies: the nameplate MCA of 20 A is
+ * 20 A x 208 V = 4,160 VA on this panel, so the circuit carries 20 A, not
+ * 20 x 230 / 208. Tags and schedules print "208/230 V 1PH".
+ *
+ * The MCA and MOCP are made up for the example, not taken from a catalog.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- dual-rated-voltage`.
+ */
+import { defineScript, units, building, equipment, parts } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const NEC = "2023";
+
+interface Loads {
+  readonly connectedVa: number;
+  readonly links: readonly { readonly linkId: string; readonly members: readonly { readonly name: string; readonly va: number; readonly from: string }[] }[];
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A dwelling unit's 120/208 V single-phase, 3-wire panel (fed from a 208Y/120 V building service).
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 0), mark: "LP-1A" });
+
+    // The air handler's part type: one 2-pole power connector rated at both voltages.
+    const ah = parts.part("Air handler", { type: "2 ton, 208/230 V", category: "mechanical_equipment" });
+    ah.box({ length: units.in(21), width: units.in(21), height: units.in(45) });
+    ah.param("mca", { label: "MCA", value: 20, unit: "a" });
+    ah.param("mocp", { label: "MOCP", value: 30, unit: "a" });
+    ah.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: [208, 230], poles: 2, role: "load" });
+    ctx.edit({ type: "save_part_types", label: "Air handler, 208/230 V", types: [{ typeId: "example.air-handler.208-230", definition: ah.build() }] });
+    const unit = equipment.place(ctx, { level, type: "example.air-handler.208-230", at: at(10, 4), mark: "1A-AH" });
+
+    // Circuit it from the 120/208 V panel: two poles, breaker at the nameplate MOCP.
+    ctx.edit({ type: "create_service_link", linkId: "ckt-1a-ah", sourceId: panel.id, members: [{ elementId: unit.id, connector: "power" }], electrical: { ratingA: 30 } });
+
+    // Its load on the panel: MCA x the 208 V the panel supplies.
+    const loads = ctx.read<Loads>("electrical.loads", { panel: "LP-1A", nec_edition: NEC });
+    const member = loads.links.find((l) => l.linkId === "ckt-1a-ah")?.members[0];
+    const va = member?.va ?? 0;
+    ctx.report("1A-AH on LP-1A", { va: Math.round(va), amps: Math.round((va / 208) * 10) / 10, from: member?.from ?? "none" });
+    ctx.label(`1A-AH (208/230 V) on LP-1A (120/208 V): ${Math.round(va)} VA, ${Math.round((va / 208) * 10) / 10} A`);
   },
 });
 ```
@@ -4224,6 +4965,78 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@2" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Swap terminal neck size
+
+A kitchen exhaust grille E2 with a 4"x4" inlet on a 4"x4" branch, swapped for the 50 CFM grille whose inlet is 6"x4". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.
+
+Run it: `npm run example -- swap-terminal-neck-size`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/swap-terminal-neck-size.ts`](../../packages/bim-script/examples/swap-terminal-neck-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Swap a terminal for a different neck size, with its branch, in one edit.
+ *
+ * A kitchen exhaust grille E2 (4"x4" inlet) sits at the end of a 4"x4"
+ * branch. To balance the ERV it is swapped for the 50 CFM grille of the same
+ * family, whose inlet is 6"x4". Retyping the grille alone is refused (its new
+ * inlet doesn't fit the 4"x4" branch), and resizing the branch alone leaves
+ * the grille behind a transition. `routes.resize` with `retypeEnd` does both
+ * at once: the branch becomes 6"x4", E2 takes the new type with its place,
+ * mark and connection, and no transition is placed. One edit, one undo step.
+ *
+ * Run it: `npm run example -- swap-terminal-neck-size`.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** A 12x12 ceiling exhaust grille with a rectangular inlet `width` x 4 in. */
+function grille(width: number, cfm: number) {
+  const part = parts.part("Exhaust grille, ceiling", { type: `12x12, ${width}"x4" inlet, ${cfm} CFM`, category: "air_terminal" });
+  part.box({ length: inch(12), width: inch(12), height: inch(2) });
+  part.connector("top", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "rect", width: inch(width), height: inch(4) });
+  return part.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Swap a kitchen exhaust grille for the next neck size up and resize its branch in the same edit." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({ type: "save_part_types", label: "Kitchen exhaust grilles", types: [
+      { typeId: "example.eg-4x4", definition: grille(4, 25) },
+      { typeId: "example.eg-6x4", definition: grille(6, 50) },
+    ] });
+
+    // A 4"x4" exhaust branch at 10 ft ending on grille E2 in the ceiling at 9 ft.
+    const e2 = equipment.place(ctx, { level, type: "example.eg-4x4", at: at(14, 6), height: ft(9), mark: "E2" });
+    const branch = routes.along(ctx, {
+      id: "ea-e2",
+      level,
+      domain: "duct",
+      size: routes.rect(inch(4), inch(4)),
+      system: { id: "ea-erv", kind: "exhaust_air", name: "ERV exhaust" },
+      height: ft(10),
+      points: [at(0, 0), at(14, 0)],
+      to: e2.connector("inlet"),
+    });
+    // Over the grille the branch turns down to its inlet: three straight pieces, two elbows.
+    const segments = [1, 2, 3].map((n) => branch.segment(n));
+
+    // The swap: the branch takes 6"x4" and E2 takes the 6"x4" grille, in one edit.
+    routes.resize(ctx, { segments, size: routes.rect(inch(6), inch(4)), retypeEnd: { part: e2.id, type: "example.eg-6x4" } });
+
+    const swapped = ctx.model.find(e2.id);
+    ctx.report("swap", { part: e2.id, type: swapped?.kind === "part" ? swapped.typeId : null, segments });
+    ctx.label("E2 swapped for the 50 CFM 6\"x4\" grille; its branch is 6\"x4\" with no transition");
   },
 });
 ```
@@ -4403,6 +5216,72 @@ export default defineScript({
       effectivePhase: el ? el.phaseCreated ?? "phase-new" : null,
       activeGroup: active?.activeGroupId ?? "grp-general",
       activePhase: active?.activePhaseId ?? "phase-new",
+    });
+  },
+});
+```
+
+## Undo your own saved revision
+
+On Showcase E-001, save a change (delete the isolated review wall), then undo your own saved revision from a script: the preview restores the wall with its original id and approval lands one undo step. Another person's revision, or one someone changed since, is refused.
+
+Run it: `npm run example -- undo-own-revision --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/undo-own-revision.ts`](../../packages/bim-script/examples/undo-own-revision.ts).
+
+```ts
+/**
+ * Save a change, then undo your own saved revision from a script (#1335).
+ *
+ * Use a disposable Showcase. "inspect" (the default) reads the review wall on
+ * sheet E-001 and your saved revisions and saves nothing. Run "save" to
+ * delete the wall and approve it. Then run "undo" (revision 0 takes back your
+ * newest save that still stands, or name one): the preview lists the wall
+ * restored with its original id, and approving lands one undo step. Only your
+ * own revisions can be undone; the undo is refused when anyone has changed
+ * the same elements since. An undo is the only edit in its script.
+ *
+ * Read-only start: npm run example -- undo-own-revision --showcase
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+const wall = "group-review-already";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["group-review-already", "sheet-e001"], undo: true },
+  notes: { publicNote: "Save a change to a synthetic Showcase wall, then undo the agent's own saved revision." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Read the wall and your saved revisions" },
+        { value: "save", label: "Save a change: delete the isolated review wall" },
+        { value: "undo", label: "Undo your own saved revision" },
+      ],
+    },
+    revision: { type: "number", label: "Revision to undo (0: your newest that still stands)", integer: true, min: 0, default: 0 },
+  },
+  run(ctx, { step, revision }) {
+    if (ctx.model.find("sheet-e001")?.kind !== "sheet") {
+      if (step !== "inspect") throw new Error("Use a disposable copy of the Showcase model.");
+      ctx.report("Exercise needs Showcase", "Open a disposable Showcase copy and start with sheet E-001.");
+      return;
+    }
+    const present = ctx.model.find(wall)?.kind === "wall";
+    if (step === "save") {
+      if (!present) throw new Error("The review wall is already gone; run the undo step first.");
+      ctx.edit({ type: "delete_elements", ids: [wall], policy: "refuse" });
+      ctx.label("Delete the isolated Showcase review wall");
+      return;
+    }
+    if (step === "undo") {
+      const undone = branches.undo(ctx, revision > 0 ? { revision } : undefined);
+      ctx.label(`Undo Rev ${undone}`);
+      return;
+    }
+    ctx.report("Undo exercise", {
+      revision: ctx.model.revision,
+      wallPresent: present,
+      mine: branches.ownRevisions(ctx).slice(0, 5),
     });
   },
 });
@@ -6592,6 +7471,142 @@ export default defineScript({
 });
 ```
 
+## Vent header joining three stacks
+
+Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.
+
+Run it: `npm run example -- vent-header-stacks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-header-stacks.ts`](../../packages/bim-script/examples/vent-header-stacks.ts).
+
+```ts
+/**
+ * Three bath stacks whose stack vents join one vent header to a single roof
+ * terminal, sized by the plumbing code (VPC / IPC 2021):
+ *
+ * - 906.1: each stack vent is sized from Table 906.1 on the DFU connected to
+ *   its stack (the total at the stack's base, the number
+ *   `plumbing.manageStack` lists, not just the fixtures above the vent
+ *   connection) and its developed length from the vent connection to the open
+ *   air (note a). Never less than half the stack, never under 1-1/4 in.
+ * - 904.5: the header, where the stack vents join and run to the open air at
+ *   one point, is sized per 906.1 on the sum of the DFU of every stack
+ *   connected and the longest developed length from the base of the most
+ *   distant stack to the terminal, as a direct extension of one stack.
+ *
+ * `plumbing.sizeSystem` says what each vent pipe is sized as (`ventKind`:
+ * stack_vent, vent_stack, vent_header, or a 906.2 individual, branch or
+ * relief vent) and the DFU and developed length it read. It only proposes
+ * here (`apply` is off), and it never offers a size below 906.1 / 906.2.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-header-stacks`.
+ */
+import { defineScript, units, routes, building, plumbing } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const pipe = (inches: number) => routes.pipe(inch(inches), "pvc");
+const MM_PER_FT = 304.8;
+
+/** A route's pieces in order: the kernel names them `<prefix>-s1`, `-s2`, … */
+function piecesOf(ctx: { readonly model: { find(id: string): { readonly kind: string } | null | undefined } }, run: { segment(n: number): string }): string[] {
+  const out: string[] = [];
+  for (let i = 1; i <= 64 && ctx.model.find(run.segment(i))?.kind === "run_segment"; i++) out.push(run.segment(i));
+  return out;
+}
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Size three stack vents and the vent header that joins them (VPC 906.1, 904.5)." },
+  reads: { levels: true, calc: ["plumbing.size_system"] },
+  parameters: {},
+  run(ctx) {
+    // Reuse the project's floors; only a fresh model needs example ones.
+    const levels = ctx.model.levels();
+    const first = levels.find((l) => l.name === "Level 1") ?? levels[0];
+    const ground = first?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const baseMm = first?.elevationMm ?? 0;
+    const floorsMm = [baseMm, baseMm + 10 * MM_PER_FT, baseMm + 20 * MM_PER_FT];
+    for (const [i, mm] of floorsMm.entries()) {
+      if (i > 0 && !levels.some((l) => Math.abs(l.elevationMm - mm) < 1)) building.level(ctx, { name: `Vent header demo ${i + 1}`, elevation: units.mm(mm) });
+    }
+    const topMm = floorsMm[2]! + 10 * MM_PER_FT; // the stacks' tops, at the roof framing
+    const x0 = 0;
+    const y0 = 0;
+
+    const sanitary = { id: ctx.id("san-hdr"), kind: "sanitary", name: "Sanitary, bath stacks" } as const;
+    const vent = { id: ctx.id("vent-hdr"), kind: "vent", name: "Vent, bath stacks" } as const;
+
+    // One bath group per floor on each stack: 5 DFU (IPC Table 709.1 bathroom group, 1.6 gpf closet), 3 in. waste.
+    const template = building.loadTemplate(ctx, {
+      key: ctx.id("SAN-BATH-HDR"),
+      name: "Bath group",
+      description: "Water closet, lavatory and tub: 5 DFU, 3 in. waste connection",
+      items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } }],
+    });
+
+    // The building drain under Level 1, falling west to the street; each stack rises from a wye on it.
+    const drain = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(4), system: sanitary, height: ft(-3), slope: { rise: inch(0.125), per: ft(1) }, flow: "against_points", points: [{ x: ft(x0 - 10), y: ft(y0) }, { x: ft(x0 + 32), y: ft(y0) }] });
+    // 1/8 in per ft is the code's least slope for 3 in. and larger: say so before laying 4 in. pipe at it.
+    plumbing.setSystemDesign(ctx, sanitary.id, { slopes: [{ maxNominalIn: 2.5, inPerFt: 0.25 }, { maxNominalIn: 12, inPerFt: 0.125 }] });
+    const stackXs = [0, 15, 30];
+    const stacks = stackXs.map((sx, i) => {
+      // A short lateral off the drain to the stack's foot, then the stack up to the roof framing.
+      const lateral = routes.branch(ctx, { level: ground, domain: "pipe", size: pipe(4), system: sanitary, trunk: drain.segment(1), slope: { rise: inch(0.125), per: ft(1) }, points: [{ x: ft(x0 + sx), y: ft(y0) }, { x: ft(x0 + sx), y: ft(y0 + 4) }] });
+      const riser = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(4), system: sanitary, from: routes.atRunEnd(piecesOf(ctx, lateral).at(-1) ?? lateral.segment(1), "end"), turnAtStart: true, points: [{ x: ft(x0 + sx), y: ft(y0 + 4), height: units.mm(topMm - baseMm) }] });
+      return { name: String.fromCharCode(65 + i), x: x0 + sx, y: y0 + 4, riser };
+    });
+
+    // A bath group's 3 in. branch 1 ft below each floor above the first, and one on the first floor.
+    const anchors: Array<{ hostId: string; mark: string }> = [];
+    for (const s of stacks) {
+      for (const [f, floorMm] of floorsMm.entries()) {
+        const heightMm = floorMm - baseMm + 4 * MM_PER_FT;
+        const piece = piecesOf(ctx, s.riser).find((id) => {
+          const seg = ctx.model.find(id);
+          if (seg?.kind !== "run_segment") return false;
+          const lo = Math.min(seg.start.z as number, seg.end.z as number);
+          const hi = Math.max(seg.start.z as number, seg.end.z as number);
+          return lo < heightMm && heightMm < hi && Math.abs((seg.start.x as number) - (seg.end.x as number)) < 1;
+        });
+        if (!piece) throw new Error(`No piece of stack ${s.name} at ${Math.round(heightMm / MM_PER_FT)} ft.`);
+        const branch = routes.branch(ctx, { level: ground, domain: "pipe", size: pipe(3), system: sanitary, trunk: piece, height: units.mm(heightMm), slope: { rise: inch(0.25), per: ft(1) }, points: [{ x: ft(s.x), y: ft(s.y) }, { x: ft(s.x + 6), y: ft(s.y) }] });
+        anchors.push({ hostId: branch.segment(1), mark: `${s.name}-${f + 1}01` });
+      }
+    }
+    building.placeTemplateLoads(ctx, { template: template.key, instances: anchors.map((a) => ({ anchor: { kind: "run_end", hostId: a.hostId, port: "end" }, service: "sanitary", mark: a.mark, note: "Bath group" })) });
+
+    // Name the stacks in the catalog (VH-1..3, clear of a project's own numbers); its DFU at the base is what 906.1 sizes each stack vent on.
+    plumbing.manageStack(ctx, { action: "name", stacks: stacks.map((s, i) => ({ pipeId: s.riser.segment(1), number: `VH-${i + 1}`, name: `Bath stack ${s.name}` })) });
+
+    // Stack vents: each stack carries on above its top as vent, drawn 1-1/2 in. (too small, on purpose).
+    // The middle one, B, rises to the single roof terminal; A and C stop under the header.
+    const ventIn = 1.5;
+    const topOf = (s: (typeof stacks)[number]) => piecesOf(ctx, s.riser).at(-1) ?? s.riser.segment(1);
+    const ventHeight = (feetAboveTop: number) => units.mm(topMm - baseMm + feetAboveTop * MM_PER_FT);
+    const [stackA, stackB, stackC] = stacks as [(typeof stacks)[number], (typeof stacks)[number], (typeof stacks)[number]];
+    const ventA = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(ventIn), system: vent, height: ventHeight(9), from: routes.atRunEnd(topOf(stackA), "end"), points: [{ x: ft(stackA.x), y: ft(stackA.y) }] });
+    const ventB = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(ventIn), system: vent, height: ventHeight(14), from: routes.atRunEnd(topOf(stackB), "end"), points: [{ x: ft(stackB.x), y: ft(stackB.y) }] });
+    const ventC = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(ventIn), system: vent, height: ventHeight(9), from: routes.atRunEnd(topOf(stackC), "end"), points: [{ x: ft(stackC.x), y: ft(stackC.y) }] });
+    // The header (904.5): off B's riser at 10 ft above the stacks, over to A's and C's stack vents.
+    for (const [s, v] of [[stackA, ventA], [stackC, ventC]] as const) {
+      routes.branch(ctx, { level: ground, domain: "pipe", size: pipe(ventIn), system: vent, trunk: ventB.segment(1), height: ventHeight(10), points: [{ x: ft(stackB.x), y: ft(stackB.y) }, { x: ft(s.x), y: ft(s.y) }], to: routes.atRunEnd(v.segment(1), "end") });
+    }
+
+    // Size the vent system. Proposes only; pass apply: true to write the sizes.
+    const sized = plumbing.sizeSystem(ctx, { system: vent.id, plumbingEdition: "2021" });
+    if (!sized.ok) throw new Error(sized.reason ?? "Vent sizing failed.");
+    const header = sized.proposals.filter((p) => p.ventKind === "vent_header");
+    const stackVents = sized.proposals.filter((p) => p.ventKind === "stack_vent");
+    ctx.report("Vent header joining three stacks", {
+      dfuVented: sized.totalLoad ?? null,
+      errors: sized.issues.filter((i) => i.severity === "error").map((i) => i.message),
+      vents: sized.proposals.map((p) => ({ pipe: p.segmentId, kind: p.ventKind, dfu: p.dfu, developedFt: p.developedLengthFt, stacks: p.stacks, drawn: p.currentLabel, needed: p.proposedLabel, change: p.change, governs: p.governs })),
+    });
+    ctx.label(`Vent header: ${stackVents.length} stack vent pipes and ${header.length} header pipe(s); header sized on ${header[0]?.dfu ?? "?"} DFU from ${header[0]?.stacks?.length ?? 0} stacks.`);
+  },
+});
+```
+
 ## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
@@ -7489,6 +8504,88 @@ export default defineScript({
 });
 ```
 
+## Precast bearing and member clashes
+
+Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
+
+Run it: `npm run example -- precast-bearing-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/precast-bearing-check.ts`](../../packages/bim-script/examples/precast-bearing-check.ts).
+
+```ts
+/**
+ * A precast bay: two inverted-tee girders on 34 x 34 in. columns, two 12 ft
+ * double tees on the girders' ledges and a 3 in. topping over them, plus a
+ * drop beam at the next column line. Check structure against structure
+ * (`types: ["structure"]`): member clashes and each beam end's bearing.
+ *
+ * DT-2 sits only 1 in. on each ledge and the drop beam runs through column
+ * C-5 at mid-span. The script reports both, seats DT-2 4 in., splits the drop
+ * beam at the column and checks again. DT-1's 4 in. seats, the girders on
+ * their columns and the topping over the tees are joints and stay quiet.
+ *
+ * Three rules answer: `struct.member_clash` and `struct.bearing_length`
+ * (errors: a short seat, an end short of its column) and
+ * `struct.beam_end_unsupported` (a warning under its own id: an end on
+ * nothing may be a cantilever, and accepting it never hides a seat error).
+ * The seat settings on `struct.bearing_length` govern both bearing rules.
+ *
+ * Run locally with `npm run example -- precast-bearing-check`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  parameters: {},
+  notes: { publicNote: "Check a precast bay's tee seats and member clashes, then seat DT-2 4 in. and split the drop beam at C-5." },
+  run(ctx) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const X = 600, Y = 0;
+    const at = (x: number, y: number) => ({ x: ft(X + x), y: ft(Y + y) });
+    const l1 = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "PC Level 2", elevation: ft(12) });
+    const l3 = building.level(ctx, { name: "PC Level 3", elevation: ft(23) });
+
+    const column = (mark: string, x: number, y: number, top = l2) =>
+      building.column(ctx, { level: l1, topLevel: top, at: at(x, y), width: inch(34), depth: inch(34), columnMaterial: "concrete", mark });
+    // An inverted tee drawn as its envelope: 24 in. over the ledges, 46 in. deep (a 34 in. tee on a 12 in. ledge).
+    const girder = (mark: string, y: number) =>
+      building.beam(ctx, { level: l2, from: at(0, y), to: at(30, y), width: inch(24), depth: inch(46), mark });
+    // A 12DT34 drawn as its envelope, spanning between the girders; `seat` is how far each end sits on a ledge.
+    const tee = (mark: string, x: number, seat: number) =>
+      building.beam(ctx, { level: l2, from: at(x, 1 - seat / 12), to: at(x, 39 + seat / 12), width: ft(12), depth: inch(34), mark });
+
+    const ids = [
+      column("C-1", 0, 0), column("C-2", 30, 0), column("C-3", 0, 40), column("C-4", 30, 40),
+      girder("IT-1", 0), girder("IT-2", 40),
+    ];
+    const dt1 = tee("DT-1", 10, 4);
+    let dt2 = tee("DT-2", 22, 1);
+    const topping = building.floor(ctx, { level: l2, thickness: inch(3), points: [at(4, 0), at(28, 0), at(28, 40), at(4, 40)] });
+    // A drop beam on the next line, run straight through column C-5, which continues to the level above.
+    ids.push(column("C-5", 60, 0, l3), column("C-6", 50, 0), column("C-7", 70, 0));
+    let drop = [building.beam(ctx, { level: l2, from: at(50, 0), to: at(70, 0), width: inch(16), depth: inch(24), mark: "B-1" })];
+    ids.push(dt1, topping);
+
+    const structure = () => checks.clashReport(ctx, { ids: [...ids, dt2, ...drop], types: ["structure"], detail: "full", maxFindings: 50 });
+    ctx.report("Before: structure against structure", structure());
+
+    // Seat DT-2 4 in. on each ledge, and frame the drop beam into C-5 from each side.
+    ctx.edit({ type: "delete_elements", ids: [dt2, ...drop], policy: "disconnect" });
+    dt2 = tee("DT-2", 22, 4);
+    drop = [
+      building.beam(ctx, { level: l2, from: at(50, 0), to: at(60, 0), width: inch(16), depth: inch(24), mark: "B-1A" }),
+      building.beam(ctx, { level: l2, from: at(60, 0), to: at(70, 0), width: inch(16), depth: inch(24), mark: "B-1B" }),
+    ];
+    ctx.report("After: structure against structure", structure());
+    ctx.report("The rules and their settings", checks.rules(ctx, { ids: ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"] })
+      .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`), ...(r.limits ? { limits: r.limits } : {}) })));
+    ctx.label("Check precast bearing and member clashes");
+  },
+});
+```
+
 ## Check clashes near new pipes
 
 Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.
@@ -7543,6 +8640,77 @@ export default defineScript({
       ctx.note({ publicNote: "Drew test pipes and checked only the clashes near the new ones." });
     }
     ctx.label("Check clashes near new pipes");
+  },
+});
+```
+
+## Pipe iso in the context of the building
+
+Fits a saved 3D view to three cold-water pipes (`fitElements`), looks from the south-east and renders it: the camera aims at the fitted box, the picture clips to it, and linked architectural IFC draws as halftone context. Pipes in the next bay and on the floor above stay out. `regionMm` on a render is paper mm, not model mm.
+
+Run it: `npm run example -- pipe-iso-in-context`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-iso-in-context.ts`](../../packages/bim-script/examples/pipe-iso-in-context.ts).
+
+```ts
+/**
+ * A coordination iso of a few pipes in the context of the building: fit a
+ * saved 3D view to the pipes, look from the south-east, and render it.
+ *
+ * The view's 3D crop box is fitted to the three cold-water pipes (grown out
+ * to the levels and grid lines around them), the camera aims at that box,
+ * and the picture is clipped to it: the far equipment run and the floor above
+ * stay out. On a model with a linked architectural IFC, the host draws the
+ * linked walls inside the box as halftone context (`linkedModels: false`
+ * leaves them out). `regionMm` on a render is in PAPER millimetres of the
+ * printed view, not model millimetres, so this script frames the pipes with
+ * the view's own fit instead.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- pipe-iso-in-context`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "wall", "grid"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    for (const level of [l1, l2]) {
+      building.walls(ctx, { level, points: [at(0, 0), at(80, 0), at(80, 40), at(0, 40)], closed: true, thickness: inch(8), height: ft(12) });
+    }
+    building.grid(ctx, { level: l1, label: "1", from: at(0, -5), to: at(0, 45) });
+    building.grid(ctx, { level: l1, label: "2", from: at(30, -5), to: at(30, 45) });
+    building.grid(ctx, { level: l1, label: "3", from: at(80, -5), to: at(80, 45) });
+
+    // The pipes the iso is about: a cold-water branch in the west bay, 9 ft up.
+    const branch = routes.along(ctx, {
+      level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(9),
+      system: { id: "iso-dcw", kind: "domestic_cold_water", name: "DCW" },
+      points: [at(4, 10), at(20, 10), at(20, 30), at(26, 30)],
+    });
+    // Unrelated work the picture must leave out: a pipe in the east bay and one on Level 2.
+    const east = routes.along(ctx, {
+      level: l1, domain: "pipe", size: routes.pipe(inch(2), "copper"), height: ft(9),
+      system: { id: "iso-dhw", kind: "domestic_hot_water", name: "DHW" },
+      points: [at(50, 10), at(75, 10)],
+    });
+    const above = routes.along(ctx, {
+      level: l2, domain: "pipe", size: routes.pipe(inch(2), "copper"), height: ft(9),
+      system: { id: "iso-dcw-2", kind: "domestic_cold_water", name: "DCW L2" },
+      points: [at(4, 20), at(26, 20)],
+    });
+
+    const pipes = [branch.segment(1), branch.segment(2), branch.segment(3)];
+    const iso = documents.view3d(ctx, { name: "DCW branch iso", fitElements: pipes, lookFrom: "south_east", projection: "orthographic", id: "iso-dcw-branch" });
+    documents.renderView(ctx, iso, { label: "DCW branch iso", maxPx: 1400 });
+
+    ctx.report("Iso", { view: iso, fitted: pipes, leftOut: [east.segment(1), above.segment(1)] });
+    ctx.note({ publicNote: "Coordination iso of the DCW branch, fitted to its pipes." });
+    ctx.label("DCW branch iso");
   },
 });
 ```
@@ -7678,6 +8846,108 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+## Stairs, guards and a parking garage against IBC limits
+
+A three-tier precast parking deck with a U-stair tower. Reports risers, guards, clear height and tier openness against IBC 2021, then sets a 98 in clear height for the project and checks again.
+
+Run it: `npm run example -- building-code-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/building-code-review.ts`](../../packages/bim-script/examples/building-code-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a small open parking garage and its stair tower against the building code
+ * (IBC 2021 1011 stairs, 1015 guards, 406 parking garages): every result is a fail,
+ * a pass with its measurement, or unverified when the model lacks what the check needs.
+ * Then the project raises the garage clear height to 8'-2" for a van-accessible route
+ * (ADA 2010 502.5) with checks.configureRules, and the same check reads the new limit.
+ * Run locally with `npm run example -- building-code-review`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Plan in feet, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(1000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+type Xy = readonly [number, number];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check a parking garage and its stairs against IBC 2021 1011, 1015 and 406");
+    ctx.note({ publicNote: "Add a sample garage and stairs to compare measured geometry with IBC 2021 limits. Set the project garage clearance to 98 in for the example van route." });
+    const p1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p2 = building.level(ctx, { name: "Garage P2", elevation: ft(10) });
+    const p3 = building.level(ctx, { name: "Garage P3", elevation: ft(20) });
+    const ids: string[] = [];
+    const keep = (id: string) => (ids.push(id), id);
+
+    // Three 60 ft x 40 ft decks. "parking" in the mark and use makes each a vehicle area.
+    const deck = (level: string, mark: string) => keep(building.floor(ctx, { level, points: rect(0, 0, 60, 40), thickness: inch(10), mark, occupancy: "parking_garage" }));
+    deck(p1, "PARKING DECK P1");
+    deck(p2, "PARKING DECK P2");
+    deck(p3, "PARKING ROOF P3");
+    // Inverted tees under P2: 28 in deep leaves 7'-8"; 40 in deep leaves 6'-8".
+    building.beam(ctx, { level: p2, from: at(20, 0), to: at(20, 40), width: inch(24), depth: inch(28), mark: "IT-1" });
+    building.beam(ctx, { level: p2, from: at(40, 0), to: at(40, 40), width: inch(24), depth: inch(40), mark: "IT-2" });
+
+    const wall = (level: string, from: Xy, to: Xy, height: number) =>
+      building.wall(ctx, { level, from: at(from[0], from[1]), to: at(to[0], to[1]), thickness: inch(8), height: inch(height) });
+    // Tier P1 is half below grade: full-height retaining walls east and west, 6'-4" walls north and south.
+    wall(p1, [0, 0], [0, 40], 110);
+    wall(p1, [60, 0], [60, 40], 110);
+    wall(p1, [0, 0], [60, 0], 76);
+    wall(p1, [0, 40], [60, 40], 76);
+    // Tier P2: 42 in spandrels all round.
+    const ring: readonly (readonly [Xy, Xy])[] = [[[0, 0], [60, 0]], [[60, 0], [60, 40]], [[60, 40], [0, 40]], [[0, 40], [0, 0]]];
+    for (const [a, b] of ring) wall(p2, a, b, 42);
+    // Roof P3: 42 in east and west, a 2'-0" parapet north, nothing modelled south.
+    wall(p3, [0, 0], [0, 40], 42);
+    wall(p3, [60, 0], [60, 40], 42);
+    wall(p3, [0, 40], [60, 40], 24);
+
+    // Stair tower against the east side: floors with an opening over the flights, and walls round it up to its roof.
+    // The floors stop at the walls' outer faces (8 in walls on lines 1 ft, 13 ft and 77.5 ft).
+    const tower = rect(60, 0.67, 77.83, 13.33);
+    keep(building.floor(ctx, { level: p1, points: tower, thickness: inch(8), mark: "STAIR 1 FLOOR" }));
+    for (const level of [p2, p3]) {
+      keep(building.floor(ctx, { level, points: tower, holes: [rect(64, 1.5, 77, 12)], thickness: inch(8), mark: "STAIR 1 FLOOR" }));
+    }
+    const towerWalls: readonly (readonly [Xy, Xy])[] = [[[60, 1], [77.83, 1]], [[77.5, 1], [77.5, 13]], [[77.83, 13], [60, 13]]];
+    for (const [a, b] of towerWalls) {
+      building.wall(ctx, { level: p1, from: at(a[0], a[1]), to: at(b[0], b[1]), thickness: inch(8), topLevel: p3, topOffset: ft(8) });
+    }
+    // U stairs, 5 ft wide with 11 in treads. P1 to P2: 18 risers of 6.67 in. P2 to P3: 16 risers of 7.5 in.
+    const stair = (level: string, topLevel: string, risers: number) => keep(building.stair(ctx, {
+      level, topLevel, risers, flight1Risers: risers / 2, form: "u_shape", turn: "left", width: ft(5),
+      from: at(64, 4), to: at(64 + ((risers / 2 - 1) * 11) / 12, 4),
+    }));
+    stair(p1, p2, 18);
+    stair(p2, p3, 16);
+
+    const review = () => checks.buildingCode(ctx, { ids, status: ["fail", "unverified"] });
+    const brief = (r: ReturnType<typeof review>) => ({
+      summary: r.summary,
+      items: r.items.map((i) => `${i.status.toUpperCase()} ${i.section} ${i.subject}: ${i.message}`),
+    });
+    const before = review();
+    ctx.report("Building code, as the IBC 2021 limits stand", brief(before));
+    ctx.report("Openness of each garage tier", checks.buildingCode(ctx, { ids, rules: ["architecture.garage_openness"] }).items
+      .map((i) => ({ tier: i.subject, status: i.status, ...i.values })));
+
+    // The project's van-accessible route needs 98 in (8'-2"): a project setting, kept with the model.
+    checks.configureRules(ctx, {
+      rules: { "architecture.garage_clear_height": { params: { min_clear_height_in: 98 } } },
+      note: "Van-accessible parking route: 98 in vertical clearance (ADA 2010 502.5)",
+    });
+    const after = checks.buildingCode(ctx, { ids, rules: ["architecture.garage_clear_height"] });
+    ctx.report("Garage clear height with the project's 98 in limit", after.items.map((i) => ({ deck: i.elementIds[0], status: i.status, measured_in: i.measured, required_in: i.required })));
   },
 });
 ```

@@ -109,16 +109,19 @@ import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { measure, measureIn, to as qtyIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { readCampusDisciplineHandoff } from "./kit-campus-disciplines";
+import { copyToLevels } from "./kit-level-copy";
 export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemberCheck, CampusZoneCheck } from "./kit-campus-disciplines";
 import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { materialFlow } from "./kit-material-flow";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
+export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { partTypeRef } from "./part-type-ref";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
@@ -913,6 +916,8 @@ function insulationThickness(ctx: ScriptContext, thickness: Measure) {
 }
 
 export const building = {
+  /** Copies parts, runs, fittings (hosted taps included) and ceilings or soffits to other levels as one edit: typical floors. Links inside the set are rewired; links leaving it are reported as open ends. */
+  copyToLevels,
   readCampusFootprints,
   scaffoldCampus,
   readCampusDisciplineHandoff,
@@ -2830,15 +2835,7 @@ export const equipment = {
   changeType(ctx: ScriptContext, spec: { readonly parts: string | readonly string[]; readonly type: string }): void {
     const ids = typeof spec.parts === "string" ? [spec.parts] : [...spec.parts];
     if (ids.length === 0) throw new ScriptRunError("equipment.changeType needs at least one part.");
-    const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
-    const libraryDefinition = known ? undefined : (builtinPartType(spec.type)?.definition ?? ctx.model.libraryPart(spec.type));
-    if (!known && !libraryDefinition) throw new ScriptRunError(`Part type "${spec.type}" isn't in this model or the starter library.`);
-    const command: SetPartType = {
-      type: "set_part_type",
-      partIds: ids,
-      typeId: spec.type,
-      ...(libraryDefinition ? { partType: libraryDefinition } : {}),
-    };
+    const command: SetPartType = { type: "set_part_type", partIds: ids, ...partTypeRef(ctx, spec.type, "equipment.changeType") };
     ctx.edit(command);
   },
 
