@@ -41,6 +41,17 @@ describe("a namespace kit call without the script context", () => {
       expect(found[1]?.message).toContain("rendering.realisticView with an object literal");
     });
 
+    it("ignores example text and inline comments, even before a real call on the same line", () => {
+      const found = kitUseWarnings(script("defineScript, rendering", [
+        '  const example = "Try rendering.materials({})";',
+        '  const n = 1; // rendering.materials()',
+        '  /* rendering.materials() */ rendering.materials(/* missing ctx */ {});',
+      ].join("\n")));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ line: 5, rule: "kit" });
+      expect(found[0]?.message).toContain("rendering.materials with an object literal");
+    });
+
     it("covers every namespace, not only rendering", () => {
       const found = kitUseWarnings(script("defineScript, building, civil, documents, units", '  building.wall({ level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(10), y: units.ft(0) } });\n  documents.sheet("A-101");\n  civil.featureLine([]);'));
       expect(found.map((w) => w.message.split(" with ")[0])).toEqual(["Line 3 calls building.wall", "Line 4 calls documents.sheet", "Line 5 calls civil.featureLine"]);
@@ -78,6 +89,12 @@ describe("a namespace kit call without the script context", () => {
       const withCtx = defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) { ctx.report("materials", rendering.materials(ctx).length); } });
       const out = await runScript(withCtx, { slice: sliceModel(model, { levels: true }), values: {}, scriptHash: "ctx-arg-3" });
       expect(typeof out.report?.[0]?.value).toBe("number");
+    });
+
+    it("refuses an empty options object before a read can silently fall back to the catalogue", async () => {
+      const without = defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) { ctx.report("materials", rendering.materials({} as ScriptContext).length); } });
+      await expect(runScript(without, { slice: sliceModel(model, { levels: true }), values: {}, scriptHash: "ctx-empty" })).rejects.toThrow(/rendering.materials.*Pass ctx first/);
+      expect(() => rendering({} as ScriptContext).materials()).toThrow(/rendering.*Pass ctx first/);
     });
 
     it("guards every ctx-first namespace function the reference declares", () => {

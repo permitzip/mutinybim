@@ -28,9 +28,11 @@ export function bindWorking(ctx: ScriptContext, working: Working): void {
   WORKING.set(ctx, working);
 }
 
-/** Whether `value` is a running script's context (one `runScript` made). */
-export function isBoundContext(value: object): boolean {
-  return WORKING.has(value as ScriptContext);
+/** Running contexts have a working model. Lightweight kit callers can supply
+ * an edit sink, but an empty options object is never a context. */
+export function mayBeScriptContext(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  return WORKING.has(value as ScriptContext) || ("edit" in value && typeof value.edit === "function");
 }
 
 export class KitContextError extends Error {

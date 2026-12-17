@@ -18,7 +18,7 @@ import { routes } from "./kit-routes";
 import { schedule } from "./kit-schedule";
 import { thermal } from "./kit-thermal";
 import { KIT_ENTRIES } from "./reference";
-import { isBoundContext } from "./working";
+import { mayBeScriptContext } from "./working";
 
 /**
  * The script context as a kit call's first argument, in one place for every
@@ -104,22 +104,6 @@ export function ctxFirstKitCalls(): ReadonlyMap<string, CtxFirstKitCall> {
 /** `rendering.setSiteContext(ctx, spec)`: the call as the namespace form writes it. */
 export function ctxFirstCallWords(call: CtxFirstKitCall): string {
   return `${call.namespace}.${call.member}(${call.params.join(", ")})`;
-}
-
-/** Names a script context has as functions; a spec object never carries these as functions. */
-const CONTEXT_FUNCTIONS = ["edit", "editSteps", "id", "random", "label", "note", "report", "render", "export", "analyze", "calc", "calcs", "read", "reads", "propose", "proposers", "reviewActions", "acceptGhosts"] as const;
-
-/**
- * Whether a first argument can be the script context: the running script's own
- * `ctx`, or a hand-made stand-in with a context's functions (tests build `{ edit }`).
- * An empty object is let through too, since a stand-in may have nothing.
- */
-export function mayBeScriptContext(value: unknown): boolean {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  if (isBoundContext(value)) return true;
-  const record = value as Record<string, unknown>;
-  if (CONTEXT_FUNCTIONS.some((name) => typeof record[name] === "function")) return true;
-  return Object.keys(record).length === 0;
 }
 
 /** What the call got instead of ctx, in a few words. */

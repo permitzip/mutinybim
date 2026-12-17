@@ -1,6 +1,6 @@
 import { BOUNDING_ELEMENT_POINT } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { scriptDefaultExport, scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
+import { scriptCodeAtSourceOffsets, scriptDefaultExport, scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
 import { KIT_NAMESPACES, ctxFirstCallWords, ctxFirstKitCalls } from "./kit-ctx";
 import { scriptCommands, searchCommands } from "./reference";
 export { nativeFirstOutputWarnings, nativeFirstSourceWarnings, type NativeFirstWarning, type NativeFirstWarningCode } from "./native-first-check";
@@ -124,34 +124,37 @@ function notCtxArgument(source: string, afterMember: number): { readonly words: 
  */
 export function kitUseWarnings(source: string): ScriptKitWarning[] {
   const out: ScriptKitWarning[] = [];
+  const kitImport = KIT_IMPORT.exec(source);
   const imported = new Set(
-    (KIT_IMPORT.exec(source)?.[1] ?? "")
+    (kitImport?.[1] ?? "")
       .split(",")
       .map((n) => n.trim())
       .filter((n) => n.length > 0 && !/\sas\s/.test(n)),
   );
-  const body = source.replace(KIT_IMPORT, "");
+  const code = scriptCodeAtSourceOffsets(source);
+  const body = kitImport ? code.slice(0, kitImport.index) + code.slice(kitImport.index + kitImport[0].length) : code;
   const lines = source.split("\n");
   const lineAt = (index: number) => source.slice(0, index).split("\n").length;
   const commented = (line: number) => /^\s*(\/\/|\*|\/\*)/.test(lines[line - 1] ?? "");
   const seen = new Set<string>();
 
-  for (const m of source.matchAll(KIT_NAMESPACE_MEMBER_RE)) {
+  for (const m of code.matchAll(KIT_NAMESPACE_MEMBER_RE)) {
     const ns = m[1] ?? "";
     const member = m[2] ?? "";
     const kit = KIT_NAMESPACES[ns];
-    const line = lineAt(m.index ?? 0);
     if (kit && member in kit) {
       const call = ctxFirstKitCalls().get(`${ns}.${member}`);
-      const got = call ? notCtxArgument(source, (m.index ?? 0) + m[0].length) : null;
-      if (!call || !got || !imported.has(ns) || seen.has(`ctx:${ns}.${member}`) || commented(line) || declaresOwn(body, ns)) continue;
+      const got = call ? notCtxArgument(code, (m.index ?? 0) + m[0].length) : null;
+      if (!call || !got || !imported.has(ns) || seen.has(`ctx:${ns}.${member}`) || declaresOwn(body, ns)) continue;
+      const line = lineAt(m.index ?? 0);
       seen.add(`ctx:${ns}.${member}`);
       const written = ctxFirstCallWords(call);
       const literal = ` write ${ns}.${member}(ctx${got.literal ? `, ${got.literal}` : ""}).`;
       out.push({ line, rule: "kit", message: `Line ${line} calls ${ns}.${member} ${got.words} where the script context belongs. The namespace form takes ctx first, ${written}:${literal}` });
       continue;
     }
-    if (!kit || !imported.has(ns) || member in Array.prototype || seen.has(`${ns}.${member}`) || commented(line) || declaresOwn(body, ns)) continue;
+    if (!kit || !imported.has(ns) || member in Array.prototype || seen.has(`${ns}.${member}`) || declaresOwn(body, ns)) continue;
+    const line = lineAt(m.index ?? 0);
     seen.add(`${ns}.${member}`);
     const near = nearNames(member, Object.keys(kit));
     out.push({ line, rule: "kit", message: `Line ${line} calls ${ns}.${member}, but the kit's ${ns} has no ${member}.${near.length > 0 ? ` Near: ${near.map((n) => `${ns}.${n}`).join(", ")}.` : ""} bim_script_reference({ search: "${ns}" }) lists what it has.` });
