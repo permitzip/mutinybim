@@ -737,6 +737,30 @@ function mm(m: Measure, what: string): number {
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
+/** A render crop coordinate: a plain number of millimetres or a length (`units.ft(53.5)`). */
+export type RenderCoord = number | Measure;
+/** A render crop box: `{ min: { x, y }, max: { x, y } }`, each a number of millimetres or a length; `z` only for `modelRegion`. */
+export interface RenderBox {
+  readonly min: { readonly x: RenderCoord; readonly y: RenderCoord; readonly z?: RenderCoord };
+  readonly max: { readonly x: RenderCoord; readonly y: RenderCoord; readonly z?: RenderCoord };
+}
+
+function renderCoord(v: RenderCoord | undefined, what: string): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (v && typeof v === "object" && "kind" in v) return mm(v, what);
+  throw new ScriptRunError(`${what} must be a number of millimetres or a length (units.ft(53.5)); got ${JSON.stringify(v)}.`);
+}
+
+function renderBox(box: RenderBox, what: string, withZ: boolean) {
+  if (!box || typeof box !== "object" || !box.min || !box.max) throw new ScriptRunError(`${what} is { min: { x, y }, max: { x, y } }.`);
+  const point = (p: RenderBox["min"], end: string) => ({
+    x: renderCoord(p.x, `${what}.${end}.x`),
+    y: renderCoord(p.y, `${what}.${end}.y`),
+    ...(withZ && p.z !== undefined ? { z: renderCoord(p.z, `${what}.${end}.z`) } : {}),
+  });
+  return { min: point(box.min, "min"), max: point(box.max, "max") };
+}
+
 /** A 3D point in model space, typed lengths (`x` east, `y` plan north, `z` up from project zero). */
 export interface Point3Spec {
   readonly x: Measure;
@@ -1406,7 +1430,11 @@ export interface VerticalViewSpec {
   readonly direction?: 1 | -1;
   /** Far clip depth beyond the plane (default 20 ft). */
   readonly depth?: Measure;
-  /** Optional explicit section crop box (along-cut x and elevation y). */
+  /**
+   * Optional explicit crop, in the section's own frame: x is the distance along the cut from
+   * `from` toward `to` (0 at `from`), y is the elevation above project zero (model z). Either
+   * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
+   */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
   /** Extra annotative extension of the section head past `from` (independent of cut range). */
   readonly headExt?: Measure;
@@ -5011,7 +5039,7 @@ export const documents = {
     sheetRef: string,
     opts: {
       readonly label?: string;
-      readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+      readonly regionMm?: RenderBox;
       readonly includeMarkups?: boolean;
       readonly includeResolvedMarkups?: boolean;
       readonly monochromeSheet?: boolean;
@@ -5038,7 +5066,7 @@ export const documents = {
         kind: "sheet",
         targetId: sheet.id,
         label: opts.label ?? `Sheet ${sheet.number} (${sheet.title})`,
-        ...(opts.regionMm ? { regionMm: opts.regionMm } : {}),
+        ...(opts.regionMm ? { regionMm: renderBox(opts.regionMm, "regionMm", false) } : {}),
         includeMarkups: opts.includeMarkups ?? true,
         ...(opts.includeResolvedMarkups ? { includeResolvedMarkups: true } : {}),
         ...(opts.monochromeSheet !== undefined ? { monochromeSheet: opts.monochromeSheet } : {}),
@@ -5056,12 +5084,18 @@ export const documents = {
     viewRef: string,
     opts: {
       readonly label?: string;
-      readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+      readonly regionMm?: RenderBox;
+      readonly modelRegion?: RenderBox;
+      readonly around?: readonly string[];
+      readonly padding?: Measure;
       readonly highlightIds?: readonly string[];
       readonly dpi?: number;
       readonly maxPx?: number;
     } = {},
   ): ScriptRenderRequest {
+    const crops = [opts.regionMm, opts.modelRegion, opts.around].filter((c) => c !== undefined).length;
+    if (crops > 1) throw new ScriptRunError("documents.renderView takes one crop: regionMm (paper millimetres), modelRegion (model coordinates) or around (element ids).");
+    if (opts.around !== undefined && (!Array.isArray(opts.around) || opts.around.length === 0)) throw new ScriptRunError("documents.renderView around is a list of element ids.");
     const req = onWorking(ctx, "documents.renderView", (model): ScriptRenderRequest => {
       const trimmed = viewRef.trim();
       const direct = model.elements[trimmed];
@@ -5080,7 +5114,9 @@ export const documents = {
         kind: "view",
         targetId: view.id,
         label: opts.label ?? `View ${view.name}`,
-        ...(opts.regionMm ? { regionMm: opts.regionMm } : {}),
+        ...(opts.regionMm ? { regionMm: renderBox(opts.regionMm, "regionMm", false) } : {}),
+        ...(opts.modelRegion ? { modelRegionMm: renderBox(opts.modelRegion, "modelRegion", true) } : {}),
+        ...(opts.around ? { aroundIds: [...opts.around], ...(opts.padding ? { aroundPadMm: mm(opts.padding, "padding") } : {}) } : {}),
         ...(opts.highlightIds && opts.highlightIds.length > 0 ? { highlightIds: [...opts.highlightIds] } : {}),
         ...(opts.dpi !== undefined ? { dpi: opts.dpi } : {}),
         ...(opts.maxPx !== undefined ? { maxPx: opts.maxPx } : {}),
