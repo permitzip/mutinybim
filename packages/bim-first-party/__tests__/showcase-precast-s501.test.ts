@@ -69,6 +69,11 @@ it("tags each piece with its mark, a double tee's on the tee itself at midspan",
   const byHost = new Map(tags.map((t) => [t.tag!.elementId, t]));
   // Every beam of the bay (the columns stand on Level 1, below this plan).
   expect([...byHost.keys()].sort()).toEqual([...beams].sort());
+  const view = model.elements[PRECAST_PLAN_VIEW];
+  if (view?.kind !== "view" || !view.props?.scale) throw new Error("Missing S-501 plan scale");
+  const tee = precastSectionById("12DT30")!;
+  const spacing = to(tee.stemSpacing!, "mm");
+  const stemWidth = to(tee.stemWidthBottom!, "mm");
   for (const id of ["s501-dt1", "s501-dt2", "s501-dt3"]) {
     const at = byHost.get(id)!.points[0]!;
     const el = model.elements[id];
@@ -78,6 +83,12 @@ it("tags each piece with its mark, a double tee's on the tee itself at midspan",
     // clear of the S-503 cut drawn down it and of the S-501 cut along its west stem.
     expect(Math.abs(at.x - start.x)).toBeLessThan(6 * FT);
     expect(Math.abs(at.y - (start.y + end.y) / 2)).toBeLessThan(1 * FT);
+    // Hidden stem lines must miss the entire printed tag, not just its centre.
+    const { box } = tagSituation(model, PRECAST_PLAN_VIEW, byHost.get(id)!)!;
+    for (const side of [-1, 1]) {
+      const x = start.x + side * spacing / 2;
+      expect(box.max.x * view.props.scale < x - stemWidth / 2 || box.min.x * view.props.scale > x + stemWidth / 2).toBe(true);
+    }
   }
   for (const t of tags) expect({ id: t.id, clear: tagSituation(model, PRECAST_PLAN_VIEW, t)?.clear }).toEqual({ id: t.id, clear: true });
   // The sheet prints the marks.

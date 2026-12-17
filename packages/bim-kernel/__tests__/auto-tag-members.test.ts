@@ -155,6 +155,44 @@ describe("auto-tag members by mark (#1238)", () => {
     expect(hit.d).toBeLessThan(3 * FT);
   });
 
+  it("does not mistake a wall on the same centreline for the tagged member", () => {
+    const a = pt(2, 30), b = pt(58, 30);
+    const m = run(deck(), [
+      beam("wide", a, b, "DT", 10 * FT),
+      { type: "create_element", elementId: "wall", levelId: "L2", kind: "wall", placement: { kind: "line", start: a, end: b }, size: { thicknessMm: 203, heightMm: 3000 } },
+    ]);
+    const plan = planAutoTags(m, "plan", { categories: ["beam"], idPrefix: "t", onlyElementIds: new Set(["wide"]) });
+    const item = plan.items[0]!;
+    const hit = along(item.at, a, b);
+    expect(hit.d).toBeGreaterThan(FT);
+    expect(hit.d).toBeLessThan(5 * FT);
+    expect(tagSituation(m, "plan", asItem("plan", item))?.clear).toBe(true);
+  });
+
+  it("keeps a long mark beside a short wide member when the tag would extend past its ends", () => {
+    const a = pt(25, 30), b = pt(30, 30);
+    const m = run(deck(), [beam("short", a, b, "TRANSFER-MEMBER-101", 10 * FT)]);
+    const plan = planAutoTags(m, "plan", { categories: ["beam"], idPrefix: "t", onlyElementIds: new Set(["short"]) });
+    expect(along(plan.items[0]!.at, a, b).d).toBeGreaterThan(5 * FT);
+  });
+
+  it("respects a rotated heading and keeps a near-edge mark leaderless on either side", () => {
+    const a = pt(66, 0), b = pt(66, 24);
+    const m = run(deck(), [
+      beam("vertical", a, b, "TRANSFER-101", 10 * FT),
+      { type: "create_tag_style", styleId: "turned", name: "Along", lines: ["{mark}"], orientation: "along" },
+      { type: "create_element", elementId: "grid-on", levelId: "L2", kind: "grid", label: "3", placement: { kind: "line", start: a, end: b } },
+      { type: "create_element", elementId: "grid-right", levelId: "L2", kind: "grid", label: "4", placement: { kind: "line", start: pt(70, 0), end: pt(70, 24) } },
+    ]);
+    const opts = { categories: ["beam"] as const, idPrefix: "t", onlyElementIds: new Set(["vertical"]), styleId: "turned" };
+    const item = planAutoTags(m, "plan", opts).items[0]!;
+    expect(Math.abs(tagSituation(m, "plan", asItem("plan", item))!.rotationDeg)).toBe(90);
+    expect(item.at.x).toBeLessThan(a.x);
+    expect(along(item.at, a, b).d).toBeLessThan(5 * FT);
+    expect(item.tag.leader).toBe(false);
+    expect(planAutoTags(m, "plan", { ...opts, leader: "always" }).items[0]!.tag.leader).toBe(true);
+  });
+
   it("dedupeBy mark: one tag per double tee, the rest of the piece skipped with the tag's holder named", () => {
     const m = deck();
     const plan = planAutoTags(m, "plan", { categories: ["beam", "column", "slab"], idPrefix: "t", leader: "never", dedupeBy: "mark" });
