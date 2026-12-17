@@ -100,8 +100,15 @@ export interface ClashCheckSpec {
   /**
    * Only findings near these elements: within the scope radius (10 ft by default) of each one,
    * plus findings that depend on them. Scattered ids never widen the check to the span between them.
+   * A finding near an id need not name it (two other pipes crossing within 10 ft of it): set
+   * `involving: true` to keep only the findings that name one of the ids.
    */
   readonly ids?: readonly string[];
+  /**
+   * With `ids`: keep only the findings that name one of them as an element (the panel and the duct
+   * in its dedicated space), not every finding near them. Default false.
+   */
+  readonly involving?: boolean;
   /** Include clashes and clearances against linked IFC/reference models attached to the run (default true when linked models are present). */
   readonly includeLinked?: boolean;
   /** Distance threshold for hard clashes and junction findings (default 1/2"). */
@@ -135,6 +142,7 @@ export interface RawClashReportOptions {
   readonly detail?: ClashDetailLevel;
   readonly level?: string;
   readonly ids?: readonly string[];
+  readonly involving?: boolean;
   readonly includeLinked?: boolean;
   readonly toleranceIn?: number;
   readonly softClearanceIn?: number;
@@ -211,6 +219,8 @@ export interface ClashReport {
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
+  /** With `ids`: how the findings were narrowed ("near" or "involving" them), how many ids were given, and the ids the model doesn't have (they narrow nothing). */
+  readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   /** Rules this check skipped because the firm's or the project's stored settings turned them off, with who and why. Absent: none. */
   readonly turned_off?: readonly RuleTurnedOff[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
@@ -445,6 +455,7 @@ export function evaluateClashes(
     // filter on an unrelated slab should not return these distant arrivals.
     if (!touched && idSet && f.rule === STAIR_ARRIVAL_RULE
         && !f.elementIds.some(id => idSet.has(id)) && !f.dependencyIds?.some(id => idSet.has(id))) return false;
+    if (!touched && idSet && options.involving && !f.elementIds.some(id => idSet.has(id))) return false;
     return true;
   });
 }
@@ -498,11 +509,14 @@ export function evaluateClashReport(
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
   const turnedOff = clashRulesTurnedOff(model, options);
+  const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
+  const notFound = givenIds?.filter((id) => !model.elements[id]) ?? [];
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     scope, detail, total: all.length,
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
+    ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
     ...(warning ? { warning } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
@@ -520,6 +534,7 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
     ...(spec.detail ? { detail: spec.detail } : {}),
     ...(spec.level ? { level: spec.level } : {}),
     ...(spec.ids ? { ids: spec.ids } : {}),
+    ...(spec.involving !== undefined ? { involving: spec.involving } : {}),
     ...(spec.includeLinked !== undefined ? { includeLinked: spec.includeLinked } : {}),
     ...(spec.tolerance ? { toleranceIn: inches(spec.tolerance, "Tolerance") } : {}),
     ...(spec.softClearance ? { softClearanceIn: inches(spec.softClearance, "Soft clearance") } : {}),
