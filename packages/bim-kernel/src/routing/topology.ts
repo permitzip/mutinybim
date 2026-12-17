@@ -1,6 +1,6 @@
 import { loadPointAt } from "../load-points/model";
 import type { BimElement, ElementId } from "../types";
-import { linksOf } from "./geometry";
+import { isPlumbRiserSegment, linksOf } from "./geometry";
 import type { PortRef, RunFitting, RunSegment } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -279,6 +279,31 @@ export function collectBranchElements(
   };
 }
 
+/**
+ * An in-line fitting (not hosted on a trunk, not a cap) that loses at least one
+ * side to `removed` and keeps at most one side joined to something (a piece, a
+ * part, a load point): it no longer joins anything to anything.
+ */
+function isOneSidedAfter(elements: Elements, el: RunFitting, removed: ReadonlySet<ElementId>): boolean {
+  if (el.host || el.fittingType === "cap" || el.fittingType === "accessory") return false;
+  let lost = false;
+  let kept = 0;
+  for (const p of el.ports) {
+    if (p.link && removed.has(p.link.elementId)) {
+      lost = true;
+      continue;
+    }
+    if ((p.link && elements[p.link.elementId]) || portHasLiveLoadPoint(elements, el, p.id, removed)) kept += 1;
+  }
+  return lost && kept <= 1;
+}
+
+/** What `collectRunElements` takes `prefix` to mean: a run's id (`cd-1a-dis` for `cd-1a-dis-s1`), with or without a trailing hyphen. */
+export function runPrefixMatches(id: string, prefix: string): boolean {
+  const run = prefix.replace(/-+$/, "");
+  return run.length > 0 && (id === run || id.startsWith(`${run}-`));
+}
+
 export interface RunCollection {
   readonly elementIds: readonly ElementId[];
   readonly segmentIds: readonly ElementId[];
@@ -316,9 +341,8 @@ export function collectRunElements(
   const includeSubBranches = spec.includeSubBranches ?? true;
 
   if (spec.prefix) {
-    const head = `${spec.prefix}-`;
     for (const el of Object.values(elements)) {
-      if ((el.kind === "run_segment" || el.kind === "run_fitting") && (el.id === spec.prefix || el.id.startsWith(head))) {
+      if ((el.kind === "run_segment" || el.kind === "run_fitting") && runPrefixMatches(el.id, spec.prefix)) {
         removed.add(el.id);
       }
     }
@@ -365,6 +389,15 @@ export function collectRunElements(
   }
   for (const orphanId of findOrphanedFittingsAfterDelete(elements, removed, cutNeighbors)) {
     removed.add(orphanId);
+  }
+  // An in-line fitting (an elbow, a transition, a tee) the run left with one side or none joined goes too, so the
+  // piece it still holds ends open and can be routed to again. Repeat: taking one off can leave the next one-sided.
+  for (let queue = [...cutNeighbors]; queue.length > 0; ) {
+    const id = queue.shift() as ElementId;
+    const el = elements[id];
+    if (removed.has(id) || el?.kind !== "run_fitting" || !isOneSidedAfter(elements, el, removed)) continue;
+    removed.add(id);
+    for (const [, link] of linksOf(el)) if (!removed.has(link.elementId)) queue.push(link.elementId);
   }
 
   const segmentIds: ElementId[] = [];
@@ -415,23 +448,14 @@ export interface RiserCollection {
   readonly position: { readonly x: number; readonly y: number } | null;
 }
 
-const PLUMB_PLAN_TOLERANCE = 1e-6;
-
-function isPlumb(seg: RunSegment): boolean {
-  const dx = seg.end.x - seg.start.x;
-  const dy = seg.end.y - seg.start.y;
-  const dz = seg.end.z - seg.start.z;
-  return Math.abs(dz) > PLUMB_PLAN_TOLERANCE && Math.hypot(dx, dy) <= PLUMB_PLAN_TOLERANCE * Math.max(1, Math.abs(dz));
-}
-
 /** The plumb piece `seed` names or hangs on: itself, the trunk of a takeoff, or the trunk a stub leaves from. */
 function plumbSeed(elements: Elements, seed: ElementId): RunSegment | null {
   const el = elements[seed];
-  if (el?.kind === "run_segment" && isPlumb(el)) return el;
+  if (el?.kind === "run_segment" && isPlumbRiserSegment(el)) return el;
   const hostOf = (f: BimElement | undefined): RunSegment | null => {
     if (f?.kind !== "run_fitting" || !f.host) return null;
     const host = elements[f.host.segmentId];
-    return host?.kind === "run_segment" && isPlumb(host) ? host : null;
+    return host?.kind === "run_segment" && isPlumbRiserSegment(host) ? host : null;
   };
   if (el?.kind === "run_fitting") return hostOf(el);
   if (el?.kind === "run_segment") {
@@ -461,7 +485,7 @@ export function collectRiserElements(elements: Elements, seed: ElementId): Riser
   const queue: RunSegment[] = [first];
   const joinPlumb = (ref: PortRef | undefined, via?: ElementId): void => {
     const next = ref ? elements[ref.elementId] : undefined;
-    if (next?.kind !== "run_segment" || !isPlumb(next)) return;
+    if (next?.kind !== "run_segment" || !isPlumbRiserSegment(next)) return;
     if (via) inline.add(via);
     if (segments.has(next.id)) return;
     segments.set(next.id, next);

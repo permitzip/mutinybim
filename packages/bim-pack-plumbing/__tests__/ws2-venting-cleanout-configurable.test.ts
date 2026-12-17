@@ -155,6 +155,14 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
       ],
     });
 
+    // The IPC 2021 (the default) asks for no cleanout at the base of a stack (#1303): the other spots stand.
+    const findingsIpc2021 = runLint(b.head).filter((f) => f.rule === "cleanout-required-missing");
+    expect(findingsIpc2021.some((f) => /base of/i.test(f.message))).toBe(false);
+    expect(findingsIpc2021.some((f) => /45°/.test(f.message))).toBe(true);
+    expect(findingsIpc2021.some((f) => /100'-0"/.test(f.message))).toBe(true);
+
+    // An IPC 2015 project (708.3.4) asks for the stack's base too.
+    b.ok({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { codeBasis: "IPC 2015" } } });
     const findingsDefault = runLint(b.head).filter((f) => f.rule === "cleanout-required-missing");
     expect(findingsDefault.length).toBeGreaterThanOrEqual(3);
     expect(findingsDefault.some((f) => /base of/i.test(f.message))).toBe(true);
@@ -302,6 +310,24 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
 
     const lintFindings = runLint(b.head).filter((f) => f.rule === "circuit-vent-check");
     expect(lintFindings.length).toBeGreaterThanOrEqual(2);
+
+    // A second pipe on the side of the drain cannot satisfy the relief requirement.
+    // A takeoff at the same station on the top of the drain can.
+    for (const top of [false, true]) {
+      const trial = new TestBuilding();
+      trial.head = b.head;
+      const x = 10 * FT;
+      const elevationMm = hostSeg.start.z + ((x - hostSeg.start.x) / (hostSeg.end.x - hostSeg.start.x)) * (hostSeg.end.z - hostSeg.start.z);
+      trial.ok({
+        type: "route_run", idPrefix: "relief", levelId: "lvl-1", domain: "pipe", size: PVC(2), system: VENT,
+        elevationMm: top ? 6 * FT : elevationMm,
+        from: { kind: "run_branch", segmentId: hostSeg.id, ...(top ? { face: "top" as const } : {}) },
+        points: top ? [{ x, y: 0 }] : [{ x, y: 0 }, { x, y: -2 * FT }],
+      });
+      const codes = checkCircuitVenting(trial.head).map((f) => f.code);
+      expect(codes.includes("circuit_vent_relief_missing")).toBe(!top);
+      expect(codes).toContain("circuit_vent_undersized");
+    }
 
     // Relax via configurable code rules (max 10 fixtures, 1.5" min, no relief vent required)
     b.ok({

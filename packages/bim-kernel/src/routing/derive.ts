@@ -6,12 +6,13 @@ import { runEndOf } from "../requirements/anchor";
 import { couplingRoleFor, endHasLoadPoint, isCouplerPart, loadPointLoads, loadPointNeighbours } from "../load-points/walk-loads";
 import { loadPointLoad } from "../load-points/model";
 import { captureTree, flowForestOf, forestWith, setFlowForest, withOwn, type FlowTree } from "./flow-trees";
-import { hostedPoints, linksOf, samePoint } from "./geometry";
-import { segmentWidthAxis } from "./fittings/geometry";
+import { linksOf, samePoint } from "./geometry";
+import { hostedPortsAt } from "./hosted-double";
 import { levelElevationOf } from "./levels-across";
 import { isGravity } from "./pipe/design";
 import type { RunFitting, RunPoint } from "./types";
 import { drainSystemKinds, serviceById } from "../services/registry";
+import { packConnectorLoad } from "../fields/pack-parameters";
 
 type Elements = Record<string, BimElement>;
 
@@ -186,7 +187,11 @@ export function declaredConnectorDemand(elements: Readonly<Elements>, part: Part
   if (c?.flow !== undefined) return c.flow;
   const fromType = partConnectionTypeLoad(elements, part, c?.systemKind ?? null);
   if (fromType !== null) return fromType;
-  const primary = c ? serviceById(c.systemKind)?.quantities[0]?.replace(/^load\./, "") : undefined;
+  const quantity = c ? serviceById(c.systemKind)?.quantities[0] : undefined;
+  // A design value kept in the pack parameter that carries this service's load (`PackParameter.connectorLoad`).
+  const fromPack = packConnectorLoad(type.definition, part.values, quantity);
+  if (fromPack !== null) return fromPack;
+  const primary = quantity?.replace(/^load\./, "");
   const keys = primary ? [primary, ...FALLBACK_LOAD_PARAMS] : FALLBACK_LOAD_PARAMS;
   for (const k of keys) {
     const v = paramValue(type.definition, part.values, k);
@@ -209,12 +214,12 @@ export function rederiveHosted(elements: Readonly<Elements>, f: RunFitting): Run
   if (!f.host) return null;
   const host = elements[f.host.segmentId];
   if (!host || host.kind !== "run_segment") return null;
-  const at = hostedPoints(host, f.host.s, f.host.side, f.host.dir, f.host.face, f.host.t, f.host.dir ? segmentWidthAxis(elements, host) : undefined, f.host);
-  const port = f.ports[0];
+  // Every opening follows (both branches of a double fitting: `hosted-double.ts`).
+  const at = hostedPortsAt(elements, host, f.host, f.ports);
   // Inline accessories (valves, cleanouts) have no branch port: only their place on the pipe follows.
-  if (!port) return samePt(f.position, at.onAxis) ? null : { ...f, position: at.onAxis };
-  if (samePt(f.position, at.onAxis) && samePt(port.position, at.branch) && samePt(port.direction, at.outward)) return null;
-  return { ...f, position: at.onAxis, ports: [{ ...port, position: at.branch, direction: at.outward }, ...f.ports.slice(1)] };
+  if (f.ports.length === 0) return samePt(f.position, at.onAxis) ? null : { ...f, position: at.onAxis };
+  if (samePt(f.position, at.onAxis) && f.ports.every((p, i) => samePt(p.position, at.ports[i]!.position) && samePt(p.direction, at.ports[i]!.direction))) return null;
+  return { ...f, position: at.onAxis, ports: at.ports };
 }
 
 /**

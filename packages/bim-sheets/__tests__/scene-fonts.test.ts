@@ -40,6 +40,18 @@ describe("nodeSceneFonts", () => {
     expect(Buffer.from(bytes).equals(readFileSync(path.join(dir, "LiberationSans-Bold.ttf")))).toBe(true);
   });
 
+  it.each(["public/mutinybim/fonts", "./public/mutinybim/fonts/"])("reads a bundled face from relative folder %s", async (dir) => {
+    const bytes = await nodeSceneFonts(dir).load("/mutinybim/fonts/LiberationSans-Bold.ttf");
+    expect(Buffer.from(bytes).equals(readFileSync(path.join(dir, "LiberationSans-Bold.ttf")))).toBe(true);
+  });
+
+  it("keeps the runtime noteFontsDir lookup ignored by Turbopack file tracing", () => {
+    const src = readFileSync(path.join(__dirname, "..", "src", "pdf.ts"), "utf8");
+    expect(src).toContain("path.resolve(/*turbopackIgnore: true*/ noteFontsDir)");
+    expect(src).toContain("path.join(/*turbopackIgnore: true*/ dir, name)");
+    expect(src).toContain("readFile(/*turbopackIgnore: true*/ full)");
+  });
+
   it("names a built-in face that is missing", async () => {
     await expect(nodeSceneFonts().load("/mutinybim/fonts/Nope.ttf")).rejects.toThrow(/Couldn't read the title block font \/mutinybim\/fonts\/Nope\.ttf/);
   });

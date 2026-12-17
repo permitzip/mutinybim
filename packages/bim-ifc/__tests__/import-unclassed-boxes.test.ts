@@ -312,7 +312,7 @@ describe("importIfc: the box is the last resort", () => {
     ["Box", "BoundingBox", true], ["Box", "BoundingBox", false],
     ["Reference", "BoundingBox", true], ["Reference", "BoundingBox", false],
     ["Axis", "Curve2D", true], ["Axis", "Curve2D", false],
-  ] as const)("only imports one part for a proxy and layer (%s, %s, child first=%s)", (label, kind, childFirst) => {
+  ] as const)("never brings in a proxy and its layer both (%s, %s, child first=%s)", (label, kind, childFirst) => {
     const t = IfcText.start();
     t.storey("Level 1", 0);
     const item = kind === "Tessellation" ? faceSet(t, true, ".T.")
@@ -323,8 +323,15 @@ describe("importIfc: the box is the last resort", () => {
     const proxy = t.product("Level 1", "IFCBUILDINGELEMENTPROXY", "Parent", [0, 0, 0], t.body([item], label, kind), "$", { tag: "Parent" });
     const child = first ?? layer();
     t.add("IFCRELAGGREGATES", `${t.guid()},$,$,$,#${proxy},(#${child})`);
-    const { part } = onlyBox(importIfc(t.text(), opts));
-    expect(part.mark).toBe(kind === "Curve2D" ? "Layer" : "Parent");
+    const plan = importIfc(t.text(), opts);
+    if (kind !== "Curve2D") {
+      // The proxy has no body, only a box or a mesh in another representation: it stays linked rather than coming in
+      // as that box, and the linked model, which draws it so, still draws its layer with it. Nothing is drawn twice.
+      expect(ofKind(plan.records, "part")).toEqual([]);
+      expect(plan.report.classes.find((c) => c.classId === "gen.generic_model")?.linked).toEqual([{ reason: expect.stringMatching(/^its shape is (a mesh|a box only), and a generic model here is the box around it$/), count: 1 }]);
+      return;
+    }
+    expect(onlyBox(plan).part.mark).toBe("Layer");
   });
 
   it("a part its whole already draws isn't drawn again as a box", () => {
@@ -433,7 +440,6 @@ describe("importIfc: the entire solid must match the saved box", () => {
     }],
     ["a solid circle", (t) => [t.extrude(t.add("IFCCIRCLEPROFILEDEF", ".AREA.,$,$,50."), 100)]],
     ["a skew extrusion", (t) => [t.extrude(t.rect(200, 100), 100, null, [0.001, 0, 1])]],
-    ["a tiny tilt of the solid", (t) => [t.extrude(t.rect(200, 100), 100, t.axis3([0, 0, 0], [0, 0.001, 1], [1, 0, 0]))]],
     ["a rounded outline with its bounding corners", (t) => [t.extrude(t.add("IFCROUNDEDRECTANGLEPROFILEDEF", ".AREA.,$,$,200.,100.,3."), 100)]],
     ["two overlapping solids", (t) => [t.extrude(t.rect(200, 100), 100), t.extrude(t.rect(200, 100, [1, 1]), 100)]],
     ["coincident solids under distinct ids", (t) => [t.extrude(t.rect(200, 100), 100), t.extrude(t.rect(200, 100), 100)]],
@@ -451,7 +457,6 @@ describe("importIfc: the entire solid must match the saved box", () => {
       const curve = t.add("IFCPOLYLINE", `(#${t.pt(0, 0)},#${t.pt(200, 0)},#${t.pt(200, 100)},#${t.pt(0, 100)})`);
       return [t.extrude(t.add("IFCARBITRARYCLOSEDPROFILEDEF", `.AREA.,$,#${curve}`), 3000)];
     }],
-    ["a brace leaning 45 degrees", (t) => [t.extrude(t.rect(100, 100), 6000, t.axis3([0, 0, 0], [1, 0, 1], [0, 1, 0]))]],
     ["an L-shaped floor", (t) => [t.extrude(t.polygon([[0, 0], [10000, 0], [10000, 1000], [1000, 1000], [1000, 10000], [0, 10000]]), 20)]],
     // Material area is 203π mm², just under half of 36 x 36, even if the polygon samples miss the extrema.
     ["a tube just below half fill", (t) => [t.extrude(t.add("IFCCIRCLEHOLLOWPROFILEDEF", ".AREA.,$,$,18.,7."), 3000)]],
@@ -475,6 +480,18 @@ describe("importIfc: the entire solid must match the saved box", () => {
     const plan = shaped(make);
     expect(ofKind(plan.records, "part")).toEqual([]);
     expect(plan.report.classes.find((c) => c.classId === "gen.generic_model")?.linked).toEqual([{ reason: UNSURE, count: 1 }]);
+  });
+
+  // A box out of level can't be a part, which only turns about the vertical: the report says so.
+  it.each<[string, (t: IfcText) => readonly number[]]>([
+    ["a tiny tilt of the solid", (t) => [t.extrude(t.rect(200, 100), 100, t.axis3([0, 0, 0], [0, 0.001, 1], [1, 0, 0]))]],
+    ["a brace leaning 45 degrees", (t) => [t.extrude(t.rect(100, 100), 6000, t.axis3([0, 0, 0], [1, 0, 1], [0, 1, 0]))]],
+  ])("%s stays linked as a tilted box", (_what, make) => {
+    const plan = shaped(make);
+    expect(ofKind(plan.records, "part")).toEqual([]);
+    expect(plan.report.classes.find((c) => c.classId === "gen.generic_model")?.linked).toEqual([
+      { reason: "it is a box tilted out of level, and a generic model here only turns about the vertical", count: 1 },
+    ]);
   });
 
   it.each<[string, (t: IfcText) => readonly number[]]>([

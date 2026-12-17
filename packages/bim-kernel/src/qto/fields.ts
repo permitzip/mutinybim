@@ -55,6 +55,8 @@ function quantityField(key: string, label: string, kind: Kind, unit: UnitCode, f
     valueType: "quantity",
     kind,
     unit,
+    // Takeoff quantities add: a schedule total (and a combined row) sums them, and `totals: true` picks them up.
+    aggregation: "sum",
     writer: READ_ONLY,
     deps: { elementKinds: ["opening", "element_type", "room"] },
     group: "Quantities",
@@ -95,7 +97,7 @@ const definitions = (): readonly ProviderField[] => {
   return [
     quantityField("qto.length", "Length", "length", "m", from("qto.length", "centreline length")),
     quantityField("qto.area", "Area", "area", "m2", from("qto.area", "plan area")),
-    quantityField("qto.area_gross", "Face area", "area", "m2", from("qto.area_gross", "length × height, one face")),
+    quantityField("qto.area_gross", "Face area", "area", "m2", from("qto.area_gross", "one wall face between the base and top profiles")),
     quantityField("qto.area_net", "Net face area", "area", "m2", from("qto.area_net", "face area less hosted doors and windows")),
     quantityField("qto.area_surface", "Surface area", "area", "m2", from("qto.area_surface", "surface area along its slope")),
     quantityField("qto.volume", "Volume", "volume", "m3", from("qto.volume", "area × thickness")),

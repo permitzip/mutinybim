@@ -1,6 +1,6 @@
 import { BASELINE_PARAMETER_SETS } from "@permitzip/bim-library";
 import { paramUnitBinding, type ParamDef, type ParameterIfc, type Registry } from "@permitzip/bim-kernel";
-import { LEGACY_PARAM_UNITS, PARAM_UNIT_BINDINGS } from "@permitzip/bim-units";
+import { parameterUnit, LEGACY_PARAM_UNITS, PARAM_UNIT_BINDINGS } from "@permitzip/bim-units";
 import { $, int, list, real, str, typed, type StepGraph, type StepRef, type StepValue } from "./step";
 import { measureOf, type UnitSet } from "./units";
 
@@ -21,6 +21,10 @@ export interface ParameterHome {
 }
 
 export const UNMAPPED_PARAMETER_SET = "MutinyBIM_Parameters";
+/** Explicit public exchange fields only. A connector may also carry private project inputs. */
+export const CONNECTOR_SET = "MutinyBIM_Connector";
+export const CONNECTOR_KIND = "Kind";
+export const RATED_VOLTAGES = "electrical.rated_voltages";
 
 export class ParameterHomes {
   private readonly byKey = new Map<string, ParameterIfc>();
@@ -96,7 +100,7 @@ export function baselinePartParameter(set: string, property: string): HomedPartP
 
 /** Whether a parameter definition is the one a baseline home gives back: its name, label, kind and the unit it stores. */
 export function isHomedPartParameter(homed: HomedPartParameter | null, p: Pick<ParamDef, "name" | "label" | "kind" | "unit">): boolean {
-  return homed !== null && homed.name === p.name && homed.label === p.label && homed.kind === p.kind && paramUnitBinding(homed.unit)?.unit === paramUnitBinding(p.unit)?.unit;
+  return homed !== null && homed.name === p.name && homed.label === p.label && homed.kind === p.kind && paramUnitBinding(parameterUnit(homed))?.unit === paramUnitBinding(parameterUnit(p))?.unit;
 }
 
 /** One value on its way to a property or quantity set. */
@@ -111,7 +115,9 @@ export type PropertyInput =
       readonly bounded?: boolean;
     }
   | { readonly kind: "text"; readonly name: string; readonly value: string }
-  | { readonly kind: "bool"; readonly name: string; readonly value: boolean };
+  | { readonly kind: "bool"; readonly name: string; readonly value: boolean }
+  /** Written as an IfcPropertyEnumeratedValue: the values a standard set's enumeration names (`ConductorFunction`), as labels. */
+  | { readonly kind: "enum"; readonly name: string; readonly values: readonly string[] };
 
 /** Values grouped by the set they land in, for one object. */
 export class PropertyBag {
@@ -178,7 +184,7 @@ function wholeCount(value: number): number | null {
   return Number.isSafeInteger(whole) && Math.abs(value - whole) < 1e-9 ? whole + 0 : null;
 }
 
-function nominal(units: UnitSet, input: PropertyInput): StepValue {
+function nominal(units: UnitSet, input: Exclude<PropertyInput, { readonly kind: "enum" }>): StepValue {
   switch (input.kind) {
     case "number": {
       const m = measureOf(input.value, input.unit);
@@ -229,7 +235,15 @@ export interface WrittenSet {
 export function writeSets(g: StepGraph, units: UnitSet, bag: PropertyBag, guidOf: (setName: string) => string): WrittenSet[] {
   const out: WrittenSet[] = [];
   for (const [name, props] of [...bag.psets].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const items = [...props.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((p) => (p.kind === "number" && p.bounded ? g.add("IFCPROPERTYBOUNDEDVALUE", [str(p.name), $, $, $, $, nominal(units, p)]) : g.add("IFCPROPERTYSINGLEVALUE", [str(p.name), $, nominal(units, p), $])));
+    const items = [...props.values()]
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((p) =>
+        p.kind === "enum"
+          ? g.add("IFCPROPERTYENUMERATEDVALUE", [str(p.name), $, list(p.values.map((v) => typed("IFCLABEL", str(v)))), $])
+          : p.kind === "number" && p.bounded
+            ? g.add("IFCPROPERTYBOUNDEDVALUE", [str(p.name), $, $, $, $, nominal(units, p)])
+            : g.add("IFCPROPERTYSINGLEVALUE", [str(p.name), $, nominal(units, p), $]),
+      );
     out.push({ name, ref: g.add("IFCPROPERTYSET", [str(guidOf(name)), $, str(name), $, list(items)]) });
   }
   for (const [name, qs] of [...bag.qtos].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

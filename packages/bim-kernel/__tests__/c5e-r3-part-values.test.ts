@@ -29,7 +29,7 @@ describe("part parameter units: unit codes beside the v1 names", () => {
     expect(capacity && formatParam(capacity, 2.5)).toBe("2.5 cfs");
   });
 
-  it("every built-in part type reads exactly as before: same definition, same unit binding, same display", () => {
+  it("preserves legacy definitions and unit suffixes except the mislabeled apparent power field", () => {
     const all: PartTypeDefinition[] = [...builtinPartTypes(), ...plumbingStarterTypes("test"), ...electricalStarterTypes("test")].map((e) => e.definition);
     expect(all.length).toBeGreaterThan(100);
     let numbers = 0;
@@ -42,7 +42,8 @@ describe("part parameter units: unit codes beside the v1 names", () => {
         expect(paramUnitBinding(p.unit)).toEqual(PARAM_UNIT_BINDINGS[unit]);
         if (p.kind === "number") {
           numbers += 1;
-          expect(formatParam(p, 12.34)).toBe(`12.34${LEGACY_PARAM_UNIT_SUFFIXES[unit]}`);
+          const suffix = p.name === "kva" && unit === "kw" ? " kVA" : LEGACY_PARAM_UNIT_SUFFIXES[unit];
+          expect(formatParam(p, 12.34)).toBe(`12.34${suffix}`);
         }
       }
     }
@@ -80,7 +81,7 @@ describe("pack parameters on parts", () => {
     const tries: [unknown, string][] = [
       [{ type: "set_element_values", elementIds: ["mh1"], values: { "civtest.cover": "plastic" } }, "Cover is one of solid, grate"],
       [{ type: "set_element_values", elementIds: ["mh1"], values: { "civtest.invert_elevation": "low" } }, "Invert is a number in mm"],
-      [{ type: "set_element_values", elementIds: ["mh1"], values: { inlet_capacity: 3 } }, "inlet_capacity is a parameter of Part MH-1's type; set it with set_parameters"],
+      [{ type: "set_element_values", elementIds: ["mh1"], values: { inlet_capacity: 3 } }, 'inlet_capacity is an instance parameter of Part MH-1\'s type: each part keeps its own value. Set it with set_parameters { id: "mh1", scope: "instance", values: { inlet_capacity: … } }'],
       [{ type: "set_parameters", id: "mh1", scope: "instance", values: { "civtest.cover": "grate" } }, "civtest.cover is a pack parameter, not one of the part type's; set it with set_element_values"],
     ];
     for (const [cmd, why] of tries) {
@@ -96,4 +97,14 @@ describe("pack parameters on parts", () => {
     const older = tryCommit(site(MODEL), { type: "set_element_values", elementIds: ["mh1"], values: { "civtest.cover": "grate" } }, (f) => f !== PARTS_PACK_VALUES_FEATURE);
     expect(older.ok ? "" : older.message).toBe("Part MH-1 can't take pack parameters yet: the model server this model is open on is an older version that doesn't store them. Try again once the server is updated");
   });
+});
+
+it("preserves fractional apparent-power ratings without relabeling real power", () => {
+  for (const unit of ["kw", "kVA"] as const) {
+    const p = { kind: "number" as const, name: "kva", label: "Rating", unit };
+    expect(formatParam(p, 112.5)).toBe("112.5 kVA");
+    expect(formatParam(p, 112.625)).toBe("112.625 kVA");
+    expect(formatParam(p, 150)).toBe("150 kVA");
+  }
+  expect(formatParam({ kind: "number", name: "kw", label: "Power", unit: "kw" }, 15)).toBe("15 kW");
 });

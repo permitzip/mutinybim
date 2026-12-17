@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { canonicalJson } from "./canonical";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
@@ -6,7 +7,7 @@ import { TrackedReader, requireKind } from "./model";
 import { networkOf } from "./network";
 import { TranslateWorkingCopy } from "./solver";
 import { carryJoinedEndsOfMove } from "./joins/carry";
-import { translatedFlatLine } from "./placement/line-face";
+import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
 import {
@@ -20,8 +21,7 @@ import {
   type ParamDef,
 } from "./parts";
 import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
-import { downgradeShippedBuiltinEndTypes } from "./services/write-gate";
-import { authoredFieldValue, finish, refuse, withReportingSettings, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "./command-core";
+import { authoredFieldValue, directTouchedIdsOf, finish, recordDirectTouched, refuse, withReportingSettings, type AuthoredWrite, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "./command-core";
 import { elementKindTable, type ElementKindItem, type ElementKindValue } from "./registry/element-kind-point";
 import { kindRowOf, storedField, writeKindValue } from "./kinds";
 import { isEmptyStarterLevel } from "./commands/levels";
@@ -44,6 +44,7 @@ import {
 import type { Changeset } from "./changeset";
 import type { MergeWrite } from "./branches/merge-types";
 import { RunPropagator, carryConnectedRuns } from "./routing/propagate";
+import { refuseShrunkPieces } from "./routing/shrunk-pieces";
 import { applyRunDelete, expandOrphanedFittings, planRunDelete, runDependents, runsReferencing } from "./routing/delete";
 import { runLabel } from "./routing/validate";
 import { organizationUsers } from "./organization/commands";
@@ -51,12 +52,12 @@ import { applyServiceDelete, planServiceDelete } from "./connections/delete";
 import { withZoneSpaceIds, zoneSpaceIds } from "./spaces/zone-bounds";
 import type { Zone } from "./spaces/types";
 import { serviceDependents } from "./connections/validate";
-import { serviceLinkName, sourceTradeOf, translateThroughNetworks } from "./connections/model";
+import { serviceLinkName, translateThroughNetworks } from "./connections/model";
 import { catalogEntryName } from "./catalog/model";
 import { adoptPartStarterConnectionType } from "./load-points/adopt-starter";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
-import { peerReads } from "./elements/feature";
+import { elementCoreWritable, peerReads } from "./elements/feature";
 import { documentIndex } from "./commands/views";
 import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
@@ -64,9 +65,10 @@ import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
-import { PACK_PARAMETER_KEY, resolveConnectors, type ResolvedConnector } from "./parts";
+import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
+import { partTypeFor, retypeParts } from "./part-retype";
 
 const idSchema = z.string().min(1).max(200);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() });
@@ -108,7 +110,7 @@ export const partCommandSchemas = [
     type: z.literal("move_elements"),
     ids: z.array(idSchema).min(1).max(500),
     delta: vec2Schema,
-    /** Vertical move of parts relative to their level. */
+    /** Vertical move relative to their level: parts change height; selected runs and fittings move up or down with them (no plan move with it), and plumb runs they meet stretch. */
     dzMm: z.number().finite().min(-100_000).max(100_000).optional(),
     /** Leave walls (any joined line) joined to what moves where they are (Revit's Disjoin); absent: their joined ends follow. */
     disjoin: z.boolean().optional(),
@@ -213,6 +215,13 @@ export const partCommandSchemas = [
     /** The revision to undo: one of your own changes. Undoing an undo is redo. */
     revision: z.number().int().min(1),
   }),
+  z.object({
+    type: z.literal("discard_branch_changes"),
+    /** Elements to take back to Main's version at the branch's start (created → removed, deleted → back with their ids, edited → Main's record). */
+    ids: z.array(idSchema).min(1).max(500),
+    /** Why, in words, for the approval card and history. */
+    reason: z.string().trim().min(1).max(200).optional(),
+  }),
 ] as const;
 
 export const partCommandSchema = z.discriminatedUnion("type", [...partCommandSchemas]);
@@ -221,6 +230,11 @@ export type PartCommand = z.infer<typeof partCommandSchema>;
 export interface CommandContext {
   /** Committed changesets from the undo target revision onward (undo only). */
   readonly history?: readonly Changeset[];
+  /**
+   * `discard_branch_changes` only: Main's records and connections at the
+   * branch's base for the ids it names, read by the model server. A client can't send it.
+   */
+  readonly branchBase?: BranchBase;
   /** Who is asking (undo only: you may undo only your own changes). */
   readonly actorId?: string;
   /** The checked actor deciding the command (questions record who asked, answered and replied). */
@@ -390,30 +404,6 @@ function connectorDispositionChoices(
   return next;
 }
 
-/** The part type a new part uses: the model's, or the sent definition pinned into the model. */
-function partTypeFor(reader: TrackedReader, working: Record<string, BimElement>, touched: ElementId[], command: { readonly typeId: string; readonly partType?: Extract<PartCommand, { type: "place_part" }>["partType"] }, verb: string): PartTypeElement {
-  const typeId = asElementId(command.typeId);
-  const existing = reader.find(typeId);
-  if (existing) {
-    const type = requireKind(existing, "part_type");
-    const incoming = command.partType ? downgradeShippedBuiltinEndTypes(command.typeId, command.partType) : undefined;
-    if (incoming && canonicalJson(incoming) !== canonicalJson(type.definition)) {
-      refuse("already_exists", `This model already has a different part type with id ${command.typeId}; ${verb} that one or use a new type id`, [typeId]);
-    }
-    return type;
-  }
-  if (!command.partType) {
-    const withWhat = verb === "place" ? "placement" : verb === "plan" ? "plan" : "change";
-    refuse("element_not_found", `Part type ${command.typeId} isn't in this model yet; send its definition with the ${withWhat} to add it`, [typeId]);
-  }
-  const first = partTypeIssues(command.partType, unitSystemOf(reader.model))[0];
-  if (first) refuse("invalid_value", `${command.partType.typeName}: ${first.message}`, [typeId]);
-  const type: PartTypeElement = { id: typeId, kind: "part_type", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, definition: command.partType };
-  working[typeId] = type;
-  touched.push(typeId);
-  return type;
-}
-
 /** The height a part placed at `position` on `level` takes: its own, or its mounting plane's. */
 function placedHeight(reader: TrackedReader, level: Level, position: Vec2, offsetMm: number | undefined, planeId: string | undefined): number {
   if (planeId === undefined) return offsetMm ?? 0;
@@ -431,7 +421,7 @@ function placePart(model: ModelState, command: Extract<PartCommand, { type: "pla
   if (reader.find(partId)) refuse("already_exists", `${command.partId} already exists; choose a new id`, [partId]);
   const working = draftElements(model.elements);
   const touched: ElementId[] = [partId];
-  const type = partTypeFor(reader, working, touched, command, "place");
+  const type = partTypeFor(reader, working, (id) => touched.push(id), command, "place");
   const level = requireKind(reader.get(asElementId(command.levelId)), "level");
   const values = command.values ?? {};
   const bad = instanceValueIssues(type.definition, values)[0];
@@ -491,8 +481,11 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
     return kind === "run_segment" || kind === "run_fitting";
   });
   if (runIds.length > 0) {
-    if (dz !== 0) refuse("unsupported_geometry", "Runs have no height of their own to change here; use Change height on the run, or move only parts up and down", runIds);
-    const d3 = { x: d.x, y: d.y, z: 0 };
+    // Up or down (#1377): the selected runs, their fittings and the parts with them move together; what they meet outside
+    // the selection follows the usual way (level runs move, plumb runs stretch, fixed parts refuse). A slope is the run's
+    // to give, so a move up or down and across at once stays refused.
+    if (dz !== 0 && (d.x !== 0 || d.y !== 0)) refuse("unsupported_geometry", "Move runs up or down, or across, not both in one move; move them across first, then change their height", runIds);
+    const d3 = { x: d.x, y: d.y, z: dz };
     for (const id of runIds) runs.moveWhole(id, d3);
     for (const id of runIds) runs.pushOutOf(id, d3);
   }
@@ -579,9 +572,16 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         if (flipSide) authored.push({ elementId: id, field: "values.host.side", value: nextSide });
         break;
       }
-      case "component":
-        p.set({ ...el, position: roundVec({ x: el.position.x + d.x, y: el.position.y + d.y }) });
+      case "component": {
+        const position = roundVec({ x: el.position.x + d.x, y: el.position.y + d.y });
+        if (el.placement?.kind === "area" && (d.x !== 0 || d.y !== 0)) {
+          if (!elementCoreWritable()) refuse("invalid_value", "Moving an area component requires a server that supports element placements", [id]);
+          p.set({ ...el, position, placement: translatedPlacement(el.placement, d) });
+        } else {
+          p.set({ ...el, position });
+        }
         break;
+      }
       default:
         // An add-on's network moves its own elements and what follows them (`translate`, contract 1.10.0).
         if (translateThroughNetworks(p, id, d)) break;
@@ -591,6 +591,8 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
   }
   // Walls (any joined line) carry the ends joined to them, so corners and tees stay closed.
   if ((d.x !== 0 || d.y !== 0) && command.disjoin !== true) carryJoinedEndsOfMove(model, reader, p.working, p.touched, authored, new Map(ids.map((id) => [id as string, d] as const)));
+  // A plumb piece outside the selection that a move up or down shortened must stay at least its shortest straight piece.
+  if (dz !== 0 && runIds.length > 0) refuseShrunkPieces(model, p.working, p.touched, new Set<string>(ids));
   return finish(reader, p.working, p.touched, authored, fieldIntents(authored));
 }
 
@@ -621,6 +623,12 @@ function rotateElements(model: ModelState, command: Extract<PartCommand, { type:
   return finish(reader, working, ids, authored, fieldIntents(authored));
 }
 
+/** A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links. */
+export function unlinkedCopyValues(values: PartInstance["values"]): PartInstance["values"] {
+  const { circuit: _circuit, fed_from: _fedFrom, ...rest } = values;
+  return rest;
+}
+
 function copyElements(model: ModelState, command: Extract<PartCommand, { type: "copy_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "copy");
@@ -633,9 +641,8 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts`, [id]);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
-    // A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links.
     const { links: _connected, served: _served, feeds: _feeds, ...unconnected } = src;
-    const { circuit: _circuit, fed_from: _fedFrom, ...values } = src.values;
+    const values = unlinkedCopyValues(src.values);
     working[newId] = {
       ...unconnected,
       values,
@@ -847,7 +854,11 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...(unservedZones.length > 0 ? [`${plural(unservedZones.length, "zone")} no longer ${unservedZones.length === 1 ? "names" : "name"} what was deleted`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
-  return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
+  const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
+  if (!done.ok || runs.leftOpen.length === 0) return done;
+  const withOpen: ExecuteOk = { ...done, leftOpenEnds: runs.leftOpen };
+  const direct = directTouchedIdsOf(done);
+  return direct ? recordDirectTouched(withOpen, direct) : withOpen;
 }
 
 function mergeValues(
@@ -1089,7 +1100,7 @@ function planPart(model: ModelState, command: Extract<PartCommand, { type: "plan
   if (reader.find(partId)) refuse("already_exists", `${command.partId} already exists; choose a new id`, [partId]);
   const working = draftElements(model.elements);
   const touched: ElementId[] = [partId];
-  const type = partTypeFor(reader, working, touched, command, "plan");
+  const type = partTypeFor(reader, working, (id) => touched.push(id), command, "plan");
   const values = command.values ?? {};
   const bad = instanceValueIssues(type.definition, values)[0];
   if (bad) refuse("invalid_value", `${type.definition.typeName}: ${bad.message}`, [partId]);
@@ -1224,7 +1235,7 @@ function touchedBy(cs: Changeset): ElementId[] {
  * (undo, undo walks back in order); a redo (an undo of an undo) stands again.
  * An undo of `revision` itself or of anything before it is never cancelled.
  */
-function standingSince(history: readonly Changeset[], revision: number): Changeset[] {
+function standingSince(history: readonly Changeset[], revision: number): { standing: Changeset[]; cancelled: Set<number> } {
   const later = history.filter((cs) => cs.revision > revision).sort((a, b) => b.revision - a.revision);
   const cancelled = new Set<number>();
   const standing: Changeset[] = [];
@@ -1236,7 +1247,12 @@ function standingSince(history: readonly Changeset[], revision: number): Changes
     }
     standing.push(cs);
   }
-  return standing;
+  return { standing, cancelled };
+}
+
+/** Revisions canceled by a standing undo. Undoing an undo reinstates the original revision. */
+export function undoneRevisions(history: readonly Changeset[]): ReadonlySet<number> {
+  return standingSince(history, 0).cancelled;
 }
 
 function changedSettingsKeys(change: Changeset): string[] {
@@ -1268,7 +1284,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   if (!before) refuse("undo_refused", `Revision ${target.revision} was saved before undo was available, so it can't be undone`);
   const affected = new Set(Object.keys(before));
   const settingsKeys = new Set(changedSettingsKeys(target));
-  for (const cs of standingSince(history, target.revision)) {
+  for (const cs of standingSince(history, target.revision).standing) {
     if (settingsKeys.size > 0 && changedSettingsKeys(cs).some((key) => settingsKeys.has(key))) {
       refuse("undo_refused", `Model settings changed again in revision ${cs.revision}; undo that change first`);
     }
@@ -1341,81 +1357,6 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   return result;
 }
 
-/** Instance values the new type still accepts. A name the new type doesn't have is dropped. */
-function valuesForType(def: PartTypeElement["definition"], values: Readonly<Record<string, ParamValue>>): Record<string, ParamValue> {
-  const next: Record<string, ParamValue> = {};
-  for (const [name, value] of Object.entries(values)) {
-    if (instanceValueIssues(def, { [name]: value }).some((issue) => issue.field === name)) continue;
-    next[name] = value;
-  }
-  return next;
-}
-
-/**
- * Where a connected port lands on the new type: the same connector id when
- * the new type has it, otherwise the one connector of the same domain.
- * Refuses when a connection would have nowhere to go.
- */
-function portRemap(before: readonly ResolvedConnector[], after: readonly ResolvedConnector[], used: readonly string[], part: PartInstance, typeName: string): Map<string, string> {
-  const map = new Map<string, string>();
-  const taken = new Set<string>();
-  const pending: ResolvedConnector[] = [];
-  const name = part.mark || part.id;
-  for (const port of used) {
-    const old = before.find((c) => c.id === port);
-    const same = after.find((c) => c.id === port && (!old || c.domain === old.domain));
-    if (same) {
-      map.set(port, port);
-      taken.add(port);
-    } else if (old) pending.push(old);
-    else refuse("has_dependents", `${name} is connected at ${port}, which ${typeName} doesn't have. Disconnect it first.`, [part.id]);
-  }
-  for (const old of pending) {
-    const hits = after.filter((c) => c.domain === old.domain && !taken.has(c.id));
-    const hit = hits.length === 1 ? hits[0] : undefined;
-    if (!hit) {
-      const where = hits.length === 0 ? `no ${old.domain} connector` : `more than one ${old.domain} connector`;
-      refuse("has_dependents", `${name} is connected at ${old.label}, and ${typeName} has ${where} to move that connection to. Disconnect it first.`, [part.id]);
-    }
-    map.set(old.id, hit.id);
-    taken.add(hit.id);
-  }
-  return map;
-}
-
-function remapRecord<T>(rec: Readonly<Record<string, T>> | undefined, map: Map<string, string>): Record<string, T> | undefined {
-  if (!rec) return undefined;
-  const out: Record<string, T> = {};
-  for (const [key, value] of Object.entries(rec)) out[map.get(key) ?? key] = value;
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/** The other end of a run, so its back-pointer names the part's new connector. */
-function retargetRun(el: BimElement, partId: ElementId, newPort: string): BimElement | null {
-  if (el.kind === "run_segment") {
-    let changed = false;
-    const links = { ...el.links };
-    for (const end of ["start", "end"] as const) {
-      const link = links[end];
-      if (link?.elementId === partId && link.port !== newPort) {
-        links[end] = { elementId: link.elementId, port: newPort };
-        changed = true;
-      }
-    }
-    return changed ? { ...el, links } : null;
-  }
-  if (el.kind === "run_fitting") {
-    let changed = false;
-    const ports = el.ports.map((p) => {
-      if (p.link?.elementId !== partId || p.link.port === newPort) return p;
-      changed = true;
-      return { ...p, link: { elementId: p.link.elementId, port: newPort } };
-    });
-    return changed ? { ...el, ports } : null;
-  }
-  return null;
-}
-
 /**
  * Point placed parts at another part type. Placement, mark and connections
  * stay. The new type brings its geometry, its parameters and the diagram
@@ -1426,87 +1367,16 @@ function setPartType(model: ModelState, command: Extract<PartCommand, { type: "s
   const ids = uniqueIds(command.partIds, "type change");
   const working = draftElements(model.elements);
   const touched: ElementId[] = [];
-  const type = partTypeFor(reader, working, touched, command, "use");
+  const touch = (id: ElementId) => touched.push(id);
+  const type = partTypeFor(reader, working, touch, command, "use");
   const parts: PartInstance[] = [];
   for (const id of ids) {
     const el = reader.get(id);
     if (el.kind !== "part") refuse("invalid_value", `${id} is not a part`, [id]);
     parts.push(el);
   }
-  const wrong = parts.find((part) => {
-    const current = reader.get(part.typeId);
-    return current.kind === "part_type" && current.definition.category !== type.definition.category;
-  });
-  if (wrong) {
-    const current = reader.get(wrong.typeId);
-    const from = current.kind === "part_type" ? current.definition.category.replace(/_/g, " ") : "its category";
-    refuse("invalid_value", `${wrong.mark || wrong.id} is ${from}; ${type.definition.typeName} is ${type.definition.category.replace(/_/g, " ")}. Change it to a type in the same category.`, [wrong.id, type.id]);
-  }
-  const changing = parts.filter((part) => part.typeId !== type.id);
+  const changing = retypeParts(reader, working, touch, parts, type);
   if (changing.length === 0) refuse("invalid_value", `${parts.length === 1 ? (parts[0]?.mark || "This part") : "These parts"} already ${parts.length === 1 ? "is" : "are"} ${type.definition.typeName}`);
-  for (const part of changing) {
-    const current = requireKind(reader.get(part.typeId), "part_type");
-    const values = valuesForType(type.definition, part.values);
-    const missing = instanceValueIssues(type.definition, values)[0];
-    if (missing) refuse("invalid_value", `${part.mark || part.id}: ${missing.message}`, [part.id]);
-    const before = resolveConnectors(current.definition, part.values);
-    const after = resolveConnectors(type.definition, values);
-    const used = [...Object.keys(part.links ?? {}), ...Object.keys(part.served ?? {})];
-    const remap = portRemap(before, after, used, part, type.definition.typeName);
-    const afterIds = new Set(after.map((c) => c.id));
-    const intakes = part.intakes ? Object.fromEntries(Object.entries(part.intakes).filter(([id]) => afterIds.has(id))) : undefined;
-    const connectorDispositions = part.connectorDispositions ? Object.fromEntries(Object.entries(part.connectorDispositions).filter(([id]) => afterIds.has(id))) : undefined;
-    const { links: _links, served: _served, intakes: _intakes, connectorDispositions: _connectorDispositions, clearances: _clearances, positionId: _positionId, values: _values, typeId: _typeId, ...rest } = part;
-    const nextLinks = remapRecord(part.links, remap);
-    const nextServed = remapRecord(part.served, remap);
-    const next: PartInstance = {
-      ...rest,
-      typeId: type.id,
-      values,
-      ...(nextLinks ? { links: nextLinks } : {}),
-      ...(nextServed ? { served: nextServed } : {}),
-      ...(intakes && Object.keys(intakes).length > 0 ? { intakes } : {}),
-      ...(connectorDispositions && Object.keys(connectorDispositions).length > 0 ? { connectorDispositions } : {}),
-    };
-    for (const [oldPort, ref] of Object.entries(part.links ?? {})) {
-      const newPort = remap.get(oldPort) ?? oldPort;
-      if (newPort === oldPort) continue;
-      const other = working[ref.elementId];
-      const updated = other ? retargetRun(other, part.id, newPort) : null;
-      if (updated) {
-        working[updated.id] = updated;
-        touched.push(updated.id);
-      }
-    }
-    for (const [oldPort, linkId] of Object.entries(part.served ?? {})) {
-      const newPort = remap.get(oldPort) ?? oldPort;
-      const link = working[linkId];
-      if (link?.kind !== "service_link") continue;
-      const members = link.members.map((m) => (m.elementId === part.id && m.connector === oldPort ? { ...m, connector: newPort } : m));
-      if (members.some((m, i) => m.connector !== link.members[i]?.connector)) {
-        working[link.id] = { ...link, members };
-        touched.push(link.id);
-      }
-    }
-    working[part.id] = next;
-    touched.push(part.id);
-    const info = sourceTradeOf(working, next)?.info;
-    if (!info) continue;
-    for (const linkId of part.feeds ?? []) {
-      const link = working[linkId];
-      if (link?.kind !== "service_link" || link.source.elementId !== part.id) continue;
-      const positions = info.spaces === "none" ? [] : link.source.positions;
-      if (typeof info.spaces === "number") {
-        const spaces = info.spaces;
-        const over = positions.find((p) => p > spaces);
-        if (over !== undefined) refuse("invalid_value", `${part.mark || part.id} serves position ${over}, and ${type.definition.typeName} has ${spaces}. Move what it serves off those positions first.`, [part.id, link.id]);
-      }
-      if (link.source.port !== info.port || positions.length !== link.source.positions.length) {
-        working[link.id] = { ...link, source: { ...link.source, port: info.port, positions } };
-        touched.push(link.id);
-      }
-    }
-  }
   const who = changing.length === 1 ? (changing[0]?.mark || "1 part") : `${changing.length} parts`;
   return finish(reader, working, touched, [], NO_INTENTS, { summary: [`Changed ${who} to ${type.definition.familyName}, ${type.definition.typeName}`] });
 }
@@ -1537,5 +1407,7 @@ export function executePartCommand(model: ModelState, command: PartCommand, cont
       return createLevel(model, command);
     case "undo":
       return undo(model, command, context);
+    case "discard_branch_changes":
+      return discardBranchChanges(model, command, context);
   }
 }

@@ -1,5 +1,5 @@
 import type { Measure, Quantity, UnitFor } from "@permitzip/bim-units";
-import type { BimElement, ElementId, ParamValue, Vec2 } from "../types";
+import type { BimElement, ElementId, ParamValue, RunSize, Vec2 } from "../types";
 import type { PartExportClass } from "../parts";
 import type { VerticalJustification } from "../placement/geometric";
 import type { PipeDesign } from "../routing/pipe/design";
@@ -31,12 +31,18 @@ export interface ImportExtrusion {
   readonly holes?: readonly (readonly ImportPoint[])[];
   /**
    * Set when `base` is only the profile's outer bound, not its true outline: a hollow section's outside edge, a
-   * rounded rectangle with its corners squared, or a rolled shape (I, L, T, U, C, Z) as the box around it. Right for
-   * a member read by its size; a rule whose kind is its plan outline should not take `base` for that outline.
+   * rounded rectangle with its corners squared, or a rolled shape (I, L, T, U, C, Z) as the box around it. Only suitable
+   * for rules that need outside dimensions alone. A solid member would overstate the material volume.
    */
   readonly outerBound?: true;
   /** Planes cutting the top off, set with `TOP_CUTS` (see `ImportTopCut`). Set only when every cut was read. */
   readonly topCuts?: readonly ImportTopCut[];
+  /**
+   * Planes cutting the foot off, set with `FOOT_CUTS` (or with `TOP_CUTS` when its top is cut too): as `topCuts`
+   * upside down, each normal pointing down into the part that is cut off (its z below zero). Set only when every cut
+   * was read.
+   */
+  readonly footCuts?: readonly ImportTopCut[];
 }
 
 /**
@@ -61,6 +67,13 @@ export interface ImportTopCut {
 export const TOP_CUTS = "cut along its top";
 
 /**
+ * `ImportGeometry.unread` for a shape that was read exactly except that planes cut its foot off (a wall standing on
+ * a stair or a ramp, or raised off its floor), and its top isn't cut: as `TOP_CUTS`, the cuts kept on the extrusion
+ * (`footCuts`) for a rule that can keep a base that isn't level (a wall's body profile).
+ */
+export const FOOT_CUTS = "cut along its foot";
+
+/**
  * `ImportGeometry.unread` for a shape that was read exactly except that its outline has holes. A reader gives this
  * reason only when the holes are the one thing unread, and then puts them on the extrusion (`holes`), so a rule
  * for a kind that can have holes may take them; every other rule refuses the shape as before.
@@ -82,6 +95,16 @@ export interface ImportGeometry {
    * faces (world coordinates, ordered outwards). The kernel still has to match it to the saved box.
    */
   readonly boxEvidence?: "extrusion" | { readonly faces: readonly (readonly ImportPoint[])[] };
+}
+
+/** An opening without a usable fill, a recess or a projection the file gives a product (`ImportProduct.features`). */
+export interface ImportFeature {
+  /** `empty`: an opening with no fill; `unplaced`: the fill has no readable position; `recess`: one that stops inside its host; `projection`: added to it. */
+  readonly kind: "empty" | "unplaced" | "recess" | "projection";
+  /** Its body's corners, in world coordinates (mm). Empty: it has no body the reader could read. */
+  readonly points: readonly ImportPoint[];
+  /** Its body's volume when that is one closed solid the reader measured, mm³. */
+  readonly volume?: number;
 }
 
 /**
@@ -116,6 +139,8 @@ export interface ImportPort {
   readonly domain?: string | null;
   /** What it carries, in the file's own words (an IFC distribution system type), matched to a service row's IFC home. Absent or null: the file doesn't say. */
   readonly systemType?: string | null;
+  /** Explicit service id within that classification. Absent if unstated, null if malformed or conflicting. */
+  readonly systemKind?: string | null;
   /** The size of its opening, mm. Absent or null: the file doesn't say, or it has none. */
   readonly size?: ImportPortSize | null;
   /**
@@ -123,6 +148,8 @@ export interface ImportPort {
    * unit (the reader converts). A rule keeps the ones the connector schema takes. Absent or null: the file gives none.
    */
   readonly rated?: Readonly<Record<string, number>> | null;
+  /** Public connector inputs mapped by the reader, keyed exactly as in the connector schema. */
+  readonly values?: Readonly<Record<string, ParamValue>>;
 }
 
 /** A port's opening: a rectangle (its width and height) or a circle (its diameter), mm. */
@@ -207,6 +234,8 @@ export interface ImportProduct {
   /** Its type object (`sourceId`) and that type's name. */
   readonly typeId: string | null;
   readonly typeName: string | null;
+  /** Family carried separately from the size or variant name (IfcElementType.ElementType). */
+  readonly typeFamily?: string;
   /** The element whose opening it fills (doors, windows). */
   readonly hostId: string | null;
   /** Object evidence only. A single explicit IFC fill-to-void-to-host chain, independently of the importer's host choice. */
@@ -217,10 +246,16 @@ export interface ImportProduct {
   readonly measuredOpeningBody?: true;
   /** How many openings the file cuts through it as separate elements (not as holes in its own outline). Absent: none. */
   readonly openings?: number;
+  /**
+   * What the file cuts from it or adds to it that a placed door or window cannot fill: openings, recesses and
+   * projections, as separate elements. Absent: none. A model element here only holds a hole a door or window fills,
+   * so these say how its body differs from the file's.
+   */
+  readonly features?: readonly ImportFeature[];
   /** Groups it is assigned to (distribution systems), by `sourceId`. */
   readonly groupIds: readonly string[];
   readonly geometry: ImportGeometry;
-  /** Its own placement. Absent or null: the reader can't say (placed on a grid or an alignment). */
+  /** Its own placement. Absent if not supplied. Null if unreadable, so even its world bounds can't be trusted. */
   readonly placement?: ImportPlacement | null;
   /**
    * Which face of its section a member's line is (top, centre or bottom), when the file says so (a file this
@@ -263,6 +298,8 @@ export interface ImportProduct {
   /** Sizing stated separately from the geometry of a run. The diameter is nominal, in model millimetres. */
   readonly runSizing?: {
     readonly nominalMm?: number;
+    /** Validated trade type and size of a round run whose body ends at the physical faces of bends. */
+    readonly tradeSize?: Extract<RunSize, { tradeSizeMm: number }>;
     readonly material?: string;
     readonly materialId?: string;
     readonly spec?: string;
@@ -303,6 +340,13 @@ export interface ImportGroupLink {
   readonly sourcePort: string | null;
   /** The numbered positions it takes on that member. Empty: none, or the file doesn't say. */
   readonly positions: readonly number[];
+  /**
+   * Which connector of each member it serves, by the member's `sourceId`, in the source model's own words (a
+   * connector id). Absent: the file doesn't say; a member with one connector of the link's kind needs none.
+   */
+  readonly memberConnectors?: Readonly<Record<string, string>>;
+  /** The same, as the id of the member's port in the file (`ImportPort.id`): preferred, since a port's connector id is made on import. Absent: the file doesn't say. */
+  readonly memberPorts?: Readonly<Record<string, string>>;
 }
 
 /** A group in the file (an IFC distribution system, a zone): what it is, in the file's own words, and what it holds. */
@@ -457,6 +501,8 @@ export interface IfcImportPlan {
   readonly records: readonly BimElement[];
   /** Source ids that converted, by the element id they became. */
   readonly converted: ReadonlyMap<string, ElementId>;
+  /** Source ids that stayed linked, by the first reason the planner gave. Only when collectLinkedReasons is requested. */
+  readonly linked?: ReadonlyMap<string, string>;
   readonly report: IfcImportReport;
   /** Candidate receipt for the lander. A converted candidate is not yet a landed object. */
   readonly objectEvidence?: ImportObjectEvidence;

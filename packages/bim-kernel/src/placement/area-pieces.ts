@@ -28,14 +28,14 @@ export interface PlanPoint {
 /** Cut lines closer than this are one line (mm): no sliver pieces from corners that differ by rounding. */
 const SAME_LINE_MM = 1e-6;
 
-interface Edge {
+export interface Edge {
   /** Lower end. */
   readonly x0: number;
   readonly y0: number;
   /** Upper end. */
   readonly x1: number;
   readonly y1: number;
-  /** 0 for the outline, 1.. for a hole. */
+  /** Index of the ring, or of the footprint when sweeping several areas. */
   readonly ring: number;
   /** Its x where the current band's middle line crosses it. */
   mid: number;
@@ -48,14 +48,14 @@ interface Open {
   readonly from: number;
 }
 
-const xAt = (e: Edge, y: number): number => (y <= e.y0 ? e.x0 : y >= e.y1 ? e.x1 : e.x0 + ((e.x1 - e.x0) * (y - e.y0)) / (e.y1 - e.y0));
+export const xAt = (e: Edge, y: number): number => (y <= e.y0 ? e.x0 : y >= e.y1 ? e.x1 : e.x0 + ((e.x1 - e.x0) * (y - e.y0)) / (e.y1 - e.y0));
 
-function ringEdges(ring: readonly PlanPoint[], index: number, out: Edge[]): void {
+export function ringEdges(ring: readonly PlanPoint[], index: number, out: Edge[], minHeight = SAME_LINE_MM): void {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i] as PlanPoint;
     const b = ring[(i + 1) % ring.length] as PlanPoint;
     // A level edge bounds no band from the side; the edges that meet it do.
-    if (Math.abs(a.y - b.y) <= SAME_LINE_MM) continue;
+    if (Math.abs(a.y - b.y) <= minHeight) continue;
     out.push(a.y < b.y ? { x0: a.x, y0: a.y, x1: b.x, y1: b.y, ring: index, mid: 0 } : { x0: b.x, y0: b.y, x1: a.x, y1: a.y, ring: index, mid: 0 });
   }
 }
@@ -78,8 +78,8 @@ export function isConvexRing(ring: readonly PlanPoint[]): boolean {
 /**
  * The area inside `outline` and outside every hole, as convex plan pieces
  * (counter-clockwise trapezoids) that cover it once. Either winding works.
- * The rings must be simple, with separate holes inside the outline, as
- * enforced when writing the slab placement.
+ * Rings must be simple. A hosted void may cross the outline or another
+ * void. Split at those intersections so edge order stays fixed in each band.
  */
 export function areaConvexPieces(outline: readonly PlanPoint[], holes: ReadonlyArray<readonly PlanPoint[]> = []): PlanPoint[][] {
   if (outline.length < 3) return [];
@@ -115,7 +115,7 @@ export function areaConvexPieces(outline: readonly PlanPoint[], holes: ReadonlyA
   const inHole = new Uint8Array(ringCount);
   let y = lines[0] as number;
   for (let li = 1; li < lines.length; li++) {
-    const top = lines[li] as number;
+    let top = lines[li] as number;
     if (top - y <= SAME_LINE_MM) continue;
     // The edges that cross this band: drop those that ended at or below its floor, take those that start there.
     let kept = 0;
@@ -124,6 +124,29 @@ export function areaConvexPieces(outline: readonly PlanPoint[], holes: ReadonlyA
     while (next < edges.length && (edges[next] as Edge).y0 <= y + SAME_LINE_MM) {
       const e = edges[next++] as Edge;
       if (e.y1 > y + SAME_LINE_MM) active.push(e);
+    }
+    // Only neighbours in the order just above y can be the first pair to
+    // cross. Revisit the original band end until no crossing remains.
+    if (ringCount > 1 && active.length > 2) {
+      active.sort((a, b) => {
+        const dx = xAt(a, y) - xAt(b, y);
+        return Math.abs(dx) <= SAME_LINE_MM ? xAt(a, top) - xAt(b, top) : dx;
+      });
+      let end = top;
+      for (let i = 1; i < active.length; i++) {
+        const a = active[i - 1]!;
+        const b = active[i]!;
+        if (a.ring === b.ring) continue;
+        const gap = xAt(b, y) - xAt(a, y);
+        const over = xAt(a, top) - xAt(b, top);
+        if (gap <= SAME_LINE_MM || over <= SAME_LINE_MM) continue;
+        const cross = y + (top - y) * (gap / (gap + over));
+        if (cross - y > SAME_LINE_MM) end = Math.min(end, cross);
+      }
+      if (top - end > SAME_LINE_MM) {
+        top = end;
+        li--;
+      }
     }
     const mid = (y + top) / 2;
     for (const e of active) e.mid = xAt(e, mid);

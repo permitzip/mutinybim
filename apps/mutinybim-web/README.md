@@ -489,6 +489,11 @@ disconnects any whose role changed. Only the model owner shares, renames or
 deletes. Invitations apply to native hosted models only; a linked host's
 models keep that host's own sharing.
 
+For hosted models, the model owner is the model manager. Only the owner
+can change the firm and project check rules stored in that model. Shared
+editors can read the settings and switch checks on or off for their own
+session. Assistants use the role of the person they act for.
+
 For a private working copy, use **Manage → Copies → New copy** and choose
 **Private option**. Its creator can use **Private copies** in the hosted
 editor bar to name model members by their confirmed email. A share gives that
@@ -700,6 +705,25 @@ The bundle covers these web stores, not every local output in the process.
 Assistant tools still use a local drawing-tools host for some non-set outputs,
 and script work directories and the editor build remain local. Shared storage,
 restart, recovery and replica behavior need their own integration evidence.
+
+## Hosted library writes
+
+The hosted app allows signed-in users to save personal assets and materials.
+Omit `id` on creation (201). To update your own entry, include its returned
+`id` and the complete replacement fields (200). An unknown or inaccessible
+ID returns 404. Saves cannot transfer ownership or change scope. Model team
+membership does not imply library publishing rights. The hosted app denies
+firm and community saves until it has a verified library publishing policy.
+Existing community entries remain visible. Firm entries require a matching
+verified team, including for download counters.
+
+The single-process disk store limits new blobs to 128 MiB per account and
+1 GiB in total, charging at least 64 KiB per unique file. It keeps 1 GiB of
+disk headroom on admission. Repeated content does not add a charge. Accounting
+uses the persisted library index, including previously uploaded blobs. Limit
+responses are 413 (account) and 507 (volume or total). Each account can make
+60 library writes per minute, including at most 12 upload attempts. At most
+four uploads can be in flight per process. Busy clients receive 429.
 
 ## Limits today
 
