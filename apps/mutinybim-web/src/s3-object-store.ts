@@ -7,7 +7,7 @@ import type { ObjectInfo, ObjectPage, ObjectStore, SignReadUrlOptions } from "@p
 import { ObjectStoreUnavailable, ObjectTooLarge, type ObjectStoreError, type ObjectStoreOperation } from "@permitzip/bim-object-store/errors";
 import { isObjectKey, parseObjectKey } from "@permitzip/bim-object-store/object-key";
 import { MAX_PAGE } from "@permitzip/bim-object-store/paging";
-import { err, ok, valueOrThrow, type Result } from "@permitzip/bim-object-store/result";
+import { err, ok, type Result } from "@permitzip/bim-object-store/result";
 import { scopedObjectStore } from "@permitzip/bim-object-store/scoped";
 import { concat, discard, readAll } from "@permitzip/bim-object-store/streams";
 import type { BucketSettings } from "./config";
@@ -65,7 +65,9 @@ function info(key: string, { headers }: Response): ObjectInfo {
 }
 
 /** Verify write-once support before serving requests. The app only sees its own prefix. */
-export async function openBucket(settings: BucketSettings): Promise<Result<ObjectStore, ObjectStoreError>> {
+export async function openBucket(settings: BucketSettings, prefix = "assistant-files"): Promise<Result<ObjectStore, ObjectStoreError>> {
+  const folder = parseObjectKey(prefix);
+  if (!folder.ok) return folder;
   const { endpoint, bucket, pathStyle, region, accessKeyId, secretAccessKey } = settings;
   const aws = new AwsClient({ service: "s3", region, accessKeyId, secretAccessKey, retries: 0 });
   const base = new URL(endpoint);
@@ -135,6 +137,35 @@ export async function openBucket(settings: BucketSettings): Promise<Result<Objec
       try { return { info: info(key, response), body: response.body }; }
       catch (error) { await discard(response.body); throw error; }
     }),
+    getRange: (key, { start, end, total }) => run("get", key, async () => {
+      if (![start, end, total].every(Number.isSafeInteger) || start < 0 || end < start || end >= total) {
+        throw new RangeError("Invalid byte range");
+      }
+      const response = await request(urlOf(key), { method: "GET", headers: { range: `bytes=${start}-${end}` } }, [404]);
+      if (!response.ok) return null;
+      if (!response.body) throw new Error("Missing object body");
+      try {
+        const metadata = info(key, response);
+        if (response.status !== 206 || response.headers.get("content-range") !== `bytes ${start}-${end}/${total}` ||
+            metadata.sizeBytes !== end - start + 1 || response.headers.has("content-encoding")) {
+          throw new Error("Unexpected partial response");
+        }
+        return { info: metadata, body: response.body };
+      } catch (error) { await discard(response.body); throw error; }
+    }),
+    signPutUrl: (key, sizeBytes, seconds) => run("put", key, async () => {
+      if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 900) {
+        throw new RangeError("Invalid upload limits");
+      }
+      // Browsers set Content-Length from the Blob. Sign it too, so a reservation
+      // cannot be used to PUT more bytes, change type, or overwrite a ready file.
+      const headers = { "content-type": "application/octet-stream", "if-none-match": "*" };
+      const signed = await aws.sign(urlOf(key, { "X-Amz-Expires": String(seconds) }), {
+        method: "PUT", headers: { ...headers, "content-length": String(sizeBytes) },
+        aws: { signQuery: true, allHeaders: true },
+      });
+      return { url: signed.url, headers };
+    }),
     async getBytes(key, { maxBytes = Infinity } = {}) {
       const result = await store.get(key);
       if (!result.ok) return result;
@@ -193,7 +224,7 @@ export async function openBucket(settings: BucketSettings): Promise<Result<Objec
     ...(settings.downloads === "signed" ? { signReadUrl } : {}),
   };
 
-  const files = scopedObjectStore(store, valueOrThrow(parseObjectKey("assistant-files")));
+  const files = scopedObjectStore(store, folder.value);
   const probe = `.write-check-${randomUUID()}`;
   const first = await files.put(probe, Uint8Array.of(1), { ifAbsent: true });
   if (!first.ok) return first;

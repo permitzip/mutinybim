@@ -7,8 +7,9 @@ import { diskFileUrl, diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
 import type { SyncHub } from "@permitzip/bim-sync";
 import type { WebConfig } from "./config";
+import type { HostedUploads } from "./uploads";
 import type { Db } from "./db";
-import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore } from "./library-asset-store";
+import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog } from "./library-asset-store";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore, type ModelFileStore } from "./model-file-store";
 import { ModelStore } from "./models";
@@ -36,6 +37,7 @@ export interface WebStorage<Models extends WebModels = WebModels> {
   readonly creator: WebModelCreator;
   readonly files: ModelFileStore;
   readonly library: LibraryAssetStore;
+  readonly uploads?: HostedUploads;
   /** Signal pending operations to stop retrying. Keep all resources usable until close. */
   beginShutdown?(): void | Promise<void>;
   /** Drain writes and release only resources owned by this bundle. The app closes db afterwards. */
@@ -52,7 +54,8 @@ export interface WebStorageContext {
 export type WebStorageFactory<Models extends WebModels = WebModels> = (context: WebStorageContext) => WebStorage<Models>;
 
 /** The existing personal/self-hosted storage layout and durability behavior. */
-export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?: ObjectStore): WebStorage<ModelStore> {
+export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?: ObjectStore,
+  hosted?: { uploads: HostedUploads; library: ObjectStore; catalog: LibraryCatalog }): WebStorage<ModelStore> {
   const touches = new Set<Promise<void>>();
   const models = new ModelStore(path.join(config.dataDir, "models"), (modelId) => {
     const touch: Promise<void> = db.touchModel(modelId)
@@ -75,7 +78,9 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
       return (await models.headFor(baseId, modelId))?.revision === revision;
     },
   });
-  const library = createLibraryAssetStore({
+  const library = createLibraryAssetStore(hosted ? {
+    store: hosted.library, repo: hosted.catalog, claims: hosted.uploads,
+  } : {
     store: diskObjectStore(path.join(config.dataDir, "library-blobs")),
     async hasSpace(bytes) {
       await mkdir(config.dataDir, { recursive: true });
@@ -86,7 +91,7 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
     repo: createJsonFileLibraryAssetRepository(path.join(config.dataDir, "library-index.json")),
   });
   return {
-    models, creator, files, library,
+    models, creator, files, library, ...(hosted && { uploads: hosted.uploads }),
     beginShutdown: () => models.beginShutdown(),
     async close() {
       try { await models.flush(); }

@@ -15,8 +15,31 @@ const settings = valueOrThrow(parseStorage(process.env));
 const bucket = settings
   ? valueOrThrow(await import("./s3-object-store").then(({ openBucket }) => openBucket(settings)))
   : undefined;
+async function hostedStorage() {
+  const id = process.env.MUTINYBIM_WEB_UPLOAD_BACKEND;
+  if (!id) return;
+  if (!settings || !config.supabase?.secretKey || !/^[a-z0-9-]{1,64}$/.test(id)) {
+    throw new Error("Hosted uploads require a stable backend ID, a private bucket and Supabase records.");
+  }
+  const { webRest } = await import("./db-supabase");
+  const { createUploads } = await import("./uploads");
+  const { postgresLibrary } = await import("./library-postgres");
+  const { openBucket } = await import("./s3-object-store");
+  const db = webRest({ url: config.supabase.url, secretKey: config.supabase.secretKey });
+  const store = valueOrThrow(await openBucket(settings, "uploads"));
+  const library = valueOrThrow(await openBucket(settings, "library-blobs"));
+  const uploads = createUploads(db, { id, store, origin: settings.endpoint.origin });
+  await uploads.reap();
+  return { uploads, library, catalog: postgresLibrary(db) };
+}
+const hosted = await hostedStorage();
+let cleanup: Promise<void> | undefined;
+const timer = hosted && setInterval(() => {
+  cleanup ??= hosted.uploads.reap().catch(() => console.error("Upload cleanup failed. Will retry."))
+    .finally(() => { cleanup = undefined; });
+}, 60_000).unref();
 const app = createApp(config, {
-  storage: (context) => createLocalWebStorage(context, bucket),
+  storage: (context) => createLocalWebStorage(context, bucket, hosted),
   reviews: configuredReviews(config.origin),
 });
 
@@ -26,6 +49,8 @@ async function stop(signal: string): Promise<void> {
   stopping = true;
   console.log(`[mutinybim-web] ${signal}: saving open models and stopping`);
   try {
+    clearInterval(timer);
+    await cleanup;
     await app.close();
     process.exit(0);
   } catch (err) {

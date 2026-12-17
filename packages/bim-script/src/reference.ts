@@ -3483,7 +3483,19 @@ export interface UnderlayVectorData {
   readonly sourceVersion?: string;
   readonly externalDrawingCount?: number;
 }
+export interface ReloadCadSpec {
+  readonly expectedDigest: string;
+  readonly modelFileId: string;
+  readonly name: string;
+  readonly format: "dwg" | "dxf" | "pdf";
+  readonly page?: number;
+  readonly sourceFileDigest: string;
+  readonly vectors: UnderlayVectorData;
+}
+
 export interface LinkCadUnderlaySpec {
+  /** Opaque uploaded file id. Never pass a signed URL. */
+  readonly modelFileId?: string;
   readonly id?: string;
   readonly name: string;
   readonly format?: "dwg" | "dxf" | "pdf";
@@ -3516,6 +3528,8 @@ export interface EditCadUnderlayPatch {
   readonly rotationDeg?: number;
 }
 export interface UnderlaySummary {
+  readonly modelFileId?: string;
+  readonly page?: number;
   readonly id: string;
   readonly name: string;
   readonly format: "pdf" | "image" | "dxf" | "dwg";

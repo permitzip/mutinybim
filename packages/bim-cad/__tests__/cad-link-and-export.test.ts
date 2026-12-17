@@ -116,6 +116,29 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     return parseCadFile(new TextEncoder().encode(chunks.join("")), { format: "dxf" }).vectors;
   }
 
+  it("reloads the same underlay without moving it and refuses stale, incomplete or rescaled revisions", () => {
+    const expectedDigest = "sha256:" + "a".repeat(64);
+    const source = { provider: "model.files", ref: "first", format: "dxf" as const, name: "Grid.dxf", sourceFileDigest: expectedDigest };
+    const before = runAll(sampleBuilding(), [{
+      type: "place_underlay", underlayId: "grid", levelId: "L1", source, locked: true,
+      calibration: { method: "cad_units", unit: "mm" }, modelAt: { x: 350, y: 410 },
+      vectors: { ...drawing([[0, 0, 900, 0]]), cadUnit: "mm" },
+    }]);
+    const vectors = { ...drawing([[0, 0, 1250, 0]]), cadUnit: "mm" as const };
+    const replacement = { ...source, expectedDigest, ref: "second", sourceFileDigest: "sha256:" + "b".repeat(64) };
+    const command = { type: "edit_underlay" as const, underlayId: "grid", vectors, replacement };
+    const after = runAll(before, [command]);
+    const original = before.elements.grid;
+    if (original?.kind !== "drawing_underlay") throw new Error("Expected a linked drawing");
+    expect(after.elements.grid).toMatchObject({
+      source: { ref: "second", sourceFileDigest: replacement.sourceFileDigest },
+      locked: true, calibration: original.calibration, vectors,
+    });
+    expect(() => runAll(after, [command])).toThrow(/current original/);
+    expect(() => runAll(before, [{ ...command, vectors: undefined }])).toThrow(/replacement vectors/);
+    expect(() => runAll(before, [{ ...command, vectors: { ...vectors, cadUnit: "ft" } }])).toThrow(/units/);
+  });
+
   it("compares two parsed DXF issues in the model plane, preserves duplicates and does not apply an edit", () => {
     const before = drawing([[0, 0, 900, 0], [0, 2000, 1200, 2000], [0, 2000, 1200, 2000]]);
     const after = drawing([[100, 0, 1000, 0], [1200, 2000, 0, 2000]]);

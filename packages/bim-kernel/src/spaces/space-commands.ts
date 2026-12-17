@@ -301,6 +301,16 @@ export const spaceCommandSchemas = [
   z
     .object({
       type: z.literal("edit_underlay"),
+      /** Compare-and-swap a vector drawing, retaining its calibration and placement. */
+      replacement: z.object({
+        expectedDigest: sourceDigest,
+        format: z.enum(["dwg", "dxf", "pdf"]),
+        provider: text(40).min(1),
+        ref: text(400).min(1),
+        name: text(200).min(1),
+        sourceFileDigest: sourceDigest,
+        page: z.number().int().min(1).max(10_000).optional(),
+      }).strict().optional(),
       underlayId: id,
       opacityPct: z.number().finite().min(0).max(100).optional(),
       locked: z.boolean().optional(),
@@ -1258,6 +1268,14 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.hiddenLayers !== undefined ||
     command.vectors !== undefined;
   if (usesCad3d) requireCad3dPlacement();
+  const replacement = command.replacement;
+  if (replacement) {
+    const previous = u.source;
+    if (!u.vectors || !command.vectors || previous.sourceDigest || previous.sourceFileDigest !== replacement.expectedDigest)
+      refuse("invalid_value", "Reload requires the current original drawing digest and replacement vectors. Check the link again.", [u.id]);
+    if (previous.format !== replacement.format || previous.page !== replacement.page || u.vectors.cadUnit !== command.vectors.cadUnit)
+      refuse("invalid_value", "Keep the same format, page and drawing units when reloading. Link separately to change scale.", [u.id]);
+  }
   const moving = command.modelAt !== undefined || command.rotationDeg !== undefined || command.placement !== undefined;
   if (moving && (command.locked ?? u.locked)) lockedRefusal(u);
   if ((command.modelAt !== undefined || command.rotationDeg !== undefined) && !isCalibrated(u))
@@ -1267,6 +1285,10 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
   const { viewOnlyId: _prevViewOnly, ...rest } = u;
   const next: DrawingUnderlay = {
     ...rest,
+    ...(replacement ? { source: {
+      name: replacement.name, provider: replacement.provider, ref: replacement.ref, format: replacement.format,
+      sourceFileDigest: replacement.sourceFileDigest, ...(replacement.page ? { page: replacement.page } : {}),
+    } } : {}),
     ...(command.opacityPct !== undefined ? { opacityPct: command.opacityPct } : {}),
     ...(command.locked !== undefined ? { locked: command.locked } : {}),
     ...(command.hidden !== undefined ? { hidden: command.hidden } : {}),
@@ -1291,7 +1313,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.hiddenLayers !== undefined ? "layers updated" : null,
     command.placement !== undefined ? "re-hosted" : null,
     command.viewOnlyId !== undefined ? (command.viewOnlyId === null ? "shown in all views" : "bound to view") : null,
-    command.vectors !== undefined ? "geometry updated" : null,
+    replacement ? `reloaded from ${replacement.name}` : command.vectors !== undefined ? "geometry updated" : null,
     command.modelAt !== undefined || command.rotationDeg !== undefined ? "moved" : null,
   ].filter((w): w is string => w !== null);
   e.summary.push(`${u.source.name}: ${what.join(", ")}`);

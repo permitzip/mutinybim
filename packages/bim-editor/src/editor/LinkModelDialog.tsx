@@ -1,5 +1,6 @@
 'use client'
 
+import { FileDropzone } from '@permitzip/bim-ui'
 import { useRef, useState } from 'react'
 import { HostLink as Link } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
@@ -202,9 +203,9 @@ export function LinkModelDialog({ projectId, open, onOpenChange, revitModel, aut
             <FieldGroup>
               <Field data-invalid={problem ? true : undefined}>
                 <FieldLabel htmlFor="link-model-file">IFC file</FieldLabel>
-                <Input
+                <FileDropzone
                   id="link-model-file"
-                  type="file"
+                  hint="IFC"
                   accept=".ifc"
                   disabled={uploading}
                   aria-invalid={problem ? true : undefined}
