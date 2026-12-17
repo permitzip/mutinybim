@@ -7,7 +7,7 @@
  * splitting a size, and the sheet prints without label collisions.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { createShowcaseDemoModel, RISER_TAKEOFF_SYSTEM } from "@permitzip/bim-first-party/seed";
 import { diagramNodes, sheetProof } from "@permitzip/bim-kernel";
 import { isSchematicCategory, isSchematicLoopKind } from "../src/connections/couplings";
 import { findClearVerticalX, fitEdgeLabel } from "../src/diagrams/edge-labels";
@@ -26,6 +26,7 @@ describe("Showcase system schematics on M-202", () => {
 
     const view = model.elements["view-diag-hvac-system"];
     if (view?.kind !== "view" || view.props?.diagram?.kind !== "hvac_system_schematic") throw new Error("Expected the M-202 HVAC schematic");
+    expect(view.props.diagram.hints?.hidden).toContain(RISER_TAKEOFF_SYSTEM);
     const hvac = hvacSystemSchematicGraph(model.elements, view.props.diagram.hints);
     const hydro = hydronicSchematicGraph(model.elements, {});
     for (const graph of [hvac, hydro]) {

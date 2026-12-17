@@ -6,7 +6,7 @@
  * and combustion-vent filtering.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { createShowcaseDemoModel, RISER_TAKEOFF_SYSTEM } from "@permitzip/bim-first-party/seed";
 import { airSchematicGraph, layoutAirSchematic } from "../src/diagrams/air-schematic";
 
 describe("Air Schematic critical path, required ESP & combustion-vent filtering (#353)", () => {
@@ -20,6 +20,7 @@ describe("Air Schematic critical path, required ESP & combustion-vent filtering 
     if (view?.kind !== "view" || view.props?.diagram?.kind !== "air_schematic") throw new Error("Expected the M-201 air schematic");
     const hints = view.props.diagram.hints;
     expect(hints?.highlightCriticalPath).toBe(true);
+    expect(hints?.hidden).toContain(RISER_TAKEOFF_SYSTEM);
     const graph = airSchematicGraph(model.elements, hints);
 
     // No orphan "! NO UNIT" warnings from WH-2 combustion intake / flue vents
