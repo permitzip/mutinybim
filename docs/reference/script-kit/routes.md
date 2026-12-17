@@ -24,7 +24,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.branch`](#routesbranch): The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser).
 - [`routes.hostedOn`](#routeshostedon): Which fittings are on a pipe or duct: the fittings hosted on a straight piece of a run (branch tees and wyes, valves, cleanouts), in order from its start: id, family, label, `stationMm` along the piece, and each opening (`port`) with what it is joined to.
 - [`routes.resize`](#routesresize): Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size.
-- [`routes.trimExtend`](#routestrimextend): Trim or extend co-planar pipe, duct, or conduit runs cleanly. `mode: "corner"` joins two runs at their exact 2D centerline intersection with a single elbow (or a branch takeoff when one aims into the interior of the other); `mode: "single" | "multiple"` trims or extends target open ends to meet `primaryId` (a run segment, wall, grid line, or reference plane).
+- [`routes.trimExtend`](#routestrimextend): Trim or extend pipe, duct, or conduit runs cleanly. `mode: "corner"` joins two co-planar runs at their exact 2D centerline intersection with a single elbow (or a branch takeoff when one aims into the interior of the other); `mode: "single" | "multiple"` trims or extends target open ends to meet `primaryId` (a run segment, wall, grid line, or reference plane). `mode: "axis"` trims or extends `primaryId` along its own axis, the trim a vertical run (riser, stack, VTR) takes: give `toHeight` (height above its level), `by` (positive extends, negative trims) or `toFitting` (a takeoff hosted on it), and `end` (`top` / `bottom`, `start` / `end`; absent: the capped end, else the open one).
 - [`routes.align`](#routesalign): Align parallel run segments, parts, or walls to a reference element's centerline (`axis: "center"`, default), X/Y coordinate (`"x" | "y"`), or elevation (`"elevation"`).
 - [`routes.continueToSide`](#routescontinuetoside): Continues an existing open end toward the side of another run with a takeoff.
 - [`routes.riser`](#routesriser): Collects everything that belongs to a riser from any one piece of it: the plumb pieces on every level, fittings in line between them, the takeoffs hosted on them and the open stubs that hang on it alone.
@@ -915,26 +915,75 @@ export default defineScript({
 
 ## routes.trimExtend
 
-Trim or extend co-planar pipe, duct, or conduit runs cleanly. `mode: "corner"` joins two runs at their exact 2D centerline intersection with a single elbow (or a branch takeoff when one aims into the interior of the other); `mode: "single" | "multiple"` trims or extends target open ends to meet `primaryId` (a run segment, wall, grid line, or reference plane).
+Trim or extend pipe, duct, or conduit runs cleanly. `mode: "corner"` joins two co-planar runs at their exact 2D centerline intersection with a single elbow (or a branch takeoff when one aims into the interior of the other); `mode: "single" | "multiple"` trims or extends target open ends to meet `primaryId` (a run segment, wall, grid line, or reference plane). `mode: "axis"` trims or extends `primaryId` along its own axis, the trim a vertical run (riser, stack, VTR) takes: give `toHeight` (height above its level), `by` (positive extends, negative trims) or `toFitting` (a takeoff hosted on it), and `end` (`top` / `bottom`, `start` / `end`; absent: the capped end, else the open one). The moved end must be open or capped; a cap moves with it. `toFitting` trims a dead leg back to its tee: the leg and its cap go and the tee becomes an elbow, or (`closeWith: "cap"`, or `auto` when no elbow fits, e.g. a smaller branch) the tee stays and the run is capped just past it; `closeWith: "elbow"` refuses with the reason instead. A trim that would cut through another takeoff, pass the other end or leave less than the shortest straight piece is refused and says which.
 
 ```ts
 trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void
 ```
 
-Topics: trim, extend, corner, elbow, join, tr, boundary, pipe, duct, routing
+Topics: trim, extend, corner, elbow, join, tr, boundary, pipe, duct, routing, axis, vertical run, trim riser, extend riser, trim vertical run, Cannot trim or extend vertical run, dead leg, capped dead leg, trim back to tee, tee to elbow, VTR, vent through roof, vent terminal, IPC 905.2, plug tee, cap, closeWith, toFitting, toHeight, stack
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Trim a capped dead leg below a vent's header tee, and raise the vent
+ * through the roof, along the riser's own axis.
+ *
+ * A 3 in. PVC vent-through-roof (VTR) riser has a header tee partway up it.
+ * Below the tee the riser runs on as a capped dead leg with no drain stack
+ * beneath it. A vent has to drain back by gravity (IPC 905.2), so the leg
+ * comes out: `routes.trimExtend` with `mode: "axis"` and `toFitting` trims
+ * the riser back to the tee, removes the leg's cap, and turns the tee into
+ * the elbow the header and the riser now need, in one undo step. Then the
+ * same call with `toHeight` extends the top so the terminal stands 12 in.
+ * above the roof.
+ *
+ * When no elbow fits (a smaller header, say), the tee stays and the riser
+ * is capped just below it; `closeWith: "cap"` asks for that outright and
+ * `closeWith: "elbow"` refuses with the reason instead.
+ *
+ * The script draws its own synthetic riser first (outside the building in
+ * the Showcase demo), so it runs on any model. To trim a riser already in
+ * your model, keep only the `routes.trimExtend` calls and give `primaryId`
+ * the riser piece's id and `toFitting` the tee's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-dead-leg-trim`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
-  parameters: {},
-  run(ctx) {
-    const a = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(10), y: units.ft(0) }] });
-    const b = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(12), y: units.ft(2) }, { x: units.ft(12), y: units.ft(12) }] });
-    routes.trimExtend(ctx, { mode: "corner", primaryId: a.segment(1), targetIds: [b.segment(1)] });
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the demo base (12 in. over a 16 ft reference roof)", default: units.ft(17) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the run above or below the header tee.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(240000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("vtr-vent"), kind: "vent" as const, name: "VTR dead leg exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(3), "pvc") };
+
+    // The riser as found: from 16 ft down to a capped foot at 6 ft, with the header tee at 10 ft.
+    const riser = routes.along(ctx, { ...base, id: "demo-vtr-riser", height: units.ft(16), points: [{ ...at(0, 0), height: units.ft(16) }, { ...at(0, 0), height: units.ft(6) }], capEnd: true });
+    routes.branch(ctx, { ...base, id: "demo-vtr-header", trunk: riser.segment(1), height: units.ft(10), points: [at(0, 0), at(12, 0)] });
+    const piece = riser.segment(1);
+    const tee = (Reflect.get(ctx.model.get(piece), "branches") as readonly string[])[0];
+    if (!tee) throw new Error("The header tee is missing.");
+
+    // Trim the dead leg back to the tee: the leg and its cap go, the tee becomes an elbow.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, toFitting: tee, id: "demo-vtr-trim" });
+    // Raise the terminal to 12 in. above the 16 ft reference roof (the top is the riser's open end).
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, end: "top", toHeight: v.terminal, id: "demo-vtr-raise" });
+
+    ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
+    ctx.label("Trim the VTR's dead leg back to its header tee (now an elbow) and raise the terminal 12 in. above the roof");
   },
 });
 ```

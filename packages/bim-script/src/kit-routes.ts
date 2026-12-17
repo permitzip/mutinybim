@@ -286,15 +286,27 @@ const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
 });
 
 export interface TrimExtendRunsOptions {
-  readonly mode: "corner" | "single" | "multiple";
+  /** `axis`: `primaryId` (a riser, a stack, any straight piece) grows or shrinks along its own axis. */
+  readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
-  readonly targetIds: readonly string[];
+  /** `corner` / `single` / `multiple`: the runs that move. `axis` takes none. */
+  readonly targetIds?: readonly string[];
   readonly keepSide?: "auto" | "start" | "end";
+  /** `axis`: the end that moves (`top` / `bottom` on a run that isn't level). Absent: the capped end, else the open one. */
+  readonly end?: "start" | "end" | "top" | "bottom";
+  /** `axis`: where the moved end goes, as a height above the run's level. */
+  readonly toHeight?: Measure;
+  /** `axis`: how far the moved end goes: positive extends, negative trims. */
+  readonly by?: Measure;
+  /** `axis`: trim back to this takeoff (tee, wye, tap) hosted on the run. */
+  readonly toFitting?: string;
+  /** `axis` with `toFitting`: `elbow` (the takeoff becomes an elbow), `cap` (keep it, plug the run just past it), or `auto` (default: an elbow where one fits, else the cap). */
+  readonly closeWith?: "auto" | "elbow" | "cap";
   readonly id?: string;
 }
 
 const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
-  mode: true, primaryId: true, targetIds: true, keepSide: true, id: true,
+  mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, closeWith: true, id: true,
 });
 
 export interface ResizeRunsOptions {
@@ -550,9 +562,34 @@ export const routes = {
    * Trim or extend runs cleanly:
    * - `mode: "corner"` joins two segments at their exact 2D centerline intersection with a single elbow (or tee if one hits the interior of the other).
    * - `mode: "single" | "multiple"` trims/extends target segment open ends to meet `primaryId` (a run segment, wall, or grid line).
+   * - `mode: "axis"` trims or extends `primaryId` along its own axis: the only trim a vertical run (riser, stack) takes.
+   *   Give one of `toHeight`, `by` or `toFitting`. The moved end is open or capped (a cap moves with it).
+   *   `toFitting` trims back to a takeoff hosted on the run, e.g. a capped dead leg below a vent's header tee:
+   *   the leg and its cap go and the tee becomes an elbow, or (`closeWith: "cap"`, or when no elbow fits)
+   *   the tee stays and the run is capped just past it.
    */
   trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void {
     assertKnownOptions(opts, TRIM_EXTEND_OPTIONS, "routes.trimExtend");
+    if (opts.mode === "axis") {
+      if (opts.keepSide !== undefined) throw new ScriptRunError('routes.trimExtend: use end to select the moving end in axis mode. Omit keepSide.');
+      if (opts.targetIds && opts.targetIds.length > 0) throw new ScriptRunError("routes.trimExtend mode \"axis\" moves primaryId alone; leave out targetIds.");
+      ctx.edit({
+        type: "trim_extend_runs",
+        mode: "axis",
+        primaryId: opts.primaryId,
+        ...(opts.end !== undefined ? { end: opts.end } : {}),
+        ...(opts.toHeight !== undefined ? { toHeightMm: mm(opts.toHeight, "toHeight") } : {}),
+        ...(opts.by !== undefined ? { byMm: mm(opts.by, "by") } : {}),
+        ...(opts.toFitting !== undefined ? { toFittingId: opts.toFitting } : {}),
+        ...(opts.closeWith !== undefined ? { closeWith: opts.closeWith } : {}),
+        idPrefix: opts.id ?? ctx.id("trim"),
+      });
+      return;
+    }
+    for (const key of ["end", "toHeight", "by", "toFitting", "closeWith"] as const) {
+      if (opts[key] !== undefined) throw new ScriptRunError(`routes.trimExtend: \`${key}\` applies only to mode "axis".`);
+    }
+    if (!opts.targetIds || opts.targetIds.length === 0) throw new ScriptRunError(`routes.trimExtend mode "${opts.mode}" needs targetIds.`);
     ctx.edit({
       type: "trim_extend_runs",
       mode: opts.mode,
@@ -650,7 +687,8 @@ export const routes = {
   /**
    * Removes an entire routed run cleanly by id `prefix` (e.g. `"into-wc-1"`),
    * `handle`, connected `segment`, or explicit `ids`, stripping every segment,
-   * fitting, and orphaned takeoff together.
+   * fitting, and orphaned takeoff together. To shorten a run instead (a dead
+   * leg below a tee on a riser), use `routes.trimExtend` with `mode: "axis"`.
    */
   deleteRun(
     ctx: ScriptContext,

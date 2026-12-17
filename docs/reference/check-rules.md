@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 148 rules in 10 packs, 11 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped, by pack, and the parameters each rule declares. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -29,7 +29,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## architecture
 
-10 rules, from an add-on.
+From an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## civil
 
-25 rules, from an add-on.
+From an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## clearance
 
-4 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## coordination
 
-18 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -114,7 +114,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## documents
 
-10 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## electrical
 
-14 rules, from an add-on.
+From an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -152,7 +152,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## placement
 
-4 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -163,7 +163,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## process
 
-3 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -173,7 +173,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## struct
 
-1 rule, from an add-on.
+From an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -181,7 +181,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## systems
 
-59 rules, built in.
+Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
