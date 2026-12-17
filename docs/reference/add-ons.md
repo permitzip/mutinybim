@@ -210,11 +210,13 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Materials | 5 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
+| Parametric detail components | 13 |
 | Plan graphics by class | 5 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil
