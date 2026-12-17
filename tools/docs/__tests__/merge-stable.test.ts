@@ -12,7 +12,7 @@ import { docFiles, REFERENCE_DIR } from "../generate";
 
 /** A running total of things that pull requests add: "530 functions", "81 whole scripts", "168 tools". */
 const TOTAL =
-  /(?<!at most )\b\d+ (?:functions?|(?:whole )?scripts?|recipes?|worked tasks?|commands?|calc(?:ulation)?s?|reads?|(?:check )?rules?|packs?|tools?|families|add-ons?)\b/;
+  /(?<!at most )\b\d+ (?:functions?|(?:whole )?scripts?|recipes?|worked tasks?|commands?|calc(?:ulation)?s?|reads?|(?:check )?rules?|packs?|(?:total )?tools?|families|add-ons?)\b/;
 
 /** Every index page and intro paragraph the generator writes: the README, llms.txt and each page's first paragraph. */
 function sharedLines(files: ReadonlyMap<string, string>): Map<string, string> {
@@ -22,19 +22,26 @@ function sharedLines(files: ReadonlyMap<string, string>): Map<string, string> {
       shared.set(path, text);
       continue;
     }
-    // The intro: the paragraph right after the page's "# Title".
-    const intro = text.split(/\n# [^\n]*\n\n/)[1]?.split("\n\n")[0];
-    if (intro !== undefined) shared.set(path, intro);
+    // Check rules also has an intro for each pack. Ignore individual rule rows.
+    const headings = path === `${REFERENCE_DIR}/check-rules.md` ? /^#{1,2} [^\n]*\n\n/m : /^# [^\n]*\n\n/m;
+    const intros = text.split(headings).slice(1).map((section) => section.split("\n\n")[0]);
+    if (intros.length) shared.set(path, intros.join("\n"));
   }
   return shared;
 }
 
 describe("generated docs stay merge-friendly", () => {
   it("the pattern catches the totals it is meant to keep out", () => {
-    for (const line of ["- Script kit: 530 functions", "- [Example scripts](examples.md): 81 whole scripts to copy", "168 total tools across 12 families", ": 55 calcs.", "138 rules in 9 packs"]) {
+    for (const line of ["- Script kit: 530 functions", "- [Example scripts](examples.md): 81 whole scripts to copy", "168 total tools", "12 families", ": 55 calcs.", "138 rules in 9 packs"]) {
       expect(line).toMatch(TOTAL);
     }
     expect("the core MCP server (at most 10 tools)").not.toMatch(TOTAL);
+  });
+
+  it("checks per-pack totals even if the page intro has no count", () => {
+    const path = `${REFERENCE_DIR}/check-rules.md`;
+    const text = "# Check rules\n\nAll rules.\n\n## architecture\n\n25 rules, from an add-on.\n\n| Rule |";
+    expect(sharedLines(new Map([[path, text]])).get(path)).toBe("All rules.\n25 rules, from an add-on.");
   });
 
   it("no index page or page intro states a running total", async () => {
