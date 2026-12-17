@@ -139,6 +139,8 @@ export interface ImportPort {
   readonly domain?: string | null;
   /** What it carries, in the file's own words (an IFC distribution system type), matched to a service row's IFC home. Absent or null: the file doesn't say. */
   readonly systemType?: string | null;
+  /** Explicit service id within that classification. Absent if unstated, null if malformed or conflicting. */
+  readonly systemKind?: string | null;
   /** The size of its opening, mm. Absent or null: the file doesn't say, or it has none. */
   readonly size?: ImportPortSize | null;
   /**

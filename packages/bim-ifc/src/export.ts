@@ -93,7 +93,7 @@ import { derivedIfcGuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGui
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
-import { CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
+import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
@@ -1825,6 +1825,17 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   // so its ports have none.
   const ports = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
   const nests = new Map<string, { readonly host: Product; readonly items: StepRef[] }>();
+  // IFC can collapse distinct services into one port type. Keep the registry id
+  // only for those collisions, independent of the display name or discipline.
+  const byPortType = new Map<string, string[]>();
+  for (const row of services.rows) {
+    if (!row.asSystem || row.routeProfile || row.connector === "none" || row.ifc.system !== "IfcDistributionSystem" || !predefinedTypes("IfcDistributionSystem").has(row.ifc.predefinedType)) continue;
+    const key = JSON.stringify([row.connector, row.ifc.predefinedType]);
+    const ids = byPortType.get(key) ?? [];
+    ids.push(row.id);
+    byPortType.set(key, ids);
+  }
+  const sharedPortKinds = new Set([...byPortType.values()].filter((ids) => ids.length > 1).flat());
   // Size and flow go in the IFC 4.3 standard port sets, by the port's kind. Ports with the same values share one set.
   const portSets = new Map<string, { readonly ref: StepRef; readonly guid: string; readonly ports: StepRef[] }>();
   const sharePortSet = (port: StepRef, setName: string, props: readonly PropertyInput[]) => {
@@ -1978,10 +1989,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const port = writePort(el.id, c.id, c.label, def?.flowDirection, c.domain, c.systemKind, placement, facts);
         // Keep the standard single Voltage. Discrete nameplate ratings belong only to this port,
         // never the shared cable set reused by other connectors with the same voltage and poles.
-        const ratings = c.values?.[RATED_VOLTAGES];
-        if (port && c.domain === "electrical" && typeof ratings === "string" && ratings.trim()) {
-          sharePortSet(port, CONNECTOR_SET, [{ kind: "text", name: RATED_VOLTAGES, value: ratings }]);
+        if (!port) continue;
+        const props: PropertyInput[] = [];
+        if (sharedPortKinds.has(c.systemKind) && services.byId.get(c.systemKind)?.connector === c.domain) {
+          props.push({ kind: "text", name: CONNECTOR_KIND, value: c.systemKind });
         }
+        const ratings = c.values?.[RATED_VOLTAGES];
+        if (c.domain === "electrical" && typeof ratings === "string" && ratings.trim()) {
+          props.push({ kind: "text", name: RATED_VOLTAGES, value: ratings });
+        }
+        sharePortSet(port, CONNECTOR_SET, props);
       }
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {

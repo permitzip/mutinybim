@@ -1660,6 +1660,14 @@ function portKind(ctx: ImportRuleContext, p: ImportProduct, port: ImportPort): P
   const fits = (row: ServiceRow): boolean => row.asSystem && !row.routeProfile && row.connector !== "none" && (stated === null || row.connector === stated);
   // The system type the file gives the port; failing that, the systems the file puts the product in.
   let rows = port.systemType ? registry.rows.filter((row) => fits(row) && row.ifc.system === "IfcDistributionSystem" && row.ifc.predefinedType === port.systemType) : [];
+  // An explicit id must agree with both the domain and the classification.
+  // Never reinterpret conflicting or unavailable services from display text.
+  if (port.systemKind !== undefined) {
+    const row = rows.find((candidate) => candidate.id === port.systemKind);
+    if (row) return { domain: row.connector, systemKind: row.id };
+    return stated && ([...BUILTIN_CONNECTOR_IDS, ...registry.connectorIds] as readonly string[]).includes(stated)
+      ? { domain: stated, systemKind: UNKNOWN_SYSTEM_KIND } : NO_KIND;
+  }
   // A shared IFC classification alone does not imply a specialized service.
   // Prefer its explicit qualifiers over a generic word like "bus" or "power".
   if (rows.length > 1 && rows.some(row => row.ifc.portKeywords?.length)) {
