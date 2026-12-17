@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 102 |
+| Built-in part types | 104 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 1 |
@@ -48,7 +48,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Preview calculations | 1 |
 | Proposers | 1 |
 | Service inline codes | 1 |
-| Services | 7 |
+| Services | 8 |
 | Source supplies | 1 |
 | Symbols | 35 |
 | Tag style presets | 1 |
@@ -65,7 +65,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 108 |
+| Built-in part types | 118 |
 | Calculation sheets | 5 |
 | Calculations | 15 |
 | Catalog record types | 2 |
@@ -99,7 +99,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Services | 21 |
 | Services that branch off other services | 1 |
 | Sheet chart kinds | 2 |
-| Starter connection types | 89 |
+| Starter connection types | 91 |
 | System words | 1 |
 | Tag style presets | 10 |
 | View graphics | 1 |
@@ -114,7 +114,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | --- | --- |
 | Add-on library rows | 5 |
 | Block tables | 6 |
-| Built-in part types | 16 |
+| Built-in part types | 29 |
 | Calculations | 12 |
 | Clearance purposes | 1 |
 | Commands | 6 |
