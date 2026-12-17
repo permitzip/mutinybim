@@ -5,7 +5,7 @@ import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/b
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { stepRefusal } from "./output";
-import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
+import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
  * The kit's reference, generated: the kit's functions (`reference-entries`),
@@ -489,6 +489,19 @@ function words(text: string): string[] {
 /** Normalize a search phrase by stripping trailing wildcards/punctuation (e.g. `"plumbing."`, `"plumbing.*"`, `"sizeSystem()"`). */
 function normalizeSearchPhrase(query: string): string {
   return query.toLowerCase().trim().replace(/[()]+$/g, "").replace(/[.*?!,:;]+$/g, "").trim();
+}
+
+/** Phrase aliases contribute only when the whole query matches. Ignore filler
+ * words and word order as in the regular search, but keep every subject term. */
+function searchTopics(entry: KitEntry, phrase: string): string {
+  const topics = entry.topics.join(" ");
+  if (!entry.searchPhrases) return topics;
+  const query = words(phrase);
+  const matches = entry.searchPhrases.some((alias) => {
+    const terms = words(alias);
+    return terms.length === query.length && terms.every((word) => query.includes(word));
+  });
+  return matches ? `${topics} ${phrase}` : topics;
 }
 
 /** Detect an explicit kit namespace query such as `"plumbing."`, `"mechanical."`, or `"plumbing.*"`. */
@@ -1366,7 +1379,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
         .map((e) => {
           const options = kitOptions(e);
           const s = score(q, phrase, [
-            { text: e.topics.join(" "), weight: 3 },
+            { text: searchTopics(e, phrase), weight: 3 },
             { text: e.name, weight: 3 },
             { text: e.summary, weight: 2 },
             { text: options.join(" "), weight: 2 },
@@ -1498,7 +1511,7 @@ export function referenceTopic(name: string): KitTopicResult | null {
       example: taggedRecipe.example,
     };
   }
-  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key));
+  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key) || e.searchPhrases?.some((t) => t.toLowerCase() === key));
   if (taggedEntry) {
     return {
       kind: "function",
@@ -1553,7 +1566,10 @@ function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
 export function searchReference(query: string, limit = 8): readonly ReferenceHit[] {
   const q = words(query);
   const phrase = normalizeSearchPhrase(query);
-  const nsPrefix = namespacePrefixOf(query);
+  const explicitPrefix = namespacePrefixOf(query);
+  // Bare aliases share the namespace ranking pass. Only explicit requests
+  // like "branches.*" may expand the caller's result limit.
+  const nsPrefix = explicitPrefix ?? KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase) ?? null;
   if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = allKitRecipes();
@@ -1569,7 +1585,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
-    const baseScore = score(q, phrase, [{ text: e.topics.join(" "), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
+    const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
     const s = baseScore + (inNs ? 25 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
@@ -1598,7 +1614,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
       score: s,
     });
   }
-  const effectiveLimit = nsPrefix && nsMatches > limit ? nsMatches : limit;
+  const effectiveLimit = explicitPrefix && nsMatches > limit ? nsMatches : limit;
   return hits
     .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)
@@ -3996,7 +4012,9 @@ export interface StorybookIndex {
 }
 export interface DecisionImpactSummary {
   readonly kind: "determination" | "rule" | "requirement_state"; readonly id: string; readonly subjectId: string;
-  readonly key: string; readonly title: string; readonly status: string; readonly publicNote?: string; readonly privateNote?: string;
+  /** The decision's key ("code_of_record.electrical"); value is a determination's decided value ("NEC 2023"), absent on rules and requirement states. */
+  readonly key: string; readonly value?: number | string | boolean; readonly unit?: string; readonly edition?: string;
+  readonly title: string; readonly status: string; readonly publicNote?: string; readonly privateNote?: string;
 }
 export interface ScriptDetailImpact {
   readonly viewId: string; readonly viewName: string; readonly matchedElementIds: readonly string[];
