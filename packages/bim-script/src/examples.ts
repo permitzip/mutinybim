@@ -518,6 +518,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "typical unit", "load template", "bath group", "bathroom group", "load point", "soil stack", "stack", "sanitary", "dfu", "water closet", "minimum drain size", "waste connection", "size system", "slope"],
   },
   {
+    name: "vent-header-stacks",
+    title: "Vent header joining three stacks",
+    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
+    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+  },
+  {
     name: "export-3d-object",
     // Spelled as its name, so the reference index lists the name alone and keeps its size budget.
     title: "Export 3D object",

@@ -3730,7 +3730,11 @@ export interface PlumbingSizeSystemSpec {
 export interface PlumbingPipeSizeChange {
   readonly segmentId: string; readonly label: string; readonly currentIn: number | null; readonly currentLabel: string | null;
   readonly proposedIn: number; readonly proposedLabel: string; readonly change: "up" | "down" | "same"; readonly applied: boolean;
-  readonly zoneId?: string; readonly governs?: string;
+  readonly zoneId?: string; readonly governs?: string; readonly role?: string; readonly carries?: string;
+  /** Vent: 906.1 "stack_vent" | "vent_stack" | "vent_header" (904.5), or 906.2 "individual_vent" | "branch_vent" | "relief_vent". */
+  readonly ventKind?: "stack_vent" | "vent_stack" | "vent_header" | "individual_vent" | "branch_vent" | "relief_vent";
+  /** Vent: DFU sized on (stack vents and headers: the stacks' DFU at their base), developed length (ft) and the stacks served. */
+  readonly dfu?: number; readonly developedLengthFt?: number; readonly stacks?: readonly string[];
 }
 export interface PlumbingSizeSystemResult {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
