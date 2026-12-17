@@ -762,6 +762,92 @@ export default defineScript({
 });
 ```
 
+## Beam concrete volume
+
+Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.
+
+Run it: `npm run example -- beam-concrete-volume`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-concrete-volume.ts`](../../packages/bim-script/examples/beam-concrete-volume.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Concrete volume of beams drawn as plain beams, read from a schedule.
+ *
+ * A construction set often draws its concrete framing as plain beams: a
+ * cast-in-place girder or beam with a width and depth, or a precast inverted
+ * tee drawn as the box around it with a type that names its section. This
+ * script draws four such beams and one sketched beam with no size yet, then
+ * puts a beam concrete schedule (`qto.volume` on `struct.beam`, in cubic
+ * yards, with a grand total) in the model and reads it back:
+ *
+ * - CIP-G1, CIP-G2: 18 x 30 in. cast-in-place girders, 30 ft. Width x depth
+ *   x plan length: 18 x 30 x 360 / 46,656 = 4.17 yd3 each.
+ * - CIP-B1: a 14 x 24 in. beam framing between them, 24 ft: 2.07 yd3.
+ * - CIP-IT1: an IT42/24 inverted tee drawn as a plain 32 x 42 in. box that
+ *   names its section. The takeoff uses the catalogue's section area, 1,152
+ *   in2 (24 x 42 web + two 6 x 12 ledges), not the 1,344 in2 box: 10.67 yd3
+ *   over 36 ft, where the box would say 12.44.
+ * - CIP-X1: no size and no section. Its length is measured, its volume is
+ *   left blank: an unsized beam is no quantity to price.
+ *
+ * The MEASURED FROM column says, per row, which basis gave the number.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- beam-concrete-volume`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the precast parking bay example.
+const X0 = 820;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const M3_PER_YD3 = 0.764554857984;
+const SCHEDULE = "Beam Concrete Takeoff";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "view", "element_type"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // Cast-in-place girders and a beam: a stated width and depth, no catalogue section.
+    building.beam(ctx, { level: l2, from: at(0, 0), to: at(30, 0), width: inch(18), depth: inch(30), material: "architecture.concrete_slab", mark: "CIP-G1" });
+    building.beam(ctx, { level: l2, from: at(0, 24), to: at(30, 24), width: inch(18), depth: inch(30), material: "architecture.concrete_slab", mark: "CIP-G2" });
+    building.beam(ctx, { level: l2, from: at(15, 0), to: at(15, 24), width: inch(14), depth: inch(24), material: "architecture.concrete_slab", mark: "CIP-B1" });
+    // A precast inverted tee drawn as a plain beam: the 32 x 42 in. box around it, and the section it names.
+    building.beam(ctx, { level: l2, from: at(0, 40), to: at(36, 40), width: inch(32), depth: inch(42), values: { "struct.section": "IT42/24" }, mark: "CIP-IT1" });
+    // Sketched, not sized yet.
+    building.beam(ctx, { level: l2, from: at(0, 50), to: at(20, 50), mark: "CIP-X1" });
+
+    documents.schedule(ctx, {
+      name: SCHEDULE,
+      classes: ["struct.beam"],
+      columns: [
+        "mark",
+        { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH", unit: "ft" },
+        { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", unit: "yd3", total: true },
+        { id: "qto.measured_from", kind: "field", path: "qto.measured_from", heading: "MEASURED FROM" },
+      ],
+      filters: [{ path: "mark", op: "contains", value: "CIP-" }],
+      sort: ["mark"],
+      totals: true,
+    });
+
+    const read = documents.scheduleRows(ctx, SCHEDULE);
+    const yd3 = (m3: unknown) => (typeof m3 === "number" ? Math.round((m3 / M3_PER_YD3) * 100) / 100 : null);
+    ctx.report("Beam concrete takeoff", {
+      rows: read.rows.map((r) => ({ mark: r.cells["mark"], cubicYards: yd3(r.cells["qto.volume"]), measuredFrom: r.cells["qto.measured_from"] })),
+      totalCubicYards: yd3(read.totals["qto.volume"]),
+    });
+    ctx.note({ publicNote: "Draw plain concrete beams and read their concrete volume from a beam schedule." });
+    ctx.label("Beam concrete takeoff: cast-in-place beams, an inverted tee drawn as a plain beam, an unsized beam");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -1119,6 +1205,83 @@ export default defineScript({
 
     ctx.note({ publicNote: "Trim capped vent dead legs back to their header tees (a reducer goes on a smaller header) and raise the VTR above the roof." });
     ctx.label("Trim the VTRs' dead legs back to their header tees (now elbows; a 3x2 reducer on the 2 in. header) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
+## Vent header slope
+
+Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).
+
+Run it: `npm run example -- vent-header-slope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-header-slope.ts`](../../packages/bim-script/examples/vent-header-slope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Grade horizontal dry vents back to their stack.
+ *
+ * A vent has to be "graded and connected so as to drain back to the drainage
+ * pipe by gravity" (IPC 2021 905.2), so a horizontal vent header falls toward
+ * the stack it joins. Two ways to get there:
+ *
+ * 1. A new header: `routes.branch` (or `routes.along`) on the vent system
+ *    with `slope`. A branch falls into the stack it leaves; a run on its own
+ *    falls the way `flow` says. With no slope a vent stays level.
+ * 2. A header already drawn level: `routes.slope` grades it in place. List
+ *    its straight pieces in drain order (the one at the stack first). The
+ *    stack end holds, the far end rises, and the vent riser hanging off the
+ *    far end stretches. `keep: "upstream"` drops the stack end instead.
+ *
+ * Not `drag_run` with `grip`: that moves one end of a piece together with
+ * everything joined at that end (how a rise is made taller), so a header
+ * held at both ends refuses it.
+ *
+ * The script draws its own synthetic stack and headers first (outside the
+ * building in the Showcase demo), so it runs on any model. To grade a header
+ * already in your model, keep only the `routes.slope` call and list its
+ * pieces' ids.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-header-slope`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    fall: { type: "quantity", kind: "length", unit: "in", label: "Fall per foot of header (1/8 in. per ft)", default: units.in(0.125) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the stack and move the header tees.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic vent system.
+    const at = (x: number, y: number) => ({ x: units.mm(260000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("graded-vent"), kind: "vent" as const, name: "Graded vent header exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(2), "pvc") };
+    const slope = { rise: v.fall, per: units.ft(1) };
+
+    // A 3 in. vent stack from 2 ft to 14 ft.
+    const stack = routes.along(ctx, { ...base, id: "demo-graded-stack", size: routes.pipe(units.in(3), "pvc"), height: units.ft(2), points: [at(0, 0), { ...at(0, 0), height: units.ft(14) }] });
+
+    // 1. A new header routed graded: it leaves the stack at 10 ft and rises 1/8 in. per ft away from it.
+    routes.branch(ctx, { ...base, id: "demo-graded-new", trunk: stack.segment(1), height: units.ft(10), slope, points: [at(0, 0), at(14, 0)] });
+
+    // 2. A header drawn level at 11 ft (as found), turning once, then down to a lavatory's vent riser at 5 ft.
+    const level11 = routes.branch(ctx, {
+      ...base,
+      id: "demo-graded-old",
+      trunk: stack.segment(1),
+      height: units.ft(11),
+      points: [at(0, 0), at(0, -10), at(8, -10), { ...at(8, -10), height: units.ft(5) }],
+    });
+    // Grade it in place, in drain order: the piece at the stack first. The riser (piece 3) stretches.
+    routes.slope(ctx, { segments: [level11.segment(1), level11.segment(2)], slope });
+
+    ctx.note({ publicNote: "Grade horizontal vent headers to drain back to the stack (IPC 905.2): one routed with a slope, one re-graded in place." });
+    ctx.label("Grade two vent headers back to their stack at 1/8 in. per ft: one routed sloped, one re-graded in place");
   },
 });
 ```
@@ -7764,6 +7927,108 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+## Stairs, guards and a parking garage against IBC limits
+
+A three-tier precast parking deck with a U-stair tower. Reports risers, guards, clear height and tier openness against IBC 2021, then sets a 98 in clear height for the project and checks again.
+
+Run it: `npm run example -- building-code-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/building-code-review.ts`](../../packages/bim-script/examples/building-code-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a small open parking garage and its stair tower against the building code
+ * (IBC 2021 1011 stairs, 1015 guards, 406 parking garages): every result is a fail,
+ * a pass with its measurement, or unverified when the model lacks what the check needs.
+ * Then the project raises the garage clear height to 8'-2" for a van-accessible route
+ * (ADA 2010 502.5) with checks.configureRules, and the same check reads the new limit.
+ * Run locally with `npm run example -- building-code-review`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Plan in feet, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(1000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+type Xy = readonly [number, number];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check a parking garage and its stairs against IBC 2021 1011, 1015 and 406");
+    ctx.note({ publicNote: "Add a sample garage and stairs to compare measured geometry with IBC 2021 limits. Set the project garage clearance to 98 in for the example van route." });
+    const p1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p2 = building.level(ctx, { name: "Garage P2", elevation: ft(10) });
+    const p3 = building.level(ctx, { name: "Garage P3", elevation: ft(20) });
+    const ids: string[] = [];
+    const keep = (id: string) => (ids.push(id), id);
+
+    // Three 60 ft x 40 ft decks. "parking" in the mark and use makes each a vehicle area.
+    const deck = (level: string, mark: string) => keep(building.floor(ctx, { level, points: rect(0, 0, 60, 40), thickness: inch(10), mark, occupancy: "parking_garage" }));
+    deck(p1, "PARKING DECK P1");
+    deck(p2, "PARKING DECK P2");
+    deck(p3, "PARKING ROOF P3");
+    // Inverted tees under P2: 28 in deep leaves 7'-8"; 40 in deep leaves 6'-8".
+    building.beam(ctx, { level: p2, from: at(20, 0), to: at(20, 40), width: inch(24), depth: inch(28), mark: "IT-1" });
+    building.beam(ctx, { level: p2, from: at(40, 0), to: at(40, 40), width: inch(24), depth: inch(40), mark: "IT-2" });
+
+    const wall = (level: string, from: Xy, to: Xy, height: number) =>
+      building.wall(ctx, { level, from: at(from[0], from[1]), to: at(to[0], to[1]), thickness: inch(8), height: inch(height) });
+    // Tier P1 is half below grade: full-height retaining walls east and west, 6'-4" walls north and south.
+    wall(p1, [0, 0], [0, 40], 110);
+    wall(p1, [60, 0], [60, 40], 110);
+    wall(p1, [0, 0], [60, 0], 76);
+    wall(p1, [0, 40], [60, 40], 76);
+    // Tier P2: 42 in spandrels all round.
+    const ring: readonly (readonly [Xy, Xy])[] = [[[0, 0], [60, 0]], [[60, 0], [60, 40]], [[60, 40], [0, 40]], [[0, 40], [0, 0]]];
+    for (const [a, b] of ring) wall(p2, a, b, 42);
+    // Roof P3: 42 in east and west, a 2'-0" parapet north, nothing modelled south.
+    wall(p3, [0, 0], [0, 40], 42);
+    wall(p3, [60, 0], [60, 40], 42);
+    wall(p3, [0, 40], [60, 40], 24);
+
+    // Stair tower against the east side: floors with an opening over the flights, and walls round it up to its roof.
+    // The floors stop at the walls' outer faces (8 in walls on lines 1 ft, 13 ft and 77.5 ft).
+    const tower = rect(60, 0.67, 77.83, 13.33);
+    keep(building.floor(ctx, { level: p1, points: tower, thickness: inch(8), mark: "STAIR 1 FLOOR" }));
+    for (const level of [p2, p3]) {
+      keep(building.floor(ctx, { level, points: tower, holes: [rect(64, 1.5, 77, 12)], thickness: inch(8), mark: "STAIR 1 FLOOR" }));
+    }
+    const towerWalls: readonly (readonly [Xy, Xy])[] = [[[60, 1], [77.83, 1]], [[77.5, 1], [77.5, 13]], [[77.83, 13], [60, 13]]];
+    for (const [a, b] of towerWalls) {
+      building.wall(ctx, { level: p1, from: at(a[0], a[1]), to: at(b[0], b[1]), thickness: inch(8), topLevel: p3, topOffset: ft(8) });
+    }
+    // U stairs, 5 ft wide with 11 in treads. P1 to P2: 18 risers of 6.67 in. P2 to P3: 16 risers of 7.5 in.
+    const stair = (level: string, topLevel: string, risers: number) => keep(building.stair(ctx, {
+      level, topLevel, risers, flight1Risers: risers / 2, form: "u_shape", turn: "left", width: ft(5),
+      from: at(64, 4), to: at(64 + ((risers / 2 - 1) * 11) / 12, 4),
+    }));
+    stair(p1, p2, 18);
+    stair(p2, p3, 16);
+
+    const review = () => checks.buildingCode(ctx, { ids, status: ["fail", "unverified"] });
+    const brief = (r: ReturnType<typeof review>) => ({
+      summary: r.summary,
+      items: r.items.map((i) => `${i.status.toUpperCase()} ${i.section} ${i.subject}: ${i.message}`),
+    });
+    const before = review();
+    ctx.report("Building code, as the IBC 2021 limits stand", brief(before));
+    ctx.report("Openness of each garage tier", checks.buildingCode(ctx, { ids, rules: ["architecture.garage_openness"] }).items
+      .map((i) => ({ tier: i.subject, status: i.status, ...i.values })));
+
+    // The project's van-accessible route needs 98 in (8'-2"): a project setting, kept with the model.
+    checks.configureRules(ctx, {
+      rules: { "architecture.garage_clear_height": { params: { min_clear_height_in: 98 } } },
+      note: "Van-accessible parking route: 98 in vertical clearance (ADA 2010 502.5)",
+    });
+    const after = checks.buildingCode(ctx, { ids, rules: ["architecture.garage_clear_height"] });
+    ctx.report("Garage clear height with the project's 98 in limit", after.items.map((i) => ({ deck: i.elementIds[0], status: i.status, measured_in: i.measured, required_in: i.required })));
   },
 });
 ```
