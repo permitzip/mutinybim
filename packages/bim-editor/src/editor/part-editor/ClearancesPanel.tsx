@@ -80,6 +80,7 @@ export function ClearancesPanel({ def, unit, canEdit, change }: Props) {
     try {
       const n = resolveDim(def, {}, d)
       if (!Number.isFinite(n) || positive && n <= 0) return 'Choose a size greater than zero.'
+      return undefined
     } catch { return 'This value cannot be calculated for this size.' }
   }
   const dimension = (key: 'width' | 'height' | 'depth' | 'offset', label: string) => {

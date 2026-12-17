@@ -750,13 +750,14 @@ export class PartBuilder {
   param(name: string, spec: TypeParameter): Dim {
     assertKnownOptions(spec, PART_PARAM_OPTIONS, "PartBuilder.param");
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
-    const v = spec.value;
+    // Untyped scripts can still pass invalid combinations outside the TypeParameter union.
+    const { value: v, label } = spec;
     if (spec.formula !== undefined) {
-      if (v !== undefined) throw new PartBuildError(`${spec.label} is calculated. Omit its value.`);
-      if (!spec.kind) throw new PartBuildError(`${spec.label} needs a kind for its formula.`);
+      if (v !== undefined) throw new PartBuildError(`${label} is calculated. Omit its value.`);
+      if (!spec.kind) throw new PartBuildError(`${label} needs a kind for its formula.`);
       this.typeParams.push({ ...parameterOptions(name, spec.kind, spec), formula: spec.formula });
     } else {
-      if (v === undefined || v === null) throw new PartBuildError(`${spec.label} value is required (got ${describeInvalidValue(v)}).`);
+      if (v === undefined || v === null) throw new PartBuildError(`${label} value is required (got ${describeInvalidValue(v)}).`);
       const kind = spec.kind ?? (typeof v === "object" ? "length" : typeof v === "number" ? "number" : typeof v === "boolean" ? "boolean" : "text");
       const param = parameterOptions(name, kind, spec);
       this.typeValues[name] = parameterValue(v, param);
