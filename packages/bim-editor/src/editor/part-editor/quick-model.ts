@@ -28,7 +28,7 @@ export type SurfaceHit = { point: Vec3; normal: Vec3 }
 export function starterProfile(draft: Draft) {
   const model = editorModel(draft.definition)
   const feature = model?.features[0]
-  if (!model || model.features.length !== 1 || feature?.kind !== 'extrude' || feature.start !== 0) return null
+  if (!model || draft.definition.model?.features.length !== 1 || feature?.kind !== 'extrude' || feature.start !== 0) return null
   const sketch = model.sketches.find(s => s.id === feature.sketch)
   if (!sketch || sketch.plane !== 'base' || sketch.entities.length !== 1) return null
   if (sketch.name === 'Box outline on Base' && sketch.entities[0]?.kind === 'rectangle') return 'box'

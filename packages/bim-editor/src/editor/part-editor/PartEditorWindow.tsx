@@ -7,6 +7,7 @@ import {
   PART_CATEGORY_LABELS,
   routeServiceChoices,
   allPlanes,
+  allMaterials,
   connectorEndTypeTable,
   partTypeImportReport,
   partMesh,
@@ -51,7 +52,16 @@ import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from '
 import { ConnectionShelf, QuickModel } from './QuickModel'
 import { connectAt, defaultEnd, moveConnectorAt, starterCylinder, starterProfile, type QuickService } from './quick-model'
 import { usePartHistory } from './use-part-history'
-import type { CatalogSketchAction } from '../parts-list/catalog-sketch'
+import { bodyTools } from './BodyToolbar'
+import { ConnectionTools } from './ConnectionTools'
+import { TypeFormula } from './TypeFormula'
+import { InstanceTools } from './InstanceTools'
+import { BodyPanel } from './BodyPanel'
+import { programDefinition } from './program-model'
+import { MotionTools } from './MotionTools'
+import { AssetTools } from './AssetTools'
+import { ScriptTools } from './ScriptTools'
+import { catalogSketchCopy, type BodyTool, type CatalogSketchAction } from '../parts-list/catalog-sketch'
 import { PartSnap } from './PartSnap'
 import { FeatureLinks } from './FeatureLinks'
 import { PartView3D } from './PartView3D'
@@ -133,7 +143,7 @@ interface Props {
 
 const DIM_PREFIX = 'dim:'
 
-type Panel = 'create' | 'parameters' | 'connectors' | 'clearances' | 'test'
+type Panel = 'motion' | 'symbol' | 'script' | 'create' | 'parameters' | 'connectors' | 'clearances' | 'test'
 type EngineState = { status: 'loading' } | { status: 'ready' } | { status: 'failed'; message: string }
 
 /**
@@ -149,9 +159,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   const [inspector, setInspector] = useState(() => typeof window === 'undefined' || window.innerWidth >= 760)
   // Opening a tool starts a profile in this unsaved copy only. No effect
   // runs on later model updates, so undo cannot create another sketch.
+  const requested = freshCopy && initial && canEdit ? sketchAction : undefined
   const [opening] = useState(() => {
     const base = initial ? draftFromDefinition(projectDefinition ?? initial) : blankDraft(undefined, newCategory)
-    const action = freshCopy && initial && canEdit ? sketchAction : undefined
+    const action = requested === 'cut' || requested === 'revolve' || requested === 'extrude' ? requested : undefined
     if (!action) return { draft: base, id: null, action }
     const profile = action === 'revolve'
       ? addSketch(base, 'center_lr', 'Revolve profile')
@@ -173,7 +184,11 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   const [snap, setSnap] = useState(freshCopy ? 10 : 1)
   const snapMm = unit === 'in' ? snap * 25.4 : snap
   const [tool, setTool] = useState<DrawTool>(opening.action ? 'rectangle' : 'select')
-  const [panel, setPanel] = useState<Panel>('create')
+  const [panel, setPanel] = useState<Panel>(requested === 'motion' || requested === 'symbol' ? requested : 'create')
+  const [bodyTool,setBodyTool] = useState<BodyTool | undefined>(() => bodyTools.find(b => b.id === requested)?.id)
+  const [pose,setPose] = useState<Record<string,number|string|boolean>>({})
+  const [generation,resetPanel] = useState(0)
+  const resetTool = () => { setPose({}); setBodyTool(undefined); resetPanel(n => n+1) }
   const [showTools, setShowTools] = useState(!!opening.action)
   const [service, setService] = useState<QuickService | null>(null)
   const [movingPort, setMovingPort] = useState<string | null>(null)
@@ -221,6 +236,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
     [show, groupEdit],
   )
   function undo() {
+    resetTool()
     setSaveMessage(null)
     const prev = past[past.length - 1]
     if (!prev) return
@@ -229,6 +245,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
     show(prev)
   }
   function redo() {
+    resetTool()
     setSaveMessage(null)
     const next = future[0]
     if (!next) return
@@ -238,34 +255,43 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   }
 
   const model = editorModel(draft.definition)
+  const full = draft.definition.model
+  const definition = useMemo(() => draftDefinition(draft),[draft])
+  const program = useMemo(() => programDefinition(definition),[definition])
+  const applyDefinition = (next: PartTypeDefinition) => {
+    const nextDraft = draftFromDefinition(next)
+    edit(next.model?.types.some(r => r.name === draft.typeName) ? {...nextDraft,typeName:draft.typeName} : nextDraft)
+    setFitKey(k => k+1)
+    setPose({})
+  }
   // Keyed on the definition and size shown only: typing the part's name must not rebuild the solid.
   const { definition: draftDef, typeName } = draft
   const sized = useMemo(() => sizedDefinition({ groupName: '', definition: draftDef, typeName }), [draftDef, typeName])
   const params: readonly ParamDef[] = useMemo(() => [...draft.definition.typeParams, ...draft.definition.instanceParams], [draft.definition])
-  const resolved: ResolvedPartModel | null = useMemo(() => (model ? resolvePartModel(model, (d) => resolveDim(sized, {}, d)) : null), [model, sized])
+  const resolved: ResolvedPartModel | null = useMemo(() => (full ? resolvePartModel(full, (d) => resolveDim(sized, pose, d)) : null), [full, sized, pose])
   const allIssues = useMemo(() => partTypeIssues(draftDefinition(draft)), [draft])
   const ports = useMemo(() => {
-    try { return resolveConnectors(sized) }
+    try { return resolveConnectors(sized,pose) }
     catch { return [] } // A draft can have an incomplete formula. Validation below explains why.
-  }, [sized])
+  }, [sized,pose])
   const shownPlanes = useMemo(() => planes3d({ groupName: '', definition: draftDef, typeName }), [draftDef, typeName])
   const paramLabels = useMemo(() => new Map(params.map((p) => [p.name, p.label])), [params])
   const sizeIssues = resolved?.issues ?? []
-  const drawable = engine.status === 'ready' && !!model && model.features.length > 0 && sizeIssues.length === 0
+  const drawable = engine.status === 'ready' && !!full && full.features.length > 0 && sizeIssues.length === 0
 
   const geometry = useMemo((): { linework: Partial<Record<FlatView, PartViewLinework>>; mesh: TriangleMesh | null; error: string | null } => {
     if (!drawable) return { linework: {}, mesh: null, error: null }
     try {
       return {
-        linework: { plan: partViewLinework(sized, 'plan'), front: partViewLinework(sized, 'front'), side: partViewLinework(sized, 'side') },
-        mesh: partMesh(sized),
+        linework: { plan: partViewLinework(sized, 'plan',pose), front: partViewLinework(sized, 'front',pose), side: partViewLinework(sized, 'side',pose) },
+        mesh: partMesh(sized,pose),
         error: null,
       }
     } catch (err) {
       console.error('[part-editor] the part could not be built', err)
       return { linework: {}, mesh: null, error: err instanceof Error ? err.message : String(err) }
     }
-  }, [drawable, sized])
+  }, [drawable, sized, pose])
 
   const planes = model ? allPlanes(model) : []
   const activeSketchRow = model?.sketches.find((s) => s.id === activeSketch) ?? null
@@ -280,7 +306,23 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
     : []
   const dirty = saved === null || saved.definition !== draft.definition || saved.groupName !== draft.groupName
 
+  const openTool = (name: BodyTool) => {
+    setBodyTool(name)
+    setPanel('create')
+    setActiveSketch(null)
+    setTool('select')
+    setView('3d')
+    setService(null)
+    setInspector(true)
+    if (window.innerWidth < 960) setContents(false)
+  }
+  const featureIndex = full?.features.findIndex(f => f.id === selected) ?? -1
+  const currentFeature = full?.features[featureIndex]
+  const editTool = currentFeature?.kind === 'imported' ? 'import' : currentFeature?.kind
+  const activeBody = bodyTool ?? (editTool !== 'extrude' && editTool !== 'revolve' ? editTool : undefined)
   const inspect = (id: string | null) => {
+    setBodyTool(undefined)
+    if (panel === 'motion') setPose({})
     setSelected(id)
     setService(null)
     setInspector(true)
@@ -288,6 +330,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
     if (window.innerWidth < 960) setContents(false)
   }
   function inspectPort(id: string) {
+    resetTool()
     setService(null)
     setPortFocus({ id })
     setPanel('connectors')
@@ -359,7 +402,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
 
   const saveBlocked = !canEdit ? 'You can view this part but not change the project library' : allIssues[0] ? `Fix first: ${allIssues[0].message}` : !dirty ? 'No unsaved changes' : null
   const firmBlocked = !firmLibrary ? null : !firmLibrary.canWrite ? (firmLibrary.reason ?? 'You can’t add parts to the firm library') : allIssues[0] ? `Fix first: ${allIssues[0].message}` : publishing ? 'Publishing…' : null
-  const noFeatures = (model?.features.length ?? 0) === 0
+  const noFeatures = (full?.features.length ?? 0) === 0
   const activeAction = activeSketchRow && activeSketch === opening.id ? opening.action : undefined
   const hasProfile = activeSketchRow?.entities.some(e => e.kind !== 'line' || !e.construction)
   const hasAxis = activeSketchRow?.entities.some(e => e.kind === 'line' && e.construction)
@@ -450,7 +493,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
           />
         )}
 
-        <Tabs value={panel} onValueChange={v => { setPanel(v as Panel); setService(null); setInspector(true); if (window.innerWidth < 960) setContents(false) }} className="min-w-0 flex-none gap-0 border-b px-2 pt-1.5">
+        <Tabs value={panel} onValueChange={v => { resetTool(); setPanel(v as Panel); if (v === 'motion') setView('3d'); setService(null); setInspector(true); if (window.innerWidth < 960) setContents(false) }} className="min-w-0 flex-none gap-0 border-b px-2 pt-1.5">
           <div className="flex items-center gap-2 pb-1.5">
             <Button size="icon-sm" variant="ghost" aria-label="Part contents" aria-pressed={contents} onClick={() => { setContents(!contents); if (window.innerWidth < 960) setInspector(false) }}><PanelLeft /></Button>
             <ScrollStrip label="part editor tabs">
@@ -459,6 +502,9 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             <TabsTrigger value="parameters">Parameters</TabsTrigger>
             <TabsTrigger value="connectors">Connectors</TabsTrigger>
             <TabsTrigger value="clearances">Clearances</TabsTrigger>
+            <TabsTrigger value="symbol">Symbols</TabsTrigger>
+            <TabsTrigger value="motion">Motion</TabsTrigger>
+            <TabsTrigger value="script">Script</TabsTrigger>
             <TabsTrigger value="test">Test sizes</TabsTrigger>
           </TabsList>
             </ScrollStrip>
@@ -473,6 +519,12 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             )}
             <Button size="icon-sm" variant="ghost" aria-label="Part properties" aria-pressed={inspector} onClick={() => { setInspector(!inspector); if (window.innerWidth < 960) setContents(false) }}><PanelRight /></Button>
           </div>
+          {!activeSketchRow && !showTools && (!noFeatures || activeBody || view !== '3d') && canEdit && <TabsContent value="create" className="min-w-0 border-t py-1">
+            <ScrollStrip label="Solid features" rowClassName="gap-1">
+              {bodyTools.map(({id,label,icon:Icon,hint}) => <Button key={id} size="sm" variant="ghost" className="h-7 gap-1.5 px-2 text-xs aria-pressed:bg-muted" onClick={() => openTool(id)}
+                aria-pressed={activeBody === id} title={hint} disabled={noFeatures && (id === 'mirror' || id === 'pattern')}><Icon />{label}</Button>)}
+            </ScrollStrip>
+          </TabsContent>}
           {showTools && <TabsContent value="create" className="flex min-w-0 border-t py-1">
             <ScrollStrip label="part tools" rowClassName="gap-2 px-1 [&>*]:shrink-0">
             {noFeatures && !activeSketchRow && <Button size="sm" variant="outline" disabled={!canEdit || !noFeatures} title={noFeatures ? 'A box on the Base plane, locked to Front, Back, Left and Right, as tall as Height' : 'Only for a part with nothing drawn yet'} onClick={startBox} data-testid="pe-start-box">
@@ -620,13 +672,13 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             <Separator className="my-1" />
             <span className="text-xs font-medium text-muted-foreground">Shapes</span>
             <ItemGroup className="gap-1">
-              {model?.features.map((f) => (
+              {full?.features.map((f) => (
                 <Item key={f.id} size="sm" variant={selected === f.id ? 'outline' : 'default'} asChild>
                   <Button variant="ghost" className="h-auto min-w-0 justify-start text-left whitespace-normal" onClick={() => inspect(f.id)} data-testid={`pe-feature-${f.id}`}>
                     <ItemContent>
                       <ItemTitle className="text-xs">{f.name}</ItemTitle>
                       <ItemDescription className="text-xs">
-                        {f.kind === 'extrude' ? 'Extrusion' : 'Revolve'} · {f.operation === 'join' ? 'solid' : f.operation === 'cut' ? 'void' : 'intersect'}
+                        {f.kind === 'extrude' ? 'Extrusion' : f.kind[0]!.toUpperCase()+f.kind.slice(1)}{'operation' in f ? ' · '+(f.operation === 'join' ? 'solid' : f.operation === 'cut' ? 'void' : 'intersect') : ''}
                       </ItemDescription>
                     </ItemContent>
                   </Button>
@@ -760,7 +812,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                   onAxis={(a, b) => activeSketch && edit((d) => addAxisLine(d, activeSketch, a, b).draft)}
                 />
               )}
-              {engine.status === 'ready' && view === '3d' && noFeatures && (
+              {engine.status === 'ready' && view === '3d' && noFeatures && panel === 'create' && !activeBody && (
                 <section className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-auto p-4" data-testid="pe-start-card">
                   <h2 className="text-base font-semibold">Choose a starting shape</h2>
                   <div className="flex max-w-full flex-wrap justify-center gap-2">
@@ -774,7 +826,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                       <PenLine className="size-8" strokeWidth={1.4} />Custom sketch
                     </Button>
                   </div>
-                  <p className="text-center text-xs text-muted-foreground">Start with a solid or sketch a profile to extrude, revolve or cut.</p>
+                  <div className="flex max-w-full flex-wrap justify-center gap-1">
+                    {bodyTools.filter(t => t.id !== 'mirror' && t.id !== 'pattern').map(({id,label,icon:Icon}) => <Button key={id} variant="outline" size="sm" className="bg-background" disabled={!canEdit} onClick={() => openTool(id)}><Icon />{label}</Button>)}
+                  </div>
+                  <p className="text-center text-xs text-muted-foreground">Sketch a profile to extrude, revolve or cut. Open Script to load an existing part.</p>
                 </section>
               )}
               {engine.status === 'ready' && view === '3d' && !noFeatures && !geometry.mesh && (
@@ -797,7 +852,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                   : 'Draw a closed shape, then click Extrude. Drag the height handle in 3D to adjust it.'}
             </div>}
             <footer className="flex flex-wrap items-center gap-3 border-t px-3 py-1.5 text-xs" role="status" data-testid="pe-status">
-              {sizeIssues.length > 0 ? (
+              {geometry.error ? <span role="alert" className="text-destructive">{geometry.error}</span> : sizeIssues.length > 0 ? (
                 <span className="text-danger-600">{sizeIssues.length} problem{sizeIssues.length === 1 ? '' : 's'} in {draft.typeName}: {sizeIssues[0]?.message}</span>
               ) : allIssues.length > 0 ? (
                 <span className="text-warning-700">Another size has a problem: {allIssues[0]?.message}</span>
@@ -810,8 +865,24 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             </footer>
           </main>
 
-          <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", !inspector && 'hidden')} aria-label="Properties">
-            {panel === 'create' && !selectedDim && !selectedObject ? (
+          <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", panel === 'script' && 'min-[960px]:w-[min(42vw,42rem)]', !inspector && 'hidden')} aria-label="Properties" key={panel+'-'+(activeBody ?? '')+'-'+(selected ?? '')}>
+            {panel === 'script' && <ScriptTools def={definition} convert={catalogSketchCopy} change={canEdit ? next => {
+              applyDefinition(next); setActiveSketch(null); setSelected(null); setTool('select'); setShowTools(false); setView('3d')
+            } : undefined} />}
+            {panel === 'motion' && canEdit && <MotionTools key={generation} def={program} change={applyDefinition} preview={setPose} />}
+            {panel === 'symbol' && canEdit && <AssetTools key={generation} def={program} change={applyDefinition} tool="symbol" />}
+            {panel === 'create' && activeBody && canEdit ? <BodyPanel key={generation+'-'+activeBody+'-'+(bodyTool ? 'new' : selected)}
+              def={program} tool={activeBody} unit={unit} index={bodyTool ? undefined : featureIndex} sourceId={currentFeature?.id}
+              change={next => {
+                applyDefinition(next)
+                const added = next.model?.features[bodyTool ? next.model.features.length-1 : featureIndex]
+                setSelected(added?.id ?? null)
+                setBodyTool(undefined)
+                setShowTools(false)
+                setView('3d')
+                resetPanel(n => n+1)
+              }} close={() => inspect(null)} /> :
+            panel === 'create' && !selectedDim && !selectedObject ? (
               <QuickModel unit={unit} changeUnit={u => { setUnit(u); if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10) }} draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
                 choose={chooseService}
                 onSelectPort={inspectPort} onPortDrag={id => {
@@ -822,14 +893,16 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             ) : panel === 'create' && (
               <Button variant="outline" size="sm" onClick={() => inspect(null)}><ArrowLeft />Size & connections</Button>
             )}
-            {panel === 'create' && selectedDim !== null && (
+            {panel === 'create' && !activeBody && selectedDim !== null && (
               <DimensionProperties key={`${selectedDim}-${draft.typeName}`} dim={viewDims.find((d) => d.id === selectedDim) ?? null} draft={draft} canEdit={canEdit} edit={edit} onGone={() => setSelected(null)} />
             )}
-            {panel === 'create' && selectedObject && !selectedDim && <FeatureLinks draft={draft} selected={selected} canEdit={canEdit} edit={edit} unit={unit} />}
-            {panel === 'create' && selectedObject && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
-            {panel === 'parameters' && <ParametersPanel draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
+            {panel === 'create' && !activeBody && selectedObject && !selectedDim && <FeatureLinks draft={draft} selected={selected} canEdit={canEdit} edit={edit} unit={unit} />}
+            {panel === 'create' && !activeBody && selectedObject && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
+            {panel === 'parameters' && <ParametersPanel unit={unit} draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
             {panel === 'connectors' && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
               choose={chooseService} />}
+            {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}
+            {panel === 'parameters' && <InstanceTools definition={definition} change={applyDefinition} unit={unit} canEdit={canEdit} />}
             {panel === 'connectors' && <ConnectorsPanel focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
             {panel === 'clearances' && <ClearancesPanel draft={draft} canEdit={canEdit} edit={edit} />}
             {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
@@ -918,6 +991,10 @@ function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, 
   const plane = model?.referencePlanes.find((p) => p.id === selected)
   const sketch = model?.sketches.find((s) => s.id === selected)
   if (feature) {
+    const full = draft.definition.model
+    const usedBy = full?.features.find(f => 'features' in f && f.features.includes(feature.id)) ??
+      (full && 'bodies' in full ? full.bodies.find(b => b.features.includes(feature.id)) : undefined)
+    const materials = allMaterials()
     return (
       <FieldGroup className="gap-3">
         <span className="text-sm font-medium">{feature.name}</span>
@@ -952,7 +1029,17 @@ function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, 
             <ToggleGroupItem value="fine">Fine</ToggleGroupItem>
           </ToggleGroup>
         </Field>
-        <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => { edit((d) => removeFeature(d, feature.id)); onRemoved() }}>
+        <Field>
+          <FieldLabel htmlFor="pe-material">Material</FieldLabel>
+          <select id="pe-material" className="h-8 w-full rounded-md border bg-background px-2 text-xs" value={feature.material ?? ''} disabled={!canEdit}
+            onChange={e => edit(d => updateFeature(d, feature.id, f => ({...f, material:e.target.value || undefined})))}>
+            <option value="">Default</option>
+            {feature.material && !materials.some(m => m.id === feature.material) && <option value={feature.material}>{feature.material}</option>}
+            {materials.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Field>
+        {usedBy && <FieldDescription>Remove this shape from {usedBy.name} before deleting it.</FieldDescription>}
+        <Button variant="outline" size="sm" disabled={!canEdit || !!usedBy} onClick={() => { edit((d) => removeFeature(d, feature.id)); onRemoved() }}>
           <Trash2 data-icon="inline-start" />
           Delete feature
         </Button>
@@ -969,11 +1056,26 @@ function FeatureProperties({ draft, selected, params, canEdit, edit, onRemoved, 
     )
   }
   if (sketch) {
+    const full = draft.definition.model
+    const owner = full && 'profiles' in full && (
+      full.symbols.some(s => s.sketch === sketch.id) ||
+      full.features.some(f => (f.kind === 'sweep' && f.path.sketch === sketch.id) ||
+        full.profiles.some(p => p.sketch === sketch.id && (
+          (f.kind === 'loft' && f.profiles.includes(p.id)) ||
+          (f.kind === 'sweep' && f.profile === p.id) ||
+          ('profile' in f && f.profile === p.id && (
+            full.features.some(r => 'features' in r && r.features.includes(f.id)) ||
+            ('bodies' in full && full.bodies.some(b => b.features.includes(f.id)))
+          ))
+        ))
+      )
+    )
     return (
       <FieldGroup className="gap-3">
         <span className="text-sm font-medium">{sketch.name}</span>
         <FieldDescription>{sketch.entities.length} shape{sketch.entities.length === 1 ? '' : 's'}, {sketch.constraints.length} constraint{sketch.constraints.length === 1 ? '' : 's'}. {sketchesWithProfile.includes(sketch.id) ? 'Extrude or Revolve it from the Create tab.' : 'Draw a closed shape.'}</FieldDescription>
-        <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => { edit((d) => removeSketch(d, sketch.id)); onRemoved() }}>
+        {owner && <FieldDescription>Remove references to this sketch from other shapes, moving groups or symbols before deleting it.</FieldDescription>}
+        <Button variant="outline" size="sm" disabled={!canEdit || !!owner} onClick={() => { edit((d) => removeSketch(d, sketch.id)); onRemoved() }}>
           <Trash2 data-icon="inline-start" />
           Delete sketch and its features
         </Button>
@@ -1123,7 +1225,8 @@ function DimensionProperties({ dim, draft, canEdit, edit, onGone }: PanelProps &
   )
 }
 
-function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setShown: (name: string) => void }) {
+function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & { unit: "in" | "mm"; setShown: (name: string) => void }) {
+  const scale = unit === 'in' ? MM_PER_IN : 1
   const model = editorModel(draft.definition)
   const rows = model?.types ?? []
   const [name, setName] = useState('')
@@ -1136,7 +1239,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
     if (!/^[a-z][a-z0-9_]{0,47}$/.test(key)) return setError('Start with a letter; letters, digits and spaces only')
     if ([...params, ...draft.definition.instanceParams].some((p) => p.name === key)) return setError(`There is already a parameter ${key}`)
     const n = Number(value)
-    const v = kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? n * MM_PER_IN : n) : undefined
+    const v = kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? n * scale : n) : undefined
     edit((d) => addParameter(d, { name: key, label: name.trim(), kind, ...(kind === 'length' ? { unit: 'mm' as const } : {}) }, v))
     setName('')
     setValue('')
@@ -1144,19 +1247,19 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
   }
   const cell = (row: { name: string; values: Record<string, unknown> }, p: ParamDef) => {
     const v = row.values[p.name] ?? draft.definition.typeValues[p.name]
-    if (typeof v === 'number') return p.kind === 'length' ? String(Math.round((v / MM_PER_IN) * 100) / 100) : String(v)
+    if (typeof v === 'number') return p.kind === 'length' ? String(Number((v / scale).toFixed(4))) : String(v)
     return v === undefined ? '' : String(v)
   }
   return (
     <FieldGroup className="gap-3">
       <span className="text-sm font-medium">Parameters and sizes</span>
       <Table>
-        <TableCaption className="sr-only">Values of every parameter for every size (lengths in inches)</TableCaption>
+        <TableCaption className="sr-only">Values of every parameter for every size (lengths in {unit})</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>Size</TableHead>
             {params.map((p) => (
-              <TableHead key={p.name}>{p.label}{p.kind === 'length' ? ' (in)' : ''}</TableHead>
+              <TableHead key={p.name}>{p.label}{p.kind === 'length' ? ' ('+unit+')' : ''}</TableHead>
             ))}
           </TableRow>
         </TableHeader>
@@ -1170,6 +1273,17 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
                 <TableCell key={p.name}>
                   {p.formula ? (
                     <span className="text-xs text-muted-foreground" title={p.formula}>= {p.formula}</span>
+                  ) : p.kind === 'choice' || p.kind === 'boolean' ? (
+                    <select aria-label={p.label+' for '+row.name} disabled={!canEdit} value={cell(row,p)}
+                      className="h-7 max-w-32 rounded border bg-background text-xs"
+                      onChange={e => {
+                        edit(d => setTypeValue(d,row.name,p.name,p.kind === 'boolean' ? e.target.value === 'true' : e.target.value))
+                        setShown(row.name)
+                      }}>
+                      {!cell(row,p) && <option value="" disabled>Choose</option>}
+                      {p.kind === 'choice' ? p.choices?.map(v => <option key={v}>{v}</option>) :
+                        <><option value="true">Yes</option><option value="false">No</option></>}
+                    </select>
                   ) : (
                     <Input
                       aria-label={`${p.label} for ${row.name}`}
@@ -1180,8 +1294,9 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
                       disabled={!canEdit}
                       onBlur={(e) => {
                         const t = e.target.value.trim()
+                        if (t === cell(row,p)) return
                         const n = Number(t)
-                        const v = p.kind === 'length' ? n * MM_PER_IN : p.kind === 'number' || p.kind === 'angle' ? n : p.kind === 'boolean' ? t === 'yes' : t
+                        const v = p.kind === 'length' ? n * scale : p.kind === 'number' || p.kind === 'angle' ? n : t
                         if ((p.kind === 'length' || p.kind === 'number' || p.kind === 'angle') && !Number.isFinite(n)) return
                         edit((d) => setTypeValue(d, row.name, p.name, v))
                         setShown(row.name)
@@ -1194,7 +1309,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
           ))}
         </TableBody>
       </Table>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!canEdit} data-testid="pe-add-size" onClick={() => {
           const base = draft.typeName
           let n = rows.length + 1
@@ -1235,7 +1350,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown }: PanelProps & { setS
           </Select>
         </Field>
         <Field className="col-span-2">
-          <FieldLabel htmlFor="pe-param-value">Value for every size{kind === 'length' ? ' (inches)' : ''}</FieldLabel>
+          <FieldLabel htmlFor="pe-param-value">Value for every size{kind === 'length' ? unit === 'in' ? ' (inches)' : ' (mm)' : ''}</FieldLabel>
           <Input id="pe-param-value" value={value} onChange={(e) => setValue(e.target.value)} />
           {error && <FieldDescription className="text-danger-600" role="alert">{error}</FieldDescription>}
         </Field>
@@ -1320,6 +1435,9 @@ function ConnectorsPanel({ draft, params, canEdit, edit, focus }: PanelProps & {
                 <DimField key={axis} id={`pe-c-${c.id}-${axis}`} label={['Forward', 'Left', 'Up'][i] ?? axis} value={c.position[i] ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { position: [i === 0 ? dim : c.position[0], i === 1 ? dim : c.position[1], i === 2 ? dim : c.position[2]] }))} />
               ))}
             </div>
+            <ConnectionTools connector={c} params={params} disabled={!canEdit} change={next => edit(d => ({
+              ...d, definition:{...d.definition, connectors:d.definition.connectors.map(port => port.id === c.id ? next : port)}
+            }))} />
             {c.shape === 'rect' && (
               <div className="grid grid-cols-2 gap-1">
                 <DimField id={`pe-c-${c.id}-w`} label="Width" value={c.width ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { width: dim }))} />

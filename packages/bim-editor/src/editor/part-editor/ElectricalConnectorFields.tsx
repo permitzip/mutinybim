@@ -21,7 +21,7 @@ export function ElectricalConnectorFields({ connector, params, disabled, onChang
   const loadClass = connector.loadClass ? parseLoadClass(connector.loadClass) : null
   return (
     <div className="grid grid-cols-2 gap-1" data-testid={`pe-c-${id}-electrical`}>
-      <DimField id={`pe-c-${id}-voltage`} label="Voltage (V)" unit="deg" value={connector.voltage ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ voltage: dim })} />
+      <DimField id={`pe-c-${id}-voltage`} label="Voltage (V)" unit="number" value={connector.voltage ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ voltage: dim })} />
       <Field>
         <FieldLabel htmlFor={`pe-c-${id}-poles`}>Poles</FieldLabel>
         <Select value={String(connector.poles ?? 1)} onValueChange={(v) => onChange({ poles: Number(v) })} disabled={disabled}>
@@ -37,7 +37,7 @@ export function ElectricalConnectorFields({ connector, params, disabled, onChang
           </SelectContent>
         </Select>
       </Field>
-      <DimField id={`pe-c-${id}-load`} label="Load (VA)" unit="deg" value={connector.flow ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ flow: dim })} />
+      <DimField id={`pe-c-${id}-load`} label="Load (VA)" unit="number" value={connector.flow ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ flow: dim })} />
       <Field>
         <FieldLabel htmlFor={`pe-c-${id}-class`}>Load class</FieldLabel>
         <Select value={loadClass ?? FROM_CATEGORY} onValueChange={(v) => onChange({ loadClass: v === FROM_CATEGORY ? undefined : v })} disabled={disabled}>
@@ -56,7 +56,7 @@ export function ElectricalConnectorFields({ connector, params, disabled, onChang
           </SelectContent>
         </Select>
       </Field>
-      <DimField id={`pe-c-${id}-hp`} label="Motor (hp)" unit="deg" value={connector.motorHp ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ motorHp: dim === 0 ? undefined : dim })} />
+      <DimField id={`pe-c-${id}-hp`} label="Motor (hp)" unit="number" value={connector.motorHp ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ motorHp: dim === 0 ? undefined : dim })} />
       <Field orientation="horizontal" className="items-center self-end pb-1">
         <Checkbox id={`pe-c-${id}-continuous`} checked={connector.continuous ?? loadClass === 'lighting'} disabled={disabled} onCheckedChange={(v) => onChange({ continuous: v === true })} aria-label="Runs 3 hours or more (continuous, sized at 125%)" />
         <FieldLabel htmlFor={`pe-c-${id}-continuous`} className="text-xs font-normal">

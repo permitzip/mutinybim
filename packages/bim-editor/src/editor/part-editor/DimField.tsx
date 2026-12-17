@@ -8,7 +8,7 @@ import { Input } from '../../ui/input'
 import { MM_PER_IN, dimText } from './draft'
 
 /** Text to a dimension: a number is inches, a parameter's name binds to it, anything else is a formula. */
-export function parseDim(text: string, params: readonly ParamDef[], unit: 'in' | 'deg' = 'in'): { dim: Dim } | { error: string } {
+export function parseDim(text: string, params: readonly ParamDef[], unit: 'in' | 'deg' | 'number' = 'in'): { dim: Dim } | { error: string } {
   const t = text.trim()
   if (t === '') return { error: 'Give a number, a parameter name or a formula' }
   if (/^-?\d+(\.\d+)?$/.test(t)) return { dim: unit === 'in' ? Math.round(Number(t) * MM_PER_IN * 1000) / 1000 : Number(t) }
@@ -30,13 +30,14 @@ interface Props {
   label: string
   value: Dim
   params: readonly ParamDef[]
-  unit?: 'in' | 'deg'
+  unit?: 'in' | 'deg' | 'number'
   onChange: (dim: Dim) => void
   disabled?: boolean
 }
 
 export function DimField({ id, label, value, params, unit = 'in', onChange, disabled }: Props) {
-  const shown = unit === 'deg' && typeof value === 'number' ? String(value) : dimText(value)
+  const shown = unit === 'in' ? dimText(value) : typeof value === 'number' ? String(value) :
+    'formula' in value ? value.formula : [(value.scale ?? 1) === 1 ? '' : value.scale + ' * ', value.param, value.add ? ' + '+value.add : ''].join('')
   const [text, setText] = useState(shown)
   const [lastShown, setLastShown] = useState(shown)
   const [error, setError] = useState<string | null>(null)
@@ -45,7 +46,7 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
     setLastShown(shown)
     setText(shown)
   }
-  const options = params.filter(p => p.kind === (unit === 'in' ? 'length' : 'angle'))
+  const options = params.filter(p => p.kind === (unit === 'in' ? 'length' : unit === 'deg' ? 'angle' : 'number'))
   const linked = typeof value !== 'number' && 'param' in value && !value.add && (value.scale ?? 1) === 1
     ? options.find(p => p.name === value.param) : undefined
   const commit = () => {
@@ -94,7 +95,7 @@ export function DimField({ id, label, value, params, unit = 'in', onChange, disa
         </span>}
       </div>
       <FieldDescription className={error ? 'text-danger-600' : undefined} role={error ? 'alert' : undefined}>
-        {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : 'Degrees or a formula')}
+        {error ?? (linked ? 'Follows ' + linked.label + '. Enter a number to unlink.' : unit === 'in' ? 'Inches or a formula' : unit === 'deg' ? 'Degrees or a formula' : 'Number or a formula')}
       </FieldDescription>
     </Field>
   )

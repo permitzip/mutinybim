@@ -191,7 +191,11 @@ function InstanceField({ definition, change, original, unit, close }: Props & { 
       p.choices = list
     }
     if (kind === 'length') p.unit = 'mm'
-    else if (units.trim()) p.unit = units.trim()
+    else if (units.trim()) {
+      const parsedUnit = paramDefSchema.shape.unit.safeParse(units.trim())
+      if (!parsedUnit.success) return setError('Choose a supported unit.')
+      p.unit = parsedUnit.data
+    }
     if ((kind === 'text' || kind === 'material') && maxLength !== '') p.maxLength = Number(maxLength)
     const amount = (text: string, old?: ParamValue) => typeof old === 'number' && display(old) === text ? old : rounded(Number(text) * divisor)
     if (numeric(kind)) {

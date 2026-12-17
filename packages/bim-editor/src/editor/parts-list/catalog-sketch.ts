@@ -5,7 +5,8 @@ import {
 import { newElementId } from '../placement'
 import { sumDimensions } from './transform-solid'
 
-export type CatalogSketchAction = 'cut' | 'revolve' | 'extrude'
+export type BodyTool = 'sweep' | 'loft' | 'transition' | 'pattern' | 'mirror' | 'import'
+export type CatalogSketchAction = 'cut' | 'revolve' | 'extrude' | BodyTool | 'motion' | 'symbol'
 
 function combine(a: Dim, b: Dim, factor: number): Dim {
   return sumDimensions([[a, 1], [b, factor]])

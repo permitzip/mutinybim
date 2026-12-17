@@ -21,10 +21,13 @@ import { FaceOffsets } from './FaceOffsets'
 import { connectorFace, placeOnSurface, type Hit } from './catalog-surface'
 import { turnSolid } from './transform-solid'
 import { ProfileTool } from './ProfileTool'
+import { ScriptTools } from '../part-editor/ScriptTools'
+import { MoreShapes } from '../part-editor/BodyToolbar'
+import type { CatalogSketchAction } from './catalog-sketch'
 import { PartPreview } from './PartPreview'
 
-const tabs = ['Parameters', 'Solids', 'Ports', 'Access'] as const
-const tabLabel = { Parameters: 'Part', Solids: 'Shapes', Ports: 'Connections', Access: 'Clearance' }
+const tabs = ['Parameters', 'Solids', 'Ports', 'Access', 'Script'] as const
+const tabLabel = { Parameters: 'Part', Solids: 'Shapes', Ports: 'Connections', Access: 'Clearance', Script: 'Script' }
 const tools = [
   { id: 'box', label: 'Box', icon: Box }, { id: 'cylinder', label: 'Cylinder', icon: Cylinder },
   { id: 'duct', label: 'Duct', icon: Wind }, { id: 'pipe', label: 'Pipe', icon: Droplets },
@@ -414,7 +417,7 @@ interface Props {
   onPlace?: (entry: CatalogEntry) => void
   placementLabel?: string
   placed?: boolean
-  onOpenSketch?: (def: Definition, action?: 'cut'|'extrude'|'revolve') => string | null
+  onOpenSketch?: (def: Definition, action?: CatalogSketchAction) => string | null
 }
 
 export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabel, placed, onOpenSketch }: Props) {
@@ -447,10 +450,10 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
     setDiscard(false)
     setStep(next)
   }
-  function update(patch: Partial<Definition>) {
+  function update(patch: Partial<Definition>, replacement?: Definition) {
     const end = groupEdit() && step ? step : step+1
     const history = drafts.slice(Math.max(0,end-80),end)
-    setDrafts([...history, { ...def, ...patch }])
+    setDrafts([...history, replacement ?? { ...def, ...patch }])
     go(history.length)
   }
   function select(kind: 'solid' | 'port', index: number) {
@@ -543,6 +546,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
               <Button variant="ghost" size="sm" disabled={!!check.error} className="gap-1.5 px-2 text-xs" title="Sketch a through cut in a new modeled copy" onClick={() => setFailure(onOpenSketch(def,'cut'))}><Scissors />Cut</Button>
               <Button variant="ghost" size="sm" disabled={!!check.error} className="gap-1.5 px-2 text-xs" title="Spin a profile around an axis in a new modeled copy" onClick={() => setFailure(onOpenSketch(def,'revolve'))}><Rotate3D />Revolve</Button>
             </>}
+            {onOpenSketch && <MoreShapes disabled={!!check.error} onChoose={action => setFailure(onOpenSketch(def,action))} />}
             {tools.map(({id,label,icon:Icon},i) => {
               const full = i < 2 ? def.geometry.length >= 64 : def.connectors.length >= 24
               return <Button type="button" size="sm" variant="ghost" key={id} data-testid={'add-' + id}
@@ -613,6 +617,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
             </>}
             {tab === 'Solids' && <Solids def={def} editOutline={check.extent ? () => { setDimension(null); setProfile(solidIndex) } : undefined} update={update} index={solidIndex} pick={n => select('solid',n)} />}
             {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={n => select('port',n)} placing={placing} place={() => { setView('3d'); setPlacing(!placing) }} />}
+            {tab === 'Script' && <ScriptTools def={def} change={next => { update({}, next); setTab('Parameters') }} />}
             {tab === 'Access' && <Access def={def} update={update} />}
           </div>
           <div className="max-h-32 shrink-0 overflow-y-auto border-t px-4 py-3 leading-relaxed text-muted-foreground">

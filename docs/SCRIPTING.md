@@ -275,6 +275,49 @@ user nobody and an empty environment, checked before the first run
 (`packages/bim-script-runner/README.md`). The kit's `runScript` still runs a
 script in the current process, for tests.
 
+## Move a part between the editor and a script
+
+Open **Library → New part** or select an existing part. For a script-owned
+part, choose **Edit a copy**. The copy has its own identity. Regenerating the
+original script will leave your copy alone.
+
+| In the part editor | In a [part script](reference/script-kit/part-builder.md) |
+| --- | --- |
+| Start with a box or cylinder, or sketch a profile and choose solid, void or revolve | `box`, `cylinder`, `extrude`, `cut`, `revolve` |
+| Sweep a section along a path, loft through sections or taper between openings | `sweep`, `loft`, `transition` |
+| Repeat earlier shapes or reflect them across a plane | `pattern`, `mirror` |
+| Import a body | `importBody` |
+| Parameters and sizes, values for individual placements | `param`, `instanceParam` |
+| Connectors, including a tilted outlet with a rotated rectangular face | `connector`, [`connectorAt`](reference/script-kit/part-builder.md#partbuilderconnectorat) |
+| Clearances | `clearance` |
+| Symbols and detail levels | `symbol`, `symbolRef`, `planSymbol` |
+| Motion, joints and positions | `mechanism`, `position` |
+| Test sizes and check warnings | `build`, `check` |
+
+For example, open **Sweep**, set a diameter and add a bend. After adding the
+sweep, use **Script** to inspect the path and its section. Download the
+TypeScript file and run it with the script runner or switch
+to JSON to inspect just the definition. Lengths in the definition are
+millimetres even when the editor displays inches. Connector coordinates are
+local to the part, with X forward, Y left and Z up.
+
+To bring a file back, open **Script** in a new part or the same editable
+part. Open the exported file or paste its definition, choose **Review
+changes**, then **Apply changes**. Inspect the result in 3D and test each
+size before saving. Undo returns to the previous draft. Applying changes
+keeps the destination model ID. Use a new part for a different source.
+
+The common format is the kernel's `PartTypeDefinition`. The exported
+`ctx.parts.define` call captures the current definition, including feature
+order, parameters and connectors. It cannot reconstruct loops or functions
+that produced that definition. Run custom TypeScript through the script
+runner. The editor only reads the JSON definition and its own export wrapper.
+Use JSON when a definition exceeds the script runner's source limit.
+
+Imported bodies store a content reference. A local OBJ, GLB or glTF supplies
+geometry for the current tab. Keep the original file for reopening on a
+different machine or after refresh unless your host supplies the same body.
+
 ## Provenance
 
 Part types made by a script carry where they came from: the script, its

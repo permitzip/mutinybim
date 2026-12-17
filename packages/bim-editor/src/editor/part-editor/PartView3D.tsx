@@ -219,7 +219,9 @@ export function PartView3D({
   }, [mesh])
 
   // Reference planes, their labels and the insertion point's directions.
-  const extentKey = extentsOf(planes, mesh)
+  const extentKey = useMemo(() => extentsOf(planes, mesh), [planes, mesh])
+  // Size reference planes can be much larger than a sweep or imported body.
+  const fitExtent = useMemo(() => !guides && mesh?.positions.length ? extentsOf([], mesh, true) : extentKey, [guides,mesh,extentKey])
   useEffect(() => {
     const ctx = ctxRef.current
     const labelsEl = labelHost.current
@@ -236,7 +238,7 @@ export function PartView3D({
     }
     const [x0, x1] = pad(ext.min[0], ext.max[0])
     const [y0, y1] = pad(ext.min[1], ext.max[1])
-    const [z0, z1] = [Math.min(0, ext.min[2]) - 0.08 * (ext.max[2] - ext.min[2] || 300), pad(ext.min[2], ext.max[2])[1]]
+    const [z0, z1] = [ext.min[2] - 0.08 * (ext.max[2] - ext.min[2] || 300), pad(ext.min[2], ext.max[2])[1]]
     for (const p of planes) {
       const corners =
         p.axis === 'x'
@@ -279,15 +281,15 @@ export function PartView3D({
 
   // Fit the camera to the part: on open and when asked (fitKey). Not on every
   // edit: a refit then would yank the camera while someone works.
-  const extentRef = useRef(extentKey)
+  const extentRef = useRef(fitExtent)
   useEffect(() => {
-    extentRef.current = extentKey
-  }, [extentKey])
+    extentRef.current = fitExtent
+  }, [fitExtent])
   useEffect(() => {
     const ctx = ctxRef.current
     if (!ctx) return
     const ext = extentRef.current
-    const lo = toScene(ext.min[0], ext.max[1], Math.min(0, ext.min[2]))
+    const lo = toScene(ext.min[0], ext.max[1], ext.min[2])
     const hi = toScene(ext.max[0], ext.min[1], ext.max[2])
     const box = new THREE.Box3().setFromPoints([lo, hi])
     const center = box.getCenter(new THREE.Vector3())
@@ -299,7 +301,7 @@ export function PartView3D({
     ctx.camera.updateProjectionMatrix()
     ctx.controls.update()
     ctx.request()
-  }, [fitKey])
+  }, [fitKey, !!mesh])
 
   function track(e: MouseEvent<HTMLDivElement>) {
     if (!placing || !ctxRef.current) return
@@ -394,9 +396,10 @@ interface Extents {
 const extentCache = new Map<string, Extents>()
 
 /** The part's extent from its planes and solid, as a stable object per distinct value (an effect dependency). */
-function extentsOf(planes: readonly Plane3D[], mesh: TriangleMesh | null): Extents {
+function extentsOf(planes: readonly Plane3D[], mesh: TriangleMesh | null, tight = false): Extents {
   const min: [number, number, number] = [0, 0, 0]
   const max: [number, number, number] = [0, 0, 0]
+  if (tight) { min.fill(Infinity); max.fill(-Infinity) }
   const k = { x: 0, y: 1, z: 2 } as const
   for (const p of planes) {
     const i = k[p.axis]
@@ -412,7 +415,7 @@ function extentsOf(planes: readonly Plane3D[], mesh: TriangleMesh | null): Exten
       }
     }
   }
-  const key = [...min, ...max].map((n) => Math.round(n)).join(',')
+  const key = [...min, ...max].join(',')
   const hit = extentCache.get(key)
   if (hit) return hit
   const ext: Extents = { min, max }

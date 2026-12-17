@@ -103,7 +103,7 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
     <EditText label={label} value={String(+value.toFixed(4))} disabled={locked} save={text => {
       const n = Number(text)
       if (!text || !Number.isFinite(n) || Math.abs(n) > limit) return 'Enter −' + limit + '° to ' + limit + '°.'
-      set(n)
+      return set(n)
     }} />
   const flow = c.flow
   const flowText = flow === undefined ? '' : typeof flow === 'number' ? String(flow) : 'formula' in flow ? flow.formula :
@@ -114,7 +114,7 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
     <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-3">
       <EditText label="Connector label" maxLength={80} value={c.label} save={label => {
         if (!label) return 'Give this connection a name.'
-        update({ label })
+        return update({ label })
       }} />
       {volume && <label className="block">Connected system
         <select className={input} value={c.systemKind} onChange={e => {
@@ -165,10 +165,10 @@ export function ConnectionTools({ connector: c, change, disabled, params = [] }:
       {volume && <div className={options.length ? 'grid grid-cols-2 gap-1' : 'block'}>
         <EditText label={'Design flow (' + (c.domain === 'duct' ? 'CFM' : 'GPM') + ')'} value={flowText} save={text => {
           if (!text) { update({flow:undefined}); return }
-          const result = parseDim(text,options,'deg')
+          const result = parseDim(text,options,'number')
           if ('error' in result) return result.error
           if (typeof result.dim === 'number' && (result.dim < 0 || !Number.isFinite(result.dim))) return 'Use a positive flow.'
-          update({ flow:result.dim })
+          return update({ flow:result.dim })
         }} />
         {!!options.length && <label className="min-w-0 flex-1">Link flow
           <select className={input} value={options.some(p => p.name === flowText) ? flowText : ''}

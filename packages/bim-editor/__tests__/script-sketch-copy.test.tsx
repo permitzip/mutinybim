@@ -68,7 +68,7 @@ test('a script extrusion with a hole, cut and revolution keeps its complete soli
   expect(JSON.stringify(original)).toEqual(before)
 })
 
-test('refuses partial sketches, sweeps and mechanisms without flattening them', () => {
+test('opens independent copies of partial sketches, sweeps and mechanisms without flattening them', () => {
   const original = fixture()
   if (!isPartModel2(original.model!)) throw new Error('Expected script geometry')
   const partial = { ...original, model: { ...original.model!, profiles: original.model!.profiles.map(p => ({ ...p, holes: [] })) } }
@@ -76,8 +76,17 @@ test('refuses partial sketches, sweeps and mechanisms without flattening them', 
     on: 'plan', start: [0, 0], heading: 'right', segments: [{ straight: mm(40) }],
   }).build()
   for (const def of [partial, sweep, exampleFoldingLeaves()]) {
-    expect(canSketchScript(def)).toBe(false)
-    expect(() => scriptSketchCopy(def)).toThrow(/original script/)
+    expect(canSketchScript(def)).toBe(true)
+    const before = JSON.stringify(def)
+    const copy = scriptSketchCopy(def)
+    expect(copy.model!.id).not.toBe(def.model!.id)
+    expect(copy.model!.features).toEqual(def.model!.features)
+    expect(program(copy)).toEqual(program(def))
+    const draft = addParameter(draftFromDefinition(copy), { name:'new_input',label:'New input',kind:'number' }, 5)
+    const saved = partTypeDefinitionSchema.parse(draftDefinition(draft))
+    expect(program(saved)).toEqual(program(copy))
+    expect(saved.model).toMatchObject({features:def.model!.features})
+    expect(JSON.stringify(def)).toBe(before)
     expect(() => draftFromDefinition(def)).toThrow(/script/)
   }
 })
