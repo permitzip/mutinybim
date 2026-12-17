@@ -771,7 +771,7 @@ const opening: ImportRuleDef = {
     const p = found ? { ...product, hostId: found.sourceId } : product;
     if (!p.hostId) return fail(NO_HOST_IN_FILE);
     const host = ctx.converted(p.hostId);
-    if (!host || host.kind !== "wall") return fail(LINKED_HOST);
+    if (!host || host.kind !== "wall") return fail(notWallHost(ctx.product?.(p.hostId) ?? null) ?? LINKED_HOST);
     const openingType = ctx.fields.openingType;
     if (typeof openingType !== "string") return fail(`${ctx.cls.label} doesn't say what kind of opening it is`);
     const b = p.geometry.bounds;
@@ -803,6 +803,18 @@ const opening: ImportRuleDef = {
     return { ok: true, records: [sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } }] };
   },
 };
+
+/**
+ * Why a door or window isn't in a wall when the file puts it in an element that isn't one (a window frame written as
+ * a building element proxy): "the file puts it in a building element proxy, not a wall". Null when it is a wall.
+ */
+function notWallHost(host: ImportProduct | null): string | null {
+  if (!host) return null;
+  const entities = [host.entity, ...(host.generalEntities ?? [])];
+  if (entities.some((e) => /^IfcWall/i.test(e))) return null;
+  const words = host.entity.replace(/^Ifc/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return `the file puts it in ${/^[aeiou]/.test(words) ? "an" : "a"} ${words}, not a wall`;
+}
 
 /**
  * The level a converted host wall stands on: the one `kernel.wall` read for it, else the opening's own when the wall
