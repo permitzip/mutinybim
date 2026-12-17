@@ -648,12 +648,12 @@ function HistoryBrowser({
           {selectedNode && selectedLane ? (
             <>
               <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <svg className="size-2.5 shrink-0" aria-hidden><circle cx="5" cy="5" r="4" fill={selectedLane.colorToken} /></svg>
                     <strong className="text-xs font-semibold">{selectedLane.label}</strong>
                   </div>
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="outline" className="shrink-0 whitespace-nowrap font-mono text-[10px]">
                     Rev {selectedNode.revision}
                   </Badge>
                 </div>
