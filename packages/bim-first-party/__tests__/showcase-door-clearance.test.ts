@@ -41,7 +41,7 @@ describe("Showcase P-107: pipes and fixtures in front of doors", () => {
     expect(sink).toHaveLength(1);
     expect(sink[0]).toMatchObject({ rule: DOOR_CLEARANCE_RULE, severity: "warning" });
     expect(sink[0]!.elementIds).toContain(DOOR_CLEARANCE_INTERIOR);
-    expect(sink[0]!.message).toMatch(/Door P107-2: "P107-MS2.*" is in its leaf swing and landing below the head/);
+    expect(sink[0]!.message).toMatch(/Door P107-2: ".*P107-C2" is in its leaf swing and landing below the head/);
   });
 
   // What the check finds in the rest of the Showcase on its first run: real items in door landings (a transformer, two

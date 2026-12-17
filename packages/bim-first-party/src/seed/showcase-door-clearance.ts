@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { builtinPartType, type Command, type ModelState } from "@permitzip/bim-kernel";
+import type { Command, ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -26,19 +26,17 @@ export const DOOR_CLEARANCE_IDS = {
 
 const SYSTEM = { id: DOOR_CLEARANCE_SYSTEM, kind: "sanitary" as const, name: "Door clearance demo" };
 const pipe2 = { shape: "pipe" as const, nominalMm: 2 * IN, material: "pvc" as const };
-const SINK = "builtin:plumbing-mop-sink@1";
+/** A 24 in. laundry sink cabinet: casework, so it stays out of the plumbing fixture schedule and legend. */
+const CABINET = { x: Math.round(24 * IN), y: Math.round(24 * IN) };
 
 /**
  * P-107: the door clearance check (`architecture.door_clearance`). An exterior entry door with a 2 in. drain stack
  * 12 in. in front of it, which the hard clash check passes because the pipe never touches the door; a pipe above the
- * door head and a sink beside the door, both clear; and an interior door whose leaf swings into a sink. Synthetic, on
+ * door head and a cabinet beside the door, both clear; and an interior door whose leaf swings into a cabinet. Synthetic, on
  * its own system, far outside the campus and hidden in every other view.
  */
-export function showcaseDoorClearance(model: ModelState): readonly Command[] {
-  const sink = builtinPartType(SINK);
-  if (!sink) throw new Error(`showcase: ${SINK} is missing from the part library`);
+export function showcaseDoorClearance(_model: ModelState): readonly Command[] {
   const groupId = "group-p107-door-clearance";
-  const sinkType = model.elements[SINK] ? {} : { partType: sink.definition };
   const entryWall = "p107-entry-wall";
   const interiorWall = "p107-interior-wall";
   return [
@@ -55,15 +53,17 @@ export function showcaseDoorClearance(model: ModelState): readonly Command[] {
     { type: "place_run_accessory", accessoryId: "p107-stack-co", segmentId: DOOR_CLEARANCE_IDS.stack, atMm: Math.round(1 * FT), family: "dwv.cleanout_tee" },
     // A pipe above the 80 in. head, crossing in front of the door: clear.
     { type: "route_run", domain: "pipe", system: SYSTEM, idPrefix: "p107-overhead", levelId: "L1", size: pipe2, elevationMm: Math.round(8.5 * FT), points: [at(2, 2), at(12, 2)] },
-    // A sink 4 ft along the wall from the door's edge: outside both landings, clear.
-    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkBeside, typeId: SINK, ...sinkType, levelId: "L1", position: at(12.5, 1.5), mark: "P107-MS1", discipline: "plumbing" },
     // An interior 4 1/2 in. wall 12 ft north with a door hinged on the left whose leaf swings into a sink.
     { type: "create_element", elementId: interiorWall, kind: "wall", levelId: "L1", placement: { kind: "line", start: at(0, 12), end: at(14, 12) },
       size: { heightMm: Math.round(9 * FT), thicknessMm: Math.round(4.5 * IN) } },
     { type: "create_hosted", elementId: DOOR_CLEARANCE_INTERIOR, kind: "opening", openingType: "door", hostId: interiorWall, s: Math.round(7 * FT), side: 1,
       mark: "P107-2", size: { widthMm: Math.round(36 * IN), heightMm: Math.round(80 * IN) }, values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
-    // Keep the floor-mounted mop sink in the swing and its printed mark beyond the arc.
-    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkInSwing, typeId: SINK, levelId: "L1", position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(25 * IN)), mark: "P107-MS2", discipline: "plumbing" },
+    // Two laundry sink cabinets: one 4 ft along the wall from the entry door's edge (outside both landings, clear), one
+    // in the interior door's leaf swing, its label beyond the arc.
+    { type: "add_architecture", levelId: "L1", walls: [], openings: [], rooms: [], casework: [
+      { componentId: DOOR_CLEARANCE_IDS.sinkBeside, typeName: "Laundry sink cabinet P107-C1", position: at(12.5, 1.5), size: CABINET },
+      { componentId: DOOR_CLEARANCE_IDS.sinkInSwing, typeName: "Laundry sink cabinet P107-C2", position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(25 * IN)), size: CABINET },
+    ] },
   ];
 }
 
@@ -82,7 +82,7 @@ export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[
       props: { level: "Level 1", discipline: "plumbing", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     { type: "create_sheet", sheetId: DOOR_CLEARANCE_SHEET, number: "P-107", name: "DOOR CLEARANCE FOR PIPES AND FIXTURES", discipline: "plumbing", group: "Plumbing", sortOrder: 607 },
-    { type: "place_viewport", viewportId: "vp-p107-door-clearance", sheetId: DOOR_CLEARANCE_SHEET, viewId: DOOR_CLEARANCE_VIEW, center: { x: 300, y: 330 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-p107-door-clearance", sheetId: DOOR_CLEARANCE_SHEET, viewId: DOOR_CLEARANCE_VIEW, center: { x: 300, y: 330 }, scale: 24, title: "none" },
     {
       type: "create_text_note",
       itemId: "note-p107-door-clearance",
@@ -94,8 +94,8 @@ export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[
         { runs: [{ text: "A pipe can block a door without touching it. This coordination check screens the native leaf swing to the head and landings on both sides to the lower of the head or 80 in. The example uses a 36 in. depth and 3 in. beyond each jamb. Linked doors use an estimated landing frame only. Verify the adopted code, occupancy and accessibility requirements separately." }] },
         { runs: [{ text: "READ IT ON THE PLAN", bold: true }] },
         { runs: [{ text: "1. P107-1, an exterior entry door: the 2\" drain stack 12\" in front of it is an ERROR (in its leaf swing and in the landing of an exterior door)." }] },
-        { runs: [{ text: "2. The 2\" pipe at 8'-6\" crossing in front of P107-1 is above the 6'-8\" head, and the sink P107-MS1 is 4 ft along the wall from the door: neither is reported." }] },
-        { runs: [{ text: "3. P107-2, an interior door: its leaf swings into the sink P107-MS2, a WARNING (in its leaf swing and landing)." }] },
+        { runs: [{ text: "2. The 2\" pipe at 8'-6\" crossing in front of P107-1 is above the 6'-8\" head, and the cabinet P107-C1 is 4 ft along the wall from the door: neither is reported." }] },
+        { runs: [{ text: "3. P107-2, an interior door: its leaf swings into the laundry sink cabinet P107-C2, a WARNING (in its leaf swing and landing)." }] },
         { runs: [{ text: "Run it: checks.doorClearance(ctx), or checks.clashes(ctx, { types: [\"door_clearance\"] }); the door-clearance-mep script draws the same case. The Coordination panel lists the findings." }] },
       ],
     },

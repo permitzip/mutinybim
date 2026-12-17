@@ -320,8 +320,9 @@ function outlinesBetween(body: BodyRecord, zLo: number, zHi: number): Vec2[][] {
   return out;
 }
 
+/** The element as a person reads it: a component by its type name (lint's name for one is its id), else lint's name. */
 function describe(ctx: RuleContext, el: BimElement): string {
-  const name = ctx.name(el.id).trim() || el.kind;
+  const name = (el.kind === "component" ? el.typeName.trim() || el.category : ctx.name(el.id).trim()) || el.kind;
   return JSON.stringify(name.length > 36 ? `${name.slice(0, 35)}…` : name);
 }
 
