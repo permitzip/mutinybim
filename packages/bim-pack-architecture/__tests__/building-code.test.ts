@@ -153,6 +153,33 @@ describe("IBC 2021 406 parking garages and 1015 guards", () => {
     expect(open.values!.open_area_pct).toBeGreaterThan(20);
   });
 
+  it("measures a second garage on the same level apart, and leaves a sloped ramp unverified", () => {
+    const base = garage(26, 76, 42);
+    const more: Command[] = [
+      // An open surface lot 200 ft away on the same level: its own tier, which must not dilute the garage's.
+      slab("lot", "P1", rect(260, 0, 300, 40), 6, "SURFACE PARKING"),
+      {
+        type: "create_element", kind: "slab", elementId: "ramp", levelId: "P1", size: { thicknessMm: 6 * IN },
+        placement: { kind: "area", outline: rect(400, 0, 460, 20), slope: { directionDeg: 0, rise: 0.05 } }, values: { mark: "PARKING RAMP" },
+      },
+    ];
+    const model = more.reduce((m, c) => {
+      const r = withPackSet(packs, () => withUpgradePolicy(() => true, () => executeCommand(m, c)));
+      if (!r.ok) throw new Error(r.error.message);
+      return r.model;
+    }, base);
+    const tiers = review(model, [GARAGE_OPENNESS_RULE]);
+    expect(tiers.map((i) => i.elementIds.join(",")).sort()).toEqual(["d1", "d2", "lot", "ramp"]);
+    expect(tiers.find((i) => i.elementIds[0] === "d1")).toMatchObject({ status: "fail", subject: "tier P1" });
+    expect(tiers.find((i) => i.elementIds[0] === "lot")).toMatchObject({ status: "pass", subject: "tier P1" });
+    expect(tiers.find((i) => i.elementIds[0] === "ramp")).toMatchObject({ status: "unverified", subject: "slab not measured" });
+    const ramp = review(model, [GARAGE_CLEAR_HEIGHT_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE]).filter((i) => i.elementIds[0] === "ramp");
+    expect(ramp.map((i) => [i.rule, i.status])).toEqual([
+      [GUARD_HEIGHT_RULE, "unverified"], [GARAGE_CLEAR_HEIGHT_RULE, "unverified"], [GARAGE_VEHICLE_BARRIER_RULE, "unverified"],
+    ]);
+    expect(ramp[0]!.message).toContain("it slopes");
+  });
+
   it("tells a low barrier (fail) from no barrier modelled (unverified), and passes a 42 in spandrel", () => {
     const south = (edge: number | null) => review(garage(26, 76, edge), [GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE])
       .filter((i) => i.elementIds[0] === "d2" && i.subject.endsWith("edge 1"));

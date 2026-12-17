@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flatSlabTopOffsetMm, openingSillMm, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { flatSlabTopOffsetMm, openingSillMm, slabIsSloped, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { elementShape, loftConvex, pointInPolygon, prismConvex, verticalSpan, type Aabb, type BodyRecord, type Convex, type P3 } from "@permitzip/bim-lint";
 import { asStair, stairGeometry, stairLayout, STAIR_KIND, type StairLayout, type StairRecord } from "./kinds";
 import { asRailing, railingSpec, RAILING_KIND } from "./railing";
@@ -330,7 +330,9 @@ export function spansAt(scene: CodeScene, x: number, y: number, zMin: number, zM
 }
 
 /** A native slab's top and plan rings, or null when it isn't a flat, placed slab. */
+/** A flat slab's top, mm. Null for a sloped slab (a ramp): these checks measure flat floors only. */
 export function slabTop(elements: Elements, slab: Slab): number | null {
+  if (slabIsSloped(slab)) return null;
   const levelId = slab.placement?.kind === "area" ? slab.placement.levelId : undefined;
   const level = levelId ? elements[levelId] : undefined;
   if (level?.kind !== "level") return null;

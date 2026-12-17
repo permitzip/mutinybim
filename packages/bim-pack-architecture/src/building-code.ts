@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, type BimElement, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, slabIsSloped, type BimElement, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleParamDef, type RuleParamValue } from "@permitzip/bim-lint";
 import { checkStairArrival } from "./stair-arrival";
 import { insideSlab, resolvedStair, slabEdges, slabTop, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
@@ -112,6 +112,14 @@ function levelName(scene: CodeScene, el: BimElement): string {
 
 function marker(level: string, p: Vec2, z: number): CodeMarker {
   return { level, x_ft: feet(p.x, 2), y_ft: feet(p.y, 2), z_ft: feet(z, 2) };
+}
+
+/** One unverified item for a slab these checks can't measure: sloped (a ramp), or with no level. */
+function notMeasured(scene: CodeScene, el: Slab, rule: string, section: string, what: string, subject = "slab"): CodeCheckItem {
+  const n = Math.max(1, el.outline.length);
+  const c = { x: el.outline.reduce((s, q) => s + q.x, 0) / n, y: el.outline.reduce((s, q) => s + q.y, 0) / n };
+  const why = slabIsSloped(el) ? "it slopes, and only flat floors are measured" : "it has no level";
+  return { rule, section, status: "unverified", elementIds: [el.id], subject: `${subject} not measured`, at: marker(levelName(scene, el), c, 0), message: clip(`${what} not checked on ${el.id}: ${why} (${section}).`) };
 }
 
 const VEHICLE_WORDS_DEF: RuleParamDef = {
@@ -544,7 +552,7 @@ function guards(scene: CodeScene, el: BimElement, p: CodeParams, once: Once): Co
   }
   if (el.kind !== "slab" || slabNamed(scene, el, words(p, "exempt_words", GUARD_PARAMS.exempt_words.default))) return items;
   const top = slabTop(scene.model.elements, el);
-  if (top === null) return items;
+  if (top === null) return [notMeasured(scene, el, GUARD_HEIGHT_RULE, `${CODE_EDITION} 1015.2, 1015.3`, "Guards")];
   const level = levelName(scene, el);
   for (const edge of slabEdges(el)) {
     const scan = scanEdge(scene, { ...g, a: edge.a, b: edge.b, out: edge.out, walk: () => top, self });
@@ -591,9 +599,7 @@ function clearHeight(scene: CodeScene, el: BimElement, p: CodeParams): CodeCheck
   const outline = el.outline;
   const cx = outline.reduce((s, q) => s + q.x, 0) / Math.max(1, outline.length);
   const cy = outline.reduce((s, q) => s + q.y, 0) / Math.max(1, outline.length);
-  if (top === null) {
-    return [{ rule: GARAGE_CLEAR_HEIGHT_RULE, section, status: "unverified", elementIds: [el.id], subject: "deck", at: marker(level, { x: cx, y: cy }, 0), message: "Garage clear height not checked: the deck has no level or a sloped or unplaced top." }];
-  }
+  if (top === null) return [notMeasured(scene, el, GARAGE_CLEAR_HEIGHT_RULE, section, "Garage clear height", "deck")];
   const above = scene.levels.find((l) => l.elevationMm > top + 1000);
   const search = above ? above.elevationMm - top + 600 : Math.max(need * 2, 6000);
   // Points: a grid on the deck, its corners, and the corners and centre of every piece above it.
@@ -640,7 +646,7 @@ function vehicleBarriers(scene: CodeScene, el: BimElement, p: CodeParams): CodeC
   if (el.kind !== "slab" || !isVehicleSlab(scene, el, words(p, "vehicle_area_words", VEHICLE_WORDS_DEF.default as readonly string[]))) return [];
   const section = `${CODE_EDITION} 406.4.3`;
   const top = slabTop(scene.model.elements, el);
-  if (top === null) return [];
+  if (top === null) return [notMeasured(scene, el, GARAGE_VEHICLE_BARRIER_RULE, section, "Vehicle barriers")];
   const level = levelName(scene, el);
   const spec = {
     requiredMm: num(p, "min_height_in", 33) * IN,
@@ -685,9 +691,45 @@ function sideOf(out: Vec2): "N" | "E" | "S" | "W" {
 }
 
 /** One tier's perimeter openness: every vehicle deck on a level, its outer edges and what stands along them. */
-export function tierOpenness(scene: CodeScene, levelId: string, vehicleWords: readonly string[], bandMm: number): TierOpenness | null {
+/** Gap between two decks' plan extents within which they count as one garage. */
+const TIER_JOIN_MM = 1000;
+
+/**
+ * The flat vehicle decks on one level, grouped into garages: decks whose plan
+ * extents come within 1 m of each other are one tier. Two garages on the same
+ * level are measured apart. Sorted ids in each group.
+ */
+export function vehicleDeckGroups(scene: CodeScene, levelId: string, vehicleWords: readonly string[]): readonly (readonly string[])[] {
   const elements = scene.model.elements;
-  const decks = Object.values(elements).filter((e): e is Slab => e?.kind === "slab" && e.placement?.kind === "area" && e.placement.levelId === levelId && isVehicleSlab(scene, e, vehicleWords));
+  const decks = Object.values(elements)
+    .filter((e): e is Slab => e?.kind === "slab" && e.placement?.kind === "area" && e.placement.levelId === levelId && !slabIsSloped(e) && isVehicleSlab(scene, e, vehicleWords))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const boxes = decks.map((d) => {
+    const xs = d.outline.map((q) => q.x), ys = d.outline.map((q) => q.y);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  });
+  const parent = decks.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (let i = 0; i < decks.length; i++) {
+    for (let j = i + 1; j < decks.length; j++) {
+      const a = boxes[i]!, b = boxes[j]!;
+      const gap = Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1);
+      if (gap <= TIER_JOIN_MM) parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map<number, string[]>();
+  decks.forEach((d, i) => {
+    const root = find(i);
+    groups.set(root, [...(groups.get(root) ?? []), d.id]);
+  });
+  return [...groups.values()];
+}
+
+/** Openness of the garage tier on `levelId` that holds `slabIds` (one group from `vehicleDeckGroups`; absent: every flat vehicle deck on the level). */
+export function tierOpenness(scene: CodeScene, levelId: string, vehicleWords: readonly string[], bandMm: number, slabIds?: readonly string[]): TierOpenness | null {
+  const elements = scene.model.elements;
+  const only = slabIds ? new Set(slabIds) : null;
+  const decks = Object.values(elements).filter((e): e is Slab => e?.kind === "slab" && e.placement?.kind === "area" && e.placement.levelId === levelId && (!only || only.has(e.id)) && !slabIsSloped(e) && isVehicleSlab(scene, e, vehicleWords));
   const level = elements[levelId];
   if (decks.length === 0 || level?.kind !== "level") return null;
   const above = scene.levels.find((l) => l.elevationMm > level.elevationMm + 1000 && (elements[l.id] as { buildingStory?: boolean } | undefined)?.buildingStory !== false);
@@ -752,7 +794,11 @@ function openness(scene: CodeScene, el: BimElement, p: CodeParams, once: Once): 
   if (!levelId) return [];
   const section = `${CODE_EDITION} 406.5.2`;
   const bandMm = num(p, "band_in", 24) * IN;
-  const tier = once(`architecture.code.tier:${levelId}:${bandMm}:${vehicleWords.join("|")}`, () => tierOpenness(scene, levelId, vehicleWords, bandMm));
+  if (slabIsSloped(el)) return [notMeasured(scene, el, GARAGE_OPENNESS_RULE, section, "Garage openness")];
+  const wordsKey = vehicleWords.join("|");
+  const group = once(`architecture.code.decks:${levelId}:${wordsKey}`, () => vehicleDeckGroups(scene, levelId, vehicleWords)).find((g) => g.includes(el.id));
+  if (!group) return [];
+  const tier = once(`architecture.code.tier:${levelId}:${bandMm}:${wordsKey}:${group.join(",")}`, () => tierOpenness(scene, levelId, vehicleWords, bandMm, group));
   if (!tier) return [];
   const level = scene.model.elements[levelId];
   const name = level?.kind === "level" ? level.name : levelId;
