@@ -83,7 +83,7 @@ function inventoryProfile(elements: Elements, part: PartInstance, deps: Array<re
   };
   track(name);
   const entry = demandProfileEntryOf(elements, name);
-  if (entry && demandProfileChain({ elements }, entry, track).some((e) => e.profile.inventoryOnly)) return entry.name;
+  return entry && demandProfileChain({ elements }, entry, track).some((e) => e.profile.inventoryOnly) ? entry.name : undefined;
 }
 
 interface CacheEntry {
