@@ -1,17 +1,18 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, PanelLeft, PanelRight, Box, Circle, Cable, Eye, ListChecks, FlaskConical, Layers, Library, Maximize, PenLine, Plus, Redo2, Ruler, RotateCw, Save, Slash, Spline, Square, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, PanelLeft, PanelRight, Box, Cylinder, Circle, Cable, Eye, ListChecks, FlaskConical, Layers, Library, Maximize, PenLine, Plus, Redo2, Ruler, RotateCw, Save, Slash, Spline, Square, Trash2, Undo2 } from 'lucide-react'
 import {
   PART_CATEGORIES,
   PART_CATEGORY_LABELS,
-  SYSTEM_KINDS,
+  routeServiceChoices,
   allPlanes,
   connectorEndTypeTable,
   partTypeImportReport,
   partMesh,
   partTypeIssues,
   partViewLinework,
+  resolveConnectors,
   resolveDim,
   resolvePartModel,
   type Dim,
@@ -47,6 +48,8 @@ import { ConnectorReport } from './ConnectorReport'
 import { ClearancesPanel } from './ClearancesPanel'
 import { DimField } from './DimField'
 import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from './PartCanvas'
+import { ConnectionShelf, QuickModel } from './QuickModel'
+import { connectAt, starterCylinder, type QuickService } from './quick-model'
 import { PartView3D } from './PartView3D'
 import { PublishPartDialog } from './PublishPartDialog'
 import {
@@ -151,6 +154,8 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
   const [view, setView] = useState<EditorView>('3d')
   const [tool, setTool] = useState<DrawTool>('select')
   const [panel, setPanel] = useState<Panel>('create')
+  const [showTools, setShowTools] = useState(false)
+  const [service, setService] = useState<QuickService | null>(null)
   const [activeSketch, setActiveSketch] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [operation, setOperation] = useState<'join' | 'cut'>('join')
@@ -211,6 +216,10 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
   const params: readonly ParamDef[] = useMemo(() => [...draft.definition.typeParams, ...draft.definition.instanceParams], [draft.definition])
   const resolved: ResolvedPartModel | null = useMemo(() => (model ? resolvePartModel(model, (d) => resolveDim(sized, {}, d)) : null), [model, sized])
   const allIssues = useMemo(() => partTypeIssues(draftDefinition(draft)), [draft])
+  const ports = useMemo(() => {
+    try { return resolveConnectors(sized) }
+    catch { return [] } // A draft can have an incomplete formula. Validation below explains why.
+  }, [sized])
   const shownPlanes = useMemo(() => planes3d({ groupName: '', definition: draftDef, typeName }), [draftDef, typeName])
   const paramLabels = useMemo(() => new Map(params.map((p) => [p.name, p.label])), [params])
   const sizeIssues = resolved?.issues ?? []
@@ -236,31 +245,46 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
   const flatView: FlatView = view === '3d' ? 'plan' : view
   const viewPlanes = planeLines(draft, VIEW_AXIS[flatView])
   const viewDims = planeDimensions(draft, VIEW_AXIS[flatView])
+  const selectedObject = !!selected && (model?.features.some(f => f.id === selected) || planes.some(p => p.id === selected) || model?.sketches.some(s => s.id === selected))
   const selectedDim = selected?.startsWith(DIM_PREFIX) ? selected.slice(DIM_PREFIX.length) : null
   const viewSketches = resolved
     ? [...resolved.sketches.values()].filter((rs) => planes.find((p) => p.id === rs.sketch.plane)?.axis === VIEW_AXIS[flatView])
     : []
   const dirty = saved === null || saved.definition !== draft.definition || saved.groupName !== draft.groupName
 
+  const inspect = (id: string | null) => {
+    setSelected(id)
+    setService(null)
+    setInspector(true)
+    setPanel('create')
+    if (window.innerWidth < 960) setContents(false)
+  }
   const startSketch = (planeId: string) => {
     const plane = planes.find((p) => p.id === planeId)
     if (!plane) return
     const r = addSketch(current.current, planeId, `Sketch on ${plane.name}`)
     edit(r.draft)
     setActiveSketch(r.id)
-    setSelected(r.id)
+    inspect(r.id)
+    setShowTools(true)
     setView(AXIS_VIEW[plane.axis])
     setTool('rectangle')
   }
 
-  const startBox = () => {
-    const r = addStarterBox(current.current)
-    edit(r.draft)
-    setSelected(r.featureId)
+  const startBody = (shape: 'box' | 'cylinder') => {
+    const d = current.current
+    edit(shape === 'box' ? addStarterBox(d).draft : starterCylinder(d))
+    inspect(null)
     setActiveSketch(null)
     setTool('select')
     setView('3d')
     setFitKey((k) => k + 1)
+  }
+
+  const startBox = () => startBody('box')
+  const chooseService = (s: QuickService | null) => {
+    setService(s)
+    if (s) setView('3d')
   }
 
   const connectorProblems = useMemo(() => {
@@ -314,7 +338,8 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
         event.stopPropagation()
         if (event.defaultPrevented || confirmClose || publishing || !event.currentTarget.contains(event.target as Node)) return
         if (event.key === 'Escape') {
-          if (tool !== 'select') setTool('select')
+          if (service) setService(null)
+          else if (tool !== 'select') setTool('select')
           else requestClose()
         }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -392,7 +417,7 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
           />
         )}
 
-        <Tabs value={panel} onValueChange={v => { setPanel(v as Panel); setInspector(true); if (window.innerWidth < 960) setContents(false) }} className="min-w-0 flex-none gap-0 border-b px-2 pt-1.5">
+        <Tabs value={panel} onValueChange={v => { setPanel(v as Panel); setService(null); setInspector(true); if (window.innerWidth < 960) setContents(false) }} className="min-w-0 flex-none gap-0 border-b px-2 pt-1.5">
           <div className="flex items-center gap-2 pb-1.5">
             <Button size="icon-sm" variant="ghost" aria-label="Part contents" aria-pressed={contents} onClick={() => { setContents(!contents); if (window.innerWidth < 960) setInspector(false) }}><PanelLeft /></Button>
             <ScrollStrip label="part editor tabs">
@@ -404,9 +429,14 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
             <TabsTrigger value="test">Test sizes</TabsTrigger>
           </TabsList>
             </ScrollStrip>
+            {panel === 'create' && (
+              <Button size="sm" variant="outline" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
+                <PenLine /><span className="max-sm:sr-only">Sketch tools</span>
+              </Button>
+            )}
             <Button size="icon-sm" variant="ghost" aria-label="Part properties" aria-pressed={inspector} onClick={() => { setInspector(!inspector); if (window.innerWidth < 960) setContents(false) }}><PanelRight /></Button>
           </div>
-          <TabsContent value="create" className="flex min-w-0 border-t py-1">
+          {showTools && <TabsContent value="create" className="flex min-w-0 border-t py-1">
             <ScrollStrip label="part tools" rowClassName="gap-2 px-1 [&>*]:shrink-0">
             <Button size="sm" variant="outline" disabled={!canEdit || !noFeatures} title={noFeatures ? 'A box on the Base plane, locked to Front, Back, Left and Right, as tall as Height' : 'Only for a part with nothing drawn yet'} onClick={startBox} data-testid="pe-start-box">
               <Box data-icon="inline-start" />
@@ -487,7 +517,7 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
               Revolve
             </Button>
             </ScrollStrip>
-          </TabsContent>
+          </TabsContent>}
           <TabsContent value="parameters" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
             Set values for each size on the right. Choose a dimension in Plan, Front or Side to link it to a parameter.
           </TabsContent>
@@ -543,63 +573,67 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
               </Select>
             </Field>
             <Separator className="my-1" />
-            <span className="text-xs font-medium text-muted-foreground">Features</span>
+            <span className="text-xs font-medium text-muted-foreground">Shapes</span>
             <ItemGroup className="gap-1">
               {model?.features.map((f) => (
                 <Item key={f.id} size="sm" variant={selected === f.id ? 'outline' : 'default'} asChild>
-                  <Button variant="ghost" className="h-auto justify-start text-left" onClick={() => setSelected(f.id)} data-testid={`pe-feature-${f.id}`}>
+                  <Button variant="ghost" className="h-auto min-w-0 justify-start text-left whitespace-normal" onClick={() => inspect(f.id)} data-testid={`pe-feature-${f.id}`}>
                     <ItemContent>
                       <ItemTitle className="text-xs">{f.name}</ItemTitle>
                       <ItemDescription className="text-xs">
-                        {f.kind === 'extrude' ? 'Extrusion' : 'Revolve'} · {f.operation === 'join' ? 'solid' : f.operation === 'cut' ? 'void' : 'intersect'} · from {model.sketches.find((s) => s.id === f.sketch)?.name ?? f.sketch}. Click to change or delete.
+                        {f.kind === 'extrude' ? 'Extrusion' : 'Revolve'} · {f.operation === 'join' ? 'solid' : f.operation === 'cut' ? 'void' : 'intersect'} · from {model.sketches.find((s) => s.id === f.sketch)?.name ?? f.sketch}.
                       </ItemDescription>
                     </ItemContent>
                   </Button>
                 </Item>
               ))}
             </ItemGroup>
-            {noFeatures && <p className="text-xs text-muted-foreground">Nothing yet. Start with a box, or choose Sketch on plane, draw a closed shape, then Extrude.</p>}
+            {noFeatures && <p className="text-xs text-muted-foreground">Choose a shape to begin.</p>}
             <Separator />
-            <span className="text-xs font-medium text-muted-foreground">Sketches</span>
-            <ItemGroup className="gap-1">
-              {model?.sketches.map((s) => (
-                <Item key={s.id} size="sm" variant={activeSketch === s.id ? 'outline' : 'default'} asChild>
-                  <Button
-                    variant="ghost"
-                    className="h-auto justify-start text-left"
-                    onClick={() => {
-                      setActiveSketch(s.id)
-                      setSelected(s.id)
-                      const axis = planes.find((p) => p.id === s.plane)?.axis
-                      if (axis) setView(AXIS_VIEW[axis])
-                    }}
-                  >
-                    <ItemContent>
-                      <ItemTitle className="text-xs">{s.name}</ItemTitle>
-                      <ItemDescription className="text-xs">{sketchState(resolved, s.id)}</ItemDescription>
-                    </ItemContent>
-                  </Button>
-                </Item>
-              ))}
-            </ItemGroup>
-            <Separator />
-            <span className="text-xs font-medium text-muted-foreground">Reference planes</span>
-            <ItemGroup className="gap-1">
-              {planes.map((p) => (
-                <Item key={p.id} size="sm" variant={selected === p.id ? 'outline' : 'default'} asChild>
-                  <Button variant="ghost" className="h-auto justify-start text-left" onClick={() => { setSelected(p.id); setGuides(true) }}>
-                    <ItemContent>
-                      <ItemTitle className="text-xs">{p.name}</ItemTitle>
-                    </ItemContent>
-                  </Button>
-                </Item>
-              ))}
-            </ItemGroup>
+            <details open={activeSketchRow !== null || undefined}>
+              <summary className="cursor-pointer py-1 text-xs font-medium text-muted-foreground">Sketches ({model?.sketches.length ?? 0})</summary>
+              <ItemGroup className="gap-1">
+                {model?.sketches.map((s) => (
+                  <Item key={s.id} size="sm" variant={activeSketch === s.id ? 'outline' : 'default'} asChild>
+                    <Button
+                      variant="ghost"
+                      className="h-auto justify-start text-left"
+                      onClick={() => {
+                        setActiveSketch(s.id)
+                        inspect(s.id)
+                        setShowTools(true)
+                        const axis = planes.find((p) => p.id === s.plane)?.axis
+                        if (axis) setView(AXIS_VIEW[axis])
+                      }}
+                    >
+                      <ItemContent>
+                        <ItemTitle className="text-xs">{s.name}</ItemTitle>
+                        <ItemDescription className="text-xs">{sketchState(resolved, s.id)}</ItemDescription>
+                      </ItemContent>
+                    </Button>
+                  </Item>
+                ))}
+              </ItemGroup>
+            </details>
+            <details>
+              <summary className="cursor-pointer py-1 text-xs font-medium text-muted-foreground">Reference planes ({planes.length})</summary>
+              <ItemGroup className="gap-1">
+                {planes.map((p) => (
+                  <Item key={p.id} size="sm" variant={selected === p.id ? 'outline' : 'default'} asChild>
+                    <Button variant="ghost" className="h-auto justify-start text-left" onClick={() => { inspect(p.id); setGuides(true) }}>
+                      <ItemContent>
+                        <ItemTitle className="text-xs">{p.name}</ItemTitle>
+                      </ItemContent>
+                    </Button>
+                  </Item>
+                ))}
+              </ItemGroup>
+            </details>
           </aside>
 
           <main className="flex min-w-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
-              <ToggleGroup type="single" size="sm" value={view} onValueChange={(v) => v && setView(v as EditorView)} aria-label="View">
+              <ToggleGroup type="single" size="sm" value={view} onValueChange={v => { if (v) { setService(null); setView(v as EditorView) } }} aria-label="View">
                 <ToggleGroupItem value="plan" data-testid="pe-view-plan">Plan</ToggleGroupItem>
                 <ToggleGroupItem value="front" data-testid="pe-view-front">Front</ToggleGroupItem>
                 <ToggleGroupItem value="side" data-testid="pe-view-side">Side</ToggleGroupItem>
@@ -642,7 +676,15 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
                   </EmptyHeader>
                 </Empty>
               )}
-              {engine.status === 'ready' && <PartView3D mesh={geometry.mesh} guides={guides} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey} />}
+              {engine.status === 'ready' && <PartView3D
+                mesh={geometry.mesh} guides={guides} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey}
+                ports={ports} placing={canEdit && view === '3d' ? service?.label ?? null : null}
+                onPlace={hit => {
+                  if (!service || !canEdit) return
+                  edit(d => connectAt(d, service, hit).draft)
+                  setService(null)
+                }}
+              />}
               {engine.status === 'ready' && view !== '3d' && (
                 <PartCanvas
                   view={view}
@@ -652,8 +694,7 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
                   paramLabels={paramLabels}
                   selectedDim={selectedDim}
                   onDim={(id) => {
-                    setSelected(`${DIM_PREFIX}${id}`)
-                    setPanel('create')
+                    inspect(`${DIM_PREFIX}${id}`)
                   }}
                   sketches={viewSketches}
                   activeSketchId={activePlane && AXIS_VIEW[activePlane.axis] === view ? activeSketch : null}
@@ -666,24 +707,21 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
                 />
               )}
               {engine.status === 'ready' && view === '3d' && noFeatures && (
-                <Item variant="outline" className="absolute top-3 right-3 left-3 max-w-sm flex-col items-start gap-2 bg-background/95 shadow-sm" data-testid="pe-start-card">
-                  <ItemContent>
-                    <ItemTitle>Start a part</ItemTitle>
-                    <ItemDescription className="line-clamp-none">
-                      Start with a box to set the length, width and height. For another shape, draw a closed profile on a plane and choose Extrude.
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button size="sm" onClick={startBox} disabled={!canEdit} data-testid="pe-start-box-card">
-                      <Box data-icon="inline-start" />
-                      Start with a box
+                <section className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-auto p-4" data-testid="pe-start-card">
+                  <h2 className="text-base font-semibold">Choose a starting shape</h2>
+                  <div className="flex max-w-full flex-wrap justify-center gap-2">
+                    <Button variant="outline" size="sm" className="h-24 w-28 flex-col gap-3 bg-background" onClick={startBox} disabled={!canEdit} data-testid="pe-start-box-card">
+                      <Box className="size-8" strokeWidth={1.4} />Box
                     </Button>
-                    <Button size="sm" variant="outline" disabled={!canEdit} onClick={() => startSketch('base')}>
-                      <PenLine data-icon="inline-start" />
-                      Sketch on Base
+                    <Button variant="outline" size="sm" className="h-24 w-28 flex-col gap-3 bg-background" onClick={() => startBody('cylinder')} disabled={!canEdit} data-testid="pe-start-cylinder">
+                      <Cylinder className="size-8" strokeWidth={1.4} />Cylinder
                     </Button>
-                  </ItemActions>
-                </Item>
+                    <Button variant="outline" size="sm" className="h-24 w-28 flex-col gap-3 bg-background" disabled={!canEdit} onClick={() => startSketch('base')}>
+                      <PenLine className="size-8" strokeWidth={1.4} />Custom sketch
+                    </Button>
+                  </div>
+                  <p className="text-center text-xs text-muted-foreground">You can resize the shape and add connections in 3D.</p>
+                </section>
               )}
               {engine.status === 'ready' && view === '3d' && !noFeatures && !geometry.mesh && (
                 <Empty className="pointer-events-none absolute inset-x-0 top-0">
@@ -712,11 +750,20 @@ export default function PartEditorWindow({ backLabel, initial, projectDefinition
           </main>
 
           <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", !inspector && 'hidden')} aria-label="Properties">
+            {panel === 'create' && !selectedDim && !selectedObject ? (
+              <QuickModel draft={draft} canEdit={canEdit} edit={edit} service={service} hasBody={!!geometry.mesh}
+                choose={chooseService}
+                onConnectors={() => { setService(null); setPanel('connectors') }} />
+            ) : panel === 'create' && (
+              <Button variant="outline" size="sm" onClick={() => inspect(null)}><ArrowLeft />Size & connections</Button>
+            )}
             {panel === 'create' && selectedDim !== null && (
               <DimensionProperties key={`${selectedDim}-${draft.typeName}`} dim={viewDims.find((d) => d.id === selectedDim) ?? null} draft={draft} canEdit={canEdit} edit={edit} onGone={() => setSelected(null)} />
             )}
-            {panel === 'create' && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
+            {panel === 'create' && selectedObject && selectedDim === null && <FeatureProperties draft={draft} selected={selected} params={params} canEdit={canEdit} edit={edit} onRemoved={() => setSelected(null)} sketchesWithProfile={sketchesWithProfile.map((s) => s.id)} />}
             {panel === 'parameters' && <ParametersPanel draft={draft} canEdit={canEdit} edit={edit} setShown={(name) => show({ ...current.current, typeName: name })} />}
+            {panel === 'connectors' && !!geometry.mesh && <ConnectionShelf canEdit={canEdit} service={service}
+              choose={chooseService} />}
             {panel === 'connectors' && <ConnectorsPanel draft={draft} params={params} canEdit={canEdit} edit={edit} />}
             {panel === 'clearances' && <ClearancesPanel draft={draft} canEdit={canEdit} edit={edit} />}
             {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
@@ -1236,7 +1283,7 @@ function ConnectorsPanel({ draft, params, canEdit, edit }: PanelProps & { params
       <FieldGroup className="grid grid-cols-2 gap-2">
         <Field>
           <FieldLabel htmlFor="pe-c-domain">Kind</FieldLabel>
-          <Select value={domain} onValueChange={(v) => setDomain(v as typeof domain)}>
+          <Select value={domain} onValueChange={v => { setDomain(v as typeof domain); setSystem(v === 'pipe' ? 'domestic_cold_water' : 'supply_air') }}>
             <SelectTrigger id="pe-c-domain" size="sm">
               <SelectValue />
             </SelectTrigger>
@@ -1275,9 +1322,9 @@ function ConnectorsPanel({ draft, params, canEdit, edit }: PanelProps & { params
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {SYSTEM_KINDS.filter((k) => k !== 'power' && k !== 'lighting' && k !== 'data' && k !== 'fire_alarm').map((k) => (
-                    <SelectItem key={k} value={k}>
-                      {k.replace(/_/g, ' ')}
+                  {routeServiceChoices(domain).map(({ kind, label }) => (
+                    <SelectItem key={kind} value={kind}>
+                      {label}
                     </SelectItem>
                   ))}
                 </SelectGroup>

@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { TriangleMesh } from '@permitzip/bim-geometry'
+import type { SurfaceHit } from './quick-model'
 import type { Plane3D } from './draft'
 import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
 
@@ -20,6 +21,9 @@ import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
  */
 
 interface Props {
+  ports: readonly { id: string; label: string; position: readonly [number, number, number] }[]
+  placing: string | null
+  onPlace: (hit: SurfaceHit) => void
   mesh: TriangleMesh | null
   planes: readonly Plane3D[]
   selectedPlane: string | null
@@ -37,6 +41,7 @@ interface Ctx {
   controls: OrbitControls
   solid: THREE.Group
   guides: THREE.Group
+  ports: Array<{ el: HTMLElement; at: THREE.Vector3 }>
   labels: Array<{ el: HTMLElement; at: THREE.Vector3 }>
   request: () => void
   frames: number
@@ -48,8 +53,24 @@ const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x / 1000,
 const PLANE_COLOR = 0x2563eb
 const SELECTED_COLOR = 0xd97706
 
-export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey, guides = true }: Props) {
+// Intersect only the body. Its edge overlay and guide planes must never receive a port.
+function pick(ctx: Ctx, e: MouseEvent<HTMLDivElement>): SurfaceHit | null {
+  const body = ctx.solid.children[0]
+  if (!body) return null
+  const rect = ctx.renderer.domElement.getBoundingClientRect()
+  const ray = new THREE.Raycaster()
+  ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - rect.left) / rect.width - 1, 1 - 2 * (e.clientY - rect.top) / rect.height), ctx.camera)
+  const hit = ray.intersectObject(body, false)[0]
+  if (!hit?.face) return null
+  const n = hit.face.normal
+  return { point: [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000], normal: [n.x, -n.z, n.y] }
+}
+
+export function PartView3D({ ports, placing, onPlace, mesh, planes, selectedPlane, visible, fitKey, guides = true }: Props) {
   const host = useRef<HTMLDivElement>(null)
+  const portHost = useRef<HTMLDivElement>(null)
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null)
+  const down = useRef<[number, number] | null>(null)
   const labelHost = useRef<HTMLDivElement>(null)
   const ctxRef = useRef<Ctx | null>(null)
   const visibleRef = useRef(visible)
@@ -86,6 +107,7 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey, guide
       controls,
       solid,
       guides,
+      ports: [],
       labels: [],
       frames: 0,
       request: () => {
@@ -128,6 +150,27 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey, guide
     visibleRef.current = visible
     if (visible) ctxRef.current?.request()
   }, [visible])
+
+  useEffect(() => {
+    const ctx = ctxRef.current
+    const layer = portHost.current
+    if (!ctx || !layer) return
+    layer.replaceChildren()
+    ctx.ports = ports.map(port => {
+      const el = document.createElement('span')
+      el.dataset.testid = 'pe-port-' + port.id
+      el.className = 'absolute flex -translate-x-1.5 -translate-y-1/2 items-center gap-1'
+      const dot = document.createElement('span')
+      dot.className = 'size-3 rounded-full border-2 border-background bg-primary shadow'
+      const label = document.createElement('span')
+      label.className = 'rounded bg-background/90 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-sm'
+      label.textContent = port.label
+      el.append(dot, label)
+      layer.appendChild(el)
+      return { el, at: toScene(...port.position) }
+    })
+    ctx.request()
+  }, [ports])
 
   // The solid.
   useEffect(() => {
@@ -235,8 +278,47 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey, guide
     ctx.request()
   }, [fitKey])
 
+  function track(e: MouseEvent<HTMLDivElement>) {
+    if (!placing || !ctxRef.current) return
+    const hit = pick(ctxRef.current, e)
+    const rect = e.currentTarget.getBoundingClientRect()
+    setHover(hit ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null)
+    return hit
+  }
+
   return (
-    <div ref={host} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="img" aria-label="3D view of the part with its reference planes">
+    <div ref={host}
+      style={{ cursor: placing ? 'crosshair' : undefined }}
+      onPointerDown={e => { down.current = [e.clientX, e.clientY] }}
+      onPointerMove={e => { if (!e.buttons) track(e) }}
+      onPointerLeave={() => setHover(null)}
+      onClick={e => {
+        if (!placing || !down.current || Math.hypot(e.clientX - down.current[0], e.clientY - down.current[1]) > 5) return
+        const hit = track(e)
+        if (hit) { onPlace(hit); setHover(null) }
+      }}
+      onDragOver={e => {
+        if (!placing || !e.dataTransfer.types.includes('application/x-mutiny-service')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = track(e) ? 'copy' : 'none'
+      }}
+      onDragLeave={() => setHover(null)}
+      onDrop={e => {
+        if (!placing || !e.dataTransfer.types.includes('application/x-mutiny-service')) return
+        e.preventDefault()
+        const hit = track(e)
+        if (hit) onPlace(hit)
+        setHover(null)
+      }} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="img" aria-label="3D view of the part with its reference planes">
+      <div ref={portHost} className="pointer-events-none absolute inset-0" />
+      {placing && <>
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+          <span className="rounded-full bg-background px-3 py-1.5 text-xs font-medium shadow-md" role="status">
+            {hover ? 'Place ' + placing : 'Choose a surface for ' + placing} · Esc to cancel
+          </span>
+        </div>
+        {hover && <span className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background bg-primary ring-2 ring-primary" style={{ top: hover.y, left: hover.x }} />}
+      </>}
       <div ref={labelHost} hidden={!guides} className="pointer-events-none absolute inset-0" />
     </div>
   )
@@ -249,7 +331,7 @@ function draw(ctx: Ctx, el: HTMLElement) {
   const w = el.clientWidth
   const h = el.clientHeight
   const v = new THREE.Vector3()
-  for (const { el: label, at } of ctx.labels) {
+  for (const { el: label, at } of [...ctx.labels, ...ctx.ports]) {
     v.copy(at).project(ctx.camera)
     const shown = v.z > -1 && v.z < 1
     label.style.display = shown ? '' : 'none'

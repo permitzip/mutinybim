@@ -1,0 +1,62 @@
+import { type Dim, type PartConnector } from '@permitzip/bim-kernel'
+import { addCircle, addConnector, addExtrude, addSketch, editorModel, MM_PER_IN, sizedDefinition, updateFeature, type Draft } from './draft'
+
+export function starterCylinder(draft: Draft): Draft {
+  const length = (name: string) => draft.definition.typeParams.some(p => p.name === name && p.kind === 'length')
+  const sketch = addSketch(draft, 'base', 'Cylinder outline')
+  const circle = addCircle(sketch.draft, sketch.id, { u: 0, v: 0 }, length('width') ? { param: 'width', scale: 0.5 } : 12 * MM_PER_IN)
+  const body = addExtrude(circle, sketch.id, 'join', 0, length('height') ? { param: 'height' } : 24 * MM_PER_IN)
+  return updateFeature(body.draft, body.id, f => ({ ...f, name: 'Cylinder' }))
+}
+
+export const services = [
+  { systemKind: 'supply_air', label: 'Supply air', domain: 'duct' },
+  { systemKind: 'return_air', label: 'Return air', domain: 'duct' },
+  { systemKind: 'outside_air', label: 'Outside air', domain: 'duct' },
+  { systemKind: 'power', label: 'Power', domain: 'electrical' },
+  { systemKind: 'domestic_cold_water', label: 'Cold water', domain: 'pipe' },
+  { systemKind: 'domestic_hot_water', label: 'Hot water', domain: 'pipe' },
+  { systemKind: 'condensate', label: 'Condensate', domain: 'pipe' },
+  { systemKind: 'natural_gas', label: 'Gas', domain: 'pipe' },
+] as const
+
+export type QuickService = typeof services[number]
+export type Vec3 = [number, number, number]
+export type SurfaceHit = { point: Vec3; normal: Vec3 }
+
+export function starterProfile(draft: Draft) {
+  const model = editorModel(draft.definition)
+  const feature = model?.features[0]
+  if (!model || model.features.length !== 1 || feature?.kind !== 'extrude' || feature.start !== 0 ||
+    typeof feature.end === 'number' || !('param' in feature.end) || feature.end.param !== 'height' ||
+    feature.end.add || (feature.end.scale ?? 1) !== 1) return null
+  const sketch = model.sketches.find(s => s.id === feature.sketch)
+  if (!sketch || sketch.plane !== 'base' || sketch.entities.length !== 1) return null
+  if (sketch.name === 'Box outline on Base' && sketch.entities[0]?.kind === 'rectangle') return 'box'
+  if (sketch.name === 'Cylinder outline' && sketch.entities[0]?.kind === 'circle') return 'cylinder'
+  return null
+}
+
+/** Keep a port on the same relative spot when a starter changes size.
+ * Other solids have no guaranteed size mapping, so preserve the exact hit. */
+export function connectAt(draft: Draft, service: QuickService, { point, normal }: SurfaceHit) {
+  const shape = starterProfile(draft)
+  const values = sizedDefinition(draft).typeValues
+  const axis = (param: string, mm: number): Dim => {
+    const length = values[param]
+    if (!shape || typeof length !== 'number' || length <= 0 || Math.abs(mm) < 0.001) return +mm.toFixed(3)
+    return { param, scale: +(mm / length).toFixed(6) }
+  }
+  const position: PartConnector['position'] = [axis(shape === 'cylinder' ? 'width' : 'length', point[0]), axis('width', point[1]), axis('height', point[2])]
+  const [x, y] = normal
+  const horizontal = Math.hypot(x, y)
+  const widthAxis: Vec3 = horizontal > 1e-6 ? [-y / horizontal, x / horizontal, 0] : [0, 1, 0]
+  const { domain } = service
+  return addConnector(draft, {
+    ...service, position, direction: normal,
+    flowDirection: domain === 'electrical' ? 'in' : 'bidirectional',
+    ...(domain === 'duct' ? { shape: 'rect', width: 12 * MM_PER_IN, height: 8 * MM_PER_IN, widthAxis }
+      : domain === 'pipe' ? { shape: 'round', diameter: MM_PER_IN }
+      : { shape: 'none', voltage: 208, poles: 3 }),
+  })
+}

@@ -1,0 +1,103 @@
+'use client'
+
+import { useState } from 'react'
+import { Cable, Droplet, Flame, Minus, Plus, Wind, Zap } from 'lucide-react'
+import { Button } from '../../ui/button'
+import { Input } from '../../ui/input'
+import { MM_PER_IN, removeConnector, setTypeValue, sizedDefinition, type Draft } from './draft'
+import { services, starterProfile, type QuickService } from './quick-model'
+
+interface Props {
+  draft: Draft
+  edit: (change: (d: Draft) => Draft) => void
+  canEdit: boolean
+  service: QuickService | null
+  choose: (service: QuickService | null) => void
+  onConnectors: () => void
+  hasBody: boolean
+}
+
+export function QuickModel({ draft, edit, canEdit, service, choose, onConnectors, hasBody }: Props) {
+  const [warning, setWarning] = useState('')
+  const [unit, setUnit] = useState<'in' | 'mm'>('in')
+  const factor = unit === 'in' ? MM_PER_IN : 1
+  const step = unit === 'in' ? 1 : 10
+  const profile = starterProfile(draft)
+  const sized = sizedDefinition(draft)
+  const dimensions = sized.typeParams.filter(p => p.kind === 'length' && !p.formula &&
+    typeof sized.typeValues[p.name] === 'number' && !(profile === 'cylinder' && p.name === 'length'))
+  return <>
+    {dimensions.length > 0 && <section className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">Dimensions</h3>
+        <div className="flex rounded-md bg-muted p-0.5">
+          {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
+            className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => setUnit(u)}>{u}</Button>)}
+        </div>
+      </div>
+      {dimensions.map(p => {
+        const label = p.name === 'width' && profile === 'cylinder' ? 'Diameter' : p.label
+        const mm = Number(sized.typeValues[p.name])
+        const shown = +(mm / factor).toFixed(3)
+        const valid = (next: number) => Number.isFinite(next) && next >= (p.min ?? -Infinity) && next <= (p.max ?? Infinity)
+        const commit = (n: number) => {
+          const next = +(n * factor).toFixed(5)
+          if (!valid(next)) {
+            setWarning(label + ' is outside the allowed range. The previous value was kept.')
+            return
+          }
+          setWarning('')
+          if (n !== shown) edit(d => setTypeValue(d, d.typeName, p.name, next))
+        }
+        return <div key={p.name} className="grid grid-cols-[1fr_auto_5rem_auto] items-center gap-1.5">
+          <label htmlFor={'pe-quick-' + p.name} className="truncate text-xs" title={label}>{label}</label>
+          <Button size="icon-sm" variant="outline" aria-label={'Decrease ' + label} disabled={!canEdit || !valid(mm - step * factor)} onClick={() => commit(shown - step)}><Minus /></Button>
+          <Input key={draft.typeName + unit + shown} id={'pe-quick-' + p.name} type="number" defaultValue={shown} step="any" disabled={!canEdit}
+            className="h-8 px-1 text-center text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+            onKeyDown={e => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.value = String(shown); e.currentTarget.blur() }
+            }}
+            onBlur={e => { commit(e.target.valueAsNumber); e.target.value = String(shown) }} />
+          <Button size="icon-sm" variant="outline" aria-label={'Increase ' + label} disabled={!canEdit || !valid(mm + step * factor)} onClick={() => commit(shown + step)}><Plus /></Button>
+        </div>
+      })}
+      {warning && <p role="alert" className="text-xs text-destructive">{warning}</p>}
+    </section>}
+    {hasBody && <>
+      {!!dimensions.length && <hr />}
+      <ConnectionShelf canEdit={canEdit} service={service} choose={choose} />
+      <section className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium">Connections ({sized.connectors.length})</h3>
+          <Button size="xs" variant="ghost" onClick={onConnectors}>Edit details</Button>
+        </div>
+        {sized.connectors.map(c => <div key={c.id} className="flex items-center gap-2 text-xs">
+          <Cable className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">{c.label}</span>
+          <Button size="icon-sm" variant="ghost" disabled={!canEdit} aria-label={'Remove ' + c.label} onClick={() => edit(d => removeConnector(d, c.id))}><Minus /></Button>
+        </div>)}
+      </section>
+    </>}
+  </>
+}
+
+export function ConnectionShelf({ canEdit, service, choose }: Pick<Props, 'canEdit' | 'service' | 'choose'>) {
+  return <section className="space-y-2 border-b pb-3">
+    <h3 className="text-sm font-semibold">Add a connection</h3>
+    <p className="text-xs leading-relaxed text-muted-foreground">Drag a service onto a surface, or select it and click the part.</p>
+    <div className="grid grid-cols-2 gap-1.5">
+      {services.map(s => {
+        const Icon = s.domain === 'electrical' ? Zap : s.domain === 'duct' ? Wind : s.systemKind === 'natural_gas' ? Flame : Droplet
+        return <Button key={s.systemKind} size="sm" variant="outline" disabled={!canEdit} aria-pressed={s === service}
+          data-testid={'pe-service-' + s.systemKind} className="min-w-0 cursor-grab justify-start gap-2 px-2 text-xs aria-pressed:border-primary aria-pressed:bg-(--mutiny-accent-subtle)"
+          draggable={canEdit}
+          onDragStart={e => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('application/x-mutiny-service', s.systemKind); choose(s) }}
+          onDragEnd={() => choose(null)}
+          onClick={() => choose(s === service ? null : s)}>
+          <Icon className="size-3.5 text-muted-foreground" />{s.label}
+        </Button>
+      })}
+    </div>
+  </section>
+}
