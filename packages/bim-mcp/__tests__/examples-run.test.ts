@@ -231,6 +231,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(() => evaluateClashReport(model, { types: ["junctions"] }, [], incomplete)).toThrow(/reads.kinds/);
   }, 120_000);
 
+  it("site-aerial-drape anchors the credited aerial and switches it on under the C-001 plan", async () => {
+    const { model, report } = await run("site-aerial-drape");
+    const site = ofKind(model, "site")[0];
+    const drape = field<{ imageryDrape?: { uri: string; attribution?: string; license?: string } }>(site, "visualContext");
+    expect(drape?.imageryDrape?.uri).toMatch(/^data:image\/jpeg;base64,/);
+    expect(drape?.imageryDrape).toMatchObject({ license: "public-domain", attribution: expect.stringContaining("NAIP") });
+    const plan = ofKind(model, "view").find((v) => field<string>(v, "name") === "Site Context - Aerial");
+    expect(field<Record<string, unknown>>(plan, "props")?.siteImagery).toEqual({ show: true, opacityPct: 70, halftone: true });
+    expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toContain("C-001");
+    expect(report.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
+  }, 120_000);
+
   it("terrain-wall-contact asks for the omitted wall openings in a partial model read", async () => {
     const source = KIT_EXAMPLE_SOURCES["terrain-wall-contact"]!.replace('"wall", "opening"', '"wall"');
     const { report } = await runExample(source, { repoRoot: REPO_ROOT, modelId: "terrain-wall-partial", start: "showcase" });

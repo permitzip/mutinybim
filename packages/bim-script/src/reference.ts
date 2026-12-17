@@ -2217,6 +2217,8 @@ export interface ViewChanges {
   viewTop?: Measure | null; viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  /** Floor plans: the site aerial under the linework, printed on sheets. true: 60% colour; { opacityPct 10–100, halftone }; false/null: off. */
+  siteImagery?: boolean | { opacityPct?: number; halftone?: boolean } | null;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
   showLineCodes?: boolean;
@@ -3028,6 +3030,7 @@ export interface ViewSettingsReport {
   readonly viewTemplateId: string | null; readonly viewTemplateName: string | null; readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null; readonly discipline: string | null; readonly scale: number | null;
   readonly browserGroup: string | null; readonly sortOrder: number | null;
+  readonly siteImagery: { readonly opacityPct: number; readonly halftone: boolean } | null;
   readonly viewRange: {
     readonly viewTopRef: "associated_level" | "level_above" | "unlimited" | null; readonly viewTopMm: number | null;
     readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
@@ -4649,8 +4652,19 @@ export interface ImportSiteDemGridOptions {
   readonly origin?: SiteGeoOrigin; readonly id?: string; readonly name?: string;
   readonly role?: "existing" | "proposed"; readonly maxGridDim?: number;
 }
-export interface SiteImageryGeoBoundsSpec {
-  readonly uri: string; readonly boundsWgs84: GeoBoundingBoxWgs84;
+export interface SiteImageryCreditSpec {
+  /** Printed on plans: "USDA NAIP 2019 via USGS US Topo, public domain". */
+  readonly attribution?: string; readonly provider?: string; readonly capturedOn?: string; readonly license?: string;
+}
+export interface SiteImageryGeoBoundsSpec extends SiteImageryCreditSpec {
+  /** https:// (served with CORS), /-relative, or data:image/png|jpeg;base64 (at most 200 000 characters). */
+  readonly uri: string;
+  /** North-up lat/lon box. Give this or boundsProjected. */
+  readonly boundsWgs84?: GeoBoundingBoxWgs84;
+  /** Grid-north-up box in the site CRS's linear unit (State Plane ftUS, UTM m). */
+  readonly boundsProjected?: { readonly minEasting: number; readonly minNorthing: number; readonly maxEasting: number; readonly maxNorthing: number; readonly unit?: "m" | "ft" | "ftUS" };
+  /** CRS coordinates of model (0, 0) when the site's shared coordinates aren't set. */
+  readonly projectedOrigin?: { readonly easting: number; readonly northing: number };
   readonly opacity?: number; readonly origin?: SiteGeoOrigin;
 }
 export type SurfaceDecalKind = "signage" | "artwork" | "marking" | "pavement" | "custom";
@@ -4723,6 +4737,8 @@ export interface SiteContextSpec {
   readonly imageryDrape?: {
     readonly uri: string; readonly minX: Measure; readonly minY: Measure;
     readonly maxX: Measure; readonly maxY: Measure; readonly opacity?: number;
+    readonly rotationDeg?: number; readonly attribution?: string; readonly provider?: string;
+    readonly capturedOn?: string; readonly license?: string;
   } | null;
   readonly surroundingMassing?: readonly {
     readonly id: string; readonly label?: string;
@@ -4740,8 +4756,12 @@ export interface SiteContextSpec {
 }
 export interface SiteImageryDrape {
   readonly uri: string;
+  /** The picture's rectangle before rotationDeg: centre and true ground size. */
   readonly boundsMm: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
   readonly opacity?: number;
+  /** Counter-clockwise turn about the bounds' centre (a north-up ortho turns by -trueNorthDeg). */
+  readonly rotationDeg?: number;
+  readonly attribution?: string; readonly provider?: string; readonly capturedOn?: string; readonly license?: string;
 }
 export interface SiteVisualContext {
   readonly imageryDrape?: SiteImageryDrape;
