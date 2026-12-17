@@ -7304,7 +7304,7 @@ export default defineScript({
     ];
     ctx.report("After: structure against structure", structure());
     ctx.report("The rules and their settings", checks.rules(ctx, { ids: ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"] })
-      .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`) })));
+      .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`), ...(r.limits ? { limits: r.limits } : {}) })));
     ctx.label("Check precast bearing and member clashes");
   },
 });

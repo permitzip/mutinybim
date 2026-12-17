@@ -181,6 +181,8 @@ export interface CheckRuleInfo {
   readonly setBy: readonly RuleSettingSource[];
   /** Each declared parameter: type, default, unit, range, description, and the value in force. */
   readonly parameters: readonly RuleParamEntry[];
+  /** Where the limits it checks against are set when they are not its own parameters (another rule's settings, a script read), in plain words. */
+  readonly limits?: string;
 }
 
 export interface CheckRulesSpec {
@@ -289,6 +291,7 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
       enabled: e.enabled,
       setBy: e.setBy ?? [],
       parameters: e.parameters,
+      ...(e.limits ? { limits: e.limits } : {}),
     });
   }
   return out;
