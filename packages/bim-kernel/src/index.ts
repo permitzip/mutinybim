@@ -16,6 +16,7 @@ export * from "./parts";
 export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
+export { editDistance } from "./edit-distance";
 export * from "./part-commands";
 export * from "./part-model";
 export * from "./part-mount";
