@@ -992,7 +992,7 @@ function discardOfRawOutput(raw: unknown): ReturnType<typeof discardOfBatch> {
 function withDiscardReport(output: Extract<ScriptOutput, { kind: "edits" }>, head: ModelState, after: ModelState, changedIds: readonly string[], base: BranchBase | undefined): ScriptOutput {
   const ids = [...new Set(changedIds)].sort();
   const value = {
-    ...(base ? { mainRevision: base.revision } : {}),
+    ...(base?.parentBranchId ? { parentBranchId: base.parentBranchId, parentRevision: base.revision } : base ? { mainRevision: base.revision } : {}),
     restored: ids.filter((id) => !head.elements[id] && after.elements[id]),
     edited: ids.filter((id) => head.elements[id] && after.elements[id]),
     removed: ids.filter((id) => head.elements[id] && !after.elements[id]),

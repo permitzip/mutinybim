@@ -62,6 +62,23 @@ describe("discard_branch_changes (#1335)", () => {
     expect(r.addedConnections.map((c) => c.id).sort()).toEqual(lost.map((c) => c.id).sort());
   });
 
+  it("restores a connection-only change even if the selected record did not change", () => {
+    const remaining = main.connections.filter((c) => c.a.elementId !== "sd-2" && c.b.elementId !== "sd-2");
+    expect(remaining.length).toBeLessThan(main.connections.length);
+    const r = discard({ ...main, connections: remaining }, main, ["sd-2"]);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.model.connections).toHaveLength(main.connections.length);
+    expect(r.model.connections).toEqual(expect.arrayContaining(main.connections));
+  });
+
+  it("restores a reconnected joint under its original id", () => {
+    const connections = main.connections.map((c) => c.a.elementId === "sd-2" || c.b.elementId === "sd-2" ? { ...c, a: c.b, b: c.a } : c);
+    const r = discard({ ...main, connections }, main, ["sd-2"]);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.model.connections).toHaveLength(main.connections.length);
+    expect(r.model.connections).toEqual(expect.arrayContaining(main.connections));
+  });
+
   it("removes an element the branch created", () => {
     const branch = run(main, { type: "create_level", levelId: "lvl-branch-only", name: "Branch only", elevationMm: 6000 });
     const r = discard(branch, main, ["lvl-branch-only"]);

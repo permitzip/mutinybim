@@ -5153,8 +5153,8 @@ Run it: `npm run example -- discard-branch-changes --showcase`, or paste it to a
 
 ```ts
 /**
- * Discard a branch's changes to some elements: they go back to Main's version
- * at the branch's start (#1335).
+ * Discard a branch's changes to some elements: they go back to the parent’s version
+ * at the branch base (#1335).
  *
  * Use a disposable Showcase. "inspect" (the default) saves nothing. Run
  * "branch" to start a branch, then "change" on it: it deletes the review wall
@@ -5175,7 +5175,7 @@ const added = "level-discard-demo";
 export default defineScript({
   kind: "layout",
   reads: { ids: ["group-review-already", "view-undo-phase-review", "level-discard-demo", "sheet-e001"] },
-  notes: { publicNote: "Change synthetic Showcase elements on a branch, then discard those changes back to Main." },
+  notes: { publicNote: "Change synthetic Showcase elements on a branch, then discard those changes back to the branch base." },
   parameters: {
     step: {
       type: "choice", label: "Step", default: "inspect",
@@ -5207,7 +5207,7 @@ export default defineScript({
       return;
     }
     if (step === "discard") {
-      branches.discardChanges(ctx, { ids: [wall, view, added], reason: "Design reversed: back to Main" });
+      branches.discardChanges(ctx, { ids: [wall, view, added], reason: "Design reversed: back to the branch base" });
       ctx.label("Discard the branch's changes to the wall, its view and the level");
       return;
     }

@@ -147,7 +147,8 @@ export class BranchService {
     if (!history.connectionsAt) throw new BranchRefusal("This model server can't read Main's connections at a branch's start yet.");
     const unique = [...new Set(ids)];
     const [elements, connections] = await Promise.all([history.elementsAt(branch.baseRevision, unique), history.connectionsAt(branch.baseRevision, unique)]);
-    return { revision: branch.baseRevision, elements, connections };
+    const { parentBranchId } = await this.withParent(branch);
+    return { revision: branch.baseRevision, ...(parentBranchId ? { parentBranchId } : {}), elements, connections };
   }
 
   /** Called once per change of this branch's state (the hub tells its connections). */

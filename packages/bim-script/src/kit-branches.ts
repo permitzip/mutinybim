@@ -40,7 +40,7 @@ export interface OwnRevision {
 }
 
 export interface BranchDiscardSpec {
-  /** Elements to take back to Main's version at the branch's start. */
+  /** Elements to take back to the parent’s version at the branch base (Main or a parent branch). */
   readonly ids: readonly string[];
   /** Why, in words (shown on the approval and in history). */
   readonly reason?: string;
@@ -197,10 +197,10 @@ export const branches = {
 
   /**
    * Discard this branch's changes to these elements (#1335): each goes back to
-   * Main's version at the branch's start. Created on the branch → removed;
-   * deleted → back with its original id; edited → Main's record. Runs are
-   * re-attached to the parts they were connected to on Main; a connection that
-   * can't be put back refuses, naming why. The model server reads Main's base,
+   * the parent’s version at the branch base (Main or a parent branch). Created on the branch → removed;
+   * deleted → back with its original id; edited → the parent’s record. Runs are
+   * re-attached to the parts they were connected to on the parent; a connection that
+   * can't be put back refuses, naming why. The model server reads the branch base,
    * the host previews it like any result, and it applies through
    * `bim_apply_output` as one step. Refused on Main, for ids on neither side,
    * and for locked elements. Run it alone (no other edits in the script).
