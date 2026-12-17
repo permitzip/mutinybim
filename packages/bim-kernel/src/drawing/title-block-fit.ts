@@ -88,6 +88,7 @@ export function titleBlockTextWidthMm(text: string, cap: number, bold = false, c
 }
 
 function linesAllowed(spec: TitleBlockFitSpec, size: number, pitch: number): number {
+  if (spec.heightMm !== undefined && size > spec.heightMm + EPS) return 0;
   const byHeight = spec.heightMm === undefined ? 1 : Math.max(1, 1 + Math.floor((spec.heightMm - size + EPS) / (pitch * size)));
   return Math.max(1, Math.min(spec.maxLines ?? Infinity, byHeight));
 }
@@ -116,9 +117,17 @@ function wrapAt(words: readonly string[], size: number, spec: TitleBlockFitSpec,
 function cutShort(text: string, size: number, spec: TitleBlockFitSpec): string {
   const width = (s: string) => titleBlockTextWidthMm(s, size, spec.bold, spec.capRatio);
   if (width(text) <= spec.widthMm + EPS) return text;
-  let n = text.length;
-  while (n > 0 && width(`${text.slice(0, n).trimEnd()}${ELLIPSIS}`) > spec.widthMm + EPS) n--;
-  return `${text.slice(0, n).trimEnd()}${ELLIPSIS}`;
+  // Accumulate the advances once, preserving whole code points. Even the
+  // overflow marker must fit. The scene still records a slot too narrow for it.
+  let used = width(ELLIPSIS);
+  if (used > spec.widthMm + EPS) return "";
+  let prefix = "";
+  for (const ch of text) {
+    used += width(ch);
+    if (used > spec.widthMm + EPS) break;
+    prefix += ch;
+  }
+  return prefix.trimEnd() + ELLIPSIS;
 }
 
 /** Fit one title block value to its slot (see the module comment for the order of attempts). */
@@ -129,7 +138,7 @@ export function fitTitleBlockText(text: string, spec: TitleBlockFitSpec): TitleB
   if (words.length === 0) return { lines: [], size: cap, pitchMm: cap * pitchK, fits: true, wrapped: false, shrunk: false };
   const clean = words.join(" ");
   // 1. As it always printed: one line at its own size.
-  if (titleBlockTextWidthMm(clean, cap, spec.bold, spec.capRatio) <= spec.widthMm + EPS) {
+  if (linesAllowed(spec, cap, pitchK) > 0 && titleBlockTextWidthMm(clean, cap, spec.bold, spec.capRatio) <= spec.widthMm + EPS) {
     return { lines: [clean], size: cap, pitchMm: cap * pitchK, fits: true, wrapped: false, shrunk: false };
   }
   // 2–3. Wrap at its size, then shrink step by step (wrapping again at each size).
@@ -146,6 +155,7 @@ export function fitTitleBlockText(text: string, spec: TitleBlockFitSpec): TitleB
   // 4. Not even at the minimum: print what fits at the minimum and say so.
   const size = minH / 100;
   const allowed = linesAllowed(spec, size, pitchK);
+  if (!allowed) return { lines: [], size, pitchMm: size * pitchK, fits: false, wrapped: false, shrunk: minH < capH };
   const width = (s: string) => titleBlockTextWidthMm(s, size, spec.bold, spec.capRatio);
   const lines: string[] = [];
   let line = "";
@@ -156,11 +166,13 @@ export function fitTitleBlockText(text: string, spec: TitleBlockFitSpec): TitleB
     if (!line || width(next) <= spec.widthMm + EPS) line = next;
     else {
       if (lines.length + 1 >= allowed) break;
-      lines.push(cutShort(line, size, spec));
+      const shown = cutShort(line, size, spec);
+      if (shown) lines.push(shown);
       line = word;
     }
   }
   const tail = rest < words.length ? `${line} ${words.slice(rest).join(" ")}` : line;
-  lines.push(cutShort(tail, size, spec));
+  const last = cutShort(tail, size, spec);
+  if (last) lines.push(last);
   return { lines, size, pitchMm: size * pitchK, fits: false, wrapped: lines.length > 1, shrunk: minH < capH };
 }

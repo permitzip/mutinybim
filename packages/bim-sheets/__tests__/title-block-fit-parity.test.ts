@@ -14,9 +14,9 @@ const MM_TO_PT = 72 / 25.4;
 const PROJECT = "MULTI-MODAL TRANSPORTATION FACILITY (PARKING GARAGE)";
 const TITLE = "SCHEDULES - FOUNDATIONS, COLUMNS & PRECAST PIECES";
 
-function model(): ModelState {
+function model(number = "S-601", titleBlock: "arch_d_mutinybim" | "iso_a3_mutinybim" = "arch_d_mutinybim"): ModelState {
   const m: ModelState = { modelId: "tb-fit-parity", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const r = executeCommand(m, commandSchema.parse({ type: "create_sheet", sheetId: "s1", number: "S-601", name: TITLE, fields: { project_name: PROJECT } }));
+  const r = executeCommand(m, commandSchema.parse({ type: "create_sheet", sheetId: "s1", number, titleBlock, name: TITLE, fields: { project_name: PROJECT } }));
   if (!r.ok) throw new Error(r.error.message);
   return r.model;
 }
@@ -39,6 +39,23 @@ async function pdfTexts(bytes: Uint8Array): Promise<Array<{ text: string; sizePt
 }
 
 describe("title block fit: SVG and PDF print the same lines", () => {
+  it.each([
+    ["imperial", "arch_d_mutinybim", 94],
+    ["metric", "iso_a3_mutinybim", 64],
+  ] as const)("keeps a long %s sheet number on paper in SVG and PDF", async (unitSystem, titleBlock, room) => {
+    const number = "S-PARKING-LEVEL-0102";
+    const original = model(number, titleBlock);
+    const scene = buildSheetSceneFor({ ...original, settings: { ...original.settings, unitSystem } }, "s1", { projectName: "Test" });
+    const fit = scene.titleBlockFits?.find((row) => row.field === "sheet_number");
+    expect(fit).toMatchObject({ fits: true, widthMm: room, lines: [number] });
+    expect(sceneToSvg(scene)).toContain(number);
+    const pdf = await renderSheetPdfWith(scene, META, null);
+    const hits = (await pdfTexts(pdf.bytes)).filter((row) => row.text === number);
+    expect(hits).toHaveLength(1);
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.HelveticaBold);
+    expect(font.widthOfTextAtSize(number, hits[0]!.sizePt) / MM_TO_PT).toBeLessThanOrEqual(room);
+  });
+
   it("wrapped project name and sheet title: same lines, same size, inside the strip by the PDF font's own widths", async () => {
     const scene = buildSheetSceneFor(model(), "s1", { projectName: "Test" });
     const fits = scene.titleBlockFits ?? [];

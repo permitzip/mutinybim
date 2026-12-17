@@ -492,11 +492,11 @@ function drawGraphicSlot(
   for (const t of slot.texts ?? []) {
     const fontKey: FontKey = t.font ?? "body";
     const resolved = resolveGraphicText(t, fieldMap, fonts[fontKey]);
-    if (!resolved.text) continue;
     const fit = resolved.fit;
     if (fit && (fit.shrunk || !fit.fits)) {
       fits.push({ field: t.field ?? t.template ?? t.text ?? "text", text: resolved.whole, lines: fit.lines, size: fit.size, nominalSize: t.capMm, minSize: Math.min(t.capMm, TITLE_BLOCK_MIN_CAP_MM), fits: fit.fits, at: { x: ox + t.x, y: oy + t.y }, widthMm: t.maxWidthMm ?? 0 });
     }
+    if (!resolved.text) continue;
     const bold = t.bold !== undefined ? t.bold : fontKey !== "body";
     prims.push({
       kind: "text",
@@ -558,11 +558,12 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
     color: string,
     spec: Omit<TitleBlockFitSpec, "capMm" | "bold" | "capRatio">,
     firstBaseline: (size: number) => number = () => at.y,
+    anchor: "start" | "end" = "start",
   ): number => {
     if (!value) return at.y;
     const fit = fitTitleBlockText(value, { ...spec, capMm: size, ...faceSpec(fonts[font]) });
     const y0 = fit.size === size ? at.y : firstBaseline(fit.size);
-    fit.lines.forEach((line, k) => text({ x: at.x, y: y0 + k * fit.pitchMm }, line, fit.size, font, color));
+    fit.lines.forEach((line, k) => text({ x: at.x, y: y0 + k * fit.pitchMm }, line, fit.size, font, color, anchor));
     if (fit.wrapped || fit.shrunk || !fit.fits) fits.push({ field, text: value, lines: fit.lines, size: fit.size, nominalSize: size, minSize: Math.min(size, spec.minCapMm ?? TITLE_BLOCK_MIN_CAP_MM), fits: fit.fits, at: { x: at.x, y: y0 }, widthMm: spec.widthMm });
     return y0 + fit.lines.length * fit.pitchMm;
   };
@@ -643,10 +644,10 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
         }
         v.firmLines.forEach((line, k) => {
           cy += k === 0 ? 2.5 : 3.6;
-          if (k === 0) text({ x: x0, y: cy }, line.toUpperCase(), 2.5, "display", ink);
-          else text({ x: x0, y: cy }, line, 2.0, "body", ink);
+          if (k === 0) fitted("firm_name", line.toUpperCase(), { x: x0, y: cy }, 2.5, "display", ink, { widthMm: w });
+          else fitted("firm_address", line, { x: x0, y: cy }, 2.0, "body", ink, { widthMm: w });
         });
-        if (v.registration) text({ x: x0, y: cy + 4 }, v.registration, 2.0, "body", ink);
+        if (v.registration) fitted("registration", v.registration, { x: x0, y: cy + 4 }, 2.0, "body", ink, { widthMm: w });
         // Accent rule under the firm block (ink-only accent; the strip reads without it).
         if (def.lines.accentRuleMm) rule({ x: x0, y: bottom - 2 }, { x: x1, y: bottom - 2 }, def.lines.accentRuleMm, def.colors.accent);
         break;
@@ -669,7 +670,7 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
         const addressAt = cy;
         fitted("address", v.projectAddress, { x: x0, y: addressAt }, 2.5, "body", ink, { widthMm: w, heightMm: 2.5 + 3.8, maxLines: 2, pitch: 3.8 / 2.5 }, (s) => addressAt - 2.5 + s);
         labelAt(bottom - 4, "PROJECT NO.");
-        text({ x: x0 + w * 0.34, y: bottom - 4 }, v.projectNumber, 2.5, "body", ink);
+        fitted("project_number", v.projectNumber, { x: x0 + w * 0.34, y: bottom - 4 }, 2.5, "body", ink, { widthMm: w * 0.66 });
         break;
       }
       case "key_plan": {
@@ -768,7 +769,7 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
         const capTop = top + 7.5;
         fitted("sheet_title", v.sheetTitle, { x: x0, y: capTop + slot.titleCapMm }, slot.titleCapMm, "display", ink, { widthMm: w, heightMm: Math.max(slot.titleCapMm, sheetLabelY - 1.8 - 1.5 - capTop) }, (s) => capTop + s);
         labelAt(sheetLabelY, "SHEET");
-        text({ x: x1, y: bottom - 3.5 }, v.sheetNumber, slot.numberCapMm, "displayBold", ink, "end");
+        fitted("sheet_number", v.sheetNumber, { x: x1, y: bottom - 3.5 }, slot.numberCapMm, "displayBold", ink, { widthMm: w }, undefined, "end");
         break;
       }
       case "footer": {

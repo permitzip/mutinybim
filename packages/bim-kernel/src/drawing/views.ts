@@ -9,7 +9,7 @@ import { siteOf } from "../site";
 import { OVERHANG_TOLERANCE_MM, frameOverhang, type ViewportOverhang } from "../layout/sheet-layout";
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
 import { drawTitleBlock } from "./title-block";
-import { fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
+import { TITLE_BLOCK_MIN_CAP_MM, fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
 import { withSheetFieldValues } from "../project-parameters";
 import { DOCUMENT_ZONE, documentIndex, viewContentItems } from "../commands/views";
 import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaperSize, type Rect } from "../crop";
@@ -4378,15 +4378,15 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
     // One line prints where it always did; wrapped lines start just under the field's line.
     const first = fit.lines.length > 1 ? y + 0.3 + fit.size : y + size + 1;
     fit.lines.forEach((line, i) => prims.push({ kind: "text", at: { x: x + 3, y: first + i * fit.pitchMm }, text: line, size: fit.size, anchor: "start", bold: true }));
-    if (fit.wrapped || fit.shrunk || !fit.fits) fits.push({ field: key, text: value, lines: fit.lines, size: fit.size, nominalSize: size, minSize: Math.min(size, 1.8), fits: fit.fits, at: { x: x + 3, y: first }, widthMm: room });
+    if (fit.wrapped || fit.shrunk || !fit.fits) fits.push({ field: key, text: value, lines: fit.lines, size: fit.size, nominalSize: size, minSize: Math.min(size, TITLE_BLOCK_MIN_CAP_MM), fits: fit.fits, at: { x: x + 3, y: first }, widthMm: room });
   };
-  if (printed.firm) {
-    const nominal = small ? 4.5 : 6;
-    const fit = fitTitleBlockText(printed.firm, { widthMm: room, capMm: nominal, bold: true });
-    const at = { x: x + w / 2, y: top + 14 };
-    prims.push({ kind: "text", at, text: fit.lines[0] ?? "", size: fit.size, anchor: "middle", bold: true });
-    if (fit.shrunk || !fit.fits) fits.push({ field: "firm_name", text: printed.firm, lines: fit.lines, size: fit.size, nominalSize: nominal, minSize: 1.8, fits: fit.fits, at: { x: x + 3, y: at.y }, widthMm: room });
-  }
+  const centered = (key: string, value: string, y: number, nominal: number) => {
+    const fit = fitTitleBlockText(value, { widthMm: room, capMm: nominal, bold: true });
+    const at = { x: x + w / 2, y };
+    if (fit.lines[0]) prims.push({ kind: "text", at, text: fit.lines[0], size: fit.size, anchor: "middle", bold: true });
+    if (fit.shrunk || !fit.fits) fits.push({ field: key, text: value, lines: fit.lines, size: fit.size, nominalSize: nominal, minSize: TITLE_BLOCK_MIN_CAP_MM, fits: fit.fits, at, widthMm: room });
+  };
+  if (printed.firm) centered("firm_name", printed.firm, top + 14, small ? 4.5 : 6);
   field(top + 32, "PROJECT", printed.project, 3, "project_name", 2);
   field(top + 47, "PROJECT NO.", printed.projectNumber, 2.8, "project_number");
   field(top + 62, "SHEET TITLE", sheet.title.toUpperCase(), 2.8, "sheet_title", 2);
@@ -4406,7 +4406,7 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   field(bottom - 62, "REVISION", issued ? issued.number : "NOT ISSUED", 2.5, "revision");
   prims.push({ kind: "line", a: { x, y: bottom - SHEET_NUMBER_BOX_MM }, b: { x: x + w, y: bottom - SHEET_NUMBER_BOX_MM }, pen: "medium" });
   prims.push({ kind: "text", at: { x: x + 3, y: bottom - 40 }, text: "SHEET NUMBER", size: 1.8, anchor: "start" });
-  prims.push({ kind: "text", at: { x: x + w / 2, y: bottom - 14 }, text: sheet.number, size: small ? 10 : 14, anchor: "middle", bold: true });
+  centered("sheet_number", sheet.number, bottom - 14, small ? 10 : 14);
   return fits;
 }
 

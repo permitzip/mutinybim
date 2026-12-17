@@ -80,6 +80,20 @@ describe("fitTitleBlockText", () => {
     expect(titleBlockTextWidthMm(fit.lines[0]!, fit.size, true)).toBeLessThanOrEqual(94);
   });
 
+  it("respects the vertical limit and never draws an ellipsis wider than its slot", () => {
+    expect(fitTitleBlockText("ABC", { widthMm: 30, capMm: 4, heightMm: 2 })).toMatchObject({ size: 2, fits: true });
+    for (const limits of [{ widthMm: 1 }, { widthMm: 90, heightMm: 1 }]) {
+      expect(fitTitleBlockText("WIDE", { capMm: 3, ...limits })).toMatchObject({ fits: false, lines: [] });
+    }
+  });
+
+  it("keeps Unicode code points whole at a truncation boundary", () => {
+    const capMm = 1.8;
+    const widthMm = titleBlockTextWidthMm("A…", capMm);
+    const fit = fitTitleBlockText("A🏢WIDE", { capMm, widthMm });
+    expect(fit).toMatchObject({ fits: false, lines: ["A…"] });
+  });
+
   it("is deterministic", () => {
     const spec = { widthMm: 61.3, capMm: 4, heightMm: 12, maxLines: 2, pitch: 1.4 } as const;
     expect(fitTitleBlockText(`${PROJECT} ${TITLE}`, spec)).toEqual(fitTitleBlockText(`${PROJECT} ${TITLE}`, spec));
@@ -167,6 +181,20 @@ describe("library title block", () => {
   });
   const row: TitleBlockRow = { id: "test:title_block:d", revision: 1, name: "Test 24x36", definition: def };
   const room = 3.5 * 25.4 - 8;
+
+  it("fits the project and sheet identifiers while keeping the sheet number right aligned", () => {
+    const number = "S-PARKING-LEVEL-0102";
+    const project = "TRANSIT-2026-SOUTH-PARKING-PHASE-1";
+    const m = sheet("PLAN", { project_number: project }, { number, titleBlockRow: row });
+    const scene = buildSheetSceneFor(m, "s1", { projectName: "Test" });
+    expect(scene.titleBlockFits?.map((fit) => fit.field)).toEqual(["project_number", "sheet_number"]);
+    const id = texts(m).find((p) => p.text === number);
+    expect(id?.anchor).toBe("end");
+    expect(titleBlockTextWidthMm(number, id!.size, true, 0.716)).toBeLessThanOrEqual(room);
+    for (const fit of scene.titleBlockFits ?? []) {
+      for (const line of fit.lines) expect(titleBlockTextWidthMm(line, fit.size, fit.field === "sheet_number", 0.716)).toBeLessThanOrEqual(fit.widthMm);
+    }
+  });
 
   it("fits the project name and sheet title in the slot's width and records them", () => {
     const m = sheet(TITLE, { project_name: PROJECT }, { titleBlockRow: row });
