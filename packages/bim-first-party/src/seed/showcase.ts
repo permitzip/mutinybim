@@ -1438,6 +1438,13 @@ function buildShowcase(modelId: string): ModelState {
             ? { ...t.definition, visualAsset: { format: "glb" as const, uri: DRACO_COFFEE_TABLE_URI } }
             : t.definition,
         })),
+        { typeId: "showcase-hinge-stop-type", definition: {
+          familyName: "Showcase Hinge Stop", typeName: "600 x 300 x 1200", category: "generic",
+          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          geometry: [{ kind: "box", center: [0, 0, 600], size: [600, 300, 1200] }],
+          symbol: [{ kind: "rect", center: [0, 0], size: [600, 300] }],
+          tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-1" },
+        } },
         ...[rg, eg, swb, hpnl, xfmr, lpnl, discFused, discNf30, rec, gfci, quad, floorRec, floorQuad, nema620, twistLock, hardwired, sw1, sw3, swD, occ, exit, linearPendant, exitCombo, waterMeter, rpz, expTank, recircPump, floorCo, vtr, roofDrain, manhole, gasMeter, gasReg, sedimentTrap, whGasTankless, condNeutralizer].map((t) => ({
           typeId: t.id,
           definition: t.definition,
@@ -5005,6 +5012,8 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "Optional named case: prepare-authored, delete and Undo. Review target / Site E&SC 2 must return." }] },
         { runs: [{ text: "SHOWCASE EXERCISE: AN AGENT UNDOES ITS OWN SAVED REVISION", bold: true }] },
         { runs: [{ text: "In a fresh demo copy an agent runs undo-own-revision (save), then undo: the preview lists the inset wall restored with its original id, and one undo step lands after approval. Another person's revision is refused." }] },
+        { runs: [{ text: "SHOWCASE EXERCISE: DISCARD A BRANCH'S CHANGES", bold: true }] },
+        { runs: [{ text: "Run discard-branch-changes: branch, change (delete the inset wall, rename its view, add a level), then discard. All three go back to Main at the branch's start in one step; the wall keeps its id. Refused on Main." }] },
       ],
     },
     // Mark SD-1(E) as Existing (halftone solid) and SD-2(D) as Demolished (dashed halftone + TO BE DEMOLISHED) on the One-Line Diagram
@@ -7673,6 +7682,46 @@ function buildShowcase(modelId: string): ModelState {
         },
       ],
     },
+  ]);
+  // U3 hinge acceptance: one rectangular door leaf rotating about its left
+  // vertical edge, with a native rectangular stop in its swept path.
+  const hingeDoor = exampleFoldingLeaves();
+  const hingeModel = hingeDoor.model;
+  if (!hingeModel || !("schema" in hingeModel) || hingeModel.schema !== 3) throw new Error("Showcase hinge door requires a schema 3 part model");
+  // Place the exercise beyond both campus key plans so the door and stop labels stay off the printed sheets.
+  const hingeDoorAt = pt(W_ALL + 8 * FT, 125 * FT);
+  const hingeDoorType: PartTypeDefinition = {
+    ...hingeDoor,
+    familyName: "Showcase hinge door",
+    typeName: "900 x 2100 single leaf",
+    description: "Single door leaf rotating about its left vertical edge",
+    positions: [
+      { id: "closed", name: "Closed", role: "closed", envelopes: [], values: { fold_q: 0 } },
+      { id: "open", name: "Open", role: "open", envelopes: [], values: { fold_q: 1 } },
+      { id: "swing", name: "Door swing", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, reportAs: "swing_deg" } },
+    ],
+    instanceParams: [
+      { name: "fold_q", label: "Swing (0 to 90 degrees)", kind: "number", min: 0, max: 1, default: 0 },
+      { name: "swing_deg", label: "Swing angle", kind: "angle", formula: "90 * fold_q" },
+    ],
+    typeValues: { ...hingeDoor.typeValues, leaf_width: 900, leaf_height: 2100, leaf_thickness: 40 },
+    model: {
+      ...hingeModel,
+      id: "showcase_hinge_door",
+      sketches: hingeModel.sketches.filter((sketch) => sketch.id === "first"),
+      profiles: hingeModel.profiles.filter((profile) => profile.id === "first_outline"),
+      features: hingeModel.features.filter((feature) => feature.id === "first_leaf"),
+      bodies: hingeModel.bodies.filter((body) => body.id === "first"),
+      joints: hingeModel.joints.filter((joint) => joint.id === "pivot").map((joint) => ({ ...joint, value: { param: "fold_q", scale: 90 }, limits: { min: 0, max: 90 } })),
+      closures: [],
+    },
+  };
+  m = runCmds(m, [
+    { type: "place_part", partId: "showcase-hinge-door", typeId: "showcase-hinge-door-type", levelId: "L1",
+      position: hingeDoorAt, mark: "HD-1", discipline: "architecture",
+      partType: hingeDoorType },
+    { type: "place_part", partId: "showcase-hinge-stop", typeId: "showcase-hinge-stop-type", levelId: "L1",
+      position: pt(hingeDoorAt.x + 500, hingeDoorAt.y + 500), mark: "HD-1 Stop", discipline: "architecture" },
   ]);
 
   // Wave 8 showcase sheet G-026: multi-column CSI spec sheet (#835.3), static custom table (#835.1),

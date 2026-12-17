@@ -86,6 +86,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`delete_zones`](#delete_zones) | kernel |
 | [`demolish_elements`](#demolish_elements) | kernel |
 | [`detach_part_from_load_point`](#detach_part_from_load_point) | kernel |
+| [`discard_branch_changes`](#discard_branch_changes) | kernel |
 | [`disconnect_run`](#disconnect_run) | kernel |
 | [`drag_run`](#drag_run) | kernel |
 | [`duplicate_view`](#duplicate_view) | kernel |
@@ -844,6 +845,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## detach_part_from_load_point
 
 - loadPointId: string
+
+## discard_branch_changes
+
+- ids: string[]
+- reason?: string
 
 ## disconnect_run
 

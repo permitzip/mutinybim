@@ -23,6 +23,8 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
+    builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -169,6 +171,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an external author plot",
     builds: "A synthetic receipt review sheet compares an expected A1 plot with supplied measurements of correct and shrunk content, without pretending to render or read a file.",
     topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
+  },
+  {
+    name: "ifc-interchange-architecture",
+    title: "Native and IFC interchange witness",
+    builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
+    topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
   },
   {
     name: "procurement-only-ledger",
@@ -442,6 +450,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
     fixture: "showcase",
     topics: ["undo", "delete", "restore", "active group", "active phase", "wall", "showcase"],
+  },
+  {
+    name: "discard-branch-changes",
+    title: "Discard a branch's changes to some elements",
+    builds: "On a branch of Showcase, delete the E-001 review wall, rename its view and add a level, then discard those changes: the wall comes back with its original id, the view takes Main's name and the new level is removed, in one step. Refused on Main and for ids on neither side.",
+    fixture: "showcase",
+    topics: ["discard changes", "discard branch changes", "revert to main", "reset to main", "restore from main", "throw away changes", "branch", "original ids", "showcase"],
   },
   {
     name: "undo-own-revision",

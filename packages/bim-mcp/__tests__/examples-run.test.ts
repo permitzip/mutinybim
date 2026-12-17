@@ -148,16 +148,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Assigned spans only", value: { hp1: ["hp1-raceway-s1"], transformer: [] } }]);
   }, 120_000);
 
-  it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
-    const result = await runExample(KIT_EXAMPLE_SOURCES["floor-finish-coverage"] ?? "", {
+  it("check-door-travel finds the Showcase stop without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
     });
     expect(result.steps).toBe(0);
-    expect(result.report?.map(r => r.value)).toMatchObject([
-      { status: "pass", expectedArea: { value: 3 }, regions: [] },
-      { status: "fail", uncoveredArea: { kind: "area", value: 0.3 }, regions: [{ area: { value: 0.3 } }] },
-      { status: "pass", coveredArea: { value: expect.closeTo(2.7, 10) }, regions: [] },
-    ]);
+    expect(result.report).toMatchObject([{ label: "HD-1 swing", value: {
+      kind: "contact-bracket", obstacleId: "showcase-hinge-stop",
+    } }]);
   }, 120_000);
 
   it("draco-coffee-table finds the compressed Showcase asset without editing the model", async () => {
@@ -183,12 +181,32 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("discard-branch-changes inspects the untouched Showcase fixture on Main without saving (#1335)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["discard-branch-changes"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Discard exercise", value: { branch: "Main", wallPresent: true, viewName: "Undo exercise wall", addedLevelPresent: false } }]);
+  }, 120_000);
+
   it("undo-own-revision inspects the untouched Showcase fixture without saving (#1335)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-own-revision"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
+  }, 120_000);
+
+  it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["floor-finish-coverage"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map(r => r.value)).toMatchObject([
+      { status: "pass", expectedArea: { value: 3 }, regions: [] },
+      { status: "fail", uncoveredArea: { kind: "area", value: 0.3 }, regions: [{ area: { value: 0.3 } }] },
+      { status: "pass", coveredArea: { value: expect.closeTo(2.7, 10) }, regions: [] },
+    ]);
   }, 120_000);
 
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {

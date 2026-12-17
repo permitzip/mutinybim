@@ -12,6 +12,7 @@ export * from "./validate-state";
 export * from "./solver";
 export * from "./commands";
 export * from "./parts";
+export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
 export * from "./part-commands";
@@ -347,3 +348,4 @@ export * from "./camera-path";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
+export * from "./discard-branch-changes";
