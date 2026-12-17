@@ -16,14 +16,19 @@ export function measure(def: Definition, index: number, axis: Axis) {
   else if (original.kind === 'cylinder') dim = radial ? original.radius : original.height
   else if (axis === 2) dim = original.height
   else if (body.kind === 'extrusion') {
-    // Recognize a linked profile span only when the entire axis is driven
-    // by one parameter with its near edge fixed.
+    // A quarter turn may reverse the driven axis and write its zero-scale
+    // edge as a number. Require the whole span to still share one driver.
     const coordinates = original.profile.map(p => p[axis])
-    const edge = coordinates.find(d => typeof d !== 'number' && 'param' in d && d.scale === 1)
-    if (edge && typeof edge !== 'number' && 'param' in edge &&
-        coordinates.every(d => typeof d !== 'number' && 'param' in d && d.param === edge.param &&
-          d.add === edge.add && (d.scale ?? 1) >= 0 && (d.scale ?? 1) <= 1) &&
-        coordinates.some(d => typeof d !== 'number' && 'param' in d && d.scale === 0)) dim = { param: edge.param }
+    const edge = coordinates.find(d => typeof d !== 'number' && 'param' in d && Math.abs(d.scale ?? 1) === 1)
+    if (edge && typeof edge !== 'number' && 'param' in edge) {
+      const origin = edge.add ?? 0
+      const scales = coordinates.map(d => {
+        if (typeof d === 'number') return d === origin ? 0 : NaN
+        if (!('param' in d) || d.param !== edge.param || (d.add ?? 0) !== origin) return NaN
+        return (d.scale ?? 1) * (edge.scale ?? 1)
+      })
+      if (scales.includes(0) && scales.every(t => t >= 0 && t <= 1)) dim = { param: edge.param }
+    }
   }
   const direct = dim != null && typeof dim !== 'number' && 'param' in dim && !dim.add && (dim.scale ?? 1) === (radial ? 0.5 : 1) ? dim.param : undefined
   const linked = direct ? def.typeParams.find(p => p.name === direct && p.kind === 'length' && !p.formula) : undefined
