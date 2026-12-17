@@ -8,6 +8,8 @@
  * from Main or a branch of the same model, never from another model. They
  * never block the merge.
  */
+import { sessionBranchActions, sliceBranchContext } from "../src/branches";
+import type { AgentSession } from "@permitzip/bim-sync";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -45,6 +47,7 @@ const duct = (prefix: string, kind: "supply_air" | "return_air", from: [number, 
   `ctx.edit({ type: "route_run", idPrefix: "${prefix}", levelId: "level-1", domain: "duct", size: { shape: "rect", width: ${20 * 25.4}, height: ${12 * 25.4} }, elevationMm: ${9 * FT}, system: { id: "sys-${kind}", kind: "${kind}", name: "${kind}" }, points: [{ x: ${from[0] * FT}, y: ${from[1] * FT} }, { x: ${to[0] * FT}, y: ${to[1] * FT} }] });`;
 
 describe("merge proposal checks (script path)", () => {
+  let revokeDuringRead = false;
   let models: LocalModelServer;
   let client: Client;
   const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
@@ -65,6 +68,15 @@ describe("merge proposal checks (script path)", () => {
     await models.seed(starterModel("checks"));
     await models.seed(starterModel("other"));
     const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    const authorize = host.authorize;
+    let checked = false;
+    host.authorize = async (extra, ask) => {
+      if (revokeDuringRead && ask.action === "script.run") {
+        if (checked) return { ok: false, reason: "access revoked" };
+        checked = true;
+      }
+      return authorize(extra, ask);
+    };
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     client = new Client({ name: "merge-proposal-checks", version: "1.0.0" });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -101,6 +113,12 @@ describe("merge proposal checks (script path)", () => {
     expect(String(proposed.message)).toContain("don't block the merge");
 
     // Read back on the branch, and from Main: the same proposal and checks.
+    const mainBeforeCheckout = await call("bim_run_script", {
+      model_id: "checks", branch: "main",
+      script: { source: script('const read = branches.list; ctx.report("snapshot", read(ctx));'), reads: {} },
+    });
+    expect(mainBeforeCheckout.status).toBe("reported");
+    expect(JSON.stringify(mainBeforeCheckout)).toContain(String(proposed.proposal_id));
     const onBranch = await proposals("checks");
     expect(onBranch).toHaveLength(1);
     expect(onBranch[0]).toMatchObject({ id: proposed.proposal_id, branchName: "Duct reroute", summary: "Reroute the return duct", checks });
@@ -109,6 +127,15 @@ describe("merge proposal checks (script path)", () => {
 
     // Another model never sees them.
     expect(await proposals("other")).toEqual([]);
+
+    revokeDuringRead = true;
+    try {
+      const read = await call("bim_run_script", { model_id: "checks", script: { source: script('ctx.report("results", branches.list(ctx));'), reads: {} } });
+      expect(JSON.stringify(read)).toContain("Access to merge proposals changed");
+      expect(JSON.stringify(read)).not.toContain("Reroute the return duct");
+    } finally {
+      revokeDuringRead = false;
+    }
   }, 180_000);
 
   it("keeps one record per branch: proposing again refreshes it under the same id", async () => {
@@ -120,4 +147,50 @@ describe("merge proposal checks (script path)", () => {
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({ id: before[0]?.id, summary: "Second look" });
   }, 120_000);
+});
+
+describe("merge proposal evidence belongs to one project and one branch snapshot", () => {
+  const ref = { createdBy: "me", createdAt: "2026-01-01", baseModelId: "demo", branchId: "b", modelId: "demo~b", name: "Study", baseRevision: 0, state: "open" } as const;
+  const model = { ...starterModel("demo~b"), modelId: ref.modelId, revision: 3 };
+  const sessionFor = (head: number, branchId: string = ref.branchId) => ({
+    model: () => model,
+    branch: () => ref,
+    revision: () => model.revision,
+    branchesAvailable: () => true,
+    mergeAvailable: () => true,
+    mergeRequest: async () => ({ type: "merge_preview_result", preview: { branchId, branchHead: head, mainHead: 0, parts: [] } }),
+  } as unknown as AgentSession);
+
+  it("refuses old revision or unrelated branch previews without publishing their checks", async () => {
+    const actions = await sessionBranchActions()({} as never, "west");
+    for (const session of [sessionFor(2), sessionFor(3, "replacement")]) {
+      expect(await actions.proposeMerge({ session, userId: "reviewer" })).toMatchObject({ status: "refused" });
+      expect(await actions.proposals?.({ session })).toEqual([]);
+    }
+  });
+
+  it("keeps two projects with identical model and branch ids separate", async () => {
+    const resolveActions = sessionBranchActions();
+    const west = await resolveActions({} as never, "west");
+    const east = await resolveActions({} as never, "east");
+    const session = sessionFor(3);
+    expect(await west.proposeMerge({ session, userId: "reviewer" })).toMatchObject({ status: "proposed" });
+    expect(await west.proposals?.({ session })).toHaveLength(1);
+    expect(await east.proposals?.({ session })).toEqual([]);
+    const stored = await west.proposals?.({ session }) ?? [];
+    expect(sliceBranchContext(ref, [ref], stored).branch?.proposal).toBeDefined();
+    expect(sliceBranchContext(ref, [], stored).branch?.proposal).toBeUndefined();
+    expect(sliceBranchContext(ref, [{ ...ref, state: "closed" }], stored).branch?.proposal).toBeUndefined();
+  });
+
+  it("replaces earlier checks with a visible incomplete result if history is unavailable", async () => {
+    const actions = await sessionBranchActions()({} as never, "west");
+    const session = sessionFor(3);
+    const saved = await actions.proposeMerge({ session, userId: "reviewer" });
+    if (saved.status !== "proposed") throw new Error("expected a proposal");
+    const offline = { ...session, mergeAvailable: () => false, request: async () => ({ type: "history_unavailable" }) } as unknown as AgentSession;
+    const next = await actions.proposeMerge({ session: offline, userId: "reviewer" });
+    expect(next).toMatchObject({ status: "proposed", proposalId: saved.proposalId, checks: { complete: false, blocking: false } });
+    expect(await actions.proposals?.({ session })).toMatchObject([{ checks: { complete: false } }]);
+  });
 });

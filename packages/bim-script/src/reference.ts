@@ -1629,7 +1629,7 @@ export interface MergeCheckFinding { readonly check: "clash" | "validation" | "s
 /** Automated checks over what a branch changed, run when it is proposed. blocking is always false: checks inform the review. */
 export interface MergeProposalChecks {
   readonly version: 1; readonly revision: number; readonly checked: number; readonly removed: number; readonly sheets: readonly string[];
-  readonly counts: MergeCheckCounts; readonly total: number;
+  readonly counts: MergeCheckCounts; readonly total: number; readonly complete: boolean;
   readonly checks: { readonly clash: MergeCheckSummary; readonly validation: MergeCheckSummary; readonly sheet: MergeCheckSummary };
   readonly top: readonly MergeCheckFinding[]; readonly blocking: false; readonly words: string;
 }

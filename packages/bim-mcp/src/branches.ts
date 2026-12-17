@@ -349,6 +349,15 @@ export function toSliceBranchInfo(ref: BranchRef, proposals: readonly MergePropo
   };
 }
 
+/** Only branches returned by the latest authorized list may carry derived findings.
+ * A cached welcome still identifies the current copy when the list is unavailable.
+ */
+export function sliceBranchContext(current: BranchRef | null, visible: readonly BranchRef[], proposals: readonly MergeProposalRecord[]) {
+  const branches = visible.map((b) => toSliceBranchInfo(b, proposals));
+  const index = current ? visible.findIndex((b) => b.modelId === current.modelId) : -1;
+  return { branches, branch: current ? branches[index] ?? toSliceBranchInfo(current) : null };
+}
+
 /** Per-caller in-memory active branch map for standalone MCP servers. */
 export interface ActiveBranchStore {
   get(callerKey: string, baseModelId: string): string | null;
@@ -565,8 +574,10 @@ export async function closeBranchSession(input: {
  * and optionally tracks the caller's active branch in an in-memory store.
  */
 export function sessionBranchActions(store?: ActiveBranchStore, proposals: MergeProposalStore = createMergeProposalStore()): BranchActions {
-  return async (extra) => {
+  return async (extra, projectId) => {
     const key = callerBranchKey(extra);
+    // Model and branch ids can repeat across projects on the same host.
+    const proposalScope = (session: AgentSession) => JSON.stringify([projectId, baseModelIdOf(session)]);
     return {
       async start({ session, name, fromVersion, from }) {
         if (!session.branchesAvailable()) {
@@ -678,6 +689,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
             message: `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be proposed for merge.`,
           };
         }
+        const revision = session.revision();
         let preview: Extract<Awaited<ReturnType<AgentSession["mergeRequest"]>>, { type: "merge_preview_result" }>["preview"] | null = null;
         if (session.mergeAvailable()) {
           const answer = await session.mergeRequest({ type: "merge_preview" });
@@ -688,32 +700,38 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         }
         // Like CI on a pull request: the cheap checks over what the branch changed, on its head. They never block.
         const changed = await branchChangedIds(session, current, preview);
-        const checks = changed ? mergeProposalChecks(session.model(), changed) : undefined;
+        const head = session.model();
+        const live = session.branch();
+        // The changed ids and findings have to describe the same branch revision.
+        // Neither the preview request nor the history fallback holds a lock.
+        if (!live || live.modelId !== current.modelId || !branchAcceptsEdits(live.state) ||
+            head.modelId !== current.modelId || head.revision !== revision ||
+            (preview && (preview.branchId !== current.branchId || preview.branchHead !== revision))) {
+          return { status: "refused", message: "The branch changed while preparing the proposal. Preview it again." };
+        }
+        const checks = mergeProposalChecks(head, changed);
         const note = summary ? ` (${summary})` : "";
-        const baseId = baseModelIdOf(session);
-        const saved = checks
-          ? proposals.record(baseId, {
-              branchId: current.branchId,
-              branchName: current.name,
-              ...(summary ? { summary } : {}),
-              proposedBy: userId,
-              proposedAt: new Date().toISOString(),
-              branchHead: session.revision(),
-              ...(preview ? { mainHead: preview.mainHead } : {}),
-              checks,
-            })
-          : null;
+        const saved = proposals.record(proposalScope(session), {
+          branchId: current.branchId,
+          branchName: current.name,
+          ...(summary ? { summary } : {}),
+          proposedBy: userId,
+          proposedAt: new Date().toISOString(),
+          branchHead: revision,
+          ...(preview ? { mainHead: preview.mainHead } : {}),
+          checks,
+        });
         return {
           status: "proposed",
-          proposalId: saved?.id ?? randomUUID(),
+          proposalId: saved.id,
           message: `Merge proposed for branch "${current.name}" (${current.branchId}) into Main${note}. A person must approve and apply the merge.` +
-            (checks ? ` Automated checks: ${checks.words} They inform the review and don't block the merge.` : " Automated checks didn't run: the server couldn't say what the branch changed."),
-          ...(checks ? { checks } : {}),
+            ` Automated checks: ${checks.words} They inform the review and don't block the merge.`,
+          checks,
         };
       },
 
       async proposals({ session }) {
-        return proposals.list(baseModelIdOf(session));
+        return proposals.list(proposalScope(session));
       },
     };
   };

@@ -37,7 +37,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 export function MergeChecksPanel({ model, changedIds, projectName }: MergeChecksPanelProps) {
-  const key = `${model.modelId}|${model.revision}|${changedIds.join(',')}`
+  const key = JSON.stringify([model.modelId, model.revision, projectName, changedIds])
   const [run, setRun] = useState<Run | null>(null)
 
   useEffect(() => {
@@ -67,10 +67,11 @@ export function MergeChecksPanel({ model, changedIds, projectName }: MergeChecks
             Checking what this branch changed
           </span>
         ) : checks ? (
-          checks.total === 0 ? (
+          checks.complete && checks.total === 0 ? (
             <Badge variant="secondary" data-testid="propose-merge-checks-clean">No findings</Badge>
           ) : (
             <>
+              {!checks.complete && <Badge variant="outline">Incomplete</Badge>}
               {checks.counts.error > 0 && <Badge variant="destructive">{plural(checks.counts.error, 'error')}</Badge>}
               {checks.counts.warning > 0 && <Badge variant="outline">{plural(checks.counts.warning, 'warning')}</Badge>}
               {checks.counts.info > 0 && <Badge variant="secondary">{plural(checks.counts.info, 'note')}</Badge>}

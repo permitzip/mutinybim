@@ -66,6 +66,17 @@ describe("mergeProposalChecks", () => {
     expect(capped.top).toHaveLength(2);
   });
 
+  it("does not clear a proposal when a sheet was skipped", () => {
+    const m = new Model();
+    const first = m.ok({ type: "create_sheet", sheetId: "a", number: "A-101", name: "PLAN" });
+    const second = m.ok({ type: "create_sheet", sheetId: "b", number: "A-102", name: "PLAN", fields: { client: LONG_CLIENT } });
+    const checks = mergeProposalChecks(m.head, [...first, ...second], { maxSheets: 1 });
+    expect(checks).toMatchObject({ total: 0, complete: false, blocking: false });
+    expect(checks.words).toContain("Proofed 1 of 2");
+    expect(checks.words).not.toMatch(/no findings/i);
+    expect(mergeProposalChecks(m.head, [...first, ...second])).toMatchObject({ complete: true, counts: { error: 1 } });
+  });
+
   it("reports a check that couldn't run and still runs the others", () => {
     const m = new Model();
     const changed = m.ok({ type: "create_sheet", sheetId: "sheet-a", number: "A-101", name: "PLAN" });
@@ -75,6 +86,8 @@ describe("mergeProposalChecks", () => {
     const checks = mergeProposalChecks(broken, changed);
     expect(checks.checks.clash.ran).toBe(true);
     expect(checks.checks.sheet.ran).toBe(false);
+    expect(checks).toMatchObject({ complete: false });
+    expect(checks.words).not.toMatch(/no findings/i);
     expect(checks.checks.sheet.note).toMatch(/^Couldn't run/);
     expect(checks.words).toMatch(/sheet checks? couldn.t run/);
   });

@@ -66,6 +66,8 @@ export interface MergeProposalChecks {
   readonly sheets: readonly string[];
   readonly counts: MergeCheckCounts;
   readonly total: number;
+  /** False if a check failed or covered only part of its scope. */
+  readonly complete: boolean;
   readonly checks: Readonly<Record<MergeCheckKind, MergeCheckSummary>>;
   /** The most severe findings first, at most `top` of them. */
   readonly top: readonly MergeCheckFinding[];
@@ -180,9 +182,11 @@ function plural(n: number, one: string, many = `${one}s`): string {
 function wordsFor(counts: MergeCheckCounts, by: Readonly<Record<MergeCheckKind, MergeCheckSummary>>, checked: number, sheets: number): string {
   const scope = `Checked ${plural(checked, "changed element")}${sheets > 0 ? ` and ${plural(sheets, "sheet")}` : ""}`;
   const notRun = MERGE_CHECK_KINDS.filter((k) => !by[k].ran);
-  const tail = notRun.length > 0 ? ` The ${notRun.join(" and ")} check${notRun.length === 1 ? "" : "s"} couldn't run.` : "";
+  const limited = MERGE_CHECK_KINDS.flatMap((k) => by[k].ran && by[k].note ? [by[k].note] : []);
+  const tail = (notRun.length > 0 ? ` The ${notRun.join(" and ")} check${notRun.length === 1 ? "" : "s"} couldn't run.` : "") +
+    (limited.length ? ` ${limited.join(" ")}` : "");
   const total = counts.error + counts.warning + counts.info;
-  if (total === 0) return `${scope}: no findings.${tail}`;
+  if (total === 0) return tail ? `${scope}. Checks incomplete.${tail}` : `${scope}: no findings.`;
   const sev = [counts.error ? plural(counts.error, "error") : "", counts.warning ? plural(counts.warning, "warning") : "", counts.info ? plural(counts.info, "note") : ""].filter(Boolean).join(", ");
   const n = (k: MergeCheckKind) => by[k].error + by[k].warning + by[k].info;
   const kinds = [n("clash") ? plural(n("clash"), "clash", "clashes") : "", n("validation") ? plural(n("validation"), "validation issue") : "", n("sheet") ? plural(n("sheet"), "sheet finding") : ""].filter(Boolean).join(", ");
@@ -192,9 +196,19 @@ function wordsFor(counts: MergeCheckCounts, by: Readonly<Record<MergeCheckKind, 
 /**
  * Run the proposal checks on `model` (the branch head) over `changedIds`
  * (what the branch changed: the merge preview's parts, or the ids changed
- * since the branch base).
+ * since the branch base). Null means the server couldn't identify changes.
  */
-export function mergeProposalChecks(model: ModelState, changedIds: readonly string[], options: MergeProposalCheckOptions = {}): MergeProposalChecks {
+export function mergeProposalChecks(model: ModelState, changedIds: readonly string[] | null, options: MergeProposalCheckOptions = {}): MergeProposalChecks {
+  if (changedIds === null) {
+    const note = "The server couldn't identify the branch changes.";
+    const counts = { error: 0, warning: 0, info: 0 };
+    const skipped = { ...counts, ran: false, note };
+    return {
+      version: MERGE_CHECKS_VERSION, revision: model.revision, checked: 0, removed: 0, sheets: [], counts, total: 0,
+      complete: false, checks: { clash: skipped, validation: skipped, sheet: skipped }, top: [],
+      blocking: false, words: `Checks didn't run. ${note}`,
+    };
+  }
   const unique = [...new Set(changedIds)].sort();
   const present = unique.filter((id) => live(model, id) !== undefined);
   const changed = new Set(present);
@@ -207,7 +221,7 @@ export function mergeProposalChecks(model: ModelState, changedIds: readonly stri
   const run = (kind: MergeCheckKind, work: () => { readonly findings: readonly MergeCheckFinding[]; readonly note?: string }) => {
     try {
       const { findings, note } = work();
-      all.push(...findings);
+      for (const finding of findings) all.push(finding);
       summary[kind] = { ran: true, ...tally(findings), ...(note ? { note } : {}) };
     } catch (err) {
       summary[kind] = { ran: false, error: 0, warning: 0, info: 0, note: `Couldn't run: ${why(err)}` };
@@ -218,10 +232,10 @@ export function mergeProposalChecks(model: ModelState, changedIds: readonly stri
     const ids = present.slice(0, maxClash);
     return { findings: clashFindings(model, ids), ...(present.length > ids.length ? { note: `Looked around the first ${ids.length} of ${present.length} changed elements.` } : {}) };
   });
-  run("validation", () => ({ findings: validationFindings(model, changed) }));
+  run("validation", () => ({ findings: changed.size ? validationFindings(model, changed) : [] }));
   let numbers: string[] = [];
   run("sheet", () => {
-    const sheetIds = changedSheets(model, present);
+    const sheetIds = present.length ? changedSheets(model, present) : [];
     const read = sheetFindings(model, sheetIds.slice(0, maxSheets), options.projectName);
     numbers = read.numbers;
     return { findings: read.findings, ...(sheetIds.length > maxSheets ? { note: `Proofed ${maxSheets} of ${sheetIds.length} changed sheets.` } : {}) };
@@ -237,6 +251,7 @@ export function mergeProposalChecks(model: ModelState, changedIds: readonly stri
     sheets: numbers,
     counts,
     total: all.length,
+    complete: MERGE_CHECK_KINDS.every((kind) => summary[kind].ran && !summary[kind].note),
     checks: summary,
     top: all.slice(0, topN),
     blocking: false,

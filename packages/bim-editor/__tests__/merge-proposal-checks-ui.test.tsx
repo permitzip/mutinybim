@@ -76,3 +76,13 @@ test('a branch with nothing to flag says so', async () => {
   open(model, ['lvl-1'])
   expect(await screen.findByTestId('propose-merge-checks-clean')).toHaveTextContent('No findings')
 })
+
+test('reports incomplete checks when Print Proof fails without blocking proposal review', async () => {
+  const { model } = branchModel()
+  const broken = { ...model, elements: { ...model.elements, 'sheet-long': { ...model.elements['sheet-long'], viewIds: null } } } as unknown as ModelState
+  open(broken, ['lvl-1'])
+  await screen.findByTestId('propose-merge-checks-words')
+  expect(screen.queryByTestId('propose-merge-checks-clean')).toBeNull()
+  expect(screen.getByTestId('propose-merge-checks')).toHaveTextContent(/incomplete/i)
+  expect(screen.getByTestId('propose-merge-propose')).toBeEnabled()
+})
