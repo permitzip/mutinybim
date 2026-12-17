@@ -41,7 +41,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "IFC export": { stage: "exchange" },
   "IFC import (app step)": { stage: "exchange", access: "app" },
   "Calculations": { stage: "check" },
-  "Concrete footings and columns (ACI 318-19)": { stage: "check" },
+  "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },

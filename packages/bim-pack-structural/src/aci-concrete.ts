@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Shared pieces of the reinforced concrete calcs (`struct.spread_footing`,
- * `struct.wall_footing`, `struct.rc_column`): the ASTM A615 bar table, the
+ * `struct.wall_footing`, `struct.rc_column`, `struct.prestressed_member`): the ASTM A615 bar table, the
  * ACI 318-19 strength reduction factors, the stress block factor β1, the
  * flexure and shear expressions footings use, the tension development
  * length, and the citation rows every value carries.

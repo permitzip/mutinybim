@@ -4197,8 +4197,7 @@ export default defineScript({
       const r = ctx.calc({ calc, inputs });
       if (!r.ok) throw new Error(r.reason);
       const v = (key: string) => r.run.values.find((x) => x.key === key);
-      const issues = r.run.issues as readonly { severity: string; message: string }[];
-      const errors = issues.filter((i) => i.severity === "error").map((i) => i.message);
+      const errors = r.run.issues.filter((i) => i.severity === "error").map((i) => i.message);
       return {
         mark: String(inputs.mark),
         passes: v("passes")?.value === true,
@@ -4206,6 +4205,8 @@ export default defineScript({
         largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
         values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
         errors,
+        // A passing ratio still needs the engineer's review and the limits of the method.
+        notices: r.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
       };
     };
 

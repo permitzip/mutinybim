@@ -107,7 +107,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.preview).toMatchObject({
       status: "reported",
-      report: [{ value: { mark: "F2B", largestDemandOverCapacity: 0.842, values: { bearing_pressure: "661 psf", pu: "22.8 kip" } } }],
+      report: [{ value: {
+        mark: "F2B",
+        largestDemandOverCapacity: 0.842,
+        values: { bearing_pressure: "661 psf", pu: "22.8 kip" },
+        notices: expect.arrayContaining([expect.stringContaining("licensed engineer"), expect.stringContaining("Not checked")]),
+      } }],
     });
   }, 120_000);
 
