@@ -393,7 +393,7 @@ export function useRenderExportController(
             (result.audioTrackCount ?? 0) > 0 ? 'with soundtrack' : null,
           ].filter(Boolean)
           setFlythroughStatus(
-            `Exported ${filename} (${result.frameCount} frames @ ${result.fps} fps${extras.length ? `, ${extras.join(', ')}` : ''}).${soundtrackProblem ? ` ${soundtrackProblem}` : ''}`,
+            `Exported ${filename} (${result.frameCount} frames rendered, target ${result.fps} fps${extras.length ? `, ${extras.join(', ')}` : ''}).${soundtrackProblem ? ` ${soundtrackProblem}` : ''}`,
           )
           toast.success(`Exported flythrough: ${filename}`)
         } else if (result.frames && result.frames.length > 0) {

@@ -65,6 +65,16 @@ describe("flythrough storyboard overlay", () => {
     expect(texts[1]!.endsWith("…")).toBe(true);
   });
 
+  it("bounds long identifiers and marks truncated single-line subtitles", () => {
+    const { ctx, texts } = recordingContext();
+    const frame = createFlythroughSampler(flythrough).sample(0.5);
+    const title = "X".repeat(120);
+    drawFlythroughOverlay(ctx, { ...frame, titleCard: { title, subtitle: "room ".repeat(40), opacity: 1 } }, 800, 450);
+    expect(texts.slice(0, 2).join("")).toBe(title);
+    expect(texts[2]).toMatch(/…$/);
+    expect(texts.every((text) => ctx.measureText(text).width <= 640)).toBe(true);
+  });
+
   it("times the video to the storyboard, cards and holds included", () => {
     const timeline = flythroughTimeline(flythrough);
     expect(timeline.fps).toBe(24);

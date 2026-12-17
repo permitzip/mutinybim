@@ -30,27 +30,37 @@ const RULE = "rgba(24, 24, 27, ";
 const FONT_STACK = '"Inter", "Helvetica Neue", Arial, sans-serif';
 
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width <= maxWidth || !line) {
-      line = next;
-    } else {
-      lines.push(line);
-      line = word;
-      if (lines.length === maxLines - 1) break;
+  let remaining = text.trim().replace(/\s+/g, " ");
+  while (remaining) {
+    if (ctx.measureText(remaining).width <= maxWidth) {
+      lines.push(remaining);
+      break;
     }
+    // Include the ellipsis in the measured width. Long IDs or CJK
+    // captions need a break even when there are no spaces.
+    const last = lines.length === maxLines - 1;
+    const suffix = last ? "…" : "";
+    const chars = Array.from(remaining);
+    let lo = 0;
+    let hi = chars.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (ctx.measureText(chars.slice(0, mid).join("") + suffix).width <= maxWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    const space = chars.lastIndexOf(" ", lo);
+    const cut = space > 0 ? space : lo;
+    lines.push(chars.slice(0, cut).join("") + suffix);
+    if (last || !cut) break;
+    remaining = chars.slice(cut).join("").trimStart();
   }
-  const used = lines.join(" ").split(/\s+/).filter(Boolean).length + (line ? line.split(/\s+/).length : 0);
-  if (line) lines.push(used < words.length ? `${line}…` : line);
-  return lines.slice(0, maxLines);
+  return lines;
 }
 
 /** Draw a frame's caption (lower-third band) and title card (full frame) over the rendered image. */
 export function drawFlythroughOverlay(ctx: CanvasRenderingContext2D, frame: FlythroughFrameSample, width: number, height: number): void {
-  const unit = Math.max(1, Math.min(width, height) / 1080);
+  const unit = Math.max(0.25, Math.min(width, height) / 1080);
   if (frame.caption && frame.caption.opacity > 0) {
     const o = frame.caption.opacity;
     const fontPx = Math.round(34 * unit);
