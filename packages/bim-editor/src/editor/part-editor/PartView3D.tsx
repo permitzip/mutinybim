@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { TriangleMesh } from '@permitzip/bim-geometry'
-import { PORT_DRAG_TYPE, type SurfaceHit, type Vec3 } from './quick-model'
-import { OrbitPorts } from './OrbitPorts'
+import { PORT_DRAG_TYPE, type SurfaceHit } from './quick-model'
+import { OrbitPorts, pickSurface } from './OrbitPorts'
 import { partMesh, resolveConnectors } from '@permitzip/bim-kernel'
 import { MM_PER_IN, planes3d, sizedDefinition, type Draft, type Plane3D } from './draft'
-import { OrbitHandles, type OrbitProjection } from './OrbitHandles'
+import { resizeHandles } from './resize-handles'
+import { OrbitHandles, orbitGrips, type OrbitProjection } from './OrbitHandles'
 import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
 
 /**
@@ -69,25 +70,8 @@ function pick(ctx: Ctx, e: { clientX: number; clientY: number }, step = 0): Surf
   const body = ctx.solid.children[0]
   if (!body) return null
   const rect = ctx.renderer.domElement.getBoundingClientRect()
-  const ray = new THREE.Raycaster()
-  ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - rect.left) / rect.width - 1, 1 - 2 * (e.clientY - rect.top) / rect.height), ctx.camera)
-  const hit = ray.intersectObject(body, false)[0]
-  if (!hit?.face) return null
-  const n = hit.face.normal
-  const point: Vec3 = [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000]
-  const normal: Vec3 = [n.x, -n.z, n.y]
-  if (step > 0) {
-    // Round only tangent coordinates. A second cast guards against snapping
-    // beyond an edge, into a void or onto a different face behind it.
-    const snap = (axis: 0 | 1 | 2) => Math.abs(normal[axis]) < 1e-6 ? Math.round(point[axis] / step) * step : point[axis]
-    const snapped: Vec3 = [snap(0), snap(1), snap(2)]
-    const scene = toScene(...snapped)
-    const projected = scene.clone().project(ctx.camera)
-    ray.setFromCamera(new THREE.Vector2(projected.x, projected.y), ctx.camera)
-    const probe = ray.intersectObject(body, false)[0]
-    if (probe?.face && n.dot(probe.face.normal) > 0.99999 && probe.point.distanceTo(scene) < 1e-5) return { point: snapped, normal }
-  }
-  return { point, normal }
+  const pointer = new THREE.Vector2(2 * (e.clientX - rect.left) / rect.width - 1, 1 - 2 * (e.clientY - rect.top) / rect.height)
+  return pickSurface(body, ctx.camera, pointer, step)
 }
 
 export function PartView3D({
@@ -106,6 +90,11 @@ export function PartView3D({
   const mesh = preview?.mesh ?? baseMesh
   const planes = preview?.planes ?? basePlanes
   const ports = preview?.ports ?? basePorts
+  const showHandles = !!allowResize && !portLabels && ports.length > 0
+  const dimensions = useMemo(() => showHandles ? resizeHandles(draft, selectedFeatureId) : [], [draft, selectedFeatureId, showHandles])
+  const avoid = projection ? orbitGrips(dimensions, projection).flatMap(({ grip, x, y }) => [
+    { x: grip.x, y: grip.y, halfWidth: 13 }, { x, y, halfWidth: 68 },
+  ]) : []
   // Preview the real driven geometry. Only pointer-up edits the undo stack.
   function previewSize(next: Draft | null) {
     if (!next) { setPendingResize(null); return true }
@@ -360,7 +349,7 @@ export function PartView3D({
           edit={allowResize} preview={previewSize} unit={unit} snapMm={snapMm} />
       )}
       {visible && projection && ports.length > 0 && <OrbitPorts draft={draft} projection={projection}
-        labels={portLabels} unit={unit} snapMm={snapMm} ports={ports} selectedPort={selectedPort}
+        labels={portLabels} avoid={avoid} unit={unit} snapMm={snapMm} ports={ports} selectedPort={selectedPort}
         edit={allowResize && !preview ? allowResize : undefined} onSelectPort={placing || preview ? undefined : onSelectPort}
         pick={(clientX, clientY, step) => ctxRef.current ? pick(ctxRef.current, { clientX, clientY }, step) : null} />}
     </div>

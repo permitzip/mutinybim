@@ -1,12 +1,34 @@
 'use client'
 
 import { useRef, useState, type PointerEvent } from 'react'
-import { Vector3 } from 'three'
+import { Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three'
 import { Move } from 'lucide-react'
 import { measure, type DisplayUnit } from './canvas-snaps'
 import type { OrbitProjection } from './OrbitHandles'
 import type { Draft } from './draft'
-import { moveConnectorAt, type SurfaceHit } from './quick-model'
+import { moveConnectorAt, type SurfaceHit, type Vec3 } from './quick-model'
+
+export function pickSurface(body: Object3D, camera: PerspectiveCamera, pointer: Vector2, step: number): SurfaceHit | null {
+  const ray = new Raycaster()
+  ray.setFromCamera(pointer, camera)
+  const hit = ray.intersectObject(body, false)[0]
+  if (!hit?.face) return null
+  const n = hit.face.normal
+  const point: Vec3 = [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000]
+  const normal: Vec3 = [n.x, -n.z, n.y]
+  if (step > 0) {
+    // Round only tangent coordinates. A second cast guards against snapping
+    // beyond an edge, into a void or onto a different face behind it.
+    const snap = (axis: 0 | 1 | 2) => Math.abs(normal[axis]) < 1e-6 ? Math.round(point[axis] / step) * step : point[axis]
+    const snapped: Vec3 = [snap(0), snap(1), snap(2)]
+    const scene = new Vector3(snapped[0] / 1000, snapped[2] / 1000, -snapped[1] / 1000)
+    const projected = scene.clone().project(camera)
+    ray.setFromCamera(new Vector2(projected.x, projected.y), camera)
+    const probe = ray.intersectObject(body, false)[0]
+    if (probe?.face && n.dot(probe.face.normal) > 0.99999 && probe.point.distanceTo(scene) < 1e-5) return { point: snapped, normal }
+  }
+  return { point, normal }
+}
 
 interface Port {
   id: string
@@ -18,6 +40,7 @@ interface Props {
   ports: readonly Port[]
   projection: OrbitProjection
   labels: boolean
+  avoid?: readonly { x: number; y: number; halfWidth: number }[]
   unit: DisplayUnit
   snapMm: number
   selectedPort?: string | null
@@ -34,7 +57,7 @@ interface Gesture {
   moved: boolean
 }
 
-export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, selectedPort, onSelectPort, edit, pick }: Props) {
+export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, selectedPort, onSelectPort, edit, pick, avoid }: Props) {
   const gesture = useRef<Gesture | null>(null)
   const suppressClick = useRef(false)
   const [preview, setPreview] = useState<{ id: string; origin: Draft; hit: SurfaceHit | null } | null>(null)
@@ -43,6 +66,32 @@ export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, sel
     const p = new Vector3(x / 1000, z / 1000, -y / 1000).applyMatrix4(projection.matrix)
     return { left: projection.width * (1 + p.x) / 2, top: projection.height * (1 - p.y) / 2, hidden: p.z < -1 || p.z > 1 }
   }
+  // Keep markers reachable over the centre of a face (its resize grip)
+  // and when several services share a projected point. Only the grip moves.
+  const reserved = [...(avoid ?? [])]
+  function spotFor(start: ReturnType<typeof project>) {
+    const clear = (x: number, y: number) => reserved.every(r =>
+      Math.abs(r.x - x) > r.halfWidth + 12 || Math.abs(r.y - y) > 25)
+    let { left, top } = start
+    if (!clear(left, top)) {
+      for (let i = 0; i < 32; i++) {
+        const radius = 32 * (1 + Math.floor(i / 8))
+        const angle = Math.PI * i / 4
+        const x = start.left + radius * Math.cos(angle)
+        const y = start.top + radius * Math.sin(angle)
+        if (x < 13 || x > projection.width - 13 || y < 13 || y > projection.height - 13 || !clear(x, y)) continue
+        left = x
+        top = y
+        break
+      }
+    }
+    reserved.push({ x: left, y: top, halfWidth: 13 })
+    return { left, top }
+  }
+  const positioned = ports.map(port => {
+    const start = project(port.position)
+    return { port, start, marker: spotFor(start) }
+  })
   function clear() {
     gesture.current = null
     setPreview(null)
@@ -58,16 +107,26 @@ export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, sel
     return hit
   }
   return <div className="pointer-events-none absolute inset-0 select-none" data-testid="pe-3d-connections">
-    {ports.map(port => {
-      const start = project(port.position)
+    {positioned.map(({ port, start, marker }) => {
       const dragging = active?.id === port.id
-      const target = dragging && active.hit ? project(active.hit.point) : start
-      const expanded = labels || ports.length <= 3 || selectedPort === port.id || dragging
+      const target = dragging && active.hit ? project(active.hit.point) : marker
+      const shifted = start.left !== target.left || start.top !== target.top
+      const room = (side: number) => {
+        const width = Math.min(176, 14 + port.label.length * 7)
+        const edge = target.left + side * (12 + width)
+        return edge > 0 && edge < projection.width && reserved.every(r =>
+          Math.abs(r.y - target.top) > 25 || (r.x - target.left) * side < 12 ||
+          (r.x - target.left) * side > width + r.halfWidth + 12)
+      }
+      const right = room(1)
+      const left = !right && room(-1)
+      const expanded = ((labels || ports.length <= 3) && (left || right)) || selectedPort === port.id || dragging
       const hint = edit ? 'Drag to another surface or click for details' : 'View details'
       return <div key={port.id} hidden={start.hidden}>
-        {dragging && active.hit && <svg className="absolute inset-0 size-full" aria-hidden>
+        {shifted && <svg className="absolute inset-0 size-full" aria-hidden>
           <line x1={start.left} y1={start.top} x2={target.left} y2={target.top} stroke="currentColor" strokeDasharray="4 3" className="text-teal-700" />
-          <circle cx={start.left} cy={start.top} r={5} className="fill-background stroke-teal-700" />
+          {!avoid?.some(r => Math.hypot(r.x - start.left, r.y - start.top) < 15) &&
+            <circle cx={start.left} cy={start.top} r={4} className="fill-background stroke-teal-700" />}
         </svg>}
         <button type="button" data-testid={'pe-port-' + port.id} title={port.label + ' · ' + hint}
           aria-label={port.label + ' connection'} aria-pressed={selectedPort === port.id}
@@ -113,7 +172,7 @@ export function OrbitPorts({ draft, ports, projection, labels, unit, snapMm, sel
             {edit ? <Move size={13} strokeWidth={2.4} /> : <span className="size-1.5 rounded-full bg-white" />}
           </span>
           <span className={'absolute top-1/2 max-w-44 -translate-y-1/2 truncate rounded bg-background/95 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm ' +
-            (target.left > projection.width - 126 ? 'right-full' : 'left-full') +
+            (left || (!right && target.left > projection.width - 126) ? 'right-full' : 'left-full') +
             (expanded ? '' : ' hidden group-hover/port:block group-focus-visible/port:block')}>
             {port.label}
           </span>
