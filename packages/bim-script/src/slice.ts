@@ -19,6 +19,7 @@ import {
   slabCutKinds,
   snapToLinkedWallFace,
   surfaceBoundPlacement,
+  withoutInternalNotesOnWire,
   withoutPrivateNote,
   type AudienceWithheld,
   type BimElement,
@@ -682,7 +683,7 @@ export function sliceModel(
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
-    ...(undo ? { undo: "history" in undo && !includePrivateNotes ? { actorId: undo.actorId, history: undo.history.map(withoutPrivateNotesIn) } : undo } : {}),
+    ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
   };
 }
 
@@ -691,12 +692,12 @@ function undoTouched(cs: Changeset): string[] {
   return [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? []), ...Object.keys(cs.before ?? {})];
 }
 
-/** A changeset as a slice without internal notes carries it: no `privateNote` in its records or before-images. */
-function withoutPrivateNotesIn(cs: Changeset): Changeset {
-  const before = cs.before
-    ? Object.fromEntries(Object.entries(cs.before).map(([id, el]) => [id, el === null ? null : withoutPrivateNote(el)]))
-    : undefined;
-  return { ...cs, elements: cs.elements.map((el) => withoutPrivateNote(el)), ...(before ? { before } : {}) };
+/** Project one revision at a time so a long history never needs a single large JSON string. */
+function historyForSlice(cs: Changeset, includePrivateNotes: boolean): Changeset {
+  if (includePrivateNotes && !cs.privateNoteOrigin) return cs;
+  const frame = JSON.stringify(cs);
+  const visible = withoutInternalNotesOnWire(frame, includePrivateNotes);
+  return visible === frame ? cs : JSON.parse(visible) as Changeset;
 }
 
 /** The slice as a model the kernel's commands run on. */

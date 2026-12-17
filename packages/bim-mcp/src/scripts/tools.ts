@@ -3904,7 +3904,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       // A raw undo output (#1335) is checked on the history of the session's branch, as its server will decide it.
       const undoStep = undoOfBatch(batch);
       const undo = undoStep ? await readUndoHistory(session, undoStep.revision, head.revision, session.branch?.()?.baseRevision) : undefined;
-      const outputSlice = { ...sliceModel(head, {}, [], features), ...(undo ? { undo } : {}) };
+      const outputSlice = sliceModel(head, {}, [], features, {}, undo ? { undo } : {});
       const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features, ...(undo ? { slice: outputSlice } : {}) }));
       const change = withModelStatePacks(head, () => editsChange(head, output, outputSlice));
       if (head.revision > args.base_revision) {

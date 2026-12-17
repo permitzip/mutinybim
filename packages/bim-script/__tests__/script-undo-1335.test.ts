@@ -122,10 +122,28 @@ describe("script undo of your own saved revision (#1335)", () => {
     const showcase = createShowcaseDemoModel("undo-1335-notes");
     const noted = Object.values(showcase.elements).find((el) => JSON.stringify(el).includes("privateNote"));
     if (!noted) throw new Error("Showcase has no record with an internal note");
-    const withNote: Changeset = { ...history[0]!, elements: [noted], before: { [noted.id]: noted } };
+    const withNote: Changeset = {
+      ...history[0]!,
+      elements: [noted],
+      before: { [noted.id]: noted },
+      privateNoteOrigin: { accountId: "authority-only", ids: [noted.id] },
+      command: commandSchema.parse({
+        type: "batch_edits",
+        label: "Update requirement",
+        commands: [{ type: "set_requirement_state", requirementId: "demo", status: "verified", by: "Pat", privateNote: "internal command details" }],
+      }),
+      authored: [{
+        elementId: noted.id,
+        field: "record",
+        value: JSON.stringify({ publicNote: "public basis", privateNotes: [{ partyId: "firm", text: "internal record details" }] }),
+      }],
+    };
     const stripped = sliceModel(head, { undo: 1 }, [], [], {}, { undo: { actorId: agent.id, history: [withNote] } });
-    expect(JSON.stringify(stripped.undo)).not.toMatch(/privateNote/);
+    expect(JSON.stringify(stripped.undo)).not.toMatch(/privateNote|internal command details|internal record details|authority-only/);
+    expect(JSON.stringify(stripped.undo)).toContain("public basis");
     const allowed = sliceModel(head, { undo: 1 }, [], [], {}, { includePrivateNotes: true, undo: { actorId: agent.id, history: [withNote] } });
-    expect(JSON.stringify(allowed.undo)).toMatch(/privateNote/);
+    expect(JSON.stringify(allowed.undo)).toContain("internal command details");
+    expect(JSON.stringify(allowed.undo)).toContain("internal record details");
+    expect(JSON.stringify(allowed.undo)).not.toMatch(/privateNoteOrigin|authority-only/);
   });
 });
