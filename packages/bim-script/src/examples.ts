@@ -171,6 +171,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
   },
   {
+    name: "ifc-interchange-architecture",
+    title: "Native and IFC interchange witness",
+    builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
+    topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
+  },
+  {
     name: "procurement-only-ledger",
     title: "Procurement-only work and exclusions",
     builds: "Keeps a non-model workshop line in exact budget and date evidence, excluded from design and sheet scope. Reports evidence without creating any model records.",
@@ -442,6 +448,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
     fixture: "showcase",
     topics: ["undo", "delete", "restore", "active group", "active phase", "wall", "showcase"],
+  },
+  {
+    name: "discard-branch-changes",
+    title: "Discard a branch's changes to some elements",
+    builds: "On a branch of Showcase, delete the E-001 review wall, rename its view and add a level, then discard those changes: the wall comes back with its original id, the view takes Main's name and the new level is removed, in one step. Refused on Main and for ids on neither side.",
+    fixture: "showcase",
+    topics: ["discard changes", "discard branch changes", "revert to main", "reset to main", "restore from main", "throw away changes", "branch", "original ids", "showcase"],
   },
   {
     name: "undo-own-revision",

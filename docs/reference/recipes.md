@@ -744,8 +744,9 @@ Create, switch, and propose merges for hosted model branches in dedicated script
 5. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. A person approves every merge; mergeInto never targets Main, which only changes through `branches.proposeMerge`.
 6. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
 7. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
+8. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
 
-Uses: `branches.current`, `branches.list`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.close`, `branches.ownRevisions`, `branches.undo`
+Uses: `branches.current`, `branches.list`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.close`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`
 
 ## Photorealistic rendering, PBR materials & walkthroughs
 

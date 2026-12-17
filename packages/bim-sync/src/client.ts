@@ -12,6 +12,7 @@ import {
   sliceModel,
   type Actor,
   type BranchRef,
+  type BranchBase,
   type Changeset,
   type Command,
   type CommandError,
@@ -28,7 +29,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -788,6 +789,7 @@ export class SyncClient implements SyncAdapter {
       case "state_at_result":
       case "changed_between_result":
       case "undo_history_result":
+      case "branch_base_result":
       case "history_log_result":
       case "coverage_result":
       case "request_refused":
@@ -870,13 +872,25 @@ export class SyncClient implements SyncAdapter {
     this.history = [...this.history, ...added].sort((a, b) => a.revision - b.revision);
   }
 
-  private commandContext(): { history: readonly Changeset[]; actorId: string } {
-    return { history: this.history, actorId: this.actor.id };
+  private commandContext(): { history: readonly Changeset[]; actorId: string; branchBase?: BranchBase } {
+    return { history: this.history, actorId: this.actor.id, ...(this.branchBase ? { branchBase: this.branchBase } : {}) };
   }
 
-  /** What this client decides an undo on (its kept history and actor), so a wrapper predicts it as `submit` does. */
-  undoContext(): { readonly history: readonly Changeset[]; readonly actorId: string } {
+  /** What this client decides an undo or a discard on (its kept history, actor and last branch base read), so a wrapper predicts it as `submit` does. */
+  predictionContext(): { readonly history: readonly Changeset[]; readonly actorId: string; readonly branchBase?: BranchBase } {
     return this.commandContext();
+  }
+
+  private branchBase: BranchBase | null = null;
+
+  /** Keep Main's base the server read for a discard (`branch_base`), so the discard is predicted as the server decides it. */
+  rememberBranchBase(base: BranchBase): void {
+    this.branchBase = base;
+  }
+
+  /** The server answers `branch_base` and decides `discard_branch_changes` (its welcome advertised `branches:discard_changes`). */
+  discardChangesAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_DISCARD_CHANGES_FEATURE);
   }
 
   /** What the server advertised in its welcome (undefined: a server from before round 5). */

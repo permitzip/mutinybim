@@ -2745,6 +2745,46 @@ export default defineScript({
 });
 ```
 
+## Native and IFC interchange witness
+
+One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.
+
+Run it: `npm run example -- ifc-interchange-architecture`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-interchange-architecture.ts`](../../packages/bim-script/examples/ifc-interchange-architecture.ts).
+
+```ts
+/**
+ * Synthetic wall, door and window for independent native/IFC comparison.
+ * All dimensions and site coordinates are authored witness inputs.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["site", "organization"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Authored a synthetic wall, opening and shared coordinate witness for IFC readback." });
+    const level = building.level(ctx, { id: "exchange-level", name: "Synthetic upper storey", elevation: mm(3200) });
+    ctx.edit({ type: "set_true_north", angleDeg: 90 });
+    ctx.edit({ type: "set_survey_point", mode: "relocate_project", shared: { northSouth: 456000, eastWest: 123000, elevation: 7000 } });
+    const wall = building.wall(ctx, {
+      id: "exchange-wall", level, from: { x: mm(300), y: mm(200) }, to: { x: mm(300), y: mm(6200) },
+      thickness: mm(200), height: mm(3000), label: "Synthetic interchange wall", values: { "architecture.is_external": true },
+    });
+    const door = building.door(ctx, {
+      id: "exchange-door", wall, mark: "D-IFC-WITNESS", along: mm(1400), width: mm(900), height: mm(2100), operation: "SINGLE_SWING_RIGHT", external: true,
+    });
+    const window = building.window(ctx, {
+      id: "exchange-window", wall, mark: "W-IFC-WITNESS", along: mm(4100), width: mm(1200), height: mm(1100), sill: mm(800), partitioning: "DOUBLE_PANEL_VERTICAL", external: true,
+    });
+    ctx.edit({ type: "set_element_phases", ids: [wall], phaseCreated: "phase-existing" });
+    ctx.report("Native interchange witness", { level, wall, door, window });
+  },
+});
+```
+
 ## Procurement-only work and exclusions
 
 Keeps a non-model workshop line in exact budget and date evidence, excluded from design and sheet scope. Reports evidence without creating any model records.
@@ -5216,6 +5256,83 @@ export default defineScript({
       effectivePhase: el ? el.phaseCreated ?? "phase-new" : null,
       activeGroup: active?.activeGroupId ?? "grp-general",
       activePhase: active?.activePhaseId ?? "phase-new",
+    });
+  },
+});
+```
+
+## Discard a branch's changes to some elements
+
+On a branch of Showcase, delete the E-001 review wall, rename its view and add a level, then discard those changes: the wall comes back with its original id, the view takes Main's name and the new level is removed, in one step. Refused on Main and for ids on neither side.
+
+Run it: `npm run example -- discard-branch-changes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/discard-branch-changes.ts`](../../packages/bim-script/examples/discard-branch-changes.ts).
+
+```ts
+/**
+ * Discard a branch's changes to some elements: they go back to the parent’s version
+ * at the branch base (#1335).
+ *
+ * Use a disposable Showcase. "inspect" (the default) saves nothing. Run
+ * "branch" to start a branch, then "change" on it: it deletes the review wall
+ * on sheet E-001, renames its view and adds a level. Then "discard": the
+ * preview lists the wall restored with its original id, the view's name
+ * edited back and the new level removed; approving lands one step.
+ * Discarding is refused on Main, for an id on neither side, and for a locked
+ * element. It is the only edit in its script.
+ *
+ * Read-only start: npm run example -- discard-branch-changes --showcase
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+const wall = "group-review-already";
+const view = "view-undo-phase-review";
+const added = "level-discard-demo";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["group-review-already", "view-undo-phase-review", "level-discard-demo", "sheet-e001"] },
+  notes: { publicNote: "Change synthetic Showcase elements on a branch, then discard those changes back to the branch base." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Read the branch and the three elements" },
+        { value: "branch", label: "Start a branch for the exercise" },
+        { value: "change", label: "On the branch: delete the wall, rename its view, add a level" },
+        { value: "discard", label: "Discard the branch's changes to those three elements" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    if (ctx.model.find("sheet-e001")?.kind !== "sheet") {
+      if (step !== "inspect") throw new Error("Use a disposable copy of the Showcase model.");
+      ctx.report("Exercise needs Showcase", "Open a disposable Showcase copy and start with sheet E-001.");
+      return;
+    }
+    if (step === "branch") {
+      branches.create(ctx, { name: "Discard exercise" });
+      ctx.label("Start the discard exercise branch");
+      return;
+    }
+    if (step === "change") {
+      if (!branches.current(ctx)) throw new Error("Run the branch step first: these changes belong on a branch, not Main.");
+      if (ctx.model.find(wall)) ctx.edit({ type: "delete_elements", ids: [wall], policy: "refuse" });
+      ctx.edit({ type: "rename_view", viewId: view, name: "Undo exercise wall (branch option)" });
+      if (!ctx.model.find(added)) ctx.edit({ type: "create_level", levelId: added, name: "Discard exercise level", elevationMm: 30_000 });
+      ctx.label("Branch changes to discard");
+      return;
+    }
+    if (step === "discard") {
+      branches.discardChanges(ctx, { ids: [wall, view, added], reason: "Design reversed: back to the branch base" });
+      ctx.label("Discard the branch's changes to the wall, its view and the level");
+      return;
+    }
+    const viewEl = ctx.model.find(view);
+    ctx.report("Discard exercise", {
+      branch: branches.current(ctx)?.name ?? "Main",
+      wallPresent: ctx.model.find(wall)?.kind === "wall",
+      viewName: viewEl && "name" in viewEl ? viewEl.name : null,
+      addedLevelPresent: ctx.model.find(added) !== undefined,
     });
   },
 });

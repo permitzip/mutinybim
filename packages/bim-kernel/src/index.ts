@@ -346,3 +346,4 @@ export * from "./camera-path";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
+export * from "./discard-branch-changes";
