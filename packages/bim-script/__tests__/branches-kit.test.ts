@@ -313,7 +313,6 @@ describe("bim-script branches kit (#672)", () => {
         "branches.checkout",
         "branches.proposeMerge",
         "branches.rebaseFromMain",
-        "branches.close",
         "Hosted model branching",
       ]),
     );
