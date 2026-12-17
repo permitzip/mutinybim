@@ -282,7 +282,7 @@ describe("explicit column head contact (#984)", () => {
     expect(() => evaluateClashes(sliceAsModel(slice), config, [], slice)).toThrow(/reads.levels/);
 
     // Renaming only the competitor removes it from the edited dependency list.
-    m.ok({ type: "update_level", levelId: "L3", name: "Mezzanine" });
+    const rename = m.ok({ type: "update_level", levelId: "L3", name: "Mezzanine" });
     const after = legacy();
     expect(inspect(after)).toMatchObject(gap);
     const touched = { ...config, scope: "touched" } as const;
@@ -290,6 +290,16 @@ describe("explicit column head contact (#984)", () => {
     expect(evaluateClashes(after, touched, ["L3"], sliceModel(ambiguous, { all: true }))).toEqual(inspect(after));
     expect(evaluateClashes(after, touched, ["L3"], after)).toEqual([]);
     expect(evaluateClashes(after, { ...config, ids: ["L3"] })).toEqual([]);
+
+    // Undo restores the competing storey. Replaying it must select the same joint again.
+    const undo = m.ok({ type: "undo", revision: rename.revision });
+    const restored = legacy();
+    expect(inspect(restored)).toMatchObject([{ subject: "joint/unknown" }]);
+    expect(evaluateClashes(restored, touched, ["L3"], after)).toEqual(inspect(restored));
+    m.ok({ type: "undo", revision: undo.revision });
+    const replayed = legacy();
+    expect(inspect(replayed)).toMatchObject(gap);
+    expect(evaluateClashes(replayed, touched, ["L3"], restored)).toEqual(inspect(replayed));
   });
 
   it("checks openings against the actual web and flange of a steel column", () => {
