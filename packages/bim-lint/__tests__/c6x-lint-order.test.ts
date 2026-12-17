@@ -17,7 +17,7 @@ const ADDED_ROUND_14 = ["duct-rated-crossing", "duct-ceiling-clearance", "struct
 const ADDED_OPPOSED_TAKEOFFS = ["duct-opposed-takeoffs"];
 
 /** Structural's structure-against-structure checks (#1226): unranked, so they run after its footing check, in the order the add-on gives them. */
-const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length"];
+const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"];
 
 /** Plumbing WS-2 (#206) clear-water, backflow taxonomy and code lint rules (IPC 604.8 / 607.3 / 608 / 803.2 / 903.5 / 1003.3, IFGC 402.4 / 408.4 / 501.2). */
 const ADDED_PLUMBING_WS2 = [

@@ -9,7 +9,8 @@ import type { Command } from "@permitzip/bim-kernel";
  * ["structure"] })` reports nothing here: every overlap is a joint and every
  * seat is longer than the larger of clear span / 180 and 3 in. The
  * precast-bearing-check example shows a 1 in. seat and a beam through a
- * column reported.
+ * column reported. A beam end on nothing is a warning under its own rule id
+ * (`struct.beam_end_unsupported`): the S-202 ramp's spandrels show it.
  */
 
 const FT = 304.8;
@@ -94,7 +95,8 @@ export function showcasePrecastBearing(): readonly Command[] {
         { runs: [{ text: "STRUCTURE AGAINST STRUCTURE", bold: true }] },
         { runs: [{ text: "1. MEMBER CLASH (struct.member_clash): BEAMS, COLUMNS AND WALLS OVERLAPPING AWAY FROM A JOINT, AND A BEAM ABOVE ITS SLAB. SEATS, FRAMED ENDS AND THE TOPPING OVER THE TEES ARE JOINTS." }] },
         { runs: [{ text: `2. BEARING (struct.bearing_length): DT-1 AND DT-2 SIT ${SHOWCASE_PRECAST_SEAT_IN}" ON THE IT LEDGES; REQUIRED IS THE LARGER OF CLEAR SPAN/180 (2.5") AND 3" (ACI 318-19 16.2.6.2). IT-1 AND IT-2 SIT 17" ON THE COLUMNS.` }] },
-        { runs: [{ text: "3. RUN checks.clashReport(ctx, { types: [\"structure\"] }) OR THE precast-bearing-check EXAMPLE TO SEE A 1\" SEAT AND A BEAM THROUGH A COLUMN REPORTED." }] },
+        { runs: [{ text: "3. FREE END (struct.beam_end_unsupported): A BEAM END WITH NO SEAT, NO MEMBER IT FRAMES INTO AND NO COLUMN UNDER IT IS A WARNING UNDER ITS OWN RULE, SINCE IT MAY BE A CANTILEVER. THE S-202 RAMP SPANDRELS SP-N AND SP-S SHOW IT." }] },
+        { runs: [{ text: "4. RUN checks.clashReport(ctx, { types: [\"structure\"] }) OR THE precast-bearing-check EXAMPLE TO SEE A 1\" SEAT AND A BEAM THROUGH A COLUMN REPORTED." }] },
       ],
     },
   ];

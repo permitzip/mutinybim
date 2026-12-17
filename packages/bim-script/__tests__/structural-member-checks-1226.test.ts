@@ -4,9 +4,9 @@
  * #1226: the coordination check never measured structure against structure.
  * `clash-hard` starts only from services, so a beam run through a column
  * reported nothing, and no rule measured how far a precast tee sits on its
- * girder's ledge. `struct.member_clash` and `struct.bearing_length` (the
- * Structural add-on) run under `types: ["structure"]`; the member clash also
- * runs under `"hard"`. Joints (a seat, a framed end, a beam over a column's
+ * girder's ledge. `struct.member_clash`, `struct.bearing_length` and
+ * `struct.beam_end_unsupported` (the Structural add-on) run under
+ * `types: ["structure"]`; the member clash also runs under `"hard"`. Joints (a seat, a framed end, a beam over a column's
  * top, a topping over its tees) are read from geometry and stay quiet.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -83,8 +83,11 @@ describe("#1226 structure against structure: the precast bay example", () => {
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
     const rules = report<{ id: string; parameters: string[] }[]>(output, "The rules and their settings");
-    expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length"]);
+    expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
+    expect(rules.map((r) => r.severity)).toEqual(["error", "error", "warning"]);
     expect(rules[1]!.parameters).toEqual(expect.arrayContaining(["min_bearing_in = 3 in", "span_ratio = 180 ratio", "seat_gap_in = 1 in"]));
+    // The free-end rule has no settings of its own: what counts as a seat is set on struct.bearing_length.
+    expect(rules[2]!.parameters).toEqual([]);
   });
 
   it("the reference finds the example and the clash type from a reviewer's words", () => {
@@ -189,18 +192,59 @@ describe("#1226 struct.bearing_length", () => {
     expect(report<number>(output, "configured")).toBe(0);
   });
 
-  it("a beam end on nothing is a warning; one short of the column the load path counts is an error", async () => {
-    const result = await check((ctx, l) => {
-      col(ctx, l, "C-1", 0, 0); col(ctx, l, "C-2", 30, 0);
-      // 18 in. from C-2's centre: 1 in. short of its face, within the load path's bearing reach.
-      building.beam(ctx, { level: l.l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(30 - 1.5), y: ft(0) }, width: inch(16), depth: inch(30), mark: "B-1" });
-      building.beam(ctx, { level: l.l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(0), y: ft(20) }, width: inch(16), depth: inch(30), mark: "B-2" });
-    });
+  const shortAndFree = (ctx: ScriptContext, l: { l1: string; l2: string }) => {
+    col(ctx, l, "C-1", 0, 0); col(ctx, l, "C-2", 30, 0);
+    // 18 in. from C-2's centre: 1 in. short of its face, within the load path's bearing reach.
+    building.beam(ctx, { level: l.l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(30 - 1.5), y: ft(0) }, width: inch(16), depth: inch(30), mark: "B-1" });
+    building.beam(ctx, { level: l.l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(0), y: ft(20) }, width: inch(16), depth: inch(30), mark: "B-2" });
+  };
+
+  it("one short of the column the load path counts is a bearing error; an end on nothing is a warning under its own rule id", async () => {
+    const result = await check(shortAndFree);
     expect(brief(result())).toEqual([
+      "struct.beam_end_unsupported: B-2 bears on nothing at its end: no seat, no member it frames into, no column under it",
       "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it",
-      "struct.bearing_length: B-2 bears on nothing at its end: no seat, no member it frames into, no column under it",
     ]);
-    expect(result().findings?.find((f: Finding) => f.message.startsWith("B-2"))?.severity).toBe("warning");
+    // One severity per rule id: accepting the free end's warning can never hide a bearing error at the same end.
+    const severities = Object.fromEntries((result().findings ?? []).map((f: Finding) => [f.rule, f.severity]));
+    expect(severities).toEqual({ "struct.bearing_length": "error", "struct.beam_end_unsupported": "warning" });
+  });
+
+  it("turning the free-end rule off keeps the bearing errors; the seat settings on struct.bearing_length govern both rules", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+        shortAndFree(ctx, { l1, l2 });
+        checks.configureRules(ctx, { layer: "project", rules: { "struct.beam_end_unsupported": { enabled: false } }, note: "Cantilevers are drawn on purpose here" });
+        ctx.report("off", brief(checks.clashReport(ctx, { types: ["structure"], detail: "full" })));
+        ctx.note({ publicNote: "Cantilevers are drawn on purpose" });
+      },
+    });
+    const { output } = await exec(empty(), script);
+    expect(report<string[]>(output, "off")).toEqual(["struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it"]);
+
+    // A beam 1 1/2 in. over two bearing walls' tops: past the default 1 in. pad gap it bears on nothing at both ends;
+    // once struct.bearing_length allows a 2 in. pad, both rules read the wall tops as its seats.
+    const raised = (gapIn: number | null) => defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+        building.wall(ctx, { level: l1, from: { x: ft(0), y: ft(-10) }, to: { x: ft(0), y: ft(10) }, thickness: inch(8), height: ft(10), id: "wall-w1" });
+        building.wall(ctx, { level: l1, from: { x: ft(20), y: ft(-10) }, to: { x: ft(20), y: ft(10) }, thickness: inch(8), height: ft(10), id: "wall-w2" });
+        building.beam(ctx, { level: l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, width: inch(16), depth: inch(22.5), mark: "B-1" });
+        if (gapIn !== null) checks.configureRules(ctx, { layer: "project", rules: { "struct.bearing_length": { params: { seat_gap_in: gapIn } } }, note: "Thick bearing pads" });
+        ctx.report("found", brief(checks.clashReport(ctx, { types: ["structure"], detail: "full" })));
+        if (gapIn !== null) ctx.note({ publicNote: "Thick bearing pads" });
+      },
+    });
+    expect(report<string[]>((await exec(empty(), raised(null))).output, "found")).toEqual([
+      "struct.beam_end_unsupported: B-1 bears on nothing at its end: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: B-1 bears on nothing at its start: no seat, no member it frames into, no column under it",
+    ]);
+    expect(report<string[]>((await exec(empty(), raised(2))).output, "found")).toEqual([]);
   });
 
   it("a rolled steel filler framed into a girder's web is a connection, not a seat, unless check_steel asks", async () => {

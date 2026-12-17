@@ -1,6 +1,6 @@
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
-import { deepestOverlap, distance, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { deepestOverlap, distance, effectiveRuleParams, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { beamEndColumn } from "./load-path";
 import { sectionById } from "./sections";
 
@@ -17,7 +17,13 @@ import { sectionById } from "./sections";
  *   bearing pad), measured along the member and compared with the larger of
  *   the clear span / 180 and 3 in. (ACI 318-19 §16.2.6.2 and Table 16.2.6.2:
  *   minimum bearing for beams and stemmed members such as double tees); and a
- *   beam end that bears on nothing.
+ *   beam end that stops short of the column the load path counts under it.
+ * - `struct.beam_end_unsupported`: a beam end that bears on nothing (no seat,
+ *   no member it frames into, no column under it). A warning under its own
+ *   id, never the bearing rule's: the end may be a cantilever, and a person
+ *   who accepts that warning must not also hide a later short seat there.
+ *   Both rules read one measurement per beam per check run, made with
+ *   struct.bearing_length's seat settings.
  *
  * Joints are read from geometry, never from names. An overlap is a joint when
  * it reaches one end of either member along that member's axis: a beam seated
@@ -32,6 +38,7 @@ import { sectionById } from "./sections";
 
 export const MEMBER_CLASH_RULE_ID = "struct.member_clash";
 export const BEARING_LENGTH_RULE_ID = "struct.bearing_length";
+export const BEAM_END_UNSUPPORTED_RULE_ID = "struct.beam_end_unsupported";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -233,11 +240,6 @@ function isRolledSteel(el: Extract<BimElement, { kind: "beam" }>): boolean {
   return el.classId === "struct.beam_steel" || sectionById(section) !== null;
 }
 
-interface Seat {
-  readonly supportId: string;
-  readonly lengthMm: number;
-}
-
 /** Ranges of `f` with axis `k` set to [a, b]. */
 function withRange(f: MemberFrame, k: MemberAxis, a: number, b: number): MemberRanges {
   return f.ranges.map((r, i) => (i === k ? [a, b] : r)) as unknown as MemberRanges;
@@ -279,75 +281,150 @@ function gapTo(f: MemberFrame, end: "start" | "end", pieces: readonly Convex[], 
   return best;
 }
 
-function runBearingLength(ctx: RuleContext, el: BimElement): void {
-  if (el.kind !== "beam") return;
+/** What carries one beam end, as both bearing rules read it. */
+type EndSupport =
+  /** Seated on a support's solid under the member's bottom face, this long along the member. */
+  | { readonly kind: "seat"; readonly supportId: string; readonly lengthMm: number }
+  /** Framed into a member that reaches down to its bottom face. */
+  | { readonly kind: "framed" }
+  /** No seat and no framed end, but the load path counts a column under it, this far from it. */
+  | { readonly kind: "column"; readonly columnId: string; readonly gapMm: number }
+  /** Nothing: no seat, no member it frames into, no column. */
+  | { readonly kind: "none" };
+
+interface BeamEnd {
+  readonly end: "start" | "end";
+  readonly support: EndSupport;
+  readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number };
+}
+
+interface BeamEnds {
+  /** The member's length along its axis. */
+  readonly lengthMm: number;
+  readonly ends: readonly [BeamEnd, BeamEnd];
+}
+
+/** What counts as a seat: struct.bearing_length's own settings, so its sibling rule reads each end the same. */
+const SEAT_PARAMS = {
+  seat_gap_in: { type: "number", default: 1, unit: "in", min: 0, max: 6, description: "A support this far below the member's bottom face still counts as its seat (a bearing pad between them)." },
+  end_zone_in: { type: "number", default: 1, unit: "in", min: 0, max: 12, description: "A seat must reach within this distance of the member's end to bear that end." },
+  check_steel: { type: "boolean", default: false, description: "Also measure rolled steel beams (a catalogue section), which normally frame into their supports with connections rather than sit on seats." },
+} as const satisfies NonNullable<RuleDef["params"]>;
+
+const BEARING_PARAMS = {
+  min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members." },
+  span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "The seat must also be at least the clear span divided by this. 0 turns the span test off." },
+  ...SEAT_PARAMS,
+} as const satisfies NonNullable<RuleDef["params"]>;
+
+interface SeatSettings {
+  readonly tolMm: number;
+  readonly seatGapMm: number;
+  readonly endZoneMm: number;
+  readonly checkSteel: boolean;
+}
+
+/** The seat settings in force on struct.bearing_length (defaults, then the firm's, the project's and the session's), whichever rule asks. */
+function seatSettings(ctx: RuleContext): SeatSettings {
+  const p = effectiveRuleParams({ params: SEAT_PARAMS }, ctx.config.rule_overrides?.[BEARING_LENGTH_RULE_ID]?.params);
+  const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  return {
+    tolMm: ctx.config.tolerance_in * MM_PER_IN,
+    seatGapMm: num(p["seat_gap_in"], 1) * MM_PER_IN,
+    endZoneMm: num(p["end_zone_in"], 1) * MM_PER_IN,
+    checkSteel: p["check_steel"] === true,
+  };
+}
+
+/** What carries each end of a beam, measured once per check run however many rules read it. */
+function beamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>): BeamEnds | null {
+  const s = seatSettings(ctx);
+  const cache = ctx.once("struct.beam_ends", () => new Map<string, BeamEnds | null>());
+  const key = `${el.id}|${s.tolMm}|${s.seatGapMm}|${s.endZoneMm}|${s.checkSteel}`;
+  if (cache.has(key)) return cache.get(key) ?? null;
+  const measured = measureBeamEnds(ctx, el, s);
+  cache.set(key, measured);
+  return measured;
+}
+
+function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>, s: SeatSettings): BeamEnds | null {
   const me = memberOf(ctx, el.id);
   const f = me?.frame;
-  if (!me || !f) return;
-  const tolMm = ctx.config.tolerance_in * MM_PER_IN;
-  const minMm = numberParam(ctx, "min_bearing_in", 3) * MM_PER_IN;
-  const ratio = numberParam(ctx, "span_ratio", 180);
-  const seatGapMm = numberParam(ctx, "seat_gap_in", 1) * MM_PER_IN;
-  const endZoneMm = numberParam(ctx, "end_zone_in", 1) * MM_PER_IN;
-  const measureSeats = boolParam(ctx, "check_steel", false) || !isRolledSteel(el);
-  const flagFree = boolParam(ctx, "flag_free_ends", true);
-  const units = unitSystemOf(ctx.model);
-
+  if (!me || !f) return null;
+  const measureSeats = s.checkSteel || !isRolledSteel(el);
   const supports: Member[] = [];
-  for (const near of ctx.obstaclesNear(growAabb(me.body.box, seatGapMm + tolMm))) {
+  for (const near of ctx.obstaclesNear(growAabb(me.body.box, s.seatGapMm + s.tolMm))) {
     const id = near.elementId;
     if (!id || id === el.id || !comparable(me.body, near)) continue;
     const m = memberOf(ctx, id);
     if (m && m.kind !== "slab") supports.push(m);
   }
   const [lo0, hi0] = f.ranges[0];
-  const ends = (["start", "end"] as const).map((end) => {
-    let seat: Seat | null = null;
+  const level = ctx.levelNameOf(el);
+  const endOf = (end: "start" | "end"): BeamEnd => {
+    const mark = framePoint(f, end === "start" ? lo0 : hi0, (f.ranges[1][0] + f.ranges[1][1]) / 2, f.ranges[2][0]);
+    const at = { level, x_ft: ft(mark.x), y_ft: ft(mark.y), z_ft: ft(mark.z) };
+    let seat: { supportId: string; lengthMm: number } | null = null;
     if (measureSeats) {
-      for (const s of supports) {
-        const length = seatAt(f, end, s, seatGapMm, endZoneMm);
-        if (length !== null && (!seat || length > seat.lengthMm)) seat = { supportId: s.id, lengthMm: length };
+      for (const support of supports) {
+        const length = seatAt(f, end, support, s.seatGapMm, s.endZoneMm);
+        if (length !== null && (!seat || length > seat.lengthMm)) seat = { supportId: support.id, lengthMm: length };
       }
     }
-    const framed = seat ? null : supports.find((s) => framedInto(f, end, s, tolMm, endZoneMm)) ?? null;
-    return { end, seat, framed };
-  });
-  const clearSpan = Math.max(0, hi0 - lo0 - (ends[0]!.seat?.lengthMm ?? 0) - (ends[1]!.seat?.lengthMm ?? 0));
+    if (seat) return { end, at, support: { kind: "seat", ...seat } };
+    if (supports.some((support) => framedInto(f, end, support, s.tolMm, s.endZoneMm))) return { end, at, support: { kind: "framed" } };
+    const column = beamEndColumn(ctx.model, el.id, end);
+    if (!column) return { end, at, support: { kind: "none" } };
+    const columnMember = memberOf(ctx, column.id);
+    return { end, at, support: { kind: "column", columnId: column.id, gapMm: columnMember ? gapTo(f, end, columnMember.pieces, s.endZoneMm) : 0 } };
+  };
+  return { lengthMm: hi0 - lo0, ends: [endOf("start"), endOf("end")] };
+}
+
+function runBearingLength(ctx: RuleContext, el: BimElement): void {
+  if (el.kind !== "beam") return;
+  const measured = beamEnds(ctx, el);
+  if (!measured) return;
+  const { tolMm } = seatSettings(ctx);
+  const minMm = numberParam(ctx, "min_bearing_in", 3) * MM_PER_IN;
+  const ratio = numberParam(ctx, "span_ratio", 180);
+  const units = unitSystemOf(ctx.model);
+  const seatOf = (e: BeamEnd) => (e.support.kind === "seat" ? e.support.lengthMm : 0);
+  const clearSpan = Math.max(0, measured.lengthMm - seatOf(measured.ends[0]) - seatOf(measured.ends[1]));
   const required = Math.max(minMm, ratio > 0 ? clearSpan / ratio : 0);
   const name = nameOf(ctx, el.id);
-  const level = ctx.levelNameOf(el);
-  for (const { end, seat, framed } of ends) {
-    const station = end === "start" ? lo0 : hi0;
-    const mark = framePoint(f, station, (f.ranges[1][0] + f.ranges[1][1]) / 2, f.ranges[2][0]);
-    const at = { level, x_ft: ft(mark.x), y_ft: ft(mark.y), z_ft: ft(mark.z) };
-    if (seat) {
-      if (seat.lengthMm >= required - EPS_MM) continue;
-      const short = lengthText(required - seat.lengthMm, units, { round: "up" });
+  for (const { end, support, at } of measured.ends) {
+    if (support.kind === "seat") {
+      if (support.lengthMm >= required - EPS_MM) continue;
+      const short = lengthText(required - support.lengthMm, units, { round: "up" });
       ctx.emit({
-        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, seat.supportId], at, subject: end,
-        message: clip(`${name} bears ${depthText(seat.lengthMm, units)} on ${nameOf(ctx, seat.supportId)} at its ${end}; it needs ${depthText(required, units, "up")} (clear span/${ratio}, at least ${depthText(minMm, units)})`),
+        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: end,
+        message: clip(`${name} bears ${depthText(support.lengthMm, units)} on ${nameOf(ctx, support.supportId)} at its ${end}; it needs ${depthText(required, units, "up")} (clear span/${ratio}, at least ${depthText(minMm, units)})`),
         fix: { tool: "bim_run_script", hint: clip(`lengthen ${name} or widen its seat by at least ${short}`, 120) },
       });
       continue;
     }
-    if (framed) continue;
-    const column = beamEndColumn(ctx.model, el.id, end);
-    const columnMember = column ? memberOf(ctx, column.id) : null;
-    if (column) {
-      const gap = columnMember ? gapTo(f, end, columnMember.pieces, endZoneMm) : 0;
-      if (gap <= tolMm) continue;
-      ctx.emit({
-        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, column.id], at, subject: end,
-        message: clip(`${name} stops ${depthText(gap, units)} short of ${nameOf(ctx, column.id)} at its ${end}: the load path counts it, but nothing carries it`),
-        fix: { tool: "bim_run_script", hint: clip(`extend ${name} onto ${nameOf(ctx, column.id)}, or add a corbel or seat under it`, 120) },
-      });
-      continue;
-    }
-    if (!flagFree) continue;
+    // An end on nothing at all is struct.beam_end_unsupported's warning, under its own id.
+    if (support.kind !== "column" || support.gapMm <= tolMm) continue;
     ctx.emit({
-      rule: BEARING_LENGTH_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
+      rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.columnId], at, subject: end,
+      message: clip(`${name} stops ${depthText(support.gapMm, units)} short of ${nameOf(ctx, support.columnId)} at its ${end}: the load path counts it, but nothing carries it`),
+      fix: { tool: "bim_run_script", hint: clip(`extend ${name} onto ${nameOf(ctx, support.columnId)}, or add a corbel or seat under it`, 120) },
+    });
+  }
+}
+
+function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
+  if (el.kind !== "beam") return;
+  const measured = beamEnds(ctx, el);
+  if (!measured) return;
+  const name = nameOf(ctx, el.id);
+  for (const { end, support, at } of measured.ends) {
+    if (support.kind !== "none") continue;
+    ctx.emit({
+      rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
       message: clip(`${name} bears on nothing at its ${end}: no seat, no member it frames into, no column under it`),
-      fix: { tool: "bim_run_script", hint: clip(`seat ${name} on a column, beam ledge, corbel or wall, or mark it as a cantilever`, 120) },
+      fix: { tool: "bim_run_script", hint: clip(`seat ${name} on a column, beam ledge, corbel or wall; accept this warning if it is a cantilever`, 120) },
     });
   }
 }
@@ -387,19 +464,28 @@ export function bearingLengthRule(pack: string): RuleDef {
     pack,
     coordinationGroup: "structure",
     severity: "error",
-    title: "Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or bearing on nothing",
+    title: "Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it",
     scope: "element",
     kinds: ["beam"],
-    params: {
-      min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members." },
-      span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "The seat must also be at least the clear span divided by this. 0 turns the span test off." },
-      seat_gap_in: { type: "number", default: 1, unit: "in", min: 0, max: 6, description: "A support this far below the member's bottom face still counts as its seat (a bearing pad between them)." },
-      end_zone_in: { type: "number", default: 1, unit: "in", min: 0, max: 12, description: "A seat must reach within this distance of the member's end to bear that end." },
-      check_steel: { type: "boolean", default: false, description: "Also measure rolled steel beams (a catalogue section), which normally frame into their supports with connections rather than sit on seats." },
-      flag_free_ends: { type: "boolean", default: true, description: "Report a beam end with no seat, no member it frames into and no column the load path finds under it." },
-    },
+    params: BEARING_PARAMS,
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };
 }
 
+/** A beam end with no seat, no member it frames into and no column: a warning under its own id, since it may be a cantilever. */
+export function beamEndUnsupportedRule(pack: string): RuleDef {
+  return {
+    id: BEAM_END_UNSUPPORTED_RULE_ID,
+    version: 1,
+    pack,
+    coordinationGroup: "structure",
+    severity: "warning",
+    title: "Beam end bearing on nothing: no seat, no member it frames into and no column the load path finds under it (it may be a cantilever)",
+    scope: "element",
+    kinds: ["beam"],
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Turn this rule off to stop reporting free ends.`,
+    partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
+    run: runBeamEndUnsupported,
+  };
+}
