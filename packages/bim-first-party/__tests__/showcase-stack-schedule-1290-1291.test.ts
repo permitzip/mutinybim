@@ -45,6 +45,7 @@ describe("Showcase G-026: stack schedule over building stories, DFU once per sta
     // A stack drawn in several pieces: its row's DFU is the stack's, not a multiple of it.
     const sanitary = printed.rows.find((r) => r[0] === "Sanitary" && r[col("level_range")] === "Level 1");
     expect(sanitary?.[col("dfu")]).toBe("17.0 DFU");
-    expect(set.totals?.get("dfu")?.value).toBe(19);
+    // 19 DFU on the campus stacks, plus P-111's three vent header demo stacks at 8 DFU each (#1288).
+    expect(set.totals?.get("dfu")?.value).toBe(43);
   });
 });
