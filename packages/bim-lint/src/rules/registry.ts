@@ -127,6 +127,10 @@ export interface RuleDef {
    * about an element outside it and the engine doesn't call it there.
    */
   readonly pairsOnly?: boolean;
+  /** Obstacles whose edits must also recheck nearby pair subjects, even when
+   * the obstacle runs pair rules itself. Supply the maximum search distance
+   * beyond the normal clash tolerance, in millimetres. */
+  readonly pairObstacles?: { readonly kinds: readonly LintElementKind[]; readonly paddingMm?: number };
   /**
    * Where the rule runs among the others, lower first (built-in groups are
    * 100–1200 in steps of 100). A rule without one runs after every ranked

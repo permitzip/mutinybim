@@ -228,6 +228,18 @@ export class LintEngine {
     return [...out];
   }
 
+  /** Both roles can belong to one kind. Resolve once per edit from the active rules. */
+  pairObstacleScope(): { kinds: ReadonlySet<string>; paddingMm: number } {
+    const kinds = new Set<string>();
+    let paddingMm = 0;
+    for (const rule of this.rules) {
+      if (!rule.pairsOnly || !rule.pairObstacles) continue;
+      for (const kind of rule.pairObstacles.kinds) kinds.add(kind);
+      paddingMm = Math.max(paddingMm, rule.pairObstacles.paddingMm ?? 0);
+    }
+    return { kinds, paddingMm };
+  }
+
   /** True when any registered `pairsOnly` rule targets `kind` directly. */
   isPairSpeakerKind(kind: string): boolean {
     for (const r of this.rules) {
