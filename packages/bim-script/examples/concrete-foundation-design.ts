@@ -36,7 +36,8 @@ export default defineScript({
       const r = ctx.calc({ calc, inputs });
       if (!r.ok) throw new Error(r.reason);
       const v = (key: string) => r.run.values.find((x) => x.key === key);
-      const errors = r.run.issues.filter((i) => i.severity === "error").map((i) => i.message);
+      const issues = r.run.issues as readonly { severity: string; message: string }[];
+      const errors = issues.filter((i) => i.severity === "error").map((i) => i.message);
       return {
         mark: String(inputs.mark),
         passes: v("passes")?.value === true,
