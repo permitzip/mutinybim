@@ -1,7 +1,7 @@
 import {
-  MATERIAL_ID_KEY, activeClassRegistry, classSolidsOf, clipPolygonToPieces, decomposePolygonConvex,
-  distance, dot, elementsOfKind, hostVoidsOf, isParallel, levelOf, materialOf, perp, rectangularBeamPrism,
-  scale, signedPolygonArea, sub, tiltedZ, unit, type BimElement, type ElementKindItem, type Vec2,
+  MATERIAL_ID_KEY, activeClassRegistry, classSolidsFace, clipPolygonToPieces, decomposePolygonConvex,
+  distance, dot, elementsOfKind, hostVoidsOf, isParallel, levelOf, materialOf, measureElement, perp, rectangularBeamPrism,
+  scale, signedPolygonArea, statedBeamDimensions, sub, tiltedZ, unit, type BimElement, type ElementKindItem, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, elementShape, loftConvex, penetration } from "@permitzip/bim-lint";
 import { asRoof, roofFacets } from "./kinds";
@@ -28,15 +28,26 @@ function rafter(elements: Elements, id: unknown) {
   const beam = typeof id === "string" && elements[id];
   if (!beam || beam.kind !== "beam" || beam.placement?.kind !== "line") return null;
   const p = beam.placement, level = elements[p.levelId];
-  if (level?.kind !== "level" || p.rollDeg || p.lateral !== "center" || (beam.typeId && !elements[beam.typeId])) return null;
+  if (level?.kind !== "level" || p.rollDeg || p.lateral !== "center") return null;
+  if (beam.typeId !== undefined) {
+    const type = elements[beam.typeId];
+    if (type?.kind !== "element_type" || (type.forKinds && (!Array.isArray(type.forKinds) || !type.forKinds.includes("beam")))) return null;
+  }
   const ctx = { elements, floorMm: level.elevationMm };
+  // Read the provider directly so an explicitly withheld body ([]) cannot
+  // turn into a drawing rectangle. Older providers can draw placeholder
+  // profiles even when their section measure cannot establish a volume.
+  const parts = classSolidsFace(beam, elements, activeClassRegistry())?.(beam, ctx);
+  if (parts) {
+    if (parts.length !== 1 || parts[0]?.shape.form !== "prisms") return null;
+    const measured = measureElement(elements, beam);
+    if (measured?.rule.measures.some(m => m.key === "qto.volume") && !((measured.values["qto.volume"] ?? 0) > 0)) return null;
+  } else if (!statedBeamDimensions(elements, beam)) return null;
   const plain = rectangularBeamPrism(beam, ctx);
   if (!plain) return null;
   // A class may supply a built-up section. Only accept straight, centred
   // strips with the same slope, spanning the whole beam like the plain body.
-  const parts = classSolidsOf(beam, ctx, activeClassRegistry());
   const shape = parts?.[0]?.shape;
-  if (parts && (parts.length !== 1 || shape?.form !== "prisms")) return null;
   const strips = shape?.form === "prisms" ? shape.blocks : [plain];
   const axis = unit(sub(beam.end, beam.start));
   let halfWidth = 0, z0 = Infinity, z1 = -Infinity;
@@ -85,7 +96,7 @@ function fit(elements: Elements, levelId: string, outline: readonly Vec2[], valu
   if (typeof thickness !== "number" || !Number.isFinite(thickness) || thickness <= 0) return "Insulation thickness must be positive.";
 
   const a = rafter(elements, values["architecture.rafter_a"]), b = rafter(elements, values["architecture.rafter_b"]);
-  if (!a || !b || a.beam.id === b.beam.id || !isParallel(a.axis, b.axis)) return "Choose two distinct parallel rafters with straight, centred beam sections.";
+  if (!a || !b || a.beam.id === b.beam.id || !isParallel(a.axis, b.axis)) return "Choose two distinct parallel rafters with known dimensions and straight, centred beam sections.";
   const delta = sub(b.beam.start, a.beam.start);
   const across = scale(perp(a.axis), Math.sign(dot(delta, perp(a.axis))));
   const width = dot(delta, across) - a.halfWidth - b.halfWidth;

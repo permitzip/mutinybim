@@ -11,7 +11,7 @@ import { building, defineScript, runScript, sliceModel, units, type ScriptContex
 
 installFirstPartyAddOns();
 const { mm } = units;
-const edge = (y: number, x = 0) => [{ x: mm(x), y: mm(y) }, { x: mm(600), y: mm(y) }] as const;
+const edge = (y: number, x = 0, endX = 600) => [{ x: mm(x), y: mm(y) }, { x: mm(endX), y: mm(y) }] as const;
 const bay = {
   id: "field", roof: "roof", rafters: ["a", "b"], startEdge: edge(400), endEdge: edge(2000),
   thickness: mm(160), material: "architecture.batt_insulation",
@@ -152,6 +152,34 @@ it("rejects inconsistent framing and a third intersecting beam, allowing a separ
   await expect(preview(m, add, { levels: true, ids: ["roof", "a", "b"] })).rejects.toThrow(/reads.kinds/);
   await expect(preview(m, add)).rejects.toThrow(/obstruction/);
   expect(m.refused(batch)).toMatch(/obstruction/);
+  expect(canonicalJson(m.head)).toBe(before);
+});
+
+it.each([
+  ["unstated width and depth", 60, false],
+  ["unknown catalogue section", 35, true],
+] as const)("refuses display-only rafters with %s in preview and at apply", async (_case, inset, steel) => {
+  const m = fixture();
+  const add = (ctx: ScriptContext) => { building.rafterInsulation(ctx, {
+    ...bay, startEdge: edge(400, inset, 600 - inset), endEdge: edge(2000, inset, 600 - inset),
+  }); };
+  // Match the display placeholder exactly. A size that was actually specified is valid.
+  for (const id of bay.rafters) {
+    const el = element(m.head, id);
+    if (el.kind !== "beam") throw new Error("Missing rafter");
+    m.head = { ...m.head, elements: { ...m.head.elements, [id]: { ...el, widthMm: steel ? 150 : 200, depthMm: 400 } } };
+  }
+  const batch = await preview(m, add);
+  for (const id of bay.rafters) {
+    const el = element(m.head, id);
+    if (el.kind !== "beam") throw new Error("Missing rafter");
+    const { widthMm: _w, depthMm: _d, ...unsized } = el;
+    const next = steel ? { ...unsized, classId: "struct.beam_steel", sectionName: "UNKNOWN" } : unsized;
+    m.head = { ...m.head, elements: { ...m.head.elements, [id]: next } };
+  }
+  const before = canonicalJson(m.head);
+  await expect(preview(m, add)).rejects.toThrow(/rafter/i);
+  expect(m.refused(batch)).toMatch(/rafter/i);
   expect(canonicalJson(m.head)).toBe(before);
 });
 
