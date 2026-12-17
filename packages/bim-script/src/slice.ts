@@ -4,6 +4,7 @@ import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
   audienceWithheld as withheldFor,
+  DEFAULT_PHASE_ID,
   elementLevel,
   extractLinkedOpenings,
   extractLinkedSpaces,
@@ -600,12 +601,26 @@ export function sliceModel(
       elements[el.id] = el;
     }
   }
+  // Never mistake a custom phase for New construction in a partial read.
+  // Use the existing dependency walk to carry the selected elements' phase
+  // records (and any reordered default), without unrelated organization data.
+  const addPhase = (id: string) => {
+    const phase = model.elements[id];
+    if (phase?.kind === "organization" && !phase.deleted && phase.entry.type === "phase") elements[id] = phase;
+  };
+  const addPhases = (el: BimElement) => {
+    if (whole || (el.phaseCreated === undefined && el.phaseDemolished === undefined)) return;
+    if (el.phaseCreated !== undefined) addPhase(el.phaseCreated);
+    if (el.phaseDemolished !== undefined) addPhase(el.phaseDemolished);
+    addPhase(DEFAULT_PHASE_ID);
+  };
   // Hydrate elements referenced by `Reliance` on any governed record already in the slice so
   // `documents.recordValidity()` and `documents.unifiedStorybook()` never report false "was removed"
   // staleness merely because a script omitted `"slab"` or `"part"` from `reads.kinds`.
   const MAX_RELIANCE_HYDRATE = 250;
   let hydratedReliance = 0;
   for (const el of Object.values(elements)) {
+    addPhases(el);
     const rel = relianceOfRecord(el);
     if (!rel) continue;
     for (const fact of rel.facts) {
@@ -614,6 +629,7 @@ export function sliceModel(
       const target = model.elements[fact.id];
       if (target) {
         elements[target.id] = target;
+        addPhases(target);
         hydratedReliance += 1;
       }
     }
