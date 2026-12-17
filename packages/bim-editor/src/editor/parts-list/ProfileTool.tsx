@@ -279,7 +279,7 @@ export function ProfileTool({ def, snapMm, onAdd, onClose }: Props) {
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="min-h-0 flex-1">
-          <ProfilePlan key={step} scene={scene} draft={draft} snapMm={snapMm} edit={change} focusSize={axis => (axis === 'x' ? xSize : ySize).current?.focus()} />
+          <ProfilePlan scene={scene} draft={draft} snapMm={snapMm} edit={change} focusSize={axis => (axis === 'x' ? xSize : ySize).current?.focus()} />
         </div>
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 text-muted-foreground">
           <span>{hint}</span>
