@@ -1,8 +1,8 @@
 'use client'
 
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Box, Check, Ellipsis, FileStack, Layers, Maximize2, Minimize2, Move, PanelsTopLeft, PencilRuler, Settings2, SlidersHorizontal, Wrench, type LucideIcon } from 'lucide-react'
-import { MutinyIcon, MutinyWordmark, ScrollStrip, useStudioAppearance, useMutinyTheme } from '@permitzip/bim-ui'
+import { Box, Boxes, Check, Ellipsis, FileStack, Layers, Maximize2, Minimize2, Move, PanelsTopLeft, PencilRuler, Settings2, SlidersHorizontal, Wrench, type LucideIcon } from 'lucide-react'
+import { MutinyIcon, ScrollStrip, useStudioAppearance, useMutinyTheme } from '@permitzip/bim-ui'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu'
@@ -23,13 +23,8 @@ function Masthead() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" className="h-11 gap-2 px-2" aria-label="About MutinyBIM">
-          {brand.logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- crop only the wordmark off the same illustration at header size
-            <img src={brand.logoUrl} alt="" className="h-10 w-14 rounded-md object-cover object-[center_18%] max-sm:size-9" />
-          ) : <MutinyIcon className="size-8" />}
-          <MutinyWordmark className="hidden h-4! w-[98px]! lg:block" />
-          <span className="hidden text-xs font-bold tracking-wider text-(--mutiny-accent) lg:inline">BIM</span>
+        <Button variant="ghost" className="size-10 p-1" aria-label="About MutinyBIM">
+          <MutinyIcon className="size-7" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 overflow-hidden p-0">
@@ -54,7 +49,7 @@ export function ProjectBar({ children, status, actions }: { children: ReactNode;
   const [expanded, setExpanded] = useState(false)
   return (
     <div className="dark flex min-w-0 shrink-0 items-start bg-(--mutiny-panel) text-(--mutiny-text)" style={studio?.headerVars}>
-      <div className="flex h-12 items-center border-r px-1"><Masthead /></div>
+      <div className="flex h-12 w-16 shrink-0 items-center justify-center border-r max-sm:w-12"><Masthead /></div>
       <div className="min-w-0 flex-1">{children}</div>
       <div className="flex h-12 max-w-[36%] items-center gap-1 px-1 max-sm:max-w-none">
         <div id={actionId} className={cn(
@@ -84,7 +79,7 @@ interface Tools {
 const modeClass = 'h-14 w-full flex-col gap-1.5 rounded-lg px-0.5 text-[10px] font-medium text-(--mutiny-muted) hover:bg-(--mutiny-subtle) hover:text-(--mutiny-text) aria-pressed:bg-(--mutiny-accent) aria-pressed:text-(--mutiny-accent-foreground)'
 
 /** All jobs are derived from the registered tabs, including transient selections and add-ons. */
-export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, quick }: Tools) {
+export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, quick, openLibrary }: Tools & { openLibrary: () => void }) {
   const studio = useStudioAppearance()
   const workspace = useWorkspace()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -96,6 +91,7 @@ export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, qui
   }, [value])
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (active.current?.closest('[inert]')) return
       if (event.defaultPrevented || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select, [role=dialog]'))) return
       event.preventDefault()
@@ -121,6 +117,10 @@ export const ToolDock = memo(function ToolDock({ tabs, value, onValueChange, qui
             </TooltipHint>
           )
         })}
+        <Button variant="ghost" className={modeClass} aria-label="Part library" title="Browse part library" onClick={openLibrary}>
+          <Boxes className="size-5" />
+          <span className="max-sm:hidden">Parts</span>
+        </Button>
         {trades.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

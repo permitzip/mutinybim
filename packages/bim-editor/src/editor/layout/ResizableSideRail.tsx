@@ -1,7 +1,7 @@
 'use client'
 
 import { createPortal } from 'react-dom'
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PanelsTopLeft, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@permitzip/bim-ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
@@ -61,6 +61,7 @@ interface Props {
  * through the layout prefs, never browser storage.
  */
 export function ResizableSideRail({ side, surface, title, defaultWidthPx, defaultCollapsed, hasSelection, shortcut, className, bodyClassName, testId, onWidthChange, expandNonce, keepMounted, ref, children }: Props) {
+  const railId = useId()
   const prefs = useLayoutPrefs()
   const workspace = useWorkspace()
   const focused = workspace?.focused
@@ -148,6 +149,7 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, defaul
           className={cn('text-(--mutiny-muted) hover:text-(--mutiny-text)', collapsed && !inspector && !browser && 'h-full w-full flex-col justify-start gap-3 rounded-none py-3', collapsed && hasSelection && 'bg-(--mutiny-accent-subtle) text-(--mutiny-text)')}
           aria-label={action}
           aria-expanded={!collapsed}
+          aria-controls={railId}
           aria-keyshortcuts={resolvedShortcut ?? undefined}
           data-testid={`side-rail-${collapsed ? 'show' : 'collapse'}-${surface}`}
           onClick={() => setCollapsed(!collapsed)}
@@ -165,6 +167,7 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, defaul
   return (
     <aside
       ref={panel}
+      id={railId}
       className={cn('relative flex min-h-0 shrink-0 flex-col bg-(--mutiny-surface)', className, drawer && 'absolute inset-y-0 z-40 shadow-xl', drawer && (side === 'left' ? 'left-12 sm:left-16' : 'right-0'), (focused || inspector || (browser && collapsed)) && 'hidden')}
       style={{ width: shown }}
       aria-label={title}

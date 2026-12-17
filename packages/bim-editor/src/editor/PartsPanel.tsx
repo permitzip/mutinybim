@@ -29,6 +29,7 @@ interface Props {
   onAddLevel: (name: string, elevationMm: number) => string | null
   onStop: () => void
   /** Open the part editor on a blank part. Absent when this person can't change the model. */
+  onBrowse?: () => void
   onNewPart?: () => void
   /** Open the part editor on a modeled part type. */
   onEditPart?: (entry: CatalogEntry) => void
@@ -39,7 +40,7 @@ interface Props {
 }
 
 /** Left panel while the Place part tool is on: pick a type (any discipline), a level and a height, then click in the view. */
-export function PartsPanel({ catalog, levels, selectedTypeId, onSelectType, levelId, onLevel, heightFt, onHeight, onAddLevel, onStop, onNewPart, onEditPart, onUseArchitectLevels, firmLibrary }: Props) {
+export function PartsPanel({ catalog, levels, selectedTypeId, onSelectType, levelId, onLevel, heightFt, onHeight, onAddLevel, onStop, onBrowse, onNewPart, onEditPart, onUseArchitectLevels, firmLibrary }: Props) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const categories = useMemo(() => {
@@ -65,6 +66,7 @@ export function PartsPanel({ catalog, levels, selectedTypeId, onSelectType, leve
           </Button>
         </div>
       </div>
+      {onBrowse && <Button variant="outline" size="sm" onClick={onBrowse}><Search />Browse full library</Button>}
       {levels.length === 0 ? (
         <AddLevel onAddLevel={onAddLevel} onUseArchitectLevels={onUseArchitectLevels} />
       ) : (

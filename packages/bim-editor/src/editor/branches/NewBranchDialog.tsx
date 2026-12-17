@@ -34,6 +34,8 @@ export interface NewBranchDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   /** Versions to start from ("Now" first); null while they load. */
   readonly versions: readonly VersionEntry[] | null;
+  readonly versionError?: string;
+  readonly retryVersions?: () => void;
   /** Preselected version key (from Versions › New branch from this version). */
   readonly fromKey?: string;
   /** Starts the branch; throws an Error with words to show when refused. */
@@ -48,6 +50,8 @@ export function NewBranchDialog({
   open,
   onOpenChange,
   versions,
+  versionError,
+  retryVersions,
   fromKey,
   onCreate,
 }: NewBranchDialogProps) {
@@ -66,6 +70,8 @@ export function NewBranchDialog({
           <NewBranchForm
             key={fromKey ?? "now"}
             versions={versions}
+            versionError={versionError}
+            retryVersions={retryVersions}
             fromKey={fromKey}
             onCreate={onCreate}
             onDone={() => onOpenChange(false)}
@@ -78,10 +84,12 @@ export function NewBranchDialog({
 
 function NewBranchForm({
   versions,
+  versionError,
+  retryVersions,
   fromKey,
   onCreate,
   onDone,
-}: Pick<NewBranchDialogProps, "versions" | "fromKey" | "onCreate"> & {
+}: Pick<NewBranchDialogProps, "versions" | "versionError" | "retryVersions" | "fromKey" | "onCreate"> & {
   readonly onDone: () => void;
 }) {
   const [name, setName] = useState("");
@@ -94,8 +102,8 @@ function NewBranchForm({
   const blocked =
     trimmed.length === 0
       ? "Give the branch a name."
-      : versions === null
-        ? "Versions are still loading."
+      : from !== "now" && !picked
+        ? versionError ?? (versions === null ? "Versions are still loading." : "Choose an available version.")
         : null;
 
   async function submit() {
@@ -146,7 +154,15 @@ function NewBranchForm({
               role="status"
               className="flex items-center gap-2 text-sm text-muted-foreground"
             >
-              <Spinner aria-hidden /> Loading versions…
+              {from === "now" && <strong>Now</strong>}
+              {versionError ? (
+                <>
+                  <span>{versionError}</span>
+                  {retryVersions && <Button type="button" size="sm" variant="outline" onClick={retryVersions}>Retry</Button>}
+                </>
+              ) : (
+                <><Spinner aria-hidden /> Loading saved versions…</>
+              )}
             </div>
           ) : (
             <Select value={from} onValueChange={setFrom}>
@@ -164,6 +180,7 @@ function NewBranchForm({
               </SelectContent>
             </Select>
           )}
+          {from !== "now" && versions && !picked && <FieldError>That version is unavailable. Choose a different starting point.</FieldError>}
           {picked ? <FieldDescription>{picked.detail}</FieldDescription> : null}
         </Field>
         {error ? <FieldError>{error}</FieldError> : null}

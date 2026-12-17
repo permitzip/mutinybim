@@ -71,6 +71,7 @@ import { branchIdFromHref, withBranch } from '../contracts/building-model/branch
 import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
+const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').then((m) => m.ModelSchedulePane), { ssr: false })
 const ChecklistPane = dynamic(() => import('./checklist/ChecklistPane').then((m) => m.ChecklistPane), { ssr: false })
@@ -685,7 +686,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Bumped by the ribbon's Edit type, so the part's properties open the type editor. */
   const [editTypeRequest, setEditTypeRequest] = useState(0)
   /** The part editor; `spot`: Model in place, whose first save also places the part there. */
+  const [libraryOpen, setLibraryOpen] = useState(false)
   const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; spot?: InPlaceSpot | null } | null>(null)
+  const partPage = libraryOpen || partEditor !== null
   const editProjectPart = (definition: PartTypeDefinition) => setPartEditor({
     definition, projectDefinition: sessionRef.current?.partFamilyForEditing(definition) ?? definition,
   })
@@ -956,9 +959,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     (index === null || index.views.some((v) => v.id === openViewId))
   const awaitingInitialViewRestore = awaitingSavedRestore || awaitingTreeViewOpen
   useEffect(() => {
-    const paused = showDrawing || scheduleGridOpen
-    const is2d = paused || open.kind === 'hub'
-    viewer?.setPaused(paused)
+    // The hub and part workspace also cover the project renderer completely.
+    const is2d = showDrawing || scheduleGridOpen || open.kind === 'hub'
+    viewer?.setPaused(is2d || partPage)
     const session = sessionRef.current
     if (!session) return
     session.set2dDrawingActive(is2d)
@@ -978,7 +981,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       })
     }, suspendDelayMs)
     return () => clearTimeout(timer)
-  }, [viewer, showDrawing, scheduleGridOpen, open.kind, awaitingInitialViewRestore])
+  }, [viewer, showDrawing, scheduleGridOpen, open.kind, awaitingInitialViewRestore, partPage])
 
   // Live heap-pressure watchdog: on Chromium browsers exposing performance.memory, proactively prune
   // cached 2D backgrounds and suspend idle 3D references before the renderer hits Chrome's OOM ceiling.
@@ -2403,13 +2406,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [arbiter])
 
   const levels = useMemo(() => (live && model ? live.levels() : []), [live, model])
-  const firmLibrary = useFirmPartLibrary(tool === 'place' || partEditor !== null)
+  const firmLibrary = useFirmPartLibrary(libraryOpen || tool === 'place' || partEditor !== null)
   const catalog = useMemo(() => {
-    if (!live || !model || tool !== 'place') return []
+    if (!live || !model || (!libraryOpen && tool !== 'place')) return []
     const own = live.partCatalog()
     const seen = new Set(own.map((e) => e.typeId))
     return [...own, ...firmLibrary.entries.filter((e) => !seen.has(e.typeId))]
-  }, [live, model, tool, firmLibrary.entries])
+  }, [live, model, tool, libraryOpen, firmLibrary.entries])
   const [systemsSelector] = useState(createSystemsSelector)
   const systemRecords = useModelSelector(modelStore, systemsSelector, shallowArrayEqual)
   const [catalogSelector] = useState(createCatalogSelector)
@@ -4152,6 +4155,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   )
 
   const selectSpace = (id: ElementId) => void live?.selectElement(id).catch((err: unknown) => console.error('[BuildingModelSurface] selecting the space failed', err))
+  const placementInPlan = open.kind === 'hub' || scheduleGridOpen || (showDrawing && placeSurface.on !== 'drawing')
+  const pickPart = (entry: CatalogEntry) => {
+    setPlaceType(entry)
+    setToolHint(`Click in the view to place ${entry.definition.typeName}. R rotates, Esc stops.`)
+    const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
+    placeHeightTyped.current = next.typed
+    setPlaceHeightFt(next.heightFt)
+  }
+  const editCatalogPart = (entry: CatalogEntry) => entry.inModel ? editProjectPart(entry.definition) : setPartEditor({ definition: entry.definition })
   const rail = useStableHandlers<SurfaceRailProps>({
     store: modelStore,
     onOpenChecklist: () => setCoordinationOpen(true),
@@ -4224,13 +4236,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             catalog,
             levels,
             selectedTypeId: placeType?.typeId ?? null,
-            onSelectType: (entry) => {
-              setPlaceType(entry)
-              setToolHint(`Click in the view to place ${entry.definition.typeName}. R rotates, Esc stops.`)
-              const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
-              placeHeightTyped.current = next.typed
-              setPlaceHeightFt(next.heightFt)
-            },
+            onSelectType: pickPart,
+            onBrowse: studio ? () => setLibraryOpen(true) : undefined,
             levelId: activeLevel,
             onLevel: setPlaceLevel,
             heightFt: placeHeightFt,
@@ -4243,7 +4250,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             firmLibrary: { status: firmLibrary.status, retry: () => void firmLibrary.retry() },
             onNewPart: canEdit ? () => setPartEditor({ definition: null }) : undefined,
             onUseArchitectLevels: canEdit ? () => setLevelRequest('architect') : undefined,
-            onEditPart: canEdit ? (entry) => entry.inModel ? editProjectPart(entry.definition) : setPartEditor({ definition: entry.definition }) : undefined,
+            onEditPart: canEdit ? editCatalogPart : undefined,
           }
         : null,
     route:
@@ -4305,11 +4312,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               canEdit={canEdit}
               revision={shown?.revision ?? null}
               versions={versionEntries}
+              versionError={versions.state.status === 'error' ? versions.state.message : undefined}
+              retryVersions={versions.reload}
               startFrom={startFrom}
               onPersonChose={personChose}
               onBranchesLoaded={setKnownBranches}
               projectName={projectName}
-              railWidth={studio ? 200 : railWidth <= SIDE_RAIL_STRIP_PX ? undefined : railWidth}
+              mergeBlocked={mergeBlocked}
+              onProposeMerge={() => setHistoryDialog('propose_merge')}
+              railWidth={studio ? 264 : railWidth <= SIDE_RAIL_STRIP_PX ? undefined : railWidth}
               actions={
                 <>
                   <Button
@@ -4409,6 +4420,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
       data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
     >
+      <div className={partPage ? 'hidden' : 'contents'} inert={partPage}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
       {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
       {hosted || studio ? null : (
@@ -4432,7 +4444,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       </WorkspaceBand>
 
       <div className="relative flex min-h-0 flex-1">
-        {studio && <ToolDock tabs={ribbonTabs} value={ribbonTab} onValueChange={onRibbonTab} quick={ribbonQuick} />}
+        {studio && <ToolDock openLibrary={() => setLibraryOpen(true)} tabs={ribbonTabs} value={ribbonTab} onValueChange={onRibbonTab} quick={ribbonQuick} />}
         <SurfaceRail {...rail} />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -5781,6 +5793,29 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </ScrollStrip>
       </div>
       </WorkspaceBand>
+      </div>
+      {libraryOpen && (
+        <div className={partEditor ? 'hidden' : 'min-h-0 flex-1'}>
+          <PartLibrary
+            entries={catalog}
+            selectedId={placeType?.typeId ?? null}
+            title={openTitle}
+            canEdit={canEdit}
+            usePlan={placementInPlan}
+            firm={firmLibrary.status}
+            retry={() => void firmLibrary.retry()}
+            onClose={() => setLibraryOpen(false)}
+            onNew={() => setPartEditor({ definition: null })}
+            onEdit={editCatalogPart}
+            onPlace={entry => {
+              if (placementInPlan) openItem({ kind: 'model', mode: 'plan' })
+              chooseTool('place')
+              pickPart(entry)
+              setLibraryOpen(false)
+            }}
+          />
+        </div>
+      )}
       {assetLibraryOpen && model && (() => {
         const selectedSingle = selection?.kind === 'authored' ? selection.element : null
         const selectedPart = selectedSingle?.kind === 'part' ? selectedSingle : null
@@ -5939,6 +5974,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       {partEditor && (
         <PartEditorWindow
+          backLabel={libraryOpen ? 'Part library' : openTitle}
           initial={partEditor.definition}
           projectDefinition={partEditor.projectDefinition}
           canEdit={canEdit}

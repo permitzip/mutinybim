@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Circle, Cable, Eye, ListChecks, FlaskConical, Layers, Library, Maximize, PenLine, Plus, Redo2, Ruler, RotateCw, Save, Slash, Spline, Square, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, PanelLeft, PanelRight, Box, Circle, Cable, Eye, ListChecks, FlaskConical, Layers, Library, Maximize, PenLine, Plus, Redo2, Ruler, RotateCw, Save, Slash, Spline, Square, Trash2, Undo2 } from 'lucide-react'
 import {
   PART_CATEGORIES,
   PART_CATEGORY_LABELS,
@@ -28,6 +28,8 @@ import { draftBaseRevision, drawnPartItemId, type LibraryPartTypeEntry } from '.
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { MutinyIcon, ScrollStrip, useStudioAppearance } from '@permitzip/bim-ui'
+import { cn } from '../../ui/cn'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/empty'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
@@ -105,6 +107,7 @@ export interface FirmLibraryAccess {
 interface Props {
   /** The definition to edit, or null for a new part. */
   initial: PartTypeDefinition | null
+  backLabel?: string
   /** Project row values at open; initial still identifies the library revision for publishing. */
   projectDefinition?: PartTypeDefinition
   canEdit: boolean
@@ -130,7 +133,11 @@ type EngineState = { status: 'loading' } | { status: 'ready' } | { status: 'fail
  * parameters and sizes, connectors, plan / front / side / 3D views, and a Test
  * tab that flexes every size. Save writes every size to the project library.
  */
-export default function PartEditorWindow({ initial, projectDefinition, canEdit, onSave, firmLibrary, onClose, placesAt = null, newCategory }: Props) {
+export default function PartEditorWindow({ backLabel, initial, projectDefinition, canEdit, onSave, firmLibrary, onClose, placesAt = null, newCategory }: Props) {
+  const studio = useStudioAppearance()
+  const [guides, setGuides] = useState(false)
+  const [contents, setContents] = useState(() => typeof window === 'undefined' || window.innerWidth >= 960)
+  const [inspector, setInspector] = useState(() => typeof window === 'undefined' || window.innerWidth >= 760)
   const [draft, setDraft] = useState<Draft>(() => (initial ? draftFromDefinition(projectDefinition ?? initial) : blankDraft(undefined, newCategory)))
   const modelId = draft.definition.model?.id
   const [baseRevision, setBaseRevision] = useState<number>()
@@ -299,54 +306,38 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
   const sketchesWithProfile = model?.sketches.filter((s) => s.entities.some((e) => e.kind !== 'line' || !e.construction)) ?? []
 
   return (
-    <Dialog open onOpenChange={(open) => !open && requestClose()}>
-      <DialogContent className="flex h-[96vh] max-h-none w-[98vw] max-w-none flex-col gap-0 p-0 sm:max-w-none" data-testid="part-editor" onEscapeKeyDown={(e) => {
-        if (tool !== 'select') {
-          e.preventDefault()
-          setTool('select')
+    <section
+      aria-label="Part editor"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      data-testid="part-editor"
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.defaultPrevented || confirmClose || publishing || !event.currentTarget.contains(event.target as Node)) return
+        if (event.key === 'Escape') {
+          if (tool !== 'select') setTool('select')
+          else requestClose()
         }
-      }}>
-        <DialogTitle className="sr-only">Part editor</DialogTitle>
-        <DialogDescription className="sr-only">Draw, size and connect a part, then save it to the project library.</DialogDescription>
-        <header className="flex flex-wrap items-end gap-3 border-b p-3 pr-12">
-          <Field className="w-64">
-            <FieldLabel htmlFor="pe-name">Part name</FieldLabel>
-            <Input id="pe-name" value={draft.groupName} disabled={!canEdit} onChange={(e) => edit((d) => ({ ...d, groupName: e.target.value }))} />
-          </Field>
-          <Field className="w-56">
-            <FieldLabel htmlFor="pe-category">Category</FieldLabel>
-            <Select value={draft.definition.category} onValueChange={(v) => edit((d) => ({ ...d, definition: { ...d.definition, category: v as PartCategory } }))} disabled={!canEdit}>
-              <SelectTrigger id="pe-category" size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {PART_CATEGORIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {PART_CATEGORY_LABELS[c]}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field className="w-48">
-            <FieldLabel htmlFor="pe-size">Size shown</FieldLabel>
-            <Select value={draft.typeName} onValueChange={(v) => show({ ...current.current, typeName: v })}>
-              <SelectTrigger id="pe-size" size="sm" data-testid="pe-size">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {(model?.types.length ? model.types.map((t) => t.name) : [draft.definition.typeName]).map((n) => (
-                    <SelectItem key={n} value={n}>
-                      {n}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault()
+          if (!saveBlocked) save()
+        }
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !(event.target as HTMLElement).closest('input,textarea,[contenteditable]')) {
+          event.preventDefault()
+          if (event.shiftKey) redo()
+          else undo()
+        }
+      }}
+    >
+        <header className="dark flex min-h-12 shrink-0 items-center gap-2 border-b bg-(--mutiny-panel) px-3 text-(--mutiny-text)" style={studio?.headerVars}>
+          {studio && <MutinyIcon className="mr-2 size-6 max-sm:hidden" />}
+          <Button autoFocus onClick={requestClose} aria-label="Close" title={backLabel ? 'Back to ' + backLabel : 'Close part editor'} variant="ghost" size="sm" className="min-w-0 shrink px-2">
+            <ArrowLeft /><span className="max-w-40 truncate max-sm:hidden">{backLabel ?? 'Close'}</span>
+          </Button>
+          <div className="flex min-w-0 items-center gap-2 border-l pl-3 text-sm font-semibold">
+            <Box className="size-4 shrink-0 text-(--mutiny-accent)" />
+            <span className="truncate">{draft.groupName || 'Untitled part'}</span>
+            {dirty && <span aria-label="Unsaved" className="size-1.5 shrink-0 rounded-full bg-(--mutiny-accent)" />}
+          </div>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={past.length === 0} onClick={undo}>
               <Undo2 />
@@ -359,7 +350,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
                 <span>
                   <Button onClick={save} disabled={saveBlocked !== null} data-testid="pe-save">
                     <Save data-icon="inline-start" />
-                    Save to project library
+                    Save<span className="max-lg:hidden"> to project library</span>
                   </Button>
                 </span>
               </TooltipTrigger>
@@ -371,24 +362,20 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
                   <span>
                     <Button variant="outline" onClick={openPublish} disabled={firmBlocked !== null} data-testid="pe-save-firm">
                       <Library data-icon="inline-start" />
-                      Publish…
+                      <span className="max-sm:sr-only">Publish…</span>
                     </Button>
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{firmBlocked ?? 'Publish a new revision to the firm library: every project can place it, and placed copies are offered the update'}</TooltipContent>
               </Tooltip>
             )}
-            <Button variant="outline" onClick={requestClose}>
-              <X data-icon="inline-start" />
-              Close
-            </Button>
           </div>
+        </header>
           {placesAt && (
-            <p className="basis-full text-sm text-muted-foreground" data-testid="pe-places-at">
+            <p className="border-b px-3 py-1 text-xs text-muted-foreground" data-testid="pe-places-at">
               Model in place: Save adds this part to the project and places it at {placesAt}. Publish… also makes it a reusable part in the firm library.
             </p>
           )}
-        </header>
         {firmLibrary && publishing && (
           <PublishPartDialog
             open
@@ -405,7 +392,10 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
           />
         )}
 
-        <Tabs value={panel} onValueChange={(v) => setPanel(v as Panel)} className="gap-0 border-b px-3 pt-2">
+        <Tabs value={panel} onValueChange={v => { setPanel(v as Panel); setInspector(true); if (window.innerWidth < 960) setContents(false) }} className="min-w-0 flex-none gap-0 border-b px-2 pt-1.5">
+          <div className="flex items-center gap-2 pb-1.5">
+            <Button size="icon-sm" variant="ghost" aria-label="Part contents" aria-pressed={contents} onClick={() => { setContents(!contents); if (window.innerWidth < 960) setInspector(false) }}><PanelLeft /></Button>
+            <ScrollStrip label="part editor tabs">
           <TabsList>
             <TabsTrigger value="create">Create</TabsTrigger>
             <TabsTrigger value="parameters">Parameters</TabsTrigger>
@@ -413,7 +403,11 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
             <TabsTrigger value="clearances">Clearances</TabsTrigger>
             <TabsTrigger value="test">Test sizes</TabsTrigger>
           </TabsList>
-          <TabsContent value="create" className="flex flex-wrap items-center gap-2 py-2">
+            </ScrollStrip>
+            <Button size="icon-sm" variant="ghost" aria-label="Part properties" aria-pressed={inspector} onClick={() => { setInspector(!inspector); if (window.innerWidth < 960) setContents(false) }}><PanelRight /></Button>
+          </div>
+          <TabsContent value="create" className="flex min-w-0 border-t py-1">
+            <ScrollStrip label="part tools" rowClassName="gap-2 px-1 [&>*]:shrink-0">
             <Button size="sm" variant="outline" disabled={!canEdit || !noFeatures} title={noFeatures ? 'A box on the Base plane, locked to Front, Back, Left and Right, as tall as Height' : 'Only for a part with nothing drawn yet'} onClick={startBox} data-testid="pe-start-box">
               <Box data-icon="inline-start" />
               Start with a box
@@ -492,23 +486,63 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
               <RotateCw data-icon="inline-start" />
               Revolve
             </Button>
+            </ScrollStrip>
           </TabsContent>
-          <TabsContent value="parameters" className="py-2 text-xs text-muted-foreground">
-            A parameter is a size or value you can change per size row: Length, Width, Height, a curb height, the airflow. The table on the right has one row per size. Click a dimension in Plan, Front or Side to link it to a parameter; then changing the parameter moves those planes and everything locked to them.
+          <TabsContent value="parameters" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
+            Set values for each size on the right. Choose a dimension in Plan, Front or Side to link it to a parameter.
           </TabsContent>
-          <TabsContent value="connectors" className="py-2 text-xs text-muted-foreground">
-            Add duct, pipe and power connections on a face of the part; their positions and sizes can follow parameters.
+          <TabsContent value="connectors" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
+            Add duct, pipe and power connections to a face. Link their positions and sizes to parameters.
           </TabsContent>
-          <TabsContent value="clearances" className="py-2 text-xs text-muted-foreground">
-            Space every placed part of this type keeps clear: service access, combustibles, economizer access, working space. Drawn dashed in plans, never solid; coordination flags anything inside one.
+          <TabsContent value="clearances" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
+            Reserve space around the part for service or access. Coordination flags objects inside this space.
           </TabsContent>
-          <TabsContent value="test" className="py-2 text-xs text-muted-foreground">
+          <TabsContent value="test" className="max-h-16 overflow-y-auto border-t px-2 py-2 text-xs text-muted-foreground">
             Every size is built and checked. Pick one to see it in the views.
           </TabsContent>
         </Tabs>
 
-        <div className="flex min-h-0 flex-1">
-          <aside className="flex w-60 shrink-0 flex-col gap-2 overflow-y-auto border-r p-3" aria-label="Part contents">
+        <div className="relative flex min-h-0 flex-1">
+          <aside className={cn("flex w-60 max-w-[84vw] shrink-0 flex-col gap-2 overflow-y-auto border-r bg-background p-3 max-[960px]:absolute max-[960px]:inset-y-0 max-[960px]:left-0 max-[960px]:z-20 max-[960px]:shadow-xl", !contents && 'hidden')} aria-label="Part contents">
+            <Field className="min-w-0">
+              <FieldLabel htmlFor="pe-name">Part name</FieldLabel>
+              <Input id="pe-name" value={draft.groupName} disabled={!canEdit} onChange={(e) => edit((d) => ({ ...d, groupName: e.target.value }))} />
+            </Field>
+            <Field className="min-w-0">
+              <FieldLabel htmlFor="pe-category">Category</FieldLabel>
+              <Select value={draft.definition.category} onValueChange={(v) => edit((d) => ({ ...d, definition: { ...d.definition, category: v as PartCategory } }))} disabled={!canEdit}>
+                <SelectTrigger id="pe-category" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {PART_CATEGORIES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {PART_CATEGORY_LABELS[c]}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field className="min-w-0">
+              <FieldLabel htmlFor="pe-size">Size shown</FieldLabel>
+              <Select value={draft.typeName} onValueChange={(v) => show({ ...current.current, typeName: v })}>
+                <SelectTrigger id="pe-size" size="sm" data-testid="pe-size">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {(model?.types.length ? model.types.map((t) => t.name) : [draft.definition.typeName]).map((n) => (
+                      <SelectItem key={n} value={n}>
+                        {n}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Separator className="my-1" />
             <span className="text-xs font-medium text-muted-foreground">Features</span>
             <ItemGroup className="gap-1">
               {model?.features.map((f) => (
@@ -553,7 +587,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
             <ItemGroup className="gap-1">
               {planes.map((p) => (
                 <Item key={p.id} size="sm" variant={selected === p.id ? 'outline' : 'default'} asChild>
-                  <Button variant="ghost" className="h-auto justify-start text-left" onClick={() => setSelected(p.id)}>
+                  <Button variant="ghost" className="h-auto justify-start text-left" onClick={() => { setSelected(p.id); setGuides(true) }}>
                     <ItemContent>
                       <ItemTitle className="text-xs">{p.name}</ItemTitle>
                     </ItemContent>
@@ -564,7 +598,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
           </aside>
 
           <main className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 border-b px-3 py-1.5">
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
               <ToggleGroup type="single" size="sm" value={view} onValueChange={(v) => v && setView(v as EditorView)} aria-label="View">
                 <ToggleGroupItem value="plan" data-testid="pe-view-plan">Plan</ToggleGroupItem>
                 <ToggleGroupItem value="front" data-testid="pe-view-front">Front</ToggleGroupItem>
@@ -581,12 +615,17 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
                   Finish sketch
                 </Button>
               )}
-              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setFitKey((k) => k + 1)} data-testid="pe-fit">
+              {view === '3d' && (
+                <Button variant="ghost" size="sm" aria-pressed={guides} onClick={() => setGuides(!guides)} className="ml-auto aria-pressed:bg-muted">
+                  <Layers />Planes
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className={view === '3d' ? '' : 'ml-auto'} onClick={() => setFitKey((k) => k + 1)} data-testid="pe-fit">
                 <Maximize data-icon="inline-start" />
                 Fit
               </Button>
             </div>
-            <div className="relative min-h-0 flex-1 bg-muted/30">
+            <div className="relative min-h-0 flex-1 bg-(--mutiny-canvas)">
               {engine.status === 'loading' && (
                 <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Spinner /> Loading the geometry engine…
@@ -603,7 +642,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
                   </EmptyHeader>
                 </Empty>
               )}
-              {engine.status === 'ready' && <PartView3D mesh={geometry.mesh} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey} />}
+              {engine.status === 'ready' && <PartView3D mesh={geometry.mesh} guides={guides} planes={shownPlanes} selectedPlane={selected} visible={view === '3d'} fitKey={fitKey} />}
               {engine.status === 'ready' && view !== '3d' && (
                 <PartCanvas
                   view={view}
@@ -627,11 +666,11 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
                 />
               )}
               {engine.status === 'ready' && view === '3d' && noFeatures && (
-                <Item variant="outline" className="absolute top-3 left-3 max-w-md flex-col items-start gap-2 bg-background/95 shadow-sm" data-testid="pe-start-card">
+                <Item variant="outline" className="absolute top-3 right-3 left-3 max-w-sm flex-col items-start gap-2 bg-background/95 shadow-sm" data-testid="pe-start-card">
                   <ItemContent>
-                    <ItemTitle>An empty part</ItemTitle>
+                    <ItemTitle>Start a part</ItemTitle>
                     <ItemDescription className="line-clamp-none">
-                      The dashed sheets are its reference planes: Front, Back, Left, Right and Top sit on the Length, Width and Height parameters; Base is where it is inserted. Start with a box between them, or sketch your own shape on any plane.
+                      Start with a box to set the length, width and height. For another shape, draw a closed profile on a plane and choose Extrude.
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -672,7 +711,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
             </footer>
           </main>
 
-          <aside className="flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l p-3" aria-label="Properties">
+          <aside className={cn("flex w-80 max-w-[88vw] shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-xl", !inspector && 'hidden')} aria-label="Properties">
             {panel === 'create' && selectedDim !== null && (
               <DimensionProperties key={`${selectedDim}-${draft.typeName}`} dim={viewDims.find((d) => d.id === selectedDim) ?? null} draft={draft} canEdit={canEdit} edit={edit} onGone={() => setSelected(null)} />
             )}
@@ -696,8 +735,7 @@ export default function PartEditorWindow({ initial, projectDefinition, canEdit, 
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </DialogContent>
-    </Dialog>
+    </section>
   )
 }
 

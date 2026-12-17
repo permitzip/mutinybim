@@ -25,6 +25,7 @@ interface Props {
   selectedPlane: string | null
   /** Shown or hidden by the parent (hidden: nothing is drawn). */
   visible: boolean
+  guides?: boolean
   /** Changing it fits the camera to the part again. */
   fitKey: number
 }
@@ -47,7 +48,7 @@ const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x / 1000,
 const PLANE_COLOR = 0x2563eb
 const SELECTED_COLOR = 0xd97706
 
-export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey }: Props) {
+export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey, guides = true }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const labelHost = useRef<HTMLDivElement>(null)
   const ctxRef = useRef<Ctx | null>(null)
@@ -157,6 +158,7 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey }: Pro
     const ctx = ctxRef.current
     const labelsEl = labelHost.current
     if (!ctx || !labelsEl) return
+    ctx.guides.visible = guides
     clear(ctx.guides)
     labelsEl.replaceChildren()
     ctx.labels = []
@@ -207,7 +209,7 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey }: Pro
       ctx.labels.push({ el: label, at: end })
     }
     ctx.request()
-  }, [planes, selectedPlane, extentKey])
+  }, [planes, selectedPlane, extentKey, guides])
 
   // Fit the camera to the part: on open and when asked (fitKey). Not on every
   // edit: a refit then would yank the camera while someone works.
@@ -235,7 +237,7 @@ export function PartView3D({ mesh, planes, selectedPlane, visible, fitKey }: Pro
 
   return (
     <div ref={host} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="img" aria-label="3D view of the part with its reference planes">
-      <div ref={labelHost} className="pointer-events-none absolute inset-0" />
+      <div ref={labelHost} hidden={!guides} className="pointer-events-none absolute inset-0" />
     </div>
   )
 }
