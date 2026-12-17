@@ -1,5 +1,5 @@
 import type { SystemKind } from "../../parts";
-import { fittingValueIssue, type FittingParamSpec } from "../../registry/fitting-parameter";
+import { fittingValueIssue, type ChoiceParam, type NumericConstraint } from "../../registry/fitting-parameter";
 import { packFittingDefault, packFittingFamilies, packFittingFamily, packFittingFamilyRow, type FittingFitContext } from "../../registry/fitting-family-point";
 import { activePackSet } from "../../packs/scope";
 import { isGravity } from "../pipe/design";
@@ -61,7 +61,14 @@ export type FittingLossKind =
   | "pipe_k"
   | "not_calculated";
 
-export type { ChoiceParam, FittingParamSpec, NumberParam } from "../../registry/fitting-parameter";
+export type { ChoiceParam } from "../../registry/fitting-parameter";
+
+// Routing supplies the display unit. Registry validation only needs the value constraints.
+export interface NumberParam extends NumericConstraint {
+  readonly unit: "ratio" | "deg" | "mm" | "count" | "in_wc" | "mbh";
+}
+
+export type FittingParamSpec = NumberParam | ChoiceParam;
 
 export interface FittingFamily {
   readonly id: string;

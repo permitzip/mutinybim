@@ -1,8 +1,7 @@
-export interface NumberParam {
+export interface NumericConstraint {
   readonly key: string;
   readonly label: string;
   readonly kind: "number";
-  readonly unit: "ratio" | "deg" | "mm" | "count" | "in_wc" | "mbh";
   readonly default: number;
   readonly min: number;
   readonly max: number;
@@ -17,10 +16,8 @@ export interface ChoiceParam {
   readonly default: string;
 }
 
-export type FittingParamSpec = NumberParam | ChoiceParam;
-
 /** A suggested step must be accepted unchanged when used as a route override. */
-export function fittingValueIssue(spec: FittingParamSpec, value: number | string): string | null {
+export function fittingValueIssue(spec: NumericConstraint | ChoiceParam, value: number | string): string | null {
   if (spec.kind === "number") {
     if (typeof value !== "number" || !Number.isFinite(value)) return `${spec.label} has to be a number`;
     if (value < spec.min || value > spec.max) return `${spec.label} has to be between ${spec.min} and ${spec.max}`;
