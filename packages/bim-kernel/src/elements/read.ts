@@ -296,6 +296,24 @@ export function elementPlacementOf(elements: Elements, el: BimElement): Placemen
 }
 
 /**
+ * A plain beam's stated rectangle, mm: its own `widthMm`/`depthMm`, else its
+ * `element_type.size`, read as `beamDimensions` reads them. Null when either
+ * is unstated or isn't a positive number: the 200 × 400 mm drawing default is
+ * a placeholder, never a quantity.
+ */
+export function statedBeamDimensions(
+  elements: Readonly<Record<string, BimElement>>,
+  beam: Beam,
+): { readonly widthMm: number; readonly depthMm: number } | null {
+  const type = beam.typeId !== undefined ? elements[beam.typeId] : undefined;
+  const typeSize = type?.kind === "element_type" ? type.size : undefined;
+  const widthMm = beam.widthMm ?? typeSize?.widthMm;
+  const depthMm = beam.depthMm ?? typeSize?.depthMm;
+  const positive = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && v > 0;
+  return positive(widthMm) && positive(depthMm) ? { widthMm, depthMm } : null;
+}
+
+/**
  * Resolved rectangular cross-section dimensions for a plain beam, mm:
  * the beam's own `widthMm`/`depthMm`, else its `element_type.size`, else
  * `DEFAULT_BEAM_WIDTH_MM` (200) × `DEFAULT_BEAM_DEPTH_MM` (400).
