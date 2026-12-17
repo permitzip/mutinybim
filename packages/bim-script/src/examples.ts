@@ -52,6 +52,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "riser-datum-taps", title: "Riser datum taps",
+    builds: "Routes a 12 in. supply riser from Level 1 through a \"U.S. 2ND FLOOR BEAM\" datum and the story above, and taps an 8 in. branch 6 in. above the datum. The riser is cut only at building stories, so it runs through the datum as one piece. Marks a \"Pipe Rack\" level a datum with building.setBuildingStory and reads both back with building.isBuildingStory.",
+    topics: ["riser", "datum", "datum level", "building story", "buildingStory", "beam", "underside", "U.S.", "B.O.", "T.O.", "TOS", "ceiling", "tap", "takeoff", "end clearance", "cut riser", "level line", "duct", "setBuildingStory"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
@@ -327,6 +330,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Plumbing riser",
     builds: "Toilet rooms on two floors with their fixture units counted, branches, a stack and a building drain sized by the plumbing code and sloped 1/4 in per ft, the fixtures connected, water demand from the Hunter curve, and the drain tagged with size, slope and the fixture units it carries.",
     topics: ["plumbing", "riser", "stack", "building drain", "dfu", "wsfu", "fixture units", "slope", "sanitary", "pipe.carries.dfu", "drain tag", "outfall"],
+  },
+  {
+    name: "precast-framing-tags",
+    title: "Precast framing piece-mark tags",
+    builds: "A precast parking deck bay: columns on a grid, inverted-tee girders and double tees (each a flange slab and two stems sharing one piece mark). One documents.autoTag call tags every column, girder and double tee on the framing plan with its piece mark, the girders at midspan, and dedupeBy: \"mark\" prints one tag per piece.",
+    topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
   },
   {
     name: "feeder-schedule",

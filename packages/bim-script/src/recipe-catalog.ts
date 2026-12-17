@@ -32,6 +32,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Cap an open duct or pipe end": { stage: "model" },
   "Pipe routing": { stage: "model", packs: ["plumbing_gas"] },
   "Trim a vent dead leg back to its tee": { stage: "model", packs: ["plumbing_gas"] },
+  "Tap a branch next to a datum level on a riser": { stage: "model", packs: ["mechanical"] },
   "Tags": { stage: "document" },
   "Dimensions": { stage: "document" },
   "Checks and lint": { stage: "check" },
