@@ -30,6 +30,7 @@ const KNOWN_TWO_SEVERITY_RULES: Readonly<Record<string, string>> = {
   "equipment-requirements-drift": "bim-lint rules/packs/requirements.ts: error or warning by the worst drift, same part",
   "ocpd-ignitable-material": "bim-pack-electrical lint/electrical.ts: error in the space, warning next to it, same pair",
   "sewer-walk": "bim-pack-plumbing lint/drainage.ts: info, warning or error by the walk's finding code, same elements",
+  "struct.bearing_length": "bim-pack-structural member-checks.ts: error for a short seat or a gap to its column, warning for an end that bears on nothing (it may be a cantilever); one finding per beam end",
 };
 
 
