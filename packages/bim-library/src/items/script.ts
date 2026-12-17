@@ -196,14 +196,22 @@ export function scriptSourceFindings(source: string): ScriptSourceFinding[] {
   return out.sort((a, b) => a.line - b.line);
 }
 
+/** Find the default export at a statement boundary, ignoring examples in labels and comments. */
+export function scriptDefaultExportAt(source: string): number {
+  const code = stripCommentsAndStrings(source, true);
+  const match = /(?:^|;)[ \t]*export\s+default\b/m.exec(code);
+  return match ? match.index + match[0].indexOf("export") : -1;
+}
+
 /** Source with comments and string bodies blanked, so a word inside a label never trips a rule (an import's module name is read from the raw text). Newlines stay, so lines keep their numbers. */
-function stripCommentsAndStrings(source: string): string {
+function stripCommentsAndStrings(source: string, keepOffsets = false): string {
   let out = "";
   let i = 0;
   const skip = (to: number) => {
-    for (; i < to && i < source.length; i++) if (source[i] === "\n") out += "\n";
+    for (; i < to && i < source.length; i++) if (!keepOffsets && source[i] === "\n") out += "\n";
   };
   while (i < source.length) {
+    const start = i;
     const c = source[i];
     const next = source[i + 1];
     if (c === "/" && next === "/") {
@@ -213,17 +221,19 @@ function stripCommentsAndStrings(source: string): string {
       skip(end < 0 ? source.length : end + 2);
     } else if (c === '"' || c === "'" || c === "`") {
       const quote = c;
-      out += " ";
+      if (!keepOffsets) out += " ";
       i++;
       while (i < source.length && source[i] !== quote) {
-        if (source[i] === "\n") out += "\n";
+        if (!keepOffsets && source[i] === "\n") out += "\n";
         i += source[i] === "\\" ? 2 : 1;
       }
       i++;
     } else {
       out += c;
       i++;
+      continue;
     }
+    if (keepOffsets) out += source.slice(start, i).replace(/[^\n]/g, " ");
   }
   return out;
 }
