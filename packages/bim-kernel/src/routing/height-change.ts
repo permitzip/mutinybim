@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ElementId } from "../types";
-import { linksOf } from "./geometry";
+import { isPlumbRiserSegment, linksOf } from "./geometry";
 import type { RunSegment } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -17,13 +17,6 @@ export interface HeightChangeSet {
   readonly stretchIds: readonly ElementId[];
   /** Ids that are not a run segment, run fitting or part (or don't exist): nothing can change their height this way. */
   readonly unmovableIds: readonly string[];
-}
-
-const PLUMB_TOLERANCE = 1e-6;
-
-function isPlumb(seg: RunSegment): boolean {
-  const dz = seg.end.z - seg.start.z;
-  return Math.abs(dz) > PLUMB_TOLERANCE && Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) <= PLUMB_TOLERANCE * Math.max(1, Math.abs(dz));
 }
 
 /** The fittings a straight piece carries: the takeoffs and accessories hosted on it, and the fittings in line at its ends. */
@@ -68,33 +61,33 @@ export function collectHeightChange(elements: Elements, ids: readonly string[]):
 
   // A named plumb piece with an end outside the set stays and stretches.
   const reach = withFittings(named);
-  const stretchIds: ElementId[] = [];
+  const stretch = new Set<ElementId>();
   for (const seg of segmentsOf(named)) {
-    if (!isPlumb(seg)) continue;
-    if (linksOf(seg).some(([, link]) => !reach.has(link.elementId))) stretchIds.push(seg.id);
+    if (!isPlumbRiserSegment(seg)) continue;
+    if (linksOf(seg).some(([, link]) => !reach.has(link.elementId))) stretch.add(seg.id);
   }
-  const kept = new Set([...named].filter((id) => !stretchIds.includes(id)));
+  const kept = new Set([...named].filter((id) => !stretch.has(id)));
   const moving = withFittings(kept);
   const fittingIds = [...moving].filter((id) => !named.has(id));
 
   // Parts joined only to what moves go with it.
   const partIds: ElementId[] = [];
-  const joined = new Map<ElementId, ElementId[]>();
+  const joined = new Set<ElementId>();
   for (const id of moving) {
     const el = elements[id];
     if (!el) continue;
     for (const [, link] of linksOf(el)) {
       const other = elements[link.elementId];
       if (other?.kind !== "part" || moving.has(other.id)) continue;
-      joined.set(other.id, [...(joined.get(other.id) ?? []), id]);
+      joined.add(other.id);
     }
   }
-  for (const partId of joined.keys()) {
+  for (const partId of joined) {
     const part = elements[partId];
     if (part?.kind !== "part") continue;
     const links = linksOf(part);
     if (links.length > 0 && links.every(([, link]) => moving.has(link.elementId))) partIds.push(partId);
   }
   for (const id of partIds) moving.add(id);
-  return { elementIds: [...moving], fittingIds, partIds, stretchIds, unmovableIds };
+  return { elementIds: [...moving], fittingIds, partIds, stretchIds: [...stretch], unmovableIds };
 }
