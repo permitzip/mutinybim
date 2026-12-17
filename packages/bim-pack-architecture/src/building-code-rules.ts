@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
-import type { RuleDef } from "@permitzip/bim-lint";
-import { BUILDING_CODE_CHECKS, type CodeCheckItem, type CodeParams, type CodeStatus, type Once } from "./building-code";
+import { resolveRuleConfig, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
+import { BUILDING_CODE_CHECKS, type BuildingCodeCheck, type CodeCheckItem, type CodeParams, type CodeStatus, type Once } from "./building-code";
 import { lintScene, modelScene } from "./building-code-geometry";
 
-/**
- * The building-code checks as lint rules: a fail is a finding at the check's
- * severity, an unverified item (the model lacks what the check needs) is an
- * `info` finding, and a pass says nothing. `checks.buildingCode` returns the
- * passes too, with their evidence.
- */
-export const BUILDING_CODE_RULES: readonly RuleDef[] = BUILDING_CODE_CHECKS.map((check): RuleDef => ({
+/** Both lint claims share one measurement per check and subject, even when the info rule runs first. */
+function measurements(ctx: RuleContext, check: BuildingCodeCheck, el: BimElement, params: CodeParams) {
+  return ctx.once(`architecture.code.items:${check.id}:${el.id}`, () => {
+    const scene = ctx.once("architecture.code.scene", () => lintScene(ctx.model, ctx.obstaclesNear));
+    return check.evaluate(scene, el, params, ctx.once);
+  });
+}
+
+const measured = BUILDING_CODE_CHECKS.map((check): RuleDef => ({
   id: check.id,
   title: check.title,
   version: 1,
@@ -23,21 +25,59 @@ export const BUILDING_CODE_RULES: readonly RuleDef[] = BUILDING_CODE_CHECKS.map(
   params: check.params,
   limits: `Parameters default to ${check.section}; a project sets its own with checks.configureRules.`,
   run(ctx, el) {
-    const scene = ctx.once("architecture.code.scene", () => lintScene(ctx.model, ctx.obstaclesNear));
-    for (const item of check.evaluate(scene, el, ctx.params, ctx.once)) {
-      if (item.status === "pass") continue;
+    for (const item of measurements(ctx, check, el, ctx.params)) {
+      if (item.status !== "fail") continue;
       ctx.emit({
         rule: check.id,
-        severity: item.status === "fail" ? check.severity : "info",
+        severity: check.severity,
         elementIds: item.elementIds,
-        subject: item.status === "fail" ? item.subject : `${item.subject} unverified`,
+        subject: item.subject,
         message: item.message,
         at: item.at,
-        fix: { tool: "bim_run_script", hint: item.status === "fail" ? `Change the model to meet ${item.section}, or record a variance with checks.configureRules.` : "Model what the check needs (guard, wall, railing or floor), then check again." },
+        fix: { tool: "bim_run_script", hint: `Change the model to meet ${item.section}, or record a variance with checks.configureRules.` },
       });
     }
   },
 }));
+
+// Accepting missing evidence must never suppress a later measured violation.
+// Several checks can lack evidence on the very same slab, so keep the check
+// id in the subject. The originating check owns all limits and its off switch.
+export const BUILDING_CODE_UNVERIFIED_RULE = "architecture.building_code_unverified";
+const unverified: RuleDef = {
+  id: BUILDING_CODE_UNVERIFIED_RULE,
+  title: "Missing model evidence for stair, guard or parking garage checks",
+  version: 1,
+  pack: "architecture",
+  severity: "info",
+  scope: "element",
+  kinds: [...new Set(measured.flatMap((rule) => rule.kinds ?? []))],
+  reads: ["level"],
+  limits: "Uses the enabled building-code checks and their configured limits. checks.buildingCode lists missing evidence alongside passes and failures.",
+  run(ctx, el) {
+    const enabled = ctx.once("architecture.code.enabled", () => measured.flatMap((rule, index) => {
+      const { enabled, params } = resolveRuleConfig(rule, ctx.config);
+      return enabled ? [{ check: BUILDING_CODE_CHECKS[index]!, params }] : [];
+    }));
+    for (const { check, params } of enabled) {
+      if (!check.kinds.includes(el.kind)) continue;
+      for (const item of measurements(ctx, check, el, params)) {
+        if (item.status !== "unverified") continue;
+        ctx.emit({
+          rule: BUILDING_CODE_UNVERIFIED_RULE,
+          severity: "info",
+          elementIds: item.elementIds,
+          subject: `${check.id} ${item.subject} unverified`,
+          message: item.message,
+          at: item.at,
+          fix: { tool: "bim_run_script", hint: "Model what the check needs (guard, wall, railing or floor), then check again." },
+        });
+      }
+    }
+  },
+};
+
+export const BUILDING_CODE_RULES: readonly RuleDef[] = [...measured, unverified];
 
 export interface BuildingCodeReviewOptions {
   /** The parameters in force for a rule id (declared defaults with stored settings over them). */

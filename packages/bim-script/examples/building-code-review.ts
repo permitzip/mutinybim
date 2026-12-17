@@ -22,6 +22,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Check a parking garage and its stairs against IBC 2021 1011, 1015 and 406");
+    ctx.note({ publicNote: "Add a sample garage and stairs to compare measured geometry with IBC 2021 limits. Set the project garage clearance to 98 in for the example van route." });
     const p1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const p2 = building.level(ctx, { name: "Garage P2", elevation: ft(10) });
     const p3 = building.level(ctx, { name: "Garage P3", elevation: ft(20) });

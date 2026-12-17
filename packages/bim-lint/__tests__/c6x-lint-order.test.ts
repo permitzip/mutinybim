@@ -95,6 +95,7 @@ const ADDED_BUILDING_CODE = [
   "architecture.garage_clear_height",
   "architecture.garage_vehicle_barrier",
   "architecture.garage_openness",
+  "architecture.building_code_unverified",
 ];
 
 /** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */

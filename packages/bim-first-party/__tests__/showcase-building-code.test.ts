@@ -5,6 +5,7 @@
  * by the architecture pack's IBC 2021 rules. The sheet prints the measured
  * results; the Showcase's lint findings carry the same failures.
  */
+import { storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -15,6 +16,9 @@ describe("Showcase A-1080: building code check", () => {
   it("prints the garage and stair results on its sheet, in a group hidden elsewhere", () => {
     expect(model.elements["sheet-a1080-building-code"]).toMatchObject({ kind: "sheet", number: "A-1080" });
     expect(model.elements["group-a1080-building-code"]).toMatchObject({ entry: { defaultVisibility: "hide" } });
+    const viewport = model.elements["vp-a1080-building-code"];
+    expect(viewport).toMatchObject({ kind: "viewport", sheetId: "sheet-a1080-building-code" });
+    expect(storedViewportOverhangs(model, ["vp-a1080-building-code"])).toEqual([]);
     const text = JSON.stringify(model.elements["note-a1080-building-code"]);
     for (const row of [
       "FAIL 406.2.2 (Deck P1) Garage deck clear height 6'-8",

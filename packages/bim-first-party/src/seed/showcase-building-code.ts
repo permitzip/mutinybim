@@ -72,7 +72,7 @@ export function showcaseBuildingCodeGarage(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: GROUP, ids },
     {
       type: "create_view", viewId: VIEW, name: "Parking deck P2 code check", viewType: "floor_plan",
-      crop: { min: placed(-6, -6), max: placed(66, 46) },
+      crop: { min: placed(-2, -6), max: placed(62, 46) },
       props: { level: "Level 2", discipline: "architecture", scale: 128, groupDisplay: { [GROUP]: "show" } },
     },
   ];
@@ -101,7 +101,7 @@ export function showcaseBuildingCodeSheet(model: ModelState): readonly Command[]
       group: "Architectural", sortOrder: 1080, titleBlock: "ansi_b_mutinybim",
     },
     {
-      type: "create_text_note", itemId: "note-a1080-building-code", ownerId: SHEET, at: { x: 18, y: 20 },
+      type: "create_text_note", itemId: "note-a1080-building-code", ownerId: SHEET, at: { x: 19, y: 20 },
       width: 165, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: `${CODE_EDITION} GEOMETRY CHECK: STAIRS, GUARDS, PARKING`, bold: true }] },
@@ -109,6 +109,6 @@ export function showcaseBuildingCodeSheet(model: ModelState): readonly Command[]
         ...rows.map((text) => ({ runs: [{ text }] })),
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1080-building-code", sheetId: SHEET, viewId: VIEW, center: { x: 290, y: 140 }, scale: 128, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1080-building-code", sheetId: SHEET, viewId: VIEW, center: { x: 263, y: 140 }, scale: 128, title: "none" },
   ];
 }

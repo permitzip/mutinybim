@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { LintEngine, readLintConfig, ruleParamDefaults } from "@permitzip/bim-lint";
 import {
-  ARCHITECTURE_PACK, BUILDING_CODE_CHECKS, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
+  ARCHITECTURE_PACK, BUILDING_CODE_CHECKS, BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, reviewBuildingCode, type CodeCheckItem, type CodeParams,
 } from "../src";
 
@@ -178,6 +178,19 @@ describe("IBC 2021 406 parking garages and 1015 guards", () => {
       [GUARD_HEIGHT_RULE, "unverified"], [GARAGE_CLEAR_HEIGHT_RULE, "unverified"], [GARAGE_VEHICLE_BARRIER_RULE, "unverified"],
     ]);
     expect(ramp[0]!.message).toContain("it slopes");
+    // Four checks share the ramp, three even share a subject. Accepting one must leave three visible.
+    const missing = withPackSet(packs, () => {
+      const engine = new LintEngine();
+      engine.build(model);
+      return engine.check({ config: readLintConfig({ ruleset: "issue" }), onlyRules: [BUILDING_CODE_UNVERIFIED_RULE] });
+    }).filter((f) => f.elementIds[0] === "ramp");
+    expect(new Set(missing.map((f) => f.id)).size).toBe(4);
+    expect(missing.map((f) => f.subject).sort()).toEqual([
+      `${GARAGE_CLEAR_HEIGHT_RULE} deck not measured unverified`,
+      `${GARAGE_OPENNESS_RULE} slab not measured unverified`,
+      `${GARAGE_VEHICLE_BARRIER_RULE} slab not measured unverified`,
+      `${GUARD_HEIGHT_RULE} slab not measured unverified`,
+    ]);
   });
 
   it("tells a low barrier (fail) from no barrier modelled (unverified), and passes a 42 in spandrel", () => {
@@ -194,12 +207,36 @@ describe("IBC 2021 406 parking garages and 1015 guards", () => {
     const findings = withPackSet(packs, () => {
       const engine = new LintEngine();
       engine.build(model);
-      return engine.check({ config: readLintConfig({ ruleset: "issue" }), onlyRules: BUILDING_CODE_CHECKS.map((c) => c.id) });
+      return engine.check({ config: readLintConfig({ ruleset: "issue" }), onlyRules: BUILDING_CODE_RULES.map((c) => c.id) });
     });
     const items = review(model, BUILDING_CODE_CHECKS.map((c) => c.id)).filter((i) => i.status !== "pass");
     expect(findings).toHaveLength(items.length);
     expect(findings.find((f) => f.rule === GARAGE_CLEAR_HEIGHT_RULE)).toMatchObject({ severity: "error", elementIds: ["d1", "it"], subject: "deck" });
     expect(findings.find((f) => f.rule === GARAGE_OPENNESS_RULE)).toMatchObject({ severity: "warning", subject: "tier P1" });
-    expect(findings.filter((f) => f.rule === GARAGE_VEHICLE_BARRIER_RULE)).toEqual([expect.objectContaining({ severity: "info", subject: "deck edge 1 unverified" })]);
+    expect(findings.filter((f) => f.rule === GARAGE_VEHICLE_BARRIER_RULE)).toEqual([]);
+    expect(findings.filter((f) => f.rule === BUILDING_CODE_UNVERIFIED_RULE).map((f) => [f.severity, f.subject]).sort()).toEqual([
+      ["info", `${GARAGE_VEHICLE_BARRIER_RULE} deck edge 1 unverified`],
+      ["info", `${GUARD_HEIGHT_RULE} slab edge 1 unverified`],
+    ]);
+  });
+
+  it("keeps missing evidence separate from measured failures and respects each check's settings when run alone", () => {
+    const lint = (edge: number | null, onlyRules: string[], override = {}) => withPackSet(packs, () => {
+      const engine = new LintEngine();
+      engine.build(garage(40, 76, edge));
+      return engine.check({
+        config: readLintConfig({ ruleset: "issue", rule_overrides: { [GARAGE_VEHICLE_BARRIER_RULE]: override } }),
+        onlyRules,
+      });
+    });
+    const info = [BUILDING_CODE_UNVERIFIED_RULE];
+    const missing = lint(null, info);
+    const low = lint(24, [GARAGE_VEHICLE_BARRIER_RULE]);
+    expect(low).toEqual([expect.objectContaining({ severity: "error", subject: "deck edge 1" })]);
+    expect(missing.map((f) => f.id)).not.toContain(low[0]!.id);
+    expect(lint(42, [...info, GARAGE_VEHICLE_BARRIER_RULE])).toEqual([]);
+    for (const override of [{ enabled: false }, { params: { vehicle_area_words: ["airfield"] } }]) {
+      expect(lint(null, info, override)).toEqual([expect.objectContaining({ subject: `${GUARD_HEIGHT_RULE} slab edge 1 unverified` })]);
+    }
   });
 });
