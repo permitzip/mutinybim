@@ -31,12 +31,14 @@ export function showcaseBuildingCodeGarage(): readonly Command[] {
       values: { mark, "struct.occupancy": "parking_garage" },
     };
   };
-  const beam = (elementId: string, xFt: number, depthIn: number, mark: string): Command => {
+  // A utility soffit hung under a deck: its top at the deck's underside. Not framing, so the load path doesn't read it.
+  const soffit = (elementId: string, x0Ft: number, x1Ft: number, depthIn: number, mark: string): Command => {
     ids.push(elementId);
     return {
-      type: "create_element", elementId, kind: "beam", levelId: "L2",
-      placement: { kind: "line", start: placed(xFt, 0), end: placed(xFt, 40) },
-      size: { widthMm: Math.round(24 * IN), depthMm: Math.round(depthIn * IN) },
+      type: "create_element", elementId, kind: "slab", levelId: "L2",
+      placement: { kind: "area", outline: [placed(x0Ft, 4), placed(x1Ft, 4), placed(x1Ft, 36), placed(x0Ft, 36)] },
+      baseOffsetMm: -Math.round(10 * IN),
+      size: { thicknessMm: Math.round(depthIn * IN) },
       values: { mark },
     };
   };
@@ -52,9 +54,8 @@ export function showcaseBuildingCodeGarage(): readonly Command[] {
     { type: "create_group", groupId: GROUP, name: "A-1080 Parking Garage Code Check", description: "Two parking decks checked against IBC 2021 406 and 1015, shown only on A-1080.", defaultVisibility: "hide" },
     deck(DECKS[0], "L1", "PARKING DECK P1"),
     deck(DECKS[1], "L2", "PARKING DECK P2"),
-    // Precast inverted tees under P2 (12'-0" floor to floor): 28 in deep leaves 9'-8"; 64 in deep leaves 6'-8".
-    beam("a1080-it-1", 20, 28, "IT-1"),
-    beam("a1080-it-2", 40, 64, "IT-2"),
+    // Under P2 (12'-0" floor to floor, 10 in deck): a utility soffit 4 ft wide and 4'-6" deep leaves 6'-8".
+    soffit("a1080-soffit", 38, 42, 54, "UTILITY SOFFIT"),
     // Tier P1: closed east and west, 7'-8" walls north and south.
     wall("a1080-wall-p1-w", "L1", [0, 0], [0, 40], 134),
     wall("a1080-wall-p1-e", "L1", [60, 0], [60, 40], 134),
