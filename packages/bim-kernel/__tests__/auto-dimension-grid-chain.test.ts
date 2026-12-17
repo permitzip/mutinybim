@@ -127,6 +127,15 @@ describe("grid-line chains sit inside the bubbles", () => {
     expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", at: { x: 0, y: TOP / 2 } })).toMatch(/reaches at most 7 7\/8"/);
   });
 
+  it("requires an overall dimension and positive paper spacing for a second string", () => {
+    const m = garage();
+    const command = (overall: boolean, overallSpacingMm: number) => autoDimensionCommand(m.head, "plan", viewOf(m.head), NUMBERS, { mode: "chain", idPrefix: "x", overall, overallSpacingMm });
+    expect(command(false, 5)).toMatch(/include the overall/);
+    expect(command(true, 0)).toMatch(/positive spacing/);
+    expect(command(true, -5)).toMatch(/positive spacing/);
+    expect(autoDimensionCommand(m.head, "plan", viewOf(m.head), Array(51).fill("g-1"), { mode: "chain", idPrefix: "x" })).toMatch(/at most 50 points/);
+  });
+
   it("rejects chain placement on individual dimensions at the shared command boundary", () => {
     const m = garage();
     for (const option of [{ side: "top" as const }, { at: { x: 0, y: TOP } }, { overall: true }]) {

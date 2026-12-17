@@ -100,20 +100,31 @@ describe("documents.autoDimension: grid chains inside the bubbles", () => {
     expect(values).toContainEqual([60, 60, 60]);
   });
 
-  it("side, at and overall need a chain; the old centreline chain still works for other elements", async () => {
-    const each = defineScript({
-      kind: "layout",
-      reads: { levels: true, kinds: ["grid", "view"] },
-      parameters: {},
-      run(ctx) {
-        const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-        const a = building.grid(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(0), y: units.ft(40) } });
-        const b = building.grid(ctx, { level, from: { x: units.ft(30), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(40) } });
-        const plan = documents.planView(ctx, { level, name: "Grid Plan", scale: 96 });
-        documents.autoDimension(ctx, { view: plan, elements: [a, b], mode: "each", side: "top" });
-      },
-    });
-    await expect(run(each)).rejects.toThrow(/use mode: "chain"/);
+  const twoGrids = (each: boolean) => defineScript({
+    kind: "layout",
+    reads: { levels: true, kinds: ["grid", "view"] },
+    parameters: {},
+    run(ctx) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const a = building.grid(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(0), y: units.ft(40) } });
+      const b = building.grid(ctx, { level, from: { x: units.ft(30), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(40) } });
+      const plan = documents.planView(ctx, { level, name: "Grid Plan", scale: 96 });
+      documents.autoDimension(ctx, { view: plan, elements: [a, b], side: "top",
+        ...(each ? { mode: "each" as const } : { mode: "chain" as const, overall: true, overallSpacing: units.in(0.25) }),
+      });
+    },
+  });
+
+  it("side, at and overall need a chain", async () => {
+    await expect(run(twoGrids(true))).rejects.toThrow(/use mode: "chain"/);
+  });
+
+  it("uses a typed paper distance between the bay and overall dimension lines", async () => {
+    const m = await run(twoGrids(false));
+    const items = dims(m, viewNamed(m, "Grid Plan"));
+    const offsets = items.map((i) => i.dim?.offsetMm ?? NaN);
+    expect(offsets).toHaveLength(2);
+    expect(Math.max(...offsets) - Math.min(...offsets)).toBeCloseTo(6.35, 3);
   });
 
   it("the reference finds the grid chain example and the overall option", () => {

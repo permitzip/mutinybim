@@ -50,6 +50,8 @@ export interface AutoDimensionOptions {
   readonly at?: Vec2;
   /** Chain only: also one overall dimension, first element to last, one string further out. */
   readonly overall?: boolean;
+  /** Paper mm between the bay and overall strings (default 3/8"). */
+  readonly overallSpacingMm?: number;
   /** Prefix for new item ids (stable per call, so a retry makes the same ids). */
   readonly idPrefix: string;
 }
@@ -65,6 +67,7 @@ export function autoDimensionCommand(model: ModelState, viewId: string, view: Vi
   if (view.viewType === "detail") return "Automatic dimensions measure model elements; give a plan or a section.";
   if (opts.mode === "each" && (opts.side || opts.at || opts.overall)) return 'Side, at and overall place a chain; use mode: "chain".';
   if (opts.side !== undefined && !AUTO_DIMENSION_SIDES.includes(opts.side)) return `Choose a side from ${AUTO_DIMENSION_SIDES.join(", ")}.`;
+  if (opts.overallSpacingMm !== undefined && !opts.overall) return "To set the spacing between strings, include the overall dimension.";
   const steps: ViewCommand[] = [];
   if (opts.mode === "each") {
     const offsetMm = opts.offsetMm ?? AUTO_DIMENSION_DEFAULT_OFFSET_MM;
@@ -88,6 +91,8 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
   if (elementIds.length < 2) return "A chain needs at least two elements.";
   const limit = dimensionChainLimitProblem(elementIds.length);
   if (limit) return limit;
+  const spacing = opts.overallSpacingMm ?? AUTO_DIMENSION_STRING_STEP_MM;
+  if (!(Number.isFinite(spacing) && spacing > 0)) return "Give the overall string a positive spacing.";
   if (opts.side && opts.at) return "Give the chain a side or a point to pass through (at), not both.";
   const plan = isPlanView(view);
   const allGrids = elementIds.every((id) => model.elements[id]?.kind === "grid");
@@ -110,7 +115,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
       const paper = paperOf(model, view);
       const n = normalOf(direction);
       const line = dot(n, paper(points[0] as Vec2)) + offsetMm;
-      const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, line + Math.sign(offsetMm || 1) * AUTO_DIMENSION_STRING_STEP_MM, unitSystemOf(model));
+      const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, line + Math.sign(offsetMm || 1) * spacing, unitSystemOf(model));
       if (typeof overall === "string") return overall;
       steps.push(overall);
     }
@@ -154,7 +159,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
     // Further out: away from the middle of the drawing.
     const centre = paper(viewWindowCentre(model, view));
     const away = Math.sign(chainLine - dot(n, centre)) || 1;
-    overallLine = chainLine + away * AUTO_DIMENSION_STRING_STEP_MM;
+    overallLine = chainLine + away * spacing;
   } else {
     const out = OUTWARD[side as AutoDimensionSide];
     const sigma = dot(n, out);
@@ -163,7 +168,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
     if (bubbles !== null) {
       // Inside the bubbles: the outermost string `gap` in from them, the grid-to-grid string inside it.
       const outermost = bubbles - gap;
-      const chainOut = opts.overall ? outermost - AUTO_DIMENSION_STRING_STEP_MM : outermost;
+      const chainOut = opts.overall ? outermost - spacing : outermost;
       chainLine = sigma * chainOut;
       overallLine = sigma * outermost;
     } else {
@@ -172,7 +177,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
       const corners = [window.min, window.max, { x: window.min.x, y: window.max.y }, { x: window.max.x, y: window.min.y }];
       const edge = Math.max(...corners.map((c) => dot(paper(c), out)), ...points.map((p) => dot(paper(p), out)));
       chainLine = sigma * (edge + gap);
-      overallLine = sigma * (edge + gap + AUTO_DIMENSION_STRING_STEP_MM);
+      overallLine = sigma * (edge + gap + spacing);
     }
   }
   const first = points[0] as Vec2;

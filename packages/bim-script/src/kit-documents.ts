@@ -444,6 +444,8 @@ export interface AutoDimensionSpec {
   readonly at?: { readonly x: Measure; readonly y: Measure };
   /** Chain only: also one overall dimension, first element to last, as a second string further out. */
   readonly overall?: boolean;
+  /** Distance between the two strings on paper when overall is true (default 3/8"). */
+  readonly overallSpacing?: Measure;
 }
 
 export interface PackSheetSpec {
@@ -3663,6 +3665,7 @@ export const documents = {
         ...(spec.side !== undefined ? { side: spec.side } : {}),
         ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
         ...(spec.overall ? { overall: true } : {}),
+        ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
         idPrefix: ctx.id("adim"),
       });
     });

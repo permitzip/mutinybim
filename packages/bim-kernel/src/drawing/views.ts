@@ -1190,7 +1190,7 @@ function drawPlan(
   const resolvedLevelId = resolvedLevel?.id ?? view.props?.level ?? "";
   const planRange = planReachRange(model, view) ?? { lowMm: floor - 1, highMm: floor + 3500 };
   const matchesPlanUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
-    underlayMatchesPlanView(model.elements, u, view, resolvedLevel?.id, floor, planRange.lowMm, planRange.highMm);
+    !hidden(model, view, u) && underlayMatchesPlanView(model.elements, u, view, resolvedLevel?.id, floor, planRange.lowMm, planRange.highMm);
   const planPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => ({ x: pt.x, y: pt.y });
   drawVectorUnderlays(model, p, "background", matchesPlanUnderlay, planPt);
   const drawPlanForegroundUnderlays = () => drawVectorUnderlays(model, p, "foreground", matchesPlanUnderlay, planPt);
@@ -2174,7 +2174,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawLevelLines(model, view, p, floor);
   drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen);
   const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
-    underlayMatchesSectionView(model.elements, u, view, cut.start, cut.end, cut.direction, cut.depthMm);
+    !hidden(model, view, u) && underlayMatchesSectionView(model.elements, u, view, cut.start, cut.end, cut.direction, cut.depthMm);
   const sectionPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => {
     const pr = projector.project(pt);
     return { x: pr.u, y: pr.v };

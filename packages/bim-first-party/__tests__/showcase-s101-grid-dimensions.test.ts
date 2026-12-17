@@ -66,13 +66,28 @@ describe("S-101 grid dimensions (#1239)", () => {
       expect(t && t.y - 2.4).toBeGreaterThan(topInner);
       expect(t?.y).toBeLessThan(north);
     }
-    for (const t of bays) expect(t.y - (overall?.y ?? 0)).toBeCloseTo(9.525, 3);
+    const pad = showcase.elements["ftg-1c"];
+    if (pad?.kind !== "component") throw new Error("no north pad");
+    const edge = modelToPaper(frame, { x: pad.position.x, y: pad.position.y + pad.size.y / 2 });
+    for (const t of bays) {
+      expect(t.y - (overall?.y ?? 0)).toBeCloseTo(6.35, 3);
+      // The dimension line is 1.2 mm below its label. Clear the footing by at least 1 mm on paper.
+      expect(t.y + 1.2).toBeLessThan(edge.y - 1);
+    }
 
     const rows = wordsOf("dim-s101-grid-a-c-chain");
     for (const t of rows) {
       expect(t.x).toBeGreaterThan(leftInner);
       expect(t.x).toBeLessThan(west);
     }
+  });
+
+  it("hides the architectural CAD grid labels on S-101 without changing the underlay", () => {
+    const hasCadLabel = (model: ModelState) => buildViewScene(model, VIEW).scene.primitives.some((p) => p.kind === "text" && p.text === "GRID A");
+    expect(hasCadLabel(showcase)).toBe(false);
+    const plan = showcase.elements[VIEW];
+    if (plan?.kind !== "view") throw new Error("no plan");
+    expect(hasCadLabel({ ...showcase, elements: { ...showcase.elements, [VIEW]: { ...plan, props: { ...plan.props, hiddenElementIds: [] } } } })).toBe(true);
   });
 
   it("S-101 prints them", () => {
