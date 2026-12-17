@@ -43,6 +43,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "move-stack", title: "Move stack",
     builds: "Draws a sanitary stack with a vent, open stubs and a lateral on a combination wye, then moves the whole stack with plumbing.moveStack. The wye follows the sloped building drain and the lateral keeps its slope.",
     topics: ["plumbing", "move stack", "stack", "riser", "lateral", "building drain", "sloped drain", "combination wye", "slide along trunk", "move_elements", "redline"] },
+  { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
+    builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
+    topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
@@ -404,7 +407,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "export-3d-object",
-    title: "Export 3D",
+    // Spelled as its name, so the reference index lists the name alone and keeps its size budget.
+    title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
     topics: ["export", "export 3d", "3d export", "exportmodel", "3d", "glb", "gltf", "obj", "stl", "sketchup", "blender", "rhino", "cad", "mesh", "part"],
   },
@@ -461,6 +465,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "parking-ramp",
+    title: "Parking ramp",
+    builds: "Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.",
+    topics: ["ramp", "parking ramp", "parking garage", "sloped beam", "sloped floor", "slope", "double tee", "precast", "topping", "spandrel", "start offset", "end offset", "structure"],
   },
   {
     name: "stair-arrival",
