@@ -193,6 +193,18 @@ describe("#1226 struct.bearing_length", () => {
     expect(report<number>(output, "configured")).toBe(0);
   });
 
+  it("reports only the project minimum on a short seat when the span check is off", async () => {
+    const result = await check((ctx, l) => {
+      bay(1)(ctx, l);
+      checks.configureRules(ctx, { layer: "project", rules: { "struct.bearing_length": { params: { min_bearing_in: 2, span_ratio: 0 } } }, note: "Check the fixed project minimum only" });
+      ctx.note({ publicNote: "Fixed bearing minimum" });
+    });
+    expect(brief(result())).toEqual([
+      'struct.bearing_length: DT-1 bears 1" on IT-1 at its start; it needs 2"',
+      'struct.bearing_length: DT-1 bears 1" on IT-2 at its end; it needs 2"',
+    ]);
+  });
+
   const shortAndFree = (ctx: ScriptContext, l: { l1: string; l2: string }) => {
     col(ctx, l, "C-1", 0, 0); col(ctx, l, "C-2", 30, 0);
     // 18 in. from C-2's centre: 1 in. short of its face, within the load path's bearing reach.

@@ -397,9 +397,10 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     if (support.kind === "seat") {
       if (support.lengthMm >= required - EPS_MM) continue;
       const short = lengthText(required - support.lengthMm, units, { round: "up" });
+      const basis = ratio > 0 ? ` (clear span/${ratio}, at least ${depthText(minMm, units)})` : "";
       ctx.emit({
         rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: end,
-        message: clip(`${name} bears ${depthText(support.lengthMm, units)} on ${nameOf(ctx, support.supportId)} at its ${end}; it needs ${depthText(required, units, "up")} (clear span/${ratio}, at least ${depthText(minMm, units)})`),
+        message: clip(`${name} bears ${depthText(support.lengthMm, units)} on ${nameOf(ctx, support.supportId)} at its ${end}; it needs ${depthText(required, units, "up")}${basis}`),
         fix: { tool: "bim_run_script", hint: clip(`lengthen ${name} or widen its seat by at least ${short}`, 120) },
       });
       continue;
