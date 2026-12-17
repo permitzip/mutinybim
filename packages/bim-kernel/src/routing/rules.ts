@@ -1,7 +1,7 @@
 import type { ConnectorDomain } from "../parts";
 import { activeServiceRegistry, serviceById, serviceRoutingRules, type ServiceRegistry } from "../services/registry";
 import type { Discipline } from "../types";
-import { defaultPipeSpec, pipeRow, pipeSpecLabel, specOfSize } from "./pipe/specs";
+import { defaultPipeSpec, pipeRow, pipeSpecLabel } from "./pipe/specs";
 import { pipeMaterialOf } from "./pipe/material-rows";
 import { nominalText } from "./pipe/nominal-size";
 import type { FittingType, RunDomain, RunSize } from "./types";
@@ -219,21 +219,9 @@ function inches(mm: number): string {
 /** Millimetres as the inch size people say (`¾"`, `1½"`). */
 export const inchSizeText = inches;
 
-/**
- * A pipe's nominal size alone, as risers and tags print it (`1½"`, or `DN40` in metric); other runs print their full size.
- * On a metric sheet a product that names its own designation for the size (Schedule 40 steel: `NPS 1.5`) prints that.
- */
+/** A pipe's nominal size alone, as risers and tags print it (`1½"`, or `DN40` in metric); other runs print their full size. */
 export function nominalSizeText(size: RunSize, unitSystem?: "imperial" | "metric"): string {
-  if (size.shape !== "pipe") return sizeLabel(size, unitSystem);
-  if (unitSystem === "metric") {
-    const product = specOfSize(size);
-    if (product?.metricSizeLabels && (size.materialId === undefined || product.materialId === size.materialId)) {
-      const row = pipeRow(size);
-      const label = row && product.metricSizeLabels[row.nominalIn];
-      if (label) return label;
-    }
-  }
-  return nominalText(size.nominalMm, unitSystem, inches);
+  return size.shape === "pipe" ? nominalText(size.nominalMm, unitSystem, inches) : sizeLabel(size, unitSystem);
 }
 
 const MATERIAL_LABEL: Readonly<Record<string, string>> = {

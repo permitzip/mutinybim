@@ -86,7 +86,7 @@ function headline(model: ModelState): PrintCounts {
  * title block print a metric model's scale as a ratio (1:48), not 1/4" = 1'-0".
  * Lowered 2026-12-17 to the measured numbers (#1301-#1306): P-112 adds a cleanout plan that prints clean, and the
  * P-101 fixture schedule lists the building's fixtures (each in a room), not the sheet details' (P-001, P-112).
- * Metric pipe sizes print as DN (#1313) or a product's own designation (Schedule 40: NPS).
+ * Metric pipe sizes use the shared DN formatter (#1362).
  */
 const IMPERIAL: Headline = { collisions: 1324, collisionsOutsideDenseViews: 120, crowdedLabels: 950, crowdedLabelsOutsideDenseViews: 220, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0 };
 const METRIC: Headline = { collisions: 1399, collisionsOutsideDenseViews: 125, crowdedLabels: 973, crowdedLabelsOutsideDenseViews: 225, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 425 };

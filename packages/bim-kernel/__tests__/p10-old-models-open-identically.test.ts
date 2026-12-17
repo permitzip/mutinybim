@@ -118,18 +118,6 @@ describe("p10-old-models-open-identically", () => {
     for (const [joint, label] of Object.entries(R9.jointLabel)) expect(pipeJointLabel(joint)).toBe(label);
   });
 
-  it("keeps metric designations separate from the round 9 dimensions", () => {
-    const products = pipeProducts();
-    const labelled = products.filter((p) => p.metricSizeLabels);
-    expect(labelled.length).toBeGreaterThan(0);
-    for (const product of products) {
-      const isSchedule40 = product.spec === "sch40" || product.spec === "dwv_sch40";
-      expect(product.metricSizeLabels).toEqual(isSchedule40
-        ? Object.fromEntries(product.sizes.map(({ nominalIn }) => [nominalIn, `NPS ${nominalIn}`]))
-        : undefined);
-    }
-  });
-
   it("every family offers the same joints, and on every product picks the same joint and judges every joint the same", () => {
     // Families added since round 9 (new rows; every round 9 row keeps its place and joints).
     // #1176: the double fittings (two branches from opposite sides at one point).
