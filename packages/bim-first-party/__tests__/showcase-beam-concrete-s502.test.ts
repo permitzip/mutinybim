@@ -38,8 +38,10 @@ it("schedules every concrete beam's volume with a grand total, and no steel", ()
   expect(validateScheduleDefinition(model, BEAM_CONCRETE_SCHEDULE, ctx)).toEqual([]);
   const rows = buildRowSet(model, BEAM_CONCRETE_SCHEDULE, ctx);
   const result = evaluateScheduleV2(rows, BEAM_CONCRETE_SCHEDULE);
+  // S-202's sloped ramp (#1208) is precast concrete too, so its two tees and two spandrels are listed with the bay.
+  const ramp = ["ramp-dt-1", "ramp-dt-2", "ramp-sp-n", "ramp-sp-s"];
   const ids = [...bayBeams, ...TIE_BEAM_IDS];
-  expect(result.elementIds.flat().sort()).toEqual([...ids].sort());
+  expect(result.elementIds.flat().sort()).toEqual([...ids, ...ramp].sort());
   // The column follows the model's units (ft³ on the imperial Showcase, m³ on a metric one).
   expect(rows.columns.find((c) => c.id === "qto.volume")).toMatchObject({ quantityKind: "volume" });
   // 3 × 12DT30 × 60 ft + L42/24 and IT42/24 × 36 ft + 2 × SP72/8 × 62 ft + 2 × RB24/16 × 36 ft.
@@ -47,15 +49,18 @@ it("schedules every concrete beam's volume with a grand total, and no steel", ()
   const hand = (3 * a("12DT30") * 60 + (a("L42/24") + a("IT42/24")) * 36 + 2 * a("SP72/8") * 62 + 2 * a("RB24/16") * 36) * FT * 1e-3;
   const measured = ids.reduce((s, id) => s + measureElement(model.elements, model.elements[id]!)!.values["qto.volume"]!, 0);
   expect(measured).toBeCloseTo(hand, 9);
+  const volumeOf = (id: string) => measureElement(model.elements, model.elements[id]!)!.values["qto.volume"]!;
+  const rampVolume = ramp.reduce((s, id) => s + volumeOf(id), 0);
+  expect(rampVolume).toBeGreaterThan(0);
   const vol = rows.values.get("qto.volume");
   if (vol?.type !== "quantity") throw new Error("CONCRETE should be a quantity column");
-  expect(Array.from(vol.values).reduce((s, v) => s + v, 0)).toBeCloseTo(hand, 9);
-  // The printed sheet carries the schedule and its grand total: 2,421.0 ft³ (89.67 yd³).
+  expect(Array.from(vol.values).reduce((s, v) => s + v, 0)).toBeCloseTo(hand + rampVolume, 9);
+  // The printed sheet carries the schedule and its grand total: the bay's 2,421.0 ft³ (89.67 yd³) plus the ramp.
   const page = sceneToSvg(buildSheetSceneFor(model, BEAM_CONCRETE_SHEET, { projectName: "Showcase" }));
   for (const text of ["BEAM CONCRETE TAKEOFF", "TB-1", "TB-2", "RB24/16", "12DT30", "CONCRETE"]) expect(page).toContain(text);
   expect(hand / M3_PER_YD3).toBeCloseTo(89.67, 2);
   expect(page).toContain("GRAND TOTAL");
-  expect(page).toContain(`${(hand / FT3).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ft³`);
+  expect(page).toContain(`${((hand + rampVolume) / FT3).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ft³`);
   expect(page).not.toContain("W16×26");
 });
 
