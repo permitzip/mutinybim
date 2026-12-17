@@ -3392,7 +3392,7 @@ export default defineScript({
 
 ## documents.scheduleRows
 
-A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`. It reads through the same engine the sheet prints with, so it needs every element kind the schedule's rows and fields read (a stack's DFU walks its pipes, fittings, fixtures and load points): on a narrower `reads` it refuses, naming the kinds to add to `reads.kinds` (or set `reads: { all: true }`), rather than return a smaller value than the sheet's. Form schedules (panels, feeders) are add-on reads (`electrical.loads`).
+A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`. Refuses reads missing a kind it needs. Form schedules (panels, feeders) are add-on reads (`electrical.loads`).
 
 ```ts
 scheduleRows(ctx: ScriptContext, schedule: string, window?: ScheduleRowsOptions): ScheduleRows

@@ -333,8 +333,8 @@ export interface ClassScheduleSpec {
    * A grand total row, and a total on every column whose field adds up (area, occupants, airflow,
    * `qto.length`, `qto.area`, `qto.volume`, `stack.dfu`). With `itemize: false`, each combined or grouped row also shows
    * that column's aggregate over its own elements (a piece-mark row of 4 pieces shows their summed volume),
-   * never `<varies>`, and a total cell on a row of several elements can't be typed into. A value every piece
-   * of one thing carries (a stack's DFU on each of its pipes) counts once per thing, in a row and in the total.
+   * never `<varies>`, and a total cell on a row of several elements can't be typed into. A stack's DFU counts
+   * once per stack.
    */
   readonly totals?: boolean;
   /**
