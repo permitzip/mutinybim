@@ -626,6 +626,11 @@ export function paramKey(label: string): string | null {
 
 // ---------------------------------------------------------------- dimension text
 
+/** Bare editable length in the chosen unit. Hide binary conversion noise without changing the stored value. */
+export function lengthInputText(value: number): string {
+  return String(Number(value.toPrecision(12)))
+}
+
 /** How a dimension reads in a field: inches for numbers, the parameter's name, or the formula. */
 export function dimText(d: Dim): string {
   if (typeof d === 'number') return String(Math.round((d / MM_PER_IN) * 1000) / 1000)

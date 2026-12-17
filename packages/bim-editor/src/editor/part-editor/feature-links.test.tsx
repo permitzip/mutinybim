@@ -154,3 +154,16 @@ test('a connector offset stays in millimetres when the drawing units change', ()
   fireEvent.blur(up)
   expect(onChange).toHaveBeenLastCalledWith(50.8)
 })
+
+test('a 12-inch connector shows 304.8 mm without changing its stored dimension on blur', () => {
+  const onChange = jest.fn()
+  const props = { id: 'duct-width', label: 'Width', inline: true, params: [], onChange, unit: 'mm' as const }
+  const ui = render(<DimField {...props} value={12 * 25.4} />)
+  const width = screen.getByLabelText('Width')
+  expect(width).toHaveValue('304.8')
+  fireEvent.blur(width)
+  ui.rerender(<DimField {...props} value={{ param: 'width', add: 12 * 25.4 }} />)
+  expect(width).toHaveValue('width + 304.8')
+  fireEvent.blur(width)
+  expect(onChange).not.toHaveBeenCalled()
+})

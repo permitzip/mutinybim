@@ -87,6 +87,7 @@ import {
   bindDimension,
   blankDraft,
   dimLength,
+  lengthInputText,
   draftDefinition,
   draftFromDefinition,
   editorModel,
@@ -1261,7 +1262,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
   const setValue = (text: string) => setEntry({ text, unit })
   const lengthMm = Number(entry.text) * (entry.unit === 'in' ? MM_PER_IN : 1)
   const value = kind === 'length' && entry.unit !== unit && entry.text.trim() && Number.isFinite(lengthMm)
-    ? String(Number((lengthMm / scale).toPrecision(12))) : entry.text
+    ? lengthInputText(lengthMm / scale) : entry.text
   const [error, setError] = useState<string | null>(null)
   const params = draft.definition.typeParams
   const add = () => {

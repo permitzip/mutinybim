@@ -5,7 +5,7 @@ import { Link2 } from 'lucide-react'
 import { formulaNames, parseLengthText, parseFormula, type Dim, type ParamDef } from '@permitzip/bim-kernel'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
-import { MM_PER_IN, dimText } from './draft'
+import { MM_PER_IN, dimText, lengthInputText } from './draft'
 
 /** A bare value uses the field's unit. An explicit length suffix overrides that unit. */
 export function parseDim(text: string, params: readonly ParamDef[], unit: 'in' | 'mm' | 'deg' | 'number' = 'in'): { dim: Dim } | { error: string } {
@@ -42,8 +42,8 @@ interface Props {
 }
 
 export function DimField({ id, label, value, params, unit = 'in', inline, onChange, disabled, validate }: Props) {
-  const shown = unit === 'in' ? dimText(value) : typeof value === 'number' ? String(value) :
-    'formula' in value ? value.formula : [(value.scale ?? 1) === 1 ? '' : value.scale + ' * ', value.param, value.add ? ' + '+value.add : ''].join('')
+  const shown = unit === 'in' ? dimText(value) : typeof value === 'number' ? (unit === 'mm' ? lengthInputText(value) : String(value)) :
+    'formula' in value ? value.formula : [(value.scale ?? 1) === 1 ? '' : value.scale + ' * ', value.param, value.add ? ' + ' + (unit === 'mm' ? lengthInputText(value.add) : value.add) : ''].join('')
   const [text, setText] = useState(shown)
   const [lastShown, setLastShown] = useState(shown)
   const [error, setError] = useState<string | null>(null)
