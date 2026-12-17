@@ -39,6 +39,35 @@ test("the local showcase exercises paged history, rollups, divergent edits and r
   expect(main.elements["dc-ups-a2"]).toMatchObject({ values: { serves: "East hall · A feed" } });
   expect(main.elements["dc-crah-3"]).not.toMatchObject({ values: { chw_loop: "East CHW" } });
 
+  // The row study changes real electrical membership and the physical
+  // assignment on only one side of a dual-fed rack.
+  for (const row of ["A", "H"]) {
+    const study = branches.find(b => b.name.endsWith("· Row " + row))!;
+    const after = (await host.open(study.modelId))!;
+    const { elements } = await after.sequencer.head();
+    const hall = row === "A" ? 1 : 2;
+    for (let i = 1; i <= 6; i++) {
+      const rack = main.elements[`dc-rack-dh${hall}-${row}${i}`];
+      if (rack?.kind !== "part") throw new Error("Missing rack");
+      const a = rack.served!.power_a!, b = rack.served!.power_b!;
+      expect(elements[a]).toEqual(main.elements[a]);
+      expect(main.elements[b]).toMatchObject({ source: { elementId: "dc-ups-b" + hall } });
+      expect(elements[b]).toMatchObject({
+        source: { elementId: "dc-ups-b" + (3 - hall) },
+        realizedBy: [1, 2, 3, 4].map(n => `reserve-b-${row}-s${n}`),
+      });
+    }
+    expect(elements[`reserve-b-${row}-s4`]?.kind).toBe("run_segment");
+    expect(main.elements[`reserve-b-${row}-s4`]).toBeUndefined();
+  }
+  const standby = branches.find(b => b.name.startsWith("Electrical · Both"))!;
+  const standbyHost = (await host.open(standby.modelId))!;
+  expect((await standbyHost.sequencer.head()).elements["standby-feed-b"]).toMatchObject({
+    kind: "service_link", role: "feeder", source: { elementId: "dc-gen-b" }, members: [{ elementId: "dc-swbd-b", connector: "feeder" }],
+    realizedBy: ["standby-b-s1", "standby-b-s2"],
+  });
+  expect(main.elements["standby-feed-b"]).toBeUndefined();
+
   const audit = graph.lanes.find(l => l.label.startsWith("Rack power audit"))!;
   expect(log.branchCommits[audit.lineageId]).toHaveLength(80);
   expect(audit.headRevision - audit.baseRevision!).toBeGreaterThan(80);

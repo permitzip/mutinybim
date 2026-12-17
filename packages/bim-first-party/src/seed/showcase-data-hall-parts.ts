@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { DC_SERVER_RACK_42U } from "./showcase-rack";
 import { BUILTIN_LIBRARY_VERSION, type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
+export { DC_SERVER_RACK_42U };
+
 /**
- * Cut-sheet-accurate Tier III Data Center equipment parts authored for
+ * Coordination models of Tier III Data Center equipment parts authored for
  * Building B (Edge/Enterprise Data Center) on the unified MutinyBIM Campus Showcase.
  *
  * Includes IT server cabinets, 2N electrical gear (switchboards, UPS, battery racks),
@@ -26,63 +29,19 @@ const num = (name: string, label: string, unit: ParamDef["unit"] = "none", def?:
 const src = () => ({ kind: "builtin" as const, libraryVersion: BUILTIN_LIBRARY_VERSION });
 
 // =============================================================================
-// 1. 42U IT Server Rack Cabinet (24" W × 42" D × 84" H)
-// =============================================================================
-export const DC_SERVER_RACK_42U: { readonly id: string; readonly definition: PartTypeDefinition } = {
-  id: "showcase:dc-server-rack-42u@1",
-  definition: {
-    familyName: "IT server rack cabinet",
-    typeName: "42U High-Density Server Cabinet (24\"×42\"×84\", 20 kW)",
-    category: "electrical_equipment",
-    description: "Standard 42U perforated steel IT cabinet with dual A/B overhead PDU tap points and fiber waterfall top entry.",
-    typeParams: [
-      txt("manufacturer", "Manufacturer"),
-      txt("model", "Model"),
-      txt("material_id", "Material"),
-      num("rack_units", "Rack units (U)", "none", 42),
-      num("it_load_kw", "Design IT load (kW)", "none", 20),
-    ],
-    typeValues: {
-      manufacturer: "APC / Schneider Electric",
-      model: "NetShelter SX AR3150 (42U)",
-      material_id: "architecture.charcoal_metal",
-      rack_units: 42,
-      it_load_kw: 20,
-    },
-    instanceParams: [txt("row", "Row"), txt("aisle", "Aisle"), txt("busway_a", "Busway A Tap"), txt("busway_b", "Busway B Tap")],
-    connectors: [],
-    geometry: [
-      // Leveling plinth base (4" H)
-      { kind: "box", center: [0, 0, 50], size: [610, 1067, 100] },
-      // Main 42U perforated cabinet body (24" × 42" × 80")
-      { kind: "box", center: [0, 0, 100 + 1016], size: [600, 1060, 2032] },
-      // Front perforated cold-aisle bezel trim (+Y)
-      { kind: "box", center: [0, 540, 100 + 1016], size: [560, 22, 1980] },
-      // Top cable-waterfall & busway tap riser hood
-      { kind: "box", center: [0, -180, 2132 + 45], size: [520, 320, 90] },
-    ],
-    symbol: [
-      { kind: "rect", center: [0, 0], size: [610, 1067], fill: "mask", pen: "medium" },
-      { kind: "line", from: [-305, 420], to: [305, 420], pen: "thin" },
-      { kind: "line", from: [-220, -450], to: [220, 350], pen: "thin" },
-      { kind: "line", from: [220, -450], to: [-220, 350], pen: "thin" },
-    ],
-    tagFields: ["mark"],
-    source: src(),
-  },
-};
-
-// =============================================================================
 // 2. 4000A 480V Main Distribution Switchboard (144" W × 48" D × 90" H)
 // =============================================================================
 export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: PartTypeDefinition } = {
-  id: "showcase:dc-switchboard-4000a@1",
+  id: "showcase:dc-switchboard-4000a@2",
   definition: {
     familyName: "Main distribution switchboard",
     typeName: "4000A 480V/277V 3Ø 4W Switchboard (2N Busway Feeder)",
     category: "electrical_equipment",
     description: "Four-section 4000A drawout main switchgear lineup feeding 2N UPS modules and overhead data hall busways.",
     typeParams: [
+      num("phases", "Phases", "count", 3),
+      num("circuits", "Project distribution positions", "count"),
+      num("bus_rating", "Project bus rating", "a"),
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
@@ -90,6 +49,7 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
       num("ampacity_a", "Bus rating (A)", "a", 4000),
     ],
     typeValues: {
+      phases: 3, circuits: 12, bus_rating: 4000,
       manufacturer: "Eaton",
       model: "Pow-R-Line C 4000A (4-Section)",
       material_id: "architecture.galvanized_steel",
@@ -97,7 +57,12 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
       ampacity_a: 4000,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [],
+    connectors: [
+      { id: "feeder", domain: "electrical", label: "Incoming feeder", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
+        role: "load", flowDirection: "in", direction: [0, 0, 1], position: [-300, 0, 2746] },
+      { id: "bus", domain: "electrical", label: "Project output bus", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
+        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [0, 0, 2746] },
+    ],
     geometry: [
       // Housekeeping concrete pad curb (4" H)
       { kind: "box", center: [0, 0, 50], size: [3760, 1320, 100] },
@@ -125,13 +90,16 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
 // 3. 1000 kVA Modular 2N UPS System (72" W × 40" D × 78" H)
 // =============================================================================
 export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTypeDefinition } = {
-  id: "showcase:dc-ups-1000kva@1",
+  id: "showcase:dc-ups-1000kva@2",
   definition: {
     familyName: "Uninterruptible power supply (UPS)",
     typeName: "1000 kVA Double-Conversion 2N UPS Module (480V/3Ø)",
     category: "electrical_equipment",
-    description: "Double-conversion static UPS module with top bus duct exit and front HMI touch panel.",
+    description: "Double-conversion static UPS module with project output distribution, represented together for coordination.",
     typeParams: [
+      num("phases", "Phases", "count", 3),
+      num("circuits", "Project distribution positions", "count"),
+      num("bus_rating", "Project bus rating", "a"),
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
@@ -139,6 +107,7 @@ export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTyp
       num("voltage", "Voltage (V)", "v", 480),
     ],
     typeValues: {
+      phases: 3, circuits: 108, bus_rating: 1600,
       manufacturer: "Vertiv",
       model: "Liebert EXL S1 1000 kVA",
       material_id: "architecture.equipment_enamel",
@@ -146,7 +115,12 @@ export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTyp
       voltage: 480,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [],
+    connectors: [
+      { id: "feeder", domain: "electrical", label: "Incoming feeder", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
+        role: "load", flowDirection: "in", direction: [0, 0, 1], position: [-300, 0, 2301] },
+      { id: "bus", domain: "electrical", label: "Project output bus", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
+        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [0, 0, 2301] },
+    ],
     geometry: [
       { kind: "box", center: [0, 0, 50], size: [1930, 1120, 100] },
       { kind: "box", center: [0, 0, 100 + 990], size: [1829, 1016, 1981] },
@@ -293,13 +267,14 @@ export const DC_CDU_LIQUID: { readonly id: string; readonly definition: PartType
 // 7. Outdoor 2.0 MW Standby Diesel Generator Enclosure (24' L × 9' W × 11' H)
 // =============================================================================
 export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartTypeDefinition } = {
-  id: "showcase:dc-generator-2mw@1",
+  id: "showcase:dc-generator-2mw@2",
   definition: {
     familyName: "Standby diesel generator",
     typeName: "2.0 MW Standby Diesel Generator (Acoustic Enclosure + Belly Tank)",
     category: "electrical_equipment",
     description: "Outdoor 2000 kW / 480V Tier 4F standby generator with 24-hour UL-2085 sub-base fuel tank and vertical acoustic exhaust stack.",
     typeParams: [
+      num("phases", "Phases", "count", 3),
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
@@ -308,6 +283,7 @@ export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartT
       num("fuel_gal", "Belly tank capacity (gal)", "none", 3600),
     ],
     typeValues: {
+      phases: 3,
       manufacturer: "Caterpillar",
       model: "Cat 3516C (2000 kW / 2500 kVA)",
       material_id: "architecture.equipment_enamel",
@@ -316,7 +292,10 @@ export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartT
       fuel_gal: 3600,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [],
+    connectors: [
+      { id: "load", domain: "electrical", label: "Generator output", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
+        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [2700, 0, 3552] },
+    ],
     geometry: [
       // Concrete inertia equipment pad (8" H)
       { kind: "box", center: [0, 0, 100], size: [Math.round(25 * FT), Math.round(10 * FT), 200] },

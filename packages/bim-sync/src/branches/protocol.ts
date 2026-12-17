@@ -92,6 +92,9 @@ export const branchClientMessageSchemas = [
     requestId,
     limit: z.number().int().min(1).max(200).optional(),
     includeBranches: z.boolean().optional(),
+    /** A page narrows the caller's readable branches. Omit for legacy all-branch clients. */
+    lanes: z.array(z.object({ branchId: z.string().min(1).max(64), before: revision.optional() })).max(16).optional(),
+    mainBefore: revision.optional(),
   }),
   /** Round 9: who covers a change, read by the server from its own history (`history:coverage_read`). */
   coverageCheckSchema,
@@ -126,6 +129,7 @@ export type BranchServerMessage =
       readonly type: "history_log_result";
       readonly requestId: string;
       readonly mainHead: number;
+      readonly hasOlder?: boolean;
       readonly mainCommits: readonly HistoryCommitSummary[];
       readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
     }

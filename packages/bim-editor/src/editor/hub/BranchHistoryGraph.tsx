@@ -53,6 +53,7 @@ export interface BranchHistoryGraphProps {
 }
 
 interface HistoryLogPayload {
+  readonly hasOlder?: boolean
   readonly mainHead: number
   readonly mainCommits: readonly HistoryCommitSummary[]
   readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>
@@ -179,40 +180,13 @@ function HistoryBrowser({
   }, [currentBranch?.branchId])
 
   useEffect(() => {
-    if (!channel || !connected) return
+    if (!channel || !connected || !channel.branchesAvailable()) return
     let live = true
-    setLoading(true)
-    setError(null)
-    const shouldRefreshBranches = channel.branchesAvailable()
-    const branchListPromise = shouldRefreshBranches
-      ? ask(channel, { type: 'branch_list' }, 'branches')
-          .then((r) => r.branches)
-          .catch(() => null)
-      : Promise.resolve(null)
-    Promise.all([
-      ask(channel, { type: 'history_log', limit: historyLimit, includeBranches: true }, 'history_log_result'),
-      branchListPromise,
-    ])
-      .then(([res, freshBranches]) => {
-        if (!live) return
-        setLog({
-          mainHead: res.mainHead,
-          mainCommits: res.mainCommits,
-          branchCommits: res.branchCommits,
-        })
-        if (freshBranches) setFetchedBranches(freshBranches)
-      })
-      .catch((err: unknown) => {
-        if (!live) return
-        setError(err instanceof Error ? err.message : 'Could not load revision history.')
-      })
-      .finally(() => {
-        if (live) setLoading(false)
-      })
-    return () => {
-      live = false
-    }
-  }, [channel, connected, model?.modelId, model?.revision, currentBranch?.branchId, currentBranch?.state, currentBranch?.baseRevision, branches.length, branchesKey, versions.length, nonce, historyLimit])
+    ask(channel, { type: 'branch_list' }, 'branches')
+      .then(r => { if (live) setFetchedBranches(r.branches) })
+      .catch(() => { if (live) setFetchedBranches(null) })
+    return () => { live = false }
+  }, [channel, connected, model?.modelId, model?.revision, branchesKey, nonce])
 
   const effectiveBranches = useMemo(() => {
     const byId = new Map<string, BranchRef>()
@@ -243,6 +217,59 @@ function HistoryBrowser({
   // nodes in a project-wide layout still allocates space for every old lane.
   const pageBranches = useMemo(() => matches.slice(offset, offset + PAGE_SIZE), [matches, offset])
 
+  // The request depends on lane identities, not on every keystroke or list refresh.
+  const pageKey = JSON.stringify(pageBranches.map(b => b.branchId))
+  const requestGeneration = useRef(0)
+  useEffect(() => {
+    if (!channel || !connected) return
+    const generation = ++requestGeneration.current
+    setLoading(true)
+    setError(null)
+    setHistoryLimit(HISTORY_LIMIT)
+    const lanes = (JSON.parse(pageKey) as string[]).map(branchId => ({ branchId }))
+    ask(channel, { type: 'history_log', limit: HISTORY_LIMIT, lanes }, 'history_log_result')
+      .then(res => { if (generation === requestGeneration.current) setLog(res) })
+      .catch((err: unknown) => {
+        if (generation !== requestGeneration.current) return
+        setLog(null)
+        setError(err instanceof Error ? err.message : 'Could not load revision history.')
+      })
+      .finally(() => { if (generation === requestGeneration.current) setLoading(false) })
+    return () => { requestGeneration.current++ }
+  }, [pageKey, channel, connected, model?.modelId, model?.revision, currentBranch?.branchId, currentBranch?.state, currentBranch?.baseRevision, branchesKey, versions.length, nonce])
+
+  async function loadOlder() {
+    if (!channel || !connected || !log || loading) return
+    const generation = ++requestGeneration.current
+    setLoading(true)
+    setError(null)
+    try {
+      const lanes = pageBranches.map(({ branchId }) => ({ branchId, before: log.branchCommits[branchId]?.[0]?.revision ?? 0 }))
+      const res = await ask(channel, {
+        type: 'history_log', limit: MAX_HISTORY_LIMIT,
+        ...(log.hasOlder !== undefined ? { mainBefore: log.mainCommits[0]?.revision ?? 0, lanes } : { lanes: lanes.map(({ branchId }) => ({ branchId })) }),
+      }, 'history_log_result')
+      if (generation !== requestGeneration.current) return
+      // Older servers return a replacement window, without cursor support.
+      if (log.hasOlder === undefined || res.hasOlder === undefined) {
+        setLog({ ...res, hasOlder: false })
+        setHistoryLimit(MAX_HISTORY_LIMIT)
+        return
+      }
+      if (res.mainHead !== log.mainHead) { refresh(); return }
+      const branchCommits = Object.fromEntries(lanes.flatMap(({ branchId }) => {
+        const earlier = res.branchCommits[branchId]
+        return earlier ? [[branchId, [...earlier, ...(log.branchCommits[branchId] ?? [])]]] : []
+      }))
+      setLog({ ...res, mainCommits: [...res.mainCommits, ...log.mainCommits], branchCommits })
+      setHistoryLimit(n => n + MAX_HISTORY_LIMIT)
+    } catch (err) {
+      if (generation === requestGeneration.current) setError(err instanceof Error ? err.message : 'Could not load older edits.')
+    } finally {
+      if (generation === requestGeneration.current) setLoading(false)
+    }
+  }
+
   const graph = useMemo(() => {
     const mainHead = log?.mainHead ?? (currentBranch ? currentBranch.baseRevision : Number(model?.revision ?? 0))
     return buildHistoryGraph({
@@ -256,8 +283,8 @@ function HistoryBrowser({
     })
   }, [log, mainModelId, currentBranch, model?.revision, pageBranches, versions])
 
-  const hasOlderEdits = graph.lanes.some(lane => !lane.isMain && lane.headRevision - (lane.baseRevision ?? 0) > lane.aheadCount)
-    || (log?.mainCommits.length ?? 0) >= historyLimit
+  const hasOlderEdits = log?.hasOlder ?? (graph.lanes.some(lane => !lane.isMain && lane.headRevision - (lane.baseRevision ?? 0) > lane.aheadCount)
+    || (log?.mainCommits.length ?? 0) >= historyLimit)
   const laneMap = useMemo(() => new Map(graph.lanes.map((l) => [l.lineageId, l])), [graph.lanes])
   const activeBranchHeadRev = currentBranch ? Math.max(
     Number(model?.revision ?? currentBranch.baseRevision),
@@ -803,8 +830,8 @@ function HistoryBrowser({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
         <span>Up to {historyLimit} recent edits per branch · Main always shown</span>
-        {hasOlderEdits && historyLimit < MAX_HISTORY_LIMIT && (
-          <Button size="xs" variant="outline" disabled={loading || !connected} onClick={() => setHistoryLimit(MAX_HISTORY_LIMIT)}>
+        {hasOlderEdits && (
+          <Button size="xs" variant="outline" disabled={loading || !connected} onClick={() => void loadOlder()}>
             Load older edits
           </Button>
         )}

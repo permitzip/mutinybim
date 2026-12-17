@@ -71,6 +71,10 @@ it('prints and issues from the saved model, keeping the first issue after a late
     expect(issued).toMatchObject({ status: 'issued', revision: input.expectedRevision + 1, sheets: [{ number: sheets[0], revision: addRevision.number }], filed: { status: 'not_filed' } });
     if (issued.status !== 'issued') throw new Error(issued.message);
     expect(await (await server.drawingSets.issue({ ...target, input })).json()).toMatchObject({ status: 'already_issued', issueId: issued.issueId });
+    const historyOnly = await server.drawingSets.history!(target);
+    expect(await historyOnly.json()).toMatchObject({ issues: [expect.objectContaining({ issueId: issued.issueId })] });
+    const wrongProject = await server.drawingSets.history!({ ...target, projectId: 'foreign' });
+    expect(wrongProject.status).toBe(404);
     const firstManifest: unknown = await (await server.get(issued.manifestUrl)).json();
     expect(firstManifest).toMatchObject({ modelRevision: issued.revision, snapshotSha256: issued.snapshotSha256, pdfSha256: issued.pdfSha256 });
     const pdf = await server.get(issued.downloadUrl);

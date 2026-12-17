@@ -176,6 +176,8 @@ export interface EditorTitleBlocksPort {
 
 /** Print set and Issue set: the host prints and issues, and keeps the set's history. */
 export interface EditorDrawingSetsPort {
+  /** The issue log only. No drawing comparison is needed to browse revisions. */
+  history?(input: { readonly projectId: string; readonly modelId: string }): Promise<EditorDataAnswer>
   /** Body: `{ check, history, codeCheck? }`. */
   status(input: { readonly projectId: string; readonly modelId: string; readonly sheets?: readonly string[] }): Promise<EditorDataAnswer>
   print(input: { readonly projectId: string; readonly modelId: string; readonly input: { readonly sheets?: readonly string[]; readonly title?: string } }): Promise<EditorDataAnswer>

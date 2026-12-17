@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, threeWayMerge, type Actor, type Command } from "@permitzip/bim-kernel";
+import { asElementId, partConnector, threeWayMerge, type Actor, type Command } from "@permitzip/bim-kernel";
 import { sequencerLander, type InMemoryBranchHost } from "@permitzip/bim-sync";
 
 const lead: Actor = { id: "maya", name: "Maya Chen", kind: "human" };
@@ -102,7 +102,36 @@ export async function seedShowcaseHistory(host: InMemoryBranchHost) {
   for (const row of "ABCDEFGH") {
     const study = await fork(`Power coordination · Data hall ${row < "E" ? "01" : "02"} · Row ${row}`, electrical);
     const ids = racks.filter(id => id.split("-").pop()?.startsWith(row));
-    await edit(study.copy, agent, { type: "batch_edits", label: `Isolate row ${row}`, commands: ids.map(id => update(id, { busway_b: `Reserve B-${row}` })) });
+    // Move each B circuit onto its opposite hall's reserve bank, using a
+    // dedicated overhead run. Leave its connector identity and A feed alone.
+    const west = row < "E";
+    const sourceId = west ? "dc-ups-b2" : "dc-ups-b1";
+    const ups = study.base.elements[sourceId];
+    const rack = study.base.elements[ids[0]!];
+    if (ups?.kind !== "part" || rack?.kind !== "part") throw new Error("Missing rack row or reserve source");
+    const prefix = "reserve-b-" + row;
+    const mm = (feet: number) => Math.round(feet * 304.8);
+    const x = mm(west ? 155 : 175);
+    const y = rack.position.y;
+    const commands: Extract<Command, { type: "batch_edits" }>["commands"] = [{
+      type: "route_run", idPrefix: prefix, levelId: "L1", domain: "profile", elevationMm: 2370,
+      system: { id: prefix + "-system", kind: "electrical.busway_path", name: "Reserve feed B · Row " + row },
+      size: { shape: "rect", width: 200, height: 120 },
+      points: [ups.position, { x: ups.position.x, y: mm(55) }, { x, y: mm(55) }, { x, y }, { x: mm(west ? 117 : 210), y }],
+    }];
+    ids.forEach((id, i) => {
+      const part = study.base.elements[id];
+      if (part?.kind !== "part") throw new Error("Missing rack " + id);
+      const linkId = part.served?.power_b;
+      if (!linkId) throw new Error("Missing B circuit for " + id);
+      const slot = 85 + Math.floor(i / 2) * 6 + i % 2;
+      commands.push(
+        { type: "edit_service_link", linkId, sourceId, positions: [slot, slot + 2, slot + 4],
+          realizedBy: [1, 2, 3, 4].map(n => prefix + "-s" + n), description: part.mark + " · PDU B via " + ups.mark },
+        update(id, { busway_b: `Reserve B-${row} · ${ups.mark}` }),
+      );
+    });
+    await edit(study.copy, agent, { type: "batch_edits", label: `Transfer row ${row} to ${ups.mark}`, commands });
   }
   await edit(main, lead, update("dc-swbd-a", { serves: "West and east halls · Normal A" }));
   // Two paths per rack exceed the 80 commits loaded by default on one lane.
@@ -113,7 +142,25 @@ export async function seedShowcaseHistory(host: InMemoryBranchHost) {
   }
 
   const bulk = await fork("Electrical · Both halls · Emergency feed transfer and commissioning sequence", electrical);
-  await edit(bulk.copy, agent, { type: "batch_edits", label: "Transfer both halls", commands: racks.map(id => update(id, { busway_b: "Temporary generator" })) });
+  // An alternate source study, not a simulation of a transfer switch.
+  const generator = bulk.base.elements["dc-gen-b"];
+  const board = bulk.base.elements["dc-swbd-b"];
+  if (generator?.kind !== "part" || board?.kind !== "part") throw new Error("Missing backup feeder equipment");
+  const genType = bulk.base.elements[generator.typeId];
+  const boardType = bulk.base.elements[board.typeId];
+  const start = genType?.kind === "part_type" && partConnector(generator, genType, "load")?.position;
+  const end = boardType?.kind === "part_type" && partConnector(board, boardType, "feeder")?.position;
+  if (!start || !end) throw new Error("Missing standby feeder ports");
+  await edit(bulk.copy, agent, { type: "batch_edits", label: "Supply both B paths from GEN-B", commands: [
+    { type: "route_run", idPrefix: "standby-b", levelId: "L1", domain: "profile", elevationMm: 3150,
+      system: { id: "standby-b-system", kind: "electrical.busway_path", name: "Standby feed · GEN-B to SWBD-B" },
+      size: { shape: "rect", width: 200, height: 120 },
+      points: [{ x: start.x, y: start.y }, { x: end.x, y: start.y }, { x: end.x, y: end.y }] },
+    { type: "create_service_link", linkId: "standby-feed-b", sourceId: generator.id,
+      members: [{ elementId: board.id, connector: "feeder" }], description: "GEN-B · standby supply to SWBD-B" },
+    { type: "edit_service_link", linkId: "standby-feed-b", realizedBy: ["standby-b-s1", "standby-b-s2"] },
+    ...racks.map(id => update(id, { busway_b: "Standby · GEN-B" })),
+  ] });
   const joint = await fork("MEP · Phase 2 · Cooling and power handover", lead);
   await edit(joint.copy, electrical, update("dc-ups-a2", { serves: "East hall · A feed" }));
   await edit(joint.copy, mechanical, update("dc-crah-3", { chw_loop: "East CHW" }));

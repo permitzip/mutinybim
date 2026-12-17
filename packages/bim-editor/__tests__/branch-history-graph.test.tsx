@@ -308,6 +308,16 @@ describe('ProjectHubSurface lineage pill & BranchHistoryGraph live branch commit
     if (res.type !== 'history_log_result') return
     expect(res.branchCommits[branch.branchId]).toHaveLength(1)
     expect(res.branchCommits[branch.branchId]![0]!.revision).toBe(2)
+    const skipped = await service.handle({
+      type: 'history_log', requestId: 'r2', lanes: [{ branchId: 'unrelated' }],
+    }, { actorId: 'u1', canWrite: true })
+    expect(skipped).toMatchObject({ type: 'history_log_result', branchCommits: {} })
+    if (skipped.type !== 'history_log_result') return
+    expect(Object.keys(skipped.branchCommits)).toHaveLength(0)
+    const older = await service.handle({
+      type: 'history_log', requestId: 'r3', mainBefore: 1, lanes: [{ branchId: branch.branchId, before: 2 }],
+    }, { actorId: 'u1', canWrite: true })
+    expect(older).toMatchObject({ type: 'history_log_result', mainCommits: [], branchCommits: { [branch.branchId]: [] }, hasOlder: false })
   })
 
   it('historyGraphEdgePath curves off Main within one row instead of hugging Main across many rows', () => {
@@ -470,6 +480,41 @@ describe('Large project history', () => {
     expect(screen.getByTestId('graph-node-inspector')).toHaveTextContent('Main')
     expect(screen.queryByTestId('graph-inspect-open-branch')).toBeNull()
     expect(container.querySelectorAll('path[data-edge-kind="fork"]')).toHaveLength(0)
+  })
+
+  it('requests only the four visible branches and reads past 200 without skipping a revision', async () => {
+    const reads: Array<{ id: string; before?: number }[]> = []
+    const channel: BranchChannel = {
+      branchesAvailable: () => false, branch: () => null,
+      request: async msg => {
+        if (msg.type !== 'history_log') throw new Error(msg.type)
+        const lanes = msg.lanes ?? []
+        reads.push(lanes.map(l => ({ id: l.branchId, before: l.before })))
+        const head = branches[102]!
+        const end = (lanes[0]?.before ?? head.baseRevision + 302) - head.baseRevision - 1
+        const length = Math.min(msg.limit!, end)
+        const commits = Array.from({ length }, (_, i) => ({
+          revision: head.baseRevision + end - length + i + 1,
+          lineageId: head.branchId, actorName: 'Agent', actorKind: 'agent' as const, committedAt: now(),
+          commandType: 'set_parameters', summary: 'Batch ' + (end - length + i + 1),
+          elementCount: 1, changedIds: ['rack'], rebased: false,
+        }))
+        return { type: 'history_log_result', requestId: 'r', mainHead: model.revision, mainCommits: [],
+          branchCommits: { [head.branchId]: commits }, hasOlder: end > length }
+      },
+    }
+    render(<BranchHistoryGraph {...props} channel={channel} connected />)
+    await screen.findByText('Load older edits')
+    expect(reads[0]!.map(r => r.id)).toEqual(['wave-102', 'wave-101', 'wave-100', 'wave-99'])
+    click('Load older edits')
+    await screen.findByText('Batch 22')
+    click('Load older edits')
+    await screen.findByText('Batch 1')
+    expect(screen.getByText('299 commits')).toBeInTheDocument()
+    expect(screen.queryByText('Load older edits')).toBeNull()
+    expect(reads.map(page => page[0]?.before)).toEqual([undefined, 1602 + 222, 1602 + 22])
+    click('Next branches')
+    await waitFor(() => expect(reads.at(-1)!.map(r => r.id)).toEqual(['wave-98', 'wave-97', 'wave-96', 'wave-95']))
   })
 
   it('loads a longer history on demand without losing the selected branch', async () => {

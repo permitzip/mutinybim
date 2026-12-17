@@ -47,3 +47,61 @@ test('a successful merge keeps its receipt and returns to Main without re-previe
   fireEvent.click(screen.getByText('Back to Main'))
   expect(onMain).toHaveBeenCalledTimes(1)
 })
+
+function localReview({ blockedReason = null, revision = 2 }: { blockedReason?: string | null; revision?: number } = {}) {
+  const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync', devProposalQueue: true })
+  const ink = { ...part, discipline: 'documentation', elementIds: [asElementId('ink')] }
+  const reviewPreview = { ...preview, parts: [ink], alreadyOnMain: 3 }
+  const proposal = { ...reviewPreview, id: 'p', status: 'open', proposedBy: 'u',
+    parts: [{ ...ink, waiting: 'Waiting', elementCount: 1, mine: { asLead: true, responsibilityId: null }, approvers: [] }] }
+  const decideMergePart = jest.fn(async () => jsonAnswer({ id: 'p', decision: 'declined', signoffSeq: 1 }))
+  const host = { ...local, data: { ...local.data, responsibilities: { ...local.data.responsibilities!,
+    merges: async () => jsonAnswer({ proposals: [proposal], viewerId: 'u' }), decideMergePart,
+  } } }
+  const model = { revision, elements: {
+    ink: { kind: 'drawing_item', ownerId: 'sheet', shape: 'markup', markup: { status: 'open', tool: 'marker' } },
+    sheet: { kind: 'sheet', title: 'First floor', number: 'A-101' },
+  } } as unknown as import('@permitzip/bim-kernel').ModelState
+  render(
+    <EditorHostProvider host={host}>
+      <ProposeMergeDialog open onOpenChange={jest.fn()} projectId="site" branchId="b" blockedReason={blockedReason}
+        model={model} requestPreview={async () => reviewPreview} requestApply={jest.fn()} />
+    </EditorHostProvider>,
+  )
+  return decideMergePart
+}
+
+test('local reviewer sees the changed markup, its actual sheet and counts before approving the exact digest', async () => {
+  const decide = localReview()
+  expect(await screen.findByText('1 change to review')).toBeVisible()
+  expect(screen.getByText('3 already on Main')).toBeVisible()
+  expect(screen.getByText('A-101 · First floor')).toBeVisible()
+  expect(screen.getByText('Markup · open')).toBeVisible()
+  fireEvent.click(screen.getByTestId('propose-merge-approve'))
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ input: {
+    decision: 'approved', branchHead: 2, deltaDigest: part.deltaDigest, responsibilityId: null,
+  } }))
+})
+
+test('declining needs a reason and cancelling sends nothing', async () => {
+  const decide = localReview()
+  fireEvent.click(await screen.findByRole('button', { name: 'Decline' }))
+  expect(screen.getByText('Confirm decline')).toBeDisabled()
+  fireEvent.click(screen.getByText('Cancel'))
+  expect(decide).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '  Check the stair. ' } })
+  fireEvent.click(screen.getByText('Confirm decline'))
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ input: {
+    decision: 'declined', note: 'Check the stair.', branchHead: 2, deltaDigest: part.deltaDigest, responsibilityId: null,
+  } }))
+})
+
+test.each([{ blockedReason: 'View only' }, { revision: 3 }])('blocked or stale reviewers cannot decide or apply %p', async options => {
+  const decide = localReview(options)
+  expect(await screen.findByTestId('propose-merge-approve')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Decline' })).toBeDisabled()
+  expect(screen.getByTestId('propose-merge-propose')).toBeDisabled()
+  expect(screen.getByTestId('propose-merge-merge')).toBeDisabled()
+  expect(decide).not.toHaveBeenCalled()
+})

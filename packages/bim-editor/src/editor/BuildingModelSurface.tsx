@@ -6148,18 +6148,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         <CopiesDialog open onOpenChange={(isOpen) => !isOpen && setHistoryDialog(null)} projectId={projectId} ask={askCopies} />
       ) : null}
       {historyDialog === 'propose_merge' && onBranch ? (
-        <ProposeMergeDialog
-          key={onBranch.branchId}
-          open
-          onOpenChange={(isOpen) => !isOpen && setHistoryDialog(null)}
-          projectId={projectId}
-          branchId={onBranch.branchId}
-          blockedReason={mergeBlocked}
-          requestPreview={requestMergePreview}
-          requestApply={requestMergeApply}
-          onReview={() => setCoordinationOpen(true)}
-          onMain={() => { personChose(null); openBranch(null) }}
-        />
+        <ModelFromStore store={modelStore}>{(live) => (
+          <ProposeMergeDialog
+            key={onBranch.branchId}
+            open
+            model={live}
+            onOpenChange={(isOpen) => !isOpen && setHistoryDialog(null)}
+            projectId={projectId}
+            branchId={onBranch.branchId}
+            blockedReason={mergeBlocked}
+            requestPreview={requestMergePreview}
+            requestApply={requestMergeApply}
+            onReview={() => setCoordinationOpen(true)}
+            onMain={() => { personChose(null); openBranch(null) }}
+          />
+        )}</ModelFromStore>
       ) : null}
       <DeleteConfirmDialog pending={pendingDelete} onClose={() => setPendingDelete(null)} onConfirm={confirmDelete} />
 

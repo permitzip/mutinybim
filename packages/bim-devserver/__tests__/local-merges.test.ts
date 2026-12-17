@@ -45,6 +45,10 @@ test("a local author explicitly approves and lands only the reviewed revision th
   const apply = () => branch.mergeRequest({ type: "merge_apply", proposalId: initial.proposalId });
   expect(await apply()).toMatchObject({ type: "merge_apply_result", landed: [], allLanded: false });
   expect(() => call({ action: "decide", ...initial }, "other")).toThrow(/isn't open/);
+  expect(() => call({ action: "decide", ...initial, input: { ...initial.input, decision: "declined", note: "  " } })).toThrow();
+  call({ action: "decide", ...initial, input: { ...initial.input, decision: "declined", note: "Check the supply flow" } });
+  expect(await apply()).toMatchObject({ type: "merge_apply_result", landed: [], allLanded: false });
+  expect((await host.main.store.head()).revision).toBe(before);
   call({ action: "decide", ...initial });
   expect(call({ action: "list" })).toMatchObject({ proposals: [{ parts: [{ waiting: null }] }] });
   branch.submit({ type: "set_terminal_cfm", terminalId: "sd-1", cfm: 462 });

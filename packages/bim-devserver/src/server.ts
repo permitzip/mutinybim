@@ -633,7 +633,7 @@ async function main() {
   const { readFile } = await import("node:fs/promises");
   const css = await readFile(path.join(root, "packages/bim-viewer/src/viewer.css"), "utf8");
   let cached: string | null = null;
-  const clientJs = async () => {
+  const rebuildViewer = async () => {
     // Rebuild on each request in dev so edits show up on reload.
     try {
       cached = await bundleClient();
@@ -643,14 +643,17 @@ async function main() {
     }
     return cached;
   };
-  await clientJs();
+  // The editor never requests /feasibility/client.js. Keep its unrelated
+  // build off the startup path, and share it between simultaneous viewers.
+  let viewerBuild: Promise<string> | undefined;
+  const clientJs = () => viewerBuild ??= rebuildViewer().finally(() => { viewerBuild = undefined; });
 
   const catalogPath = process.env.BIM_DEV_FIRM_PARTS_DB;
   const firmParts = catalogPath && !externalAuthority ? new (await import("./firm-parts")).LocalFirmParts(catalogPath) : null;
   // Keep the standalone project's saved sets across starts, separate from other checkouts' demos.
   const drawingSetsDir = process.env.BIM_DEV_DRAWING_SETS_DIR ?? path.join(tmpdir(), "mutinybim-drawing-sets", createHash("sha256").update(root).digest("hex").slice(0, 16));
   const drawingSets = editor && !externalAuthority
-    ? (await import("./drawing-sets")).localDrawingSets(drawingSetsDir, mainModelId, async (id) => Boolean(await models.open(id)))
+    ? (await import("./drawing-sets")).localDrawingSets(drawingSetsDir, mainModelId, (id) => models.open(id))
     : null;
   const server = createServer((req, res) => {
     handle(req, res, clientJs, css, firmParts, drawingSets).catch((err) => {

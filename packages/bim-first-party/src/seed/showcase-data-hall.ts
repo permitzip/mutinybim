@@ -4,6 +4,7 @@ import { elementValues, payloadDigest, takeoffScheduleDefinition, utf8Bytes, typ
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, UTILITY_MATERIAL, UTILITY_SERVICE } from "@permitzip/bim-pack-civil";
 import { ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
+import { rackPower } from "./showcase-rack-power";
 import { SHOWCASE_EXTERIOR_SCONCE, SHOWCASE_TROFFER_2X4 } from "./showcase-parts";
 import {
   DC_ARCH_LOUVER_SCREEN,
@@ -323,7 +324,7 @@ export function showcaseDataHall(): readonly Command[] {
       offsetMm: 0,
       rotationDeg: 180,
       mark: `MMR-${i + 1}`,
-      values: { row: "MMR-Core", aisle: "Fiber Spine" },
+      values: { row: "MMR-Core", aisle: "Fiber Spine", busway_a: "BW-A2", busway_b: "BW-B1" },
     });
   }
 
@@ -374,17 +375,14 @@ export function showcaseDataHall(): readonly Command[] {
   //   Chilled-Water / Liquid Cooling Supply : 2,500 mm (8'-2.5")
   //   Chilled-Water / Liquid Cooling Return : 2,680 mm (8'-9.5")
   //   Open Data Cable Tray Grid (18"×4")    : 2,900 mm (9'-6")
-  //   2N Enclosed Busway A & B (8"×5")      : 3,150 mm (10'-4")
+  //   2N Enclosed Busway A & B (8"×5")      : 3,150 / 3,285 mm
   // =========================================================================
   const traySize = { shape: "rect" as const, width: 450, height: 100, openWallMm: 2 };
-  const busSize = { shape: "rect" as const, width: 200, height: 120 };
   const pipeSize = { shape: "pipe" as const, nominalMm: 101.6, material: "steel" as const, spec: "sch40" as const };
   const branchPipeSize = { shape: "pipe" as const, nominalMm: 50.8, material: "steel" as const, spec: "sch40" as const };
 
   const traySysA = { id: "show-hall-tray", kind: "electrical.data_tray", name: "Data Hall 01 Open Cable Tray Grid" };
   const traySysB = { id: "show-hall-tray-dh2", kind: "electrical.data_tray", name: "Data Hall 02 Open Cable Tray Grid" };
-  const busSysA = { id: "show-hall-busway", kind: "electrical.busway_path", name: "2N Busway A — Overhead Power (Elec A)" };
-  const busSysB = { id: "show-hall-busway-b", kind: "electrical.busway_path", name: "2N Busway B — Overhead Power (Elec B)" };
   const supSys = { id: "show-hall-supply", kind: "chilled_water_supply", name: "Data Hall Liquid Cooling Supply" };
   const retSys = { id: "show-hall-return", kind: "chilled_water_return", name: "Data Hall Liquid Cooling Return" };
 
@@ -398,20 +396,6 @@ export function showcaseDataHall(): readonly Command[] {
     { prefix: "tray-dh2-r2", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 29 * FT), pt(202 * FT, 29 * FT)] },
     { prefix: "tray-dh2-r3", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 17 * FT), pt(202 * FT, 17 * FT)] },
     { prefix: "tray-dh2-r4", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 5 * FT), pt(202 * FT, 5 * FT)] },
-
-    // 2N Enclosed Busway A (Elec Room A SWBD-A -> Overhead down all DH1 + DH2 rows)
-    { prefix: "busway", elevationMm: 3150, domain: "profile", size: busSize, system: busSysA, points: [pt(124 * FT, 68 * FT), pt(124 * FT, 43 * FT), pt(152 * FT, 43 * FT)] },
-    { prefix: "busway-a-r2", elevationMm: 3150, domain: "profile", size: busSize, system: busSysA, points: [pt(126 * FT, 60 * FT), pt(126 * FT, 31 * FT), pt(152 * FT, 31 * FT)] },
-    { prefix: "busway-a-r3", elevationMm: 3150, domain: "profile", size: busSize, system: busSysA, points: [pt(128 * FT, 60 * FT), pt(128 * FT, 19 * FT), pt(152 * FT, 19 * FT)] },
-    { prefix: "busway-a-r4", elevationMm: 3150, domain: "profile", size: busSize, system: busSysA, points: [pt(130 * FT, 60 * FT), pt(130 * FT, 7 * FT), pt(152 * FT, 7 * FT)] },
-    { prefix: "busway-a-dh2", elevationMm: 3150, domain: "profile", size: busSize, system: busSysA, points: [pt(134 * FT, 62 * FT), pt(180 * FT, 62 * FT), pt(180 * FT, 43 * FT), pt(204 * FT, 43 * FT)] },
-
-    // 2N Enclosed Busway B (Elec Room B SWBD-B -> Overhead down all DH2 + DH1 rows, offset 2' south of Busway A)
-    { prefix: "busway-b-main", elevationMm: 3150, domain: "profile", size: busSize, system: busSysB, points: [pt(198 * FT, 68 * FT), pt(198 * FT, 39 * FT), pt(180 * FT, 39 * FT)] },
-    { prefix: "busway-b-r2", elevationMm: 3150, domain: "profile", size: busSize, system: busSysB, points: [pt(196 * FT, 60 * FT), pt(196 * FT, 27 * FT), pt(180 * FT, 27 * FT)] },
-    { prefix: "busway-b-r3", elevationMm: 3150, domain: "profile", size: busSize, system: busSysB, points: [pt(194 * FT, 60 * FT), pt(194 * FT, 15 * FT), pt(180 * FT, 15 * FT)] },
-    { prefix: "busway-b-r4", elevationMm: 3150, domain: "profile", size: busSize, system: busSysB, points: [pt(192 * FT, 60 * FT), pt(192 * FT, 3 * FT), pt(180 * FT, 3 * FT)] },
-    { prefix: "busway-b-dh1", elevationMm: 3150, domain: "profile", size: busSize, system: busSysB, points: [pt(190 * FT, 64 * FT), pt(150 * FT, 64 * FT), pt(150 * FT, 3 * FT), pt(120 * FT, 3 * FT)] },
 
     // Chilled-Water / Direct Liquid Cooling Supply & Return Headers (Outdoor Chillers CH-1/CH-2 -> CDU/CRAH -> Data Hall 01 & 02)
     { prefix: "supply", elevationMm: 2500, domain: "pipe", size: pipeSize, system: supSys, points: [pt(162 * FT, 81 * FT), pt(162 * FT, 66 * FT), pt(146 * FT, 66 * FT), pt(146 * FT, 57 * FT)] },
@@ -941,6 +925,8 @@ export function showcaseDataHall(): readonly Command[] {
       points: [...points],
     })),
 
+    ...rackPower(),
+
     // Unified Campus Civil Drives, Parking, Loading Apron, Fire Main Extension, Landscaping & Dark-Sky Site Poles
     ...campusCivilCmds,
 
@@ -1076,7 +1062,7 @@ export function showcaseDataHall(): readonly Command[] {
       name: "Building B — Overhead Open Cable Tray Grid & 2N Busway A/B Plan",
       viewType: "floor_plan",
       crop: { min: pt(DC_X0 - 6 * FT, DC_Y0 - 6 * FT), max: pt(DC_X1 + 6 * FT, 94 * FT) },
-      props: { level: "Level 1", scale: 120, cutHeightMm: 3400, discipline: "electrical", phaseId: "phase-2-data-center" },
+      props: { level: "Level 1", scale: 120, cutHeightMm: 3400, discipline: "electrical", phaseId: "phase-2-data-center", circuitGraphics: { style: "off" } },
     },
     { type: "create_sheet", sheetId: "sheet-e152", number: "E-152", name: "BUILDING B — DATA HALL CABLE TRAY & 2N BUSWAY PLAN", discipline: "electrical", group: "Electrical", sortOrder: 352 },
     { type: "place_viewport", viewportId: "vp-data-hall-electrical", sheetId: "sheet-e152", viewId: "view-data-hall-electrical", center: { x: 430, y: 315 } },
@@ -1088,7 +1074,7 @@ export function showcaseDataHall(): readonly Command[] {
       width: 680,
       paragraphs: [
         { runs: [{ text: "BUILDING B — DATA HALL OVERHEAD CABLE TRAY GRID & 2N REDUNDANT BUSWAY A/B", bold: true }] },
-        { runs: [{ text: "Open 18\"×4\" fiber/data cable tray grid @ 9'-6\" AFF from MMR/NetPOP over all 8 IT rack rows (48 cabinets); independent 2N enclosed busways A (Elec A) & B (Elec B) @ 10'-4\" AFF." }] },
+        { runs: [{ text: "Open 18\"×4\" data tray at 9'-6\" AFF. A/B busways at 3,150 / 3,285 mm AFF serve 48 hall and 4 MMR racks. Confirm tap boxes and final whips in the field." }] },
       ],
     },
 
