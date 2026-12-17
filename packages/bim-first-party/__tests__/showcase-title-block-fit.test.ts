@@ -38,12 +38,14 @@ describe("Showcase title blocks fit their slots", () => {
       for (const fit of scene.titleBlockFits ?? []) {
         changed.push(`${sheet.kind === "sheet" ? sheet.number : sheet.id} ${fit.field}`);
         expect([sheet.id, fit.field, fit.fits]).toEqual([sheet.id, fit.field, true]);
-        // At its own size, on one line, it ran past its room even in the narrower regular face.
-        expect(titleBlockTextWidthMm(fit.text, fit.nominalSize, false)).toBeGreaterThan(fit.widthMm);
+        // At its own size, on one line, in the face it prints in, it ran past its room: the built-in block prints
+        // values bold; G-025's library row prints its sheet data cells in its regular body face (cap height 0.716 em).
+        const row = sheet.kind === "sheet" && sheet.props?.titleBlockRow;
+        expect(titleBlockTextWidthMm(fit.text, fit.nominalSize, !row, row ? row.definition.fonts.body.capHeight : undefined)).toBeGreaterThan(fit.widthMm);
       }
     }
     // The long sheet titles that used to run under the border, S-301 among them, and G-025's contract number.
-    expect(changed.sort()).toEqual(["A-151 sheet_title", "E-152 sheet_title", "G-025 contract_number", "M-152 sheet_title", "P-001 sheet_title", "S-151 sheet_title", "S-301 sheet_title"]);
+    expect(changed.sort()).toEqual(["A-151 sheet_title", "E-152 sheet_title", "G-025 contract_number", "M-152 sheet_title", "P-001 sheet_title", "P-105 sheet_title", "S-151 sheet_title", "S-301 sheet_title"]);
   });
 
   it("no Showcase sheet has a title block overflow, a viewport past the drawing area, or overlapping viewports", () => {
