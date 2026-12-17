@@ -7,7 +7,7 @@ import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
-import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
+import { CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { specificEntityOf } from "./legacy-entities";
@@ -34,6 +34,8 @@ export interface IfcReadOptions {
   readonly isCancelled?: () => boolean;
   /** Keep bounded per-object read failures for a proposal receipt. */
   readonly collectObjectEvidence?: boolean;
+  /** Stream every unreadable occurrence before aggregation, without growing the bounded receipt. */
+  readonly onUnreadable?: (stepId: number, entity: string, reason: string) => void;
 }
 
 export class IfcReadCancelled extends Error {
@@ -1071,8 +1073,26 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return said.size === 1 ? ([...said][0] ?? null) : null;
   };
+  /** A public nameplate on this port only. Reject conflicting statements and leave interpretation to the pack. */
+  const portRatings = (pid: number): string | undefined => {
+    let ratings: string | undefined;
+    for (const id of psetsOf.get(pid) ?? []) {
+      const set = file.entities.get(id);
+      if (set?.type !== "IFCPROPERTYSET" || str(set.args[2]) !== CONNECTOR_SET) continue;
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        if (!prop || str(prop.args[0]) !== RATED_VOLTAGES) continue;
+        const token = prop.args[2];
+        if (prop.type !== "IFCPROPERTYSINGLEVALUE" || token?.kind !== "typed" || (token.type !== "IFCLABEL" && token.type !== "IFCTEXT")) return undefined;
+        const text = str(token.value);
+        if (!text?.trim() || (ratings !== undefined && ratings !== text)) return undefined;
+        ratings = text;
+      }
+    }
+    return ratings;
+  };
   /** A port's opening, and the numbers it is rated at, from the standard port property sets. */
-  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated"> => {
+  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated" | "values"> => {
     const numbers = portNumbers(pid);
     const length = (key: string): number | undefined => {
       const n = PORT_LENGTHS.has(key) ? numbers.get(key) : undefined;
@@ -1104,7 +1124,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
     const poles = domain === "electrical" ? portPoles(pid) : null;
     if (poles !== null) rated.poles = poles;
-    return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}) };
+    const ratings = domain === "electrical" ? portRatings(pid) : undefined;
+    return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
   };
   const readPort = (pid: number): ImportPort[] => {
     const port = file.entities.get(pid);
@@ -1180,6 +1201,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           ? `${label} refers to #${placementRef.id}, which is not a placement`
           : `the placement of ${label} refers to #${placementRef.id}, which is missing from the file`;
       }
+      opts.onUnreadable?.(e.id, entity, reason);
       unreadable.push({ entity, count: 1, reason, classHint: { predefinedType, objectType, ...(general.length > 0 ? { generalEntities: general } : {}) } });
       if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
         const detail = placementRef?.kind !== "ref" ? "it has no placement reference in the file"
@@ -1224,6 +1246,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (incomplete) shape.unread ??= `a ${e.type === "IFCROOF" ? "roof" : "stair"} with incomplete or repeated parts`;
     const parts = made && !incomplete ? [...made] : [];
     if (!hasShape && e.args[6]?.kind !== "ref" && !incomplete && parts.length === 0) {
+      opts.onUnreadable?.(e.id, entity, noShape);
       shapeless.set(entity, (shapeless.get(entity) ?? 0) + 1);
       if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: noShape });
       continue;
