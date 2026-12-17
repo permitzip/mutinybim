@@ -6,7 +6,7 @@
  * zero to the vertical datum with `building.setSiteCrs({ projectBaseElevation })`.
  * The printed sheet then labels contours and the pad FFE in NAVD88.
  */
-import { DEFAULT_SETTINGS, buildSheetSceneFor, executeCommand, modelToShared, siteOf, INTERNAL_ORIGIN, type ModelState, type Revision, type ViewElement } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, DEFAULT_SETTINGS, buildSheetSceneFor, executeCommand, modelToShared, siteOf, INTERNAL_ORIGIN, type ModelState, type Revision, type ViewElement } from "@permitzip/bim-kernel";
 import { PackSet, bindModelPacks, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK } from "@permitzip/bim-pack-civil";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
@@ -44,7 +44,7 @@ const gradingScript = defineScript({
     building.floor(ctx, { level: l1, points: [{ x: ft(10), y: ft(10) }, { x: ft(30), y: ft(10) }, { x: ft(30), y: ft(40) }, { x: ft(10), y: ft(40) }], thickness: units.in(6), id: "slab-l1" });
     civil.importLandXml(ctx, { landXml: LANDXML, level: l1 });
     const plan = documents.planView(ctx, { level: l1, name: "Grading Plan", scale: 120, discipline: "civil", id: "v-grading" });
-    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true });
+    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum", finishedFloorSlabId: "slab-l1" });
     const sheet = documents.sheet(ctx, { number: "C-102", name: "Grading Plan (NAVD88)", discipline: "civil", id: "s-c102" });
     documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(200) });
   },
@@ -66,7 +66,7 @@ describe("civil.setSitePlanGraphics and the vertical datum", () => {
   it("stores the overlay on the view and prints contours and the pad FFE in NAVD88 on the sheet", async () => {
     const { model, set } = await apply("civil-plan-graphics-datum", gradingScript);
     const view = model.elements["v-grading"] as ViewElement;
-    expect((view.props as { civilSite?: unknown }).civilSite).toEqual({ mode: "grading", maskBuildingInterior: true });
+    expect((view.props as { civilSite?: unknown }).civilSite).toEqual({ mode: "grading", maskBuildingInterior: true, elevations: "datum", finishedFloorSlabId: "slab-l1" });
     expect(modelToShared(siteOf(model), INTERNAL_ORIGIN).elevation).toBeCloseTo(15 * FT, 6);
 
     const texts = sheetTexts(model, set, "s-c102");
@@ -89,7 +89,7 @@ describe("civil.setSitePlanGraphics and the vertical datum", () => {
       },
     });
     const { model, set } = await apply("civil-plan-graphics-merge", toProject, first.model);
-    expect(((model.elements["v-grading"] as ViewElement).props as { civilSite?: unknown }).civilSite).toEqual({ mode: "grading", maskBuildingInterior: true, elevations: "project" });
+    expect(((model.elements["v-grading"] as ViewElement).props as { civilSite?: unknown }).civilSite).toEqual({ mode: "grading", maskBuildingInterior: true, elevations: "project", finishedFloorSlabId: "slab-l1" });
     const texts = sheetTexts(model, set, "s-c102");
     expect(texts).toEqual(expect.arrayContaining(["PROPOSED BUILDING PAD — FFE 0.00'", "ELEVATIONS: PROJECT", "PROJECT ZERO = 15.00' NAVD88"]));
     const contours = texts.filter((t) => t.startsWith("EG "));
@@ -100,6 +100,7 @@ describe("civil.setSitePlanGraphics and the vertical datum", () => {
   it("refuses an unknown option, a missing view, a non-plan view and a first call with no mode", async () => {
     const tries: Record<string, (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void> = {
       unknown: (ctx) => civil.setSitePlanGraphics(ctx, "Grading Plan", { mode: "grading", contours: true } as never),
+      badDatum: (ctx) => building.setSiteCrs(ctx, { projectBaseElevation: ft(5) }),
       missing: (ctx) => civil.setSitePlanGraphics(ctx, "No Such View", { mode: "grading" }),
       badMode: (ctx) => civil.setSitePlanGraphics(ctx, "Grading Plan", { mode: "topo" as never }),
       section: (ctx) => {
@@ -122,6 +123,7 @@ describe("civil.setSitePlanGraphics and the vertical datum", () => {
       );
     }
     expect(messages.unknown).toMatch(/unknown option "contours"/);
+    expect(messages.badDatum).toMatch(/needs a verticalDatum/);
     expect(messages.missing).toMatch(/no view "No Such View"/);
     expect(messages.badMode).toMatch(/mode "topo" isn't one of/);
     expect(messages.section).toMatch(/civil site graphics draw on floor\/site plans/);
@@ -141,8 +143,13 @@ describe("civil.setSitePlanGraphics and the vertical datum", () => {
     const empty: ModelState = { modelId: "crs-keeps-grid", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     const placed = executeCommand(empty, { type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 3_500_000, northSouth: 1_200_000, elevation: 0 } });
     if (!placed.ok) throw new Error(placed.error.message);
-    const { model } = await apply("crs-keeps-grid", script, placed.model);
-    expect(siteOf(model).basePointShared).toEqual({ eastWest: 3_500_000, northSouth: 1_200_000, elevation: 15 * FT });
+    const moved = executeCommand(placed.model, { type: "set_project_origin", mode: "move_point", position: { x: 0, y: 0, z: 2 * FT } });
+    if (!moved.ok) throw new Error(moved.error.message);
+    const named = withUpgradePolicy(() => true, () => executeCommand(moved.model, { type: "set_site_crs", crs: { verticalDatum: "NAVD88" } }));
+    if (!named.ok) throw new Error(named.error.message);
+    const { model } = await apply("crs-keeps-grid", script, named.model);
+    expect(modelToShared(siteOf(model), INTERNAL_ORIGIN).elevation).toBeCloseTo(15 * FT, 6);
+    expect(siteOf(model).basePointShared).toEqual({ eastWest: 3_500_000, northSouth: 1_200_000, elevation: 17 * FT });
     expect(siteOf(model).crs?.verticalDatum).toBe("NAVD88");
   });
 });

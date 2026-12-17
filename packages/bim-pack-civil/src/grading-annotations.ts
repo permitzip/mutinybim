@@ -52,8 +52,8 @@ export interface GradingAnnotationOptions {
   /** Optional model-to-paper transform forwarded to `spotElevationPrimitives` / `slopeArrowPrimitives`. */
   readonly toPaper?: (p: Vec2) => Vec2;
   /**
-   * Which elevations spot labels print: `"datum"` (default) in the site's vertical datum when one is set
-   * (`civilElevationFrame`), `"project"` in project elevations. Slopes are the same either way.
+   * Which elevations spot labels print: `"datum"` in the site's vertical datum when one is set
+   * (`civilElevationFrame`), `"project"` (default) in project elevations. Slopes are the same either way.
    */
   readonly elevations?: CivilElevationReference;
 }
@@ -238,7 +238,7 @@ export function generateGradingAnnotations(
   const unit: "ft" | "m" =
     options?.unit ?? (options?.units !== undefined ? (options.units === "metric" ? "m" : "ft") : targetSurface && !isImperialSurface(targetSurface) ? "m" : "ft");
   const { featureLines } = readFeatureLines(elements);
-  const frame = civilElevationFrame(elements, options?.elevations ?? "datum");
+  const frame = civilElevationFrame(elements, options?.elevations);
   const printed = (zMm: number): number => zMm + frame.offsetMm;
 
   const resolvedLines = featureLines.map((line) => ({
@@ -300,18 +300,18 @@ export function generateGradingAnnotations(
     for (const { line, pts } of resolvedLines) {
       if (NON_GRADING_FEATURE_LINE_ROLES.has(line.role) || pts.length === 0) continue;
 
-      if (line.role === "building_pad") {
+      // A ramped or stepped pad has no single floor height. Never
+      // average the vertex heights into an invented spot elevation.
+      if (line.role === "building_pad" && line.closed && pts.every((p) => p.elevationMm === pts[0]?.elevationMm)) {
         let sx = 0;
         let sy = 0;
-        let sz = 0;
         for (const p of pts) {
           sx += p.xMm;
           sy += p.yMm;
-          sz += p.elevationMm;
         }
         emitSpot(
           { x: sx / pts.length, y: sy / pts.length },
-          sz / pts.length,
+          pts[0]!.elevationMm,
           "FFE",
           line.id,
         );
@@ -324,7 +324,7 @@ export function generateGradingAnnotations(
         if (consumedSecondary.has(vKey)) continue;
 
         // Detect interior local high points (HP) and low points (LP) along open or closed lines.
-        let inferredPrefix = defaultSpotPrefix(line.role, p.label);
+        let inferredPrefix = line.role === "building_pad" && !p.label ? "PAD" : defaultSpotPrefix(line.role, p.label);
         if (p.label === undefined && pts.length >= 3) {
           const prev = i > 0 ? pts[i - 1] : line.closed ? pts[pts.length - 1] : undefined;
           const next = i + 1 < pts.length ? pts[i + 1] : line.closed ? pts[0] : undefined;

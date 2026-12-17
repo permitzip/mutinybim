@@ -7155,7 +7155,7 @@ export default defineScript({
 
     // 1. Level 1 is project zero; the slab on grade's top is the finished floor.
     const level1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    building.floor(ctx, {
+    const floor = building.floor(ctx, {
       level: level1,
       points: [{ x: ft(25), y: ft(20) }, { x: ft(65), y: ft(20) }, { x: ft(65), y: ft(60) }, { x: ft(25), y: ft(60) }],
       thickness: units.in(5),
@@ -7190,12 +7190,12 @@ export default defineScript({
 
     // 4. The grading plan: civil graphics on a civil plan, elevations in the datum.
     const plan = documents.planView(ctx, { level: level1, name: "Grading Plan (NAVD88)", scale: 120, discipline: "civil" });
-    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, showLegend: true, elevations: "datum" });
+    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", finishedFloorSlabId: floor, maskBuildingInterior: true, showLegend: true, elevations: "datum" });
     const sheet = documents.sheet(ctx, { number: "C-102", name: "Grading Plan (NAVD88)", discipline: "civil", group: "Civil" });
     documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(220) });
 
     // 5. Read back what the plan prints.
-    ctx.report("Vertical datum", { crs: building.siteCrs(ctx), grading: civil.gradingDiagnostics(ctx) });
+    ctx.report("Vertical datum", { crs: building.siteCrs(ctx), grading: civil.gradingDiagnostics(ctx, { elevations: "datum" }) });
   },
 });
 ```

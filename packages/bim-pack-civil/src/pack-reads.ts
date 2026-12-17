@@ -382,6 +382,8 @@ export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
       spot_count: annotations.spots.length,
       /** The vertical datum spot labels print in, or null for project elevations. */
       elevation_datum: annotations.datum,
+      spot_units: unitSystemOf(model) === "metric" ? "m" : "ft",
+      feature_line_elevations: "project",
       spot_labels: annotations.spots.slice(0, 200).map((spot) => spot.label),
       slope_arrow_count: annotations.slopeArrows.length,
       findings: findings.map((f) => ({

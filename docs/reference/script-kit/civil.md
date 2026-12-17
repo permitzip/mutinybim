@@ -36,7 +36,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
-- [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor/site plan view's civil plan graphics (`view.props.civilSite`): mode `site_plan` (parcel bearings, setbacks, easements, parking striping, swept path), `grading` (contours, FFE from the model, elevation datum note), `esc`, `landscaping`, `utilities`, `photometrics` or `off`, plus its switches. `elevations: "datum"` (default) prints contours, spot grades and FFE in the site's vertical datum (set with `building.setSiteCrs` `verticalDatum` + `projectBaseElevation`); `"project"` prints project elevations.
+- [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
 
 ## civil.importLandXml
@@ -204,7 +204,7 @@ export default defineScript({
 
 ## civil.gradingDiagnostics
 
-Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels print in the site's vertical datum (NAVD88…) when one is set; pass `elevations: "project"` for project elevations.
+Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: "datum"` for a tied datum. Feature line limits stay in project feet.
 
 ```ts
 gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project" }): unknown
@@ -855,7 +855,7 @@ export default defineScript({
 
 ## civil.setSitePlanGraphics
 
-Sets a floor/site plan view's civil plan graphics (`view.props.civilSite`): mode `site_plan` (parcel bearings, setbacks, easements, parking striping, swept path), `grading` (contours, FFE from the model, elevation datum note), `esc`, `landscaping`, `utilities`, `photometrics` or `off`, plus its switches. `elevations: "datum"` (default) prints contours, spot grades and FFE in the site's vertical datum (set with `building.setSiteCrs` `verticalDatum` + `projectBaseElevation`); `"project"` prints project elevations. Merges with the view's current settings; returns the view id. Replaces a raw `set_view_properties` edit.
+Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). Grading and site plans use project elevations by default. Choose `elevations: "datum"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.
 
 ```ts
 setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string

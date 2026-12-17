@@ -5541,6 +5541,7 @@ function buildShowcase(modelId: string): ModelState {
   const CIVIL_GRADING_SITE_HIDE = {
     ...CIVIL_SITE_HIDE,
     rooms: { visible: false },
+    [`service:${UTILITY_SERVICE.electricSite}`]: { visible: false },
     doors_windows: { visible: false },
     "mep.plumbing_equipment": { visible: false },
     [`service:${UTILITY_SERVICE.water}`]: { visible: false },
@@ -5604,12 +5605,15 @@ function buildShowcase(modelId: string): ModelState {
         viewBottomMm: Math.round(-12 * FT),
         viewDepthMm: 0,
         categoryOverrides: CIVIL_GRADING_SITE_HIDE,
-        // Storm schedules and the movable spot dimensions on C-101 read project elevations, so this plan does too;
+        showClearanceLabels: false,
+        hiddenElementIds: ["cad-arch-plan-l1"],
+        // Storm schedules on C-101 read project elevations, so this plan does too;
         // C-106 prints the same grading in NAVD88.
         civilSite: {
           mode: "grading",
           maskBuildingInterior: true,
           elevations: "project",
+          finishedFloorSlabId: "slab-l1-main",
         },
       },
     },
@@ -5617,6 +5621,15 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-civil-pipes", name: "Storm Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-catchments", name: "Storm Catchment Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_CATCHMENT_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: GRADING_SURFACE_SCHEDULE } },
+    // Keep this long storm size tag clear of the finished-grade contour in both unit systems.
+    {
+      type: "add_drawing_item",
+      itemId: "tag-storm-101",
+      ownerId: "view-civil-site",
+      shape: "tag",
+      points: [pt(27 * FT, -22 * FT)],
+      tag: { elementId: "st-101-s1", template: "pipe_size", leader: true, mask: true, textSizeMm: 2 },
+    },
     // Movable kernel spot-elevation annotations on the Civil Site plan — live-sampled from the proposed TIN surface via querySurfaceElevation.
     ...([
       { id: "spot-civil-fg-ne", prefix: "FG ", at: pt(66 * FT, 38 * FT), head: pt(71 * FT, 43 * FT) },
@@ -5656,7 +5669,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `RAW CUT: ${cutYd3.toFixed(1)} yd³   |   RAW FILL: ${fillYd3.toFixed(1)} yd³   |   RAW NET: ${netYd3 >= 0 ? "+" : ""}${netYd3.toFixed(1)} yd³` }] },
         { runs: [{ text: `ADJUSTED (6" TOPSOIL ${topsoilYd3.toFixed(0)} yd³, 0.85 SHRINK / 1.15 SWELL): CUT ${adjCutYd3.toFixed(1)} yd³ | FILL ${adjFillYd3.toFixed(1)} yd³ | NET ${adjNetYd3 >= 0 ? "+" : ""}${adjNetYd3.toFixed(1)} yd³ (${earthworkBal.haulDirection.toUpperCase()})` }] },
         { runs: [{ text: "DESIGN STORM: 10-YR IDF Rational Method + FHWA HEC-22 HGL/EGL, Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
-        { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00' | PROJECT ZERO (FFE) = 102.00' NAVD88. THIS PLAN: PROJECT ELEVATIONS; C-106: NAVD88." }] },
+        { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995). SEE PLAN FOR PROJECT ZERO. C-106 SHOWS DATUM ELEVATIONS." }] },
         { runs: [{ text: siteReviewWords }] },
         { runs: [{ text: "NORTH LAWN WALL: Check ground contact and finish grade along the middle 8 ft of its south face." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
@@ -5681,9 +5694,11 @@ function buildShowcase(modelId: string): ModelState {
         viewBottomMm: Math.round(-12 * FT),
         viewDepthMm: 0,
         categoryOverrides: CIVIL_GRADING_SITE_HIDE,
+        showClearanceLabels: false,
+        hiddenElementIds: ["cad-arch-plan-l1"],
       },
     },
-    { type: "set_view_properties", viewId: "view-civil-grading-navd88", props: { civilSite: { mode: "grading", maskBuildingInterior: true, showLegend: true, elevations: "datum" } } },
+    { type: "set_view_properties", viewId: "view-civil-grading-navd88", props: { civilSite: { mode: "grading", maskBuildingInterior: true, showLegend: true, elevations: "datum", finishedFloorSlabId: "slab-l1-main" } } },
     { type: "create_sheet", sheetId: "sheet-c106", number: "C-106", name: "GRADING PLAN (NAVD88 DATUM)", discipline: "civil", group: "Civil", sortOrder: 56 },
     { type: "place_viewport", viewportId: "vp-civil-grading-navd88", sheetId: "sheet-c106", viewId: "view-civil-grading-navd88", center: { x: 255, y: 245 } },
     {
@@ -5694,11 +5709,11 @@ function buildShowcase(modelId: string): ModelState {
       width: 240,
       paragraphs: [
         { runs: [{ text: "VERTICAL DATUM", bold: true }] },
-        { runs: [{ text: "ELEVATIONS ON THIS SHEET ARE NAVD88 (US SURVEY FEET)." }] },
-        { runs: [{ text: "PROJECT ZERO (LEVEL 1 FFE) = 102.00' NAVD88, SET ON THE SITE'S PROJECT BASE POINT." }] },
-        { runs: [{ text: "BM-1 (SITE CONTROL MONUMENT) = 100.00' NAVD88." }] },
-        { runs: [{ text: "CONTOURS FALL ON WHOLE NAVD88 FEET; FFE IS READ FROM THE LEVEL 1 SLAB TOP." }] },
-        { runs: [{ text: "C-101 SHOWS THE SAME GRADING IN PROJECT ELEVATIONS (PROJECT ZERO = 0.00')." }] },
+        { runs: [{ text: "SEE THE PLAN FOR THE ELEVATION REFERENCE AND PROJECT ZERO." }] },
+        { runs: [{ text: "THE PROJECT BASE POINT TIES MODEL ELEVATIONS TO THE SITE." }] },
+        { runs: [{ text: "BM-1 IS A CONTROL MONUMENT. VERIFY THE TIE AGAINST THE SURVEY." }] },
+        { runs: [{ text: "FFE IS READ FROM THE SELECTED LEVEL 1 FINISHED FLOOR." }] },
+        { runs: [{ text: "C-101 SHOWS THE SAME GRADING IN PROJECT ELEVATIONS." }] },
       ],
     },
     // Sheet C-102: Commercial Site Utility Plan, Pipe/Appurtenance Schedules, ISO Fire Flow & Water/Sanitary Design Summary (Issue #317).

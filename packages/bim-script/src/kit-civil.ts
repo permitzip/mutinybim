@@ -428,7 +428,7 @@ export interface CivilSitePlanGraphicsSpec {
    * `"photometrics"` (halftoned civil context), or `"off"`. Absent: keeps the view's current mode.
    */
   readonly mode?: CivilSitePlanMode;
-  /** Mask the building interior with a white fill and bold footprint, titled with the model's FFE. Default true. */
+  /** Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true. */
   readonly maskBuildingInterior?: boolean;
   /** Draw parcel boundary bearing/distance labels (`L1..Ln`) on the plan (site_plan). Default true. */
   readonly showMetesAndBounds?: boolean;
@@ -441,13 +441,15 @@ export interface CivilSitePlanGraphicsSpec {
   /** Draw the compact legend (and, on grading, the elevation datum note). Default true. */
   readonly showLegend?: boolean;
   /**
-   * `"datum"` (default): contours, spot grades and FFE print in the site's vertical datum (`building.setSiteCrs`
-   * `verticalDatum` + `projectBaseElevation`), e.g. `FFE 115.00' NAVD88`. `"project"`: project elevations.
+   * `"datum"`: contours, spot grades and FFE print in the site's vertical datum (`building.setSiteCrs`
+   * `verticalDatum` + `projectBaseElevation`), e.g. `FFE 115.00' NAVD88`. `"project"` (default): project elevations.
    */
   readonly elevations?: "datum" | "project";
+  /** Flat slab whose top is the finished floor. Omit to keep the current selection or pass null to clear it. */
+  readonly finishedFloorSlabId?: string | null;
 }
 
-const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations"] as const;
+const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations", "finishedFloorSlabId"] as const;
 
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
@@ -635,10 +637,11 @@ export const civil = {
 
   /**
    * Reads feature lines, live grading spot/slope annotations (count, `spot_labels`, `elevation_datum`), and
-   * grading/ADA compliance findings (`civil.grading_diagnostics`). Spot labels print in the site's vertical
-   * datum unless `elevations: "project"`.
+   * grading/ADA compliance findings (`civil.grading_diagnostics`). Request `elevations: "datum"` to read
+   * spots in a tied vertical datum. Existing reads use project elevations.
    */
   gradingDiagnostics(ctx: ScriptContext, options: { readonly surfaceId?: string; readonly elevations?: "datum" | "project" } = {}): unknown {
+    if (options.elevations !== undefined && options.elevations !== "datum" && options.elevations !== "project") throw new ScriptRunError('civil.gradingDiagnostics: elevations must be "datum" or "project".');
     return ctx.read("civil.grading_diagnostics", options);
   },
 
@@ -1005,10 +1008,11 @@ export const civil = {
     const target = onWorking(ctx, "civil.setSitePlanGraphics", (model) => {
       const direct = model.elements[view];
       const key = view.trim().toLowerCase();
-      const found =
-        direct?.kind === "view"
-          ? direct
-          : Object.values(model.elements).find((e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key);
+      const matches = direct?.kind === "view"
+        ? (direct.deleted ? [] : [direct])
+        : Object.values(model.elements).filter((e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key);
+      if (matches.length > 1) throw new ScriptRunError(`civil.setSitePlanGraphics: more than one view named "${view}". Give its id.`);
+      const found = matches[0];
       if (!found) throw new ScriptRunError(`civil.setSitePlanGraphics: no view "${view}" in what the script reads (give its id, or add "view" to reads.kinds).`);
       if (found.viewType !== "floor_plan") throw new ScriptRunError(`civil.setSitePlanGraphics: "${found.name}" is a ${found.viewType.replace(/_/g, " ")}; civil site graphics draw on floor/site plans.`);
       return found;

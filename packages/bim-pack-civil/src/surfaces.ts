@@ -3,7 +3,7 @@ import type { BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphi
 import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
-import { civilElevationFrame, civilElevationReferenceOf } from "./vertical-datum";
+import { civilViewElevationFrame } from "./vertical-datum";
 
 /**
  * A grading TIN owned by the civil add-on.
@@ -489,8 +489,8 @@ function gradingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): readonly
   if (ctx.discipline !== undefined && ctx.discipline !== "civil" && ctx.discipline !== "site") return [];
   const decoded = decodeGradingRecord(el);
   if (!decoded.ok) return null;
-  // Contours fall on whole feet or metres of the site's vertical datum and print it, unless the view asks for project elevations.
-  const frame = civilElevationFrame(ctx.elements, civilElevationReferenceOf(ctx.viewHints?.civilSite?.elevations));
+  // Choose contour levels in the same frame used for the view's spot elevations.
+  const frame = civilViewElevationFrame(ctx.elements, ctx.viewHints?.civilSite);
   return extractGradingContours(decoded.surface, {
     ...(ctx.unitSystem !== undefined ? { units: ctx.unitSystem } : {}),
     ...(frame.offsetMm !== 0 ? { elevationOffsetMm: frame.offsetMm } : {}),

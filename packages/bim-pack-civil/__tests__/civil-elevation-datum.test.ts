@@ -14,6 +14,10 @@
  */
 import {
   DEFAULT_SETTINGS,
+  asElementId,
+  dimensionLabels,
+  dimensionValues,
+  type DrawingItem,
   executeCommand,
   withUpgradePolicy,
   type BimElement,
@@ -150,10 +154,14 @@ describe("civil elevations in the site's vertical datum", () => {
   it("reads project zero through the project base point's datum elevation, not a benchmark", () => {
     expect(civilElevationFrame(siteModel().elements)).toEqual({ offsetMm: 0, datum: null, site: null });
     const tied = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
-    expect(civilElevationFrame(tied.elements)).toEqual({ offsetMm: 15 * FT, datum: "NAVD88", site: { datum: "NAVD88", projectZeroMm: 15 * FT } });
+    expect(civilElevationFrame(tied.elements, "datum")).toEqual({ offsetMm: 15 * FT, datum: "NAVD88", site: { datum: "NAVD88", projectZeroMm: 15 * FT } });
     expect(civilElevationFrame(tied.elements, "project")).toEqual({ offsetMm: 0, datum: null, site: { datum: "NAVD88", projectZeroMm: 15 * FT } });
-    // A benchmark alone records a monument; project zero stays at datum 0.
-    expect(civilElevationFrame(siteModel({ verticalDatum: "NAVD88" }).elements).offsetMm).toBe(0);
+    expect(civilElevationFrame(tied.elements).datum).toBeNull();
+    const untied = siteModel({ verticalDatum: "NAVD88" });
+    expect(civilElevationFrame(untied.elements, "datum")).toEqual({ offsetMm: 0, datum: null, site: null });
+    expect(overlayTexts(untied, { mode: "grading", elevations: "datum", showLegend: false })).toContain("ELEVATIONS: PROJECT — NO VERIFIED VERTICAL TIE");
+    const bad = { ...tied.elements, site: { ...tied.elements.site, basePointShared: { elevation: NaN } } as BimElement };
+    expect(civilElevationFrame(bad, "datum").datum).toBeNull();
   });
 
   it("labels contours in project elevations when the site has no vertical datum", () => {
@@ -162,8 +170,10 @@ describe("civil elevations in the site's vertical datum", () => {
 
   it("labels contours in NAVD88 when project zero is tied to 15.00', and back in project elevations on request", () => {
     const model = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
-    expect(contourLabels(model, "Existing Grade")).toEqual(["EG 14'", "EG 15'"]);
-    expect(contourLabels(model, "Existing Grade", { civilSite: { elevations: "project" } })).toEqual(["EG -1'", "EG 0'"]);
+    expect(contourLabels(model, "Existing Grade", { civilSite: { mode: "grading", elevations: "datum" } })).toEqual(["EG 14'", "EG 15'"]);
+    expect(contourLabels(model, "Existing Grade")).toEqual(["EG -1'", "EG 0'"]);
+    expect(contourLabels(model, "Existing Grade", { civilSite: { mode: "off", elevations: "datum" } })).toEqual(["EG -1'", "EG 0'"]);
+    expect(contourLabels(model, "Existing Grade", { civilSite: { mode: "grading", elevations: "project" } })).toEqual(["EG -1'", "EG 0'"]);
   });
 
   it("puts contours on whole datum feet when project zero sits between them", () => {
@@ -177,43 +187,69 @@ describe("civil elevations in the site's vertical datum", () => {
       expect(c.labelElevationMm - c.elevationMm).toBeCloseTo(15.4 * FT, 6);
       expect(Number.isInteger(Math.round((c.labelElevationMm / FT) * 1e6) / 1e6)).toBe(true);
     }
-    expect(contourLabels(model, "Existing Grade")).toEqual(["EG 14'", "EG 15'", "EG 16'"]);
+    expect(contourLabels(model, "Existing Grade", { civilSite: { mode: "grading", elevations: "datum" } })).toEqual(["EG 14'", "EG 15'", "EG 16'"]);
   });
 
   it("prints the grading pad FFE from the slab's top in the datum, never a canned number", () => {
-    const tied = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "grading" });
+    const tied = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "grading", elevations: "datum", finishedFloorSlabId: "slab-l1" });
     expect(tied).toContain("PROPOSED BUILDING PAD — FFE 15.00' NAVD88");
     expect(tied).toEqual(expect.arrayContaining(["ELEVATIONS: NAVD88", "PROJECT ZERO = 15.00' NAVD88"]));
     expect(tied.join("|")).not.toContain("102.00");
 
-    const project = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "grading", elevations: "project" });
+    const project = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "grading", elevations: "project", finishedFloorSlabId: "slab-l1" });
     expect(project).toContain("PROPOSED BUILDING PAD — FFE 0.00'");
     expect(project).toEqual(expect.arrayContaining(["ELEVATIONS: PROJECT", "PROJECT ZERO = 15.00' NAVD88"]));
 
     // No datum: the level's own elevation, read from the model.
-    const raised = overlayTexts(siteModel({ levelFt: 4 }), { mode: "grading" });
+    const raised = overlayTexts(siteModel({ levelFt: 4 }), { mode: "grading", elevations: "datum", finishedFloorSlabId: "slab-l1" });
     expect(raised).toContain("PROPOSED BUILDING PAD — FFE 4.00'");
-    expect(raised).toContain("ELEVATIONS: PROJECT — NO VERTICAL DATUM SET");
+    expect(raised).toContain("ELEVATIONS: PROJECT — NO VERIFIED VERTICAL TIE");
   });
 
   it("leaves the FFE off when the slab's level is not in the model", () => {
     const model = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
     const slab = model.elements["slab-l1"] as BimElement & { placement: { levelId: string } };
     const orphan: ModelState = { ...model, elements: { ...model.elements, "slab-l1": { ...slab, placement: { ...slab.placement, levelId: "gone" } } as BimElement } };
-    const texts = overlayTexts(orphan, { mode: "grading" });
+    const texts = overlayTexts(orphan, { mode: "grading", elevations: "datum", finishedFloorSlabId: "slab-l1" });
     expect(texts).toContain("PROPOSED BUILDING PAD");
     expect(texts.some((t) => t.includes("FFE"))).toBe(false);
   });
 
+  it("never assumes the largest slab is a finished floor, or substitutes one for a missing or sloped selection", () => {
+    const model = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
+    const slab = model.elements["slab-l1"]!;
+    if (slab.kind !== "slab" || slab.placement?.kind !== "area") throw new Error("no placed slab");
+    const hints = { mode: "grading", elevations: "datum" };
+    expect(overlayTexts(model, hints).join("|")).not.toContain("FFE");
+    expect(overlayTexts(model, { ...hints, finishedFloorSlabId: "missing" }).join("|")).not.toContain("FFE");
+    const ramp = { ...slab, placement: { ...slab.placement, slope: { directionDeg: 0, rise: 0.05 } } };
+    const sloping = { ...model, elements: { ...model.elements, [slab.id]: ramp } };
+    expect(overlayTexts(sloping, { ...hints, finishedFloorSlabId: slab.id }).join("|")).not.toContain("FFE");
+    const small = { ...slab, id: asElementId("small"), outline: slab.outline.map(({ x, y }) => ({ x: x / 3, y: y / 3 })), placement: { ...slab.placement, offsetMm: FT } } as BimElement;
+    const pair = { ...model, elements: { ...model.elements, small } };
+    expect(overlayTexts(pair, { ...hints, finishedFloorSlabId: "small" })).toContain("PROPOSED BUILDING PAD — FFE 16.00' NAVD88");
+  });
+
+  it("shifts movable spot labels in a datum view but leaves the project elevation and other plans alone", () => {
+    const model = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
+    const spot = { shape: "dimension", points: [{ x: 3050, y: 3050 }, { x: 3600, y: 3600 }], dim: { kind: "spot_elevation", offsetMm: 0, prefix: "FG ", style: { units: "ft", roundTo: 0.01 } } } as unknown as DrawingItem;
+    const view = (elevations: string) => ({ viewType: "floor_plan", props: { civilSite: { mode: "grading", elevations } } } as unknown as ViewElement);
+    withPackSet(SET, () => {
+      expect(dimensionValues(model, view("datum"), spot)).toEqual([0]);
+      expect(dimensionLabels(model, view("datum"), spot)[0]).toMatch(/^FG 15/);
+      expect(dimensionLabels(model, view("project"), spot)[0]).toMatch(/^FG 0/);
+    });
+  });
+
   it("prints the site plan FFE from the model as well", () => {
-    const texts = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "site_plan", showLegend: false });
+    const texts = overlayTexts(siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 }), { mode: "site_plan", showLegend: false, elevations: "datum", finishedFloorSlabId: "slab-l1" });
     expect(texts.some((t) => t.endsWith("|  FFE 15.00' NAVD88"))).toBe(true);
     expect(texts.join("|")).not.toContain("102.00");
   });
 
   it("prints spot grades in the datum and keeps model elevations alongside", () => {
     const model = siteModel({ verticalDatum: "NAVD88", projectZeroFt: 15 });
-    const datum = withPackSet(SET, () => generateGradingAnnotations(model.elements, { units: "imperial", includeSlopeArrows: false }));
+    const datum = withPackSet(SET, () => generateGradingAnnotations(model.elements, { units: "imperial", includeSlopeArrows: false, elevations: "datum" }));
     expect(datum.datum).toBe("NAVD88");
     expect(datum.spots.find((s) => s.prefix === "FFE")).toMatchObject({ label: "FFE 15.00", elevationMm: 0, labelElevationMm: 15 * FT });
     const project = withPackSet(SET, () => generateGradingAnnotations(model.elements, { units: "imperial", includeSlopeArrows: false, elevations: "project" }));

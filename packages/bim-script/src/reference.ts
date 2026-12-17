@@ -4281,7 +4281,7 @@ export interface SiteCrsSpec {
   readonly horizontalDatum?: string; readonly verticalDatum?: string;
   readonly linearUnit?: "m" | "ft" | "ftUS"; readonly gridScaleFactor?: number;
   readonly benchmarks?: readonly SiteCrsBenchmarkSpec[];
-  /** Project base point's elevation in the vertical datum (project zero reads this, e.g. 15.00' NAVD88); easting and northing stay. */
+  /** Project zero's vertical datum elevation (e.g. 15.00' NAVD88); easting and northing stay. */
   readonly projectBaseElevation?: Measure;
 }
 export interface ReflexVertex {
@@ -4793,7 +4793,9 @@ export interface CivilSitePlanGraphicsSpec {
   readonly mode?: CivilSitePlanMode; readonly maskBuildingInterior?: boolean;
   readonly showMetesAndBounds?: boolean; readonly showParkingStriping?: boolean; readonly showSweptPath?: boolean;
   readonly escStageId?: string; readonly showLegend?: boolean;
-  /** "datum" (default): contours, spot grades and FFE print in the site's vertical datum; "project": project elevations. */
+  /** Flat slab whose top is the finished floor. Pass null to clear the selection. */
+  readonly finishedFloorSlabId?: string | null;
+  /** "datum" reads a tied vertical datum. "project" (default) reads project elevations. */
   readonly elevations?: "datum" | "project";
 }
 export interface CivilZoningRequirementsSpec {

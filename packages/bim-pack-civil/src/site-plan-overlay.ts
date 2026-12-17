@@ -3,6 +3,10 @@ import {
   displayContextOf,
   displayResolver,
   elementsOfKind,
+  flatSlabTopOffsetMm,
+  modelLevels,
+  resolveLevelRef,
+  viewLevelNames,
   organizationOf,
   unitSystemOf,
   viewPhaseId,
@@ -21,7 +25,7 @@ import { evaluateSiteStatistics, isZoneOfCivilClass } from "./site-zoning";
 import { evaluateSweptPath } from "./swept-path";
 import { evaluateEscPlan } from "./esc";
 import { siteAreaText, siteDistanceText, siteElevationText } from "./units-text";
-import { CIVIL_ELEVATION_REFERENCES, civilElevationFrame, civilElevationReferenceOf, type CivilElevationFrame, type CivilElevationReference } from "./vertical-datum";
+import { CIVIL_ELEVATION_REFERENCES, civilViewElevationFrame, type CivilElevationFrame, type CivilElevationReference } from "./vertical-datum";
 
 /**
  * 2D Civil Site Plan, E&SC, and Landscape Plan Graphics Overlay (`VIEW_GRAPHICS_POINT`).
@@ -56,12 +60,14 @@ export interface CivilSiteViewProps {
   /** Draw compact on-sheet civil legend box inside top-right corner of the viewport (default true on esc & landscaping). */
   readonly showLegend?: boolean;
   /**
-   * Which elevations grading contours, spot grades and FFE labels print: `"datum"` (default) reads them in the
+   * Which elevations grading contours, spot grades and FFE labels print: `"datum"` reads them in the
    * site's vertical datum (`site.crs.verticalDatum`, e.g. NAVD88) through the project base point's datum
-   * elevation; `"project"` prints project elevations (project zero = 0). A site with no vertical datum prints
+   * elevation; `"project"` (default) prints project elevations (project zero = 0). A site with no vertical datum prints
    * project elevations either way.
    */
   readonly elevations?: CivilElevationReference;
+  /** Explicitly identify a flat slab whose top is the finished floor. Omit or clear to hide FFE. */
+  readonly finishedFloorSlabId?: string | null;
 }
 
 declare module "@permitzip/bim-kernel" {
@@ -81,6 +87,7 @@ export const civilSiteViewPropsSchema = z
     escStageId: z.string().max(120).optional(),
     showLegend: z.boolean().optional(),
     elevations: z.enum(CIVIL_ELEVATION_REFERENCES).optional(),
+    finishedFloorSlabId: z.string().trim().min(1).max(256).nullable().optional(),
   })
   .strict();
 
@@ -403,49 +410,32 @@ function drawParkingBayStriping(prims: Primitive[], ctx: ViewGraphicsContext, zo
   }
 }
 
-/** Model elevation (mm) of a slab's top: its level's elevation plus its area offset; null when its level isn't in the model. */
-function slabTopMm(ctx: ViewGraphicsContext, slab: Slab): number | null {
-  let levelRef: string | undefined;
-  let offsetMm = 0;
-  if (slab.placement?.kind === "area") {
-    levelRef = slab.placement.levelId;
-    // The offset places the described face: the top, the middle or the underside of the slab.
-    const thickness = Math.max(0, slab.thickness);
-    const justified = slab.placement.vertical === "bottom" ? thickness : slab.placement.vertical === "center" ? thickness / 2 : 0;
-    offsetMm = slab.placement.offsetMm + justified;
-  } else {
-    levelRef = slab.partition?.level;
-  }
-  if (!levelRef) return null;
-  const direct = ctx.model.elements[levelRef];
-  const key = levelRef.trim().toLowerCase();
-  const level = direct?.kind === "level" ? direct : [...elementsOfKind(ctx.model.elements, "level")].find((l) => l.name.trim().toLowerCase() === key);
-  return level ? level.elevationMm + offsetMm : null;
-}
-
-/** `FFE 115.00' NAVD88` from the slab's top in the drawing's elevations; null when the slab's level is unknown. */
+/** Only the explicitly identified floor may supply FFE. Its top must be
+ * flat and its level unambiguous. Use the same face as the section and 3D view. */
 function ffeText(ctx: ViewGraphicsContext, slab: Slab, frame: CivilElevationFrame): string | null {
-  const topMm = slabTopMm(ctx, slab);
-  if (topMm === null) return null;
+  const p = slab.placement;
+  if (p?.kind !== "area" || !Number.isFinite(p.offsetMm) || (p.slope && p.slope.rise !== 0)) return null;
+  const level = resolveLevelRef(modelLevels(ctx.model), p.levelId);
+  if (!level.ok) return null;
+  const topMm = level.level.elevationMm + flatSlabTopOffsetMm(slab);
+  if (!Number.isFinite(topMm)) return null;
   const elevation = siteElevationText((topMm + frame.offsetMm) / FT_MM, unitSystemOf(ctx.model));
   return `FFE ${elevation}${frame.datum ? ` ${frame.datum}` : ""}`;
 }
 
-/**
- * The building footprint over a clean white mask, titled with `lead` and, when
- * `ffe` gives the drawing's elevations, the finished floor elevation read from
- * the model (the largest ground-floor slab's top). An unknown FFE is left off.
- */
-function drawBuildingFootprintMask(prims: Primitive[], ctx: ViewGraphicsContext, lead: string, ffe?: { readonly frame: CivilElevationFrame; readonly separator: string }): void {
+/** The largest footprint can carry a general title, never an inferred finished floor. */
+function drawBuildingFootprintMask(prims: Primitive[], ctx: ViewGraphicsContext, lead: string, ffe?: { readonly frame: CivilElevationFrame; readonly separator: string; readonly slabId?: string | null }): void {
   const slabs = [...elementsOfKind(ctx.model.elements, "slab")] as Slab[];
-  // Find primary architectural ground-floor building slabs (exclude roofs and civil site slabs)
+  const display = displayResolver(ctx.model, displayContextOf(ctx.view));
+  const levels = viewLevelNames(ctx.model, ctx.view.props?.level, ctx.view.props?.levelElevationMm);
   const bldgSlabs = slabs.filter((s) => {
+    if (!display(s).visible) return false;
     const role = (s as unknown as { readonly role?: string }).role;
     if (role === "roof") return false;
     if (s.partition?.discipline === "civil") return false;
     if (s.id.startsWith("site-slab-") || (typeof s.typeId === "string" && s.typeId.startsWith("type-slab-civil"))) return false;
     const lvl = s.partition?.level ?? "";
-    if (lvl && lvl !== "L1" && !lvl.toLowerCase().includes("level 1") && !lvl.toLowerCase().includes("ground")) return false;
+    if (levels ? !levels.has(lvl) : lvl && lvl !== "L1" && !lvl.toLowerCase().includes("level 1") && !lvl.toLowerCase().includes("ground")) return false;
     return Array.isArray(s.outline) && s.outline.length >= 3;
   });
 
@@ -455,14 +445,15 @@ function drawBuildingFootprintMask(prims: Primitive[], ctx: ViewGraphicsContext,
     drawClosedPoly(prims, ctx, s.outline, { pen: "heavy", color: "#0f172a", fill: "#f8fafc", grey: 0.97 });
     const b = polyBounds(s.outline);
     const a = b.w * b.h;
-    // Title the largest footprint whose title lands inside this view (a bigger building beyond the crop has no say).
-    if (a > largestArea && insideWindow(ctx.toPaper({ x: b.cx, y: b.cy }), ctx.window, 4)) {
-      largestArea = a;
+    // An explicitly selected floor takes priority, even if a larger apron is also visible.
+    if (!insideWindow(ctx.toPaper({ x: b.cx, y: b.cy }), ctx.window, 4)) continue;
+    if (s.id === ffe?.slabId || a > largestArea) {
+      largestArea = s.id === ffe?.slabId ? Infinity : a;
       largestSlab = s;
     }
   }
   if (largestSlab) {
-    const ffeLabel = ffe ? ffeText(ctx, largestSlab, ffe.frame) : null;
+    const ffeLabel = ffe && largestSlab.id === ffe.slabId ? ffeText(ctx, largestSlab, ffe.frame) : null;
     const titleLine = ffeLabel && ffe ? `${lead}${ffe.separator}${ffeLabel}` : lead;
     const b = polyBounds(largestSlab.outline);
     const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -499,7 +490,7 @@ function drawElevationDatumNote(prims: Primitive[], ctx: ViewGraphicsContext, fr
   const units = unitSystemOf(ctx.model);
   const lines: string[] = frame.datum
     ? [`ELEVATIONS: ${frame.datum}`]
-    : [frame.site ? "ELEVATIONS: PROJECT" : "ELEVATIONS: PROJECT — NO VERTICAL DATUM SET"];
+    : [frame.site ? "ELEVATIONS: PROJECT" : "ELEVATIONS: PROJECT — NO VERIFIED VERTICAL TIE"];
   if (frame.site) lines.push(`PROJECT ZERO = ${siteElevationText(frame.site.projectZeroMm / FT_MM, units)} ${frame.site.datum}`);
   const lineH = 2.4;
   const x = ctx.window.min.x + 4;
@@ -595,7 +586,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
   });
 
   const maskBuilding = hints.maskBuildingInterior ?? true;
-  const elevationFrame = civilElevationFrame(ctx.model.elements, civilElevationReferenceOf(hints.elevations));
+  const elevationFrame = civilViewElevationFrame(ctx.model.elements, hints);
   const stats = mode === "site_plan" ? evaluateSiteStatistics(ctx.model) : null;
 
   if (mode === "site_plan") {
@@ -757,8 +748,10 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     if (maskBuilding) {
       const units = unitSystemOf(ctx.model);
       const gfa = stats ? `${siteAreaText(stats.totalGfaSqFt, units)} GFA` : "COMMERCIAL BUILDING";
-      drawBuildingFootprintMask(prims, ctx, gfa, { frame: elevationFrame, separator: "  |  " });
+      drawBuildingFootprintMask(prims, ctx, gfa, { frame: elevationFrame, slabId: hints.finishedFloorSlabId, separator: "  |  " });
     }
+
+    if (hints.elevations === "datum") drawElevationDatumNote(prims, ctx, elevationFrame);
 
     // 8. Compact Site Plan Legend
     if (hints.showLegend !== false) {
@@ -1030,9 +1023,9 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
 
   if (mode === "grading") {
     if (maskBuilding) {
-      drawBuildingFootprintMask(prims, ctx, "PROPOSED BUILDING PAD", { frame: elevationFrame, separator: " — " });
+      drawBuildingFootprintMask(prims, ctx, "PROPOSED BUILDING PAD", { frame: elevationFrame, slabId: hints.finishedFloorSlabId, separator: " — " });
     }
-    if (hints.showLegend !== false) {
+    if (hints.elevations === "datum" || hints.showLegend !== false) {
       drawElevationDatumNote(prims, ctx, elevationFrame);
     }
     return;
@@ -1099,6 +1092,10 @@ export const CIVIL_SITE_GRAPHICS_ROW: ViewGraphicsRow = {
   layer: "over_parts",
   order: 42,
   draw: drawCivilSiteOverlay,
+  spotElevationOffsetMm(elements, hints) {
+    const mode = (hints as CivilSiteViewProps | undefined)?.mode;
+    return mode === "grading" || mode === "site_plan" ? civilViewElevationFrame(elements, hints).offsetMm : undefined;
+  },
   hintsSchema: civilSiteViewPropsSchema,
   hintsRefusal: civilSiteViewRefusal,
 };
