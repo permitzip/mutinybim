@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { builtinPartType, executeCommand, fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample, runScriptThroughCoreTools, type ExampleRun } from "../src/examples";
@@ -418,6 +418,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("pipe-iso-in-context fits its 3D view to the branch and leaves the other pipes out (#1279)", async () => {
+    const { model, report } = await run("pipe-iso-in-context");
+    const { view, fitted, leftOut } = report?.[0]?.value as { view: string; fitted: string[]; leftOut: string[] };
+    const v = model.elements[view];
+    if (!v || v.kind !== "view") throw new Error("no 3D view");
+    const box = v.props!.cropBox3d!;
+    const inside = (id: string) => {
+      const b = elementsAabb(model, [id])!;
+      return b.min.x >= box.center.x - box.halfSize.x - 1 && b.max.x <= box.center.x + box.halfSize.x + 1 &&
+        b.min.y >= box.center.y - box.halfSize.y - 1 && b.max.y <= box.center.y + box.halfSize.y + 1 &&
+        b.min.z >= box.center.z - box.halfSize.z - 1 && b.max.z <= box.center.z + box.halfSize.z + 1;
+    };
+    expect(fitted.every(inside)).toBe(true);
+    expect(leftOut.some(inside)).toBe(false);
+    expect(v.props!.camera3d!.target).toEqual(box.center);
+    expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
+  }, 120_000);
+
   it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
     const { model, report } = await run("stair-arrival");
     const flush = { arrival: { status: "valid", arrivalMm: 3000 }, junctions: { total: 0 } };
@@ -699,6 +717,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe(`Shaft riser: unit 1 north and unit 2 south at 8'-6"; 1 opposed-takeoff warning(s) on the level main`);
   }, 120_000);
 
+  it("cap-open-duct-riser: an open riser foot capped in place, a dead leg capped at its tap's end clearance, one trimmed to a height and capped (#1345)", async () => {
+    const r = await run("cap-open-duct-riser");
+    const value = (r.report?.find((x) => x.label === "capped")?.value ?? {}) as { openFeetBefore?: number; openFeetAfter?: number; footMm?: Record<string, number> };
+    expect(value).toEqual({ openFeetBefore: 3, openFeetAfter: 0, footMm: { a: 305, b: 614, c: 610 } });
+    const seg = (id: string) => r.model.elements[id] as unknown as { start: { z: number }; end: { z: number }; links: { start?: { elementId: string }; end?: { elementId: string } }; branches: string[] };
+    for (const name of ["a", "b", "c"]) {
+      const piece = seg(`demo-oa-${name}-s1`);
+      const foot = piece.start.z < piece.end.z ? "start" : "end";
+      const cap = r.model.elements[piece.links[foot]?.elementId ?? ""];
+      expect(field<string>(cap, "fittingType")).toBe("cap");
+      // The tap stays on the riser, clear of the capped end.
+      expect(piece.branches).toHaveLength(1);
+    }
+    // A was capped where it was: its foot still at 1 ft. B stops at the tap (3 ft) less the 300 mm end clearance.
+    const b = seg("demo-oa-b-s1");
+    const tapB = r.model.elements[b.branches[0]!];
+    expect(field<{ z: number }>(tapB, "position")!.z - Math.min(b.start.z, b.end.z)).toBeCloseTo(300, 0);
+    expect(r.label).toBe("Capped 3 open riser feet: A in place, B at its tap's end clearance, C at the height given");
+  }, 120_000);
+
   it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275)", async () => {
     const r = await run("copy-to-typical-floors");
     const levelOf = (id: string) => field<string>(r.model.elements[id], "levelId");
@@ -731,6 +769,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(form?.rules).toBeTruthy();
     expect(ofKind(m, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["E-101", "E-601"]);
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
+  }, 120_000);
+
+  it("dual-rated-voltage: a 208/230 V air handler is circuited from a 120/208 V panel and loads at 208 V", async () => {
+    const { model: m, label, report } = await run("dual-rated-voltage");
+    const panel = ofKind(m, "part").find((p) => field<string>(p, "mark") === "LP-1A");
+    const unit = ofKind(m, "part").find((p) => field<string>(p, "mark") === "1A-AH");
+    const link = m.elements["ckt-1a-ah"];
+    expect([field<{ elementId: string }>(link, "source")?.elementId, field<readonly { elementId: string }[]>(link, "members")?.[0]?.elementId]).toEqual([panel?.id, unit?.id]);
+    const type = m.elements["example.air-handler.208-230"];
+    const power = field<{ connectors: readonly { id: string; voltage?: unknown; values?: Record<string, unknown> }[] }>(type, "definition")?.connectors.find((c) => c.id === "power");
+    expect(power).toMatchObject({ voltage: 230, values: { "electrical.rated_voltages": "208/230" } });
+    expect(fieldText(m.elements, unit?.id ?? "", "voltage_phase")).toBe("208/230 V 1PH");
+    expect(report?.[0]?.value).toEqual({ va: 4160, amps: 20, from: "mca" });
+    expect(label).toBe("1A-AH (208/230 V) on LP-1A (120/208 V): 4160 VA, 20 A");
   }, 120_000);
 
   it("prestressed-double-tee: the calc checks the tee through ctx.calc and puts a live block on S-502 that names it (#1224)", async () => {
