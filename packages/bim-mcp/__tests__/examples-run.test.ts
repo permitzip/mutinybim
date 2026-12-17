@@ -544,6 +544,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
+    const { report, label } = await run("duct-through-wall-opening");
+    const ducts = report?.find((r) => r.label === "Ducts")?.value as { outsideAir: string; exhaust: string; tooBig: string };
+    const found = report?.find((r) => r.label === "Wall findings")?.value as { rule: string; elements: string[]; message: string }[];
+    const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => f.rule);
+    expect(of(ducts.outsideAir)).toEqual(["penetration"]);
+    expect(of(ducts.exhaust)).toEqual(["penetration"]);
+    expect(of(ducts.tooBig)).toEqual(["clash-hard"]);
+    expect(found.find((f) => f.rule === "clash-hard")?.message).toMatch(/opening OA-2 is too small for it/);
+    expect(label).toBe("Ducts through wall openings: 2 penetration(s), 1 hard clash(es)");
+  }, 120_000);
+
   it("pipe-iso-in-context fits its 3D view to the branch and leaves the other pipes out (#1279)", async () => {
     const { model, report } = await run("pipe-iso-in-context");
     const { view, fitted, leftOut } = report?.[0]?.value as { view: string; fitted: string[]; leftOut: string[] };
