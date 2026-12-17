@@ -2479,10 +2479,15 @@ export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly 
 export interface MovedRiser extends RiserCollection { readonly movedIds: readonly string[]; readonly delta: { readonly x: number; readonly y: number } }
 export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
 export interface TrimExtendRunsOptions {
-  readonly mode: "corner" | "single" | "multiple";
+  readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
-  readonly targetIds: readonly string[];
+  readonly targetIds?: readonly string[];
   readonly keepSide?: "auto" | "start" | "end";
+  readonly end?: "start" | "end" | "top" | "bottom";
+  readonly toHeight?: Measure;
+  readonly by?: Measure;
+  readonly toFitting?: string;
+  readonly closeWith?: "auto" | "elbow" | "cap";
   readonly id?: string;
 }
 export interface ResizeRunsOptions {
@@ -2701,6 +2706,19 @@ export type DaylightSkyModel = "cie_overcast" | "cie_clear" | "cie_intermediate"
 export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
+}
+export type DemandProfileData = { readonly id: string } & Readonly<Record<string, unknown>>;
+export interface DemandProfileSaveSpec {
+  readonly profile: DemandProfileData; readonly edition: string; readonly description?: string;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+export interface NodeDemandProfileSpec {
+  readonly profile: string | null; readonly reason?: string; readonly facts?: Readonly<Record<string, number>> | null;
+}
+export interface DemandProfileItem {
+  readonly id: string; readonly revision: number; readonly contentHash?: string; readonly key: string;
+  readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
+  readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */

@@ -558,6 +558,75 @@ export default defineScript({
 });
 ```
 
+## Vent dead leg trim
+
+Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
+
+Run it: `npm run example -- vent-dead-leg-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-dead-leg-trim.ts`](../../packages/bim-script/examples/vent-dead-leg-trim.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Trim a capped dead leg below a vent's header tee, and raise the vent
+ * through the roof, along the riser's own axis.
+ *
+ * A 3 in. PVC vent-through-roof (VTR) riser has a header tee partway up it.
+ * Below the tee the riser runs on as a capped dead leg with no drain stack
+ * beneath it. A vent has to drain back by gravity (IPC 905.2), so the leg
+ * comes out: `routes.trimExtend` with `mode: "axis"` and `toFitting` trims
+ * the riser back to the tee, removes the leg's cap, and turns the tee into
+ * the elbow the header and the riser now need, in one undo step. Then the
+ * same call with `toHeight` extends the top so the terminal stands 12 in.
+ * above the roof.
+ *
+ * When no elbow fits (a smaller header, say), the tee stays and the riser
+ * is capped just below it; `closeWith: "cap"` asks for that outright and
+ * `closeWith: "elbow"` refuses with the reason instead.
+ *
+ * The script draws its own synthetic riser first (outside the building in
+ * the Showcase demo), so it runs on any model. To trim a riser already in
+ * your model, keep only the `routes.trimExtend` calls and give `primaryId`
+ * the riser piece's id and `toFitting` the tee's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-dead-leg-trim`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the demo base (12 in. over a 16 ft reference roof)", default: units.ft(17) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the run above or below the header tee.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(240000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("vtr-vent"), kind: "vent" as const, name: "VTR dead leg exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(3), "pvc") };
+
+    // The riser as found: from 16 ft down to a capped foot at 6 ft, with the header tee at 10 ft.
+    const riser = routes.along(ctx, { ...base, id: "demo-vtr-riser", height: units.ft(16), points: [{ ...at(0, 0), height: units.ft(16) }, { ...at(0, 0), height: units.ft(6) }], capEnd: true });
+    routes.branch(ctx, { ...base, id: "demo-vtr-header", trunk: riser.segment(1), height: units.ft(10), points: [at(0, 0), at(12, 0)] });
+    const piece = riser.segment(1);
+    const tee = (Reflect.get(ctx.model.get(piece), "branches") as readonly string[])[0];
+    if (!tee) throw new Error("The header tee is missing.");
+
+    // Trim the dead leg back to the tee: the leg and its cap go, the tee becomes an elbow.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, toFitting: tee, id: "demo-vtr-trim" });
+    // Raise the terminal to 12 in. above the 16 ft reference roof (the top is the riser's open end).
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, end: "top", toHeight: v.terminal, id: "demo-vtr-raise" });
+
+    ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
+    ctx.label("Trim the VTR's dead leg back to its header tee (now an elbow) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
 ## Pipe plan offset
 
 Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
@@ -3141,6 +3210,138 @@ export default defineScript({
 });
 ```
 
+## Demand profile
+
+One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.
+
+Run it: `npm run example -- demand-profile`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/demand-profile.ts`](../../packages/bim-script/examples/demand-profile.ts).
+
+```ts
+/**
+ * Demand profile: one panel's load worked three ways.
+ *
+ * A demand profile is the set of rules that turns everything connected
+ * below a panel into its calculated load, written as data. This script
+ * draws a small tenant space with a panel and its receptacles, then reads
+ * the panel's load:
+ *
+ * 1. under the code's standard method for the edition;
+ * 2. under a profile derived for this project: the standard method with one
+ *    line changed, and the engineer's reason printed on that line;
+ * 3. under a whole profile written for this project, with a formula rule
+ *    that reads the floor area as a fact.
+ *
+ * Then it saves the derived profile in the project (a `demand_profile`
+ * catalog record) and prints the panel schedule under it: the record's name
+ * is what the schedule stores, and a read can ask for it by that name.
+ * Last, the panel itself names the saved profile with a reason, so every
+ * schedule, tag and read of that panel uses it and prints the reason.
+ * It also lists the load classes a profile line can name (an open list:
+ * add-ons register more).
+ *
+ * The figures in the two project profiles are made up for the example.
+ * They are firm decisions, not code values, and each says so in its
+ * citation.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- demand-profile`.
+ */
+import { defineScript, units, building, documents, electrical, equipment } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const box = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 20), at(x0, 20)];
+const NEC = "2023";
+
+interface Loads {
+  readonly connectedVa: number;
+  readonly demand: { readonly demandVa: number; readonly lines: readonly { readonly key: string; readonly demandVa: number; readonly basis: string; readonly cite: readonly string[] }[]; readonly notes: readonly string[] };
+  readonly rules: { readonly id: string; readonly label: string };
+}
+
+const decided = (detail: string) => [{ source: "design_criteria", code: "Example project criteria", edition: null, clause: "made-up figure for this example", detail }];
+
+/** The standard method with the receptacle line changed, and why. */
+const LAB_BENCHES = {
+  id: "example.lab-benches",
+  label: "Lab bench demand",
+  version: "1",
+  base: `nec-${NEC}`,
+  overrides: [{ line: "receptacle", rule: { kind: "factor", factor: 0.8 }, reason: "Metered diversity on comparable bench circuits", by: "Example engineer" }],
+};
+
+/** A whole profile: every class pooled, half of it plus an allowance per square metre of floor. */
+const BY_AREA = {
+  schema: 2,
+  id: "example.by-area",
+  label: "Demand by floor area",
+  version: "1",
+  verification: { status: "firm", note: "Made up for the example script. Not a code value." },
+  loadUnit: { kind: "power_apparent", unit: "VA" },
+  continuous: { factor: 1.25, classes: ["lighting"] },
+  facts: [{ name: "floor_area", label: "Floor area served", kind: "area", unit: "m2" }],
+  lines: [
+    {
+      key: "all",
+      label: "All loads",
+      classes: ["lighting", "receptacle", "kitchen", "motor", "hvac", "heating", "cooling", "other"],
+      rule: { kind: "formula", expression: "{total} * 0.5 + {fact.floor_area} * 10 VA/m2" },
+      cite: decided("half the connected load plus 10 VA per square metre"),
+    },
+  ],
+  unlisted: { rule: "refuse", key: "unlisted", label: "Unlisted", cite: decided("every class is on a line") },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A 40 ft x 20 ft tenant space split into a lab and an office.
+    building.walls(ctx, { level, points: box(0, 40), closed: true, thickness: units.in(6), height: ft(10) });
+    building.walls(ctx, { level, points: [at(24, 0), at(24, 20)], thickness: units.in(4), height: ft(10) });
+    const lab = building.room(ctx, { level, number: "101", name: "Lab", outline: box(0, 24) });
+    const office = building.room(ctx, { level, number: "102", name: "Office", outline: box(24, 40) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@1", at: at(2, 19.5), onWall: "nearest", mark: "LP-1" });
+
+    // Receptacles along the walls, each room on its own circuit.
+    const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [lab, office], options: { mode: "dwelling", edition: NEC } });
+    ctx.acceptGhosts(proposal.ghosts, proposal.summary);
+    ctx.edit({ type: "save_catalog_entry", entry: { type: "circuit_template", name: "Tenant space", description: "Each room's receptacles on their own circuit", rules: [{ room: "lab", devices: "receptacles" }, { room: "office", devices: "receptacles" }] } });
+    const circuits = ctx.read<{ command: unknown }>("electrical.circuit_template_plan", { template: "Tenant space", units: [{ panel: "LP-1", rooms: ["101", "102"] }] });
+    ctx.editSteps(circuits.command);
+
+    // The same panel, three sets of rules. Nothing is saved by a read.
+    const standard = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
+    const derived = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: LAB_BENCHES });
+    const floorAreaM2 = 40 * 20 * 0.092903;
+    const byArea = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: BY_AREA, facts: { floor_area: floorAreaM2 } });
+
+    // Keep the derived profile with the project. The record's name is the profile's id; the edition is the code
+    // whose conductor and device tables go with it. Saving it again changes every schedule that names it.
+    electrical.saveDemandProfile(ctx, { profile: LAB_BENCHES, edition: NEC, description: "Bench circuits, by metered diversity (example figure)" });
+    const saved = ctx.read<Loads>("electrical.loads", { panel: "LP-1", profile: LAB_BENCHES.id });
+    documents.formSchedule(ctx, { kind: "panel", element: panel.id, name: "Panel LP-1: lab bench demand", rules: LAB_BENCHES.id });
+
+    // The panel names the profile as its own, with the reason. A read that asks for no method now follows the panel,
+    // and the schedule prints "Set on LP-1: <reason>". Without a reason the profile is not used and the schedule says so.
+    electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
+    const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
+
+    // The load classes a profile line can name: the eight the standard method has a row for, and any an add-on
+    // registers (a range, a dryer, EV charging). The standard method counts a class it has no row for at 100% on
+    // its "unlisted" line and says so in the notes; a reduced factor for it is a line in a profile like the two above.
+    const classes = ctx.read<{ load_classes: readonly { id: string; label: string }[] }>("electrical.catalog", { kind: "load_classes" }).load_classes;
+
+    const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });
+    ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel), loadClasses: classes.map((c) => `${c.id}: ${c.label}`) });
+    ctx.label(`LP-1 ${Math.round(standard.connectedVa)} VA connected: ${Math.round(standard.demand.demandVa)} VA standard, ${Math.round(derived.demand.demandVa)} VA lab benches, ${Math.round(byArea.demand.demandVa)} VA by area`);
+  },
+});
+```
+
 ## Change equipment type
 
 A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.
@@ -5256,7 +5457,7 @@ export default defineScript({
 });
 ```
 
-## Export 3D
+## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
 
@@ -6099,6 +6300,83 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Parking ramp
+
+Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.
+
+Run it: `npm run example -- parking-ramp`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parking-ramp.ts`](../../packages/bim-script/examples/parking-ramp.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A precast parking ramp bay: four 12 ft double tees, 59.5 ft long, sloping
+ * 5% from Level 1, two spandrel beams that follow them, and a 3 in topping
+ * that slopes with them. Reads the topping's height back mid-ramp and the
+ * members' sloped lengths, then shows a floor too steep to be one refused
+ * in words.
+ *
+ * Run locally with `npm run example -- parking-ramp`.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, inch } = { ft: units.ft, inch: units.in };
+const RAMP_FT = 59.5;
+const PITCH = 0.05;
+const RISE_FT = RAMP_FT * PITCH;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "beam"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+    // The double tees run up the ramp (east): each top starts on Level 1 and ends 2.975 ft higher.
+    for (let i = 0; i < 4; i++) {
+      const y = 6 + 12 * i;
+      building.beam(ctx, {
+        id: `pr-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
+        startOffset: ft(0), endOffset: ft(RISE_FT), mark: `DT-R${i + 1}`,
+      });
+    }
+    // Spandrels along both edges follow the same slope, 3 ft above the tees' tops.
+    for (const [side, y] of [["S", -0.33], ["N", 48.33]] as const) {
+      building.beam(ctx, {
+        id: `pr-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
+        startOffset: ft(3), endOffset: ft(3 + RISE_FT), mark: `SP-${side}`,
+      });
+    }
+    // The topping: 3 in over the tees along its low (west) edge, rising 5% toward east (0°).
+    building.floor(ctx, {
+      id: "pr-topping", level, thickness: inch(3), baseOffset: inch(3),
+      points: [p(0, 0), p(RAMP_FT, 0), p(RAMP_FT, 48), p(0, 48)],
+      slope: { directionDeg: 0, pitch: PITCH }, mark: "RAMP TOPPING",
+    });
+
+    // Mid-ramp (30 ft up), the topping's top is 3 in + 1.5 ft above Level 1: 533 mm.
+    const mid = building.surfacesAt(ctx, { at: p(30, 6), level, elevation: ft(6) });
+    ctx.report("Topping top, 30 ft up the ramp", {
+      slab: mid.floor?.source.kind === "slab" ? mid.floor.source.id : null,
+      topMm: mid.floor ? Math.round(mid.floor.elevationMm) : null,
+      expectedMm: Math.round(units.in_(inch(3), "mm") + units.in_(ft(30 * PITCH), "mm")),
+    });
+
+    // A sloped beam is measured along its slope: 59.574 ft, not its 59.5 ft plan length.
+    const lines = cost.takeoff(ctx).filter((l) => l.measure.key === "qto.length" || l.measure.key === "qto.area_surface");
+    ctx.report("Sloped quantities", lines.map((l) => ({ group: l.group, measure: l.measure.key, value: Math.round(l.value * 1000) / 1000, unit: l.measure.unit, elements: l.elementCount })));
+
+    // A floor steeper than 45° isn't a floor: the kit says so instead of drawing it.
+    try {
+      building.floor(ctx, { level, thickness: inch(3), points: [p(70, 0), p(80, 0), p(80, 10), p(70, 10)], slope: { directionDeg: 0, pitch: 5 } });
+    } catch (err) {
+      ctx.report("Refused", { reason: err instanceof Error ? err.message : String(err) });
+    }
+    ctx.label("Draw a sloped precast parking ramp");
   },
 });
 ```
