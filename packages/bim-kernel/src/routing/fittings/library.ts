@@ -1,5 +1,5 @@
 import type { SystemKind } from "../../parts";
-import { fittingValueIssue } from "./parameter-value";
+import { fittingValueIssue, type FittingParamSpec } from "../../registry/fitting-parameter";
 import { packFittingDefault, packFittingFamilies, packFittingFamily, packFittingFamilyRow, type FittingFitContext } from "../../registry/fitting-family-point";
 import { activePackSet } from "../../packs/scope";
 import { isGravity } from "../pipe/design";
@@ -61,26 +61,7 @@ export type FittingLossKind =
   | "pipe_k"
   | "not_calculated";
 
-export interface NumberParam {
-  readonly key: string;
-  readonly label: string;
-  readonly kind: "number";
-  readonly unit: "ratio" | "deg" | "mm" | "count" | "in_wc" | "mbh";
-  readonly default: number;
-  readonly min: number;
-  readonly max: number;
-  readonly integer?: boolean;
-}
-
-export interface ChoiceParam {
-  readonly key: string;
-  readonly label: string;
-  readonly kind: "choice";
-  readonly options: readonly string[];
-  readonly default: string;
-}
-
-export type FittingParamSpec = NumberParam | ChoiceParam;
+export type { ChoiceParam, FittingParamSpec, NumberParam } from "../../registry/fitting-parameter";
 
 export interface FittingFamily {
   readonly id: string;

@@ -5,7 +5,7 @@ import { firstPartyStoredOwner } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
 import { packNotLoadedMessage, packScopeEpoch, packSetReadsRecorded, type PackSet } from "../packs/set";
 import type { FittingFamily } from "../routing/fittings/library";
-import { fittingValueIssue } from "../routing/fittings/parameter-value";
+import { fittingValueIssue } from "./fitting-parameter";
 import type { FittingChoice, FittingSlot, FittingType, RunDomain, RunSize } from "../routing/types";
 
 /**

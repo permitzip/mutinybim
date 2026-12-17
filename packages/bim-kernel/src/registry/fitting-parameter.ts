@@ -1,4 +1,23 @@
-import type { FittingParamSpec } from "./library";
+export interface NumberParam {
+  readonly key: string;
+  readonly label: string;
+  readonly kind: "number";
+  readonly unit: "ratio" | "deg" | "mm" | "count" | "in_wc" | "mbh";
+  readonly default: number;
+  readonly min: number;
+  readonly max: number;
+  readonly integer?: boolean;
+}
+
+export interface ChoiceParam {
+  readonly key: string;
+  readonly label: string;
+  readonly kind: "choice";
+  readonly options: readonly string[];
+  readonly default: string;
+}
+
+export type FittingParamSpec = NumberParam | ChoiceParam;
 
 /** A suggested step must be accepted unchanged when used as a route override. */
 export function fittingValueIssue(spec: FittingParamSpec, value: number | string): string | null {
