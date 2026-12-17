@@ -382,6 +382,80 @@ export default defineScript({
 });
 ```
 
+## Riser trap arm
+
+Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.
+
+Run it: `npm run example -- riser-trap-arm`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/riser-trap-arm.ts`](../../packages/bim-script/examples/riser-trap-arm.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser.
+ *
+ * A vertical riser has no one height of its own, so a side branch off it
+ * that ends on a connector takes that connector's height when the script
+ * gives none. The drain then falls at the system's slope back to the riser,
+ * and the sanitary tee lands on the riser below the lavatory's waste by that
+ * fall. Give no `height` here: a height off the waste's is refused ("route at
+ * that height to meet it"), and the refusal says to leave it out.
+ *
+ * A side branch off a riser that ends on nothing still needs a `height`.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- riser-trap-arm`.
+ */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo, beside the aav-trap-arm example.
+const at = (x: number, y: number) => ({ x: ft(600 + x), y: ft(615 + y) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Route a lavatory's sloped trap arm off a vertical riser without giving it a height." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "part"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const sanitary = { id: "riser-trap-arm-san", kind: "sanitary", name: "Sanitary (riser trap arm)" } as const;
+
+    // A wall lavatory; its 1¼ in. p-trap waste faces +y.
+    const lav = equipment.place(ctx, { level, type: "builtin:lavatory-wall@1", at: at(0, 0), mark: "LAV-R" });
+    // A 2 in. PVC riser 4 ft in front of it, from the floor to 8 ft.
+    const riser = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: sanitary, height: ft(0), points: [at(0, 4), { ...at(0, 4), height: ft(8) }] });
+
+    // The trap arm: off the riser's side, ending on the waste. No height: it takes the waste's,
+    // and falls 1/4 in. per ft back to the riser, where the kernel puts the sanitary tee.
+    const arm = routes.branch(ctx, {
+      trunk: riser.segment(1),
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(1.25), "pvc"),
+      system: sanitary,
+      slope: { rise: units.in(0.25), per: ft(1) },
+      points: [at(0, 4), at(0, 0)],
+      to: lav.connector("waste"),
+    });
+
+    const pipe = ctx.model.find(arm.segment(1));
+    if (pipe?.kind !== "run_segment") throw new Error("The trap arm was not made.");
+    const z = (p: unknown) => (p as { z: number }).z;
+    const [low, high] = [Math.min(z(pipe.start), z(pipe.end)), Math.max(z(pipe.start), z(pipe.end))];
+    const tee = ctx.model.ofKind("run_fitting").find((f) => f.host?.segmentId === riser.segment(1));
+    ctx.report("riser-trap-arm", {
+      riser: riser.segment(1),
+      trapArm: arm.segment(1),
+      tee: tee ? { id: tee.id, label: tee.label } : null,
+      wasteHeightMm: Math.round(high * 10) / 10,
+      teeHeightMm: Math.round(low * 10) / 10,
+      fallIn: Math.round(((high - low) / 25.4) * 100) / 100,
+    });
+    ctx.label("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
+  },
+});
+```
+
 ## Plumbing venting check
 
 Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.
@@ -6301,6 +6375,61 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Check clashes near new pipes
+
+Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.
+
+Run it: `npm run example -- clashes-near-ids`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/clashes-near-ids.ts`](../../packages/bim-script/examples/clashes-near-ids.ts).
+
+```ts
+/**
+ * Check only the clashes near the pipes a script drew, at the default scope.
+ * Two pipes cross at the west end, an unrelated pair crosses 30 m east, and a
+ * third new pipe runs clear 60 m east. Checking the two new pipes by id finds
+ * the west crossing only: each id is checked within the scope radius around
+ * it, never across the span between scattered ids.
+ *
+ * Run locally with `npm run example -- clashes-near-ids`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { mm, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "clash-ids-level", name: "Clash check level", elevation: mm(0) });
+    const pipe = (name: string, from: { x: number; y: number }, to: { x: number; y: number }) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(2), "copper"), height: mm(2600),
+        system: { id: `clash-ids-${name}`, kind: "domestic_cold_water", name: `DCW ${name}` },
+        points: [{ x: mm(from.x), y: mm(from.y) }, { x: mm(to.x), y: mm(to.y) }],
+      });
+
+    // The new work: one pipe that crosses an existing pipe, one that runs clear far away.
+    const west = pipe("west", { x: 300000, y: 1000 }, { x: 302000, y: 1000 });
+    pipe("west-existing", { x: 301000, y: 0 }, { x: 301000, y: 2000 });
+    // An unrelated crossing between the two new pipes.
+    pipe("middle-a", { x: 330000, y: 1000 }, { x: 332000, y: 1000 });
+    pipe("middle-b", { x: 331000, y: 0 }, { x: 331000, y: 2000 });
+    const east = pipe("east", { x: 360000, y: 1000 }, { x: 362000, y: 1000 });
+
+    const ids = [west.segment(1), east.segment(1)];
+    ctx.report("New pipes", ids);
+    const near = checks.clashes(ctx, { ids, types: ["hard", "clearance"] });
+    ctx.report("Clashes near the new pipes", near.map((f) => ({ rule: f.rule, elements: f.elementIds })));
+    ctx.report("Report near the new pipes", checks.clashReport(ctx, { scope: "all", ids, types: ["hard", "clearance"], detail: "summary" }));
+    ctx.report("Whole model", checks.clashReport(ctx, { scope: "all", types: ["hard", "clearance"], detail: "summary" }));
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Drew test pipes and checked only the clashes near the new ones." });
+    }
+    ctx.label("Check clashes near new pipes");
   },
 });
 ```

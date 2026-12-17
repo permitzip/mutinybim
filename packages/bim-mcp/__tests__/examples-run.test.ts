@@ -329,6 +329,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["slab-head-slab-level"]).toMatchObject({ elevationMm: 4000 });
   }, 120_000);
 
+  it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
+    const { report } = await run("clashes-near-ids");
+    const [west, east] = report?.[0]?.value as string[];
+    const near = report?.[1]?.value as { rule: string; elements: string[] }[];
+    expect(near).toHaveLength(1);
+    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
+    expect(near[0]?.elements).not.toContain(east);
+    expect(report?.slice(2)).toEqual([
+      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 } }) },
+      { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
+    ]);
+  }, 120_000);
+
   it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
     const { model, report } = await run("stair-arrival");
     const flush = { arrival: { status: "valid", arrivalMm: 3000 }, junctions: { total: 0 } };
@@ -483,6 +496,22 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(fieldText(m.elements, drainTag.elementId, "pipe.carries.dfu")).toBe("20");
     expect(fieldText(m.elements, drainTag.elementId, "pipe.flow")).toBe("20 DFU");
     expect(label).toBe("Riser: 20 DFU, 3 in branches, 3 in stack, 3 in building drain at 1/4 in per ft, 9 gpm water demand");
+  }, 120_000);
+
+  it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {
+    const r = await run("riser-trap-arm");
+    const value = r.report?.find((x) => x.label === "riser-trap-arm")?.value as { tee: { label: string } | null; wasteHeightMm: number; teeHeightMm: number; fallIn: number } | undefined;
+    if (!value) throw new Error("Expected the riser-trap-arm report");
+    expect(value.tee?.label).toBe("Sanitary tee");
+    // The waste of builtin:lavatory-wall@1 placed on the floor; the arm meets it there.
+    expect(value.wasteHeightMm).toBeCloseTo(613.6, 1);
+    // 4 ft at 1/4 in. per ft, less the riser's half width: about an inch below the waste.
+    expect(value.teeHeightMm).toBeLessThan(value.wasteHeightMm);
+    expect(value.fallIn).toBeGreaterThan(0.75);
+    expect(value.fallIn).toBeLessThanOrEqual(1);
+    const lav = ofKind(r.model, "part").find((p) => field<string>(p, "mark") === "LAV-R");
+    expect(lav && runNeighbours(r.model.elements, `${lav.id}#waste`).length).toBeGreaterThan(0);
+    expect(r.label).toBe("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
   }, 120_000);
 
   it("commercial-kitchen-dwv-grease: sanitary, grease and clear-water drains kept apart, and every fixture vented", async () => {

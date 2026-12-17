@@ -35,6 +35,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "door-clearance-mep", title: "Door clearance for pipes and fixtures",
     builds: "Draws an exterior entry door with a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.6 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
     topics: ["door clearance", "door", "doorway", "landing", "clear floor", "door swing", "leaf swing", "blocked door", "in front of a door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.6", "VRC", "VCC", "linked door", "IFC door", "linkedOpenings", "pipe in front of door", "drain stack", "washer box", "P-trap", "standpipe", "MEP", "checks.clashes", "door_clearance", "onlyRules", "ruleParams", "checks.rules"] },
+  { name: "riser-trap-arm", title: "Riser trap arm",
+    builds: "Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.",
+    topics: ["riser", "vertical riser", "side branch", "branch off riser", "riser branch", "connector height", "branch height", "trap arm", "lavatory", "p-trap", "waste connector", "sloped branch", "slope", "fall", "sanitary tee", "no height", "leave the height out", "runs straight up and down", "give the branch its height", "route at that height to meet it", "elevation_ft"] },
   { name: "plumbing-venting-check", title: "Plumbing venting check",
     builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
     topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
@@ -471,6 +474,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "clashes-near-ids",
+    title: "Check clashes near new pipes",
+    builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
+    topics: ["clash", "clashes", "ids", "near", "scope", "new work", "pipe", "coordination", "clash report"],
   },
   {
     name: "parking-ramp",
