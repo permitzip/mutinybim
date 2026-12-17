@@ -424,3 +424,92 @@ describe('ProjectHubSurface lineage pill & BranchHistoryGraph live branch commit
     })
   })
 })
+
+describe('Large project history', () => {
+  const branches = Array.from({ length: 105 }, (_, i): BranchRef => ({
+    branchId: 'wave-' + i, modelId: MODEL_ID + '~wave-' + i, baseModelId: MODEL_ID,
+    baseRevision: 1500 + i, name: 'Plumbing ' + i, createdBy: 'Author-' + i,
+    createdAt: new Date(1700000000000 + i * 1000).toISOString(),
+    state: i === 104 ? 'closed' : i === 103 ? 'merged' : i === 102 ? 'merge_proposed' : 'open',
+  }))
+  const model = { ...initialModel(), revision: asRevision(2100) }
+  const props = {
+    model, channel: null, connected: false, branches, currentBranch: null,
+    versions: [], canEdit: true, onShowInModel: jest.fn(),
+  }
+  const lane = (i: number) => screen.queryByTestId('graph-lane-wave-' + i)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const search = (value: string) => fireEvent.change(screen.getByLabelText('Search branches'), { target: { value } })
+
+  afterEach(() => localStorage.removeItem('mutiny.history.watch.' + MODEL_ID))
+
+  it('compacts selected lanes, edges and anchors together and never lets old lanes displace commit labels', () => {
+    const open = jest.fn()
+    const compare = jest.fn()
+    const { container } = render(<BranchHistoryGraph {...props} onOpenBranch={open} onCompareBranch={compare} />)
+    expect(lane(104)).toBeNull()
+    expect(lane(103)).toBeNull()
+    expect(lane(102)).toHaveTextContent('In review')
+    expect(screen.getByLabelText('Branch and revision DAG')).toHaveAttribute('width', '100')
+    expect(container.querySelectorAll('path[data-edge-kind="fork"]')).toHaveLength(4)
+    expect(screen.queryByTestId('graph-node-main@1604')).toBeNull()
+    click('Next branches')
+    expect(lane(102)).toBeNull()
+    expect(lane(98)).toBeInTheDocument()
+    click('Previous branches')
+    search('author-101')
+    expect(screen.getByLabelText('Branch and revision DAG')).toHaveAttribute('width', '49')
+    expect(container.querySelectorAll('path[data-edge-kind="fork"]')).toHaveLength(1)
+    fireEvent.click(lane(101)!)
+    expect(screen.getByTestId('graph-node-inspector')).toHaveTextContent('Plumbing 101')
+    fireEvent.click(screen.getByTestId('graph-inspect-open-branch'))
+    fireEvent.click(screen.getByTestId('graph-inspect-compare'))
+    expect(open).toHaveBeenCalledWith(branches[101])
+    expect(compare).toHaveBeenCalledWith('wave-101')
+    search('nonexistent')
+    expect(screen.getByTestId('graph-node-inspector')).toHaveTextContent('Main')
+    expect(screen.queryByTestId('graph-inspect-open-branch')).toBeNull()
+    expect(container.querySelectorAll('path[data-edge-kind="fork"]')).toHaveLength(0)
+  })
+
+  it('opens merge review only for the current editable branch, including proposals', () => {
+    const current = branches[102]!
+    const propose = jest.fn()
+    const fork = jest.fn()
+    render(<BranchHistoryGraph {...props} model={{ ...model, modelId: current.modelId }} currentBranch={current}
+      onProposeMerge={propose} onCreateBranchFrom={fork} />)
+    fireEvent.click(screen.getByTestId('graph-inspect-merge'))
+    expect(propose).toHaveBeenCalledTimes(1)
+    fireEvent.click(lane(101)!)
+    expect(screen.queryByTestId('graph-inspect-merge')).toBeNull()
+    expect(screen.queryByText('Branch here')).toBeNull()
+    fireEvent.click(screen.getByTestId('graph-new-branch'))
+    expect(fork).toHaveBeenCalledWith(model.revision)
+  })
+
+  it('persists explicit watches including closed branches, isolated by project, with a reversible empty state', () => {
+    const { unmount } = render(<BranchHistoryGraph {...props} />)
+    click('All')
+    click('Watch Plumbing 104')
+    click('Watch Plumbing 102')
+    unmount()
+    const { rerender } = render(<BranchHistoryGraph {...props} />)
+    expect(lane(104)).toBeNull()
+    click('Watching · 2')
+    expect(lane(104)).toHaveTextContent('Closed')
+    expect(lane(102)).toHaveTextContent('In review')
+    expect(lane(101)).toBeNull()
+    expect(screen.getByTestId('graph-lane-main')).toBeInTheDocument()
+    rerender(<BranchHistoryGraph {...props} model={{ ...model, modelId: 'other' }} />)
+    click('Watching · 0')
+    expect(lane(102)).toBeNull()
+    rerender(<BranchHistoryGraph {...props} />)
+    click('Watching · 2')
+    click('Watch Plumbing 104')
+    expect(lane(104)).toBeNull()
+    click('Watch Plumbing 102')
+    expect(screen.getByRole('status')).toHaveTextContent('Star branches')
+    click('Open')
+    expect(lane(102)).toBeInTheDocument()
+  })
+})

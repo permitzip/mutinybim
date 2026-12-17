@@ -1527,7 +1527,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => onBranchChange(null)
   }, [connectedId, connectedName, onBranchChange])
   const showBranches = syncChannel !== null && (onBranch !== null || (socketLive && sessionChrome.branchesAvailable))
-  const mergeBlocked = !canEdit ? blockedReason : syncChannel && !sessionChrome.mergeAvailable ? "This model server doesn't merge branches yet." : null
+  const mergeBlocked = !canEdit ? blockedReason
+    : !connectedBranch ? 'Wait for the branch to finish connecting.'
+      : !sessionChrome.mergeAvailable ? 'Merge reviews are unavailable. Ask the model server administrator to connect an approval provider.'
+        : save.pending > 0 ? 'Wait for your edits to finish saving before reviewing the merge.' : null
   /** Manage › Copies: one copy question to the model server. */
   const askCopies = useCallback((msg: LineageRequest) => (syncChannel ? syncChannel.lineageRequest(msg) : Promise.reject(new Error('Not connected to the model server yet. Try again in a moment.'))), [syncChannel])
   const requestMergePreview = useCallback(async (): Promise<MergePreview> => {
@@ -5092,10 +5095,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       setReviewDrawer('branch_diff')
                       setReviewRailExpandNonce((n) => n + 1)
                     }}
-                    onProposeMerge={() => setHistoryDialog('propose_merge')}
+                    onProposeMerge={() => mergeBlocked ? toast(mergeBlocked) : setHistoryDialog('propose_merge')}
                     onCreateBranchFrom={(revision) => {
-                      const match = (versionEntries ?? []).find((e) => e.revision === revision)
-                      setStartFrom({ key: match?.key ?? 'now', nonce: Date.now() })
+                      // A graph node is a concrete snapshot even if nobody saved a named version.
+                      setStartFrom({ key: `history:${revision}`, nonce: Date.now() })
                     }}
                   />
                 )}
@@ -6045,6 +6048,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       ) : null}
       {historyDialog === 'propose_merge' && onBranch ? (
         <ProposeMergeDialog
+          key={onBranch.branchId}
           open
           onOpenChange={(isOpen) => !isOpen && setHistoryDialog(null)}
           projectId={projectId}
@@ -6052,6 +6056,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           blockedReason={mergeBlocked}
           requestPreview={requestMergePreview}
           requestApply={requestMergeApply}
+          onReview={() => setCoordinationOpen(true)}
+          onMain={() => { personChose(null); openBranch(null) }}
         />
       ) : null}
       <DeleteConfirmDialog pending={pendingDelete} onClose={() => setPendingDelete(null)} onConfirm={confirmDelete} />

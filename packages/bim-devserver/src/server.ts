@@ -37,6 +37,7 @@ import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definit
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
 import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
+import { LocalMerges } from "./local-merges";
 import { seedShowcaseCopies } from "./showcase-copies";
 import { DevProposalQueue, seedShowcaseProposals, type EnqueueProposalInput } from "./showcase-proposals";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -133,7 +134,8 @@ const startingModel =
                     ? firmPartsDemo(process.env.BIM_DEV_MODEL)
                     : createDemoModel("f-a-demo");
 // Main plus branches, versions and copies, all in memory (bim-sync's in-memory branch host).
-const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() });
+const localMerges = process.env.BIM_DEV_AUTHORITY_URL ? null : new LocalMerges(startingModel.modelId);
+const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() }, localMerges);
 // The Showcase Campus opens with working copies (a private MEP option, a contractor coordination copy, an owner review copy).
 if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_COPIES !== "0") {
   const copies = await seedShowcaseCopies(models);
@@ -329,6 +331,22 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     return;
   }
   if (req.method === "GET" && url.pathname === "/demo-config.json") return demoConfig(res, url, firmParts, drawingSets !== null);
+  if (localMerges && url.pathname === "/api/dev/merges" && req.method === "POST") {
+    const answer = (status: number, data: unknown) => send(res, status, "application/json", JSON.stringify(data));
+    if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") return answer(415, { error: "Use JSON to review a merge." });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 16 * 1024 * 1024) return answer(413, { error: "The proposal exceeds the local review limit." });
+      chunks.push(chunk);
+    }
+    try {
+      return answer(200, localMerges.handle(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+    } catch (err) {
+      return answer(400, { error: err instanceof Error ? err.message.slice(0, 350) : "Could not review this merge." });
+    }
+  }
   if (firmParts && url.pathname === "/api/bim/library/part-types") return serveFirmParts(req, res, url, firmParts);
   if (await localLibraryHandler(req, res, url)) return;
   if (await localSiteContextHandler(req, res, url)) return;

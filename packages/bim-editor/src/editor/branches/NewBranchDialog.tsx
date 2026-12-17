@@ -97,7 +97,14 @@ function NewBranchForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const picked = versions?.find((v) => v.key === from) ?? null;
+  // History anchors stay fixed if Main advances while the dialog is open.
+  // The server still checks that this revision exists on the current lineage.
+  const anchor = /^history:(\d+)$/.exec(fromKey ?? "");
+  const revision = anchor ? Number(anchor[1]) : NaN;
+  const history = Number.isSafeInteger(revision) && fromKey
+    ? { kind: "history", revision, key: fromKey, label: "Revision history", detail: `Start at revision ${revision}.` }
+    : null;
+  const picked = history && from === history.key ? history : versions?.find((v) => v.key === from) ?? null;
   const trimmed = name.trim();
   const blocked =
     trimmed.length === 0
@@ -155,6 +162,7 @@ function NewBranchForm({
               className="flex items-center gap-2 text-sm text-muted-foreground"
             >
               {from === "now" && <strong>Now</strong>}
+              {history && from === history.key && <strong>Revision {history.revision}</strong>}
               {versionError ? (
                 <>
                   <span>{versionError}</span>
@@ -170,6 +178,7 @@ function NewBranchForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {history && <SelectItem value={history.key}>Revision {history.revision}</SelectItem>}
                 {versions.map((v) => (
                   <SelectItem key={v.key} value={v.key}>
                     {v.kind === "now"

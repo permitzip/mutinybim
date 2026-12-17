@@ -90,3 +90,13 @@ test('Now can start while saved versions load, but a missing historical selectio
   expect(screen.getByRole('button', { name: 'Start branch' })).toBeDisabled()
   expect(create).toHaveBeenCalledTimes(1)
 })
+
+test('a branch from a history node starts at that revision even without a saved version', async () => {
+  const create = jest.fn().mockResolvedValue(undefined)
+  const now = { key: 'now', kind: 'now', revision: 1648, label: 'Now', detail: 'Current' } as const
+  render(<NewBranchDialog open onOpenChange={jest.fn()} onCreate={create} versions={[now]} fromKey="history:1574" />)
+  expect(screen.getByText('Start at revision 1574.')).toBeVisible()
+  fireEvent.change(screen.getByPlaceholderText('Lobby option B'), { target: { value: 'Earlier' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start branch' }))
+  await waitFor(() => expect(create).toHaveBeenCalledWith('Earlier', 1574))
+})

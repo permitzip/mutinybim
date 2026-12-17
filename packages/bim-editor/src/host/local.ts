@@ -9,6 +9,7 @@ import type {
   EditorPreferences,
   EditorPreferenceValue,
   EditorRouter,
+  EditorResponsibilitiesPort,
 } from '@permitzip/bim-editor-host'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { createLocalDataHost, type LocalFirmPartsPort } from './local-data'
@@ -138,10 +139,26 @@ function nativeModelMembers(authorityUrl: string, token: string): EditorModelMem
   }
 }
 
+function devMergePort(userId: string): Pick<EditorResponsibilitiesPort, 'merges' | 'proposeMerge' | 'decideMergePart' | 'recordLanded'> {
+  const send = (projectId: string, request: unknown, signal?: AbortSignal) => fetch('/api/dev/merges', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal,
+    body: JSON.stringify({ userId, projectId, request }),
+  })
+  return {
+    merges: ({ projectId }, { signal }) => send(projectId, { action: 'list' }, signal),
+    proposeMerge: ({ projectId, body }) => send(projectId, { action: 'propose', body }),
+    decideMergePart: ({ projectId, proposalId, input }) => send(projectId, { action: 'decide', proposalId, input }),
+    recordLanded: ({ projectId, proposalId, input }) => send(projectId, { action: 'record', proposalId, input }),
+  }
+}
+
 export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHost {
   const token = options.token === undefined ? 'local' : options.token
+  const data = createLocalDataHost(options.firmParts, options.drawingSets, { showcaseSeed: options.showcaseSeed })
+  const merges = options.devProposalQueue && data.responsibilities
+    ? { responsibilities: { ...data.responsibilities, ...devMergePort(options.userId ?? 'local-user') } } : {}
   return {
-    data: { ...createLocalDataHost(options.firmParts, options.drawingSets, { showcaseSeed: options.showcaseSeed }), ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
+    data: { ...data, ...merges, ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
       ? { modelMembers: nativeModelMembers(options.authorityUrl, options.token) } : {}) },
     shell: createLocalShellHost({ visualAssetDecoderConfig: options.visualAssetDecoderConfig }),
     identity: { userId: options.userId ?? 'local-user', displayName: options.displayName ?? 'You' },
