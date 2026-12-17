@@ -57,6 +57,8 @@ export interface MutinyIo {
 
 export const USAGE = `usage: mutiny <command> [options]   (add --json to any command for one JSON answer on stdout)
 
+  auth login --model <id> --links              also allow immediate IFC link changes
+  files ifc-list | ifc-link <file> [--reference <id>] | ifc-update <id> --patch <json> | ifc-unlink <id>
   auth login --model <id> --files              allow Main file access and proposed edits
   files list --model <id> [--page <n>]         list uploaded sources and media
   files put <path> --model <id>                upload to shared model files
@@ -119,7 +121,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
 /** The command was understood and can't be done as asked: the message says why and what to do. */
 class Refusal extends Error {}
 
-const BOOLEAN_FLAGS = new Set(["apply", "json", "strict", "force", "files", "member", "main", "native", "no-shapes"]);
+const BOOLEAN_FLAGS = new Set(["apply", "json", "strict", "force", "links", "files", "member", "main", "native", "no-shapes"]);
 
 export interface Parsed {
   readonly positional: readonly string[];

@@ -11,6 +11,7 @@ import { Toaster } from 'sonner'
 import { Badge, Button, Card, CardDescription, CardTitle, MutinyThemeProvider, Spinner, Textarea, isMutinyColorScheme, useMutinyPortalContainer, type ColorSchemeAdapter, type MutinyColorScheme } from '@permitzip/bim-ui'
 import { Ellipsis, Sparkles } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@permitzip/bim-editor/ui/dropdown-menu'
+import { hostedReferences } from './ifc-references'
 import { uploadFile } from './upload'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
@@ -32,6 +33,7 @@ interface PageData {
   readonly userId: string
   readonly displayName: string
   readonly quoteLabel: string | null
+  readonly ifc: boolean
   readonly uploads: boolean
   readonly reviewsEnabled?: boolean
   /** owner, edit or view (view: the model server refuses edits). */
@@ -59,6 +61,7 @@ function readPageData(): PageData {
     userId: text('userId'),
     displayName: text('displayName'),
     quoteLabel: typeof p.quoteLabel === 'string' ? p.quoteLabel : null,
+    ifc: p.ifc === true,
     uploads: p.uploads === true,
     reviewsEnabled: p.reviewsEnabled === true,
     access,
@@ -74,6 +77,7 @@ const initialView: BuildingModelView = viewParam === '3d' || viewParam === 'shee
 const authorityUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`
 const editor = createLocalEditorHost({
   authorityUrl,
+  linked: data.ifc ? hostedReferences(data.modelId, data.access !== 'view') : undefined,
   userId: data.userId,
   partPreview: true,
   displayName: data.displayName,

@@ -18,7 +18,7 @@ const bucket = settings
 async function hostedStorage() {
   const id = process.env.MUTINYBIM_WEB_UPLOAD_BACKEND;
   if (!id) return;
-  if (!settings || !config.supabase?.secretKey || !/^[a-z0-9-]{1,64}$/.test(id)) {
+  if ((!settings && id !== "managed-v1") || !config.supabase?.secretKey || !/^[a-z0-9-]{1,64}$/.test(id)) {
     throw new Error("Hosted uploads require a stable backend ID, a private bucket and Supabase records.");
   }
   const { webRest } = await import("./db-supabase");
@@ -26,16 +26,30 @@ async function hostedStorage() {
   const { postgresLibrary } = await import("./library-postgres");
   const { openBucket } = await import("./s3-object-store");
   const db = webRest({ url: config.supabase.url, secretKey: config.supabase.secretKey });
+  const { readLinkKeys } = await import("./linked-hosts");
+  const { personalBuckets } = await import("./personal-buckets");
+  const keys = readLinkKeys();
+  const personal = keys ? personalBuckets(db, keys) : undefined;
+  if (id === "managed-v1") {
+    const { managedFiles } = await import("./managed-files");
+    const managed = managedFiles({ url: config.supabase.url, secretKey: config.supabase.secretKey });
+    // A storage outage must not take the editor or existing issued files offline.
+    void managed.ensure().catch(() => console.error("Private uploads unavailable. The next upload will retry."));
+    const uploads = createUploads(db, { id, managed }, [], personal);
+    const { ifcReferences } = await import("./ifc-references");
+    return { uploads, library: { blobs: managed.blobs }, catalog: postgresLibrary(db), ifc: ifcReferences(db, uploads, managed) };
+  }
+  if (!settings) throw new Error("Missing storage configuration.");
   const store = valueOrThrow(await openBucket(settings, "uploads"));
   const library = valueOrThrow(await openBucket(settings, "library-blobs"));
-  const uploads = createUploads(db, { id, store, origin: settings.endpoint.origin });
+  const uploads = createUploads(db, { id, store, origin: settings.endpoint.origin }, [], personal);
   await uploads.reap();
   return { uploads, library, catalog: postgresLibrary(db) };
 }
 const hosted = await hostedStorage();
 let cleanup: Promise<void> | undefined;
 const timer = hosted && setInterval(() => {
-  cleanup ??= hosted.uploads.reap().catch(() => console.error("Upload cleanup failed. Will retry."))
+  cleanup ??= hosted.uploads.reap().then(() => hosted.ifc?.reap()).catch(() => console.error("Upload cleanup failed. Will retry."))
     .finally(() => { cleanup = undefined; });
 }, 60_000).unref();
 const app = createApp(config, {

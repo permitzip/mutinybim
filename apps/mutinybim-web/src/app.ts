@@ -375,7 +375,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const done = () => { inFlight.delete(work); };
     void work.then(done, done);
   }
-  const { models, creator, files: fileStore, library: libraryAssetStore, uploads } = storage;
+  const { models, creator, files: fileStore, library: libraryAssetStore, uploads, ifc } = storage;
+  const bucketTests = new Throttle(6, 60_000);
   const fileUploads = new Throttle(30, 60_000);
   const libraryWrites = new Throttle(60, 60_000);
   const libraryUploads = new Throttle(12, 60_000);
@@ -930,13 +931,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
     if (method === "POST" && !sameOrigin(req)) throw new Refusal(403, "That form came from another site, so it was not accepted. Reload this app and try again.");
 
-    const upload = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel))?)?$/);
+    const reference = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/ifc(?:\/([a-f0-9-]{36}))?$/);
+    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content))?)?$/);
     if (uploads && upload?.[1]) {
       // Bearer access is limited to this route and the named Main model.
       // Never fall back to ambient cookies when a bearer grant is invalid.
       const bearer = req.headers.authorization;
       const signed = bearer !== undefined && !options.withVerifiedSession ? await verifyAccessToken(bearer, assistantAuth) : null;
-      if (bearer !== undefined && (signed?.cli?.kind !== "files" || signed.cli.target !== upload[1])) {
+      if (bearer !== undefined && ((signed?.cli?.kind !== "links" && signed?.cli?.kind !== "files") || signed.cli.target !== upload[1])) {
         return json(res, 403, { error: "Authorize model files for this model." });
       }
       const actor = signed?.user ?? user;
@@ -951,6 +953,42 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       };
       const access = await grant();
       if (!access) throw new Refusal(404, NO_FILE);
+      if (reference) {
+        if (!ifc) throw new Refusal(404, NO_FILE);
+        if (method === "GET" && !id) {
+          const result = url.searchParams.has("session") ? await ifc.session(model)
+            : await ifc.panel(model, access.access !== "view" && (!signed || signed.cli?.kind === "links"));
+          if (!await grant()) throw new Refusal(404, NO_FILE);
+          return json(res, 200, result);
+        }
+        if (method === "GET" && id) {
+          const stored = await ifc.open(model, id);
+          if (!stored) throw new Refusal(404, NO_FILE);
+          if (!await grant().catch(() => null)) {
+            await stored.body.cancel();
+            throw new Refusal(404, NO_FILE);
+          }
+          return sendStored(res, stored, { "content-type": "application/octet-stream", "content-disposition": "attachment" }, 200);
+        }
+        if (method !== "POST" || id) throw new Refusal(405, "Method not allowed.");
+        if (access.access === "view" || (signed ? signed.cli?.kind !== "links" : req.headers.origin !== config.origin))
+          throw new Refusal(403, "Authorize IFC changes for this model.");
+        if (!fileUploads.allow(actor.id)) throw new Refusal(429, "Wait before changing another link.");
+        const raw = await readBody(req);
+        let body: unknown;
+        try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid IFC details."); }
+        const result = await ifc.change(model, actor.id, actor.display_name, body, canWrite).catch(() => null);
+        if (!result) return json(res, 409, { error: "Couldn’t save this link. Check the IFC, refresh the list and retry when conversion is available." });
+        return json(res, 200, result);
+      }
+      if (method === "PUT" && action === "content" && id) {
+        if (access.access === "view" || !sameOrigin(req) || (!signed && req.headers.origin !== config.origin))
+          throw new Refusal(403, "Edit access is required.");
+        if (req.headers["if-none-match"] !== "*" || req.headers["content-type"] !== "application/octet-stream" ||
+            !await uploads.receive(actor.id, model, id, Number(req.headers["content-length"]), req, canWrite))
+          throw new Refusal(409, "Upload unavailable or incomplete.");
+        return json(res, 201, { id });
+      }
       if (method === "POST") {
         if (access.access === "view" || (!signed && req.headers.origin !== config.origin)) throw new Refusal(403, "Edit access is required.");
         if (!id) {
@@ -1869,6 +1907,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const fresh = (await db.userById(user.id)) ?? user;
       return html(res, 200, await renderSettings(fresh, req, { flash: { kind: "ok", text: "Password saved. All other browsers, agent keys, and AI assistant connections were signed out." } }));
     }
+    if (user && uploads?.personal && pathname === "/settings/storage" && method === "POST") {
+      if (req.headers.origin !== config.origin || req.headers.authorization) throw new Refusal(403, "Open Settings to connect storage.");
+      if (!bucketTests.allow(user.id)) throw new Refusal(429, "Wait a minute before testing another connection.");
+      const action = await uploads.personal.configure(user.id, await readForm(req)).catch(() => null);
+      if (action === "save" || action === "disconnect") return redirect(res, "/settings#storage");
+      return html(res, action ? 200 : 400, messagePage(config, user, action ? "Connection verified" : "Couldn’t connect",
+        action ? "This bucket supports create-only uploads. Save the connection to use it." :
+          "Check your provider, region and keys. The bucket must support create-only writes and allow reads and deletes.",
+        { href: "/settings#storage", label: "Storage settings" }), { "cache-control": "no-store" });
+    }
     if (user && pathname === "/settings/scheme" && method === "POST") {
       const json = (req.headers["content-type"] ?? "").startsWith("application/json");
       const raw = json ? await readJson(req) : (await readForm(req)).get("scheme");
@@ -2374,7 +2422,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
       const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
-      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       return html(res, 200, editorHtml(model.name, pageData, user.color_scheme), {}, uploads?.origin);
     }
 

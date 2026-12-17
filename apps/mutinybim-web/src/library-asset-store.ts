@@ -215,8 +215,12 @@ export interface LibraryBlobClaims {
   claimBlob(user: string, blob: StoredLibraryBlob, put: () => Promise<void>): Promise<boolean>;
   ownsBlob(user: string, hash: string): Promise<boolean>;
 }
+export interface LibraryBlobStore {
+  get: ObjectStore["get"];
+  put(key: string, bytes: Uint8Array, options: { contentType: string; ifAbsent: true }): ReturnType<ObjectStore["put"]>;
+}
 export type LibraryAssetStoreOptions = {
-  readonly store: ObjectStore;
+  readonly store: ObjectStore | { readonly blobs: LibraryBlobStore };
   readonly publicBlobUrlPrefix?: string;
   readonly blobLimits?: { readonly account: number; readonly total: number };
   /** Additional check for a volume shared with other services. */
@@ -952,7 +956,7 @@ function parseLimitParam(raw: string | null): number | undefined {
  */
 export function createLibraryAssetStore(opts: LibraryAssetStoreOptions): LibraryAssetStore {
   const blobFolderKey = valueOrThrow(parseObjectKey(BLOB_FOLDER_PREFIX));
-  const blobStore = scopedObjectStore(opts.store, blobFolderKey);
+  const blobStore: LibraryBlobStore = "blobs" in opts.store ? opts.store.blobs : scopedObjectStore(opts.store, blobFolderKey);
   const blobUrlPrefix = (opts.publicBlobUrlPrefix ?? "/api/library/blobs").replace(/\/+$/, "");
 
   const urlForStorageKey = (storageKey: string): string => {

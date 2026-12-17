@@ -65,7 +65,7 @@ function info(key: string, { headers }: Response): ObjectInfo {
 }
 
 /** Verify write-once support before serving requests. The app only sees its own prefix. */
-export async function openBucket(settings: BucketSettings, prefix = "assistant-files"): Promise<Result<ObjectStore, ObjectStoreError>> {
+export async function openBucket(settings: BucketSettings, prefix = "assistant-files", verify: boolean | "personal" = true): Promise<Result<ObjectStore, ObjectStoreError>> {
   const folder = parseObjectKey(prefix);
   if (!folder.ok) return folder;
   const { endpoint, bucket, pathStyle, region, accessKeyId, secretAccessKey } = settings;
@@ -91,7 +91,7 @@ export async function openBucket(settings: BucketSettings, prefix = "assistant-f
   }
 
   async function request(url: URL, init: RequestInit, allowed: number[] = []) {
-    const response = await aws.fetch(url, { ...init, redirect: "error" });
+    const response = await aws.fetch(url, { ...init, redirect: "error", signal: init.method === "GET" ? undefined : AbortSignal.timeout(120_000) });
     if (response.ok) return response;
     await response.body?.cancel();
     if (!allowed.includes(response.status)) throw response;
@@ -225,12 +225,21 @@ export async function openBucket(settings: BucketSettings, prefix = "assistant-f
   };
 
   const files = scopedObjectStore(store, folder.value);
+  if (!verify) return ok(files);
   const probe = `.write-check-${randomUUID()}`;
   const first = await files.put(probe, Uint8Array.of(1), { ifAbsent: true });
   if (!first.ok) return first;
   if (first.value.existed) return err(new ObjectStoreUnavailable("put", probe, "s3", "the check key already exists"));
   const retry = await files.put(probe, Uint8Array.of(2), { ifAbsent: true });
+  let readable = true;
+  if (verify === "personal") {
+    const info = await files.head(probe);
+    const slice = await files.getRange!(probe, { start: 0, end: 0, total: 1 });
+    readable = info.ok && info.value?.sizeBytes === 1 && slice.ok && !!slice.value &&
+      (await new Response(slice.value.body).bytes())[0] === 1;
+  }
   const cleanup = await files.delete(probe);
+  if (!readable) return err(new ObjectStoreUnavailable("get", probe, "s3", "read and range support required"));
   if (!cleanup.ok) return cleanup;
   if (!retry.ok) return retry;
   if (!retry.value.existed) return err(new ObjectStoreUnavailable("put", probe, "s3", "the bucket must enforce If-None-Match: *"));

@@ -580,7 +580,40 @@ drawing-set configuration. A host can also supply its own optional `WebStorage.u
 implementation. An embedded host remains responsible for admission, quotas,
 retention and removal in its own backend.
 
-To try the personal host on a **fresh, disposable** installation:
+#### Managed storage and IFC references
+
+The hosted Fly configuration sets `MUTINYBIM_WEB_UPLOAD_BACKEND=managed-v1`.
+Apply the web migrations through `20261218000001_ifc_references.sql` before
+deploying. Configure Supabase Postgres and Auth as above. The server uses its
+existing Supabase secret to provision and verify a private `mutinybim-files`
+bucket at startup and retry on first write. No client receives this secret. Do not grant direct
+access through Storage policies. File transfers pass through the authenticated
+host in 6 MiB parts with create-only REST writes. Allow at least 16 MiB per
+object for library assets. Existing issued files keep their original backend.
+If a disk library index exists, the host retains that library and logs a
+warning until its objects, catalog and uploader claims have been migrated.
+
+Open **Display → Linked models → Link** on Main to upload an IFC. The source
+remains in Files even if conversion fails. The converter runs in a separate
+process with a ten-minute timeout, one conversion at a time. Only successful
+conversions update the shared reference. A model can have 50 references and
+50 versions per reference. All branches see the same references. Unlinking
+clears converted views while retaining the uploaded sources.
+
+For personal storage, configure the linked-host encryption key. Under
+**Settings → Storage → Bring your own bucket**, connect a private AWS S3,
+Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within
+`uploads/` and allow browser PUT from your web origin with Content-Type
+and If-None-Match. The connection test requires create-only writes and byte
+ranges. Arbitrary endpoints are disabled. Personal buckets cover model files.
+Library uploads use the included store. Earlier destinations remain readable
+while their credentials work. For rotation, keep the previous link key until
+all records including inactive destinations have been re-sealed. The cleanup
+timer processes up to 100 stale keys per minute.
+
+#### Operator-configured S3 uploads
+
+To try direct signed uploads on a **fresh, disposable** installation:
 
 1. Apply the [web migrations](db/migrations) in order and configure Supabase
    records and a private S3 bucket as above. Use an endpoint that enforces
@@ -659,6 +692,18 @@ A replacement cannot erase linework with an empty or text-only scan. A
 drawing without labels still works, and a text-only underlay can receive
 revised text. Check parser warnings for omitted or truncated content.
 References to other files in a CAD drawing are not opened.
+
+For hosted IFCs, use `mutiny auth login --model "$MODEL" --links` to authorize
+immediate reference management on this model. Use `files put` first, then
+`mutiny files ifc-link "$FILE" --model "$MODEL"`. Supply `--reference "$REF"`
+to add a version. Use `files ifc-list` to inspect reference and version IDs,
+`files ifc-update "$REF" --patch '{"currentVersionId":"..."}'` to switch
+versions, or `files ifc-unlink "$REF"` to unlink. Include `--model "$MODEL"`
+on every command. The host-side `@permitzip/bim-script/model-files` client
+exposes `linkedIfc`, `linkIfc`, `updateIfc`, `unlinkIfc` and `fragments`.
+Use `updateIfc` with `adjustment: {x, y, z, rotationDeg}` in metres and degrees.
+Keep file access tokens outside the isolated script. Reference changes are
+shared host operations. Native drawing edits still go through approval.
 
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still

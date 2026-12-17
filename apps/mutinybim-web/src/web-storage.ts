@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { existsSync } from "node:fs";
 import { mkdir, statfs } from "node:fs/promises";
 import path from "node:path";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
@@ -7,9 +8,10 @@ import { diskFileUrl, diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
 import type { SyncHub } from "@permitzip/bim-sync";
 import type { WebConfig } from "./config";
+import type { ifcReferences } from "./ifc-references";
 import type { HostedUploads } from "./uploads";
 import type { Db } from "./db";
-import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog } from "./library-asset-store";
+import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog, type LibraryBlobStore } from "./library-asset-store";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore, type ModelFileStore } from "./model-file-store";
 import { ModelStore } from "./models";
@@ -38,6 +40,7 @@ export interface WebStorage<Models extends WebModels = WebModels> {
   readonly files: ModelFileStore;
   readonly library: LibraryAssetStore;
   readonly uploads?: HostedUploads;
+  readonly ifc?: ReturnType<typeof ifcReferences>;
   /** Signal pending operations to stop retrying. Keep all resources usable until close. */
   beginShutdown?(): void | Promise<void>;
   /** Drain writes and release only resources owned by this bundle. The app closes db afterwards. */
@@ -55,7 +58,7 @@ export type WebStorageFactory<Models extends WebModels = WebModels> = (context: 
 
 /** The existing personal/self-hosted storage layout and durability behavior. */
 export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?: ObjectStore,
-  hosted?: { uploads: HostedUploads; library: ObjectStore; catalog: LibraryCatalog }): WebStorage<ModelStore> {
+  hosted?: { uploads: HostedUploads; ifc?: ReturnType<typeof ifcReferences>; library?: ObjectStore | { blobs: LibraryBlobStore }; catalog?: LibraryCatalog }): WebStorage<ModelStore> {
   const touches = new Set<Promise<void>>();
   const models = new ModelStore(path.join(config.dataDir, "models"), (modelId) => {
     const touch: Promise<void> = db.touchModel(modelId)
@@ -78,7 +81,11 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
       return (await models.headFor(baseId, modelId))?.revision === revision;
     },
   });
-  const library = createLibraryAssetStore(hosted ? {
+  // Do not hide a pre-existing disk catalog when enabling managed uploads.
+  const index = path.join(config.dataDir, "library-index.json");
+  const legacy = hosted?.library && "blobs" in hosted.library && existsSync(index);
+  if (legacy) console.warn("Keeping the existing disk library until its catalog is migrated.");
+  const library = createLibraryAssetStore(!legacy && hosted?.library && hosted.catalog ? {
     store: hosted.library, repo: hosted.catalog, claims: hosted.uploads,
   } : {
     store: diskObjectStore(path.join(config.dataDir, "library-blobs")),
@@ -88,10 +95,10 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
       // Keep at least 1 GiB available for accounts, models and exports.
       return bavail * bsize >= bytes + 1024 ** 3;
     },
-    repo: createJsonFileLibraryAssetRepository(path.join(config.dataDir, "library-index.json")),
+    repo: createJsonFileLibraryAssetRepository(index),
   });
   return {
-    models, creator, files, library, ...(hosted && { uploads: hosted.uploads }),
+    models, creator, files, library, ...(hosted && { uploads: hosted.uploads, ifc: hosted.ifc }),
     beginShutdown: () => models.beginShutdown(),
     async close() {
       try { await models.flush(); }

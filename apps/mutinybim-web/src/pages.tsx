@@ -1710,7 +1710,8 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
                 : "The CLI can read and download any model you can access."}
               {cli.target && <code className="block break-all">{cli.target}</code>}
             </li>
-            {cli.kind === "files" && <li>It can download model files and upload files using your storage allowance. Uploads are immediately shared with everyone on this model.</li>}
+            {cli.kind === "links" && <li>It can link, replace, reposition and unlink shared IFC references immediately, without further approval.</li>}
+            {(cli.kind === "files" || cli.kind === "links") && <li>It can download model files and upload files using your storage allowance. Uploads are immediately shared with everyone on this model.</li>}
             <li>{cli.kind === "read" ? "It can’t make changes."
               : <>It can propose edits to {cli.kind === "branch" ? "this copy" : "Main"}. You approve each edit in your browser.</>}</li>
           </>

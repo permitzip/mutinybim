@@ -6,6 +6,7 @@ import type { MutinyIo, Out, Parsed } from "./cli";
 import { failure } from "./login";
 
 const options = {
+  "ifc-list": [], "ifc-link": ["reference", "label", "discipline"], "ifc-update": ["patch"], "ifc-unlink": [],
   list: ["page"], put: [], get: ["out"], link: ["level", "unit", "scale", "page", "apply"],
   reload: ["underlay", "expected", "unit", "page", "apply"],
 } as const;
@@ -14,7 +15,7 @@ const options = {
 // script, and the same source is used for preview and approved application.
 export async function remoteFiles(origin: string, target: string, token: string, p: Parsed, io: MutinyIo, print: Out) {
   const [action, value] = p.positional;
-  if (!action || !Object.hasOwn(options, action) || p.positional.length !== (action === "list" ? 1 : 2))
+  if (!action || !Object.hasOwn(options, action) || p.positional.length !== (action === "list" || action === "ifc-list" ? 1 : 2))
     return failure("usage", "Use files list, put <path>, get <id>, link <id> or reload <id>.");
   const allowed = ["model", "server", "json", ...options[action as keyof typeof options]];
   for (const key of [...p.named.keys(), ...p.on]) {
@@ -27,7 +28,27 @@ export async function remoteFiles(origin: string, target: string, token: string,
       print(await files.list(Number(get("page") ?? 0)));
       return 0;
     }
+    if (action === "ifc-list") {
+      print(await files.linkedIfc());
+      return 0;
+    }
     if (!value) return failure("usage", "Provide a file path or id.");
+    if (action === "ifc-link") {
+      const item = await files.metadata(value);
+      if (item.category !== "ifc") return failure("usage", "Select an IFC file.");
+      print(await files.linkIfc({ fileId: value, referenceId: get("reference"), label: get("label") ?? item.name, discipline: get("discipline") }));
+      return 0;
+    }
+    if (action === "ifc-update") {
+      const patch = get("patch");
+      if (!patch) return failure("usage", "Give --patch with JSON placement or version changes.");
+      print(await files.updateIfc(value, JSON.parse(patch)));
+      return 0;
+    }
+    if (action === "ifc-unlink") {
+      print(await files.unlinkIfc(value));
+      return 0;
+    }
     if (action === "put") {
       const blob = io.readBlob ? await io.readBlob(value) : new Blob([Uint8Array.from(await io.readFile(value))]);
       print(await files.upload(basename(value), blob));

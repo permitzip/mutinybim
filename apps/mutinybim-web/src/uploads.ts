@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ObjectRange, ObjectStore } from "@permitzip/bim-object-store";
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
+import type { PersonalBuckets } from "./personal-buckets";
+import type { ManagedFiles } from "./managed-files";
 import type { WebRest } from "./db-supabase";
 import type { StoredLibraryBlob } from "./library-asset-store";
 
@@ -19,7 +21,7 @@ export const acceptUploads = Object.keys(formats).map(ext => "." + ext).join(","
 const bytes = z.number().int().nonnegative();
 const categoryNames = ["ifc", "drawing", "media", "asset"] as const;
 const usage = z.object({ quota: bytes.positive(), used: bytes, reserved: bytes, categories: z.partialRecord(z.enum(categoryNames), bytes) });
-export type Usage = z.infer<typeof usage>;
+export type Usage = z.infer<typeof usage> & { destination?: string | null };
 const row = z.object({
   id: z.uuid(), model_id: z.string(), size_bytes: bytes.positive(), name: z.string(),
   category: z.enum(categoryNames), storage_backend_id: z.string(), committed: z.boolean(),
@@ -45,28 +47,28 @@ export function byteRange(header: string, total: number): ObjectRange | null {
   return start <= end ? { start, end, total } : null;
 }
 
-export interface UploadBackend {
+export type UploadBackend = {
   readonly id: string;
-  readonly store: ObjectStore;
   readonly origin?: string;
-}
+} & ({ store: ObjectStore; managed?: never } | { managed: ManagedFiles; store?: never });
 export type HostedUploads = ReturnType<typeof createUploads>;
 
 /** Locations are resolved from trusted records. A change of default affects new files only. */
-export function createUploads(db: WebRest, current: UploadBackend, previous: readonly UploadBackend[] = []) {
-  const stores = new Map([current, ...previous].map(b => [b.id, b.store]));
-  if (!current.store.signPutUrl || !current.store.getRange || stores.size !== previous.length + 1) {
+export function createUploads(db: WebRest, current: UploadBackend, previous: readonly UploadBackend[] = [], personal?: PersonalBuckets) {
+  const stores = new Map([current, ...previous].map(b => [b.id, b]));
+  if (current.id.startsWith("personal-") || (current.store && (!current.store.signPutUrl || !current.store.getRange)) || stores.size !== previous.length + 1) {
     throw new Error("Uploads require distinct backends, direct PUT and byte ranges.");
   }
-  function backend(item: Upload) {
-    const store = stores.get(item.storage_backend_id);
+  async function backend(id: string): Promise<UploadBackend> {
+    if (personal && id.startsWith("personal-")) return { id, store: await personal.store(id.slice(9)) };
+    const store = stores.get(id);
     if (!store) throw new Error("The original upload backend is unavailable.");
     return store;
   }
-  async function reserve(user: string, model: string | null, name: string, size: number, category: string, blob?: string) {
+  async function reserve(user: string, model: string | null, name: string, size: number, category: string, blob?: string, backendId = current.id) {
     const id = randomUUID();
     const result = await db.rpc("web_reserve_upload", {
-      p_id: id, p_user: user, p_model: model, p_backend: current.id,
+      p_id: id, p_user: user, p_model: model, p_backend: backendId,
       p_name: name, p_size: size, p_category: category, p_blob: blob ?? null,
     });
     return { id, result };
@@ -78,7 +80,11 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
   }
   return {
     origin: current.origin,
-    async usage(user: string) { return usage.parse(await db.rpc("web_upload_usage", { p_user: user })); },
+    personal,
+    async usage(user: string): Promise<Usage> {
+      const [stats, bucket] = await Promise.all([db.rpc("web_upload_usage", { p_user: user }), personal?.active(user)]);
+      return { ...usage.parse(stats), destination: personal ? bucket?.label ?? null : undefined };
+    },
     async list(model: string, page = 0) {
       return row.array().parse(await db.selectRows("storage_uploads", {
         model_id: "eq." + model, committed: "is.true", order: "created_at.desc,id", limit: "101", offset: String(page * 100),
@@ -91,18 +97,39 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
     },
     async start(user: string, model: string, input: z.infer<typeof uploadInput>) {
       if (!input.category) return null;
-      const { id, result } = await reserve(user, model, input.name, input.size, input.category);
+      const bucket = await personal?.active(user);
+      const selected = bucket ? await backend("personal-" + bucket.id) : current;
+      const { id, result } = await reserve(user, model, input.name, input.size, input.category, undefined, selected.id);
       if (result !== "reserved") return result === "full" ? "full" : null;
-      const target = valueOrThrow(await current.store.signPutUrl!(id, input.size, 900));
+      if (selected.managed) return {
+        id, url: "/api/models/" + model + "/uploads/" + id + "/content",
+        headers: { "content-type": "application/octet-stream", "if-none-match": "*" },
+      };
+      const target = valueOrThrow(await selected.store.signPutUrl!(id, input.size, 900));
       return { id, ...target };
     },
+    async receive(user: string, model: string, id: string, size: number, body: AsyncIterable<Uint8Array>, authorized: () => Promise<boolean>) {
+      const lookup = () => db.selectOne("storage_uploads", {
+        id: "eq." + id, model_id: "eq." + model, user_id: "eq." + user,
+        committed: "is.false", cancelled: "is.false", expires_at: "gt.now",
+      });
+      const pending = await lookup();
+      if (!pending) return false;
+      const item = row.parse(pending);
+      const { managed } = await backend(item.storage_backend_id);
+      if (!managed || size !== item.size_bytes) return false;
+      return managed.put(id, size, body, async () => !!await lookup() && await authorized());
+    },
     async finish(user: string, item: Upload, authorized: () => Promise<boolean>) {
-      const info = valueOrThrow(await backend(item).head(item.id));
-      if (info?.sizeBytes !== item.size_bytes || !await authorized()) return false;
+      const { store, managed } = await backend(item.storage_backend_id);
+      const complete = managed ? await managed.complete(item.id, item.size_bytes)
+        : valueOrThrow(await store.head(item.id))?.sizeBytes === item.size_bytes;
+      if (!complete || !await authorized()) return false;
       return commit(user, item.id, item.storage_backend_id, item.size_bytes);
     },
     async open(item: Upload, range?: ObjectRange) {
-      const store = backend(item);
+      const { store, managed } = await backend(item.storage_backend_id);
+      if (managed) return managed.open(item.id, item.size_bytes, range);
       const read = range ? await store.getRange?.(item.id, range) : await store.get(item.id);
       const object = read && valueOrThrow(read);
       if (!object) return null;
@@ -128,11 +155,27 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
       return !!await db.selectOne("storage_uploads", { user_id: "eq." + user, blob_sha256: "eq." + hash, committed: "is.true" });
     },
     async reap() {
-      for (const [backendId, store] of stores) {
+      for (const [backendId, { store, managed }] of stores) {
         const ids = z.uuid().array().parse(await db.rpc("web_reap_uploads", { p_backend: backendId }));
         for (const id of ids) {
-          valueOrThrow(await store.delete(id));
+          if (managed) await managed.remove(id);
+          else valueOrThrow(await store.delete(id));
           await db.request("/rest/v1/storage_cleanup?id=eq." + id, { method: "DELETE" });
+        }
+      }
+      if (!personal) return;
+      await personal.rotate();
+      const pending = z.object({ id: z.uuid(), storage_backend_id: z.string() }).array().parse(
+        await db.selectRows("storage_cleanup", { storage_backend_id: "like.personal-*", after_time: "lte.now", limit: "20" }));
+      for (const item of pending) {
+        try {
+          const { store } = await backend(item.storage_backend_id);
+          if (store) valueOrThrow(await store.delete(item.id));
+          await db.request("/rest/v1/storage_cleanup?id=eq." + item.id, { method: "DELETE" });
+        } catch {
+          await db.request("/rest/v1/storage_cleanup?id=eq." + item.id, {
+            method: "PATCH", body: { after_time: new Date(Date.now() + 3600000).toISOString() },
+          });
         }
       }
     },

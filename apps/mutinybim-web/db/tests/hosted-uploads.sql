@@ -41,3 +41,28 @@ BEGIN
   IF public.web_upload_usage(u)->>'used' <> '3' OR public.web_upload_usage(u)->>'reserved' <> '0' THEN RAISE EXCEPTION 'release'; END IF;
 END $test$;
 ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE service_role;
+DO $test$
+DECLARE
+  bucket uuid := gen_random_uuid();
+  backend text := 'personal-' || bucket::text;
+  id1 uuid := gen_random_uuid();
+  u text := 'test-bucket-user';
+  m text := 'test-bucket-model';
+BEGIN
+  INSERT INTO public.users(id,email,display_name) VALUES (u,'bucket@example.test','Sample');
+  INSERT INTO public.models(id,owner_id,name) VALUES (m,u,'Sample');
+  IF public.web_reserve_upload(id1,u,m,backend,'test.pdf','drawing',4,NULL) <> 'denied' THEN RAISE EXCEPTION 'unregistered bucket'; END IF;
+  PERFORM public.web_select_bucket(u,bucket,'test','sealed');
+  IF public.web_reserve_upload(id1,u,m,backend,'test.pdf','drawing',4,NULL) <> 'reserved' THEN RAISE EXCEPTION 'personal reserve'; END IF;
+  PERFORM public.web_select_bucket(u,NULL,NULL,NULL);
+  IF NOT public.web_commit_upload(id1,u,backend,4,NULL) OR public.web_upload_usage(u)->>'used' <> '0'
+     OR NOT EXISTS (SELECT FROM public.user_storage_buckets WHERE id=bucket AND NOT active)
+     THEN RAISE EXCEPTION 'personal charge or lost original backend'; END IF;
+  IF public.web_reserve_upload(gen_random_uuid(),u,m,backend,'test.pdf','drawing',4,NULL) <> 'denied' THEN RAISE EXCEPTION 'inactive bucket'; END IF;
+  DELETE FROM public.models WHERE id=m;
+  IF public.web_upload_usage(u)->>'used' <> '0' THEN RAISE EXCEPTION 'personal release'; END IF;
+END $test$;
+ROLLBACK;

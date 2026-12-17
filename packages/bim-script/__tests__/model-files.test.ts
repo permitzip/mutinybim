@@ -41,3 +41,12 @@ test("a host-side upload sends only the signed headers to storage and cancels fa
     server.close();
   }
 });
+
+test("IFC links use registry discipline ids and bounded placement changes", async () => {
+  const { ifcChange } = await import("../src/model-files");
+  const id = "44b588a0-d7a0-46a6-9d13-91352c84ee21";
+  const input = { action: "link", fileId: id, label: "Floor", disciplines: ["fp.sprinkler_wet"] };
+  expect(ifcChange.safeParse(input).success).toBe(true);
+  expect(ifcChange.safeParse({ ...input, fileId: "../other" }).success).toBe(false);
+  expect(ifcChange.safeParse({ action: "update", referenceId: id, patch: { adjustment: { x: 0, y: 0, z: 0, rotationDeg: 360 } } }).success).toBe(false);
+});

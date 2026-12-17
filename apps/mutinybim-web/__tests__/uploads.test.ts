@@ -70,3 +70,49 @@ test("only a named Main can be granted file access and it stays scoped to that m
   expect(permitsTool(grant, "bim_run_script", { model_id: "other", script })).toBe(false);
   expect(permitsTool(grant, "bim_run_script", { model_id: "base", branch: "copy", script })).toBe(false);
 });
+
+test("managed storage enforces create-only chunks, completion and exact cross-part ranges", async () => {
+  const { managedFiles, PART_BYTES } = await import("../src/managed-files");
+  const objects = new Map<string, Uint8Array>();
+  const files = managedFiles({
+    url: "https://project.example", secretKey: "fixture",
+    async fetchImpl(input, init) {
+      const path = new URL(String(input)).pathname;
+      if (path.includes("/bucket/")) return Response.json({ public: false });
+      if (init?.method === "DELETE") return Response.json([]);
+      if (init?.method === "POST") {
+        expect(new Headers(init.headers).get("x-upsert")).toBe("false");
+        if (objects.has(path)) return new Response(null, { status: 409 });
+        objects.set(path, Uint8Array.from(init.body as Uint8Array));
+        return Response.json({});
+      }
+      const bytes = objects.get(path);
+      return bytes ? new Response(Uint8Array.from(bytes)) : new Response(null, { status: 404 });
+    },
+  });
+  const size = PART_BYTES + 2;
+  const allowed = async () => true;
+  async function* input() {
+    yield new Uint8Array(PART_BYTES - 1);
+    yield Uint8Array.of(4, 5, 6);
+  }
+  expect(await files.put("one", size, input(), allowed)).toBe(true);
+  expect(await files.put("one", size, input(), allowed)).toBe(false);
+  expect(await files.complete("one", size)).toBe(true);
+  const part = await files.open("one", size, { start: PART_BYTES - 1, end: PART_BYTES, total: size });
+  expect(await new Response(part.body).bytes()).toEqual(Uint8Array.of(4, 5));
+  let count = 0;
+  expect(await files.put("two", size, input(), async () => ++count === 1)).toBe(false);
+  expect(await files.complete("two", size)).toBe(false);
+});
+
+test("personal buckets accept only fixed provider endpoint shapes", async () => {
+  const { personalSettings } = await import("../src/personal-buckets");
+  const common = { bucket: "example", accessKeyId: "exampleid", secretAccessKey: "examplekey" };
+  const aws = { ...common, provider: "aws", region: "us-east-1" };
+  expect(personalSettings(aws).endpoint.host).toBe("s3.us-east-1.amazonaws.com");
+  expect(personalSettings({ ...common, provider: "r2", account: "a".repeat(32) }).endpoint.host).toBe("a".repeat(32) + ".r2.cloudflarestorage.com");
+  for (const region of ["127.0.0.1", "localhost", "us-west-1/other", "us-east-1@host"]) {
+    expect(() => personalSettings({ ...aws, region })).toThrow();
+  }
+});

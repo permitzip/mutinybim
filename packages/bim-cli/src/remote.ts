@@ -42,13 +42,14 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
     return failure("usage", "Use auth login, status, token or logout.");
   if (command === "model" && p.positional[0] !== "list") return failure("usage", "Use model list.");
   if (command === "export" && p.positional[0] !== "ifc") return failure("usage", "Remote export supports IFC.");
-  const files = command === "files" || p.on.has("files");
+  const links = p.on.has("links") || (command === "files" && p.positional[0] !== "ifc-list" && p.positional[0]?.startsWith("ifc-"));
+  const files = links || command === "files" || p.on.has("files");
   if (files && (!target || branch || native || member || main || (command !== "files" && !["login", "token"].includes(action))))
     return failure("usage", "File access requires one hosted Main model.");
   if (command !== "files" && p.positional.length !== (command === "render" ? 2 : ["auth", "model", "run", "export"].includes(command) ? 1 : 0))
     return failure("usage", "Select a single remote target. Do not combine a local file and a remote model.");
   const options: Record<string, string[]> = {
-    login: ["model", "branch", "member", "files"], token: ["model", "branch", "files"],
+    login: ["model", "branch", "member", "files", "links"], token: ["model", "branch", "files", "links"],
     info: ["model", "branch"], check: ["model", "branch"],
     query: ["model", "branch", "kind", "level", "ids", "limit"],
     run: ["model", "branch", "main", "apply", "values"],
@@ -65,7 +66,7 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
   if (command === "run" && Boolean(branch) === main) return failure("usage", "Choose one --branch ID or explicitly select --main.");
   if (!action && command !== "model" && !target) return failure("usage", "Give --model for this server.");
   const query = command === "query" ? queryOptions(p.named) : undefined;
-  const scope = files ? "cli:files:" + target : native ? "native:member" : member || main ? "cli:member:" + target :
+  const scope = links ? "cli:links:" + target : files ? "cli:files:" + target : native ? "native:member" : member || main ? "cli:member:" + target :
     branch ? "cli:branch:" + target : target ? "cli:read:" + target : "cli:read";
   const token = await credential(origin, action || command, scope, (url) => {
     io.stderr("Complete sign-in in your browser at " + url);
@@ -97,16 +98,16 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
     return 0;
   }
   if (!target) return failure("usage", "Give --model for this server.");
-  const granted = /^cli:(?:read|member|branch|files):([a-zA-Z0-9_~-]+)$/.exec(account.scope)?.[1];
+  const granted = /^cli:(?:read|member|branch|files|links):([a-zA-Z0-9_~-]+)$/.exec(account.scope)?.[1];
   if (granted && granted !== target) return failure("denied", `This login only covers ${granted}. Use a login for the requested model or copy.`);
   let prepared: Script | undefined;
   if (command === "files") {
-    if (account.scope !== scope) return failure("denied", "Sign in with auth login --files --model " + target);
+    if (account.scope !== scope && account.scope !== "cli:links:" + target) return failure("denied", "Sign in with auth login " + (links ? "--links" : "--files") + " --model " + target);
     const result = await remoteFiles(origin, target, token, p, io, print);
     if (typeof result === "number" || !("source" in result)) return result;
     prepared = result;
   }
-  if (command === "run" && account.scope !== scope && !(main && account.scope === "cli:files:" + target)) return failure("denied", "Sign in for the requested model and edit scope.");
+  if (command === "run" && account.scope !== scope && !(main && ["cli:files:" + target, "cli:links:" + target].includes(account.scope))) return failure("denied", "Sign in for the requested model and edit scope.");
   const standalone = native ? nativeModel(origin, token, account.name, target) : null;
   if (command === "export" || command === "render") {
     let model: ModelState;
