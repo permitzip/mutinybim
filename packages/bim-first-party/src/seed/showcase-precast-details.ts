@@ -6,7 +6,7 @@ const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({ x: Math.round(xIn * IN * 1000) / 1000, y: Math.round(yIn * IN * 1000) / 1000 });
 const len = (inches: number): number => Math.round(inches * IN * 1000) / 1000;
 
-export const PRECAST_DETAILS_SHEET = "sheet-s501";
+export const PRECAST_DETAILS_SHEET = "sheet-s504";
 export const PRECAST_LEDGE_VIEW = "view-detail-dt-it-ledge";
 export const PRECAST_COLUMN_BASE_VIEW = "view-detail-hss-column-base";
 export const PRECAST_FLANGE_VIEW = "view-detail-dt-flange-connector";
@@ -113,7 +113,7 @@ function flangeConnector(): DetailBuilder {
 }
 
 /**
- * Sheet S-501: precast connection details for the parking-structure set, drawn
+ * Sheet S-504: precast connection details for the parking-structure set, drawn
  * with the Structural add-on's parametric detail components (`structural.*`)
  * through the real drafting commands: DT stem on IT ledge, HSS column base and
  * the DT flange-to-flange connector.
@@ -130,7 +130,7 @@ export function appendShowcasePrecastDetails(model: ModelState): ModelState {
   });
   m = run(m, [
     ...crops,
-    { type: "create_sheet", sheetId: PRECAST_DETAILS_SHEET, number: "S-501", name: "PRECAST CONNECTION DETAILS", discipline: "structure", group: "Structural", sortOrder: 356 },
+    { type: "create_sheet", sheetId: PRECAST_DETAILS_SHEET, number: "S-504", name: "PRECAST CONNECTION DETAILS", discipline: "structure", group: "Structural", sortOrder: 359 },
     { type: "place_viewport", viewportId: "vp-s501-ledge", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_LEDGE_VIEW, center: { x: 235, y: 205 } },
     { type: "place_viewport", viewportId: "vp-s501-base", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_COLUMN_BASE_VIEW, center: { x: 640, y: 205 } },
     { type: "place_viewport", viewportId: "vp-s501-flange", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_FLANGE_VIEW, center: { x: 440, y: 450 } },

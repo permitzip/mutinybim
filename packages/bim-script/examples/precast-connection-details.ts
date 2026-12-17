@@ -3,7 +3,7 @@
  * Precast connection detail: a typical double-tee (DT) stem bearing on an
  * inverted-tee (IT) beam ledge, as drawn for a parking-garage construction
  * set, built with the Structural add-on's parametric detail components and
- * placed on sheet S-502 at 1-1/2" = 1'-0".
+ * placed on sheet S-505 at 1-1/2" = 1'-0".
  *
  * - `structural.bearing_pad` (random-oriented fiber) between the DT stem and
  *   the IT ledge.
@@ -165,8 +165,8 @@ export default defineScript({
     drafting.fitCrop(ctx, detail, { margin: inch(0.35) });
     const qa = drafting.check(ctx, detail);
 
-    // ── Place on S-502 ──
-    const sheet = documents.sheet(ctx, { number: "S-502", name: "PRECAST CONNECTION DETAILS", discipline: "structure" });
+    // ── Place on S-505 ──
+    const sheet = documents.sheet(ctx, { number: "S-505", name: "PRECAST CONNECTION DETAILS", discipline: "structure" });
     documents.place(ctx, sheet, detail, { x: inch(14), y: inch(11) });
 
     ctx.report("Precast connection detail", {
@@ -174,6 +174,6 @@ export default defineScript({
       parametric: structural.filter((c) => (c.options?.length ?? 0) > 0).map((c) => c.id),
       qa: { ok: qa.ok, items: qa.itemCount, notes: qa.noteCount, dims: qa.dimCount, issues: qa.issues },
     });
-    ctx.label("Precast DT-to-IT ledge bearing detail on S-502");
+    ctx.label("Precast DT-to-IT ledge bearing detail on S-505");
   },
 });

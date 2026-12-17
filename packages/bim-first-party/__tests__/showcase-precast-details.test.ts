@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The Showcase S-501 sheet shows the Structural pack's parametric precast detail
+ * The Showcase S-504 sheet shows the Structural pack's parametric precast detail
  * components: a DT stem to IT ledge bearing, an HSS column base and a DT flange
  * connector, each drawn from `structural.*` components with stored options.
  */
@@ -19,10 +19,10 @@ function componentsOf(viewId: string) {
     !it.deleted && "component" in it && it.component ? [it.component] : []);
 }
 
-describe("Showcase S-501 precast connection details", () => {
-  it("places the three precast details on S-501 in the Structural group", () => {
+describe("Showcase S-504 precast connection details", () => {
+  it("places the three precast details on S-504 in the Structural group", () => {
     const sheet = model.elements[PRECAST_DETAILS_SHEET] as Sheet | undefined;
-    expect(sheet).toMatchObject({ kind: "sheet", number: "S-501", title: "PRECAST CONNECTION DETAILS" });
+    expect(sheet).toMatchObject({ kind: "sheet", number: "S-504", title: "PRECAST CONNECTION DETAILS" });
     expect(JSON.stringify(sheet?.props ?? {})).toContain("Structural");
     const placed = Object.values(model.elements).flatMap((e) =>
       e.kind === "viewport" && !e.deleted && e.sheetId === PRECAST_DETAILS_SHEET ? [e.viewId] : []);
@@ -50,7 +50,7 @@ describe("Showcase S-501 precast connection details", () => {
     expect(report.clean).toBe(true);
   });
 
-  it("prints S-501 black on white", () => {
+  it("prints S-504 black on white", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, PRECAST_DETAILS_SHEET, { projectName: "Showcase" }), { monochrome: true });
     expect(svg).toContain("PRECAST CONNECTION DETAILS");
     const colours = new Set([...svg.matchAll(/(?:fill|stroke)="(#[0-9a-fA-F]{3,6})"/g)].map((m) => m[1]!.toLowerCase()));
