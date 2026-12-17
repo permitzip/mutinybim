@@ -3244,8 +3244,9 @@ export default defineScript({
     const bedroom = building.room(ctx, { level, number: "101", name: "Bedroom", outline: box(0, 14) });
     const living = building.room(ctx, { level, number: "102", name: "Living room", outline: box(14, 32) });
 
-    // The unit's panel, on the bedroom wall: mounted on the wall, its door faces the room and its working space is in front of it.
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@1", at: at(2, 13.5), onWall: "nearest", mark: "LP-1" });
+    // The unit's panel, on the bedroom wall: its door faces the room and its working space is in front of it.
+    // `height` is the bottom of the enclosure: 48 in. puts the top of this 30 in. load center at 6'-6".
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 13.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles by code spacing: the add-on proposes them, with the clause for each; the script keeps them all.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: NEC } });
@@ -3370,7 +3371,7 @@ export default defineScript({
     building.walls(ctx, { level, points: [at(24, 0), at(24, 20)], thickness: units.in(4), height: ft(10) });
     const lab = building.room(ctx, { level, number: "101", name: "Lab", outline: box(0, 24) });
     const office = building.room(ctx, { level, number: "102", name: "Office", outline: box(24, 40) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@1", at: at(2, 19.5), onWall: "nearest", mark: "LP-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 19.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles along the walls, each room on its own circuit.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [lab, office], options: { mode: "dwelling", edition: NEC } });
@@ -3441,7 +3442,7 @@ export default defineScript({
       mark: "P2",
       values: { panel_name: "P2" },
     });
-    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
+    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@2" });
     ctx.label("P2 is a panelboard");
   },
 });
