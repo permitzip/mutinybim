@@ -614,10 +614,12 @@ function addStructuralTags(model: ModelState): ModelState {
   ]);
   // The same automatic placement as documents.autoTag: each beam's tag at midspan, clear of the beams
   // beside it, the grid lines, the section cuts and the other tags; one tag per mark.
-  const commands = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark" }).items.map((item): Command => ({
-    type: "add_drawing_item", itemId: item.itemId, ownerId: viewId, shape: "tag", points: [item.at], tag: item.tag,
-  }));
-  return runCmds(withPlan, [{ type: "batch_documents", label: "Tag Level 2 piece marks", commands }]);
+  const tagged = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark" });
+  return runCmds(withPlan, [{
+    type: "batch_documents",
+    label: "Tag Level 2 piece marks",
+    commands: tagged.items.map((item) => ({ type: "add_drawing_item", itemId: item.itemId, ownerId: viewId, shape: "tag", points: [item.at], tag: item.tag })),
+  }]);
 }
 
 /** The Showcase switched to other display units, as Model settings would switch it (one recorded edit). */

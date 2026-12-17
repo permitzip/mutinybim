@@ -2996,7 +2996,7 @@ export default defineScript({
       for (const [i, y] of [0, bay / 2, bay].entries()) {
         building.column(ctx, { level, at: at(x, y), width: units.in(24), depth: units.in(24), height: ft(10), mark: `C${line}${"ABC"[i]}` });
       }
-      for (const [i, [y0, y1]] of [[0, bay / 2], [bay / 2, bay]].entries()) {
+      for (const [i, [y0, y1]] of ([[0, bay / 2], [bay / 2, bay]] as const).entries()) {
         building.beam(ctx, { level, from: at(x, y0), to: at(x, y1), width: units.in(24), depth: units.in(34), mark: `IT-${line}${i + 1}` });
       }
     }

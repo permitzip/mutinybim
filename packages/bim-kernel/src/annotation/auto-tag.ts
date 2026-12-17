@@ -489,12 +489,12 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     const labelLevel = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
     const named: Array<{ id: string; lines: ReadonlyArray<{ text: string; at: Vec2; sizeMm: number }> }> = [];
     for (const space of labelLevel ? spacesOnLevel(model.elements, labelLevel.id) : []) {
-      if (space.deleted || tagged.has(space.id) || taggedNow.has(space.id)) continue;
+      if (tagged.has(space.id) || taggedNow.has(space.id)) continue;
       const anchor = spaceLabelAnchor(model, space);
       if (anchor && inCrop(anchor)) named.push({ id: space.id, lines: spaceLabelLines(model, space, anchor, scale) });
     }
     for (const el of levelEls) {
-      if (el.kind !== "room" || el.deleted || tagged.has(el.id) || taggedNow.has(el.id) || el.outline.length < 3) continue;
+      if (el.kind !== "room" || tagged.has(el.id) || taggedNow.has(el.id) || el.outline.length < 3) continue;
       const anchor = anchorInView(model, view, { elementId: el.id, anchor: "mid" });
       if (anchor && inCrop(anchor)) named.push({ id: el.id, lines: [{ text: `${el.name} ${el.number}`.trim().toUpperCase(), at: anchor, sizeMm: 2.5 }] });
     }
