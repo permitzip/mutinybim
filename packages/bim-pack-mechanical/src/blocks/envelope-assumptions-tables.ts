@@ -49,8 +49,6 @@ const isMetric = (model: BlockTableModel): boolean => unitSystemOf(model) === "m
 const m2 = (ft2: number): string => fmtFixed(convert(ft2, "ft2", "m2"), 1);
 const lps = (cfm: number): string => fmtInt(convert(cfm, "cfm", "L/s"));
 const degC = (f: number): string => `${fmtFixed(convert(f, "degF", "degC"), 1)}°C`;
-/** 1 Btu/(h·°F) is 1.8 × 0.29307 W/K. */
-const wPerK = (btuhPerF: number): string => fmtInt(convert(btuhPerF, "Btu/h", "W") * 1.8);
 
 function asFullModel(model: Pick<ModelState, "elements">): ModelState {
   if ("modelId" in model && "revision" in model && "connections" in model && "settings" in model) {
@@ -145,16 +143,17 @@ export function renderBuildingEnvelopeTable(
     };
   }
 
+  const metric = isMetric(model);
   const report = extractThermalEnvelopeAndAssumptions(full, {
+    sourcePrecision: metric,
     ...(resolved.spaceIds ? { spaceIds: resolved.spaceIds } : {}),
   });
   const { assemblies, byOrientation, totals, simulationBasis } = report;
-  const metric = isMetric(model);
-  const area = (ft2: number): string => (metric ? m2(ft2) : fmtInt(ft2));
+  const area = (ft2: number, squareMetres: number): string => (metric ? fmtFixed(squareMetres, 1) : fmtInt(ft2));
   const areaWord = metric ? "m²" : "ft2";
   const uText = (uIp: number): string => fmtFixed(metric ? convert(uIp, "Btu/h.ft2.degF", "W/m2.K") : uIp, 3);
-  const rText = (rIp: number, digits: number): string =>
-    metric ? `RSI-${fmtFixed(convert(rIp, "h.ft2.degF/Btu", "m2.K/W"), 2)}` : `R-${fmtFixed(rIp, digits)}`;
+  const rText = (rIp: number, digits: number, rSi?: number): string =>
+    metric ? `RSI-${fmtFixed(rSi ?? convert(rIp, "h.ft2.degF/Btu", "m2.K/W"), 2)}` : `R-${fmtFixed(rIp, digits)}`;
   // The 90.1 limit is labelled in Btu/(h·ft²·°F) (`U<=0.064`); a metric sheet cites it in W/(m²·K), like the U column beside it.
   const limitText = (label: string): string =>
     metric ? label.replace(/U<=(\d+(?:\.\d+)?)/, (_, u: string) => `U<=${uText(Number(u))}`) : label;
@@ -178,7 +177,7 @@ export function renderBuildingEnvelopeTable(
   for (const row of assemblies) {
     const orientCell = row.orientations.map(shortOrientation).join("/");
     const shgcCell = row.shgc !== undefined ? fmtFixed(row.shgc, 2) : "—";
-    const rCell = row.category === "Window / Glazing" || row.category === "Skylight" ? "—" : rText(row.rValueIp, 1);
+    const rCell = row.category === "Window / Glazing" || row.category === "Skylight" ? "—" : rText(row.rValueIp, 1, row.rValueSi);
     const limit = limitText(row.ashrae901Limit);
     const checkCell =
       row.compliance === "PASS"
@@ -196,9 +195,9 @@ export function renderBuildingEnvelopeTable(
         row.epConstructionName,
         orientCell,
         String(row.count),
-        area(row.grossAreaFt2),
-        area(row.netAreaFt2),
-        uText(row.uValueIp),
+        area(row.grossAreaFt2, row.grossAreaM2),
+        area(row.netAreaFt2, row.netAreaM2),
+        fmtFixed(metric ? row.uValueSi : row.uValueIp, 3),
         rCell,
         shgcCell,
         row.thermalSource,
@@ -215,11 +214,11 @@ export function renderBuildingEnvelopeTable(
     [
       "ENVELOPE TOTALS",
       `WWR ${fmtFixed(totals.overallWwrPct, 1)}% (${wwrStatus})`,
-      metric ? `UA ${wPerK(totals.totalUaBtuhPerF)} W/K` : `UA ${fmtInt(totals.totalUaBtuhPerF)} Btu/h-F`,
+      metric ? `UA ${fmtInt(totals.totalUaWPerK)} W/K` : `UA ${fmtInt(totals.totalUaBtuhPerF)} Btu/h-F`,
       "ALL",
       String(assemblies.reduce((s, a) => s + a.count, 0)),
-      area(totals.grossExteriorWallFt2 + totals.roofFt2 + totals.groundSlabFt2),
-      area(totals.netOpaqueWallFt2 + totals.glazingFt2 + totals.exteriorDoorFt2 + totals.roofFt2 + totals.groundSlabFt2),
+      area(totals.grossExteriorWallFt2 + totals.roofFt2 + totals.groundSlabFt2, totals.grossExteriorWallM2 + totals.roofM2 + totals.groundSlabM2),
+      area(totals.netOpaqueWallFt2 + totals.glazingFt2 + totals.exteriorDoorFt2 + totals.roofFt2 + totals.groundSlabFt2, totals.netOpaqueWallM2 + totals.glazingM2 + totals.exteriorDoorM2 + totals.roofM2 + totals.groundSlabM2),
       totals.avgWallUIp > 0 ? `W:${uText(totals.avgWallUIp)}` : "—",
       totals.avgRoofRIp > 0 ? rText(totals.avgRoofRIp, 0) : "—",
       totals.avgGlazingShgc > 0 ? fmtFixed(totals.avgGlazingShgc, 2) : "—",
@@ -232,10 +231,10 @@ export function renderBuildingEnvelopeTable(
   const cardinalParts = byOrientation
     .filter((o) => o.orientation === "North" || o.orientation === "East" || o.orientation === "South" || o.orientation === "West")
     .filter((o) => o.grossAreaFt2 > 0.5)
-    .map((o) => `${shortOrientation(o.orientation)}: ${area(o.grossAreaFt2)} ${metric ? "m²" : "sf"} (${area(o.glazingAreaFt2)} glz, ${fmtFixed(o.wwrPct, 0)}% WWR)`);
+    .map((o) => `${shortOrientation(o.orientation)}: ${area(o.grossAreaFt2, o.grossAreaM2)} ${metric ? "m²" : "sf"} (${area(o.glazingAreaFt2, o.glazingAreaM2)} glz, ${fmtFixed(o.wwrPct, 0)}% WWR)`);
 
   lines.push(
-    `Result: Gross Ext Wall ${area(totals.grossExteriorWallFt2)} ${areaWord} · Glazing ${area(totals.glazingFt2)} ${areaWord} · Ext Doors ${area(totals.exteriorDoorFt2)} ${areaWord} · Roof ${area(totals.roofFt2)} ${areaWord} · Slab ${area(totals.groundSlabFt2)} ${areaWord} · Overall WWR ${fmtFixed(totals.overallWwrPct, 1)}%`,
+    `Result: Gross Ext Wall ${area(totals.grossExteriorWallFt2, totals.grossExteriorWallM2)} ${areaWord} · Glazing ${area(totals.glazingFt2, totals.glazingM2)} ${areaWord} · Ext Doors ${area(totals.exteriorDoorFt2, totals.exteriorDoorM2)} ${areaWord} · Roof ${area(totals.roofFt2, totals.roofM2)} ${areaWord} · Slab ${area(totals.groundSlabFt2, totals.groundSlabM2)} ${areaWord} · Overall WWR ${fmtFixed(totals.overallWwrPct, 1)}%`,
   );
   if (cardinalParts.length > 0) {
     lines.push(`Exposure: ${cardinalParts.join(" · ")}`);
@@ -273,11 +272,12 @@ export function renderLoadAssumptionsTable(
     };
   }
 
+  const metric = isMetric(model);
   const report = extractThermalEnvelopeAndAssumptions(full, {
+    sourcePrecision: metric,
     ...(resolved.spaceIds ? { spaceIds: resolved.spaceIds } : {}),
   });
   const { spaceAssumptions, simulationBasis } = report;
-  const metric = isMetric(model);
   const area = (ft2: number): string => (metric ? m2(ft2) : fmtInt(ft2));
   const height = (ft: number): string => (metric ? `${fmtFixed(convert(ft, "ft", "m"), 2)} m` : `${fmtFixed(ft, 1)}'`);
   const perArea = (wPerFt2: number): string => (metric ? fmtFixed(convert(wPerFt2, "W/ft2", "W/m2"), 1) : fmtFixed(wPerFt2, 2));
@@ -332,7 +332,7 @@ export function renderLoadAssumptionsTable(
       [
         `${sp.spaceNumber} ${sp.spaceName}`,
         sp.zoneName,
-        area(sp.areaFt2),
+        metric ? fmtFixed(sp.areaM2, 1) : fmtInt(sp.areaFt2),
         height(sp.ceilingHeightFt),
         occCell,
         lpdCell,
@@ -378,7 +378,7 @@ export function renderLoadAssumptionsTable(
   });
 
   lines.push(
-    `Design Conditions: ${simulationBasis.siteLabel} (${fmtFixed(simulationBasis.latitudeDeg, 2)}N, ${fmtFixed(simulationBasis.longitudeDeg, 2)}E, ${metric ? `Elev ${fmtFixed(convert(simulationBasis.elevationFt, "ft", "m"), 1)} m, Patm ${fmtFixed(convert(simulationBasis.barometricPressurePsia, "psi", "kPa"), 1)} kPa` : `Elev ${fmtInt(simulationBasis.elevationFt)} ft, Patm ${fmtFixed(simulationBasis.barometricPressurePsia, 2)} psia`}, CZ ${simulationBasis.climateZone})`,
+    `Design Conditions: ${simulationBasis.siteLabel} (${fmtFixed(simulationBasis.latitudeDeg, 2)}N, ${fmtFixed(simulationBasis.longitudeDeg, 2)}E, ${metric ? `Elev ${fmtFixed(convert(simulationBasis.elevationFt, "ft", "m"), 1)} m, Patm ${fmtFixed(simulationBasis.barometricPressureKPa, 1)} kPa` : `Elev ${fmtInt(simulationBasis.elevationFt)} ft, Patm ${fmtFixed(simulationBasis.barometricPressurePsia, 2)} psia`}, CZ ${simulationBasis.climateZone})`,
   );
   if (ddParts.length > 0) {
     lines.push(`Design Days: ${ddParts.join(" · ")}`);
