@@ -65,6 +65,7 @@ import {
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
+  SITE_ID,
   sha256HexOf,
   starterConnectionType,
   starterElementType,
@@ -904,6 +905,16 @@ export interface SiteCrsSpec {
   readonly linearUnit?: SiteLinearUnit;
   readonly gridScaleFactor?: number;
   readonly benchmarks?: readonly SiteBenchmarkSpec[];
+  /**
+   * The project base point's elevation in the vertical datum: `ft(15)` with
+   * `verticalDatum: "NAVD88"` makes project zero read 15.00' NAVD88, so
+   * civil contours, spot grades and FFE labels print datum elevations.
+   * Benchmarks record surveyed monuments; they don't move project zero.
+   * Moves the project vertically on the site (`set_project_origin`,
+   * `relocate_project`); model coordinates and the site's easting and
+   * northing stay put.
+   */
+  readonly projectBaseElevation?: Measure;
 }
 
 /** Query elevation and slope at a plan point across registered terrain/grading surfaces. */
@@ -1064,6 +1075,20 @@ export const building = {
         : {}),
     };
     ctx.edit({ type: "set_site_crs", crs });
+    if (spec.projectBaseElevation !== undefined) {
+      const elevationMm = mm(spec.projectBaseElevation, "Project base elevation");
+      const shared = onWorking(ctx, "building.setSiteCrs", (model) => {
+        const slice = sliceOf(ctx);
+        if (slice && !sliceHoldsAll(slice, "site") && !model.elements[SITE_ID]) {
+          // Every slice carries the site record; a host that left it out must not zero its easting and northing.
+          throw new ScriptReadError('building.setSiteCrs needs the site to set projectBaseElevation. Add "site" to reads.kinds.');
+        }
+        return siteOf(model).basePointShared;
+      });
+      if (Math.abs(shared.elevation - elevationMm) > 1e-6) {
+        ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { eastWest: shared.eastWest, northSouth: shared.northSouth, elevation: elevationMm } });
+      }
+    }
   },
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
   siteCrs(ctx: ScriptContext): SiteCrs | null {

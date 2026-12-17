@@ -5082,6 +5082,9 @@ function buildShowcase(modelId: string): ModelState {
         ],
       },
     },
+    // Vertical tie (Bug #7): project zero — the Level 1 slab top, FFE — reads 102.00' NAVD88. Civil plans print contours,
+    // spot grades and FFE in NAVD88 from this tie (`building.setSiteCrs({ projectBaseElevation })`); BM-1 is only a monument.
+    { type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 0, northSouth: 0, elevation: 102 * FT } },
     // Multi-port per-pipe end inverts on storm runs (Issue #314): SMH-1 receives CI-1 at -4.85' and CI-2 at -4.75', discharging at -4.95'.
     { type: "set_element_values", elementIds: ["st-101-s1"], values: { [START_INVERT_KEY]: Math.round(-4.40 * FT), [END_INVERT_KEY]: Math.round(-4.85 * FT) } },
     { type: "set_element_values", elementIds: ["st-102-s1"], values: { [START_INVERT_KEY]: Math.round(-4.45 * FT), [END_INVERT_KEY]: Math.round(-4.75 * FT) } },
@@ -5601,9 +5604,12 @@ function buildShowcase(modelId: string): ModelState {
         viewBottomMm: Math.round(-12 * FT),
         viewDepthMm: 0,
         categoryOverrides: CIVIL_GRADING_SITE_HIDE,
+        // Storm schedules and the movable spot dimensions on C-101 read project elevations, so this plan does too;
+        // C-106 prints the same grading in NAVD88.
         civilSite: {
           mode: "grading",
           maskBuildingInterior: true,
+          elevations: "project",
         },
       },
     },
@@ -5650,10 +5656,49 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `RAW CUT: ${cutYd3.toFixed(1)} yd³   |   RAW FILL: ${fillYd3.toFixed(1)} yd³   |   RAW NET: ${netYd3 >= 0 ? "+" : ""}${netYd3.toFixed(1)} yd³` }] },
         { runs: [{ text: `ADJUSTED (6" TOPSOIL ${topsoilYd3.toFixed(0)} yd³, 0.85 SHRINK / 1.15 SWELL): CUT ${adjCutYd3.toFixed(1)} yd³ | FILL ${adjFillYd3.toFixed(1)} yd³ | NET ${adjNetYd3 >= 0 ? "+" : ""}${adjNetYd3.toFixed(1)} yd³ (${earthworkBal.haulDirection.toUpperCase()})` }] },
         { runs: [{ text: "DESIGN STORM: 10-YR IDF Rational Method + FHWA HEC-22 HGL/EGL, Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
-        { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00'." }] },
+        { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00' | PROJECT ZERO (FFE) = 102.00' NAVD88. THIS PLAN: PROJECT ELEVATIONS; C-106: NAVD88." }] },
         { runs: [{ text: siteReviewWords }] },
         { runs: [{ text: "NORTH LAWN WALL: Check ground contact and finish grade along the middle 8 ft of its south face." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
+      ],
+    },
+    // Sheet C-106: the same grading in the NAVD88 vertical datum (Bug #7) — contours on whole NAVD88 feet, FFE read from the
+    // Level 1 slab top through the project base point's datum elevation, and the elevation datum note. The view's civil
+    // graphics are what `civil.setSitePlanGraphics(ctx, view, { mode: "grading", elevations: "datum" })` stores.
+    {
+      type: "create_view",
+      viewId: "view-civil-grading-navd88",
+      name: "Grading Plan — NAVD88 Datum Elevations",
+      viewType: "floor_plan",
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
+      props: {
+        level: "Level 1",
+        discipline: "civil",
+        scale: 240,
+        visualStyle: "wireframe",
+        phaseId: "phase-new",
+        phaseFilterId: "pf-complete",
+        viewBottomMm: Math.round(-12 * FT),
+        viewDepthMm: 0,
+        categoryOverrides: CIVIL_GRADING_SITE_HIDE,
+      },
+    },
+    { type: "set_view_properties", viewId: "view-civil-grading-navd88", props: { civilSite: { mode: "grading", maskBuildingInterior: true, showLegend: true, elevations: "datum" } } },
+    { type: "create_sheet", sheetId: "sheet-c106", number: "C-106", name: "GRADING PLAN (NAVD88 DATUM)", discipline: "civil", group: "Civil", sortOrder: 56 },
+    { type: "place_viewport", viewportId: "vp-civil-grading-navd88", sheetId: "sheet-c106", viewId: "view-civil-grading-navd88", center: { x: 255, y: 245 } },
+    {
+      type: "create_text_note",
+      itemId: "note-c106-datum",
+      ownerId: "sheet-c106",
+      at: { x: 560, y: 120 },
+      width: 240,
+      paragraphs: [
+        { runs: [{ text: "VERTICAL DATUM", bold: true }] },
+        { runs: [{ text: "ELEVATIONS ON THIS SHEET ARE NAVD88 (US SURVEY FEET)." }] },
+        { runs: [{ text: "PROJECT ZERO (LEVEL 1 FFE) = 102.00' NAVD88, SET ON THE SITE'S PROJECT BASE POINT." }] },
+        { runs: [{ text: "BM-1 (SITE CONTROL MONUMENT) = 100.00' NAVD88." }] },
+        { runs: [{ text: "CONTOURS FALL ON WHOLE NAVD88 FEET; FFE IS READ FROM THE LEVEL 1 SLAB TOP." }] },
+        { runs: [{ text: "C-101 SHOWS THE SAME GRADING IN PROJECT ELEVATIONS (PROJECT ZERO = 0.00')." }] },
       ],
     },
     // Sheet C-102: Commercial Site Utility Plan, Pipe/Appurtenance Schedules, ISO Fire Flow & Water/Sanitary Design Summary (Issue #317).

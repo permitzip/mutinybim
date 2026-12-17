@@ -559,6 +559,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "grading", "landxml", "tin", "cut and fill", "earthwork", "site plan", "contours", "crs", "ftus", "profile view", "storm profile", "hgl"],
   },
   {
+    name: "civil-grading-datum",
+    title: "Grading plan in the NAVD88 vertical datum",
+    builds: "Ties project zero to 15.00' NAVD88 with building.setSiteCrs projectBaseElevation, imports existing ground and builds a proposed pad surface in project elevations, and lays out a C-102 grading plan with civil.setSitePlanGraphics: contours on whole NAVD88 feet, FFE 15.00' NAVD88 read from the slab, an elevation datum note, and spot grades in NAVD88 from civil.gradingDiagnostics.",
+    topics: ["civil", "grading plan", "vertical datum", "navd88", "datum elevations", "project elevations", "project base elevation", "contours", "contour labels", "ffe", "finished floor elevation", "spot grades", "site plan graphics", "civilSite", "setSitePlanGraphics", "benchmark"],
+  },
+  {
     name: "fuel-gas-hybrid-pressure",
     title: "Fuel gas (hybrid 2 psi / 7 in. w.c.)",
     builds: "A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.",
