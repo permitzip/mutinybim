@@ -134,3 +134,29 @@ test('the part owns history after a canvas click moves focus to the document, th
     window.removeEventListener('keydown',drawing)
   }
 })
+
+test('a new length parameter keeps its physical size across drawing unit changes', () => {
+  render(<TooltipProvider><PartEditorWindow initial={null} canEdit onSave={() => null} onClose={jest.fn()} /></TooltipProvider>)
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Parameters' }), { button: 0 })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Curb height' } })
+  fireEvent.change(screen.getByLabelText('Value for every size (inches)'), { target: { value: '12' } })
+  fireEvent.click(screen.getByRole('button', { name: 'mm' }))
+  expect(screen.getByLabelText('Value for every size (mm)')).toHaveValue('304.8')
+  fireEvent.click(screen.getByRole('button', { name: 'Add parameter' }))
+  expect(screen.getByTestId('pe-cell-Standard-curb_height')).toHaveValue('304.8')
+  fireEvent.click(screen.getByRole('button', { name: 'in' }))
+  expect(screen.getByTestId('pe-cell-Standard-curb_height')).toHaveValue('12')
+})
+
+test('increasing and decreasing a metric size in inches does not round the underlying size', () => {
+  render(<TooltipProvider><PartEditorWindow initial={null} canEdit onSave={() => null} onClose={jest.fn()} /></TooltipProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'mm' }))
+  const input = screen.getByLabelText('Length')
+  fireEvent.change(input, { target: { value: '250' } })
+  fireEvent.blur(input)
+  fireEvent.click(screen.getByRole('button', { name: 'in' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Increase Length' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Decrease Length' }))
+  fireEvent.click(screen.getByRole('button', { name: 'mm' }))
+  expect(screen.getByLabelText('Length')).toHaveValue(250)
+})

@@ -1255,7 +1255,13 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
   const rows = model?.types ?? []
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ParamDef['kind']>('length')
-  const [value, setValue] = useState('')
+  // Keep the unit at entry. A display change must not reinterpret an unfinished
+  // length or round-trip it through the displayed, possibly recurring decimal.
+  const [entry, setEntry] = useState({ text: '', unit })
+  const setValue = (text: string) => setEntry({ text, unit })
+  const lengthMm = Number(entry.text) * (entry.unit === 'in' ? MM_PER_IN : 1)
+  const value = kind === 'length' && entry.unit !== unit && entry.text.trim() && Number.isFinite(lengthMm)
+    ? String(Number((lengthMm / scale).toPrecision(12))) : entry.text
   const [error, setError] = useState<string | null>(null)
   const params = draft.definition.typeParams
   const add = () => {
@@ -1267,7 +1273,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
     if (kind === 'choice' && (!choices.length || choices.length > 50 || choices.some(v => v.length > 80) || new Set(choices).size !== choices.length)) {
       return setError('List 1 to 50 distinct choices, each up to 80 characters.')
     }
-    const v = kind === 'choice' ? choices[0] : kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? n * scale : n) : undefined
+    const v = kind === 'choice' ? choices[0] : kind === 'text' || kind === 'material' ? value : kind === 'boolean' ? value === 'yes' : Number.isFinite(n) ? (kind === 'length' ? lengthMm : n) : undefined
     edit((d) => addParameter(d, { name: key, label: name.trim(), kind, ...(kind === 'choice' ? { choices } : {}), ...(kind === 'length' ? { unit: 'mm' as const } : {}) }, v))
     setName('')
     setValue('')

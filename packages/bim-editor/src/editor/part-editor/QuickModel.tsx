@@ -39,26 +39,29 @@ export function QuickModel({ unit = 'in', draft, edit, canEdit, service, choose,
         const mm = Number(sized.typeValues[p.name])
         const shown = +(mm / factor).toFixed(3)
         const valid = (next: number) => Number.isFinite(next) && next >= (p.min ?? -Infinity) && next <= (p.max ?? Infinity)
-        const commit = (n: number) => {
-          const next = +(n * factor).toFixed(5)
+        const commit = (next: number) => {
           if (!valid(next)) {
             setWarning(label + ' is outside the allowed range. The previous value was kept.')
             return
           }
           setWarning('')
-          if (n !== shown) edit(d => setTypeValue(d, d.typeName, p.name, next))
+          if (next !== mm) edit(d => setTypeValue(d, d.typeName, p.name, next))
         }
         return <div key={p.name} className="grid grid-cols-[1fr_auto_5rem_auto] items-center gap-1.5">
           <label htmlFor={'pe-quick-' + p.name} className="truncate text-xs" title={label}>{label}</label>
-          <Button size="icon-sm" variant="outline" aria-label={'Decrease ' + label} disabled={!canEdit || !valid(mm - step * factor)} onClick={() => commit(shown - step)}><Minus /></Button>
+          <Button size="icon-sm" variant="outline" aria-label={'Decrease ' + label} disabled={!canEdit || !valid(mm - step * factor)} onClick={() => commit(mm - step * factor)}><Minus /></Button>
           <Input key={draft.typeName + unit + shown} id={'pe-quick-' + p.name} type="number" defaultValue={shown} step="any" disabled={!canEdit}
             className="h-8 px-1 text-center text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
             onKeyDown={e => {
               if (e.key === 'Enter') e.currentTarget.blur()
               if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.value = String(shown); e.currentTarget.blur() }
             }}
-            onBlur={e => { commit(e.target.valueAsNumber); e.target.value = String(shown) }} />
-          <Button size="icon-sm" variant="outline" aria-label={'Increase ' + label} disabled={!canEdit || !valid(mm + step * factor)} onClick={() => commit(shown + step)}><Plus /></Button>
+            onBlur={e => {
+              const n = e.target.valueAsNumber
+              commit(n === shown ? mm : +(n * factor).toFixed(5))
+              e.target.value = String(shown)
+            }} />
+          <Button size="icon-sm" variant="outline" aria-label={'Increase ' + label} disabled={!canEdit || !valid(mm + step * factor)} onClick={() => commit(mm + step * factor)}><Plus /></Button>
         </div>
       })}
       {warning && <p role="alert" className="text-xs text-destructive">{warning}</p>}
