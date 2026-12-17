@@ -57,9 +57,9 @@ describe("Showcase M-211: ducts through wall openings", () => {
   });
 
   it("puts the elevation, the plan and the note on M-211, and the demo adds no model problems", () => {
-    expect(m.elements[WALL_OPENINGS_SHEET]).toMatchObject({ kind: "sheet", number: "M-211", sortOrder: 413 });
+    expect(m.elements[WALL_OPENINGS_SHEET]).toMatchObject({ kind: "sheet", number: "M-211", props: { sortOrder: 413 } });
     const sheets = Object.values(m.elements).filter((e) => e.kind === "sheet");
-    expect(sheets.filter((e) => e.number === "M-211" || (e.discipline === "mechanical" && e.sortOrder === 413)).map((e) => e.id)).toEqual([WALL_OPENINGS_SHEET]);
+    expect(sheets.filter((e) => e.number === "M-211" || (e.props?.discipline === "mechanical" && e.props.sortOrder === 413)).map((e) => e.id)).toEqual([WALL_OPENINGS_SHEET]);
     const viewports = Object.values(m.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === WALL_OPENINGS_SHEET);
     expect(viewports.map((v) => (v as { viewId?: string }).viewId).sort()).toEqual([WALL_OPENINGS_PLAN, WALL_OPENINGS_ELEVATION].sort());
     // Each view draws the demo: hiding its group takes the wall, openings and ducts away.
