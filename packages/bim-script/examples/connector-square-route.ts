@@ -32,7 +32,7 @@ export default defineScript({
     ctx.note({ publicNote: "Synthetic fan coil unit turned off the model's axes, with its condensate drain routed square to it." });
     ctx.edit({ type: "save_part_types", label: "Synthetic fan coil unit", types: [{ typeId, definition: body.build() }] });
     const unit = equipment.place(ctx, {
-      level, type: typeId, mark: "FCU-1", at: { x: units.ft(20), y: units.ft(20) },
+      level, type: typeId, mark: "FCU-1", at: { x: units.ft(-40), y: units.ft(-40) },
       height: units.ft(7), rotationDeg: turn_deg,
     });
 
