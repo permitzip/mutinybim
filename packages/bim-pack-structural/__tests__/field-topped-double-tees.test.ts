@@ -118,7 +118,7 @@ describe("a member with struct.flange_width is that tee everywhere", () => {
     // 3D: the mesh spans the cut flange.
     const shape = PRECAST_BEAM_BODY.solids(el("cut"), { elements: model.elements, floorMm: 4000 } as Parameters<typeof PRECAST_BEAM_BODY.solids>[1])?.[0]?.shape;
     if (shape?.form !== "mesh") throw new Error("Expected a tee mesh");
-    const ys = shape.positionsMm.filter((_, i) => i % 3 === 1);
+    const ys = Array.from(shape.positionsMm).filter((_, i) => i % 3 === 1);
     expect((Math.max(...ys) - Math.min(...ys)) / IN).toBeCloseTo(114, 6);
     // The frame reads the same section.
     const frame = frameOf(model);
