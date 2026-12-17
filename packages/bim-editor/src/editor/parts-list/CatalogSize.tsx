@@ -62,12 +62,12 @@ export function CatalogSize({ def, index, open, axis, step, update }: Props & {
     update(patch)
     open(null)
   }
-  return <form aria-label={'Edit '+label+' dimension'} className="absolute top-1 right-1 z-30 grid max-h-full w-80 max-w-full gap-3 overflow-auto rounded-xl border bg-background p-4 text-xs shadow-xl"
+  return <form aria-label={'Edit '+label+' dimension'} className="absolute top-1 right-1 z-30 grid grid-cols-1 max-h-full w-80 max-w-full gap-3 overflow-auto rounded-xl border bg-background p-4 text-xs shadow-xl"
     onSubmit={e => { e.preventDefault(); apply() }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); open(null) } }}>
     <div className="flex items-center justify-between"><strong className="text-sm">{label}</strong><Button type="button" size="icon-xs" variant="ghost" aria-label="Close dimension" onClick={() => open(null)}><X /></Button></div>
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       <Button type="button" size="icon-sm" variant="outline" disabled={!!fixed} aria-label="Decrease size" onClick={() => change(Math.max(0.1,(inputMm() ?? mm)-step))}><Minus /></Button>
-      <input autoFocus className={field+' flex-1 text-center tabular-nums'} aria-label={label+' value'} inputMode="decimal" value={value} readOnly={!!fixed}
+      <input autoFocus className={field+' w-0 flex-1 text-center tabular-nums'} aria-label={label+' value'} inputMode="decimal" value={value} readOnly={!!fixed}
         onFocus={e => e.target.select()} onChange={e => { setValue(e.target.value); setError('') }} />
       <Button type="button" size="icon-sm" variant="outline" disabled={!!fixed} aria-label="Increase size" onClick={() => change((inputMm() ?? mm)+step)}><Plus /></Button>
       <select className={field+' w-18 shrink-0'} aria-label="Measurement units" value={unit} onChange={e => {
@@ -76,7 +76,7 @@ export function CatalogSize({ def, index, open, axis, step, update }: Props & {
         setValue(String(+((inputMm() ?? mm)/(u === 'mm' ? 1 : 25.4)).toFixed(5)))
       }}><option>mm</option><option>in</option></select>
     </div>
-    <label className="space-y-1.5">
+    <label className="min-w-0 space-y-1.5">
       <span className="flex items-center gap-1.5 font-medium"><Link2 className="size-4" />Link to parameter</span>
       <select className={field+' w-full'} value={mode} onChange={e => {
         const p = lengths.find(l => l.name === e.target.value)
