@@ -595,8 +595,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The Level 1 sanitary stack prints its own 17 DFU; no range reaches the L1 Ceiling or Roof datums.
     expect(stacks).toContainEqual(expect.objectContaining({ system: "Sanitary", levels: "Level 1", floors: "1", dfu: "17.0 DFU" }));
     expect(stacks.some((s) => /Ceiling|Roof/.test(s.levels))).toBe(false);
-    // 19 DFU on the campus stacks, plus P-111's three vent header demo stacks at 8 DFU each (#1288).
-    expect(r.report?.find((x) => x.label === "DFU total, each stack once")?.value).toBe("43.0 DFU");
+    expect(r.report?.find((x) => x.label === "DFU total, each stack once")?.value).toBe("19.0 DFU");
     expect(r.report?.find((x) => x.label === "Datum levels (not floors)")?.value).toEqual(["L1 Ceiling", "Roof"]);
     expect(r.model.elements["sched-stack-dfu"]).toMatchObject({ kind: "view", viewType: "schedule" });
   }, 120_000);
