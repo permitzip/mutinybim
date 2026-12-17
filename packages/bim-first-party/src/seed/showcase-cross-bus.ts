@@ -9,7 +9,7 @@ import { builtinFormTemplate, type Command, type ParamDef, type PartConnector, t
  * schedule of SWBD-X still carries both sections' loads (2,345 + 1,000 = 3,345 VA), and each
  * section reads SWBD-X as its supply. Synthetic, far outside the campus.
  */
-const X0 = 290_000;
+const X0 = 360_000;
 const Y = 250_000;
 
 export const CROSS_BUS_MAIN = "swbd-x";
