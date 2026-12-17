@@ -11,6 +11,7 @@ const X0 = 330_000;
 const Y0 = 274_000;
 
 // Keep the original model IDs so existing links survive sheet renumbering.
+export const VENT_HEADER_GROUP = "group-p109-vent-header";
 export const VENT_HEADER_SYSTEM = "sys-p109-vent";
 export const VENT_HEADER_DRAIN_SYSTEM = "sys-p109-san";
 export const VENT_HEADER_SHEET = "sheet-p109";
@@ -173,7 +174,7 @@ export function showcaseVentHeaderSize(model: ModelState): readonly Command[] {
  * note says what was drawn and what the code needed.
  */
 export function showcaseVentHeaderSheet(model: ModelState, asDrawn: readonly PipeSizeProposal[]): readonly Command[] {
-  const groupId = "group-p109-vent-header";
+  const groupId = VENT_HEADER_GROUP;
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && (el.systemId === VENT_HEADER_SYSTEM || el.systemId === VENT_HEADER_DRAIN_SYSTEM))
     .map((el) => el.id);
