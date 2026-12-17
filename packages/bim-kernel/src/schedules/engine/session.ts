@@ -776,11 +776,20 @@ class Session implements ScheduleSession {
       anyRow = false;
       rowKinds.add("part_type");
     }
-    for (const cls of this.candidateClasses) {
-      const kinds = cls.recognize?.elementKinds ?? [];
+    for (const candidate of this.candidateClasses) {
+      // A class with no rule of its own (a subclass assigned by type) lists elements its nearest ancestor recognises.
+      let cls: ObjectClass | undefined = candidate;
+      while (cls && !cls.recognize && cls.parent) cls = registry.getClass(cls.parent);
+      const rule = cls?.recognize;
+      if (!rule) {
+        anyRow = true;
+        continue;
+      }
+      const kinds = rule.elementKinds ?? [];
       for (const k of kinds) rowKinds.add(k);
-      if (cls.recognize?.partCategories?.length) rowKinds.add("part");
-      if (kinds.length === 0 && !cls.recognize?.partCategories?.length) anyRow = true;
+      if (rule.partCategories?.length) rowKinds.add("part");
+      // Only conditions, no kind or category: any element can match (recognition.ts `anyKind`).
+      if (kinds.length === 0 && !rule.partCategories?.length && (rule.where?.length ?? 0) > 0) anyRow = true;
     }
     this.sourceKinds = { kinds: rowKinds, any: anyRow };
     this.buildAll();

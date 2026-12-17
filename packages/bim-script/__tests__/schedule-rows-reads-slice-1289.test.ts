@@ -8,8 +8,11 @@
  * hold every kind the schedule reads is refused, naming the kinds to add.
  */
 import type { ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { defineScript, documents, runScript, scheduleReadIssue, sliceModel, type ScriptReads } from "../src";
+import { defineScript, documents, runScript, scheduleReadIssue, sliceModel } from "../src";
+
+type ScriptReads = Parameters<typeof sliceModel>[1];
 import { STACK_RISER_TOTALS, STACK_SAN, stackRisers } from "../../bim-kernel/__tests__/fixtures/stack-risers";
 
 installFirstPartyAddOns();
@@ -54,7 +57,7 @@ function stackDfuScript(reads: ScriptReads) {
 async function readDfu(reads: ScriptReads): Promise<unknown> {
   const script = stackDfuScript(reads);
   const out = await runScript(script, { slice: sliceModel(model(), script.manifest.reads), values: {}, scriptHash: `sched-1289-${JSON.stringify(reads)}` });
-  const report = "report" in out ? out.report : [];
+  const report = ("report" in out ? out.report : undefined) ?? [];
   return report.find((r) => r.label === "dfu")?.value;
 }
 
@@ -69,6 +72,13 @@ describe("documents.scheduleRows on a reads slice (#1289)", () => {
     expect(await readDfu({ all: true })).toEqual([STACK_RISER_TOTALS.dfuBase]);
     const kinds = ["view", "level", "load_point", "mep_system", "part", "riser_segment", "run_fitting", "run_segment", "service_catalog", "space"] as const;
     expect(await readDfu({ kinds: [...kinds] })).toEqual([STACK_RISER_TOTALS.dfuBase]);
+  });
+
+  it("a subclass with no rule of its own reads what its ancestor recognises, not the whole model", () => {
+    const def: ScheduleDefinitionV2 = { ...DEF, name: "PAD FOOTINGS", source: { kind: "classes", classes: ["struct.footing"], includeSubclasses: true }, columns: [{ id: "mark", kind: "field", path: "mark" }], filters: [] };
+    const reads = openScheduleWithFallback(model(), def, { viewId: "pads", revision: 0 }).reads?.();
+    expect(reads?.whole).toBe(false);
+    expect(reads?.kinds).toContain("component");
   });
 
   it("scheduleReadIssue: a complete slice or reads.all never refuses; a whole-model schedule needs reads.all", () => {
