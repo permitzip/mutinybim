@@ -64,9 +64,15 @@ describe("Showcase P-110: vent headers graded back to their stack", () => {
       const branch = seg(port.link!.elementId);
       const end = branch[port.link!.port as "start" | "end"];
       expect(Math.hypot(end.x - port.position.x, end.y - port.position.y, end.z - port.position.z)).toBeLessThan(0.01);
-      expect(branch.start.z).toBeCloseTo(branch.end.z, 3);
+      expect(branch.end.z).toBeGreaterThan(branch.start.z);
+      expect(slopeInPerFt(branch)).toBeCloseTo(VENT_HEADER_SLOPE_IN_PER_FT, 3);
       expect(branch.start.z).toBeCloseTo(tee.position.z, 0);
     }
+    const south = VENT_HEADER_SLOPE_BRANCHES[1];
+    const turn = seg(`${south}-s2`);
+    expect(turn.start.z).toBeCloseTo(seg(`${south}-s1`).end.z, 3);
+    expect(turn.end.z).toBeGreaterThan(turn.start.z);
+    expect(slopeInPerFt(turn)).toBeCloseTo(VENT_HEADER_SLOPE_IN_PER_FT, 3);
   });
 
   it("raises no issue on the demo's runs, and is drawn only on its own sheet", () => {

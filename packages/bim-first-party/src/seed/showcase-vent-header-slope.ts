@@ -83,7 +83,12 @@ export function showcaseVentHeaderRuns(model: ModelState): readonly Command[] {
 export function showcaseVentHeaderRegrade(model: ModelState): readonly Command[] {
   const header = model.elements[`${VENT_HEADER_SLOPE_REGRADED}-s1`];
   if (header?.kind !== "run_segment" || Math.abs(header.start.z - header.end.z) > 0.01) throw new Error(`showcase: ${VENT_HEADER_SLOPE_REGRADED}-s1 should be drawn level before it is graded`);
-  return [{ type: "set_slope", segmentId: `${VENT_HEADER_SLOPE_REGRADED}-s1`, inPerFt: VENT_HEADER_SLOPE_IN_PER_FT, flow: "toward_start", keep: "downstream" }];
+  // Moving the tee carries both arms without changing their pitch. Grade each
+  // arm explicitly from the tee outwards, including the south arm's return.
+  const [north, south] = VENT_HEADER_SLOPE_BRANCHES;
+  return [`${VENT_HEADER_SLOPE_REGRADED}-s1`, `${north}-s1`, `${south}-s1`, `${south}-s2`].map((segmentId): Command => ({
+    type: "set_slope", segmentId, inPerFt: VENT_HEADER_SLOPE_IN_PER_FT, flow: "toward_start", keep: "downstream",
+  }));
 }
 
 /** The sheet, its plan, its elevation and its note, with every piece kept to those views. Run after `showcaseVentHeaderRegrade`. */
@@ -137,7 +142,7 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENT HEADERS GRADED BACK TO THEIR STACK (ELEVATION AND PLAN BELOW)", bold: true }] },
         { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. Two 1-1/2\" branch vents leave the east header from a double vent tee and drop onto the 2\" fixture drains they vent. IPC 905.2 calls for gravity drainage back to the drainage pipe. This example uses a fall of 1/8\" per ft toward the stack." }] },
-        { runs: [{ text: "West: routed graded, with slope on the vent route (routes.branch or routes.along with slope). East: drawn level, then graded in place in one edit (routes.slope): the end at the stack held, the far end rose and the riser down to the drain stretched. The double vent tee stayed on the graded header, its branch vents rose with it and their drops stretched." }] },
+        { runs: [{ text: "West: routed graded, with slope on the vent route (routes.branch or routes.along with slope). East: drawn level, then graded in place in one edit (routes.slope): the end at the stack held, the far end rose and the riser down to the drain stretched. The double vent tee carried both branches up with it. Each branch was then graded back to the tee at the same fall." }] },
         { runs: [{ text: "A vent route given no slope stays level. New water, gas and duct routes reject a slope option. drag_run with a grip moves one end together with everything joined there, so it is not how a header is graded. The vent-header-slope script demonstrates both." }] },
       ],
     },
