@@ -52,6 +52,8 @@ describe("the Plumbing and gas add-on", () => {
         "kernel.network_adapter",
         "kernel.network_coupling",
         "kernel.pack_read",
+        // The cleanout access parameters (installation-specific access and plan reach, #1301).
+        "kernel.parameter_set",
         "kernel.part_type",
         "kernel.pipe_product",
         "kernel.pipe_run_check",
