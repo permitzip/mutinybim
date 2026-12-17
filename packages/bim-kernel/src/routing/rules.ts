@@ -1,7 +1,7 @@
 import type { ConnectorDomain } from "../parts";
 import { activeServiceRegistry, serviceById, serviceRoutingRules, type ServiceRegistry } from "../services/registry";
 import type { Discipline } from "../types";
-import { defaultPipeSpec, pipeRow, pipeSpecLabel } from "./pipe/specs";
+import { defaultPipeSpec } from "./pipe/specs";
 import { pipeMaterialOf } from "./pipe/material-rows";
 import { nominalText } from "./pipe/nominal-size";
 import type { FittingType, RunDomain, RunSize } from "./types";
@@ -251,10 +251,9 @@ export function sizeLabel(size: RunSize, unitSystem?: "imperial" | "metric"): st
     case "round":
       return metric ? `${mmInt(size.diameter)}Ø` : `${inches(size.diameter)}Ø`;
     case "pipe": {
-      const spec = size.spec ? (pipeRow(size)?.designation ?? pipeSpecLabel(size.spec)) : "";
       // A pack's material prints its own name (kept by id when this host lacks the pack); a built-in its usual word.
       const material = size.materialId !== undefined ? pipeMaterialOf(size).label : (MATERIAL_LABEL[size.material] ?? size.material);
-      return `${nominalText(size, unitSystem, inches)}${spec ? ` ${spec}` : ""} ${material}`;
+      return `${nominalText(size, unitSystem, inches, true)} ${material}`;
     }
     case "conduit":
       return `${inches(size.tradeSizeMm)} ${size.conduitType.toUpperCase()}`;

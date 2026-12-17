@@ -67,6 +67,16 @@ describe("metric nominal pipe sizes (DN, ISO 6708)", () => {
     expect(sizeLabel({ ...pp, spec: "absent" }, "metric")).toMatch(/^3" /);
   });
 
+  it.each([[0.5, "SDR 9"], [1.25, "SDR 10"]] as const)("uses the actual %s inch product for full dimension ratios", (n, designation) => {
+    const pe = { shape: "pipe" as const, nominalMm: n * IN, material: "pe" as const, spec: "sdr11" };
+    for (const units of ["imperial", "metric"] as const) {
+      expect(sizeLabel(pe, units)).toContain(designation);
+      expect(sizeLabel({ ...pe, materialId: "custom.absent" }, units)).toContain(" sdr11 ");
+      expect(sizeLabel({ ...pe, materialId: "civil.rcp" }, units)).toContain(" sdr11 ");
+      expect(sizeLabel({ ...pe, nominalMm: n * IN + 0.5 }, units)).not.toContain(designation);
+    }
+  });
+
   it("leaves duct sizes to the duct formatter", () => {
     const duct = { shape: "rect" as const, width: 300, height: 200 };
     expect(nominalSizeText(duct, "metric")).toBe("300x200");
