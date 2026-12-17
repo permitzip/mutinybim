@@ -106,8 +106,8 @@ export function MergeChecksPanel({ model, changedIds, projectName }: MergeChecks
             <ol className="flex flex-col gap-1" aria-label="Top findings">
               {checks.top.slice(0, SHOWN).map((f, i) => (
                 <li key={`${f.check}-${f.rule}-${i}`} className="flex min-w-0 items-start gap-2 text-sm [overflow-wrap:anywhere]" data-testid="propose-merge-check-finding">
-                  <Badge variant={f.severity === 'error' ? 'destructive' : f.severity === 'warning' ? 'outline' : 'secondary'}>{f.severity}</Badge>
-                  <span>
+                  <Badge className="shrink-0" variant={f.severity === 'error' ? 'destructive' : f.severity === 'warning' ? 'outline' : 'secondary'}>{f.severity}</Badge>
+                  <span className="min-w-0 flex-1">
                     <span className="font-medium">{CHECK_LABEL[f.check]}{f.sheet ? ` ${f.sheet}` : ''}</span> · {f.message}
                   </span>
                 </li>
