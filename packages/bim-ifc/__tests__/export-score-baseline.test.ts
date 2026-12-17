@@ -24,9 +24,7 @@ const MAX_BASELINE = {
   bodilessWarned: 12,
   unplaced: 8,
   boxedSteel: 120,
-  // +2 at E-205: the cross-bus links xbus-x1 and xbus-x2 onto switchboard sections with
-  // several bus connectors do not round-trip through importIfc yet (a known IFC gap).
-  brokenCircuits: 5,
+  brokenCircuits: 0,
 } as const;
 
 /** Per-entity silent bodiless ceilings at 737b7925: no entity may regress or appear unbudgeted. */
