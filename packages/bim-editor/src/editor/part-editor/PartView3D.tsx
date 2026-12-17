@@ -5,7 +5,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { TriangleMesh } from '@permitzip/bim-geometry'
 import type { SurfaceHit } from './quick-model'
-import type { Plane3D } from './draft'
+import { partMesh, resolveConnectors } from '@permitzip/bim-kernel'
+import { MM_PER_IN, planes3d, sizedDefinition, type Draft, type Plane3D } from './draft'
+import { OrbitHandles, type OrbitProjection } from './OrbitHandles'
 import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
 
 /**
@@ -21,6 +23,11 @@ import { WHEEL_GAIN } from '@permitzip/bim-viewer-3d/wheel-zoom'
  */
 
 interface Props {
+  draft: Draft
+  onResize?: (next: Draft) => void
+  selectedFeatureId?: string | null
+  unit?: 'in' | 'mm'
+  snapMm?: number
   ports: readonly { id: string; label: string; position: readonly [number, number, number] }[]
   placing: string | null
   onPlace: (hit: SurfaceHit) => void
@@ -66,7 +73,36 @@ function pick(ctx: Ctx, e: MouseEvent<HTMLDivElement>): SurfaceHit | null {
   return { point: [hit.point.x * 1000, -hit.point.z * 1000, hit.point.y * 1000], normal: [n.x, -n.z, n.y] }
 }
 
-export function PartView3D({ ports, placing, onPlace, mesh, planes, selectedPlane, visible, fitKey, guides = true }: Props) {
+export function PartView3D({
+  draft, onResize, selectedFeatureId, unit = 'in', snapMm = MM_PER_IN,
+  ports: basePorts, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
+}: Props) {
+  const [projection, setProjection] = useState<OrbitProjection | null>(null)
+  const [pendingResize, setPendingResize] = useState<{
+    base: Draft
+    mesh: TriangleMesh
+    planes: Props['planes']
+    ports: Props['ports']
+  } | null>(null)
+  const allowResize = visible && !placing && baseMesh && onResize
+  const preview = allowResize && pendingResize?.base === draft ? pendingResize : null
+  const mesh = preview?.mesh ?? baseMesh
+  const planes = preview?.planes ?? basePlanes
+  const ports = preview?.ports ?? basePorts
+  // Preview the real driven geometry. Only pointer-up edits the undo stack.
+  function previewSize(next: Draft | null) {
+    if (!next) { setPendingResize(null); return true }
+    try {
+      const definition = sizedDefinition(next)
+      const candidate = partMesh(definition)
+      if (!candidate.triangleCount) return false
+      setPendingResize({ base: draft, mesh: candidate, planes: planes3d(next), ports: resolveConnectors(definition) })
+      return true
+    } catch {
+      // A combination of cuts and joins can have no valid solid at this size.
+      return false
+    }
+  }
   const host = useRef<HTMLDivElement>(null)
   const portHost = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null)
@@ -115,6 +151,10 @@ export function PartView3D({ ports, placing, onPlace, mesh, planes, selectedPlan
         pending = requestAnimationFrame(() => {
           pending = 0
           draw(ctx, el)
+          const matrix = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+          const { clientWidth: width, clientHeight: height } = el
+          setProjection(last => last?.width === width && last.height === height && last.matrix.equals(matrix)
+            ? last : { matrix, width, height })
         })
       },
     }
@@ -309,7 +349,7 @@ export function PartView3D({ ports, placing, onPlace, mesh, planes, selectedPlan
         const hit = track(e)
         if (hit) onPlace(hit)
         setHover(null)
-      }} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="img" aria-label="3D view of the part with its reference planes">
+      }} className={`relative size-full overflow-hidden ${visible ? '' : 'hidden'}`} data-testid="part-view-3d" data-planes={planes.length} role="group" aria-label="3D view of the part with its reference planes">
       <div ref={portHost} className="pointer-events-none absolute inset-0" />
       {placing && <>
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
@@ -320,6 +360,10 @@ export function PartView3D({ ports, placing, onPlace, mesh, planes, selectedPlan
         {hover && <span className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background bg-primary ring-2 ring-primary" style={{ top: hover.y, left: hover.x }} />}
       </>}
       <div ref={labelHost} hidden={!guides} className="pointer-events-none absolute inset-0" />
+      {allowResize && projection && (
+        <OrbitHandles draft={draft} selected={selectedFeatureId} projection={projection}
+          edit={allowResize} preview={previewSize} unit={unit} snapMm={snapMm} />
+      )}
     </div>
   )
 }
