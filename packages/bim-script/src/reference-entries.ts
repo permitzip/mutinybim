@@ -1549,6 +1549,20 @@ export default defineScript({
     topics: ["level", "levels", "storey", "floor level", "roof level"],
   },
   {
+    name: "building.setBuildingStory",
+    summary: "Marks a level a building story (true) or a reference datum (false: a ceiling, beam underside, top of steel, roof bearing), over what its name says; null goes back to reading it from the name. Names already read as datums: ceiling, soffit, plenum, parapet, roof, datum, beam, joist, truss, bearing, metal/steel deck, and U.S., U/S, B.O., T.O., TOS, BOS, \"underside of\", \"top of\". Risers routed after this are cut, and their pieces filed, at building stories only, so a branch can be tapped right next to a datum line. One update_level edit.",
+    signature: "setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    topics: ["level", "datum", "datum level", "building story", "buildingStory", "story", "storey", "reference level", "beam datum", "ceiling level", "riser cut", "update_level"],
+  },
+  {
+    name: "building.isBuildingStory",
+    summary: "Whether a level is a building story: its own buildingStory when set, else what its name says (\"U.S. 4TH FLOOR BEAM\", \"B.O.JOIST\", \"T.O. STEEL\", \"TOS\", \"Ceiling\", \"Roof\" are datums; \"Level 4\", \"Basement\", \"Pool Deck\" are stories). Risers are cut and filed at building stories only. Read the levels (reads.levels).",
+    signature: "isBuildingStory(ctx: ScriptContext, level: string): boolean",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    topics: ["level", "datum", "building story", "buildingStory", "story", "storey", "is datum", "riser"],
+  },
+  {
     name: "building.groupAssignmentReview",
     summary: "Preview assigning eligible selected elements to an existing group. Reports how many selected elements are incompatible, locked, or already there. Returns an assign_elements_to_group command for the eligible subset, with no phase changes. Requires a complete model read and never writes.",
     signature: "groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview",
@@ -1749,7 +1763,7 @@ export default defineScript({
   },
   {
     name: "documents.planView",
-    summary: "A floor plan of one level (discipline, scale, `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: [\"tags\"]` hides equipment labels & automatic marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `\"callouts\"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).",
+    summary: "A floor plan of one level (discipline, scale, `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: [\"tags\"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `\"callouts\"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).",
     signature: "planView(ctx: ScriptContext, spec: PlanViewSpec): string",
     example: layout(`    documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing", scale: 48, viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true });`),
     topics: ["view", "plan", "floor plan", "view range", "under-slab", "underslab", "below slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "single line", "double line", "line code", "stacked runs", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "wall chase", "chase tag", "schematic offset", "section references", "tags", "callouts", "hide drafting", "run_labels", "pipe_labels", "run_insulation", "part_marks", "space_labels", "room_labels", "explicit_tags", "hide pipe labels", "hide room labels", "hide insulation"],
@@ -1770,7 +1784,7 @@ export default defineScript({
   },
   {
     name: "documents.viewTemplate",
-    summary: "Creates or updates a reusable first-class view template (`kind: \"view_template\"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `\"tags\"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `\"callouts\"` is listed.",
+    summary: "Creates or updates a reusable first-class view template (`kind: \"view_template\"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `\"tags\"` hides every tag (placed ones included; `\"explicit_tags\"` hides only the placed ones), and enlarged-plan callouts stay until `\"callouts\"` is listed.",
     signature: "viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string",
     example: layout(`    const tpl = documents.viewTemplate(ctx, { name: "Mech — HVAC Plan", viewTypes: ["floor_plan"], locks: ["view_range", "discipline"], discipline: "mechanical", viewTopRef: "level_above", cutHeight: units.ft(4) });\n    const plan = documents.planView(ctx, { level: "L1", name: "L1 Mechanical", viewTemplate: tpl });`),
     topics: ["view template", "template", "view range", "level above", "category overrides", "standard", "firm library", "pack props", "tags", "callouts", "hide drafting"],
@@ -3176,10 +3190,10 @@ export default defineScript({
   },
   {
     name: "documents.autoTag",
-    summary: "Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags. The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it; `crossing` lists any tag that had to sit across a grid line or section cut, with their ids.",
-    signature: "autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: \"always\" | \"never\" | \"when_away\"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }",
+    summary: "Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags. Members print their mark (`values.mark`, e.g. a precast piece mark); a beam or wall tag sits at midspan, clear of the members beside it, horizontal unless its tag style turns text `along` the member. A placed tag replaces the plan's own label for its element (a beam's size, a footing's mark and size), so tag members on a piece-mark or erection plan, not on the plan that shows the sizes; Tag all leaves members alone. `dedupeBy: \"mark\"` gives each piece one tag when several elements share a mark (a double tee's flange and two stems). The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it (`code: \"no_mark\"` for a member with no mark, `\"same_piece\"` for a piece already tagged); `crossing` lists any tag that had to sit across a grid line or section cut, with their ids.",
+    signature: "autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: \"always\" | \"never\" | \"when_away\"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: \"no_mark\" | \"same_piece\" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }",
     example: route(`${DUCTS}\n    const done = documents.autoTag(ctx, { view: plan, categories: ["duct"] });\n    ctx.label(\`\${done.tagged} duct tags\`);`),
-    topics: ["auto tag", "tag all", "tag every duct", "tags", "annotate"],
+    topics: ["auto tag", "tag all", "tag every duct", "tags", "annotate", "tag beams", "tag columns", "piece mark", "precast", "double tee", "framing plan tags", "structural tags", "one tag per mark", "dedupe", "mark tag", "beam mark", "column mark", "footing mark"],
   },
   {
     name: "documents.autoDimension",
@@ -4231,6 +4245,19 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     topics: ["dead leg", "vent dead leg", "VTR", "trim riser", "trim back to tee", "tee to elbow", "IPC 905.2", "vent drain back", "riser", "vertical run"],
   },
   {
+    name: "Tap a branch next to a datum level on a riser",
+    task: "duct routing",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    summary: "A riser is cut only where it passes a building story, never at a datum (a ceiling, a beam underside, a top of steel, a roof bearing), so a branch can be tapped right next to a datum line; the takeoff end clearance applies only at the story cuts and the riser's ends. Each piece is filed under the story it runs through.",
+    steps: [
+      "Check the levels: building.isBuildingStory(ctx, level) reads a level's buildingStory, else its name (U.S., B.O., T.O., TOS, BOS, beam, joist, truss, bearing, ceiling, roof read as datums).",
+      "A level whose name reads wrong: building.setBuildingStory(ctx, level, false) for a datum, true for a story, null to read the name again. It applies to risers routed afterwards.",
+      "routes.along with a point at the same plan position and a new height rises the riser; routes.branch({ trunk: <the piece at the tap height>, height }) taps it.",
+    ],
+    uses: ["building.isBuildingStory", "building.setBuildingStory", "building.level", "routes.along", "routes.branch"],
+    topics: ["riser", "datum", "datum level", "building story", "buildingStory", "beam datum", "U.S. beam", "tap near datum", "within 11 13/16 of the end", "end clearance", "outside_host", "riser cut at level", "level line"],
+  },
+  {
     name: "Walls, doors and windows",
     task: "walls",
     example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101" });\n    const win = building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48) });\n    ctx.edit({ type: "set_element_values", elementIds: [win], values: {\n      "architecture.glazing_visible_transmittance": 0.62,\n      "architecture.glazing_layer_count": 2,\n      "architecture.glazing_thickness_1": 6,\n      "architecture.glazing_tempered": false,\n      "architecture.glazing_visible_reflectance": 0.14,\n      "architecture.glazing_summer_u_value": 1.33,\n      "architecture.glazing_winter_u_value": 1.18,\n    } });\n    ctx.note({ publicNote: "Use synthetic authored glazing ratings to demonstrate IFC exchange." });`),
@@ -4335,9 +4362,12 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     name: "Tags",
     task: "tags",
     summary: "Tags on elements in a plan view.",
-    steps: ["A plan view (documents.planView, or one the model has); documents.autoTag tags every duct, pipe, terminal or fixture clear of the others; documents.tag places one where you say."],
+    steps: [
+      "A plan view (documents.planView, or one the model has); documents.autoTag tags every duct, pipe, terminal or fixture clear of the others; documents.tag places one where you say.",
+      'Structural framing: documents.autoTag with categories ["beam", "column", "slab"] (or "wall", "footing") prints each member\'s piece mark (values.mark), beams at midspan; dedupeBy: "mark" gives one tag per piece, so a double tee\'s flange and stems get one tag. See the precast-framing-tags example.',
+    ],
     uses: ["documents.planView", "documents.autoTag", "documents.tag"],
-    topics: ["tag", "tags", "label elements", "annotate"],
+    topics: ["tag", "tags", "label elements", "annotate", "tag structural members", "piece marks", "framing plan"],
     example: layout(`${WALLS}\n${PLAN}\n    for (const n of [1, 2]) documents.tag(ctx, { view: plan, element: walls.element(n), at: { x: units.ft(5 * n), y: units.ft(-3) } });`),
   },
   {
