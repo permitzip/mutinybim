@@ -1339,7 +1339,10 @@ export interface KitNamespaceQueryResult {
 function namespacePreview(summary: string): string {
   if (summary.length <= 240) return summary;
   const sentence = summary.match(/^.{1,238}[.!?](?=\s)/u);
-  return sentence ? sentence[0] + " …" : summary;
+  if (sentence) return sentence[0] + " …";
+  // No sentence ends in time: cut at the last word that fits, never return the whole summary.
+  const words = summary.match(/^.{1,238}(?=\s)/u);
+  return (words ? words[0] : summary.slice(0, 238)) + " …";
 }
 
 /**
@@ -2833,6 +2836,21 @@ export type PlanSymbolPrimitive = Exclude<SymbolPrimitive, { kind: "rect" | "pol
 export type CeilingGridSpec =
   | { readonly preset: "2x4" | "2x2"; readonly origin?: PlanPoint; readonly rotationDeg?: number }
   | { readonly preset?: undefined; readonly spacingX: Measure; readonly spacingY: Measure; readonly origin?: PlanPoint; readonly rotationDeg?: number };
+export interface CopyTargetSpec { readonly level: string; readonly token?: string; readonly idMap?: Readonly<Record<string, string>> }
+export interface CopyToLevelsSpec {
+  readonly ids?: readonly string[]; readonly prefixes?: readonly string[]; readonly levels: readonly (string | CopyTargetSpec)[];
+  readonly fromToken?: string; readonly marks?: "clear" | "renumber";
+}
+export interface CopyOpenEnd { readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string } }
+export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
+export interface LevelCopyResult {
+  readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
+  readonly openEnds: readonly CopyOpenEnd[]; readonly detached: readonly CopyDetached[];
+}
+export interface CopyToLevelsResult {
+  readonly sourceLevel: string; readonly sourceLevelName: string; readonly copies: readonly LevelCopyResult[];
+  readonly copied: number; readonly openEnds: number;
+}
 export interface SiteLocationSpec {
   readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevation?: Measure;
   readonly timeZoneOffsetHours?: number; readonly label?: string;
