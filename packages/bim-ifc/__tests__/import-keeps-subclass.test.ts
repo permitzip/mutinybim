@@ -90,30 +90,21 @@ describe("an imported element keeps the add-on class it came in as (#286)", () =
     expect(named(of(id))).toBe(cls);
   });
 
-  it("writes the receptacle class when neither the family nor the type name identifies it", () => {
-    const { of } = planned(model, (s) => ({
-      ...s,
-      products: s.products.map((p) => {
-        if (p.entity !== "IfcOutlet") return p;
-        // A foreign type can omit IfcElementType.ElementType, the family
-        // our exporter supplies separately from the variant's Name.
-        const { typeFamily: _family, ...outlet } = p;
-        return { ...outlet, typeName: "Wall outlet 20A", objectType: null, name: "R1" };
-      }),
-    }));
+  it.each([undefined, "Wall outlet"])("writes the receptacle class when neither the type name nor the family (%s) identifies it", (typeFamily) => {
+    const { of } = planned(model, (s) => ({ ...s, products: s.products.map((p) => (p.entity === "IfcOutlet" ? { ...p, typeName: "Wall outlet 20A", typeFamily } : p)) }));
     expect(named(of("recep"))).toBe("electrical.receptacle");
   });
 
-  it("keeps the exported receptacle family and lets recognition supply its class", () => {
-    const { of, plan } = planned(model);
-    const part = of("recep");
-    if (part?.kind !== "part") throw new Error("Missing imported receptacle");
-    const type = plan.records.find(r => r.id === part.typeId);
-    const original = builtin("builtin:duplex-receptacle@1");
-    expect(type?.kind === "part_type" && type.definition).toMatchObject({
-      familyName: original.familyName, typeName: original.typeName,
-    });
-    expect(named(part)).toBeNull();
+  it("keeps the exported family and recognizes the receptacle even with a generic type name", () => {
+    const { plan, of } = planned(model, (s) => ({ ...s, products: s.products.map((p) => (p.entity === "IfcOutlet" ? { ...p, typeName: "Wall outlet 20A" } : p)) }));
+    const outlet = of("recep");
+    if (outlet?.kind !== "part") throw new Error("Missing receptacle");
+    const type = plan.records.find((r) => r.id === outlet.typeId);
+    expect(type).toMatchObject({ kind: "part_type", definition: { familyName: "Receptacle, duplex", typeName: "Wall outlet 20A" } });
+    expect(named(outlet)).toBeNull();
+    const landed = withUpgradePolicy(() => true, () => landImport(emptyModel(), plan.records));
+    expect(landed.dropped).toEqual([]);
+    expect(classOf(landed.model, landed.model.elements[outlet.id]!)).toBe("electrical.receptacle");
   });
 
   it("writes no class on a record recognition already gives it: a plain column, a light fixture", () => {

@@ -25,7 +25,7 @@ import { pipeTurnAngles } from "../routing/pipe/turn-angles";
 import { PIPE_TURN_TOLERANCE_DEG, type RunIssue } from "../routing/validate";
 import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
-import { PART_CATEGORIES, connectorSchema, type ParamDef, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
+import { PART_CATEGORIES, connectorSchema, connectorValuesSchema, type ParamDef, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { elementSolid } from "../drawing/solids";
 import { OPENING_SILL_KEY, OPENING_VOID_ROW } from "../hosting/rows";
@@ -1759,7 +1759,10 @@ function partConnectors(ctx: ImportRuleContext, p: ImportProduct, seat: PartSeat
     const size = port.size;
     const across = size?.shape === "rect" ? seatDirection(seat, port.across) : null;
     const flowDirection = FLOW_DIRECTIONS[port.flow ?? ""];
+    // Bad optional metadata must not discard a port's independently valid size or ratings.
+    const values = port.values && connectorValuesSchema.safeParse(port.values);
     const own = {
+      ...(values?.success ? { values: values.data } : {}),
       id: ids.get(port),
       label: port.name?.trim().slice(0, 80) || `Connection ${byPlace.findIndex((r) => r.port === port) + 1}`,
       domain: kind.domain,
@@ -1780,9 +1783,7 @@ function partConnectors(ctx: ImportRuleContext, p: ImportProduct, seat: PartSeat
       leave("it couldn't be read");
       continue;
     }
-    // Optional connector inputs must not overwrite or invalidate its identity, dimensions or ratings.
-    const enriched = port.values && rated.success ? connectorSchema.safeParse({ ...made.data, values: port.values }) : null;
-    connectors.push(enriched?.success ? enriched.data : made.data);
+    connectors.push(made.data);
     byPort.set(port.id, made.data.id);
     if (!stated) facedBySide += 1;
     if (kind.among) {
@@ -1960,8 +1961,7 @@ const part: ImportRuleDef = {
     const parameters = typeParameters(ctx, p, category, typeName);
     const typeOf = (source: string, suffix: string) => (): PartTypeElement => {
       const definition: PartTypeDefinition = {
-        // Exported types often name just a rating. Preserve the family as well
-        // so downstream tools can distinguish products with the same rating.
+        // A type name may give only a rating. Preserve the family for class recognition.
         familyName: p.typeFamily?.trim().slice(0, 200) || typeName,
         typeName,
         category,

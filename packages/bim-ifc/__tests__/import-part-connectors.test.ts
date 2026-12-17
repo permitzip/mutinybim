@@ -352,29 +352,6 @@ describe("importIfc reads ports from any file (#65)", () => {
     expect(plan.report.notes).toEqual([]);
   });
 
-  it.each([
-    ["24/48/230", true],
-    ["208//230", false],
-    ["208/230/1/60 Hz", false],
-    ["208/240", false],
-    ["230/230", false],
-  ] as const)("uses the connector's discrete voltage list %s only when it agrees with the cable set", (ratings, accepted) => {
-    const { connectors } = foreign(t => {
-      const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t));
-      const [power] = nest(t, host, [{ name: "Power", at: [300, 0, 150], facing: [1, 0, 0], kind: ".SINK.,.CABLE.,.ELECTRICAL." }]);
-      const property = (setName: string, name: string, measure: string) => {
-        const prop = t.add("IFCPROPERTYSINGLEVALUE", `'${name}',$,${measure},$`);
-        const set = t.add("IFCPROPERTYSET", `${t.guid()},$,'${setName}',$,(#${prop})`);
-        t.add("IFCRELDEFINESBYPROPERTIES", `${t.guid()},$,$,$,(#${power}),#${set}`);
-      };
-      property("Pset_DistributionPortTypeCable", "Voltage", "IFCELECTRICVOLTAGEMEASURE(230.)");
-      property("MutinyBIM_Connector", "electrical.rated_voltages", `IFCTEXT('${ratings}')`);
-    });
-    const [power] = connectors("SD-1");
-    expect(power).toMatchObject({ domain: "electrical", voltage: 230 });
-    expect(power?.values).toEqual(accepted ? { "electrical.rated_voltages": ratings } : undefined);
-  });
-
   it("a flow unit with a prefix on a cubic or square metre: the prefix counts once for each dimension", () => {
     const { connectors } = foreign((t) => {
       const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t));

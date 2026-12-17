@@ -7,7 +7,7 @@ import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
-import { CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, connectorRatings } from "../properties";
+import { CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { specificEntityOf } from "./legacy-entities";
@@ -1071,18 +1071,20 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return said.size === 1 ? ([...said][0] ?? null) : null;
   };
-  /** Keep only an unambiguous, structured voltage list on the port itself. */
-  const portRatings = (pid: number, voltage: number): string | undefined => {
+  /** A public nameplate on this port only. Reject conflicting statements and leave interpretation to the pack. */
+  const portRatings = (pid: number): string | undefined => {
     let ratings: string | undefined;
     for (const id of psetsOf.get(pid) ?? []) {
       const set = file.entities.get(id);
       if (set?.type !== "IFCPROPERTYSET" || str(set.args[2]) !== CONNECTOR_SET) continue;
       for (const propId of refs(set.args[4])) {
         const prop = file.entities.get(propId);
-        if (prop?.type !== "IFCPROPERTYSINGLEVALUE" || str(prop.args[0]) !== RATED_VOLTAGES) continue;
-        const stated = connectorRatings(value(prop.args[2]), voltage);
-        if (!stated || (ratings && ratings !== stated)) return;
-        ratings = stated;
+        if (!prop || str(prop.args[0]) !== RATED_VOLTAGES) continue;
+        const token = prop.args[2];
+        if (prop.type !== "IFCPROPERTYSINGLEVALUE" || token?.kind !== "typed" || (token.type !== "IFCLABEL" && token.type !== "IFCTEXT")) return undefined;
+        const text = str(token.value);
+        if (!text?.trim() || (ratings !== undefined && ratings !== text)) return undefined;
+        ratings = text;
       }
     }
     return ratings;
@@ -1120,7 +1122,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
     const poles = domain === "electrical" ? portPoles(pid) : null;
     if (poles !== null) rated.poles = poles;
-    const ratings = domain === "electrical" && rated.voltage !== undefined ? portRatings(pid, rated.voltage) : undefined;
+    const ratings = domain === "electrical" ? portRatings(pid) : undefined;
     return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
   };
   const readPort = (pid: number): ImportPort[] => {
