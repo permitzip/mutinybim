@@ -2208,8 +2208,15 @@ export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, {
 export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
+/** An issue reported by any calculation, with the basis for the finding. */
+export interface CalcIssue {
+  readonly severity: "error" | "warning" | "info";
+  readonly message: string;
+  readonly cite: readonly { readonly source: "code" | "design_criteria" | "method"; readonly code: string; readonly edition: string | null; readonly clause: string; readonly detail?: string; readonly text: string }[];
+  readonly elementIds?: readonly string[];
+}
 /** A calculation's answer: its values, and what it flagged. */
-export interface CalcRun { readonly calc: { readonly id: string; readonly title: string }; readonly values: readonly CalcValue[]; readonly issues: readonly unknown[] }
+export interface CalcRun { readonly calc: { readonly id: string; readonly title: string }; readonly values: readonly CalcValue[]; readonly issues: readonly CalcIssue[] }
 export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_accessory" | "pipe_accessory" | "plumbing_fixture" | "electrical_equipment" | "electrical_device" | "lighting_fixture" | "generic" | "sheet_list" | "duct" | "pipe";
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type PinnedSpaceUse = NonNullable<Extract<EditCommand, { type: "create_space" }>["spaces"][number]["use"]>;
@@ -2331,7 +2338,7 @@ export interface ActivityStageMap {
   readonly activities: readonly { readonly id: string; readonly label: string; readonly kind: "work" | "payment" | "procurement" | "milestone"; readonly locator: ActivitySourceLocator; readonly coverage: "linked" | "unlinked_work" | "without_geometry"; readonly geometry: "linked_work" | "unlinked_work" | "non_geometric"; readonly links: readonly ActivityStageLink[] }[];
 }
 export interface ScheduleClassFields { readonly id: string; readonly label: string; readonly fields: readonly { readonly path: string; readonly label: string; readonly valueType: string; readonly kind?: string; readonly unit?: string; readonly totals?: string }[]; readonly relationships: readonly { readonly id: string; readonly label: string; readonly to: string }[] }
-export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening";
+export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening" | "beam" | "column" | "wall" | "slab" | "footing";
 /** A piece of equipment in a one-line you describe: kind ("utility", "switchboard", "panelboard", "transformer"…), name, ratings, what it feeds. */
 export interface OneLineNode { readonly id: string; readonly kind: string; readonly name: string; readonly ratings?: readonly string[]; readonly main?: { readonly device: string; readonly label?: string }; readonly feeder?: Readonly<Record<string, string | number | undefined>>; readonly children?: readonly OneLineNode[]; readonly placeholder?: boolean }
 /** A surface found over or under a point: its elevation (mm) and height above the floor. */
@@ -2621,7 +2628,7 @@ export interface PlanViewSpec {
   hideElements?: readonly string[];
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
-  /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
+  /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   crop?: { from: PlanPoint; to: PlanPoint };
@@ -2649,7 +2656,7 @@ export interface ViewChanges {
   hideElements?: readonly string[];
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
-  /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
+  /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   /** Replaces the view's category override map; pass {} to clear all overrides. */
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;

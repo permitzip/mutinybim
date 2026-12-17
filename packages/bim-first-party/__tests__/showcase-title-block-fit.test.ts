@@ -31,6 +31,18 @@ describe("Showcase title blocks fit their slots", () => {
     expect(proof.findings.filter((f) => ["title_block_overflow", "viewport_overhang", "viewport_overlap"].includes(f.kind))).toEqual([]);
   });
 
+  it("prints the full title of the two-riser P-106 sheet inside the title strip", () => {
+    const scene = buildSheetSceneFor(model, "sheet-p106", { projectName: PROJECT });
+    const fit = scene.titleBlockFits?.find((f) => f.field === "sheet_title");
+    if (!fit?.fits) throw new Error("missing fitted P-106 title");
+    expect(fit.lines.join(" ")).toBe("VENT DEAD LEGS TRIMMED BACK TO THEIR TEES");
+    for (const line of fit.lines) {
+      const printed = scene.primitives.find((p): p is TextPrim => p.kind === "text" && p.text === line && p.size === fit.size);
+      if (!printed) throw new Error(`${line} not printed`);
+      expect(titleBlockTextWidthMm(printed.text, printed.size, true)).toBeLessThanOrEqual(fit.widthMm + 1e-6);
+    }
+  });
+
   it("keeps the full column schedule above the S-301 design basis note", () => {
     const sheet = model.elements["sheet-s301"];
     const note = model.elements["note-s301-basis"];
@@ -55,7 +67,7 @@ describe("Showcase title blocks fit their slots", () => {
       }
     }
     // The long sheet titles that used to run under the border, S-301 among them, and G-025's contract number.
-    expect(changed.sort()).toEqual(["A-151 sheet_title", "E-152 sheet_title", "G-025 contract_number", "M-152 sheet_title", "P-001 sheet_title", "P-105 sheet_title", "S-151 sheet_title", "S-301 sheet_title"]);
+    expect(changed.sort()).toEqual(["A-151 sheet_title", "E-152 sheet_title", "G-025 contract_number", "M-152 sheet_title", "P-001 sheet_title", "P-105 sheet_title", "P-106 sheet_title", "S-151 sheet_title", "S-301 sheet_title"]);
   });
 
   it("no Showcase sheet has a title block overflow, a viewport past the drawing area, or overlapping viewports", () => {
