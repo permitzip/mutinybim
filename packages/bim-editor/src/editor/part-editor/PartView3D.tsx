@@ -168,6 +168,11 @@ export function PartView3D({
       const w = el.clientWidth || 1
       const h = el.clientHeight || 1
       renderer.setSize(w, h)
+      // When opening a wider inspector, preserve the framing along the short axis.
+      if (w > 1 && h > 1 && camera.aspect !== w / h) {
+        const ratio = Math.min(1, camera.aspect) / Math.min(1, w / h)
+        camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target)
+      }
       camera.aspect = w / h
       camera.updateProjectionMatrix()
       ctx.request()
@@ -295,7 +300,12 @@ export function PartView3D({
     const center = box.getCenter(new THREE.Vector3())
     const size = box.getSize(new THREE.Vector3()).length() || 1
     ctx.controls.target.copy(center)
-    ctx.camera.position.copy(center).add(new THREE.Vector3(size * 1.1, size * 0.8, size * 1.3))
+    // The bounding sphere must fit in the narrower of the two fields of view.
+    // Reserve a margin for the face handles, even in a portrait canvas.
+    const halfAngle = THREE.MathUtils.degToRad(ctx.camera.fov / 2)
+    const angle = Math.atan(Math.tan(halfAngle) * Math.min(1, ctx.camera.aspect))
+    const distance = size * 0.56 / Math.sin(angle)
+    ctx.camera.position.copy(center).addScaledVector(new THREE.Vector3(1.1, 0.8, 1.3).normalize(), distance)
     ctx.camera.near = size / 200
     ctx.camera.far = size * 200
     ctx.camera.updateProjectionMatrix()
