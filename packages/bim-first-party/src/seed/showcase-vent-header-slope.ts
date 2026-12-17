@@ -41,6 +41,9 @@ const pipe = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * 
  * next edit. Synthetic, on its own systems, far outside the campus and hidden
  * in every other view.
  */
+/** Where each branch vent's fixture drain leaves the 3" drain: under the tee (north), 2 ft east of it (south). */
+const branchDrainX = (i: number) => X0 + (VENT_HEADER_SLOPE_TEE_FT + (i === 0 ? 0 : 2)) * FT;
+
 export function showcaseVentHeaderRuns(model: ModelState): readonly Command[] {
   const top = frameShiftMm(model.elements, "ROOF", "L2") + FT;
   const stack = pt(X0, Y0);
@@ -54,12 +57,18 @@ export function showcaseVentHeaderRuns(model: ModelState): readonly Command[] {
     { type: "route_run", idPrefix: VENT_HEADER_SLOPE_ROUTED, levelId: "L2", domain: "pipe", size: pipe(2), system: VENT, elevationMm: VENT_HEADER_SLOPE_ROUTED_MM, slopeInPerFt: VENT_HEADER_SLOPE_IN_PER_FT, from: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_STACK}-s2` }, points: [stack, west], to: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_STACK}-drain-s1`, face: "top" } },
     // East: drawn level, as found.
     { type: "route_run", idPrefix: VENT_HEADER_SLOPE_REGRADED, levelId: "L2", domain: "pipe", size: pipe(2), system: VENT, elevationMm: VENT_HEADER_SLOPE_LEVEL_MM, from: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_STACK}-s2` }, points: [stack, east], to: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_STACK}-drain-s1`, face: "top" } },
-    // Two 1 1/2" branch vents leave the east header from opposite sides at one point (a double vent tee),
-    // run level 3 ft, then drop to the fixtures they vent (#1358).
+    // Two 2" fixture drains off the 3" drain, capped at their fixture ends: one north under the tee, one south 2 ft east of it.
+    ...VENT_HEADER_SLOPE_BRANCHES.map((idPrefix, i): Command => {
+      const x = branchDrainX(i);
+      return { type: "route_run", idPrefix: `${idPrefix}-drain`, levelId: "L2", domain: "pipe", size: pipe(2), system: DRAIN, elevationMm: DRAIN_MM, from: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_STACK}-drain-s1` }, points: [pt(x, Y0), pt(x, Y0 + (i === 0 ? 4 : -4) * FT)], capEnd: true };
+    }),
+    // Two 1 1/2" branch vents leave the east header from opposite sides at one point (a double vent tee) and
+    // run level (the south one turning east) to drop onto the fixture drain each one vents (#1358).
     ...VENT_HEADER_SLOPE_BRANCHES.map((idPrefix, i): Command => {
       const tee = pt(X0 + VENT_HEADER_SLOPE_TEE_FT * FT, Y0);
-      const out = pt(tee.x, Y0 + (i === 0 ? 3 : -3) * FT);
-      return { type: "route_run", idPrefix, levelId: "L2", domain: "pipe", size: pipe(1.5), system: VENT, elevationMm: VENT_HEADER_SLOPE_LEVEL_MM, from: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_REGRADED}-s1` }, points: [tee, out, { ...out, elevationMm: 3 * FT }] };
+      const y = Y0 + (i === 0 ? 3 : -3) * FT;
+      const points = i === 0 ? [tee, pt(tee.x, y)] : [tee, pt(tee.x, y), pt(branchDrainX(i), y)];
+      return { type: "route_run", idPrefix, levelId: "L2", domain: "pipe", size: pipe(1.5), system: VENT, elevationMm: VENT_HEADER_SLOPE_LEVEL_MM, from: { kind: "run_branch", segmentId: `${VENT_HEADER_SLOPE_REGRADED}-s1` }, points, to: { kind: "run_branch", segmentId: `${idPrefix}-drain-s1`, face: "top" } };
     }),
   ];
 }
@@ -127,7 +136,7 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENT HEADERS GRADED BACK TO THEIR STACK (ELEVATION AND PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. Two 1-1/2\" branch vents leave the east header from a double vent tee. IPC 905.2 calls for gravity drainage back to the drainage pipe. This example uses a fall of 1/8\" per ft toward the stack." }] },
+        { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. Two 1-1/2\" branch vents leave the east header from a double vent tee and drop onto the 2\" fixture drains they vent. IPC 905.2 calls for gravity drainage back to the drainage pipe. This example uses a fall of 1/8\" per ft toward the stack." }] },
         { runs: [{ text: "West: routed graded, with slope on the vent route (routes.branch or routes.along with slope). East: drawn level, then graded in place in one edit (routes.slope): the end at the stack held, the far end rose and the riser down to the drain stretched. The double vent tee stayed on the graded header, its branch vents rose with it and their drops stretched." }] },
         { runs: [{ text: "A vent route given no slope stays level. New water, gas and duct routes reject a slope option. drag_run with a grip moves one end together with everything joined there, so it is not how a header is graded. The vent-header-slope script demonstrates both." }] },
       ],
