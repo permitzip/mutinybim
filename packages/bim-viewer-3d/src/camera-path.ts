@@ -61,6 +61,10 @@ export interface FlythroughResult {
   readonly frameCount: number;
   readonly durationSec: number;
   readonly fps: number;
+  /** True when `drawOverlay` was burned into every frame (false: no overlay asked for, or no 2D canvas here). */
+  readonly overlayBurnedIn?: boolean;
+  /** Audio tracks in the recorded video (0 in frames mode or without a soundtrack). */
+  readonly audioTrackCount?: number;
 }
 
 /** Minimal camera pose snapshot used to restore host state after recording. */
@@ -264,6 +268,55 @@ export function buildCameraPathFromViews(
   };
 }
 
+/** One moment of a recorded timeline: the camera pose, plus whatever an overlay draws over it. */
+export interface FlythroughTimelineFrame {
+  readonly pose: SampledCameraPose;
+}
+
+/** Any timeline the recorder can play: a plain camera path, or a storyboard with cards and captions. */
+export interface FlythroughTimeline<F extends FlythroughTimelineFrame = FlythroughTimelineFrame> {
+  /** Length in seconds. */
+  readonly durationSec: number;
+  readonly fps: number;
+  /** Sample the last frame short of the end so a loop joins up seamlessly. */
+  readonly loop?: boolean;
+  /** What shows at `timeSec` (0 … `durationSec`). */
+  sample(timeSec: number): F;
+}
+
+/** Recording options shared by camera paths and storyboards. */
+export interface RecordFlythroughOptions<F extends FlythroughTimelineFrame = FlythroughTimelineFrame> {
+  readonly mode?: "auto" | "video" | "frames";
+  readonly width?: number;
+  readonly height?: number;
+  readonly onProgress?: (p: FlythroughProgress) => void;
+  readonly signal?: AbortSignal;
+  /**
+   * Draws over each rendered frame (captions, title cards). The 3D frame is
+   * copied to a 2D canvas first and the overlay is burned into what is
+   * recorded; the live viewport is left untouched.
+   */
+  readonly drawOverlay?: (ctx: CanvasRenderingContext2D, frame: F, width: number, height: number) => void;
+  /** Audio tracks mixed into the recorded video (a soundtrack). Ignored in `"frames"` mode. */
+  readonly audioTracks?: readonly MediaStreamTrack[];
+  /** Called once, right after recording starts, so a soundtrack can start with the first frame. */
+  readonly onRecordingStart?: () => void;
+}
+
+interface OverlayCanvas extends StreamCapableCanvas {
+  width: number;
+  height: number;
+  getContext(kind: "2d"): CanvasRenderingContext2D | null;
+}
+
+function createOverlayCanvas(width: number, height: number): OverlayCanvas | null {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const canvas = document.createElement("canvas") as unknown as OverlayCanvas;
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return canvas.getContext("2d") ? canvas : null;
+}
+
 /**
  * Record a smooth camera flythrough along `path` using `sampleCameraPath`.
  *
@@ -276,24 +329,39 @@ export function buildCameraPathFromViews(
 export async function recordCameraFlythrough(
   host: FlythroughHost,
   path: CameraPath,
-  opts?: {
-    readonly mode?: "auto" | "video" | "frames";
-    readonly width?: number;
-    readonly height?: number;
-    readonly onProgress?: (p: FlythroughProgress) => void;
-    readonly signal?: AbortSignal;
-  },
+  opts?: RecordFlythroughOptions,
+): Promise<FlythroughResult> {
+  const fps = Math.max(1, Math.round(Number.isFinite(path.fps) && path.fps > 0 ? path.fps : DEFAULT_FPS));
+  const startT = path.keyframes[0]?.timeSec ?? 0;
+  return recordFlythroughTimeline(
+    host,
+    {
+      durationSec: cameraPathDurationSec(path),
+      fps,
+      loop: path.loop,
+      sample: (t) => ({ pose: sampleCameraPath(path, startT + t) }),
+    },
+    opts,
+  );
+}
+
+/**
+ * Record any flythrough timeline: one frame per `1 / fps` second, each frame
+ * posed, rendered, optionally overlaid (`drawOverlay`) and captured as WebM
+ * (with `audioTracks` mixed in) or as ordered PNG frames.
+ */
+export async function recordFlythroughTimeline<F extends FlythroughTimelineFrame>(
+  host: FlythroughHost,
+  timeline: FlythroughTimeline<F>,
+  opts?: RecordFlythroughOptions<F>,
 ): Promise<FlythroughResult> {
   const signal = opts?.signal;
   const onProgress = opts?.onProgress;
   const requestedMode = opts?.mode ?? "auto";
 
-  const fps = Math.max(
-    1,
-    Math.round(Number.isFinite(path.fps) && path.fps > 0 ? path.fps : DEFAULT_FPS),
-  );
-  const durationSec = cameraPathDurationSec(path);
-  const startT = path.keyframes[0]?.timeSec ?? 0;
+  const fps = Math.max(1, Math.round(Number.isFinite(timeline.fps) && timeline.fps > 0 ? timeline.fps : DEFAULT_FPS));
+  const durationSec = Math.max(0, timeline.durationSec);
+  const loop = Boolean(timeline.loop);
   const frameCount = durationSec > 0 ? Math.max(1, Math.round(durationSec * fps)) : 1;
 
   const origSize = host.getSize ? host.getSize() : null;
@@ -305,6 +373,7 @@ export async function recordCameraFlythrough(
   let atmosphereChanged = false;
   let activeStream: MediaStream | null = null;
   let activeRecorder: MediaRecorder | null = null;
+  let firstPose: SampledCameraPose | null = null;
 
   try {
     throwIfAborted(signal);
@@ -322,16 +391,51 @@ export async function recordCameraFlythrough(
       sizeChanged = true;
     }
 
-    const canvas = host.getCanvas() as StreamCapableCanvas | null;
+    const sourceCanvas = host.getCanvas() as (StreamCapableCanvas & { width?: number; height?: number }) | null;
+    const overlayCanvas = opts?.drawOverlay && sourceCanvas
+      ? createOverlayCanvas(sourceCanvas.width ?? opts.width ?? 1280, sourceCanvas.height ?? opts.height ?? 720)
+      : null;
+    const overlayCtx = overlayCanvas?.getContext("2d") ?? null;
+    const canvas: StreamCapableCanvas | null = overlayCanvas ?? sourceCanvas;
+
     const videoCap = requestedMode === "frames"
       ? { supported: false, mimeType: null }
       : canRecordVideo(canvas);
     const resolvedMode: "video" | "frames" = videoCap.supported ? "video" : "frames";
 
+    const renderOne = async (i: number): Promise<F> => {
+      const tSec = sampleTimestampForFrame(0, durationSec, i, frameCount, loop);
+      const frame = timeline.sample(tSec);
+      const pose = frame.pose;
+      firstPose ??= pose;
+      await host.applyCameraPose(pose);
+      cameraChanged = true;
+      if (pose.atmosphere !== undefined && host.applyAtmosphere) {
+        await host.applyAtmosphere(pose.atmosphere);
+        atmosphereChanged = true;
+      }
+      await host.renderFrame();
+      if (overlayCanvas && overlayCtx && sourceCanvas && opts?.drawOverlay) {
+        const w = overlayCanvas.width;
+        const h = overlayCanvas.height;
+        overlayCtx.clearRect(0, 0, w, h);
+        overlayCtx.drawImage(sourceCanvas as unknown as CanvasImageSource, 0, 0, w, h);
+        opts.drawOverlay(overlayCtx, frame, w, h);
+      }
+      return frame;
+    };
+
     if (resolvedMode === "video" && canvas?.captureStream && videoCap.mimeType) {
       const mimeType = videoCap.mimeType;
       const stream = canvas.captureStream(fps);
       activeStream = stream;
+      for (const track of opts?.audioTracks ?? []) {
+        try {
+          stream.addTrack(track);
+        } catch {
+          // A track the stream refuses is left out; the video still records.
+        }
+      }
 
       const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream, { mimeType });
@@ -349,25 +453,15 @@ export async function recordCameraFlythrough(
 
       const frameIntervalMs = Math.max(1, Math.round(1000 / fps));
       recorder.start();
+      opts?.onRecordingStart?.();
 
       for (let i = 0; i < frameCount; i += 1) {
         throwIfAborted(signal);
-        const tSec = sampleTimestampForFrame(startT, durationSec, i, frameCount, path.loop);
-        const pose = sampleCameraPath(path, tSec);
-
-        await host.applyCameraPose(pose);
-        cameraChanged = true;
-
-        if (pose.atmosphere !== undefined && host.applyAtmosphere) {
-          await host.applyAtmosphere(pose.atmosphere);
-          atmosphereChanged = true;
-        }
-
-        await host.renderFrame();
+        const frame = await renderOne(i);
         onProgress?.({
           frameIndex: i,
           frameCount,
-          timeSec: pose.timeSec,
+          timeSec: frame.pose.timeSec,
           fraction: (i + 1) / frameCount,
           mode: "video",
         });
@@ -389,6 +483,8 @@ export async function recordCameraFlythrough(
         frameCount,
         durationSec,
         fps,
+        overlayBurnedIn: Boolean(overlayCanvas),
+        audioTrackCount: stream.getAudioTracks().length,
       };
     }
 
@@ -397,18 +493,7 @@ export async function recordCameraFlythrough(
 
     for (let i = 0; i < frameCount; i += 1) {
       throwIfAborted(signal);
-      const tSec = sampleTimestampForFrame(startT, durationSec, i, frameCount, path.loop);
-      const pose = sampleCameraPath(path, tSec);
-
-      await host.applyCameraPose(pose);
-      cameraChanged = true;
-
-      if (pose.atmosphere !== undefined && host.applyAtmosphere) {
-        await host.applyAtmosphere(pose.atmosphere);
-        atmosphereChanged = true;
-      }
-
-      await host.renderFrame();
+      const frame = await renderOne(i);
 
       const dataUrl =
         canvas && typeof canvas.toDataURL === "function"
@@ -416,14 +501,14 @@ export async function recordCameraFlythrough(
           : "";
       frames.push({
         index: i,
-        timeSec: pose.timeSec,
+        timeSec: frame.pose.timeSec,
         dataUrl,
       });
 
       onProgress?.({
         frameIndex: i,
         frameCount,
-        timeSec: pose.timeSec,
+        timeSec: frame.pose.timeSec,
         fraction: (i + 1) / frameCount,
         mode: "frames",
       });
@@ -435,6 +520,8 @@ export async function recordCameraFlythrough(
       frameCount,
       durationSec,
       fps,
+      overlayBurnedIn: Boolean(overlayCanvas),
+      audioTrackCount: 0,
     };
   } finally {
     if (activeRecorder && activeRecorder.state !== "inactive") {
@@ -458,7 +545,7 @@ export async function recordCameraFlythrough(
     }
     if (cameraChanged && origCameraPose) {
       await host.applyCameraPose({
-        timeSec: startT,
+        timeSec: (firstPose as SampledCameraPose | null)?.timeSec ?? 0,
         eyeMm: origCameraPose.eyeMm,
         targetMm: origCameraPose.targetMm,
         fovDeg: origCameraPose.fovDeg ?? DEFAULT_FOV_DEG,
