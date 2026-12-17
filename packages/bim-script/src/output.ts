@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_EDIT_BATCH_STEPS, SHEET_SETS_NOT_BUILT, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, partTypeDefinitionSchema, type EditBatchCommand, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, SHEET_SETS_NOT_BUILT, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 
 /**
@@ -31,6 +31,7 @@ export interface ScriptRenderRequest {
   readonly label: string;
   /** Optional crop region in paper millimetres from the top-left corner. */
   readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  readonly markupCrop?: { readonly ids: readonly string[]; readonly padMm: number };
   /** Draw sheet review markups on top of the sheet (default true for sheet renders). */
   readonly includeMarkups?: boolean;
   /** Include resolved review markups when `includeMarkups` is true (default false). */
@@ -75,6 +76,8 @@ export const MAX_SCRIPT_REPORTS = 50;
 export const MAX_SCRIPT_REPORT_BYTES = 16 * 1024;
 /** At most this many rendered images requested per run. */
 export const MAX_SCRIPT_RENDERS = 6;
+/** Bound optional framing hints to the same number of IDs as a script selection. */
+export const MAX_MARKUP_CROP_IDS = 5000;
 /** At most this many file exports requested per run. */
 export const MAX_SCRIPT_EXPORTS = 6;
 /** At most this many host-executed external simulation / analysis requests in one script output. */
@@ -177,6 +180,10 @@ const renderRequestSchema = z
     targetId: z.string().min(1).max(200),
     label: z.string().trim().min(1).max(160),
     regionMm: z.object({ min: ptSchema, max: ptSchema }).strict().optional(),
+    markupCrop: z.object({
+      ids: z.array(z.string().min(1).max(200)).min(1).max(MAX_MARKUP_CROP_IDS),
+      padMm: z.number().finite().min(5),
+    }).strict().optional(),
     includeMarkups: z.boolean().optional(),
     includeResolvedMarkups: z.boolean().optional(),
     monochromeSheet: z.boolean().optional(),
@@ -210,10 +217,8 @@ const exportRequestSchema = z
   .strict();
 const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).optional();
 
-const decisionImpactSchema = z
+const impactFields = z
   .object({
-    id: z.string().min(1).max(200),
-    kind: z.enum(["determination", "rule", "requirement_state"]),
     subjectId: z.string().min(1).max(200),
     key: z.string().min(1).max(200),
     title: z.string().min(1).max(160),
@@ -223,6 +228,16 @@ const decisionImpactSchema = z
     supersededBy: z.string().min(1).max(200).optional(),
   })
   .strict();
+
+// A local rule key fits the 200-character limit but its stored id adds "rule:".
+// Only that exact derived id can exceed the normal decision id limit.
+const decisionId = z.string().min(1).max(200);
+const decisionImpactSchema = z.discriminatedUnion("kind", [
+  impactFields.extend({ kind: z.enum(["determination", "requirement_state"]), id: decisionId }),
+  impactFields.extend({ kind: z.literal("rule"), id: z.string().min(1).max(200 + localRuleElementId("").length) }),
+]).refine((d) => d.id.length <= 200 || d.id === localRuleElementId(d.key), {
+  path: ["id"], message: "A rule id longer than 200 characters must be the stored id of its rule key.",
+});
 
 const detailImpactSchema = z
   .object({
