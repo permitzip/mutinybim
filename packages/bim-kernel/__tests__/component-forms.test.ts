@@ -101,7 +101,7 @@ describe("kernel.component_form: parametric detail components", () => {
       expect(componentOptionProblems("acme.tile_row", FORM, { tiles: 2.5 })[0]).toContain("whole number");
       expect(componentOptionProblems("acme.tile_row", FORM, { edge: "fancy" })[0]).toContain("one of plain, bold");
       // The allowed range prints in the model's display units: millimetres on a metric model, feet and inches otherwise.
-      expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 }, "metric")[0]).toContain("a length from 5 mm to 50 mm");
+      expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 }, "metric")[0]).toContain("1 mm; give a length from 5 mm to 50 mm");
       expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 }, "imperial")[0]).not.toMatch(/\d mm/);
       expect(componentOptionProblems("acme.tile_row", FORM, { caption: "much too long" })[0]).toContain("at most 8 characters");
       expect(componentOptionProblems("acme.tile_row", FORM, { marked: "yes" })[0]).toContain("true or false");

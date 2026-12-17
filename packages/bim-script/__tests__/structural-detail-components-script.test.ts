@@ -46,8 +46,8 @@ function applyOutput(base: ModelState, output: Awaited<ReturnType<typeof runScri
   return cur;
 }
 
-const run = (body: Parameters<typeof defineScript>[0]["run"]) =>
-  runScript(defineScript({ kind: "layout", reads: {}, parameters: {}, run: body }), { slice: sliceModel(emptyModel(), {}, [], FEATURES), values: {}, scriptHash: "structural-components" });
+const run = (body: Parameters<typeof defineScript>[0]["run"], model = emptyModel()) =>
+  runScript(defineScript({ kind: "layout", reads: {}, parameters: {}, run: body }), { slice: sliceModel(model, {}, [], FEATURES), values: {}, scriptHash: "structural-components" });
 
 describe("structural detail components in the script kit", () => {
   it("catalog lists every structural component with its options (lengths in inches)", async () => {
@@ -74,6 +74,17 @@ describe("structural detail components in the script kit", () => {
     expect((model.elements.hss as DrawingItem).component?.options).toEqual({ wall: 9.525 });
     expect((model.elements.hook as DrawingItem).component?.options).toEqual({ bar: "#6", hook: "180" });
     expect((model.elements.embed as DrawingItem).component?.options).toEqual({ studs: 3 });
+  });
+
+  it.each([
+    ["metric", "1 mm; give a length from 4 mm to 25 mm"],
+    ["imperial", '0.039"; give a length from 0\'-0 1/8" to 0\'-1"'],
+  ] as const)("uses the model's %s units for length refusals before staging", async (unitSystem, message) => {
+    const model = emptyModel();
+    await expect(run((ctx) => {
+      const view = drafting.view(ctx, { name: "Thickness", scale: 8 });
+      drafting.component(ctx, { view, symbol: "structural.hss_section", at: { x: units.in(0), y: units.in(0) }, options: { wall: units.mm(1) } });
+    }, { ...model, settings: { ...model.settings, unitSystem } })).rejects.toThrow(message);
   });
 
   it("refuses bad options in plain words before anything is staged", async () => {

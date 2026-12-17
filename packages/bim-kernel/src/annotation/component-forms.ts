@@ -1,4 +1,4 @@
-import { DEFAULT_UNIT_SYSTEM, lengthText, type UnitSystem } from "../display-units";
+import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { ComponentPlacement, Symbol2D, SymbolPrim } from "./detailing";
@@ -94,6 +94,10 @@ export function componentFormOf(symbolId: string): ComponentFormDef | null {
   return formIndex().get(symbolId) ?? null;
 }
 
+function describeValue(def: ComponentOptionDef, value: ComponentOptionValue | undefined, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
+  if (def.kind === "length" && typeof value === "number" && Number.isFinite(value)) return fineLengthText(value, units);
+  return JSON.stringify(value);
+}
 
 function describeAllowed(def: ComponentOptionDef, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   switch (def.kind) {
@@ -143,7 +147,7 @@ export function componentOptionProblems(symbolId: string, form: ComponentFormDef
       problems.push(`Detail component "${symbolId}" has no option "${name}". Its options: ${form.options.map((d) => d.name).join(", ") || "none"}.`);
       continue;
     }
-    if (value === undefined || !valueFits(def, value)) problems.push(`Option "${name}" (${def.label}) of "${symbolId}" can't be ${JSON.stringify(value)}; give ${describeAllowed(def, units)}.`);
+    if (value === undefined || !valueFits(def, value)) problems.push(`Option "${name}" (${def.label}) of "${symbolId}" can't be ${describeValue(def, value, units)}; give ${describeAllowed(def, units)}.`);
   }
   return problems;
 }
@@ -219,7 +223,7 @@ export function componentFormRowProblems(rows: readonly ComponentFormDef[]): str
       if (def.kind === "choice" && def.values.length === 0) out.push(`component form ${row.id}: choice "${def.name}" lists no values`);
       if (def.kind === "count" && !(Number.isInteger(def.min) && Number.isInteger(def.max) && def.min <= def.max)) out.push(`component form ${row.id}: count "${def.name}" needs whole min ≤ max`);
       if (def.kind === "length" && !(def.minMm > 0 && def.minMm <= def.maxMm)) out.push(`component form ${row.id}: length "${def.name}" needs 0 < minMm ≤ maxMm`);
-      if (!valueFits(def, def.default)) out.push(`component form ${row.id}: option "${def.name}" default ${JSON.stringify(def.default)} is not ${describeAllowed(def)}`);
+      if (!valueFits(def, def.default)) out.push(`component form ${row.id}: option "${def.name}" default ${describeValue(def, def.default)} is not ${describeAllowed(def)}`);
     }
   }
   return out;
