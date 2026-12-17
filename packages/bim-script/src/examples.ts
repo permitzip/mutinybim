@@ -404,7 +404,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "export-3d-object",
-    title: "Export 3D",
+    // Spelled as its name, so the reference index lists the name alone and keeps its size budget.
+    title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
     topics: ["export", "export 3d", "3d export", "exportmodel", "3d", "glb", "gltf", "obj", "stl", "sketchup", "blender", "rhino", "cad", "mesh", "part"],
   },
@@ -467,6 +468,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check clashes near new pipes",
     builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
     topics: ["clash", "clashes", "ids", "near", "scope", "new work", "pipe", "coordination", "clash report"],
+  },
+  {
+    name: "parking-ramp",
+    title: "Parking ramp",
+    builds: "Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.",
+    topics: ["ramp", "parking ramp", "parking garage", "sloped beam", "sloped floor", "slope", "double tee", "precast", "topping", "spandrel", "start offset", "end offset", "structure"],
   },
   {
     name: "stair-arrival",
