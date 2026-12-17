@@ -50,9 +50,7 @@ const type = (familyName: string, category: string, connectors: unknown[], z = 0
   geometry: [{ kind: "box", center: [0, 0, z], size: [500, 500, 500] }], symbol: [{ kind: "rect", center: [0, 0], size: [500, 500] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" },
 });
 
-/** An air handler with its supply on top (20" up), a duct riser to 10'-0", a level run east and a register at its end. */
-function model(): ModelState {
-  const system = { id: "sa", kind: "supply_air", name: "Supply" } as const;
+function supplyParts(): ModelState {
   return apply({ modelId: "move-height", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     {
@@ -64,6 +62,13 @@ function model(): ModelState {
     },
     { type: "place_part", partId: "ahu", typeId: "t.ahu", levelId: "L1", position: { x: 0, y: 0 }, mark: "AH" },
     { type: "place_part", partId: "reg", typeId: "t.reg", levelId: "L1", position: { x: ft(12), y: 0 }, offsetMm: ft(10), mark: "R" },
+  ] as Command[]);
+}
+
+/** An air handler with its supply on top (20" up), a duct riser to 10'-0", a level run east and a register at its end. */
+function model(): ModelState {
+  const system = { id: "sa", kind: "supply_air", name: "Supply" } as const;
+  return apply(supplyParts(), [
     {
       type: "route_run", idPrefix: "sa", levelId: "L1", domain: "duct", size: { shape: "rect", width: 10 * IN, height: 8 * IN }, system, elevationMm: ft(10), points: [],
       from: { kind: "part", partId: "ahu", connectorId: "supply" }, to: { kind: "part", partId: "reg", connectorId: "neck" },
@@ -103,6 +108,36 @@ describe("move_elements up or down with runs (#1377)", () => {
     const r = refusal(before, { type: "move_elements", ids: [...set.elementIds], delta: { x: 0, y: 0 }, dzMm: -(riser.end.z - riser.start.z - 10) });
     expect(r.message).toMatch(/^That would (shrink|leave) the .* \(sa-s1\)/);
     expect(r.ids).toEqual(["sa-s1"]);
+  });
+
+  it("refuses a riser reversed between two parts even at the original length or longer", () => {
+    // A plenum instead of an elbow: neither end has a fitting to catch a fold-back.
+    const system = { id: "sa", kind: "supply_air", name: "Supply" } as const;
+    const route = { type: "route_run", levelId: "L1", domain: "duct", size: { shape: "rect", width: 10 * IN, height: 8 * IN }, system, points: [] };
+    const m = apply(supplyParts(), [
+      {
+        type: "save_part_types",
+        types: [{ typeId: "t.box", definition: type("Plenum", "duct_accessory", [duct("bottom", [0, 0, -250], [0, 0, -1]), duct("east", [250, 0, 0], [1, 0, 0])]) }],
+      },
+      { type: "place_part", partId: "box", typeId: "t.box", levelId: "L1", position: { x: 0, y: 0 }, offsetMm: ft(10) },
+      {
+        ...route, idPrefix: "rise", elevationMm: ft(10) - 250,
+        from: { kind: "part", partId: "ahu", connectorId: "supply" }, to: { kind: "part", partId: "box", connectorId: "bottom" },
+      },
+      {
+        ...route, idPrefix: "east", elevationMm: ft(10),
+        from: { kind: "part", partId: "box", connectorId: "east" }, to: { kind: "part", partId: "reg", connectorId: "neck" },
+      },
+    ] as Command[]);
+    const riser = seg(m, "rise-s1");
+    const height = riser.end.z - riser.start.z;
+    const move = (dzMm: number): Command => ({ type: "move_elements", ids: ["box", "east-s1", "reg"], delta: { x: 0, y: 0 }, dzMm });
+    expect(seg(apply(m, [move(-259)]), "rise-s1").end.z).toBeCloseTo(riser.end.z - 259);
+    for (const factor of [2, 3]) {
+      const r = refusal(m, move(-factor * height));
+      expect(r.ids).toEqual(["rise-s1"]);
+      expect(r.message).toContain("(rise-s1) back past its other end");
+    }
   });
 
   it("still refuses: up or down and across in one move; the riser moved whole with the air handler left behind", () => {

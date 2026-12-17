@@ -25,10 +25,13 @@ export function refuseShrunkPieces(model: ModelState, working: Readonly<Record<s
     const before = model.elements[id];
     if (seg?.kind !== "run_segment" || before?.kind !== "run_segment") continue;
     const wasLength = len3(sub3(before.end, before.start));
-    const length = len3(sub3(seg.end, seg.start));
-    if (length >= wasLength - 1e-6) continue;
+    const span = sub3(seg.end, seg.start);
+    const length = len3(span);
+    // A move past the fixed end by a full span or more can look unchanged or longer.
+    const folded = dot3(span, segmentAxis(before)) <= tol;
+    if (!folded && length >= wasLength - 1e-6) continue;
     const name = `${runLabel(working, seg)} (${seg.id})`;
-    if (dot3(sub3(seg.end, seg.start), segmentAxis(before)) <= tol) {
+    if (folded) {
       refuse("unsupported_geometry", `That would pull the ${name} back past its other end; move it less`, [seg.id]);
     }
     const minimum = shortestStraightMm(model.settings, seg.size);
