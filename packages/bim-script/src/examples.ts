@@ -630,6 +630,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "floor", "slab", "wall base", "junctions", "surface binding", "coordination", "clearance", "offset"],
   },
   {
+    name: "insulation-fit",
+    title: "Roof insulation fit and penetration",
+    builds: "Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.",
+    fixture: "showcase",
+    topics: ["insulation fit example", "roof insulation example", "insulation", "lining", "air gap", "penetration"],
+  },
+  {
     name: "wall-top-slab-clearance",
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",

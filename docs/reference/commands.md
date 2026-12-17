@@ -498,9 +498,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## copy_to_levels
 
 - ids: string[]
-- targets: { levelId: string; token?: string; idMap?: object }[]
+- targets: { levelId: string; token?: string; idMap?: object; linkTo?: object }[]
 - fromToken?: string
 - marks?: "clear"|"renumber"
+- rejoin?: "coincident"
 
 ## create_3d_view
 

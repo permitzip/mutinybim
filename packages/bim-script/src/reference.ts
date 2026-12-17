@@ -2867,20 +2867,31 @@ export type PlanSymbolPrimitive = Exclude<SymbolPrimitive, { kind: "rect" | "pol
 export type CeilingGridSpec =
   | { readonly preset: "2x4" | "2x2"; readonly origin?: PlanPoint; readonly rotationDeg?: number }
   | { readonly preset?: undefined; readonly spacingX: Measure; readonly spacingY: Measure; readonly origin?: PlanPoint; readonly rotationDeg?: number };
-export interface CopyTargetSpec { readonly level: string; readonly token?: string; readonly idMap?: Readonly<Record<string, string>> }
+export type CopyLinkTarget = string | { readonly id: string };
+export interface CopyTargetSpec {
+  readonly level: string; readonly token?: string; readonly idMap?: Readonly<Record<string, string>>;
+  /** Outside links to rejoin on this level: source-level element id → the element already here whose same-named connector takes the copy's port. Refused in words when not coincident, facing another way or incompatible. */
+  readonly linkTo?: Readonly<Record<string, CopyLinkTarget>>;
+}
 export interface CopyToLevelsSpec {
   readonly ids?: readonly string[]; readonly prefixes?: readonly string[]; readonly levels: readonly (string | CopyTargetSpec)[];
   readonly fromToken?: string; readonly marks?: "clear" | "renumber";
+  /** "coincident": join each open copied port to the one compatible, unjoined part connector at the same place on its level. Include "part" in reads.kinds. */
+  readonly rejoin?: "coincident";
 }
-export interface CopyOpenEnd { readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string } }
+export interface CopyOpenEnd { readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string }; readonly note?: string }
+export interface CopyRejoined {
+  readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string };
+  readonly to: { readonly elementId: string; readonly port: string }; readonly by: "linkTo" | "coincident";
+}
 export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
 export interface LevelCopyResult {
   readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
-  readonly openEnds: readonly CopyOpenEnd[]; readonly detached: readonly CopyDetached[];
+  readonly openEnds: readonly CopyOpenEnd[]; readonly rejoined: readonly CopyRejoined[]; readonly detached: readonly CopyDetached[];
 }
 export interface CopyToLevelsResult {
   readonly sourceLevel: string; readonly sourceLevelName: string; readonly copies: readonly LevelCopyResult[];
-  readonly copied: number; readonly openEnds: number;
+  readonly copied: number; readonly openEnds: number; readonly rejoined: number;
 }
 export interface SiteLocationSpec {
   readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevation?: Measure;
@@ -2989,6 +3000,50 @@ export type FloorFinishCoverage =
       readonly uncoveredArea: Measure;
       readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
     };
+export interface InsulationPenetrationSpec {
+  readonly insulationId: string;
+  readonly counterpartId: string;
+  /** Minimum solid overlap to flag. Defaults to 1 mm. */
+  readonly tolerance?: Measure;
+}
+
+export interface InsulationPenetrationResult {
+  readonly insulationId: string;
+  readonly counterpartId: string;
+  readonly status: "clear" | "collision" | "not_verified";
+  readonly penetrationMm?: number;
+  readonly toleranceMm?: number;
+  readonly reason?: string;
+}
+
+export interface InsulationFitSpec {
+  readonly insulationId: string;
+  readonly liningId: string;
+  /** Convex patch in plan on the named insulation face, corners in order. */
+  readonly interface: {
+    readonly face: "underside" | "top";
+    readonly outline: readonly PlanPoint[];
+  };
+  /** Zero requests contact. Omission never implies contact. */
+  readonly expectedGap?: Measure;
+  readonly tolerance: Measure;
+}
+
+export interface InsulationFitResult {
+  readonly fullCoverage?: boolean;
+  readonly interfaceAreaM2?: number;
+  readonly coveredAreaM2?: number;
+  readonly coverage?: number;
+  readonly minGapMm?: number;
+  readonly maxGapMm?: number;
+  readonly insulationId: string;
+  readonly liningId: string;
+  readonly status: "fit" | "mismatch" | "not_verified";
+  readonly expectedGapMm?: number;
+  readonly toleranceMm?: number;
+  readonly reason?: string;
+}
+
 export interface StairArrivalCheck {
   readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
   readonly stairId: string;
