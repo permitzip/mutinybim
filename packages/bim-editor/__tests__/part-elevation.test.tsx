@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { localBounds, partDefinition, resolveGeometry, type PartPrimitive, type PartTypeDefinition as Definition } from '@permitzip/bim-kernel'
+import { localBounds, partDefinition, resolveConnectors, resolveGeometry, type PartPrimitive, type PartTypeDefinition as Definition } from '@permitzip/bim-kernel'
 import { PartElevation } from '../src/editor/parts-list/PartElevation'
 import { resizeCatalog, shifted } from '../src/editor/parts-list/catalog-resize'
 import { snapCatalogAxis } from '../src/editor/parts-list/catalog-snap'
@@ -71,8 +71,8 @@ function draw(def: Definition, view: 'plan' | 'front' | 'side' = 'plan') {
 }
 
 // Mouse events with pointer names also exercise browsers without PointerEvent in the test environment.
-function point(id: string, type: string, x: number, y: number, altKey = false) {
-  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, altKey })
+function point(id: string, type: string, x: number, y: number, altKey = false, shiftKey = false) {
+  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, altKey, shiftKey })
   Object.defineProperty(event, 'pointerId', { value: 1 })
   fireEvent(screen.getByTestId(id), event)
 }
@@ -142,4 +142,82 @@ test('the side grips open precise entry from the mouse or keyboard without touch
   fireEvent.keyDown(screen.getByRole('button', { name: 'Resize top edge' }), { key: 'Enter' })
   expect(dimension.mock.calls).toEqual([[1], [2]])
   expect(update).not.toHaveBeenCalled()
+})
+
+function portFixture(): Definition {
+  return {
+    ...part(box), connectors: [{
+      id: 'inlet', label: 'Air inlet', domain: 'duct', systemKind: 'supply_air', shape: 'round', diameter: 20,
+      direction: [0, 0, 1], position: [{ param: 'span', scale: 0.2 }, 0, { param: 'span', scale: 0.5 }],
+    }, {
+      id: 'outlet', label: 'Air outlet', domain: 'duct', systemKind: 'return_air', shape: 'round', diameter: 20,
+      direction: [0, 0, -1], position: [20, 0, -50],
+    }],
+  }
+}
+
+function drawPort(view: 'plan' | 'front' | 'side' = 'plan') {
+  const def = portFixture()
+  const update = jest.fn((_patch: Partial<Definition>) => {})
+  render(<PartElevation def={def} view={view} selection={{ kind: 'port', index: 0 }}
+    onSelect={jest.fn()} onAdd={jest.fn()} update={update} snapMm={10} />)
+  return { update, def, port: screen.getByTestId('port-0') }
+}
+
+test('projected ports at the same point have distinct targets, hover labels and precise keyed moves', () => {
+  const { update, def, port } = drawPort()
+  const outlet = screen.getByTestId('port-1')
+  expect(outlet.getAttribute('transform')).not.toBe(port.getAttribute('transform'))
+  expect(screen.getByText('Air inlet')).toBeInTheDocument()
+  fireEvent.pointerOver(outlet)
+  expect(screen.getByText('Air outlet')).toBeInTheDocument()
+  fireEvent.keyDown(port, { key: 'ArrowRight', altKey: true })
+  const result = { ...def, ...update.mock.calls[0]![0] }
+  expect(result.connectors[0]!.position[0]).toEqual({ param: 'span', scale: 0.2, add: 0.1 })
+  expect(resolveConnectors(result)[0]!.position).toEqual([20.1, 0, 50])
+  expect(result.connectors[1]).toBe(def.connectors[1])
+})
+
+test.each([['plan', 0], ['front', 1], ['side', 0]] as const)('precise %s port offsets preserve the hidden coordinate and other links', (view, leftAxis) => {
+  const { update, def } = drawPort(view)
+  fireEvent.click(screen.getByRole('button', { name: /Distance from left edge/ }))
+  const input = screen.getByRole('spinbutton', { name: 'Distance in millimetres' })
+  fireEvent.change(input, { target: { value: '65.25' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(update).toHaveBeenCalledTimes(1)
+  const result = { ...def, ...update.mock.calls[0]![0] }
+  expect(resolveConnectors(result)[0]!.position).toEqual(leftAxis === 0 ? [15.25, 0, 50] : [20, 15.25, 50])
+  expect(result.connectors[0]!.position[2]).toEqual({ param: 'span', scale: 0.5 })
+  fireEvent.click(screen.getByRole('button', { name: /Distance from bottom edge/ }))
+  fireEvent.keyDown(screen.getByRole('spinbutton'), { key: 'Escape' })
+  expect(screen.queryByRole('spinbutton')).toBeNull()
+  expect(update).toHaveBeenCalledTimes(1)
+})
+
+test('Shift drag locks a port to one axis, displaying a guide before saving a single edit', () => {
+  const { update, def } = drawPort()
+  point('port-0', 'pointerdown', 100, 100)
+  point('part-elevation', 'pointermove', 39, 89, false, true)
+  expect(screen.getByTestId('snap-x')).toBeInTheDocument()
+  expect(screen.queryByTestId('snap-y')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Distance from left edge, 50 mm' })).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+  point('part-elevation', 'pointerup', 39, 89, false, true)
+  expect(update).toHaveBeenCalledTimes(1)
+  expect(resolveConnectors({ ...def, ...update.mock.calls[0]![0] })[0]!.position).toEqual([0, 0, 50])
+})
+
+test('moving the shape previews both clearly attached ports and commits them with its geometry', () => {
+  const def = portFixture()
+  const { update } = draw(def)
+  const marker = screen.getByTestId('port-0')
+  const before = marker.getAttribute('transform')
+  point('solid-0', 'pointerdown', 100, 100)
+  point('part-elevation', 'pointermove', 131, 100)
+  expect(marker.getAttribute('transform')).not.toBe(before)
+  expect(update).not.toHaveBeenCalled()
+  point('part-elevation', 'pointerup', 131, 100)
+  const result = { ...def, ...update.mock.calls[0]![0] }
+  expect(result.geometry[0]).toMatchObject({ center: [10, 0, 0] })
+  expect(resolveConnectors(result).map(c => c.position)).toEqual([[30, 0, 50], [30, 0, -50]])
 })

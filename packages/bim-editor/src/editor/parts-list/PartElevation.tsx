@@ -6,6 +6,8 @@ import {
   type Dim, type PartTypeDefinition as Definition,
 } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
+import { Input } from '../../ui/input'
+import { moveSolid } from './transform-solid'
 import { measure } from './catalog-dimensions'
 import { resizeCatalog, shifted } from './catalog-resize'
 import { snapCatalogAxis } from './catalog-snap'
@@ -40,17 +42,18 @@ function translate(point: [Dim, Dim, Dim], delta: Position): [Dim, Dim, Dim] {
   return [shifted(point[0], delta[0]), shifted(point[1], delta[1]), shifted(point[2], delta[2])]
 }
 
+function movePort(def: Definition, index: number, delta: Position): Patch {
+  const connectors = def.connectors.slice()
+  const c = connectors[index]!
+  connectors[index] = { ...c, position: translate(c.position, delta) }
+  return { connectors }
+}
+
 function change(def: Definition, gesture: Gesture, delta: Position): Patch {
   const { target, handle, view } = gesture
   const { index } = target
-  if (target.kind === 'port') {
-    const connectors = def.connectors.slice()
-    const c = connectors[index]!
-    connectors[index] = { ...c, position: translate(c.position, delta) }
-    return { connectors }
-  }
-  const geometry = def.geometry.slice()
-  const g = geometry[index]!
+  if (target.kind === 'port') return movePort(def, index, delta)
+  const g = def.geometry[index]!
   if (handle) {
     const [u, v, depth] = axes[view]
     const [horizontal, vertical] = handle
@@ -78,15 +81,88 @@ function change(def: Definition, gesture: Gesture, delta: Position): Patch {
     const second = resizeCatalog({ ...def, ...first }, index, v, vertical, delta[v] * vertical)
     return { ...first, ...second }
   }
-  if (g.kind === 'extrusion') {
-    geometry[index] = {
-      ...g, z: shifted(g.z, delta[2]),
-      profile: g.profile.map(([x, y]) => [shifted(x, delta[0]), shifted(y, delta[1])]),
+  return moveSolid(def, index, delta)
+}
+
+type Dot = { x: number; y: number }
+
+// Opposite surfaces often have ports with identical projected positions.
+// Keep each hit target separate, with a leader to its exact model position.
+function portTargets(points: Dot[], width: number, height: number) {
+  const placed: Dot[] = []
+  for (const point of points) {
+    let next = point
+    const clear = (p: Dot) => placed.every(d => Math.hypot(d.x - p.x, d.y - p.y) >= 28)
+    if (!clear(point)) {
+      for (let i = 0; i < 48; i++) {
+        const r = 31 * (1 + Math.floor(i / 8))
+        const angle = i * Math.PI / 4
+        const p = { x: point.x + r * Math.cos(angle), y: point.y + r * Math.sin(angle) }
+        if (p.x < 15 || p.y < 15 || p.x > width - 15 || p.y > height - 15 || !clear(p)) continue
+        next = p
+        break
+      }
     }
-  } else {
-    geometry[index] = { ...g, center: translate(g.center, delta) }
+    placed.push(next)
   }
-  return { geometry }
+  return placed
+}
+
+type OffsetLines = { left: number; bottom: number; top: number; lx: number; ty: number; px: number; py: number }
+function PortGuides({ left, bottom, top, lx, ty, px, py }: OffsetLines) {
+  return (
+    <g pointerEvents="none" fill="none" stroke="var(--mutiny-selection)" strokeWidth={1.5}>
+      <path d={`M${left} ${ty - 6}V${top} M${px} ${ty - 6}V${py}H${lx - 6} M${lx - 6} ${bottom}H${left}`} strokeDasharray="4 3" />
+      <path d={`M${left} ${ty}H${px} M${lx} ${py}V${bottom}`} />
+    </g>
+  )
+}
+
+function PortOffsets({ width, height, left, bottom, top, lx, ty, px, py, du, dv, apply }: OffsetLines & {
+  width: number; height: number; du: number; dv: number
+  apply: (fromLeft: boolean, mm: number) => void
+}) {
+  const [edit, setEdit] = useState<'left' | 'bottom' | null>(null)
+  const marker = (fromLeft: boolean) => {
+    const label = fromLeft ? 'Left' : 'Bottom'
+    const value = round(fromLeft ? du : dv)
+    const cx = fromLeft ? Math.min(width - 64, Math.max(left + 24, (left + px) / 2, 64)) : lx
+    const cy = fromLeft ? ty : Math.min(height - 64, Math.max(top + 40, (bottom + py) / 2, 64))
+    return <g transform={`translate(${cx} ${cy}) rotate(${fromLeft ? 0 : -90})`}>
+      <foreignObject x={-61} y={-13} width={122} height={26}>
+        <Button size="xs" variant="outline" type="button" className="h-full w-full cursor-pointer gap-1.5 border-(--mutiny-selection) bg-(--mutiny-panel) px-0 tabular-nums"
+          aria-label={'Distance from ' + label.toLowerCase() + ' edge, ' + value + ' mm'}
+          title={'Edit distance from the ' + label.toLowerCase() + ' edge'}
+          onClick={() => setEdit(fromLeft ? 'left' : 'bottom')}>
+          <span className="text-muted-foreground">{label}</span>{value} mm
+        </Button>
+      </foreignObject>
+    </g>
+  }
+  return <>
+    {marker(true)}
+    {marker(false)}
+    {edit && <foreignObject x={Math.max(0, width / 2 - 130)} y={Math.max(4, height / 2 - 42)} width={Math.min(260, width)} height={92}>
+      <form key={edit} className="space-y-1.5 rounded-lg border bg-background p-3 text-xs shadow-md" onSubmit={e => {
+        e.preventDefault()
+        const value = Number(new FormData(e.currentTarget).get('mm'))
+        if (!Number.isFinite(value)) return
+        apply(edit === 'left', value)
+        setEdit(null)
+      }} onKeyDown={e => {
+        e.stopPropagation()
+        if (e.key === 'Escape') setEdit(null)
+      }}>
+        <strong>Distance from {edit} edge (mm)</strong>
+        <div className="flex items-center gap-1">
+          <Input type="number" step="any" name="mm" autoFocus required aria-label="Distance in millimetres"
+            defaultValue={round(edit === 'left' ? du : dv)} onFocus={e => e.currentTarget.select()} />
+          <Button size="sm" type="submit">Apply</Button>
+          <Button size="sm" variant="ghost" type="button" onClick={() => setEdit(null)}>Cancel</Button>
+        </div>
+      </form>
+    </foreignObject>}
+  </>
 }
 
 function resolve(def: Definition) {
@@ -118,6 +194,7 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
   const [size, setSize] = useState({ width: 640, height: 440 })
   const [gesture, setGesture] = useState<Gesture | null>(null)
   const [preview, setPreview] = useState<Motion>(still)
+  const [hotPort, setHotPort] = useState<number | null>(null)
   const [hover, setHover] = useState<Motion | null>(null)
   const { delta } = preview
   const [camera, setCamera] = useState<{ view: Props['view']; u: number; v: number; w: number; h: number } | null>(null)
@@ -158,6 +235,10 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
   const selectedPort = selection?.kind === 'port' ? picture.ports[selection.index] : null
   const dim = selected ?? picture
   const left = x(dim.min[u]), right = x(dim.max[u]), top = y(dim.max[v]), bottom = y(dim.min[v])
+  const offsets = selectedPort && {
+    left, bottom, top, lx: Math.max(16, left - 36), ty: Math.max(16, top - 36),
+    px: x(selectedPort.position[u]), py: y(selectedPort.position[v]),
+  }
   const step = 10 ** Math.floor(Math.log10(44 / scale))
   const spacing = snapMm ?? (step * scale < 12 ? step * 5 : step)
   // Keep the dot pattern legible when a small snap interval is selected.
@@ -169,6 +250,8 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
     e.preventDefault()
     e.stopPropagation()
     svg.current?.setPointerCapture?.(e.pointerId)
+    setHotPort(null)
+    if (target.kind === 'port') (e.currentTarget as SVGGElement).focus({ preventScroll: true })
     setGesture({ target, x: e.clientX, y: e.clientY, id: e.pointerId, start: def, handle, view })
     setPreview(still)
     onSelect(target.kind, target.index)
@@ -188,7 +271,12 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
   }
   function motion(e: PointerEvent, g: Gesture) {
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 3) return still
-    return adjusted((e.clientX - g.x) / scale, (g.y - e.clientY) / scale, e.altKey, g)
+    let dx = (e.clientX - g.x) / scale, dy = (g.y - e.clientY) / scale
+    if (g.target.kind === 'port' && e.shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0
+      else dx = 0
+    }
+    return adjusted(dx, dy, e.altKey, g)
   }
   const location = (e: React.DragEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -201,6 +289,18 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
   const line = 'var(--mutiny-text)', accent = 'var(--mutiny-selection)', panel = 'var(--mutiny-panel)'
   const muted = 'var(--mutiny-muted)'
   const label = (i: Axis) => round(dim.max[i] - dim.min[i]) + ' mm'
+  const dots = portTargets(scene.ports.map(p => ({ x: x(p.position[u]), y: y(p.position[v]) })), width, height)
+  const markers = picture.ports.map((p,i) => {
+    const tx = x(p.position[u]), ty = y(p.position[v])
+    const dx = dots[i]!.x - x(scene.ports[i]!.position[u])
+    const dy = dots[i]!.y - y(scene.ports[i]!.position[v])
+    return { tx, ty, x: tx + dx, y: ty + dy, leader: !!(dx || dy) }
+  })
+  const pointed = hotPort != null && !active ? hotPort : selection?.kind === 'port' ? selection.index : null
+  const named = pointed == null ? null : picture.ports[pointed]
+  const dot = pointed == null ? null : markers[pointed]
+  const caption = named?.label || named?.id || ''
+  const captionWidth = Math.min(width - 8, 250, 24 + caption.length * 7)
   const info = hover?.delta ?? selectedPort?.position ?? (active && !active.handle ? delta : null)
   // A constraint may move a different face than the pointer. Only show
   // alignment guides when the preview actually meets their target.
@@ -288,21 +388,9 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
         </g>
       })}
       <g pointerEvents="none">
-        <path d={`M${left} ${top - paddingY - 10}v-15H${right}v15 M${left - paddingX - 10} ${top}h-15V${bottom}h15`} stroke={muted} fill="none" />
+        {!selectedPort && <path d={`M${left} ${top - paddingY - 10}v-15H${right}v15 M${left - paddingX - 10} ${top}h-15V${bottom}h15`} stroke={muted} fill="none" />}
         {selected && <rect x={left} y={top} width={right - left} height={bottom - top} stroke={accent} strokeWidth={2} strokeDasharray="5 3" fill={accent} fillOpacity={0.12} />}
       </g>
-      {picture.ports.map((port, index) => {
-        const px = x(port.position[u]), py = y(port.position[v])
-        const current = selectedPort === port
-        return <g key={port.id} data-testid={'port-' + index} className="cursor-move" transform={`translate(${px} ${py})`}
-          onPointerDown={e => start(e, { kind: 'port', index })}>
-          <title>{port.label} · Drag to move connection</title>
-          <circle r={11} fill="transparent" />
-          <path d={`M0 0L${port.direction[u] * 17} ${-port.direction[v] * 17}`} stroke={line} strokeWidth={2} />
-          <circle r={current ? 8 : 6} stroke={panel} strokeWidth={2} fill={current ? accent : line} />
-          <circle r={2} fill={panel} />
-        </g>
-      })}
       {guides.map(({ axis, at }) => <path key={axis} data-testid={'snap-' + axisName[axis]} pointerEvents="none"
         d={axis === u ? `M${x(at)} 0V${height}` : `M0 ${y(at)}H${width}`} stroke={accent} strokeWidth={1.5} strokeDasharray="5 4" />)}
       {hover && <circle cx={x(hover.delta[u])} cy={y(hover.delta[v])} r={6} pointerEvents="none" stroke={accent} strokeWidth={2} fill={panel} />}
@@ -332,10 +420,61 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd, o
             stroke={accent} fill={active?.handle === handle ? accent : panel} className="hover:fill-(--mutiny-accent-subtle)" />
         </g>
       })}
-      {dimension(u, (left + right) / 2, top - paddingY - 40, false)}
-      {dimension(v, left - paddingX - 40, (top + bottom) / 2, true)}
+      {offsets && <PortGuides {...offsets} />}
+      {markers.map(({ tx, ty, x: px, y: py, leader }, i) => leader &&
+        <path key={i} d={`M${tx} ${ty}L${px} ${py}`} stroke={line} strokeWidth={1.5} pointerEvents="none" />)}
+      {picture.ports.map((port, index) => {
+        const { x: px, y: py } = markers[index]!
+        const current = selectedPort === port
+        const focused = index === pointed
+        return <g key={port.id} data-testid={'port-' + index} className="cursor-grab outline-none focus-visible:[&_circle]:stroke-(--mutiny-selection) active:cursor-grabbing"
+          transform={`translate(${px} ${py})`} tabIndex={0} role="button" aria-pressed={current}
+          aria-label={'Move ' + (port.label || port.id)}
+          onPointerEnter={() => setHotPort(index)} onPointerLeave={() => setHotPort(null)}
+          onFocus={() => setHotPort(index)} onBlur={() => setHotPort(null)}
+          onKeyDown={e => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault()
+              onSelect('port', index)
+            } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+              e.preventDefault()
+              e.stopPropagation()
+              onSelect('port', index)
+              const step = e.altKey ? 0.1 : e.shiftKey ? (spacing || 10) : 1
+              const delta: Position = [0, 0, 0]
+              delta[u] = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0
+              delta[v] = e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0
+              update(movePort(def, index, delta))
+            }
+          }}
+          onPointerDown={e => start(e, { kind: 'port', index })}>
+          <circle r={14} fill="transparent" />
+          <path d={`M0 0L${port.direction[u] * 19} ${-port.direction[v] * 19}`} stroke={line} strokeWidth={2} />
+          {(focused || current) && <circle r={12} fill={panel} stroke={accent} strokeWidth={2} />}
+          <circle r={current || focused ? 8 : 7} stroke={panel} strokeWidth={2} fill={current ? accent : line} />
+          <circle r={2.5} fill={panel} />
+        </g>
+      })}
+      {dot && named && <g pointerEvents="none"
+        transform={`translate(${Math.min(width - captionWidth - 4, Math.max(4, selectedPort ? left - 14 : 0, dot.x - captionWidth / 2))} ${dot.y > Math.max(54, selectedPort ? top + 34 : 0) ? dot.y - 46 : dot.y + 20})`}>
+        <rect width={captionWidth} height={24} rx={5} fill={line} />
+        <text x={captionWidth / 2} y={16} textAnchor="middle" fontSize={12} fill={panel}>{caption.length > 32 ? caption.slice(0, 31) + '…' : caption}</text>
+      </g>}
+      {offsets && selectedPort && selection ? <PortOffsets key={view + selectedPort.id} width={width} height={height}
+        {...offsets}
+        du={selectedPort.position[u] - dim.min[u]} dv={selectedPort.position[v] - dim.min[v]}
+        apply={(fromLeft, mm) => {
+          const axis = fromLeft ? u : v
+          const delta: Position = [0, 0, 0]
+          delta[axis] = mm - (selectedPort.position[axis] - dim.min[axis])
+          if (Math.abs(delta[axis]) > 0.0005) update(movePort(def, selection.index, delta))
+        }} /> : <>
+        {dimension(u, (left + right) / 2, top - paddingY - 40, false)}
+        {dimension(v, left - paddingX - 40, (top + bottom) / 2, true)}
+      </>}
       <text pointerEvents="none" x={width / 2} y={height - 12} textAnchor="middle" fontSize={12} fill={line} stroke={panel} paintOrder="stroke" strokeWidth={5}>
         {feedback && feedback + '  ·  '}
+        {selectedPort && !active && width > 520 && 'Arrows 1 mm  ·  Alt + arrows 0.1 mm  ·  Shift-drag locks axis  ·  '}
         {info ? [u,v].map(i => axisName[i].toUpperCase() + ' ' + round(info[i]) + ' mm').join('  ·  ') : active ? label(u) + ' × ' + label(v) : hint}
       </text>
     </svg>
