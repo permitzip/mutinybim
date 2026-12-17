@@ -122,6 +122,123 @@ export default defineScript({
 });
 ```
 
+## Duct riser with opposed branches
+
+Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.
+
+Run it: `npm run example -- duct-riser-opposed-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-riser-opposed-branches.ts`](../../packages/bim-script/examples/duct-riser-opposed-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two dwelling-unit bath exhaust branches leaving a shaft riser north and
+ * south at the same ceiling height (#1247).
+ *
+ * The branch spacing (Model settings › min tap spacing, 1'-11 5/8" by
+ * default) applies between takeoffs on the same face of a duct. Takeoffs on
+ * opposite faces never touch, so they may share a station; takeoffs on
+ * neighbouring faces may too, as long as their bodies clear the corner.
+ *
+ * Demonstrates:
+ * - an 8"x8" exhaust riser in a shaft, with unit 1 (north, 6"x4") and unit 2
+ *   (south, 4"x4") branches at 8'-6" — accepted, no warning;
+ * - a third branch off the riser's east face at the same height (clears the corner);
+ * - opposed side takeoffs on a level exhaust main: accepted, with the
+ *   Mechanical `duct-opposed-takeoffs` warning (SMACNA discourages opposed
+ *   takeoffs on a main), which clears once they are staggered.
+ *
+ * Run it: `npm run example -- duct-riser-opposed-branches`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const ea = { id: "ea-shaft", kind: "exhaust_air", name: "Unit Exhaust" } as const;
+    const branchHeight = ft(8.5);
+
+    // 1. An 8"x8" exhaust riser in the shaft at (20 ft, 20 ft), floor to 12 ft.
+    const riser = routes.along(ctx, {
+      id: "ea-riser",
+      level,
+      domain: "duct",
+      size: routes.rect(inch(8), inch(8)),
+      system: ea,
+      height: ft(0),
+      points: [at(20, 20), { ...at(20, 20), height: ft(12) }],
+    });
+
+    // 2. Unit 1 bath exhaust leaves north, unit 2 leaves south: same riser, same height.
+    const unit1 = routes.branch(ctx, {
+      id: "ea-unit-1",
+      trunk: riser.segment(1),
+      level,
+      domain: "duct",
+      size: routes.rect(inch(6), inch(4)),
+      system: ea,
+      height: branchHeight,
+      points: [at(20, 20), at(20, 26)],
+    });
+    const unit2 = routes.branch(ctx, {
+      id: "ea-unit-2",
+      trunk: riser.segment(1),
+      level,
+      domain: "duct",
+      size: routes.rect(inch(4), inch(4)),
+      system: ea,
+      height: branchHeight,
+      points: [at(20, 20), at(20, 14)],
+    });
+
+    // 3. A corridor branch off the east face at the same height: 4" wide on an 8" face clears the corner.
+    const corridor = routes.branch(ctx, {
+      id: "ea-corridor",
+      trunk: riser.segment(1),
+      level,
+      domain: "duct",
+      size: routes.rect(inch(4), inch(4)),
+      system: ea,
+      height: branchHeight,
+      points: [at(20, 20), at(26, 20)],
+    });
+
+    // 4. A level 12"x8" exhaust main with two side takeoffs straight across from each other at 10 ft.
+    const main = routes.along(ctx, {
+      id: "ea-main",
+      level,
+      domain: "duct",
+      size: routes.rect(inch(12), inch(8)),
+      system: ea,
+      height: ft(10),
+      points: [at(30, 20), at(60, 20)],
+    });
+    for (const [id, y] of [["ea-main-north", 26], ["ea-main-south", 14]] as const) {
+      routes.branch(ctx, { id, trunk: main.segment(1), level, domain: "duct", size: routes.rect(inch(6), inch(6)), system: ea, height: ft(10), points: [at(40, 20), at(40, y)] });
+    }
+
+    // The opposed-takeoff advice, by name: the main's pair is flagged, the riser's pairs are not.
+    const report = checks.clashReport(ctx, { onlyRules: ["duct-opposed-takeoffs"], scope: "touched", detail: "compact", maxFindings: 10 });
+    ctx.report("routed", {
+      riser: riser.prefix,
+      unit1: unit1.prefix,
+      unit2: unit2.prefix,
+      corridor: corridor.prefix,
+      main: main.prefix,
+      opposedTakeoffWarnings: report.total,
+      messages: (report.findings ?? []).map((f) => f.message),
+    });
+    ctx.label(`Shaft riser: unit 1 north and unit 2 south at 8'-6"; ${report.total} opposed-takeoff warning(s) on the level main`);
+  },
+});
+```
+
 ## Linked wall receptacle
 
 Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
@@ -2719,6 +2836,67 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "G-707", name: "Synthetic action receipt", discipline: "general" });
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(102) }, width: units.mm(430), textHeight: units.mm(4),
       text: ["SYNTHETIC ACTION REVIEW", "The preview lists model changes and an excluded IFC export.", "Saving requires the matching receipt, the same reviewed inputs and normal approval."].join("\n") });
+  },
+});
+```
+
+## Close a finished hosted branch
+
+Lists the model's hosted branches and which can be closed, then (step "close") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.
+
+Run it: `npm run example -- branch-close`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-close.ts`](../../packages/bim-script/examples/branch-close.ts).
+
+```ts
+/**
+ * Close a finished or abandoned hosted branch without deleting it.
+ *
+ * Step "inspect" (the default) reports the branches on this model and which
+ * of them can be closed. It changes nothing, so it also runs on a model
+ * server without branches.
+ *
+ * Step "close" closes the branch named in `target` (its id, composite
+ * `<model>~<id>` or exact name) in its own script, with an optional reason.
+ * A person approves every close. The branch keeps its history and becomes
+ * read-only; nothing is deleted. Main, a merged or already-closed branch and
+ * a branch you may not edit are refused.
+ *
+ * On Showcase (`npm run demo`), sheet G-707 walks through closing the
+ * "MEP test branch (carried into unified set)" copy.
+ *
+ * Read-only start: npm run example -- branch-close
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Close a finished hosted branch; it keeps its history and becomes read-only." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List branches and which can be closed" },
+        { value: "close", label: "Close the target branch" },
+      ],
+    },
+    target: { type: "text", label: "Branch to close (id or exact name)", default: "", maxLength: 200 },
+    reason: { type: "text", label: "Why it is closed (optional)", default: "", maxLength: 400 },
+  },
+  run(ctx, { step, target, reason }) {
+    const all = branches.list(ctx);
+    if (step === "close") {
+      if (!target.trim()) throw new Error("Name the branch to close in target (its id or exact name).");
+      branches.close(ctx, { target, ...(reason.trim() ? { reason } : {}) });
+      ctx.label(`Close branch "${target.trim()}"${reason.trim() ? `: ${reason.trim()}` : ""}`);
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect or close.");
+    ctx.report("Branches", {
+      current: branches.current(ctx),
+      closable: all.filter((b) => b.state === "open" || b.state === "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
+      notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
+      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
+    });
   },
 });
 ```
