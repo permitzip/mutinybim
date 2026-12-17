@@ -4,8 +4,8 @@
 // A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
 // touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
 // swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
-// jamb, 36 in. deep from the wall face for a dwelling-unit door under IRC R311.3 / VRC, 44 in. under
-// IBC 1010.1.6 / VCC). The landing screen stops at the lower of the head and 80 in.
+// jamb, 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
+// IBC 1010.1.5 / VCC). The landing screen stops at the lower of the head and 80 in.
 // Check the full native swing to the head. Confirm applicable code and exceptions separately.
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
 // warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
@@ -51,7 +51,7 @@ export default defineScript({
     // The check on what this script drew, then the same check under the IBC landing depth.
     const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
     // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
-    const ibc = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.6", scope: "touched" });
+    const ibc = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5", scope: "touched" });
     const deeper = checks.clashes(ctx, { onlyRules: RULES, scope: "touched", ruleParams: Object.fromEntries(RULES.map((id) => [id, { landing_depth_in: 60 }])) });
     const stackIds = new Set([stack.segment(1), stack.segment(2)]);
     const onStack = found.filter((f) => f.elementIds.some((id) => stackIds.has(id)));

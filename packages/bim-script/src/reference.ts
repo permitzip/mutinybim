@@ -2967,13 +2967,13 @@ export interface ClashCheckSpec {
   readonly skipRules?: readonly string[];
   /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. */
   readonly onlyRules?: readonly string[];
-  /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.6" } }. Unknown rules, parameters or bad values are refused. */
+  /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
 /** checks.doorClearance: the landing's code basis and size, and which doors' findings to return. */
 export interface DoorClearanceSpec {
-  /** "IRC R311.3" (36 in. landing, dwelling-unit doors; default) or "IBC 1010.1.6" (44 in.). */
-  readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.6";
+  /** "IRC R311.3" (36 in. landing, exterior doors; default) or "IBC 1010.1.5" (44 in. under the 2021 code). Legacy "IBC 1010.1.6" also uses 44 in. */
+  readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.6";
   /** The project's own landing depth from the wall face, over the code basis's. */
   readonly landingDepth?: Measure;
   /** How far the landing reaches past each jamb (default 3 in.). */

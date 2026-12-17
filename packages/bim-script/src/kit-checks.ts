@@ -133,7 +133,7 @@ export interface ClashCheckSpec {
   readonly onlyRules?: readonly string[];
   /**
    * Parameters for this check only, by rule id, over the firm's and the project's stored values (`checks.rules`
-   * lists each rule's parameters). For example `{ "architecture.door_clearance": { code_basis: "IBC 1010.1.6" } }`.
+   * lists each rule's parameters). For example `{ "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }`.
    * A rule or parameter that doesn't exist, or a value of the wrong type or out of range, is refused.
    */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, RuleParamValue>>>>;
@@ -141,7 +141,7 @@ export interface ClashCheckSpec {
 
 /** `checks.doorClearance`: which doors' clear floor to check, and how deep the landing is. */
 export interface DoorClearanceSpec {
-  /** Where the landing depth comes from: "IRC R311.3" (36 in., dwelling-unit doors; the default) or "IBC 1010.1.6" (44 in.). */
+  /** Where the landing depth comes from: "IRC R311.3" (36 in., exterior doors; the default) or "IBC 1010.1.5" (44 in. under the 2021 code). Legacy "IBC 1010.1.6" also uses 44 in. */
   readonly codeBasis?: DoorLandingBasis;
   /** A landing depth of the project's own, from the wall face in the direction of travel (over the code basis's). */
   readonly landingDepth?: Measure;

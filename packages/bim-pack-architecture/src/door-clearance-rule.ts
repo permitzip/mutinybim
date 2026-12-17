@@ -6,7 +6,7 @@
  * 1. The leaf sweep the plan draws (`doorLeafSweeps`), where the swing can be read: native doors only, since a linked
  *    door's hinge side and swing aren't in the link.
  * 2. The landing on each side of the doorway: the door's width plus an allowance at each jamb, as deep as the code
- *    basis asks from the wall face (36 in. for a dwelling-unit door under IRC R311.3 / VRC, 44 in. under IBC 1010.1.6
+ *    basis asks from the wall face (36 in. for an exterior door under IRC R311.3 / VRC, 44 in. under IBC 1010.1.5
  *    / VCC), or a depth a firm or project sets. Both sides are checked for every door.
  *
  * The landing screen stops at the lower of the door head or 80 in. The leaf sweep extends to the head.
@@ -35,7 +35,10 @@ export const DOOR_CLEARANCE_RULES: readonly string[] = [DOOR_CLEARANCE_RULE, EXT
 /** The code bases a firm or project can pick, and the landing depth each asks for in the direction of travel (in.). */
 export const DOOR_LANDING_BASES = {
   "IRC R311.3": { depthIn: 36, cite: "IRC R311.3/VRC" },
-  "IBC 1010.1.6": { depthIn: 44, cite: "IBC 1010.1.6/VCC" },
+  // 2021 VCC, 13VAC5-63-245 K. The Group R-3, U and individual R-2 unit exception needs project review.
+  "IBC 1010.1.5": { depthIn: 44, cite: "2021 IBC 1010.1.5/VCC" },
+  // Keep saved settings and scripts using the earlier section number at their selected depth.
+  "IBC 1010.1.6": { depthIn: 44, cite: "IBC 1010.1.6 (legacy preset)" },
 } as const;
 export type DoorLandingBasis = keyof typeof DOOR_LANDING_BASES;
 const DEFAULT_BASIS: DoorLandingBasis = "IRC R311.3";
@@ -317,7 +320,7 @@ function describe(ctx: RuleContext, el: BimElement): string {
 }
 
 const PARAMS: NonNullable<RuleDef["params"]> = {
-  code_basis: { type: "string", default: DEFAULT_BASIS, options: Object.keys(DOOR_LANDING_BASES), description: "Where the landing depth comes from: IRC R311.3 / VRC (36 in., dwelling-unit doors) or IBC 1010.1.6 / VCC (44 in., where a landing is required)." },
+  code_basis: { type: "string", default: DEFAULT_BASIS, options: Object.keys(DOOR_LANDING_BASES), description: "Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors) or 2021 IBC 1010.1.5 / VCC (44 in.). IBC 1010.1.6 is a legacy 44 in. preset." },
   landing_depth_in: { type: "number", default: 0, unit: "in", min: 0, max: 120, description: "Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth." },
   width_allowance_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "How far the landing extends past each jamb beyond the door's width." },
 };
@@ -339,15 +342,15 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
     scope: "element",
     kinds: ["part", "run_segment", "run_fitting", "component"],
     params: PARAMS,
-    limits: `Coordination only. Confirm code edition, occupancy, egress and accessibility requirements. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on ${DOOR_CLEARANCE_RULE} and ${EXTERIOR_DOOR_LANDING_RULE} (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id).`,
+    limits: `Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on ${DOOR_CLEARANCE_RULE} and ${EXTERIOR_DOOR_LANDING_RULE} (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id).`,
     run(ctx, el) {
       for (const hit of doorHits(ctx, el)) if (hit.exteriorLanding === exteriorLanding) emitHit(ctx, el, id, hit);
     },
   };
 }
 
-export const doorClearanceRule = doorRule(DOOR_CLEARANCE_RULE, false, "Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.6)");
-export const exteriorDoorLandingRule = doorRule(EXTERIOR_DOOR_LANDING_RULE, true, "Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.6)");
+export const doorClearanceRule = doorRule(DOOR_CLEARANCE_RULE, false, "Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5)");
+export const exteriorDoorLandingRule = doorRule(EXTERIOR_DOOR_LANDING_RULE, true, "Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5)");
 
 interface DoorHit {
   readonly d: DoorZones;
