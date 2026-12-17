@@ -10,6 +10,7 @@ import {
   exampleRooftopUnit,
   executeCommand,
   fieldText,
+  nominalDnText,
   resolveField,
   tagLines,
   pipeMaterialShortCode,
@@ -189,12 +190,13 @@ describe("pipe.material_code, default pipe TagStyle on auto run labels, and gran
     }
     const metricSize = (size: RunSize) => fieldText({ ...m.elements, [id]: { ...seg, size } }, id, "pipe.size", { unitSystem: "metric" });
     expect(metricSize(pipeSize(1.5, "pvc"))).toBe("NPS 1.5");
-    expect(metricSize(pipeSize(13, "pvc"))).toBe('13"');
+    // A size or product with no designation of its own prints its DN (ISO 6708), as every metric pipe size does (#1313).
+    expect(metricSize(pipeSize(13, "pvc"))).toBe(nominalDnText(13 * 25.4));
     const pvc = pipeSize(3, "pvc");
     if (pvc.shape !== "pipe") throw new Error("missing pipe");
-    expect(metricSize({ ...pvc, spec: "missing_product" })).toBe('3"');
-    expect(metricSize(pipeSize(3, "copper"))).toBe('3"');
-    expect(metricSize(pipeSize(3, "pvc", "custom.absent"))).toBe('3"');
+    expect(metricSize({ ...pvc, spec: "missing_product" })).toBe("DN80");
+    expect(metricSize(pipeSize(3, "copper"))).toBe("DN80");
+    expect(metricSize(pipeSize(3, "pvc", "custom.absent"))).toBe("DN80");
   });
 
   it("formats automatic pipe run labels with the model's default pipe TagStyle when defined", () => {

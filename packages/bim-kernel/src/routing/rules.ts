@@ -3,6 +3,7 @@ import { activeServiceRegistry, serviceById, serviceRoutingRules, type ServiceRe
 import type { Discipline } from "../types";
 import { defaultPipeSpec, pipeRow, pipeSpecLabel, specOfSize } from "./pipe/specs";
 import { pipeMaterialOf } from "./pipe/material-rows";
+import { nominalText } from "./pipe/nominal-size";
 import type { FittingType, RunDomain, RunSize } from "./types";
 
 /**
@@ -218,10 +219,13 @@ function inches(mm: number): string {
 /** Millimetres as the inch size people say (`¾"`, `1½"`). */
 export const inchSizeText = inches;
 
-/** A pipe's nominal size alone, as risers and tags print it (`1½"`); other runs print their full size. */
-export function nominalSizeText(size: RunSize, units?: "imperial" | "metric"): string {
-  if (size.shape !== "pipe") return sizeLabel(size, units);
-  if (units === "metric") {
+/**
+ * A pipe's nominal size alone, as risers and tags print it (`1½"`, or `DN40` in metric); other runs print their full size.
+ * On a metric sheet a product that names its own designation for the size (Schedule 40 steel: `NPS 1.5`) prints that.
+ */
+export function nominalSizeText(size: RunSize, unitSystem?: "imperial" | "metric"): string {
+  if (size.shape !== "pipe") return sizeLabel(size, unitSystem);
+  if (unitSystem === "metric") {
     const product = specOfSize(size);
     if (product?.metricSizeLabels && (size.materialId === undefined || product.materialId === size.materialId)) {
       const row = pipeRow(size);
@@ -229,7 +233,7 @@ export function nominalSizeText(size: RunSize, units?: "imperial" | "metric"): s
       if (label) return label;
     }
   }
-  return inches(size.nominalMm);
+  return nominalText(size.nominalMm, unitSystem, inches);
 }
 
 const MATERIAL_LABEL: Readonly<Record<string, string>> = {
@@ -247,7 +251,7 @@ const MATERIAL_LABEL: Readonly<Record<string, string>> = {
   pe: "PE",
 };
 
-/** A size as people say it: 12"x8" (or 300x200 mm in metric), 10"Ø, 2" copper. */
+/** A size as people say it: 12"x8" (or 300x200 mm in metric), 10"Ø, 2" copper (DN50 copper in metric). */
 export function sizeLabel(size: RunSize, unitSystem?: "imperial" | "metric"): string {
   const metric = unitSystem === "metric";
   const mmInt = (v: number) => `${Math.round(v)}`;
@@ -262,7 +266,7 @@ export function sizeLabel(size: RunSize, unitSystem?: "imperial" | "metric"): st
       const spec = size.spec ? (pipeRow(size)?.designation ?? pipeSpecLabel(size.spec)) : "";
       // A pack's material prints its own name (kept by id when this host lacks the pack); a built-in its usual word.
       const material = size.materialId !== undefined ? pipeMaterialOf(size).label : (MATERIAL_LABEL[size.material] ?? size.material);
-      return `${inches(size.nominalMm)}${spec ? ` ${spec}` : ""} ${material}`;
+      return `${nominalText(size.nominalMm, unitSystem, inches)}${spec ? ` ${spec}` : ""} ${material}`;
     }
     case "conduit":
       return `${inches(size.tradeSizeMm)} ${size.conduitType.toUpperCase()}`;
