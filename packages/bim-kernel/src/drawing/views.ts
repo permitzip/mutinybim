@@ -98,7 +98,7 @@ import { elementCategoryChain, elementLook, elementViewCategory } from "../categ
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
-import { elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
+import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTop } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
@@ -2306,7 +2306,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
     }
     // Under the work: the view's own fills paint over the context's.
-    if (fillsFaces(style)) fillFaces(p, contextFaces, () => "architecture", () => "halftone");
+    if (fillsFaces(style)) fillFaces(p, contextFaces, () => BUILDING_ROLE, () => "halftone");
   }
   if (fillsFaces(style)) fillFaces(p, faces, (o) => solidOf.get(o)?.role ?? "mep", toneOf);
 

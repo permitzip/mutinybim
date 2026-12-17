@@ -4,7 +4,7 @@ import type { LinkedSurfaceElement, LinkedSurfaceSource } from "../surfaces/surf
 import { p3 } from "../routing/geometry";
 import type { Vec2, ViewElement } from "../types";
 import type { Aabb3 } from "../view3d";
-import { hull2, type ElementSolid, type Piece } from "./solids";
+import { BUILDING_ROLE, hull2, type ElementSolid, type Piece } from "./solids";
 
 /**
  * Linked models (an architect's IFC, a structural model) as context in a
@@ -72,7 +72,7 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
   const midZ = (bounds.min.z + bounds.max.z) / 2;
   for (const source of sources) {
     const key = source.linkId ?? source.modelId;
-    const shown = resolveReferenceDisplay(view.props?.references?.[key] ?? view.props?.references?.[source.modelId], "drawing", source.discipline === "mep" ? "mep" : "architecture");
+    const shown = resolveReferenceDisplay(view.props?.references?.[key] ?? view.props?.references?.[source.modelId], "drawing", source.discipline ?? "other");
     if (!shown.visible) continue;
     for (const el of source.elements) {
       if (out.length >= MAX_LINKED_CONTEXT_ELEMENTS) return out;
@@ -85,7 +85,7 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
       if (x1 < bounds.min.x || x0 > bounds.max.x || y1 < bounds.min.y || y0 > bounds.max.y || z1 < bounds.min.z || z0 > bounds.max.z) continue;
       if (OVERHEAD_ONLY.has(ifcClass) && z0 > midZ) continue;
       if (z1 - z0 < 1) continue;
-      out.push({ owner: linkedContextOwner(source, el), category: categoryOf(ifcClass), role: "architecture", pieces: [prismPiece(outlineOf(el), z0, z1)] });
+      out.push({ owner: linkedContextOwner(source, el), category: categoryOf(ifcClass), role: BUILDING_ROLE, pieces: [prismPiece(outlineOf(el), z0, z1)] });
     }
   }
   return out;
