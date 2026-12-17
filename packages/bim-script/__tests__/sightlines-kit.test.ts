@@ -57,7 +57,7 @@ describe("sightlines kit", () => {
     expect(row("VP-1", "RTU-1")).toMatchObject({ verdict: "hidden", screen: "Wall", clearanceText: expect.stringMatching(/below the sightline$/) });
     expect(row("VP-2", "RTU-1")).toMatchObject({ verdict: "partly_visible", clearanceText: expect.stringMatching(/above the sightline$/) });
     expect(row("VP-3", "EF-1")?.verdict).not.toBe("hidden");
-    expect(study.summary.hidden + study.summary.partly_visible + study.summary.visible).toBe(6);
+    expect((study.summary.hidden ?? 0) + (study.summary.partly_visible ?? 0) + (study.summary.visible ?? 0)).toBe(6);
   });
 
   it("saves three eye-level perspective views, two sightline sections and a table, all placed on A-801", () => {

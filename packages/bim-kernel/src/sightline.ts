@@ -535,14 +535,17 @@ function critical(model: ModelState, occluders: readonly Occluder[], eye: Point3
     }
     if (!blocked) return none;
   }
-  while (clear - blocked.h > 0.5) {
-    const mid = (clear + blocked.h) / 2;
+  if (clear === null || blocked === null) return none;
+  let lo: { h: number; hit: { id: string; t: number } } = blocked;
+  let hi: number = clear;
+  while (hi - lo.h > 0.5) {
+    const mid: number = (hi + lo.h) / 2;
     const hit = hitAt(mid);
-    if (hit) blocked = { h: mid, hit };
-    else clear = mid;
+    if (hit) lo = { h: mid, hit };
+    else hi = mid;
   }
-  const { t, id } = blocked.hit;
-  const touch = { x: eye.x + (target.x - eye.x) * t, y: eye.y + (target.y - eye.y) * t, z: eye.z + (blocked.h - eye.z) * t };
+  const { t, id } = lo.hit;
+  const touch = { x: eye.x + (target.x - eye.x) * t, y: eye.y + (target.y - eye.y) * t, z: eye.z + (lo.h - eye.z) * t };
   const grazing = { ...touch, z: topAt(occluders.find((o) => o.id === id), touch) ?? touch.z };
   return {
     target: round3(target),
@@ -551,8 +554,8 @@ function critical(model: ModelState, occluders: readonly Occluder[], eye: Point3
     occluderLabel: occluderLabel(model, id),
     grazing: round3(grazing),
     grazingDistanceMm: round1(reach * t),
-    lineAtTargetMm: round1(clear),
-    clearanceMm: round1(clear - target.z),
+    lineAtTargetMm: round1(hi),
+    clearanceMm: round1(hi - target.z),
   };
 }
 
@@ -875,7 +878,7 @@ const SECTION_TEXT_MM = 2.2;
 
 /** A plain note's box on paper, mm: its width, its height, and how far its top sits above the anchor's baseline. */
 function noteBoxMm(words: string, size: number): { width: number; height: number; lift: number } {
-  const resolved = resolveNote({ id: "measure", version: 0, authoredRev: {}, kind: "drawing_item", ownerId: "measure", shape: "text", points: [{ x: 0, y: 0 }], text: words, textSize: size } as DrawingItem);
+  const resolved = resolveNote({ id: "measure", version: 0, authoredRev: {}, kind: "drawing_item", ownerId: "measure", shape: "text", points: [{ x: 0, y: 0 }], text: words, textSize: size } as unknown as DrawingItem);
   if (!resolved) return { width: 0, height: 0, lift: 0 };
   const layout = layoutResolved(resolved);
   return { width: resolved.note.box.width, height: layout.height, lift: resolved.liftMm };
