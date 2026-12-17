@@ -23,7 +23,7 @@ export const NECK_SWAP_LARGE_TYPE = "showcase:kitchen-exhaust-grille-6x4@1";
 function kitchenGrille(width: number, cfm: number): PartTypeDefinition {
   return {
     familyName: "Exhaust grille, kitchen",
-    typeName: `12x12, ${width}"x4" inlet, ${cfm} CFM`,
+    typeName: `12x12, ${width}x4 inlet, ${cfm} CFM`,
     category: "air_terminal",
     description: `Showcase kitchen exhaust grille rated ${cfm} CFM with a ${width}"x4" inlet.`,
     typeParams: [],
