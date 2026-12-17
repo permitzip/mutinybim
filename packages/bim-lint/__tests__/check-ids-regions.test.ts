@@ -3,9 +3,29 @@
  *
  * `LintEngine.check({ ids })` looks around each id, not across the span between scattered ids.
  */
+import { LintDeadline } from "../src/engine";
+import { UniformGrid } from "../src/spatial/grid";
 import { config, engineFor, Model, SUPPLY, RETURN } from "./fixtures";
 
 describe("LintEngine.check with ids", () => {
+  it("queries each selected id just once and respects the deadline before scanning", () => {
+    const m = new Model();
+    const ids = m.duct("sa1", SUPPLY, [[10, 10], [50, 10]], 9);
+    const a = ids.find((id) => m.head.elements[id]?.kind === "run_segment") as string;
+    const engine = engineFor(m.head);
+    const query = jest.spyOn(UniformGrid.prototype, "query");
+    const opts = { config: config(), ids: [a, a, a], onlyRules: [] };
+    try {
+      engine.check(opts);
+      expect(query).toHaveBeenCalledTimes(1);
+      query.mockClear();
+      expect(() => engine.check({ ...opts, deadline: -1 })).toThrow(LintDeadline);
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   it("returns the clash near one id and leaves out a clash between two scattered ids", () => {
     const m = new Model();
     const seg = (ids: string[]) => ids.find((id) => m.head.elements[id]?.kind === "run_segment") as string;

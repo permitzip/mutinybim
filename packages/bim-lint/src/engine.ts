@@ -317,6 +317,7 @@ export class LintEngine {
       for (const el of elementValues(model.elements)) inScope.set(el.id, el);
     } else {
       for (const region of scope.regions ?? (scope.box ? [scope.box] : [])) {
+        tick();
         for (const slot of state.grid.query(region)) {
           const id = state.elementIdAt(slot);
           const kind = state.elementKindAt(slot);
@@ -433,9 +434,10 @@ export class LintEngine {
     if (opts.ids && opts.ids.length > 0) {
       // Each element's own neighbourhood: one box around scattered ids would scope the span between them.
       const radiusMm = opts.config.scope_radius_ft * MM_PER_FT;
-      const boxes = this.boxesIn(model, opts.ids);
+      const ids = [...new Set(opts.ids)];
+      const boxes = this.boxesIn(model, ids);
       const regions = boxes.map((b) => growAabb(b, radiusMm));
-      return this.run({ ...this.scopeFor(opts.ids, boxes, [], radiusMm), regions, changed: opts.ids }, opts);
+      return this.run({ ...this.scopeFor(ids, boxes, [], radiusMm), regions }, opts);
     }
     const all = this.run({ box: null, documents: [], changed: [], all: true }, opts);
     if (!opts.level) return all;
