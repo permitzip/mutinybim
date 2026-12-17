@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_EDIT_BATCH_STEPS, SHEET_SETS_NOT_BUILT, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, SHEET_SETS_NOT_BUILT, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 
 /**
@@ -424,6 +424,30 @@ export function stepRefusal(step: { readonly type: string }): string | null {
   // The kernel refuses every sheet set command until sets are model data, so the kit doesn't offer them.
   if (isSheetSetCommand(step)) return `${SHEET_SETS_NOT_BUILT}, so a script can't make one. Number the sheets in print order; a person picks the sheets when printing or issuing.`;
   return null;
+}
+
+/** The kernel's bare `undo` a script's one-step undo batch lands as, or null for any other batch (#1335). */
+export function undoOfBatch(batch: { readonly commands: readonly { readonly type: string }[] }): { readonly type: "undo"; readonly revision: number } | null {
+  const [only] = batch.commands;
+  if (batch.commands.length !== 1 || only?.type !== "undo") return null;
+  const revision = (only as { readonly revision?: unknown }).revision;
+  return typeof revision === "number" ? { type: "undo", revision } : null;
+}
+
+/**
+ * The command a script batch is decided and landed as, and its context: a
+ * one-step undo batch is the kernel's bare `undo` (the kernel never batches
+ * an undo), decided on the history and actor the run's `reads.undo` read;
+ * every other batch as it is, in `base`. The server decides it again on its own history.
+ */
+export function landingOf<C extends CommandContext>(
+  batch: EditBatch,
+  base: C,
+  undo?: { readonly actorId: string; readonly history: readonly Changeset[] } | { readonly refused: string },
+): { readonly command: Command; readonly context: CommandContext } {
+  const bare = undoOfBatch(batch);
+  if (!bare) return { command: batch, context: base };
+  return { command: bare, context: undo && "history" in undo ? { ...base, history: undo.history, actorId: undo.actorId } : base };
 }
 
 /** Steps as `batch_edits` of at most 500 (the kernel's limit), labelled "label (part i of n)" when there are several. */

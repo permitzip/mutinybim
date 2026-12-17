@@ -171,6 +171,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("undo-own-revision inspects the untouched Showcase fixture without saving (#1335)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["undo-own-revision"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
+  }, 120_000);
+
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
     const result = await run("beam-concrete-volume");
     expect(result.model.elements).toBeDefined();

@@ -40,6 +40,8 @@ import {
   parseScriptOutput,
   partTypeItemsFromRun,
   queryKitNamespace,
+  RECENT_UNDO_CHANGESETS,
+  undoOfBatch,
   readsWarnings,
   recipesForStage,
   referenceTopic as kitReferenceTopic,
@@ -61,6 +63,7 @@ import {
   type ScriptExportRequest,
   type ScriptOutput,
   type ScriptRunResult,
+  type ScriptUndoHistory,
   type SelfClashReport,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
@@ -923,10 +926,12 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         // Servers without history:revision_reads fall back to element authoredRev inspection.
       }
     }
+    const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders,
+        ...(undo ? { undo } : {}),
         ...(branchesAvailable ? { branch: branchRef ? toSliceBranchInfo(liveBranches.find((b) => b.branchId === branchRef.branchId) ?? branchRef) : null, branches: liveBranches.map(toSliceBranchInfo) } : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
@@ -944,6 +949,29 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       ...(interveningChangedIds ? { interveningChangedIds } : {}),
     };
   });
+}
+
+/**
+ * `reads.undo` (#1335): this session's branch history from that revision to
+ * the head the slice was read at, and the actor the run edits as, or the
+ * server's reason in words. The server decides the undo again on apply.
+ */
+async function readUndoHistory(session: AgentSession, declared: number | true, head: number, branchBase: number | undefined): Promise<ScriptUndoHistory> {
+  if (typeof session.undoHistory !== "function" || typeof session.actorId !== "function") {
+    return { refused: "This host can't read the model's history for an undo yet." };
+  }
+  // `true`: the branch's recent saves, as many as the server keeps (never Main's from before the branch started).
+  const recent = declared === true;
+  const from = recent ? Math.max(1, head - RECENT_UNDO_CHANGESETS + 1, (branchBase ?? 0) + 1) : declared;
+  if (recent && from > head) return { actorId: session.actorId(), history: [] };
+  if (from > head) return { refused: `Revision ${from} isn't saved on this model yet (it is at Rev ${head}).` };
+  try {
+    const read = await session.undoHistory(from, recent ? { recent: true } : {});
+    if (!read.ok) return { refused: read.reason };
+    return { actorId: session.actorId(), history: read.changesets.filter((cs) => cs.revision <= head) };
+  } catch (err) {
+    return { refused: `The model server didn't answer the history read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
 }
 
 /** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
@@ -3518,7 +3546,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           exportsForAttempt: readonly ScriptExportRequest[],
           analysesForAttempt: readonly ScriptAnalysisRequest[],
         ) => {
-          const attemptCommand = {
+          // A script's undo (#1335) lands as the kernel's bare `undo`: the server decides it on its own history, one undo step.
+          const undoStep = undoOfBatch(batchForAttempt);
+          const attemptCommand = undoStep ?? {
             ...batchForAttempt,
             ...(pin ? { expectedRevision: pin.revision } : {}),
             ...(receipt ? { expectedHeadRevision: revisionForAttempt } : {}),
@@ -3891,8 +3921,12 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       }
       const policy = session.upgradePolicy();
       const features = sliceFeatures(policy);
-      const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features }));
-      const change = withModelStatePacks(head, () => editsChange(head, output, sliceModel(head, {}, [], features)));
+      // A raw undo output (#1335) is checked on the history of the session's branch, as its server will decide it.
+      const undoStep = undoOfBatch(batch);
+      const undo = undoStep ? await readUndoHistory(session, undoStep.revision, head.revision, session.branch?.()?.baseRevision) : undefined;
+      const outputSlice = sliceModel(head, {}, [], features, {}, undo ? { undo } : {});
+      const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features, ...(undo ? { slice: outputSlice } : {}) }));
+      const change = withModelStatePacks(head, () => editsChange(head, output, outputSlice));
       if (head.revision > args.base_revision) {
         if (!check.ok || "refused" in change || differingFields(args, output.label, output.steps, change.summary).length > 0) {
           return { stale: `The model advanced from Rev ${args.base_revision} to Rev ${head.revision} and this output no longer applies cleanly with the same changes.`, currentRevision: head.revision } as const;
