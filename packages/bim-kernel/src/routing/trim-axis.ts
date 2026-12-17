@@ -39,7 +39,7 @@ import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
  *   reducer on the branch just past it (the branch's first stretch takes the
  *   run's size through `resize_stretch`, then the same-size elbow trim runs,
  *   in one edit), or on one reducing elbow where the system's elbow family
- *   is made reducing (`FittingFamily.reducing`). `closeWith: "elbow"` does
+ *   is made reducing (`FittingFamily.reducing`). `closeWith` elbow does
  *   this; `"auto"` does it on systems whose service drains back by gravity
  *   (a capped leg below the takeoff can't drain), and caps past the takeoff
  *   elsewhere.
@@ -372,7 +372,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, e
     checkHosted(model, working, seg, next, units);
     checkHosted(model, working, branchEl, branch, units);
     summary.push(`Trimmed the ${endName} of the ${name} back to the ${runLabel(model.elements, f)} (${lengthText(length - keptLength, units)} removed)`);
-    summary.push(`The ${runLabel(model.elements, f)} is now a ${elbowDeg}° ${plan.reducing ? `reducing elbow, ${sizeLabel(seg.size)} by ${sizeLabel(branch.size)}` : "elbow"} (${elbowId})${state.kind === "cap" ? "; the trimmed leg's cap is gone" : ""}`);
+    summary.push(`The ${runLabel(model.elements, f)} is now a ${elbowDeg}° ${plan.reducing ? `reducing elbow, ${sizeLabel(seg.size)} by ${sizeLabel(branch.size)}` : ELBOW_FITTING} (${elbowId})${state.kind === "cap" ? "; the trimmed leg's cap is gone" : ""}`);
     return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });
   }
 
@@ -445,7 +445,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, e
     typeof plan === "string"
       ? ` (no elbow: ${plan})`
       : plan.reducing && closeWith !== "cap"
-        ? ` (its branch is ${sizeLabel(branchPort.size)}; closeWith: "elbow" turns it on a ${sizeLabel(seg.size)} elbow with a reducer on the branch instead)`
+        ? ` (its branch is ${sizeLabel(branchPort.size)}; closeWith: "${ELBOW_FITTING}" turns it on a ${sizeLabel(seg.size)} elbow with a reducer on the branch instead)`
         : "";
   summary.push(`Trimmed the ${endName} of the ${name} back to ${lengthText(stub, units)} past the ${runLabel(model.elements, f)} and capped it${why}`);
   return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });
