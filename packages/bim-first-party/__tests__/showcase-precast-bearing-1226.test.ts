@@ -105,6 +105,7 @@ describe("Showcase S-601: precast bearing and member coordination (#1226)", () =
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-s601-precast-bearing", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("STRUCTURE AGAINST STRUCTURE");
     expect(svg).toContain("EW-1 (DASHED IN THE SECTION) IS DEMOLISHED");
+    expect(svg).toContain("TEMPORARY WORK");
     expect(svg).toContain("struct.bearing_length");
     expect(svg).toContain("struct.beam_end_unsupported");
     expect(model.elements[SHOWCASE_PRECAST_BAY_IDS.tees[0]]?.kind).toBe("beam");
