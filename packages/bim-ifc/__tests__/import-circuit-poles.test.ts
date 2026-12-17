@@ -15,6 +15,9 @@ import { exportIfc, importIfc } from "../src";
 const gidOf = (e: unknown): string | undefined => (e as { readonly provenance?: { readonly ifcGlobalId?: string } } | undefined)?.provenance?.ifcGlobalId;
 
 const PROJECT = { id: "8e4b2d17-3c6a-4f95-b0d1-5a7e9c2f4b31", name: "Circuit poles round trip" };
+// Identical refusal reasons are grouped by the report, for example two
+// rack PDUs that need a three-pole circuit on the same tap box.
+const circuitNotes = (notes: readonly string[]) => notes.filter(n => /^\d+ (?:circuit or feeder wasn't|circuits and feeders weren't) brought in/.test(n));
 /** Showcase circuits whose loads take 2 or 3 poles: a 208 V receptacle group, a 480 V water heater and a 480 V rooftop unit. */
 const MULTI_POLE = ["ckt-lp-240v", "ckt-hp-wh", "ckt-disc-rtu1"] as const;
 
@@ -51,9 +54,12 @@ describe("a connector's poles round-trip through IFC", () => {
 
   it("brings back the circuits to 2- and 3-pole loads, with their source, positions and members", () => {
     const { plan, landed } = readBack(text);
-    expect(plan.report.notes.filter((n) => n.startsWith("1 circuit or feeder wasn't brought in"))).toEqual([]);
+    expect(circuitNotes(plan.report.notes)).toEqual([]);
     expect(landed.dropped).toEqual([]);
     const els = landed.model.elements;
+    const sourceLinks = Object.values(model.elements).filter(e => e.kind === "service_link");
+    const importedLinks = new Set(Object.values(els).filter(e => e.kind === "service_link").map(gidOf));
+    expect(importedLinks).toEqual(new Set(sourceLinks.map(e => globalIds[e.id])));
     for (const id of MULTI_POLE) {
       const before = model.elements[id] as ServiceLink;
       const after = linkByGlobalId(Object.values(els), globalIds[id]);
@@ -75,12 +81,14 @@ describe("a connector's poles round-trip through IFC", () => {
     const { plan, landed } = readBack(older);
     expect(landed.dropped).toEqual([]);
     const els = Object.values(landed.model.elements);
-    const refused = plan.report.notes.filter((n) => n.startsWith("1 circuit or feeder wasn't brought in"));
+    const refused = circuitNotes(plan.report.notes);
     for (const id of MULTI_POLE) {
       expect(linkByGlobalId(els, globalIds[id])).toBeUndefined();
       expect(refused.some((n) => n.includes(`(${(model.elements[id] as ServiceLink).description})`) && n.includes(", 1 pole;"))).toBe(true);
     }
     const total = Object.values(model.elements).filter((e) => e.kind === "service_link").length;
-    expect(els.filter((e) => e.kind === "service_link")).toHaveLength(total - refused.length);
+    const count = refused.reduce((n, note) => n + Number.parseInt(note, 10), 0);
+    for (const note of refused) expect(note).toContain(", 1 pole;");
+    expect(els.filter((e) => e.kind === "service_link")).toHaveLength(total - count);
   });
 });

@@ -1346,6 +1346,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       }
       if (s.shape === "rect" && s.openWallMm !== undefined) bag.set("MutinyBIM_Run",
         { kind: "number", name: "openWallMm", value: s.openWallMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
+      // The declared diameter is the trade size. The body uses an envelope, which cannot identify the product.
+      if (s.shape === "conduit") bag.set("MutinyBIM_Run", { kind: "text", name: "conduitType", value: s.conduitType });
       if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
         if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
         bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });

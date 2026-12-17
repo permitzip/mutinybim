@@ -1,4 +1,4 @@
-import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
+import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { parameterUnit, fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
 import { boxClass, generalEntitiesOf, isPhysicalEntity } from "../mapping";
@@ -1266,7 +1266,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
-    const runSizing = nominalMm !== undefined || storedRun ? {
+    // A circular envelope on its own is insufficient. Use the declared trade size in the file's length unit.
+    const diameter = entity === "IfcCableCarrierSegment" ? lengths?.MutinyBIM_Run?.diameter : undefined;
+    const trade = diameter === undefined ? undefined : runSizeSchema.safeParse({
+      shape: "conduit", tradeSizeMm: Number(fromSI(diameter, "mm").toPrecision(12)), conduitType: sets.MutinyBIM_Run?.conduitType,
+    });
+    const tradeSize = trade?.success && trade.data.shape === "conduit" ? trade.data : undefined;
+    const runSizing = nominalMm !== undefined || storedRun || tradeSize ? {
+      ...(tradeSize ? { tradeSize } : {}),
       ...(nominalMm !== undefined ? { nominalMm } : {}),
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
@@ -1281,6 +1288,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
     const partExportClass = evidence && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
+    const typeFamily = type?.type.endsWith("TYPE") ? str(type.args[TYPE_OWN_START - 1])?.trim() : null;
     products.push({
       sourceId,
       entity,
@@ -1296,6 +1304,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       storeyId: storeyOf(e.id),
       typeId: type ? globalIdOf(type) : null,
       typeName: type ? str(type.args[2]) : null,
+      ...(typeFamily ? { typeFamily } : {}),
       hostId,
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
       ...(measuredOpeningPlacement ? { measuredOpeningPlacement: true } : {}),

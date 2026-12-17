@@ -21,7 +21,8 @@ export const CONTROL_SERVICE: ServiceRow = {
 export const BATTERY_DC_SERVICE: ServiceRow = {
   id: "electrical.battery_dc", label: "Battery DC bus", discipline: "electrical", medium: "electric",
   regime: "electric", connector: "electrical", quantities: [], asSystem: true, asLoad: false,
-  ifc: dist("ELECTRICAL"), graphics: { colour: "#8060b8", pattern: "solid" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "",
+  // A switchboard tie or feeder named "bus" alone is still AC power.
+  ifc: { ...dist("ELECTRICAL"), portKeywords: ["battery", "dc"] }, graphics: { colour: "#8060b8", pattern: "solid" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "",
 };
 
 export const ELECTRICAL_SERVICE_ROWS: readonly ServiceRow[] = [
