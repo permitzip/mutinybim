@@ -3443,10 +3443,10 @@ export default defineScript({
   },
   {
     name: "mechanical.connectDiffusers",
-    summary: "Connects supply diffusers and return/exhaust grilles into a duct trunk (`connect_into`), optionally setting per-terminal design `cfm` before connecting so airflow propagates upstream.",
+    summary: "Connects supply diffusers and return/exhaust grilles into a duct trunk (`connect_into`), optionally setting per-terminal design `cfm` before connecting so airflow propagates upstream. A part whose type has an `airflow` instance parameter takes the cfm there; any other air terminal (a library grille or register drawn without one, or the Mechanical add-on's own terminal) keeps it as `mechanical.airflow`, which its duct connector carries up the run, the run's `sizeDucts` reads and the air device schedule's CFM column shows. Refused early, in words, when a part's type fixes the airflow at that connector itself, or when cfm is negative.",
     signature: "connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult",
-    example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10.5), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(30), y: units.ft(10) }] });\n    const d1 = equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(10), y: units.ft(10) }, height: units.ft(9), mark: "SD-1" });\n    const d2 = equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(20), y: units.ft(10) }, height: units.ft(9), mark: "SD-2" });\n    mechanical.connectDiffusers(ctx, { from: [{ part: d1, cfm: 200 }, { part: d2, cfm: 200 }], into: main.segment(1) });`),
-    topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch"],
+    example: KIT_EXAMPLE_SOURCES["air-terminal-design-airflow"] ?? "",
+    topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch", "cfm", "design airflow", "mechanical.airflow", "mep.air_terminal", "exhaust grille", "no airflow parameter", "bath exhaust", "flow propagation"],
   },
   {
     name: "mechanical.psychrometrics",

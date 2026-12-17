@@ -16,7 +16,11 @@ describe("Air Schematic critical path, required ESP & combustion-vent filtering 
 
   it("filters WH-2 combustion-air/flue vents out of HVAC Air Schematic and computes RTU-1 & EF-1 ESP", () => {
     const model = createShowcaseDemoModel("showcase-air-353");
-    const graph = airSchematicGraph(model.elements, { highlightCriticalPath: true });
+    // The hints M-201's Live Air Schematic draws with: the building's air systems, not the detail demos outside it (M-401).
+    const view = model.elements["view-diag-air"] as { props?: { diagram?: { hints?: Parameters<typeof airSchematicGraph>[1] } } } | undefined;
+    const hints = view?.props?.diagram?.hints;
+    expect(hints?.highlightCriticalPath).toBe(true);
+    const graph = airSchematicGraph(model.elements, hints);
 
     // No orphan "! NO UNIT" warnings from WH-2 combustion intake / flue vents
     expect(graph.warnings.filter((w) => w.short === "NO UNIT")).toEqual([]);

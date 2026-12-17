@@ -10,6 +10,8 @@ import { headlineKindValue, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import { sizeLabel } from "../routing/rules";
 import { resolveField } from "../fields/resolver";
+import { packConnectorLoad } from "../fields/pack-parameters";
+import { serviceById } from "../services/registry";
 import type { SheetRevision } from "../documents";
 
 /**
@@ -153,7 +155,7 @@ const AIRFLOW_ORDER: readonly SystemKind[] = ["supply_air", "exhaust_air", "retu
 
 /** A part's airflow from its duct connectors' design flow (the CFM column), null when it moves no air. */
 function partAirflowCfm(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): number | null {
-  if (!def.connectors.some((c) => c.domain === "duct" && c.flow !== undefined)) return null;
+  if (!def.connectors.some((c) => c.domain === "duct" && c.flow !== undefined)) return packAirflow(def, values);
   // Most flows read type values only: work those out once per type, not once per placed part.
   const known = typeAirflow.get(def);
   if (known !== undefined) return known;
@@ -170,6 +172,16 @@ function airflowOf(def: PartTypeDefinition, values: Readonly<Record<string, Para
   for (const kind of AIRFLOW_ORDER) {
     const of = ducts.filter((c) => c.systemKind === kind);
     if (of.length > 0) return of.reduce((sum, c) => sum + (c.flow ?? 0), 0);
+  }
+  return null;
+}
+
+/** Duct connectors that declare no flow: the design value the part keeps in the pack parameter carrying its air's load (`packConnectorLoad`), the run's flow reads the same. */
+function packAirflow(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): number | null {
+  for (const kind of AIRFLOW_ORDER) {
+    if (!def.connectors.some((c) => c.domain === "duct" && c.systemKind === kind)) continue;
+    const v = packConnectorLoad(values, serviceById(kind)?.quantities[0]);
+    if (v !== null) return v;
   }
   return null;
 }

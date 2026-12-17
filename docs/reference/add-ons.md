@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |

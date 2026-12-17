@@ -32,6 +32,13 @@ export interface PackParameter {
   readonly description?: string;
   /** Its IFC 4.3 home (a `Pset_*Common` property, or the pack's own set). */
   readonly ifc?: ParameterIfc;
+  /**
+   * A service load quantity (`"load.cfm"`) this parameter carries for a part
+   * whose connector declares no flow of its own: a run's flow and a part's
+   * schedule read it the way they read a connector's `flow`
+   * (`packConnectorLoad`). Leave it out for parameters that aren't a load.
+   */
+  readonly connectorLoad?: string;
 }
 
 export interface PackParameterSet {
@@ -95,6 +102,42 @@ export function packParameterField(p: PackParameter): Omit<FieldDef, "source"> {
 }
 
 const merged = new WeakMap<PackSet, WeakMap<Registry, Registry>>();
+
+const loadKeys = new WeakMap<PackSet, ReadonlyMap<string, readonly string[]>>();
+
+/** The pack parameter keys that carry `quantity` (`connectorLoad`), in pack order; cached per pack set. */
+export function packParametersCarrying(quantity: string, set: PackSet = activePackSet()): readonly string[] {
+  let byQuantity = loadKeys.get(set);
+  if (!byQuantity) {
+    const out = new Map<string, string[]>();
+    for (const s of set.packItems(PARAMETER_SET_POINT)) {
+      for (const p of s.parameters) {
+        if (p.connectorLoad === undefined || p.valueType !== "quantity") continue;
+        const keys = out.get(p.connectorLoad) ?? [];
+        if (!keys.includes(p.key)) keys.push(p.key);
+        out.set(p.connectorLoad, keys);
+      }
+    }
+    byQuantity = out;
+    loadKeys.set(set, byQuantity);
+  }
+  return byQuantity.get(quantity) ?? [];
+}
+
+/**
+ * The load a part keeps in a pack parameter that carries `quantity` (a
+ * service's first quantity, `"load.cfm"`), or null when it keeps none. A
+ * connector's own declared `flow` comes first; callers ask this only for a
+ * connector that declares none.
+ */
+export function packConnectorLoad(values: Readonly<Record<string, unknown>> | undefined, quantity: string | undefined, set: PackSet = activePackSet()): number | null {
+  if (values === undefined || quantity === undefined) return null;
+  for (const key of packParametersCarrying(quantity, set)) {
+    const v = values[key];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return null;
+}
 
 /**
  * Adds a pack set's classes and parameters to `b` in one pass, the way
