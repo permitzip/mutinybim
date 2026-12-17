@@ -2983,13 +2983,13 @@ export default defineScript({
 
 ## documents.proofSheet
 
-Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), and viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets). Read-only; needs reads: { all: true }.
+Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Read-only; needs reads: { all: true }.
 
 ```ts
 proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; maxFindings?: number }): ProofSheetReport
 ```
 
-Topics: sheets, print proof, labels, collisions, review label overlap, markup covers text, hidden schedule values, units, checks, title block overflow, long project name, text fit, viewport overhang, drawing area, issuable
+Topics: sheets, print proof, labels, collisions, review label overlap, markup covers text, hidden schedule values, units, checks, title block overflow, long project name, text fit, viewport overhang, viewport overlap, schedule footer notes, drawing area, issuable
 
 <details><summary>Example script</summary>
 

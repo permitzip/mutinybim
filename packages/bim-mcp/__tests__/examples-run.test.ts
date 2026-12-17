@@ -506,6 +506,16 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
   }, 120_000);
 
+  it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
+    const r = await run("title-block-fit");
+    expect(r.label).toBe("Fit long title block values and proof the sheets");
+    const value = r.report?.find((x) => x.label.startsWith("S-601:"))?.value as { fits: { findings: string[] }; tooLong: { findings: string[]; messages: string[] } };
+    expect(value.fits.findings).toEqual([]);
+    expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
+    expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 94\.0 mm slot even at 1\.8 mm text/);
+    expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-601", "S-602"]);
+  }, 120_000);
+
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {
     const { model: m, label } = await run("electrical-room");
     const panel = ofKind(m, "part").find((p) => field<string>(p, "mark") === "LP-1");

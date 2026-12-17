@@ -1,4 +1,4 @@
-import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import { lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
 import type { PackSet } from "../packs/set";
@@ -6,7 +6,7 @@ import { registerRevisionCarry } from "../revision-carry";
 import { disciplineCovers, disciplineDef } from "../disciplines/registry";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
 import { siteOf } from "../site";
-import { frameOverhang, type ViewportOverhang } from "../layout/sheet-layout";
+import { OVERHANG_TOLERANCE_MM, frameOverhang, type ViewportOverhang } from "../layout/sheet-layout";
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
 import { drawTitleBlock } from "./title-block";
 import { fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
@@ -3092,6 +3092,49 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
     const frame = frameForViewport(model, viewport, view);
     const found = frameOverhang(sheet, view, viewport.id, { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 }, frame.size, unitSystemOf(model));
     if (found) out.push(found);
+  }
+  return out;
+}
+
+/** Two viewports on one sheet whose printed frames overlap: what one prints lands on the other. */
+export interface ViewportOverlap {
+  readonly sheetId: string;
+  readonly viewportIds: readonly [string, string];
+  readonly viewIds: readonly [string, string];
+  /** The shared rectangle, paper mm. */
+  readonly box: { readonly min: Vec2; readonly max: Vec2 };
+  readonly message: string;
+}
+
+/**
+ * Viewports on a sheet whose printed frames overlap by more than the drawing-area tolerance both ways (in sheet
+ * order). A frame is what prints: a schedule's includes its title, headings, rows, group and grand totals and its
+ * footer notes, as it grows from its top-left corner. Pairwise over one sheet's viewports.
+ */
+export function sheetViewportOverlaps(model: ModelState, sheetId: string): ViewportOverlap[] {
+  const sheet = model.elements[sheetId];
+  if (sheet?.kind !== "sheet" || sheet.deleted) return [];
+  const units = unitSystemOf(model);
+  const boxes = sheetViewports(model, sheet).map(({ viewport, view }) => {
+    const f = frameForViewport(model, viewport, view);
+    return { viewport, view, min: { x: f.center.x - f.size.x / 2, y: f.center.y - f.size.y / 2 }, max: { x: f.center.x + f.size.x / 2, y: f.center.y + f.size.y / 2 } };
+  });
+  const out: ViewportOverlap[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const min = { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y) };
+      const max = { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y) };
+      if (max.x - min.x <= OVERHANG_TOLERANCE_MM || max.y - min.y <= OVERHANG_TOLERANCE_MM) continue;
+      out.push({
+        sheetId,
+        viewportIds: [a.viewport.id, b.viewport.id],
+        viewIds: [a.view.id, b.view.id],
+        box: { min, max },
+        message: `Viewports "${a.view.name}" and "${b.view.name}" on sheet ${sheet.number} overlap by ${paperSizeText(max.x - min.x, max.y - min.y, units)}, so what one prints lands on the other. Move one of them, or resize it.`,
+      });
+    }
   }
   return out;
 }

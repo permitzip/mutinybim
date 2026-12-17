@@ -2267,7 +2267,9 @@ export const documents = {
    * wrapped and shrunk to 1.8 mm text, so it prints cut short with "…"; a value that wrapped or shrank to fit is not
    * a finding) and `viewport_overhang` (a viewport whose printed frame runs past the drawing area, inside the border
    * and left of the title block: the same rule and words as the warning an edit gets, and as
-   * `documents.inspectSheetLayout`'s `outOfBounds`). Overflow and overhang are skipped with `labelsOnly`.
+   * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
+   * overlap, a schedule's frame taking in its group and grand totals and footer notes). These three are skipped with
+   * `labelsOnly`.
    * Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
    */
   proofSheet(ctx: ScriptContext, sheet: string, spec: ProofSheetSpec = {}): ProofSheetReport {
