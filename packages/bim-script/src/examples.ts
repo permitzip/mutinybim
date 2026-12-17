@@ -396,6 +396,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch"],
   },
   {
+    name: "merge-proposal-checks",
+    title: "Automated checks on a merge proposal",
+    builds: "Reports the branches proposed into Main (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. Checks inform the review and never block the merge.",
+    topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
+  },
+  {
     name: "grouped-lengths",
     title: "Grouped lengths",
     builds: "Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.",

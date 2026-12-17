@@ -4128,10 +4128,11 @@ export default defineScript({
   },
   {
     name: "branches.list",
-    summary: "Returns all hosted branches known on this model slice (`readonly SliceBranchInfo[]`), each with `parentId` (the branch it was started from, `null` for Main) and `baseRevision` on that parent.",
+    summary: "Returns all hosted branches known on this model slice (`readonly SliceBranchInfo[]`), each with `parentId` (the branch it was started from, `null` for Main) and `baseRevision` on that parent. A branch proposed into Main carries `proposal`: its id, summary, who proposed it and when, and `checks`, the automated checks the host ran over what the branch changed, like CI on a pull request (`checks.counts` by severity; `checks.checks` for `clash`, `validation` and `sheet` (Print Proof on the sheets it changed); `checks.top`, the most severe findings; `checks.words`, one sentence). Checks inform the reviewer and never block the merge.",
     signature: "list(ctx: ScriptContext): readonly SliceBranchInfo[]",
-    example: layout(`    ctx.report("Hosted branches", branches.list(ctx));`, "{}"),
-    topics: ["branch", "branches", "list branches", "hosted branch"],
+    example: layout(`    ctx.report("Hosted branches", branches.list(ctx));\n    // Proposed branches carry the automated checks attached to their merge proposal.\n    ctx.report("Merge proposal checks", branches.list(ctx).flatMap((b) => b.proposal ? [{ branch: b.name, counts: b.proposal.checks.counts, words: b.proposal.checks.words, top: b.proposal.checks.top.slice(0, 3) }] : []));`, "{}"),
+    searchPhrases: ["merge proposal checks", "checks on a merge proposal", "ci on a pull request", "automated checks before review", "what did the merge checks find", "pull request checks"],
+    topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "proposal checks", "pull request", "ci"],
   },
   {
     name: "branches.create",
@@ -4150,7 +4151,7 @@ export default defineScript({
   },
   {
     name: "branches.proposeMerge",
-    summary: "Requests proposing a merge of the current hosted branch into Main (a person approves the merge). Run in its own script without model edits.",
+    summary: "Requests proposing a merge of the current hosted branch into Main (a person approves the merge). When it is proposed the host runs the automated checks over what the branch changed, like CI on a pull request: clashes around the changed elements, validation issues naming them, and Print Proof on the sheets it changed. The result carries them as `checks` (counts by severity and the top findings); read them later on the branch's `proposal` in `branches.list` or `branches.current`. Checks inform the reviewer and never block the merge. Run in its own script without model edits.",
     signature: "proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void",
     example: layout(`    branches.proposeMerge(ctx, { summary: "Ready for review and merge into Main" });\n    ctx.label("Propose merge to Main");`, "{}"),
     searchPhrases: ["merge branch", "merge a branch into main", "propose branch merge", "send branch for review", "merge to main"],

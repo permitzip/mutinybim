@@ -17,6 +17,10 @@
  *   interface)" a branch started from it (#1339). Sheet G-708 merges the
  *   plumbing branch into the unified set with `branches.mergeInto`; Main only
  *   changes through the reviewed merge.
+ * - "Merge checks demo (CRAH relocation)" places a second CRAH on top of
+ *   CRAH-1 and adds a sheet whose client line can't fit its title block.
+ *   Sheet G-711 proposes it: the automated checks attach a clash and a Print
+ *   Proof error to the proposal before anyone reviews it.
  *
  * Every copy pins its parent's revision. Notes, privacy and access rules are
  * the same as on a hosted model: the copies carry the Campus's party-scoped
@@ -25,7 +29,7 @@
 import { forkLineage, lineageModelId, ROOT_LINEAGE_ID, type LineageRoleId } from "@permitzip/bim-kernel/lineages";
 import { asRevision, type Command } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
-import { SHOWCASE_CLOSABLE_BRANCH, SHOWCASE_TRADE_BRANCH, SHOWCASE_UNIFIED_BRANCH } from "@permitzip/bim-first-party/seed";
+import { SHOWCASE_CHECKS_BRANCH, SHOWCASE_CHECKS_PART, SHOWCASE_CHECKS_SHEET, SHOWCASE_CLOSABLE_BRANCH, SHOWCASE_TRADE_BRANCH, SHOWCASE_UNIFIED_BRANCH } from "@permitzip/bim-first-party/seed";
 
 export interface ShowcaseCopy {
   readonly name: string;
@@ -82,6 +86,35 @@ export const SHOWCASE_COPIES: readonly ShowcaseCopy[] = [
     party: "firm:mep-eor",
     parent: SHOWCASE_UNIFIED_BRANCH,
     edits: [{ type: "set_parameters", id: "dc-crah-1", scope: "instance", values: { chw_loop: "Primary CHW (condensate to floor sink, plumbing)" } } as Command],
+  },
+  {
+    name: SHOWCASE_CHECKS_BRANCH,
+    role: "proposal",
+    party: "firm:mep-eor",
+    edits: [
+      {
+        type: "place_part",
+        partId: SHOWCASE_CHECKS_PART,
+        typeId: "showcase:dc-crah-unit@1",
+        levelId: "L1",
+        discipline: "mechanical",
+        // On top of CRAH-1 (146 ft, 57 ft): the clash check reports it.
+        position: { x: Math.round(146.5 * 304.8), y: Math.round(57.5 * 304.8) },
+        offsetMm: 0,
+        rotationDeg: 180,
+        mark: "CRAH-1R",
+        values: { serves: "Data Hall 01 (relocation study)", chw_loop: "Primary CHW" },
+      } as Command,
+      {
+        type: "create_sheet",
+        sheetId: SHOWCASE_CHECKS_SHEET,
+        number: "M-711",
+        name: "CRAH RELOCATION STUDY",
+        discipline: "general",
+        // Too long for the title block's client slot even at its smallest text: Print Proof reports it.
+        fields: { client: "Regional Data Center Operations, Mechanical Infrastructure and Facilities Planning Division" },
+      } as Command,
+    ],
   },
 ];
 

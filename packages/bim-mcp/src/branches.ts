@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { branchAcceptsEdits, branchModelId, parseBranchModelId, type BranchRef, type MergeConflict } from "@permitzip/bim-kernel";
-import type { ScriptBranchRebaseResolution, SliceBranchInfo } from "@permitzip/bim-script";
+import { branchAcceptsEdits, branchModelId, MODEL_SETTINGS_MERGE_ID, parseBranchModelId, type BranchRef, type MergeConflict } from "@permitzip/bim-kernel";
+import { mergeProposalChecks, type MergeProposalChecks, type ScriptBranchRebaseResolution, type SliceBranchInfo, type SliceBranchProposal } from "@permitzip/bim-script";
 import type { AgentSession, BranchMergeIntoResult } from "@permitzip/bim-sync";
 import type { Extra } from "./caller";
 import type { ModelAccess, ModelArgs, ToolResult } from "./host";
@@ -61,6 +61,8 @@ export type AgentBranchResult =
       readonly status: "proposed";
       readonly proposalId: string;
       readonly message: string;
+      /** The automated checks run over what the branch changed, attached to the proposal (absent: the host couldn't tell what changed). Never blocking. */
+      readonly checks?: MergeProposalChecks;
     }
   | {
       /** #1339: a branch-to-branch merge: `preview` (nothing saved), `merged`, `conflict` or `up_to_date`. */
@@ -113,6 +115,59 @@ export interface CallerBranchActions {
     readonly userId: string;
     readonly summary?: string;
   }): Promise<AgentBranchResult>;
+  /**
+   * Open merge proposals on the session's model, newest first, each with the automated checks run when it was
+   * proposed (a script reads them on the branch's `proposal` in `branches.list`). Optional: a host that keeps
+   * no proposals leaves it out.
+   */
+  proposals?(input: { readonly session: AgentSession }): Promise<readonly MergeProposalRecord[]>;
+}
+
+/** A merge proposal a host keeps: the branch's proposal as scripts read it, and which branch it is. */
+export type MergeProposalRecord = SliceBranchProposal & { readonly branchId: string; readonly branchName: string };
+
+/** Merge proposals a host keeps, by base model (the standalone servers keep them in memory). */
+export interface MergeProposalStore {
+  /** Records a proposal; a branch proposed again replaces its earlier record and keeps its id. */
+  record(baseModelId: string, proposal: Omit<MergeProposalRecord, "id"> & { readonly id?: string }): MergeProposalRecord;
+  /** Open proposals on a model, newest first. */
+  list(baseModelId: string): readonly MergeProposalRecord[];
+}
+
+/** Most proposals the in-memory store keeps per model (the oldest drop off first). */
+export const MAX_STORED_PROPOSALS = 50;
+
+export function createMergeProposalStore(): MergeProposalStore {
+  const byModel = new Map<string, MergeProposalRecord[]>();
+  return {
+    record(baseModelId, proposal) {
+      const rows = byModel.get(baseModelId) ?? [];
+      const earlier = rows.find((p) => p.branchId === proposal.branchId);
+      const saved: MergeProposalRecord = { ...proposal, id: earlier?.id ?? proposal.id ?? randomUUID() };
+      const next = [saved, ...rows.filter((p) => p.branchId !== proposal.branchId)].slice(0, MAX_STORED_PROPOSALS);
+      byModel.set(baseModelId, next);
+      return saved;
+    },
+    list(baseModelId) {
+      return [...(byModel.get(baseModelId) ?? [])];
+    },
+  };
+}
+
+/**
+ * What the branch changed: the merge preview's parts when the server previews merges, else the ids changed
+ * since the branch base. Null when neither can be read.
+ */
+async function branchChangedIds(session: AgentSession, branch: BranchRef, preview: { readonly parts: readonly { readonly elementIds: readonly string[] }[] } | null): Promise<readonly string[] | null> {
+  if (preview) return [...new Set(preview.parts.flatMap((p) => p.elementIds))].filter((id) => id !== MODEL_SETTINGS_MERGE_ID);
+  try {
+    const head = session.revision();
+    if (head <= branch.baseRevision) return [];
+    const ans = await session.request({ type: "changed_between", from: branch.baseRevision, to: head });
+    return ans.type === "changed_between_result" ? ans.ids : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The branch actions for a caller on a project (resolved after the caller's own checks). */
@@ -270,13 +325,27 @@ export async function listSessionBranches(session: AgentSession): Promise<readon
 }
 
 /** Converts a kernel `BranchRef` to the script slice's branch metadata shape. */
-export function toSliceBranchInfo(ref: BranchRef): SliceBranchInfo {
+export function toSliceBranchInfo(ref: BranchRef, proposals: readonly MergeProposalRecord[] = []): SliceBranchInfo {
+  // Only an open branch has an open proposal: one merged or closed since has nothing left to review.
+  const record = branchAcceptsEdits(ref.state) ? proposals.find((p) => p.branchId === ref.branchId) : undefined;
+  const proposal: SliceBranchProposal | undefined = record
+    ? {
+        id: record.id,
+        ...(record.summary ? { summary: record.summary } : {}),
+        proposedBy: record.proposedBy,
+        proposedAt: record.proposedAt,
+        branchHead: record.branchHead,
+        ...(record.mainHead !== undefined ? { mainHead: record.mainHead } : {}),
+        checks: record.checks,
+      }
+    : undefined;
   return {
     id: ref.branchId,
     name: ref.name,
     state: ref.state,
     baseRevision: ref.baseRevision,
     parentId: ref.parentBranchId ?? null,
+    ...(proposal ? { proposal } : {}),
   };
 }
 
@@ -495,7 +564,7 @@ export async function closeBranchSession(input: {
  * over `AgentSession` (`branch_create`, `branch_list`, `branch_rebase`, `merge_preview`)
  * and optionally tracks the caller's active branch in an in-memory store.
  */
-export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
+export function sessionBranchActions(store?: ActiveBranchStore, proposals: MergeProposalStore = createMergeProposalStore()): BranchActions {
   return async (extra) => {
     const key = callerBranchKey(extra);
     return {
@@ -592,7 +661,7 @@ export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
         return { ...result, thread: store ? "not_switched" : "no_thread" };
       },
 
-      async proposeMerge({ session, summary }) {
+      async proposeMerge({ session, summary, userId }) {
         if (!session.branchesAvailable()) {
           return { status: "refused", message: NO_BRANCHES_MESSAGE };
         }
@@ -609,19 +678,42 @@ export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
             message: `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be proposed for merge.`,
           };
         }
+        let preview: Extract<Awaited<ReturnType<AgentSession["mergeRequest"]>>, { type: "merge_preview_result" }>["preview"] | null = null;
         if (session.mergeAvailable()) {
-          const preview = await session.mergeRequest({ type: "merge_preview" });
-          if (preview.type === "merge_refused") {
-            return { status: "refused", message: preview.message };
+          const answer = await session.mergeRequest({ type: "merge_preview" });
+          if (answer.type === "merge_refused") {
+            return { status: "refused", message: answer.message };
           }
+          if (answer.type === "merge_preview_result") preview = answer.preview;
         }
-        const proposalId = randomUUID();
+        // Like CI on a pull request: the cheap checks over what the branch changed, on its head. They never block.
+        const changed = await branchChangedIds(session, current, preview);
+        const checks = changed ? mergeProposalChecks(session.model(), changed) : undefined;
         const note = summary ? ` (${summary})` : "";
+        const baseId = baseModelIdOf(session);
+        const saved = checks
+          ? proposals.record(baseId, {
+              branchId: current.branchId,
+              branchName: current.name,
+              ...(summary ? { summary } : {}),
+              proposedBy: userId,
+              proposedAt: new Date().toISOString(),
+              branchHead: session.revision(),
+              ...(preview ? { mainHead: preview.mainHead } : {}),
+              checks,
+            })
+          : null;
         return {
           status: "proposed",
-          proposalId,
-          message: `Merge proposed for branch "${current.name}" (${current.branchId}) into Main${note}. A person must approve and apply the merge.`,
+          proposalId: saved?.id ?? randomUUID(),
+          message: `Merge proposed for branch "${current.name}" (${current.branchId}) into Main${note}. A person must approve and apply the merge.` +
+            (checks ? ` Automated checks: ${checks.words} They inform the review and don't block the merge.` : " Automated checks didn't run: the server couldn't say what the branch changed."),
+          ...(checks ? { checks } : {}),
         };
+      },
+
+      async proposals({ session }) {
+        return proposals.list(baseModelIdOf(session));
       },
     };
   };
