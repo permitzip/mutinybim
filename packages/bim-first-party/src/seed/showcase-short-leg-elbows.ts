@@ -110,7 +110,7 @@ export function showcaseShortLegSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "Each jog turns twice on a level leg too short for its system's default elbows, so the route is refused with the default and names the gentlest elbow that leaves room. Each route here names that elbow (fittings: { elbow_round | elbow_rect: { family, params } })." }] },
         { runs: [{ text: "TOP LEFT (A): 10\" round outside air, 24 in. leg. Two r/D 1.5 gored elbows need 2'-6\"; the refusal names a smooth round elbow at r/D 1. TOP RIGHT (B): the same duct on a 16 in. leg takes r/D 0.75." }] },
         { runs: [{ text: "BOTTOM LEFT (C): 14\"x10\" supply, 24 in. leg. Two r/W 1 radius elbows need 2'-4\"; the refusal names the radius elbow at r/W 0.75. BOTTOM RIGHT (D): the same duct on a 20 in. leg takes turning vanes." }] },
-        { runs: [{ text: "An unvaned mitred elbow is named only when nothing else fits (the same round duct on a 12 in. leg), and then the refusal says it is a last resort and why. A route or swap that makes one says so in its result and in the script preview. The short-leg-elbows example script makes jog A." }] },
+        { runs: [{ text: "On a 12 in. leg, none of the listed smooth or gored elbows fit. An unvaned mitred elbow is a last resort. Check actual pressure loss. A route or swap that makes one says so in its result and in the script preview. The short-leg-elbows example script makes jog A." }] },
       ],
     },
   ];

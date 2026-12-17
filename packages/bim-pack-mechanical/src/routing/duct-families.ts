@@ -70,7 +70,7 @@ export const DUCT_FITTING_FAMILIES: readonly FittingFamily[] = [
     params: [],
     geometry: "mitred_elbow",
     loss: "mitred_elbow",
-    description: "Sharp throat and heel. Highest loss of the elbows; use where space forces it.",
+    description: "Sharp throat and heel. A 90° turn can have high pressure loss. Check the selected fitting and angle.",
   },
   {
     id: "duct.elbow.mitred_vanes",
@@ -343,14 +343,12 @@ const DUCT_SHORT_LEG_STEPS: Readonly<Record<string, readonly Readonly<Record<str
 };
 
 /**
- * Families a short leg is offered only when nothing else fits, and why. An
- * unvaned square-throat elbow has the highest loss of the elbows, and shop
- * drawings turn supply, return and outside-air duct with a radius, gored or
- * vaned elbow instead.
+ * A fallback after the listed steps. A geometric fit is not a pressure-loss
+ * comparison: the coefficient also depends on angle, section and source.
  */
 const DUCT_LAST_RESORT: Readonly<Record<string, string>> = {
   "duct.elbow.mitred":
-    "an unvaned mitred elbow has the highest loss of the elbows and is rarely how supply, return or outside-air duct is built; lengthen the leg, or use a tighter smooth or gored elbow (round duct) or a radius elbow or turning vanes (rectangular duct)",
+    "an unvaned mitred elbow can have high pressure loss at 90°. Check the loss for this turn. Consider a longer leg, a smooth or gored elbow on round duct, or a radius elbow or turning vanes on rectangular duct",
 };
 
 export const DUCT_FITTING_FAMILY_ROWS: readonly FittingFamilyRow[] = DUCT_FITTING_FAMILIES.map((family): FittingFamilyRow => {

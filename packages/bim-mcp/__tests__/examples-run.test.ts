@@ -809,7 +809,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(mitred.preview).toMatchObject({ status: "previewed" });
     const warning = (mitred.preview?.report as readonly { label: string; value: unknown }[] | undefined)?.find((x) => x.label.startsWith("Warning"));
     expect(warning?.label).toBe("Warning: step 1 (route_run) made a last-resort fitting");
-    expect(warning?.value).toMatch(/^Warning: oa-jog-f1 and oa-jog-f2 are Mitred elbow, no vanes, a last resort: an unvaned mitred elbow has the highest loss/);
+    expect(warning?.value).toMatch(/^Warning: oa-jog-f1 and oa-jog-f2 are Mitred elbow, no vanes, a last resort: an unvaned mitred elbow can have high pressure loss at 90°/);
   }, 120_000);
 
   it("cap-open-duct-riser: an open riser foot capped in place, a dead leg capped at its tap's end clearance, one trimmed to a height and capped (#1345)", async () => {

@@ -69,7 +69,7 @@ function jog(size: RunSize, legIn: number, fittings?: Record<string, { family: s
 }
 
 const elbows = (m: ModelState): RunFitting[] => Object.values(m.elements).filter((e): e is RunFitting => e.kind === "run_fitting" && e.fittingType === "elbow");
-const LAST_RESORT = /but only as a last resort: an unvaned mitred elbow has the highest loss of the elbows/;
+const LAST_RESORT = /but only as a last resort: an unvaned mitred elbow can have high pressure loss at 90°/;
 
 describe("a short duct leg suggests the gentlest elbow that fits, an unvaned mitred elbow last", () => {
   let m: ModelState;

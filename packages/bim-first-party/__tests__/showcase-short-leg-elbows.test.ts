@@ -48,7 +48,7 @@ describe("Showcase M-209: short duct legs take the gentlest elbow that fits", ()
     const [round] = SHORT_LEG_JOGS;
     if (!round) throw new Error("jog A");
     const words = refusal(m, { ...shortLegJogRoute({ ...round, legIn: 12, at: { x: round.at.x, y: round.at.y + 4 * 304.8 } }, false), idPrefix: "m209-oa-tight" });
-    expect(words).toContain("fittings.elbow_round = duct.elbow.mitred (Mitred elbow, no vanes) leaves room, but only as a last resort: an unvaned mitred elbow has the highest loss of the elbows");
+    expect(words).toContain("fittings.elbow_round = duct.elbow.mitred (Mitred elbow, no vanes) leaves room, but only as a last resort: an unvaned mitred elbow can have high pressure loss at 90°");
   });
 
   it("is on sheet M-209 in its own view, inside the drawing area and hidden everywhere else", () => {

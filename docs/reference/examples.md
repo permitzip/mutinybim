@@ -1415,7 +1415,7 @@ Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant conne
  * centreline radius over the diameter (r/D). A parameter the family doesn't
  * have, such as `r_over_d`, is refused in words rather than ignored.
  *
- * An unvaned mitred elbow is named only when nothing else fits, and then the
+ * An unvaned mitred elbow is named if no listed option fits, and then the
  * refusal says it is a last resort and why. Making one anyway is never silent:
  * the preview carries a "Warning: step N ... made a last-resort fitting"
  * report. Try `elbow: "mitred"` to read it, or `elbow: "system"` to read the
