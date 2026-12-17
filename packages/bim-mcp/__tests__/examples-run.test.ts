@@ -171,6 +171,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("discard-branch-changes inspects the untouched Showcase fixture on Main without saving (#1335)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["discard-branch-changes"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Discard exercise", value: { branch: "Main", wallPresent: true, viewName: "Undo exercise wall", addedLevelPresent: false } }]);
+  }, 120_000);
+
   it("undo-own-revision inspects the untouched Showcase fixture without saving (#1335)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-own-revision"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",

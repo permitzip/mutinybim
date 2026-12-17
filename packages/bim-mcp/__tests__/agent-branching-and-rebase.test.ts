@@ -201,6 +201,7 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.proposeMerge",
       "branches.rebaseFromMain",
       "branches.close",
+      "branches.discardChanges",
       "branches.ownRevisions",
       "branches.undo",
     ]);

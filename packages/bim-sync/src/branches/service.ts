@@ -1,4 +1,5 @@
 import {
+  DISCARD_ON_MAIN,
   ForkHistoryError,
   HISTORY_MAIN_LINEAGE_ID,
   asElementId,
@@ -8,6 +9,7 @@ import {
   forkSteps,
   parseBranchModelId,
   summarizeChangeset,
+  type BranchBase,
   type BranchRef,
   type HistoryCommitSummary,
   type MergeResolution,
@@ -116,6 +118,21 @@ export class BranchService {
     }
   }
 
+  /**
+   * Main's records and connections at this branch's start, for `ids` (#1335):
+   * the "base version of an element on this branch" the history reads use
+   * (revisions at or below the base are Main's). Null on Main.
+   */
+  async branchBase(ids: readonly string[]): Promise<BranchBase | null> {
+    const branch = this.branch;
+    if (!branch) return null;
+    const history = this.opts.history;
+    if (!history.connectionsAt) throw new BranchRefusal("This model server can't read Main's connections at a branch's start yet.");
+    const unique = [...new Set(ids)];
+    const [elements, connections] = await Promise.all([history.elementsAt(branch.baseRevision, unique), history.connectionsAt(branch.baseRevision, unique)]);
+    return { revision: branch.baseRevision, elements, connections };
+  }
+
   /** Called once per change of this branch's state (the hub tells its connections). */
   onStateChange(listener: (ref: BranchRef) => void): () => void {
     this.stateListeners.add(listener);
@@ -209,6 +226,11 @@ export class BranchService {
         }
         if (visible && visible(at) < at) throw new BranchRefusal(HISTORY_EDIT_PENDING);
         return { type: "state_at_result", requestId, revision: at, elements: await history.elementsAt(at, msg.ids) };
+      }
+      case "branch_base": {
+        const base = await this.branchBase(msg.ids);
+        if (!base) throw new BranchRefusal(DISCARD_ON_MAIN);
+        return { type: "branch_base_result", requestId, base };
       }
       case "undo_history":
         return answerUndoHistory(requestId, msg.revision, this.opts.history, this.branch, visibleRevision, msg.recent === true);
