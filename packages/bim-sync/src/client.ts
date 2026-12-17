@@ -3,11 +3,13 @@ import {
   applyChangeset,
   asRevision,
   commandIssueMessage,
+  commandRequestSchema,
   commandSchema,
   draftElements,
   executeCommand,
   parseBranchModelId,
   readModelSettings,
+  sha256HexOf,
   sliceChangeset,
   sliceModel,
   type Actor,
@@ -278,7 +280,12 @@ function newKey(actorId: string): string {
     keyEntropyCounter += 1;
     rand = keyEntropyCounter.toString(36);
   }
-  return `${actorId}-${Date.now().toString(36)}-${keyCounter}-${rand}`;
+  // A valid actor ID may be longer than a whole save key. Compact just its
+  // prefix, preserving the nonce and the full actor on the command itself.
+  const suffix = `-${Date.now().toString(36)}-${keyCounter}-${rand}`;
+  const limit = commandRequestSchema.shape.idempotencyKey.maxLength;
+  const prefix = limit !== null && actorId.length + suffix.length > limit ? sha256HexOf(actorId) : actorId;
+  return prefix + suffix;
 }
 
 export class SyncClient implements SyncAdapter {

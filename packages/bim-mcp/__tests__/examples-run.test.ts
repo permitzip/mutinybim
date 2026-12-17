@@ -258,6 +258,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("design-option-brief measures existing Showcase outlines without editing", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
+      repoRoot: REPO_ROOT, modelId: "design-option-brief", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.model.elements["sheet-design-option-brief"]).toMatchObject({ kind: "sheet", number: "G-905" });
+    expect(result.model.elements["sheet-design-option-brief-outline-0-0"]).toMatchObject({ shape: "polyline", closed: true });
+    expect(result.model.elements["sheet-design-option-brief-outline-1-0"]).toMatchObject({ shape: "polyline", closed: true });
+    expect(result.report).toMatchObject([{ label: "Native plan-outline evidence", value: { status: "measured",
+      briefDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+      program: [{ id: "sp-102", status: "met" }, { id: "sp-104", status: "met", shape: { area: { kind: "area", value: 50.958506 } } }],
+    } }]);
+  }, 120_000);
+
   it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
     const result = await run("change-order-pricing");
     expect(result.steps).toBe(0);
@@ -538,6 +552,16 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Create a precast piece-mark schedule");
   }, 120_000);
 
+  it("guarded-space-redraw reviews Showcase scope without editing", async () => {
+    const example = KIT_EXAMPLE_SOURCES["guarded-space-redraw"]!;
+    const result = await runExample(example, { repoRoot: REPO_ROOT, modelId: "guarded-redraw", start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Out-of-region proposal", value: { state: "refused" } },
+      { label: "Selected native redraw", value: { state: "reviewed", changedIds: ["sp-105"], keptIds: ["sp-102"] } },
+    ]);
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);
@@ -681,6 +705,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(fixtures).toHaveLength(8);
     const unvented = fixtures.filter((f) => !runNeighbours(m.elements, `${f.id}#v`).some((nb) => field<string>(m.elements[nb], "systemId") === "vent-1"));
     expect(unvented.map((f) => field<string>(f, "mark"))).toEqual([]);
+  }, 120_000);
+
+  it("cleanout-equivalents: proposes exactly what the cleanout check flags, crediting fixture traps, and the check is then clear (#1301, #1302)", async () => {
+    const r = await run("cleanout-equivalents");
+    const value = (r.report?.find((x) => x.label === "Cleanouts")?.value ?? {}) as { checkBefore?: string[]; proposed?: string[]; placed?: string[]; checkAfter?: number; rules?: Record<string, unknown> };
+    expect(r.label).toBe("2 cleanouts proposed; 0 still flagged");
+    expect(value.checkBefore?.join(" | ")).toMatch(/708\.1\.3.*\| .*708\.1\.4/);
+    expect(value.proposed?.map((p) => p.split(":")[0]).sort()).toEqual(["direction_change", "sewer_connection"]);
+    expect(value.placed?.every((id) => id.endsWith("-part"))).toBe(true);
+    expect(value.checkAfter).toBe(0);
+    expect(value.rules).toMatchObject({ requireAtStackBase: false, requireAtUpperEnd: false, creditEquivalents: true, directionChangeRunFt: 40 });
+    const placed = (value.placed ?? []).map((id) => field<string>(r.model.elements[id], "typeId"));
+    expect(placed.sort()).toEqual(["plumbing.cleanout_inline.pvc.0200", "plumbing.cleanout_inline.pvc.0400"]);
   }, 120_000);
 
   it("plumbing-venting-check: the venting rules run by name; a floor drain 6 ft from its wet vent passes, 10 ft is reported (#1128)", async () => {
