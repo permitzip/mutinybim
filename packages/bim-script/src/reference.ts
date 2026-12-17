@@ -2948,6 +2948,8 @@ export interface DoorClearanceSpec {
   readonly scope?: "touched" | "level" | "all";
   readonly level?: string;
   readonly ids?: readonly string[];
+  /** With ids, keep only findings naming one of those elements. Default false also includes nearby findings. */
+  readonly involving?: boolean;
   readonly includeLinked?: boolean;
   readonly minSeverity?: "error" | "warning" | "info";
   readonly maxFindings?: number;

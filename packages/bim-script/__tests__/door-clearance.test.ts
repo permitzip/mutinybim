@@ -58,6 +58,7 @@ interface Run {
   readonly hard: readonly Finding[];
   readonly ibc: readonly Finding[];
   readonly kit: readonly Finding[];
+  readonly involvingSink: readonly Finding[];
   readonly kit48: readonly Finding[];
   readonly rules: readonly CheckRuleInfo[];
   readonly refusals: readonly string[];
@@ -103,6 +104,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       const hard = checks.clashes(ctx, { types: ["hard"], scope: "all", maxFindings: 100 });
       const ibc = checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 100, ruleParams: { [RULE]: { code_basis: "IBC 1010.1.6" }, [EXT]: { code_basis: "IBC 1010.1.6" } } });
       const kit = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.6" });
+      const involvingSink = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.6", ids: [deep.id], involving: true });
       const kit48 = checks.doorClearance(ctx, { landingDepth: units.in(30), includeLinked: false });
       const refusals: string[] = [];
       const bads: Readonly<Record<string, Readonly<Record<string, number>>>>[] = [{ [RULE]: { depth: 40 } }, { [RULE]: { landing_depth_in: 500 } }, { "no-such-rule": { x: 1 } }];
@@ -117,7 +119,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       ctx.report("out", {
         door, interior,
         ids: { high: high.segment(1), switch: wallSwitch.id, rolling: rolling.id, stack1: stack.segment(1), overhead: overhead.segment(1), beside: beside.id, deep: deep.id, swing: swing.id, linkedPart: linkedPart.id },
-        found, hard, ibc, kit, kit48, rules: checks.rules(ctx, { ids: RULES }), refusals,
+        found, hard, ibc, kit, involvingSink, kit48, rules: checks.rules(ctx, { ids: RULES }), refusals,
       });
     },
   });
@@ -172,6 +174,8 @@ describe("door clearance: MEP and components in a door's swing or landing", () =
     expect(on(r.found, r.ids.deep!)).toHaveLength(0);
     const deep = on(r.ibc, r.ids.deep!);
     expect(deep).toHaveLength(1);
+    // Only the selected sink is named, even with another obstruction at the same door.
+    expect(r.involvingSink).toEqual(deep);
     expect(deep[0]!.message).toMatch(/IBC 1010\.1\.6\/VCC 44 in\./);
   });
 

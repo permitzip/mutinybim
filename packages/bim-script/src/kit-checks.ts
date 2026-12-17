@@ -150,10 +150,12 @@ export interface DoorClearanceSpec {
   readonly scope?: ClashScope;
   readonly level?: string;
   readonly ids?: readonly string[];
+  /** With ids, keep only findings naming one of those elements. Default false also includes nearby findings. */
+  readonly involving?: boolean;
   /** Check doors in attached linked IFC models too (default true when any is attached). */
   readonly includeLinked?: boolean;
   readonly minSeverity?: Severity;
-  /** Maximum findings to return (default all, max 100). */
+  /** Maximum findings to return (default 100, capped like checks.clashes). */
   readonly maxFindings?: number;
 }
 
@@ -924,6 +926,7 @@ export const checks = {
       ...(Object.keys(params).length > 0 ? { ruleParams: Object.fromEntries(DOOR_CLEARANCE_RULES.map((id) => [id, params])) } : {}),
       ...(spec.level !== undefined ? { level: spec.level } : {}),
       ...(spec.ids !== undefined ? { ids: spec.ids } : {}),
+      ...(spec.involving !== undefined ? { involving: spec.involving } : {}),
       ...(spec.includeLinked !== undefined ? { includeLinked: spec.includeLinked } : {}),
       ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
     });
