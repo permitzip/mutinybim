@@ -47,7 +47,7 @@ import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
  *   open; a cap already there moves with it. `byMm: 0` caps an open end where
  *   it is, the way to close a run left open in place (#1345).
  * - Every cap past a takeoff is placed by measuring the result the way the
- *   run validator does (`branchClearance` for ducts and conduit, hosted
+ *   run validator does (`branchClearance` for non-pipe runs, hosted
  *   fitting bodies for pipe), so a trim never refuses its own cap (#1345).
  */
 export interface AxisTrimCommand {
@@ -306,7 +306,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, e
     const room = roomForFittings(working, next, units);
     if (room) refuse("min_straight_length", `No room on the ${name}: it ${room}`, [seg.id]);
     checkHosted(model, working, seg, next, units);
-    checkDuctClearance(model, working, seg, next, units);
+    checkTakeoffClearance(model, working, seg, next, units);
     const delta = keptLength - length;
     const capped = state.kind === "cap" ? "; its cap moved with it" : cmd.cap ? ` and capped it (${newCapId})` : "";
     summary.push(`${delta > 0 ? "Extended" : "Trimmed"} the ${endName} of the ${name} ${lengthText(Math.abs(delta), units)}${capped}`);
@@ -435,7 +435,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, e
     // An open end gets a new cap.
     return addCap(next);
   };
-  // Just past the takeoff's body: a pipe fitting by its nominal size, a duct or conduit takeoff by its larger side.
+  // Just past the takeoff's body: a pipe fitting by its nominal size, any other takeoff by its larger side.
   const body = seg.size.shape === "pipe" ? seg.size.nominalMm : branchPort.size.shape === "pipe" ? branchPort.size.nominalMm : Math.max(0, ...(across(branchPort.size) ?? []));
   // Non-pipe hosts use the same end clearance as the segment validator.
   const endClearance = seg.domain === "pipe" ? 0 : branchClearance(seg.domain, model.settings).end;
@@ -454,7 +454,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, e
       }
     } else {
       // Measure the placed run as the validator will: rounding the new end can leave the takeoff a hair inside the clearance.
-      const short = ductClearanceShort(working, next, f.id, endClearance, end);
+      const short = takeoffClearanceShort(working, next, f.id, endClearance, end);
       if (short > 0) {
         stub += short + 0.01;
         continue;
@@ -545,15 +545,15 @@ function reduceBranchThenElbow(model: ModelState, cmd: AxisTrimCommand, exec: Ex
 }
 
 /** How far inside the end clearance the takeoff `fid` sits from the `end` of the placed run (≤ 0: clear). Same test as the run validator. */
-function ductClearanceShort(working: Readonly<Record<string, BimElement>>, next: RunSegment, fid: string, clearance: number, end: End): number {
+function takeoffClearanceShort(working: Readonly<Record<string, BimElement>>, next: RunSegment, fid: string, clearance: number, end: End): number {
   const b = working[fid];
   if (b?.kind !== "run_fitting" || !b.host) return 0;
   const len = len3(sub3(next.end, next.start));
   return end === "start" ? clearance - b.host.s : b.host.s - (len - clearance);
 }
 
-/** A trim by height or length must not leave a duct or conduit takeoff inside the end clearance: refuse with the room it needs. */
-function checkDuctClearance(model: ModelState, working: Readonly<Record<string, BimElement>>, before: RunSegment, after: RunSegment, units: UnitSystem): void {
+/** A trim by height or length must not leave a non-pipe takeoff inside its end clearance: refuse with the room it needs. */
+function checkTakeoffClearance(model: ModelState, working: Readonly<Record<string, BimElement>>, before: RunSegment, after: RunSegment, units: UnitSystem): void {
   if (after.domain === "pipe" || after.branches.length === 0) return;
   const clear = branchClearance(after.domain, model.settings).end;
   const len = len3(sub3(after.end, after.start));
