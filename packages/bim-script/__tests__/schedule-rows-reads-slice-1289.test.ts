@@ -10,9 +10,8 @@
 import type { ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import type { ScriptReads } from "@permitzip/bim-library";
 import { defineScript, documents, runScript, scheduleReadIssue, sliceModel } from "../src";
-
-type ScriptReads = Parameters<typeof sliceModel>[1];
 import { STACK_RISER_TOTALS, STACK_SAN, stackRisers } from "../../bim-kernel/__tests__/fixtures/stack-risers";
 
 installFirstPartyAddOns();
@@ -57,7 +56,8 @@ function stackDfuScript(reads: ScriptReads) {
 async function readDfu(reads: ScriptReads): Promise<unknown> {
   const script = stackDfuScript(reads);
   const out = await runScript(script, { slice: sliceModel(model(), script.manifest.reads), values: {}, scriptHash: `sched-1289-${JSON.stringify(reads)}` });
-  const report = ("report" in out ? out.report : undefined) ?? [];
+  const report = "report" in out ? out.report : undefined;
+  if (!report) throw new Error("Stack schedule script returned no report");
   return report.find((r) => r.label === "dfu")?.value;
 }
 
