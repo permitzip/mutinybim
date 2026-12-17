@@ -18,7 +18,7 @@ export function branchMergeIntoShowcaseCommands(): readonly Command[] {
       type: "create_sheet",
       sheetId,
       number: "G-708",
-      name: "SCRIPT BRANCH TO BRANCH MERGE",
+      name: "SCRIPT BRANCH MERGE",
       discipline: "general",
       group: "Coordination",
       sortOrder: 708,
