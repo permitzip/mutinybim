@@ -310,9 +310,19 @@ export interface ClassScheduleSpec {
   readonly sort?: readonly (string | ScheduleSort)[];
   /** Field paths to group by (a header row each), or groups with header, footer and subtotals. */
   readonly groups?: readonly (string | { readonly path: string; readonly header?: boolean; readonly footer?: boolean; readonly totals?: boolean })[];
-  /** A grand total row, and a total on every column whose field adds up (area, occupants, airflow). */
+  /**
+   * A grand total row, and a total on every column whose field adds up (area, occupants, airflow,
+   * `qto.length`, `qto.area`, `qto.volume`). With `itemize: false`, each combined or grouped row also shows
+   * that column's aggregate over its own elements (a piece-mark row of 4 pieces shows their summed volume),
+   * never `<varies>`, and a total cell on a row of several elements can't be typed into.
+   */
   readonly totals?: boolean;
-  /** False: combine matching/grouped rows into one row with a count column (default true). */
+  /**
+   * False: combine matching/grouped rows into one row with a count column (default true). With `groups`,
+   * one row per group; without, elements whose shown cells all match. On such a row a total column (see
+   * `totals`, or a column with `total: true`) shows its members' aggregate (sum, or max/min by the field's
+   * rule); any other column shows the members' shared value, or `<varies>` when they differ.
+   */
   readonly itemize?: boolean;
   /** Include subclasses of each class (default yes). */
   readonly includeSubclasses?: boolean;
