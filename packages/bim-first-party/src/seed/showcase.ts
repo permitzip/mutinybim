@@ -198,6 +198,7 @@ import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRu
 import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showcaseCleanoutRuns, showcaseCleanoutSheet, showcaseCleanoutTubVent } from "./showcase-cleanouts";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
+import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showcaseVentHeaderDrains, showcaseVentHeaderFixtures, showcaseVentHeaderHeader, showcaseVentHeaderNames, showcaseVentHeaderSheet, showcaseVentHeaderSize, showcaseVentHeaderSizing, showcaseVentHeaderStackVents } from "./showcase-vent-header";
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
@@ -7554,6 +7555,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePipeIsoSheet(m));
   m = runCmds(m, showcaseDoorClearance(m));
   m = runCmds(m, showcaseDoorClearanceSheet(m));
+  // M-209: rooftop condensers against the modeled footprint; the coordination check reads the wing's roof, not only slabs.
+  m = runCmds(m, showcaseRooftopFootprint());
+  m = runCmds(m, showcaseRooftopFootprintSheet(m));
   m = runCmds(m, showcaseVentHeaderRuns(m));
   m = runCmds(m, showcaseVentHeaderRegrade(m));
   m = runCmds(m, showcaseVentHeaderSlopeSheet(m));

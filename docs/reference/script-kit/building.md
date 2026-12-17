@@ -2536,7 +2536,7 @@ export default defineScript({
 
 ## building.surfacesAt
 
-The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm). The model's own surfaces; linked models' slabs are the host's.
+The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm). The model's own surfaces; linked models' slabs are the host's. A part set on one of the model's roofs (from the roof's underside, its level's datum, up) stands on that roof: its floor and roof are the roof's top. The coordination check's placement rules (outside-building, floating-equipment) read roofs the same way.
 
 ```ts
 surfacesAt(ctx: ScriptContext, target: { element: string } | { at: PlanPoint; level?: string; elevation?: Measure }): SurfacesAt

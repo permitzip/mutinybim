@@ -565,8 +565,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(19);
     expect(count("grid")).toBe(17);
-    // Three building roofs and the small roof the P-001 air admittance valve detail's stack vent goes through.
-    expect(count("architecture.roof")).toBe(4);
+    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, and M-209's wing roof.
+    expect(count("architecture.roof")).toBe(5);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -900,6 +900,7 @@ describe("createShowcaseDemoModel", () => {
       "M-206",
       "M-207",
       "M-208",
+      "M-209",
       "M-301",
       "M-302",
       "M-303",
@@ -1001,6 +1002,10 @@ describe("createShowcaseDemoModel", () => {
         // One small riser plan (#1247): the riser, three takeoffs and their caps, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OPPOSED TAKEOFFS ON A SHAFT RISER");
+      } else if (sh.number === "M-209") {
+        // One small roof plan: the wing roof, a shaft cap and two condensers, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOFTOP EQUIPMENT AND THE MODELED FOOTPRINT");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
