@@ -871,6 +871,11 @@ function buildShowcase(modelId: string): ModelState {
     // New Construction, Phase 2, Site, Grading, Utility, Landscape, and Photometric sheets.
     { type: "create_phase", phaseId: "phase-esc-1", name: "Site E&SC 1 — Clearing & Grading", after: "phase-existing" },
     { type: "create_phase", phaseId: "phase-esc-2", name: "Site E&SC 2 — Stabilization", after: "phase-esc-1" },
+    // Isolated fixture for the Overlapping pick review plan. Hover the
+    // crossing in Model view and press Tab to see both walls in turn.
+    wall("pick-horizontal", "L1", 22000, 13000, 26000, 13000, 150, H1, "type-wall-interior"),
+    wall("pick-vertical", "L1", 24000, 11000, 24000, 15000, 150, H1, "type-wall-interior"),
+    { type: "set_element_phases", ids: ["pick-horizontal", "pick-vertical"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
     // Isolated fixture for the Group assignment review plan. Phased as existing/demolished
     // before New Construction so the review plan (phase-esc-1 / pf-all) shows all three walls
     // while New Construction & Phase 2 3D views stay clean of temporary test walls.
@@ -3168,6 +3173,7 @@ function buildShowcase(modelId: string): ModelState {
 
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
+    { type: "create_view", viewId: "view-overlap-picks", name: "Overlapping pick review", viewType: "floor_plan", crop: { min: pt(21000, 10000), max: pt(27000, 16000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-bulk-group-review", name: "Group assignment review", viewType: "floor_plan", crop: { min: pt(3100, 24800), max: pt(9100, 30000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-wall-gap", name: "Wall gap review", viewType: "floor_plan", crop: { min: pt(-1500, 15500), max: pt(7500, 22500) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },

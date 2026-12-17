@@ -281,6 +281,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["units", "length", "metric", "parse", "schedule", "grouped numbers"],
   },
   {
+    name: "plan-picks",
+    title: "Crossing walls",
+    builds: "Draws two crossing walls in a small plan, then reports the two authored elements the drawing can pick at the crossing.",
+    topics: ["walls", "plan", "overlap", "selection", "pick"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",

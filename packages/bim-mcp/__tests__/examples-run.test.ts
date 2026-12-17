@@ -72,6 +72,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.model.elements["view-overlap-picks"]).toMatchObject({ name: "Overlapping pick review" });
+    expect(result.model.elements["overlap-plan"]).toMatchObject({ name: "Crossing walls example" });
+    expect(result.report).toContainEqual({
+      label: "Overlapping picks",
+      value: expect.arrayContaining([{ id: "overlap-horizontal-1", kind: "wall" }, { id: "overlap-vertical-1", kind: "wall" }]),
+    });
+  }, 120_000);
+
   it.each([
     { name: "civil-site-constraints", why: "site constraints" },
     { name: "thermal-design-day-receipt", why: "thermal inputs" },
