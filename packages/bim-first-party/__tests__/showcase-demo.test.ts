@@ -1063,6 +1063,11 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "S-502") {
         // The live struct.prestressed_member block (#1224): the 12DT34-like tee's checks, each with its ACI 318-19 clause.
+        // Keep the design assumptions clear of the Arch D title block (100 mm plus the border).
+        const basis = scene.textBlocks?.find((block) => block.itemId === "note-s502-basis");
+        if (!basis) throw new Error("S-502 is missing the basis of design");
+        expect(basis.origin.x + basis.layout.width).toBeLessThan(scene.paper.x - 12.7 - 100);
+        expect(basis.layout.overflow).toBe(false);
         expect(svg).toContain("DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)");
         expect(svg).toContain("Strength: Mu ≤ phi Mn");
         expect(svg).toContain("Table 24.5.3.1");

@@ -3509,7 +3509,7 @@ function buildShowcase(modelId: string): ModelState {
     // ---- S-502: a pretensioned precast member checked live (struct.prestressed_member, #1224) ----
     // A field-topped 12DT34-like double tee over a 60 ft parking bay (idealised section, not the PCI table),
     // the same member scripts check with ctx.calc and packages/bim-script/examples/prestressed-double-tee.ts places.
-    { type: "create_sheet", sheetId: "sheet-s502", number: "S-502", name: "PRECAST PRESTRESSED MEMBER CALCULATIONS", discipline: "structure", group: "Structural", sortOrder: 357 },
+    { type: "create_sheet", sheetId: "sheet-s502", number: "S-502", name: "PRESTRESSED DOUBLE TEE", discipline: "structure", group: "Structural", sortOrder: 357 },
     {
       type: "add_field_block",
       itemId: "calc-s502-dt1",
@@ -3526,7 +3526,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_text_note",
       itemId: "note-s502-basis",
       ownerId: "sheet-s502",
-      at: { x: 560, y: 60 },
+      at: { x: 250, y: 60 },
       width: 260,
       textSize: 2.3,
       paragraphs: [
