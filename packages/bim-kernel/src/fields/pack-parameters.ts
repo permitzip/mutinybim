@@ -4,7 +4,9 @@ import type { PackSet } from "../packs/set";
 import { CLASS_POINT, firstPartyClasses, packClassSource } from "../registry/index";
 import type { ClassId, FieldDef, FieldReader, ParameterIfc, Registry, RegistryBuilder } from "../registry/types";
 import type { Kind, UnitCode } from "../registry/units";
-import type { BimElement } from "../types";
+import type { BimElement, ParamValue } from "../types";
+import { partCategoryClass } from "../elements/recognise";
+import { paramValue, type PartTypeDefinition } from "../parts";
 
 /**
  * Parameters a pack declares (KERNEL-FOUNDATION §3.2): one set of parameter
@@ -39,6 +41,8 @@ export interface PackParameter {
    * (`packConnectorLoad`). Leave it out for parameters that aren't a load.
    */
   readonly connectorLoad?: string;
+  /** Existing instance parameter carrying the same quantity in the same unit, if the type defines it. */
+  readonly connectorLoadParam?: string;
 }
 
 export interface PackParameterSet {
@@ -103,37 +107,31 @@ export function packParameterField(p: PackParameter): Omit<FieldDef, "source"> {
 
 const merged = new WeakMap<PackSet, WeakMap<Registry, Registry>>();
 
-const loadKeys = new WeakMap<PackSet, ReadonlyMap<string, readonly string[]>>();
+const loads = new WeakMap<PackSet, ReadonlyMap<string, readonly PackParameter[]>>();
 
-/** The pack parameter keys that carry `quantity` (`connectorLoad`), in pack order; cached per pack set. */
-export function packParametersCarrying(quantity: string, set: PackSet = activePackSet()): readonly string[] {
-  let byQuantity = loadKeys.get(set);
+/** A connector with no declared flow can use a pack load or the type's equivalent instance parameter. */
+export function packConnectorLoad(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, quantity: string | undefined, set: PackSet = activePackSet()): number | null {
+  if (quantity === undefined) return null;
+  let byQuantity = loads.get(set);
   if (!byQuantity) {
-    const out = new Map<string, string[]>();
+    const out = new Map<string, PackParameter[]>();
     for (const s of set.packItems(PARAMETER_SET_POINT)) {
       for (const p of s.parameters) {
         if (p.connectorLoad === undefined || p.valueType !== "quantity") continue;
-        const keys = out.get(p.connectorLoad) ?? [];
-        if (!keys.includes(p.key)) keys.push(p.key);
-        out.set(p.connectorLoad, keys);
+        const fields = out.get(p.connectorLoad) ?? [];
+        fields.push(p);
+        out.set(p.connectorLoad, fields);
       }
     }
     byQuantity = out;
-    loadKeys.set(set, byQuantity);
+    loads.set(set, byQuantity);
   }
-  return byQuantity.get(quantity) ?? [];
-}
-
-/**
- * The load a part keeps in a pack parameter that carries `quantity` (a
- * service's first quantity, `"load.<name>"`), or null when it keeps none. A
- * connector's own declared `flow` comes first; callers ask this only for a
- * connector that declares none.
- */
-export function packConnectorLoad(values: Readonly<Record<string, unknown>> | undefined, quantity: string | undefined, set: PackSet = activePackSet()): number | null {
-  if (values === undefined || quantity === undefined) return null;
-  for (const key of packParametersCarrying(quantity, set)) {
-    const v = values[key];
+  for (const p of byQuantity.get(quantity) ?? []) {
+    if (!p.classes.includes(partCategoryClass(def.category))) continue;
+    const name = p.connectorLoadParam;
+    const v = name && def.instanceParams.some((param) => param.name === name && param.unit === p.unit)
+      ? paramValue(def, values, name)
+      : values[p.key];
     if (typeof v === "number" && Number.isFinite(v)) return v;
   }
   return null;

@@ -1,4 +1,4 @@
-import { formatParam, resolveConnectors, type ParamDef, type PartTypeDefinition, type SystemKind } from "../parts";
+import { formatParam, paramsOfDims, resolveConnectors, type ParamDef, type PartTypeDefinition, type SystemKind } from "../parts";
 import { DEFAULT_PARTITION, DEFAULT_SETTINGS, asRevision, type BimElement, type ModelSettings, type ModelState, type ParamValue, type RunSegment } from "../types";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import type { MepSystem } from "../routing/types";
@@ -156,13 +156,14 @@ const AIRFLOW_ORDER: readonly SystemKind[] = ["supply_air", "exhaust_air", "retu
 /** A part's airflow from its duct connectors' design flow (the CFM column), null when it moves no air. */
 function partAirflowCfm(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): number | null {
   const air = def.connectors.filter((c) => c.domain === "duct");
-  if (!air.some((c) => c.flow !== undefined)) return packAirflow(air, values);
+  if (!air.length) return null;
+  if (!air.some((c) => c.flow !== undefined)) return packAirflow(def, air, values);
   // Most flows read type values only: work those out once per type, not once per placed part.
   const known = typeAirflow.get(def);
   if (known !== undefined) return known;
   const cfm = airflowOf(def, values);
-  const flows = JSON.stringify(def.connectors.map((c) => c.flow ?? null));
-  if (!def.instanceParams.some((p) => flows.includes(p.name))) typeAirflow.set(def, cfm);
+  const inputs = paramsOfDims(def, air.flatMap((c) => c.flow !== undefined ? [c.flow] : []));
+  if (!def.instanceParams.some((p) => inputs.has(p.name))) typeAirflow.set(def, cfm);
   return cfm;
 }
 
@@ -178,10 +179,10 @@ function airflowOf(def: PartTypeDefinition, values: Readonly<Record<string, Para
 }
 
 /** Air connectors that declare no flow: the design value the part keeps in the pack parameter carrying its air's load (`packConnectorLoad`), the run's flow reads the same. */
-function packAirflow(air: readonly PartTypeDefinition["connectors"][number][], values: Readonly<Record<string, ParamValue>>): number | null {
+function packAirflow(def: PartTypeDefinition, air: PartTypeDefinition["connectors"], values: Readonly<Record<string, ParamValue>>): number | null {
   for (const kind of AIRFLOW_ORDER) {
     if (!air.some((c) => c.systemKind === kind)) continue;
-    const v = packConnectorLoad(values, serviceById(kind)?.quantities[0]);
+    const v = packConnectorLoad(def, values, serviceById(kind)?.quantities[0]);
     if (v !== null) return v;
   }
   return null;

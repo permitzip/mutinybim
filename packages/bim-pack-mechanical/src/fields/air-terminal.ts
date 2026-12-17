@@ -26,6 +26,7 @@ export const MECHANICAL_AIR_TERMINAL_PARAMETER_SET: PackParameterSet = {
       group: "Mechanical",
       description: "The air terminal's design airflow. A part whose duct connector has no airflow of its own carries this value up the duct run it connects to.",
       connectorLoad: "load.cfm",
+      connectorLoadParam: "airflow",
     },
   ],
 };

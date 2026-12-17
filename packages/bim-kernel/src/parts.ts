@@ -918,7 +918,7 @@ const modelParamNames = new WeakMap<PartTypeDefinition, readonly string[]>();
 const shapeParamNames = new WeakMap<PartTypeDefinition, ReadonlySet<string>>();
 
 /** Every parameter `dims` read, directly or transitively through parameter formulas. */
-function paramsOfDims(def: PartTypeDefinition, dims: readonly Dim[]): Set<string> {
+export function paramsOfDims(def: PartTypeDefinition, dims: readonly Dim[]): ReadonlySet<string> {
   const out = new Set<string>();
   const queue: string[] = [];
   const add = (name: string): void => {

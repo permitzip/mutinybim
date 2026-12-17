@@ -189,7 +189,7 @@ export function declaredConnectorDemand(elements: Readonly<Elements>, part: Part
   if (fromType !== null) return fromType;
   const quantity = c ? serviceById(c.systemKind)?.quantities[0] : undefined;
   // A design value kept in the pack parameter that carries this service's load (`PackParameter.connectorLoad`).
-  const fromPack = packConnectorLoad(part.values, quantity);
+  const fromPack = packConnectorLoad(type.definition, part.values, quantity);
   if (fromPack !== null) return fromPack;
   const primary = quantity?.replace(/^load\./, "");
   const keys = primary ? [primary, ...FALLBACK_LOAD_PARAMS] : FALLBACK_LOAD_PARAMS;

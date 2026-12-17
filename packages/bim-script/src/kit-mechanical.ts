@@ -6,6 +6,7 @@ import {
   len3,
   lengthText,
   MARK_MAX_LENGTH,
+  paramsOfDims,
   runInsulationSchema,
   runNeighbours,
   sameInsulation,
@@ -1296,14 +1297,17 @@ export const mechanical = {
         if (part?.kind !== "part") return { via: "airflow_key" };
         const pt = m.elements[part.typeId];
         if (pt?.kind !== "part_type") return { via: "airflow_key" };
-        if (pt.definition.instanceParams.some((p) => p.name === "airflow")) return { via: "parameter" };
+        const airflow = pt.definition.instanceParams.find((p) => p.name === "airflow");
         const port = pt.definition.connectors.find((c) => c.id === t.port);
-        if (port?.flow !== undefined) return { fixed: `${part.mark || part.id} (${pt.definition.familyName}, ${pt.definition.typeName})` };
+        // A fixed neck still controls the run even if the family also exposes a field named airflow.
+        const flow = port?.flow;
+        if (airflow && (flow === undefined || paramsOfDims(pt.definition, [flow]).has(airflow.name))) return { via: "parameter" };
+        if (flow !== undefined) return { fixed: `${part.mark || part.id} (${pt.definition.familyName}, ${pt.definition.typeName})` };
         return { via: "airflow_key" };
       });
       if ("fixed" in target) {
         throw new ScriptRunError(
-          `mechanical.connectDiffusers: ${target.fixed} has its airflow fixed by its type at the ${t.port} connector, so a cfm here would be ignored. Give the type an \`airflow\` instance parameter, or leave out cfm for this terminal.`,
+          `mechanical.connectDiffusers: ${target.fixed} has its airflow fixed by its type at the ${t.port} connector, so a cfm here would be ignored. Bind the connector to an \`airflow\` instance parameter, or leave out cfm for this terminal.`,
         );
       }
       if (target.via === "parameter") {

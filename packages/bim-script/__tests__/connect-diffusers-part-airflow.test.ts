@@ -9,12 +9,14 @@
  * part's connector with no declared flow carries it up the duct run.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { AIR_DEVICE_SCHEDULE } from "@permitzip/bim-pack-mechanical";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import {
   builtinPartType,
   DEFAULT_SETTINGS,
   executeCommand,
   GLOBAL_PARTITION,
+  scheduleV2Paper,
   withUpgradePolicy,
   type BimElement,
   type ModelState,
@@ -49,6 +51,10 @@ function fixedGrille(): PartTypeDefinition {
 }
 
 const FIXED = "type:exhaust-grille-fixed";
+const UNBOUND = "type:unbound-airflow";
+const FIXED_WITH_PARAM = "type:fixed-with-param";
+const INDIRECT = "type:indirect-airflow";
+const BOUND = "type:bound-airflow";
 const WC = "builtin:water-closet-floor@1";
 
 function model(): ModelState {
@@ -64,7 +70,20 @@ function model(): ModelState {
   const type = (id: string, definition: PartTypeDefinition) => ({ id, kind: "part_type", version: 1, authoredRev: {}, partition: GLOBAL_PARTITION, definition }) as unknown as BimElement;
   const wc = builtinPartType(WC)?.definition;
   if (!wc) throw new Error("no built-in water closet");
-  return { ...m, elements: { ...m.elements, [GRILLE]: type(GRILLE, bareGrille()), [FIXED]: type(FIXED, fixedGrille()), [WC]: type(WC, wc) } };
+  const bound = builtinPartType("builtin:exhaust-grille-12@1")?.definition;
+  if (!bound) throw new Error("no built-in exhaust grille");
+  const instanceParams = bound.instanceParams;
+  return { ...m, elements: {
+    ...m.elements, [GRILLE]: type(GRILLE, bareGrille()), [FIXED]: type(FIXED, fixedGrille()), [WC]: type(WC, wc),
+    [BOUND]: type(BOUND, bound),
+    [INDIRECT]: type(INDIRECT, {
+      ...bound,
+      instanceParams: [...instanceParams, { name: "neck_load", label: "Neck load", kind: "number", unit: "cfm", formula: "airflow" }],
+      connectors: bound.connectors.map((c) => ({ ...c, flow: { param: "neck_load" } })),
+    }),
+    [UNBOUND]: type(UNBOUND, { ...bareGrille(), instanceParams }),
+    [FIXED_WITH_PARAM]: type(FIXED_WITH_PARAM, { ...fixedGrille(), instanceParams }),
+  } };
 }
 
 function apply(m: ModelState, output: ScriptOutput): ModelState {
@@ -157,6 +176,22 @@ describe("connectDiffusers cfm on part air terminals without an airflow paramete
 
   it("refuses, before any edit, a cfm on a grille whose type fixes its airflow at the neck", async () => {
     await expect(run(50, FIXED)).rejects.toThrow(/airflow fixed by its type at the neck connector/);
+  });
+
+  it("does not mistake a same-named instance parameter for control of a fixed connector", async () => {
+    await expect(run(50, FIXED_WITH_PARAM)).rejects.toThrow(/airflow fixed by its type at the neck connector/);
+  });
+
+  it.each([BOUND, UNBOUND, INDIRECT])("carries the instance airflow into the run and schedule on %s", async (typeId) => {
+    const { model: m, output } = await run(50, typeId);
+    expect(Math.max(...ductFlows(m))).toBe(100);
+    const paper = (model: ModelState) => JSON.stringify(scheduleV2Paper(model, AIR_DEVICE_SCHEDULE));
+    expect(paper(m)).toContain('"100 CFM"');
+    const id = grilleIds(output)[0]!;
+    const edit = withUpgradePolicy(() => true, () => executeCommand(m, { type: "set_parameters", id, scope: "instance", values: { airflow: 80 } }));
+    if (!edit.ok) throw new Error(edit.error.message);
+    expect(Math.max(...ductFlows(edit.model))).toBe(130);
+    expect(paper(edit.model)).toContain('"130 CFM"');
   });
 
   it("refuses a negative cfm in words", async () => {
