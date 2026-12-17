@@ -35,8 +35,15 @@ describe("Showcase M-210: pipe square to a turned unit", () => {
       expect(onSteps(heading(s) - u.turnDeg, 90)).toBe(true);
       expect(onSteps(heading(s), 22.5)).toBe(false);
     }
-    // Falls away from the unit: condensate drains by gravity.
-    expect(segs.some((s) => Math.abs(s.end.z - s.start.z) > 1)).toBe(true);
+    // Every plan leg drains away at 1/4 inch per foot. The final drop
+    // alone cannot prove the upstream legs have fall.
+    for (const s of level) {
+      const run = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+      expect(s.start.z - s.end.z).toBeCloseTo(run / 48, 3);
+    }
+    const stub = segs.find(s => s.start.x === s.end.x && s.start.y === s.end.y);
+    expect(stub?.start.z).toBeCloseTo(c!.position.z - 13 * 6.35, 3);
+    expect(stub?.end.z).toBe(150);
   });
 
   it("the model holds no issue on the demo's elements", () => {

@@ -77,6 +77,8 @@ export function showcaseConnectorFrameRuns(model: ModelState): readonly Command[
       domain: "pipe",
       size: { shape: "pipe", nominalMm: 0.75 * IN, material: "pvc" },
       system,
+      // The unit supplies condensate by gravity, without a lift pump.
+      pumped: false,
       from: { kind: "part", partId: u.id, connectorId: "condensate" },
       points: [ahead(2), ahead(2, -4), ahead(9, -4), { ...ahead(9, -4), elevationMm: 150 }],
     };

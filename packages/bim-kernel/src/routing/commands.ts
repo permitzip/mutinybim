@@ -707,7 +707,12 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const downEnd: "first" | "last" = flowWithPoints ? "last" : "first";
     const upEnd: "first" | "last" = downEnd === "last" ? "first" : "last";
     const fixed = kindOf(down) === "rigid" ? downEnd : kindOf(up) === "rigid" ? upEnd : kindOf(down) === "slide" && kindOf(up) === "free" ? upEnd : "first";
-    const other = fixed === downEnd ? kindOf(up) : kindOf(down);
+    // A terminal plumb drop or rise drawn to a named height must still
+    // end there after grading. Its vertical leg absorbs the change in fall
+    // just as it would at a fixed connector. A free plan leg stays free.
+    const fixedStub = fixed === "first" && !end && cmd.points.at(-1)?.elevationMm !== undefined &&
+      isVertical(sub3(nodes[nodes.length - 1]!, nodes[nodes.length - 2]!));
+    const other = fixedStub ? "rigid" : fixed === downEnd ? kindOf(up) : kindOf(down);
     const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, units: unitSystemOf(model) });
     if ("refusal" in pitched) refuse("unsupported_geometry", pitched.refusal);
     nodes = pitched.nodes;
