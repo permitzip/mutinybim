@@ -1,22 +1,39 @@
 /**
  * @jest-environment node
  *
- * A search word that names a kit namespace ("branch" for `branches.*`) ranks
- * that namespace's functions ahead of other functions that only mention the
- * word, so a short search finds the whole family. The bonus stays the smallest
- * that does so: multi-word searches keep their own best match first.
+ * Bare namespace aliases find the whole family in a short search. A longer
+ * query still ranks on its own meaning, including pipe and duct branches.
  */
 import { searchReference } from "../src";
 
 const names = (q: string, limit?: number) => searchReference(q, limit).map((h) => h.name);
 
 describe("search: a namespace's own name finds its functions", () => {
-  it("'branch' returns the branches.* family in the default results", () => {
-    const hits = names("branch");
-    for (const fn of ["branches.create", "branches.checkout", "branches.proposeMerge", "branches.close", "branches.list"]) expect(hits).toContain(fn);
+  it.each(["branch", "branches", " BRANCH? "])("'%s' returns the branches.* family in the default results", (query) => {
+    const hits = names(query);
+    for (const fn of ["branches.create", "branches.checkout", "branches.proposeMerge", "branches.close", "branches.list", "branches.current", "branches.rebaseFromMain"]) expect(hits).toContain(fn);
     // Routing functions that only mention a pipe branch come after the namespace.
     const firstRoute = hits.findIndex((n) => n.startsWith("routes."));
     if (firstRoute >= 0) expect(hits.indexOf("branches.proposeMerge")).toBeLessThan(firstRoute);
+  });
+
+  it("respects short result limits unless the full namespace was explicitly requested", () => {
+    expect(names("branch", 3)).toHaveLength(3);
+    expect(names("branches", 3)).toHaveLength(3);
+    expect(names("branches.*", 3)).toHaveLength(7);
+  });
+
+  it.each([
+    ["close pipe branch", "routes.trimExtend"],
+    ["branch from a pipe", "routes.branch"],
+    ["branch from riser", "routes.branch"],
+    ["branch too close", "routes.resize"],
+    ["branch history", "checks.collapseHistoryRows"],
+    ["check valve", "plumbing.placeAccessory"],
+    ["building section", "documents.sectionView"],
+    ["visual check", "documents.renderSheet"],
+  ])("keeps '%s' on its original operation", (query, target) => {
+    expect(names(query)[0]).toBe(target);
   });
 
   it("keeps a specific query's best match first", () => {

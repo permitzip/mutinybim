@@ -5,7 +5,7 @@ import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/b
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { stepRefusal } from "./output";
-import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
+import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
  * The kit's reference, generated: the kit's functions (`reference-entries`),
@@ -489,6 +489,19 @@ function words(text: string): string[] {
 /** Normalize a search phrase by stripping trailing wildcards/punctuation (e.g. `"plumbing."`, `"plumbing.*"`, `"sizeSystem()"`). */
 function normalizeSearchPhrase(query: string): string {
   return query.toLowerCase().trim().replace(/[()]+$/g, "").replace(/[.*?!,:;]+$/g, "").trim();
+}
+
+/** Phrase aliases contribute only when the whole query matches. Ignore filler
+ * words and word order as in the regular search, but keep every subject term. */
+function searchTopics(entry: KitEntry, phrase: string): string {
+  const topics = entry.topics.join(" ");
+  if (!entry.searchPhrases) return topics;
+  const query = words(phrase);
+  const matches = entry.searchPhrases.some((alias) => {
+    const terms = words(alias);
+    return terms.length === query.length && terms.every((word) => query.includes(word));
+  });
+  return matches ? `${topics} ${phrase}` : topics;
 }
 
 /** Detect an explicit kit namespace query such as `"plumbing."`, `"mechanical."`, or `"plumbing.*"`. */
@@ -1366,7 +1379,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
         .map((e) => {
           const options = kitOptions(e);
           const s = score(q, phrase, [
-            { text: e.topics.join(" "), weight: 3 },
+            { text: searchTopics(e, phrase), weight: 3 },
             { text: e.name, weight: 3 },
             { text: e.summary, weight: 2 },
             { text: options.join(" "), weight: 2 },
@@ -1498,7 +1511,7 @@ export function referenceTopic(name: string): KitTopicResult | null {
       example: taggedRecipe.example,
     };
   }
-  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key));
+  const taggedEntry = KIT_ENTRIES.find((e) => e.topics.some((t) => t.toLowerCase() === key) || e.searchPhrases?.some((t) => t.toLowerCase() === key));
   if (taggedEntry) {
     return {
       kind: "function",
@@ -1549,50 +1562,14 @@ function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
   return aRead ? codePointOrder(a.name, b.name) : a.name.localeCompare(b.name);
 }
 
-/** The kit namespace a function belongs to (`branches` for `branches.close`), or "" for none. */
-function namespaceOf(name: string): string {
-  const dot = name.indexOf(".");
-  return dot > 0 ? name.slice(0, dot).toLowerCase() : "";
-}
-
-/**
- * A query word that names a kit namespace ("branch" or "branches" for
- * `branches.*`) asks for that namespace. Its functions that match get the
- * smallest bonus that puts them ahead of every other kit function that only
- * mentions the word (`routes.branch`, `routes.removeBranch`), scored on that
- * word alone so the rest of the query still ranks as before. Keyed by namespace.
- */
-function namespaceNounBonus(q: readonly string[], fieldsOf: (e: (typeof KIT_ENTRIES)[number]) => readonly { readonly text: string; readonly weight: number }[]): ReadonlyMap<string, number> {
-  const out = new Map<string, number>();
-  if (q.length === 0) return out;
-  const byStem = new Map<string, string>();
-  for (const e of KIT_ENTRIES) {
-    const ns = namespaceOf(e.name);
-    if (!ns) continue;
-    // The query's own words are stemmed by `words`; a namespace answers to that stem, its name and its singular.
-    for (const stem of new Set([...words(ns), ns, ns.replace(/es$/, ""), ns.replace(/s$/, "")])) if (stem.length > 2) byStem.set(stem, ns);
-  }
-  for (const w of new Set(q)) {
-    const ns = byStem.get(w);
-    if (!ns || out.has(ns)) continue;
-    let otherMax = 0;
-    let ownMin = Infinity;
-    for (const e of KIT_ENTRIES) {
-      const alone = score([w], w, fieldsOf(e));
-      if (alone <= 0) continue;
-      if (namespaceOf(e.name) === ns) ownMin = Math.min(ownMin, alone);
-      else otherMax = Math.max(otherMax, alone);
-    }
-    if (Number.isFinite(ownMin) && otherMax >= ownMin) out.set(ns, otherMax - ownMin + 1);
-  }
-  return out;
-}
-
 /** What the reference has on a topic ("how do I make a rooftop unit"), best first: recipes, kit functions and commands. */
 export function searchReference(query: string, limit = 8): readonly ReferenceHit[] {
   const q = words(query);
   const phrase = normalizeSearchPhrase(query);
-  const nsPrefix = namespacePrefixOf(query);
+  const explicitPrefix = namespacePrefixOf(query);
+  // Bare aliases share the namespace ranking pass. Only explicit requests
+  // like "branches.*" may expand the caller's result limit.
+  const nsPrefix = explicitPrefix ?? KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase) ?? null;
   if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = allKitRecipes();
@@ -1605,13 +1582,11 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
   let nsMatches = 0;
-  const kitFields = (e: (typeof KIT_ENTRIES)[number]) => [{ text: e.topics.join(" "), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: kitOptions(e).join(" "), weight: 2 }];
-  const nounBonus = namespaceNounBonus(q, kitFields);
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
-    const baseScore = score(q, phrase, kitFields(e));
-    const s = baseScore + (inNs ? 25 : 0) + (baseScore > 0 ? (nounBonus.get(namespaceOf(e.name)) ?? 0) : 0);
+    const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
+    const s = baseScore + (inNs ? 25 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
@@ -1639,7 +1614,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
       score: s,
     });
   }
-  const effectiveLimit = nsPrefix && nsMatches > limit ? nsMatches : limit;
+  const effectiveLimit = explicitPrefix && nsMatches > limit ? nsMatches : limit;
   return hits
     .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)

@@ -9,6 +9,13 @@
  */
 import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 
+/** Whole queries that request a kit namespace. Opt in explicitly because a
+ * namespace name can also be a trade term (for example, "check valve"). */
+export const KIT_NAMESPACE_SEARCH_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["branch", "branches."],
+  ["branches", "branches."],
+]);
+
 export interface KitEntry {
   /** As a script writes it: `routes.along`, `ctx.edit`, `PartBuilder.box`. */
   readonly name: string;
@@ -19,6 +26,8 @@ export interface KitEntry {
   readonly example: string;
   /** Words people search with ("rooftop unit", "drain slope"). */
   readonly topics: readonly string[];
+  /** Full queries that should find this entry without boosting their individual words. */
+  readonly searchPhrases?: readonly string[];
 }
 
 /** A worked task: which entries, in which order, and the script shape. */
@@ -3916,7 +3925,8 @@ export default defineScript({
     summary: "Requests proposing a merge of the current hosted branch into Main (a person approves the merge). Run in its own script without model edits.",
     signature: "proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void",
     example: layout(`    branches.proposeMerge(ctx, { summary: "Ready for review and merge into Main" });\n    ctx.label("Propose merge to Main");`, "{}"),
-    topics: ["branch", "branches", "merge", "merge branch", "merge a branch into main", "propose merge", "propose branch merge", "send branch for review", "pull request", "hosted branch"],
+    searchPhrases: ["merge branch", "merge a branch into main", "propose branch merge", "send branch for review", "merge to main"],
+    topics: ["branch", "branches", "merge", "propose merge", "pull request", "hosted branch"],
   },
   {
     name: "branches.rebaseFromMain",
@@ -3930,7 +3940,8 @@ export default defineScript({
     summary: "Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`. The closed branch keeps its history and becomes read-only; closing is never a delete. Refused for Main, a merged or already-closed branch, or a branch the person may not edit. A person approves every close. Run in its own script without model edits.",
     signature: "close(ctx: ScriptContext, spec: BranchCloseSpec): void",
     example: layout(`    const done = branches.list(ctx).find((b) => b.name === "Test branch" && b.state === "open");\n    if (!done) {\n      ctx.report("Nothing to close", branches.list(ctx));\n      return;\n    }\n    branches.close(ctx, { target: done.id, reason: "Carried into the unified branch" });\n    ctx.label(\`Close branch "\${done.name}"\`);`, "{}"),
-    topics: ["close", "close branch", "close a branch", "close hosted branch", "finished", "abandon", "abandoned", "archive", "retire", "read-only", "keep history"],
+    searchPhrases: ["close branch", "close a branch", "close hosted branch", "close a hosted branch", "branch close", "close the branch", "closing a branch", "close branches", "closing branches", "close hosted branches"],
+    topics: ["close", "finished", "abandon", "abandoned", "archive", "retire", "read-only", "keep history"],
   },
   {
     name: "rendering.materials",
