@@ -16,6 +16,14 @@ export const CONTROL_SERVICE: ServiceRow = {
   ifc: dist("SIGNAL"), graphics: { colour: "#8060b8", pattern: "solid" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "",
 };
 
+/** A battery string is an isolated DC link. Its rating does not represent
+ * a panel load and must never be treated as 480 V line-to-line AC. */
+export const BATTERY_DC_SERVICE: ServiceRow = {
+  id: "electrical.battery_dc", label: "Battery DC bus", discipline: "electrical", medium: "electric",
+  regime: "electric", connector: "electrical", quantities: [], asSystem: true, asLoad: false,
+  ifc: dist("ELECTRICAL"), graphics: { colour: "#8060b8", pattern: "solid" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "",
+};
+
 export const ELECTRICAL_SERVICE_ROWS: readonly ServiceRow[] = [
   { id: "power", label: "Power", discipline: "electrical", medium: "electric", regime: "electric", connector: "electrical", adapter: "electrical", quantities: ["load.va"], asSystem: true, asLoad: true, ifc: dist("ELECTRICAL"), graphics: { colour: "#d9a21b", pattern: "solid" }, flowUnit: "VA", solver: "nec_demand" },
   { id: "lighting", label: "Lighting", discipline: "electrical", medium: "electric", regime: "electric", connector: "electrical", adapter: "electrical", quantities: ["load.va"], asSystem: true, asLoad: false, ifc: dist("LIGHTING"), graphics: { colour: "#e0b23a", pattern: "solid" }, flowUnit: "VA", solver: "nec_demand" },

@@ -70,10 +70,13 @@ export async function seedShowcaseHistory(host: InMemoryBranchHost) {
   await edit(alternate.copy, mechanical, update("dc-crah-2", { chw_loop: "Single loop" }));
   await registry.close(alternate.ref.modelId);
   const aisle = await fork("Rack layout · Row A service clearance", lead);
+  // Slide along the busway and tray, retaining drop alignment and all
+  // connector links. A transverse shift would pull taps off the busway.
+  const rowA = racks.filter(id => id.startsWith("dc-rack-dh1-A"));
+  const idsToMove = Object.values(aisle.base.elements).filter(e =>
+    (e.kind === "part" || e.kind === "run_segment" || e.kind === "run_fitting") && rowA.some(id => e.id.includes(id)));
   await edit(aisle.copy, lead, {
-    type: "move_elements",
-    ids: racks.filter(id => id.startsWith("dc-rack-dh1-A")).map(asElementId),
-    delta: { x: 0, y: 305 },
+    type: "move_elements", ids: idsToMove.map(e => asElementId(e.id)), delta: { x: 305, y: 0 },
   });
   const feeds = await fork("UPS · East hall feeders", electrical);
   await edit(feeds.copy, electrical, update("dc-ups-b2", { serves: "East hall · B feed" }));
@@ -105,33 +108,37 @@ export async function seedShowcaseHistory(host: InMemoryBranchHost) {
     // Move each B circuit onto its opposite hall's reserve bank, using a
     // dedicated overhead run. Leave its connector identity and A feed alone.
     const west = row < "E";
-    const sourceId = west ? "dc-ups-b2" : "dc-ups-b1";
-    const ups = study.base.elements[sourceId];
+    const sourceId = west ? "dc-rpp-b2" : "dc-rpp-b1";
+    const panel = study.base.elements[sourceId];
     const rack = study.base.elements[ids[0]!];
-    if (ups?.kind !== "part" || rack?.kind !== "part") throw new Error("Missing rack row or reserve source");
+    if (panel?.kind !== "part" || rack?.kind !== "part") throw new Error("Missing rack row or reserve source");
     const prefix = "reserve-b-" + row;
     const mm = (feet: number) => Math.round(feet * 304.8);
-    const x = mm(west ? 155 : 175);
-    const y = rack.position.y;
+    const firstTap = study.base.elements["tap-b-" + rack.id];
+    if (firstTap?.kind !== "part") throw new Error("Missing first tap in row " + row);
+    const x = mm(west ? (row === "D" ? 176 : 155) : 175);
+    const y = firstTap.position.y;
     const commands: Extract<Command, { type: "batch_edits" }>["commands"] = [{
-      type: "route_run", idPrefix: prefix, levelId: "L1", domain: "profile", elevationMm: 2370,
+      type: "route_run", idPrefix: prefix, levelId: "L1", domain: "profile", elevationMm: 3285,
       system: { id: prefix + "-system", kind: "electrical.busway_path", name: "Reserve feed B · Row " + row },
       size: { shape: "rect", width: 200, height: 120 },
-      points: [ups.position, { x: ups.position.x, y: mm(55) }, { x, y: mm(55) }, { x, y }, { x: mm(west ? 117 : 210), y }],
+      points: [panel.position, { x: panel.position.x, y: mm(51) }, { x, y: mm(51) }, { x, y }, { x: mm(west ? (row === "D" ? 174 : 151) : 177), y }],
     }];
     ids.forEach((id, i) => {
       const part = study.base.elements[id];
       if (part?.kind !== "part") throw new Error("Missing rack " + id);
-      const linkId = part.served?.power_b;
-      if (!linkId) throw new Error("Missing B circuit for " + id);
+      const tap = study.base.elements["tap-b-" + id];
+      const link = tap?.kind === "part" && study.base.elements[tap.served?.feeder ?? ""];
+      const rowRun = link && link.kind === "service_link" && link.realizedBy?.at(-1);
+      if (!rowRun || !link) throw new Error("Missing B tap feeder for " + id);
       const slot = 85 + Math.floor(i / 2) * 6 + i % 2;
       commands.push(
-        { type: "edit_service_link", linkId, sourceId, positions: [slot, slot + 2, slot + 4],
-          realizedBy: [1, 2, 3, 4].map(n => prefix + "-s" + n), description: part.mark + " · PDU B via " + ups.mark },
-        update(id, { busway_b: `Reserve B-${row} · ${ups.mark}` }),
+        { type: "edit_service_link", linkId: link.id, sourceId, positions: [slot, slot + 2, slot + 4],
+          realizedBy: [...[1, 2, 3, 4].map(n => prefix + "-s" + n), rowRun], description: part.mark + " · B tap via " + panel.mark },
+        update(id, { busway_b: `Reserve B-${row} · ${panel.mark}` }),
       );
     });
-    await edit(study.copy, agent, { type: "batch_edits", label: `Transfer row ${row} to ${ups.mark}`, commands });
+    await edit(study.copy, agent, { type: "batch_edits", label: `Transfer row ${row} to ${panel.mark}`, commands });
   }
   await edit(main, lead, update("dc-swbd-a", { serves: "West and east halls · Normal A" }));
   // Two paths per rack exceed the 80 commits loaded by default on one lane.

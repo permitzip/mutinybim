@@ -14,9 +14,9 @@ function product(reference: string) {
   return entry;
 }
 
-it("registers seven distinct manufacturer options alongside the original mechanical library", () => {
+it("registers distinct manufacturer options alongside the original mechanical library", () => {
   const registered = new Set(builtinPartTypes().map(t => t.id));
-  expect(new Set(products.map(p => p.id)).size).toBe(7);
+  expect(new Set(products.map(p => p.id)).size).toBe(14);
   for (const { id, definition: d } of products) {
     expect(registered.has(id)).toBe(true);
     expect(registered.has(String(d.typeValues.reference_type))).toBe(true);

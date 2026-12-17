@@ -41,20 +41,42 @@ test("the local showcase exercises paged history, rollups, divergent edits and r
 
   // The row study changes real electrical membership and the physical
   // assignment on only one side of a dual-fed rack.
-  for (const row of ["A", "H"]) {
+  const aisle = branches.find(b => b.name.startsWith("Rack layout"))!;
+  const moved = (await (await host.open(aisle.modelId))!.sequencer.head()).elements;
+  for (let i = 1; i <= 6; i++) {
+    const rackId = "dc-rack-dh1-A" + i;
+    for (const id of [rackId, "tap-a-" + rackId, "tap-b-" + rackId, "fiber-" + rackId]) {
+      const original = main.elements[id];
+      if (original?.kind !== "part") throw new Error("Missing terminal");
+      expect(moved[id]).toMatchObject({ position: { x: original.position.x + 305 }, links: original.links });
+    }
+    for (const prefix of ["fiber", "whip-a", "whip-a2", "whip-b", "whip-b2"]) {
+      const id = prefix + "-" + rackId + "-s1";
+      const original = main.elements[id];
+      if (original?.kind !== "run_segment") throw new Error("Missing drop");
+      expect(moved[id]).toMatchObject({ start: { x: original.start.x + 305 }, links: original.links });
+    }
+  }
+  for (const row of "ABCDEFGH") {
     const study = branches.find(b => b.name.endsWith("· Row " + row))!;
     const after = (await host.open(study.modelId))!;
     const { elements } = await after.sequencer.head();
-    const hall = row === "A" ? 1 : 2;
+    const hall = row < "E" ? 1 : 2;
     for (let i = 1; i <= 6; i++) {
       const rack = main.elements[`dc-rack-dh${hall}-${row}${i}`];
       if (rack?.kind !== "part") throw new Error("Missing rack");
-      const a = rack.served!.power_a!, b = rack.served!.power_b!;
-      expect(elements[a]).toEqual(main.elements[a]);
-      expect(main.elements[b]).toMatchObject({ source: { elementId: "dc-ups-b" + hall } });
-      expect(elements[b]).toMatchObject({
-        source: { elementId: "dc-ups-b" + (3 - hall) },
-        realizedBy: [1, 2, 3, 4].map(n => `reserve-b-${row}-s${n}`),
+      for (const id of Object.values(rack.served ?? {})) expect(elements[id]).toEqual(main.elements[id]);
+      const a = main.elements["tap-a-" + rack.id];
+      const b = main.elements["tap-b-" + rack.id];
+      if (a?.kind !== "part" || b?.kind !== "part") throw new Error("Missing tap");
+      const aid = a.served!.feeder!, bid = b.served!.feeder!;
+      expect(elements[aid]).toEqual(main.elements[aid]);
+      const prior = main.elements[bid];
+      if (prior?.kind !== "service_link") throw new Error("Missing B feeder");
+      expect(prior.source.elementId).toBe("dc-rpp-b" + hall);
+      expect(elements[bid]).toMatchObject({
+        source: { elementId: "dc-rpp-b" + (3 - hall) },
+        realizedBy: [...[1, 2, 3, 4].map(n => `reserve-b-${row}-s${n}`), prior.realizedBy!.at(-1)],
       });
     }
     expect(elements[`reserve-b-${row}-s4`]?.kind).toBe("run_segment");

@@ -186,7 +186,7 @@ function vav(base: LibraryEntry): LibraryEntry {
 /** Downflow 48FC. Origin at base-rail centre, looking at the control panel
  * from -Y. Carrier's front is the kernel's right, rear is left. Dimensions
  * follow the metric annotations in 48TC003093 Rev D sheets 1–3. */
-function rooftop(base: LibraryEntry): LibraryEntry {
+function rooftop(base: LibraryEntry, coolingOnly = false): LibraryEntry {
   const { geometry, box, cylinder } = productBody();
   const length = 1889, width = 1186, height = 847;
   const x = length / 2, y = width / 2;
@@ -238,8 +238,10 @@ function rooftop(base: LibraryEntry): LibraryEntry {
   for (const side of [-1, 1]) box(enamel, hoodX + side * 417, y + 203.5, 338, 14, 407, 388);
   for (let i = 0; i < 5; i++) box(sheet, hoodX, y + 396, 225 + i * 71, 820, 22, 15);
   box(dark, hoodX, y + 154, 148, 793, 280, 8);
-  box(metal.stainlessExhaust, 0, -y - 43, 394, 54, 116, 91);
-  cylinder(dark, gasX, -y + 7, 214, 13, 22, "y");
+  if (!coolingOnly) {
+    box(metal.stainlessExhaust, 0, -y - 43, 394, 54, 116, 91);
+    cylinder(dark, gasX, -y + 7, 214, 13, 22, "y");
+  }
   cylinder(sheet, x - 3, drainY, 177, 19, 22, "x");
   cylinder(dark, -x + 5, electricalY, 494, 17.5, 18, "x");
   cylinder(dark, -x + 5, electricalY, 168, 11, 18, "x");
@@ -256,7 +258,7 @@ function rooftop(base: LibraryEntry): LibraryEntry {
     { id: "power", label: "Power · 460 V 3-phase", domain: "electrical", systemKind: "power", position: [-x - 4, electricalY, 494], direction: [-1, 0, 0], shape: "none", voltage: p("voltage"), poles: 3, flowDirection: "in", role: "load", loadClass: "hvac", flow: p("voltage", Math.sqrt(3) * (7.8 + 0.8 + 1.5)) },
     { id: "controls", label: "Control wiring · ⅞ in entry", domain: "electrical", systemKind: "electrical.controls", position: [-x - 4, electricalY, 168], direction: [-1, 0, 0], shape: "none", flowDirection: "bidirectional" },
   ];
-  const cite = "Carrier 48TC003093 rev D, sheet 2";
+  const cite = coolingOnly ? "Carrier 48TC003094 rev C, sheet 2" : "Carrier 48TC003093 rev D, sheet 2";
   const selected = revise(base, {
     typeParams: [
       ...base.definition.typeParams,
@@ -281,6 +283,15 @@ function rooftop(base: LibraryEntry): LibraryEntry {
       { kind: "text", at: [raX, raY], text: "RA", heightMm: 80 },
     ],
   });
+  // Carrier 50FC uses the same curb openings, economizer and side entry.
+  // The cooling-only configuration has no burner, fuel tap or flue.
+  if (coolingOnly) return productOption(selected, {
+    manufacturer: "Carrier", model: "50FC-A06 · 5 ton · cooling only",
+    sheet: "https://brandportal.carrier.com/asset/1b93ce80-5078-457f-a16f-11afbb1d7e9e/48-50FC-4-7-07PD.pdf",
+    reference: "48/50FC pp. 14, 27–29, 116. 460 V, three phase, standard static, no electric heat, no powered outlet. 511 lb base without options. VA estimated from cooling currents. Check economizer trim and access on final submittal.",
+    values: { length, width, height, weight: 511, service_depth: 1219, heating_btuh: 0, heating_mbh: 0, mca: 13, mocp: 20 },
+    geometry, material: enamel, connectors: connectors.filter(c => !["gas", "flue", "combustion"].includes(c.id)),
+  });
   return productOption(selected, {
     manufacturer: "Carrier", model: "48FCDA06 · 5 ton · gas heat",
     sheet: "https://hvacdirect.com/media/pdf/Carrier-3-6-ton-packaged-units-product-info.pdf",
@@ -302,6 +313,7 @@ export function mechanicalProducts(entries: readonly LibraryEntry[]): LibraryEnt
     terminal(source("return-grille-24@1"), false),
     terminal(source("exhaust-grille-12@1"), false),
     rooftop(source("rtu-5-ton@2")),
+    rooftop(source("rtu-5-ton@2"), true),
     fan(source("inline-fan-10@1"), false),
     fan(source("inline-fan-oa-10@1"), true),
     vav(source("vav-8@2")),

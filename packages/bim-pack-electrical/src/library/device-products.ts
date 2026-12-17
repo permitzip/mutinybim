@@ -29,7 +29,7 @@ function control(id: string, label: string, position: Point, direction: Axis, fl
   return { id, label, position, direction, flowDirection, domain: "electrical", systemKind: "electrical.controls", shape: "none" };
 }
 
-function withProtocol(base: LibraryEntry, protocol: "low_voltage" | "0-10v"): LibraryEntry {
+function withProtocol(base: LibraryEntry, protocol: "low_voltage" | "line_voltage" | "0-10v"): LibraryEntry {
   const instanceParams = base.definition.instanceParams.map(v => v.name === "control_type" ? { ...v, default: protocol } : v);
   return { ...base, definition: { ...base.definition, typeParams: base.definition.typeParams.slice(), instanceParams } };
 }
@@ -279,6 +279,56 @@ function sensor(base: LibraryEntry, occupancy: boolean): LibraryEntry {
   });
 }
 
+/** Provolt ODCxx drawing, p. 3. Use the printed metric dimensions. Z=0 is
+ * the ceiling, with the screw terminals inside the box above the ceiling. */
+function lineVoltageSensor(base: LibraryEntry): LibraryEntry {
+  const { geometry, cylinder, box } = productBody();
+  const recess = 29.60;
+  const projection = 29.91;
+  const face = 24.06;
+  const terminals = 60.71 - projection;
+  cylinder(white, 0, 0, recess / 2, 34, recess);
+  cylinder(white, 0, 0, -4, 121.92 / 2, 8);
+  // Bevel, four ultrasonic grilles, PIR lens and daylight light pipe.
+  const step = (face - 8) / 8;
+  for (let i = 0; i < 8; i++) cylinder(white, 0, 0, -8 - (i + 0.5) * step, 59 - i * 2.4, step);
+  for (const x of [-45, 45]) for (const y of [-20, 20]) {
+    cylinder(dark, x, y, -16, 8, 9);
+    for (let i = -2; i <= 2; i++) box(white, x, y + 3 * i, -20.75, 16 - i * i, 1.3, 0.7);
+  }
+  cylinder(dark, 0, 0, -face - 0.5, 22, 1);
+  const slice = (projection - face - 1) / 5;
+  for (let i = 0; i < 5; i++) cylinder(lens, 0, 0, -face - 1 - (i + 0.5) * slice, 20 - i * i * 0.65, slice);
+  cylinder(dark, 0, 36, -face - 0.5, 5, 1);
+  cylinder(lens, 0, 36, -face - 1.4, 3.6, 1);
+  for (const x of [-16, 0, 16]) {
+    box(dark, x, -18, recess - 5, 13, 14, 10);
+    cylinder(brass, x, -18, (recess + terminals) / 2, 4, terminals - recess);
+  }
+  for (const x of [-10, 10]) {
+    box(white, x, 18, recess - 4, 16, 12, 8);
+    for (const dx of [-4, 4]) cylinder(metal, x + dx, 18, (recess + terminals) / 2, 2.5, terminals - recess);
+  }
+  // PK-93308, fig. 1 groups L1/N, switched load, MAN +/- and EMER +/-.
+  // 60 mA at 120 V is the sensor allowance, not the controlled lamp load.
+  const line = { ...power(base, [8, -18, terminals], up, "120 VAC supply · L1 + N"), flow: 7.2 };
+  const remote = (id: string, label: string, x: number): PartConnector => ({
+    ...control(id, label, [x, 18, terminals], up, "in"), voltage: 12, openAsDesigned: true,
+  });
+  const option = productOption(withProtocol(base, "line_voltage"), {
+    manufacturer: "Leviton", model: "ODC20-MDW", material: white, geometry,
+    sheet: "https://leviton.com/content/dam/leviton/lighting-controls/controls/product_documents/product_specification/Provolt-Series-Multi-Technology-Occupancy-Sensors-ODCxx-English-Data-Sheet.pdf",
+    reference: "Provolt pp. 3–4 • 2,000 ft² PIR + ultrasonic, integral photocell and relay. 120 VAC design, 7.2 VA sensor allowance. No remote pack. Ø121.92 × 60.71 mm overall, 29.91 mm exposed. Use a 4 in square or octagon box. Terminal locations, finishes and grille profiles schematic.",
+    connectors: [
+      line, leg(line, "switched", "Switched lighting load", [-16, -18, terminals], "out"),
+      remote("manual", "Manual switch · MAN ±", -10), remote("emergency", "Emergency override · EMER ±", 10),
+    ],
+  });
+  option.definition.typeParams.push({ name: "manual", label: "Installation and wiring", kind: "text" });
+  option.definition.typeValues.manual = "https://leviton.com/content/dam/leviton/lighting-controls/controls/product_documents/instruction_sheet/Provolt-Multi-Technology-Ceiling-Mounted-Line-Voltage-Occupancy-Sensor-English-Instruction-Sheet.pdf";
+  return option;
+}
+
 function troffer(base: LibraryEntry, emergency: boolean): LibraryEntry {
   const { geometry, box, cylinder } = productBody();
   const length = 47.75 * IN, width = 23.75 * IN, height = 2.375 * IN;
@@ -439,7 +489,7 @@ export function deviceProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
       case "equipment-connection-2p":
       case "equipment-connection-3p":
       case "hardwired-connection": return junction(base, true);
-      case "occupancy-sensor-ceiling": return sensor(base, true);
+      case "occupancy-sensor-ceiling": return [sensor(base, true), lineVoltageSensor(base)];
       case "daylight-sensor": return sensor(base, false);
       case "quad-receptacle": return quad(base);
       case "floor-receptacle": return floorBox(base, false);

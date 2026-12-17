@@ -164,11 +164,16 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
     if (slug.startsWith("switchboard") || slug.startsWith("ct-cabinet")) def.hosting = "floor";
     const manual = product.model.startsWith("RS150") ? "https://norwall.com/content/norwall-pim-app/assets/documents/63ade399-0918-4c34-bc3a-f51be2d1f88d_RS125RS150InstallationA056K3962019.pdf"
       : product.model.startsWith("C150D6D A061T474") ? c150d6dSubmittal
+      : product.model.startsWith("AP6347-O") ? "https://www.milbankworks.com/specsheets/CD-6347.PDF"
       : product.model.startsWith("MSX-") ? "https://content.greenheck.com/public/DAMProd/Original/10001/470658MSX_iom.pdf"
       : product.manufacturer === "ASCO" ? ref("ASC-TS-DS-300-GROUP-G") : undefined;
     if (manual) {
       def.typeParams.push({ name: "manual", label: "Additional product literature", kind: "text" });
       def.typeValues.manual = manual;
+    }
+    if (product.model.startsWith("AP6347-O")) {
+      def.typeParams.push({ name: "envelope_sheet", label: "Tap box dimensions and enclosure", kind: "text" });
+      def.typeValues.envelope_sheet = "https://www.milbankworks.com/getmedia/2aec3302-4558-42f9-82af-b0d156be1821/28748724-4bfc-4657-ab03-ea48fbe052e5.pdf";
     }
     for (const [name, value] of Object.entries(specs)) {
       def.typeParams.push({ name, label: name.replace(/_/g, " "), kind: name.endsWith("_mm") ? "length" : "number", unit: name.endsWith("_mm") ? "mm" : "none", min: name.endsWith("_mm") ? 1 : 0 });
@@ -196,6 +201,7 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
   transfer(add);
   switchboards(add);
   serviceMain(add);
+  distributionTap(add);
   makeupAir(add);
   generators(add);
   return rows;
@@ -313,6 +319,44 @@ function switchboards(add: AddProduct) {
   }
 }
 
+// CD-6347, cover off as drawn. Show the four bus rows and one group of
+// stacked NEMA holes per position. A terminal represents all phases + N.
+function distributionTap(add: AddProduct) {
+  const { box, cylinder, geometry } = productBody();
+  box(finish, 0, 3, z(0.5), w(), 6, h());
+  box(finish, 0, d(0.5), z(1, -8), w(), d(), 16);
+  box(finish, 0, d(0.5), wallBase + 4, w(), d(), 8);
+  box(finish, 0, d(1, -5), wallBase + 66, w(), 10, 132);
+  for (const side of [-1, 1]) {
+    const x = w(side * 0.5, -5 * side);
+    box(finish, x, d(0.5), z(0.5), 6, d(), h());
+    box(steel, x, d(0.25), z(0.21), 10, d(0.48), h(0.32));
+    for (const level of [0.065, 0.35]) {
+      for (const row of [0.04, 0.45]) cylinder(dark, x, d(row), z(level), 7, 10, "x");
+    }
+  }
+  for (const level of [0.405, 0.56, 0.715, 0.87]) {
+    box(material.copperBusbar, 0, 62, z(level), w(0.85), 12, 88);
+    for (const side of [-1, 1]) box(dark, w(0.40 * side), 33, z(level), 42, 60, 92);
+    for (let i = -6; i <= 6; i++) {
+      for (const offset of [-22, 22]) cylinder(dark, w(i * 0.056), 68, z(level, offset), 7, 2, "y");
+    }
+  }
+  add("tap-box-1200-480", {
+    manufacturer: "Milbank", model: "AP6347-O · 480Y/277 V · Non-UL", material: finish, geometry,
+    sheet: "https://www.milbankworks.com/specsheets/1191596_SS.pdf",
+    reference: "AP6347-O p. 1 and drawing CD-6347. Non-UL listed. Confirm utility and local approval before use. 1200 A maximum, 600 VAC maximum. 480Y/277 V project, copper bars with 13 positions per phase and neutral. Cover removed. 24⅛ in coordination depth and NEMA 3R from Multi-Position Tap Box table. CD-6347 gives 23⅞ in inside. One feed and twelve outgoing circuits assumed.",
+    values: { width: 781.05, depth: 612.775, height: 1092.2, voltage: 480 },
+    connectors: [
+      power("line", "Incoming service", [0, d(0.5), wallBase], false, true),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        ...power("tap_" + (i + 1), "Tap " + (i + 1), [w(i < 6 ? -0.5 : 0.5), d(0.09 + 0.15 * (i % 3)), z(i % 6 < 3 ? 0.14 : 0.28)], false, false),
+        direction: [i < 6 ? -1 : 1, 0, 0] as PartConnector["direction"],
+      })),
+    ],
+  }, {}, { max_voltage: 600, positions_per_phase: 13, weight_lb: 105 });
+}
+
 function serviceMain(add: AddProduct) {
   const { geometry, box, cylinder } = cabinet();
   box(steel, 0, d(1, -4), z(1, -4), w(), 8, 8);
@@ -326,7 +370,7 @@ function serviceMain(add: AddProduct) {
   box(enamel, 0, d(1, -3), z(0.84), 246, 2, 98);
   add("tap-box-1200-480", {
     manufacturer: "Square D", model: "EZM31200TBU · 208Y/120 V", material: finish, geometry, sheet: dataSheet("EZM31200TBU"),
-    reference: "EZ Meter-Pak p. 1. Underground main lugs unit, 1200 A, 208Y/120 V only in this design. Incompatible with 480 V service. EUSERC, 3 line and 3 neutral studs. Ground 6 AWG–300 kcmil.",
+    reference: "EZ Meter-Pak p. 1. Underground main lugs unit, 1200 A, 208Y/120 V only in this design. 240 VAC maximum. Meter center bus only, incompatible with 480 V service. EUSERC, 3 line and 3 neutral studs. Ground 6 AWG–300 kcmil.",
     values: { width: 842.26, depth: 296.67, height: 1135.63, voltage: 208 },
     access: ["left", 915],
     connectors: [

@@ -4,6 +4,7 @@ import { elementValues, payloadDigest, takeoffScheduleDefinition, utf8Bytes, typ
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, UTILITY_MATERIAL, UTILITY_SERVICE } from "@permitzip/bim-pack-civil";
 import { ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
+import { RACK_XFMR, RACK_RPP, RACK_TAP, RACK_FIBER } from "./showcase-rack-distribution";
 import { rackPower } from "./showcase-rack-power";
 import { SHOWCASE_EXTERIOR_SCONCE, SHOWCASE_TROFFER_2X4 } from "./showcase-parts";
 import {
@@ -320,7 +321,7 @@ export function showcaseDataHall(): readonly Command[] {
       typeId: DC_SERVER_RACK_42U.id,
       levelId: "L1",
       discipline: "electrical",
-      position: pt((164 + i * 3) * FT, 38 * FT),
+      position: pt((164 + i * 3) * FT, 41 * FT),
       offsetMm: 0,
       rotationDeg: 180,
       mark: `MMR-${i + 1}`,
@@ -370,7 +371,7 @@ export function showcaseDataHall(): readonly Command[] {
   );
 
   // =========================================================================
-  // FULL-SCALE MULTI-ROW OVERHEAD DATA CENTER MEP ROUTES (ZERO CLASHES)
+  // FULL-SCALE MULTI-ROW OVERHEAD DATA CENTER MEP ROUTES
   // Vertical stratification below 11'-4" steel framing:
   //   Chilled-Water / Liquid Cooling Supply : 2,500 mm (8'-2.5")
   //   Chilled-Water / Liquid Cooling Return : 2,680 mm (8'-9.5")
@@ -388,14 +389,14 @@ export function showcaseDataHall(): readonly Command[] {
 
   const runs: ReadonlyArray<Pick<Route, "domain" | "size" | "system"> & { prefix: string; elevationMm: number; points: readonly Vec2[] }> = [
     // Open Data Cable Trays (MMR -> Spine -> All 4 rows in Data Hall 01 + All 4 rows in Data Hall 02)
-    { prefix: "tray", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(166 * FT, 41 * FT), pt(120 * FT, 41 * FT), pt(120 * FT, 5 * FT)] },
-    { prefix: "tray-r2", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 29 * FT), pt(120 * FT, 29 * FT)] },
-    { prefix: "tray-r3", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 17 * FT), pt(120 * FT, 17 * FT)] },
-    { prefix: "tray-r4", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 5 * FT), pt(122 * FT, 5 * FT)] },
-    { prefix: "tray-dh2-main", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(170 * FT, 41 * FT), pt(204 * FT, 41 * FT), pt(204 * FT, 5 * FT)] },
-    { prefix: "tray-dh2-r2", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 29 * FT), pt(202 * FT, 29 * FT)] },
-    { prefix: "tray-dh2-r3", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 17 * FT), pt(202 * FT, 17 * FT)] },
-    { prefix: "tray-dh2-r4", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 5 * FT), pt(202 * FT, 5 * FT)] },
+    { prefix: "tray", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(168 * FT, 41 * FT), pt(118 * FT, 41 * FT), pt(118 * FT, 5 * FT)] },
+    { prefix: "tray-r2", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 29 * FT), pt(118 * FT, 29 * FT)] },
+    { prefix: "tray-r3", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 17 * FT), pt(118 * FT, 17 * FT)] },
+    { prefix: "tray-r4", elevationMm: 2900, domain: "profile", size: traySize, system: traySysA, points: [pt(152 * FT, 5 * FT), pt(118 * FT, 5 * FT)] },
+    { prefix: "tray-dh2-main", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(168 * FT, 41 * FT), pt(209 * FT, 41 * FT), pt(209 * FT, 5 * FT)] },
+    { prefix: "tray-dh2-r2", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 29 * FT), pt(209 * FT, 29 * FT)] },
+    { prefix: "tray-dh2-r3", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 17 * FT), pt(209 * FT, 17 * FT)] },
+    { prefix: "tray-dh2-r4", elevationMm: 2900, domain: "profile", size: traySize, system: traySysB, points: [pt(180 * FT, 5 * FT), pt(209 * FT, 5 * FT)] },
 
     // Chilled-Water / Direct Liquid Cooling Supply & Return Headers (Outdoor Chillers CH-1/CH-2 -> CDU/CRAH -> Data Hall 01 & 02)
     { prefix: "supply", elevationMm: 2500, domain: "pipe", size: pipeSize, system: supSys, points: [pt(162 * FT, 81 * FT), pt(162 * FT, 66 * FT), pt(146 * FT, 66 * FT), pt(146 * FT, 57 * FT)] },
@@ -615,14 +616,14 @@ export function showcaseDataHall(): readonly Command[] {
 
     // Campus East & Generator-Yard Screening Trees & Shrubs (C-104 Unified Landscape Plan)
     ...([
-      { id: "plant-dc-ev-1", typeId: "civil-tree-evergreen", x: 118, y: 98, z: -60, mark: "TO-4", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-2", typeId: "civil-tree-evergreen", x: 134, y: 98, z: -60, mark: "TO-5", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-3", typeId: "civil-tree-evergreen", x: 150, y: 98, z: -60, mark: "TO-6", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-4", typeId: "civil-tree-evergreen", x: 166, y: 98, z: -60, mark: "TO-7", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-5", typeId: "civil-tree-evergreen", x: 182, y: 98, z: -60, mark: "TO-8", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-6", typeId: "civil-tree-evergreen", x: 198, y: 98, z: -60, mark: "TO-9", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-7", typeId: "civil-tree-evergreen", x: 214, y: 98, z: -60, mark: "TO-10", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-ev-8", typeId: "civil-tree-evergreen", x: 230, y: 98, z: -60, mark: "TO-11", bot: "Thuja occidentalis", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-1", typeId: "civil-tree-evergreen", x: 118, y: 98, z: -60, mark: "TO-4", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-2", typeId: "civil-tree-evergreen", x: 134, y: 98, z: -60, mark: "TO-5", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-3", typeId: "civil-tree-evergreen", x: 150, y: 98, z: -60, mark: "TO-6", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-4", typeId: "civil-tree-evergreen", x: 166, y: 98, z: -60, mark: "TO-7", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-5", typeId: "civil-tree-evergreen", x: 182, y: 98, z: -60, mark: "TO-8", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-6", typeId: "civil-tree-evergreen", x: 198, y: 98, z: -60, mark: "TO-9", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-7", typeId: "civil-tree-evergreen", x: 214, y: 98, z: -60, mark: "TO-10", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
+      { id: "plant-dc-ev-8", typeId: "civil-tree-evergreen", x: 230, y: 98, z: -60, mark: "TO-11", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
       { id: "plant-dc-tr-1", typeId: "civil-tree-deciduous", x: 101, y: 2, z: -60, mark: "AR-3", bot: "Acer rubrum", com: "Red Maple", cat: "shade_tree", cal: 2.5, ht: 12, spr: 20, qty: 1, cont: "B&B", role: "interior_parking" },
       { id: "plant-dc-tr-2", typeId: "civil-tree-deciduous", x: 101, y: 26, z: -60, mark: "AR-4", bot: "Acer rubrum", com: "Red Maple", cat: "shade_tree", cal: 2.5, ht: 12, spr: 20, qty: 1, cont: "B&B", role: "interior_parking" },
       { id: "plant-dc-tr-3", typeId: "civil-tree-deciduous", x: 136, y: -33, z: -220, mark: "QR-8", bot: "Quercus rubra", com: "Northern Red Oak", cat: "shade_tree", cal: 2.5, ht: 12, spr: 25, qty: 1, cont: "B&B", role: "street_buffer" },
@@ -633,7 +634,8 @@ export function showcaseDataHall(): readonly Command[] {
       { id: "plant-dc-sh-1", typeId: "civil-shrub-mass", x: 146, y: -11, z: -130, mark: "IG-4", bot: "Ilex glabra", com: "Inkberry Holly", cat: "shrub", cal: 0, ht: 2.5, spr: 3, qty: 8, cont: "#3 Cont.", role: "foundation" },
       { id: "plant-dc-sh-2", typeId: "civil-shrub-mass", x: 196, y: -11, z: -130, mark: "IG-5", bot: "Ilex glabra", com: "Inkberry Holly", cat: "shrub", cal: 0, ht: 2.5, spr: 3, qty: 8, cont: "#3 Cont.", role: "foundation" },
     ] as const).flatMap((pl): Command[] => [
-      { type: "place_part", partId: pl.id, typeId: pl.typeId, levelId: "L1", discipline: "civil", position: pt(pl.x * FT, pl.y * FT), offsetMm: pl.z, rotationDeg: 0, mark: pl.mark },
+      { type: "place_part", partId: pl.id, typeId: pl.typeId, levelId: "L1", discipline: "civil", position: pt(pl.x * FT, pl.y * FT), offsetMm: pl.z, rotationDeg: 0, mark: pl.mark,
+        values: { plant_height: pl.ht * FT, canopy_width: pl.spr * FT, ...(pl.cal > 0 ? { trunk_caliper: pl.cal * 25.4 } : {}) } },
       { type: "set_element_class", elementIds: [pl.id], classId: SITE_LAYOUT_CLASS.plant },
       {
         type: "set_element_values",
@@ -685,10 +687,10 @@ export function showcaseDataHall(): readonly Command[] {
   const geotechScanDigest = payloadDigest(utf8Bytes("campus-b:geotech-boring-scan-png:rev1"));
 
   return [
-    // Register all 10 Tier III Data Center 3D + 2D equipment part definitions
+    // Register hall equipment and project power and data terminations
     {
       type: "save_part_types",
-      types: SHOWCASE_DATA_HALL_PART_TYPES.map((p) => ({ typeId: p.id, definition: p.definition })),
+      types: [...SHOWCASE_DATA_HALL_PART_TYPES, RACK_XFMR, RACK_RPP, RACK_TAP, RACK_FIBER].map((p) => ({ typeId: p.id, definition: p.definition })),
     },
 
     // Design Phase 2 (Building B Data Center) + Unified 4D Construction Stages & Milestones (all Gantt CPM edge cases!)
@@ -925,7 +927,7 @@ export function showcaseDataHall(): readonly Command[] {
       points: [...points],
     })),
 
-    ...rackPower(),
+    ...rackPower(equipmentCmds),
 
     // Unified Campus Civil Drives, Parking, Loading Apron, Fire Main Extension, Landscaping & Dark-Sky Site Poles
     ...campusCivilCmds,
@@ -1074,7 +1076,7 @@ export function showcaseDataHall(): readonly Command[] {
       width: 680,
       paragraphs: [
         { runs: [{ text: "BUILDING B — DATA HALL OVERHEAD CABLE TRAY GRID & 2N REDUNDANT BUSWAY A/B", bold: true }] },
-        { runs: [{ text: "Open 18\"×4\" data tray at 9'-6\" AFF. A/B busways at 3,150 / 3,285 mm AFF serve 48 hall and 4 MMR racks. Confirm tap boxes and final whips in the field." }] },
+        { runs: [{ text: "Open 18\"×4\" data tray at 9'-6\" AFF. A/B busways at 3,150 / 3,285 mm AFF serve 48 hall and 4 MMR racks. Verify tap protection, cord reach and fiber termination in the field." }] },
       ],
     },
 

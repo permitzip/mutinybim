@@ -82,3 +82,11 @@ test("the 480Y/277 V starter has a matching three-phase diesel option and distin
     expect(ports.radiator).toMatchObject({ flowDirection: "out", flow: 10800 });
   }
 });
+
+test("every starter has a documented product choice and explicit connector flow", () => {
+  const covered = new Set(products.map(row => row.definition.typeValues.reference_type));
+  const starters = entries.filter(row => !row.definition.typeValues.reference_type);
+  expect(starters.filter(row => !covered.has(row.id)).map(row => row.id)).toEqual([]);
+  expect(starters.flatMap(row => resolveConnectors(row.definition)
+    .filter(port => !port.flowDirection).map(port => row.id + "/" + port.id))).toEqual([]);
+});

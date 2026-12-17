@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { consoleDesk, finScreen, illuminatedSign } from "./showcase-fitout";
+import { equipmentNotes, lineup, transformer, standbyGenerator } from "./showcase-distribution";
 import { DC_SERVER_RACK_42U } from "./showcase-rack";
 import { BUILTIN_LIBRARY_VERSION, type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
@@ -37,8 +39,9 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
     familyName: "Main distribution switchboard",
     typeName: "4000A 480V/277V 3Ø 4W Switchboard (2N Busway Feeder)",
     category: "electrical_equipment",
-    description: "Four-section 4000A drawout main switchgear lineup feeding 2N UPS modules and overhead data hall busways.",
+    description: "Four-section 4000A fixed main switchboard lineup feeding 2N UPS modules and overhead data hall busways.",
     typeParams: [
+      ...equipmentNotes("board").params,
       num("phases", "Phases", "count", 3),
       num("circuits", "Project distribution positions", "count"),
       num("bus_rating", "Project bus rating", "a"),
@@ -49,31 +52,16 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
       num("ampacity_a", "Bus rating (A)", "a", 4000),
     ],
     typeValues: {
+      ...equipmentNotes("board").values,
       phases: 3, circuits: 12, bus_rating: 4000,
       manufacturer: "Eaton",
-      model: "Pow-R-Line C 4000A (4-Section)",
+      model: "4000 A fixed main · project lineup",
       material_id: "architecture.galvanized_steel",
       voltage: 480,
       ampacity_a: 4000,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [
-      { id: "feeder", domain: "electrical", label: "Incoming feeder", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
-        role: "load", flowDirection: "in", direction: [0, 0, 1], position: [-300, 0, 2746] },
-      { id: "bus", domain: "electrical", label: "Project output bus", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
-        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [0, 0, 2746] },
-    ],
-    geometry: [
-      // Housekeeping concrete pad curb (4" H)
-      { kind: "box", center: [0, 0, 50], size: [3760, 1320, 100] },
-      // 4-section steel switchboard enclosure (144" × 48" × 90")
-      { kind: "box", center: [0, 0, 100 + 1143], size: [3658, 1219, 2286] },
-      // Top busway transition flange throat
-      { kind: "box", center: [0, 0, 2386 + 180], size: [1200, 600, 360] },
-    ],
-    clearances: [
-      { id: "nec-110-26", name: "NEC 110.26 Working Space", purpose: "service_access", face: "front", depth: 48 * IN, cite: "NEC 110.26(A)(1)" },
-    ],
+    ...lineup("board"),
     symbol: [
       { kind: "rect", center: [0, 0], size: [3658, 1219], fill: "mask", pen: "medium" },
       { kind: "line", from: [-914, -610], to: [-914, 610], pen: "thin" },
@@ -87,7 +75,7 @@ export const DC_SWITCHBOARD_4000A: { readonly id: string; readonly definition: P
 };
 
 // =============================================================================
-// 3. 1000 kVA Modular 2N UPS System (72" W × 40" D × 78" H)
+// 3. 1000 kVA Modular 2N UPS System (104.5" W × 36" D × 79.1" H)
 // =============================================================================
 export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTypeDefinition } = {
   id: "showcase:dc-ups-1000kva@2",
@@ -97,6 +85,7 @@ export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTyp
     category: "electrical_equipment",
     description: "Double-conversion static UPS module with project output distribution, represented together for coordination.",
     typeParams: [
+      ...equipmentNotes("ups").params,
       num("phases", "Phases", "count", 3),
       num("circuits", "Project distribution positions", "count"),
       num("bus_rating", "Project bus rating", "a"),
@@ -107,29 +96,19 @@ export const DC_UPS_1000KVA: { readonly id: string; readonly definition: PartTyp
       num("voltage", "Voltage (V)", "v", 480),
     ],
     typeValues: {
+      ...equipmentNotes("ups").values,
       phases: 3, circuits: 108, bus_rating: 1600,
       manufacturer: "Vertiv",
       model: "Liebert EXL S1 1000 kVA",
-      material_id: "architecture.equipment_enamel",
+      material_id: "architecture.charcoal_metal",
       rating_kva: 1000,
       voltage: 480,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [
-      { id: "feeder", domain: "electrical", label: "Incoming feeder", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
-        role: "load", flowDirection: "in", direction: [0, 0, 1], position: [-300, 0, 2301] },
-      { id: "bus", domain: "electrical", label: "Project output bus", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
-        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [0, 0, 2301] },
-    ],
-    geometry: [
-      { kind: "box", center: [0, 0, 50], size: [1930, 1120, 100] },
-      { kind: "box", center: [0, 0, 100 + 990], size: [1829, 1016, 1981] },
-      // Top exhaust plenum hood
-      { kind: "box", center: [0, 0, 2081 + 110], size: [1520, 760, 220] },
-    ],
+    ...lineup("ups"),
     symbol: [
-      { kind: "rect", center: [0, 0], size: [1829, 1016], fill: "mask", pen: "medium" },
-      { kind: "line", from: [-914, -508], to: [914, 508], pen: "thin" },
+      { kind: "rect", center: [0, 0], size: [104.5 * IN, 36 * IN], fill: "mask", pen: "medium" },
+      { kind: "line", from: [-52.25 * IN, -18 * IN], to: [52.25 * IN, 18 * IN], pen: "thin" },
       { kind: "rect", center: [0, 0], size: [600, 360], pen: "thin" },
     ],
     tagFields: ["mark"],
@@ -144,27 +123,25 @@ export const DC_BATTERY_RACK: { readonly id: string; readonly definition: PartTy
   id: "showcase:dc-battery-rack@1",
   definition: {
     familyName: "UPS battery cabinet",
-    typeName: "Li-Ion / VRLA Backup Battery Cabinet (48\"×36\"×78\")",
+    typeName: "Project battery cabinet (48\"×36\"×78\")",
     category: "electrical_equipment",
-    description: "15-minute full-load ride-through battery cabinet paired with 2N UPS modules.",
+    description: "Reserved battery enclosure with a nominal 480 V DC bus. Verify actual cabinet and runtime.",
     typeParams: [
+      ...equipmentNotes("battery").params,
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
-      num("runtime_min", "Full-load runtime (min)", "none", 15),
+      num("runtime_min", "Target runtime (min)", "none", 15),
     ],
     typeValues: {
-      manufacturer: "Vertiv",
-      model: "EnergyCore Li-Ion Cabinet",
+      ...equipmentNotes("battery").values,
+      manufacturer: "Project allowance",
+      model: "UPS battery bank",
       material_id: "architecture.charcoal_metal",
       runtime_min: 15,
     },
     instanceParams: [txt("path", "2N Path")],
-    connectors: [],
-    geometry: [
-      { kind: "box", center: [0, 0, 50], size: [1320, 1016, 100] },
-      { kind: "box", center: [0, 0, 100 + 990], size: [1219, 914, 1981] },
-    ],
+    ...lineup("battery"),
     symbol: [
       { kind: "rect", center: [0, 0], size: [1219, 914], fill: "mask", pen: "medium" },
       { kind: "line", from: [-420, 0], to: [420, 0], pen: "thin" },
@@ -194,8 +171,8 @@ export const DC_CRAH_UNIT: { readonly id: string; readonly definition: PartTypeD
       num("supply_cfm", "Supply airflow", "cfm", 24000),
     ],
     typeValues: {
-      manufacturer: "Vertiv",
-      model: "Liebert CW 150 kW",
+      manufacturer: "Project allowance",
+      model: "150 kW sensible CRAH",
       material_id: "architecture.galvanized_steel",
       sensible_kw: 150,
       supply_cfm: 24000,
@@ -237,8 +214,8 @@ export const DC_CDU_LIQUID: { readonly id: string; readonly definition: PartType
       num("flow_gpm", "Secondary flow", "gpm", 180),
     ],
     typeValues: {
-      manufacturer: "Vertiv",
-      model: "CoolChip CDU 600",
+      manufacturer: "Project allowance",
+      model: "600 kW CDU",
       material_id: "architecture.equipment_enamel",
       capacity_kw: 600,
       flow_gpm: 180,
@@ -272,17 +249,19 @@ export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartT
     familyName: "Standby diesel generator",
     typeName: "2.0 MW Standby Diesel Generator (Acoustic Enclosure + Belly Tank)",
     category: "electrical_equipment",
-    description: "Outdoor 2000 kW / 480V Tier 4F standby generator with 24-hour UL-2085 sub-base fuel tank and vertical acoustic exhaust stack.",
+    description: "Outdoor 2000 kW / 480V Tier 4F standby generator with a project sub-base tank and vertical acoustic exhaust stack.",
     typeParams: [
+      ...equipmentNotes("generator").params,
       num("phases", "Phases", "count", 3),
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
       num("rating_kw", "Standby rating (kW)", "none", 2000),
       num("voltage", "Voltage (V)", "v", 480),
-      num("fuel_gal", "Belly tank capacity (gal)", "none", 3600),
+      num("fuel_gal", "Project tank target (gal)", "none", 3600),
     ],
     typeValues: {
+      ...equipmentNotes("generator").values,
       phases: 3,
       manufacturer: "Caterpillar",
       model: "Cat 3516C (2000 kW / 2500 kVA)",
@@ -292,27 +271,12 @@ export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartT
       fuel_gal: 3600,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [
-      { id: "load", domain: "electrical", label: "Generator output", systemKind: "power", shape: "none", voltage: { param: "voltage" }, poles: 3,
-        role: "source", flowDirection: "out", direction: [0, 0, 1], position: [2700, 0, 3552] },
-    ],
-    geometry: [
-      // Concrete inertia equipment pad (8" H)
-      { kind: "box", center: [0, 0, 100], size: [Math.round(25 * FT), Math.round(10 * FT), 200] },
-      // Sub-base UL-2085 double-wall diesel belly tank (30" H)
-      { kind: "box", center: [0, 0, 200 + 381], size: [Math.round(23.5 * FT), Math.round(8.8 * FT), 762] },
-      // Acoustic steel generator enclosure (23' × 8.5' × 8.5')
-      { kind: "box", center: [0, 0, 962 + 1295], size: [Math.round(23 * FT), Math.round(8.5 * FT), 2590] },
-      // Top acoustic exhaust silencer housing
-      { kind: "box", center: [-900, 0, 3552 + 240], size: [2600, 1400, 480] },
-      // Vertical exhaust stack pipe (18" Ø × 6'-0" tall above enclosure)
-      { kind: "cylinder", center: [-1800, 0, 3552 + 915], radius: 229, height: 1830, axis: "z" },
-    ],
+    ...standbyGenerator(),
     symbol: [
-      { kind: "rect", center: [0, 0], size: [Math.round(24 * FT), Math.round(9 * FT)], fill: "mask", pen: "medium" },
-      { kind: "circle", center: [-1800, 0], radius: 340, pen: "medium" },
-      { kind: "line", from: [-3650, -1370], to: [3650, 1370], pen: "thin" },
-      { kind: "line", from: [-3650, 1370], to: [3650, -1370], pen: "thin" },
+      { kind: "rect", center: [0, 0], size: [7163, 2700], fill: "mask", pen: "medium" },
+      { kind: "circle", center: [-1800, 0], radius: { param: "stack_diameter", scale: .5 }, pen: "medium" },
+      { kind: "line", from: [-3581.5, -1350], to: [3581.5, 1350], pen: "thin" },
+      { kind: "line", from: [-3581.5, 1350], to: [3581.5, -1350], pen: "thin" },
     ],
     tagFields: ["mark"],
     source: src(),
@@ -320,7 +284,7 @@ export const DC_GENERATOR_2MW: { readonly id: string; readonly definition: PartT
 };
 
 // =============================================================================
-// 8. Outdoor 2500 kVA Pad-Mount Utility Transformer (8' W × 7' D × 8' H)
+// 8. Outdoor 2500 kVA Pad-Mount Utility Transformer
 // =============================================================================
 export const DC_TRANSFORMER_2500KVA: { readonly id: string; readonly definition: PartTypeDefinition } = {
   id: "showcase:dc-transformer-2500kva@1",
@@ -330,6 +294,7 @@ export const DC_TRANSFORMER_2500KVA: { readonly id: string; readonly definition:
     category: "electrical_equipment",
     description: "Outdoor dead-front utility step-down transformer with cooling radiator fin banks on concrete containment pad.",
     typeParams: [
+      ...equipmentNotes("transformer").params,
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
@@ -338,25 +303,18 @@ export const DC_TRANSFORMER_2500KVA: { readonly id: string; readonly definition:
       num("secondary_v", "Secondary voltage (V)", "v", 480),
     ],
     typeValues: {
-      manufacturer: "ABB / Hitachi Energy",
-      model: "2500 kVA KNAN Pad-Mount",
+      ...equipmentNotes("transformer").values,
+      manufacturer: "Utility selection pending",
+      model: "2500 kVA Pad-Mount",
       material_id: "architecture.galvanized_steel",
       rating_kva: 2500,
       primary_kv: 13.8,
       secondary_v: 480,
     },
     instanceParams: [txt("path", "2N Path"), txt("serves", "Serves")],
-    connectors: [],
-    geometry: [
-      { kind: "box", center: [0, 0, 100], size: [Math.round(9 * FT), Math.round(8 * FT), 200] },
-      // Main transformer tank
-      { kind: "box", center: [0, 0, 200 + 1143], size: [Math.round(7.5 * FT), Math.round(6.5 * FT), 2286] },
-      // Left & right radiator cooling fin banks
-      { kind: "box", center: [-Math.round(4.0 * FT), 0, 200 + 1143], size: [260, Math.round(5.4 * FT), 1950] },
-      { kind: "box", center: [Math.round(4.0 * FT), 0, 200 + 1143], size: [260, Math.round(5.4 * FT), 1950] },
-    ],
+    ...transformer(),
     symbol: [
-      { kind: "rect", center: [0, 0], size: [Math.round(8 * FT), Math.round(7 * FT)], fill: "mask", pen: "medium" },
+      { kind: "rect", center: [0, 0], size: [75.5 * IN, 84 * IN], fill: "mask", pen: "medium" },
       { kind: "circle", center: [-450, 0], radius: 380, pen: "thin" },
       { kind: "circle", center: [450, 0], radius: 380, pen: "thin" },
     ],
@@ -384,8 +342,8 @@ export const DC_CHILLER_AIR: { readonly id: string; readonly definition: PartTyp
       num("voltage", "Voltage (V)", "v", 480),
     ],
     typeValues: {
-      manufacturer: "Trane",
-      model: "Ascend ACR 250T (Free-Cooling)",
+      manufacturer: "Project allowance",
+      model: "250 ton free-cooling chiller",
       material_id: "architecture.galvanized_steel",
       cooling_tons: 250,
       flow_gpm: 600,
@@ -432,28 +390,8 @@ export const DC_NOC_CONSOLE: { readonly id: string; readonly definition: PartTyp
     typeName: "3-Seat Mission-Critical NOC Console & Monitor Array",
     category: "generic",
     description: "Network Operations Center monitoring console with ergonomic work surface and triple telemetry displays.",
-    typeParams: [
-      txt("manufacturer", "Manufacturer"),
-      txt("model", "Model"),
-      txt("material_id", "Material"),
-    ],
-    typeValues: {
-      manufacturer: "Evans Consoles",
-      model: "Strategy Air 3-Seat NOC",
-      material_id: "architecture.charcoal_metal",
-    },
+    ...consoleDesk(),
     instanceParams: [txt("room", "Room")],
-    connectors: [],
-    geometry: [
-      // Console base pedestal
-      { kind: "box", center: [0, -80, 355], size: [2900, 620, 710] },
-      // Worksurface desktop (30" AFF)
-      { kind: "box", center: [0, 0, 735], size: [3048, 914, 50] },
-      // 3 angled telemetry displays above console
-      { kind: "box", center: [-900, -260, 1060], size: [760, 55, 440] },
-      { kind: "box", center: [0, -260, 1060], size: [760, 55, 440] },
-      { kind: "box", center: [900, -260, 1060], size: [760, 55, 440] },
-    ],
     symbol: [
       { kind: "rect", center: [0, 0], size: [3048, 914], fill: "mask", pen: "medium" },
       { kind: "rect", center: [-900, -260], size: [760, 120], pen: "thin" },
@@ -473,26 +411,13 @@ export const DC_ARCH_LOUVER_SCREEN: { readonly id: string; readonly definition: 
   id: "showcase:dc-arch-louver-screen@1",
   definition: {
     familyName: "Architectural vertical fin screen",
-    typeName: "Vertical Cedar & Dark-Bronze Louver Fin Assembly (16'×12')",
+    typeName: "Vertical Cedar & Dark-Bronze Louver Fin Assembly (15'6″ × 12')",
     category: "generic",
     description: "12'-0\" tall architectural vertical timber/bronze solar & visual fin screen mounted ahead of data hall facade.",
-    typeParams: [txt("material_id", "Material")],
-    typeValues: { material_id: "architecture.cedar_siding" },
+    ...finScreen(),
     instanceParams: [txt("facade", "Facade")],
-    connectors: [],
-    geometry: [
-      // Top & bottom dark carrier channels
-      { kind: "box", center: [0, 0, 120], size: [Math.round(15.5 * FT), 220, 120] },
-      { kind: "box", center: [0, 0, Math.round(11.8 * FT)], size: [Math.round(15.5 * FT), 220, 120] },
-      // 11 deep vertical architectural timber fins (3" wide × 10" deep × 11'-6" tall, 18" o.c.)
-      ...Array.from({ length: 11 }, (_, i) => ({
-        kind: "box" as const,
-        center: [Math.round((-7.5 + i * 1.5) * FT), 0, Math.round(6.0 * FT)] as [number, number, number],
-        size: [76, 260, Math.round(11.6 * FT)] as [number, number, number],
-      })),
-    ],
     symbol: [
-      { kind: "rect", center: [0, 0], size: [Math.round(15.5 * FT), 260], fill: "mask", pen: "thin" },
+      { kind: "rect", center: [0, 0], size: [4724, { param: "fin_depth", add: 8 }], fill: "mask", pen: "thin" },
     ],
     tagFields: ["mark"],
     source: src(),
@@ -509,15 +434,8 @@ export const DC_ARCH_MONUMENT_SIGN: { readonly id: string; readonly definition: 
     typeName: "Architectural Limestone & Corten Campus Monument Sign",
     category: "generic",
     description: "Low-profile illuminated limestone & corten campus identification monument at central boulevard.",
-    typeParams: [txt("material_id", "Material")],
-    typeValues: { material_id: "architecture.limestone" },
+    ...illuminatedSign(),
     instanceParams: [txt("text", "Signage")],
-    connectors: [],
-    geometry: [
-      { kind: "box", center: [0, 0, 180], size: [Math.round(12 * FT), Math.round(2.2 * FT), 360] },
-      { kind: "box", center: [0, 0, 360 + 680], size: [Math.round(10.5 * FT), Math.round(1.4 * FT), 1360] },
-      { kind: "box", center: [Math.round(-4.6 * FT), 0, 360 + 760], size: [420, Math.round(1.6 * FT), 1520] },
-    ],
     symbol: [
       { kind: "rect", center: [0, 0], size: [Math.round(12 * FT), Math.round(2.2 * FT)], fill: "mask", pen: "medium" },
     ],
