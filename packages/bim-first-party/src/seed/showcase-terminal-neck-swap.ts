@@ -121,7 +121,14 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
       viewType: "schedule",
       props: {
         discipline: "mechanical",
-        scheduleV2: { ...AIR_DEVICE_SCHEDULE, name: "KITCHEN EXHAUST GRILLES", filters: [{ path: "mark", op: "contains", value: "EK-" }] },
+        scheduleV2: {
+          ...AIR_DEVICE_SCHEDULE,
+          name: "KITCHEN EXHAUST GRILLES",
+          filters: [{ path: "mark", op: "contains", value: "EK-" }],
+          // The type names give ratings. Show design flow only if the designer assigns it.
+          columns: AIR_DEVICE_SCHEDULE.columns.map((column) => column.id === "cfm" ? { ...column, heading: "DESIGN CFM", hideWhenEmpty: true } : column),
+          grandTotals: false,
+        },
       },
     },
     {
@@ -132,7 +139,7 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
       width: 340,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: SWAP A TERMINAL FOR A DIFFERENT NECK SIZE", bold: true }] },
-        { runs: [{ text: "Both grilles were 25 CFM with a 4\"x4\" inlet on a 4\"x4\" branch. To balance the ERV, each branch goes to 6\"x4\"." }] },
+        { runs: [{ text: "Both grilles started with a 4\"x4\" inlet on a 4\"x4\" branch. Both branches now measure 6\"x4\". The CFM values in the type names are grille ratings. Design airflow is unassigned." }] },
         { runs: [{ text: "EK-1 (left): routes.resize alone. The branch is 6\"x4\", but the grille keeps its 4\"x4\" inlet behind a transition. Changing its type afterwards is refused: the new inlet doesn't fit the transition." }] },
         { runs: [{ text: "EK-2 (right): routes.resize with retypeEnd. The branch becomes 6\"x4\" and the grille becomes the 50 CFM 6\"x4\" type in the same edit, with no transition. It keeps its place, mark and connection; one undo reverts both." }] },
         { runs: [{ text: "The swap-terminal-neck-size example does the same from a script." }] },

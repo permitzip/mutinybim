@@ -56,14 +56,20 @@ describe("Showcase M-402 terminal neck size swap (#1327)", () => {
     // A hidden system's terminals stay off the HVAC system schematic too (#1313): M-202 prints neither grille.
     const m202 = sceneToSvg(buildSheetSceneFor(model, "sheet-m202", { projectName: "Showcase" }));
     for (const mark of ["EK-1", "EK-2"]) expect(m202).not.toContain(mark);
+    for (const mark of ["RTU-1", "CH-1"]) expect(m202).toContain(`>${mark}<`);
+    expect(sheetProof(model, "sheet-m202", { projectName: "Showcase" }).counts.viewport_overhang).toBe(0);
   });
 
   it("schedules each grille's type and draws M-402 clear of collisions", () => {
     const view = model.elements[NECK_SWAP_SCHEDULE_VIEW] as BimElement & { props?: { scheduleV2?: Parameters<typeof scheduleV2Paper>[1] } };
     const def = view.props?.scheduleV2;
     if (!def) throw new Error("no M-402 schedule");
-    const text = JSON.stringify(scheduleV2Paper(model, def));
-    for (const words of ["EK-1", "EK-2"]) expect(text).toContain(words);
+    const paper = scheduleV2Paper(model, def);
+    if (paper.kind !== "list") throw new Error("expected a grille list");
+    expect(paper.columnIds).not.toContain("cfm");
+    const text = JSON.stringify(paper.table);
+    for (const words of ["EK-1", "EK-2", "4x4 inlet, 25 CFM", "6x4 inlet, 50 CFM"]) expect(text).toContain(words);
+    expect(text).not.toContain("GRAND TOTAL");
     const svg = sceneToSvg(buildSheetSceneFor(model, NECK_SWAP_SHEET, { projectName: "Showcase" }));
     for (const words of ["TERMINAL NECK SIZE SWAP", "KITCHEN EXHAUST GRILLES", "retypeEnd"]) expect(svg).toContain(words);
     const findings = sheetProof(model, NECK_SWAP_SHEET, { projectName: "Showcase" }).findings;
