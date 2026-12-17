@@ -27,8 +27,8 @@ export function withExampleTitles<T extends { examples: string[] }>(
 
 /** The tasks map holds topic lookup strings. A value may be the recipe's name
  * or its exact task alias. Looking up either returns the canonical name and
- * complete recipe. Prefer replacing redundant titles first. Only if still over budget
- * (e.g. an opt-in host lists extra reads), use other multi-word topics. Never
+ * complete recipe. Prefer redundant phrases first, then other multi-word
+ * topics. Use single words only after exhausting those options. Never
  * replace a title unless the topic resolver confirms it reads the same recipe. */
 export function compactTaskHints<T extends { tasks: Record<string, string> }>(
   index: T, resolvesTo: (task: string) => string | undefined, limit = REFERENCE_INDEX_LIMIT,
@@ -39,7 +39,7 @@ export function compactTaskHints<T extends { tasks: Record<string, string> }>(
   const hints = Object.entries(tasks).flatMap(([task, name]) => {
     const saving = JSON.stringify(name).length - JSON.stringify(task).length;
     const words = task.toLowerCase().split(/\s+/);
-    if (saving <= 0 || words.length < 2) return [];
+    if (saving <= 0) return [];
     const title = name.toLowerCase();
     let from = 0;
     const repeated = words.every((word) => {
@@ -47,8 +47,9 @@ export function compactTaskHints<T extends { tasks: Record<string, string> }>(
       from = at + word.length;
       return at >= 0;
     });
-    return [{ task, name, saving, repeated }];
-  }).sort((a, b) => Number(b.repeated) - Number(a.repeated) || b.saving - a.saving);
+    const priority = words.length < 2 ? 2 : repeated ? 0 : 1;
+    return [{ task, name, saving, priority }];
+  }).sort((a, b) => a.priority - b.priority || b.saving - a.saving);
   for (const { task, name, saving } of hints) {
     if (needed <= 0) break;
     if (resolvesTo(task) !== name) continue;

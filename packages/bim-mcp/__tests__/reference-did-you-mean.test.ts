@@ -38,9 +38,9 @@ describe("reference-did-you-mean", () => {
   });
   afterEach(() => models.close());
 
-  async function reference(args: Body, ready = true): Promise<Body> {
+  async function reference(args: Body, ready: boolean | "off" = true): Promise<Body> {
     const runner = ready ? idleRunner : { ...idleRunner, availability: async () => ({ ok: false as const, reason: "Synthetic runner not installed" }) };
-    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, approve: "auto" }), schemas: LOCAL_SCHEMAS });
+    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, scripts: ready !== "off", approve: "auto" }), schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "did-you-mean", version: "1.0.0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
@@ -123,11 +123,17 @@ describe("reference-did-you-mean", () => {
       expect(unavailable.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("Synthetic runner not installed") });
       expect(unavailable.addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
       expect(JSON.stringify(unavailable).length).toBeLessThan(7_000);
-      const tasks = unavailable.tasks as Record<string, string>;
+      const disabled = await reference(scoped, "off");
+      expect(disabled.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });
+      expect(disabled.addon_reads).toEqual(unavailable.addon_reads);
+      expect(JSON.stringify(disabled).length).toBeLessThan(7_000);
       const recipes = Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name]));
-      expect(Object.keys(tasks)).toEqual(Object.keys(recipes));
-      for (const [task, topic] of Object.entries(tasks)) {
-        expect(referenceTopic(topic)).toMatchObject({ kind: "recipe", name: recipes[task] });
+      for (const reply of [unavailable, disabled]) {
+        const tasks = reply.tasks as Record<string, string>;
+        expect(Object.keys(tasks)).toEqual(Object.keys(recipes));
+        for (const [task, topic] of Object.entries(tasks)) {
+          expect(referenceTopic(topic)).toMatchObject({ kind: "recipe", name: recipes[task] });
+        }
       }
       expect((await reference({ ...scoped, search: "optintest.*" })).hits).toEqual(expect.arrayContaining([read]));
       expect(await reference({ ...scoped, topic: read.name })).toEqual(read);

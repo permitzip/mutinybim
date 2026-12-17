@@ -348,6 +348,9 @@ describe("script-sent-once", () => {
     const extended = compactTaskHints(larger, resolve, size);
     expect(extended.tasks).toEqual({ ...result.tasks, "phase review": "phase review" });
     expect(JSON.stringify(extended).length).toBeLessThan(size);
+    const crowded = compactTaskHints({ ...index, examples: ["a".repeat(120)] }, resolve, size);
+    expect(crowded.tasks).toEqual({ ...extended.tasks, ducts: "ducts" });
+    expect(JSON.stringify(crowded).length).toBeLessThan(size);
   });
 
   it("retains the reason scripts are blocked, every example and every task topic within the index budget", async () => {
