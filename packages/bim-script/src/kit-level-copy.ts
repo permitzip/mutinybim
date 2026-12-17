@@ -3,7 +3,8 @@ import { KernelError, planCopyToLevels, type CopyDetached, type CopyOpenEnd, typ
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorking } from "./working";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { onWorking, sliceOf } from "./working";
 
 /** An element to rejoin to: its id, or what placed it (`equipment.place` returns `{ id }`). */
 export type CopyLinkTarget = string | { readonly id: string };
@@ -40,7 +41,7 @@ export interface CopyToLevelsSpec {
    * `"coincident"`: join each open copied port to the one compatible, unjoined
    * part connector at the same place on its level (each floor's own air
    * handler), and report it in `rejoined`. None, or several, leaves the end in
-   * `openEnds` with a `note`. A target's `linkTo` wins for the elements it names.
+   * `openEnds` with a `note`. Include "part" in reads.kinds. A target's `linkTo` wins for the elements it names.
    */
   readonly rejoin?: "coincident";
 }
@@ -109,6 +110,10 @@ function derivedToken(fromToken: string, sourceName: string, targetName: string)
  */
 export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult {
   assertKnownOptions(spec, COPY_OPTIONS, "copyToLevels");
+  const slice = sliceOf(ctx);
+  if (spec.rejoin === "coincident" && slice && !sliceHoldsAll(slice, "part")) {
+    throw new ScriptReadError('Coincident rejoin needs all candidate connectors. Add "part" to reads.kinds or specify linkTo.');
+  }
   const prefixes = (spec.prefixes ?? []).filter((p) => p.length > 0);
   const picked = prefixes.length === 0 ? [] : onWorking(ctx, "building.copyToLevels", (model) =>
     Object.values(model.elements)

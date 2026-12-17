@@ -803,7 +803,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       expect(field<number>(r.model.elements[`soffit-${token}-1`], "heightMm")).toBeCloseTo(9 * 304.8, 3);
     }
     expect(field<string>(r.model.elements["sd-2b-1"], "mark")).toBe("2B-SD-1");
-    expect(field<{ end: { elementId: string } }>(r.model.elements["sa-main-s1"], "links")?.end.elementId).toBe("sa-1b-trunk-s1");
+    expect(field<{ end: { elementId: string } }>(r.model.elements["sa-typical-main-s1"], "links")?.end.elementId).toBe("sa-1b-trunk-s1");
     // #1372: unit 1A, fed from an air handler on every floor, copies with its trunk rejoined to 2A-AH and 3A-AH: zero open ends.
     for (const token of ["2a", "3a"]) {
       expect(field<{ start?: { elementId: string; port: string } }>(r.model.elements[`sa-${token}-trunk-s1`], "links")?.start).toEqual({ elementId: `ah-${token}`, port: "supply" });

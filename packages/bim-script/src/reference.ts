@@ -2876,7 +2876,7 @@ export interface CopyTargetSpec {
 export interface CopyToLevelsSpec {
   readonly ids?: readonly string[]; readonly prefixes?: readonly string[]; readonly levels: readonly (string | CopyTargetSpec)[];
   readonly fromToken?: string; readonly marks?: "clear" | "renumber";
-  /** "coincident": join each open copied port to the one compatible, unjoined part connector at the same place on its level. */
+  /** "coincident": join each open copied port to the one compatible, unjoined part connector at the same place on its level. Include "part" in reads.kinds. */
   readonly rejoin?: "coincident";
 }
 export interface CopyOpenEnd { readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string }; readonly note?: string }

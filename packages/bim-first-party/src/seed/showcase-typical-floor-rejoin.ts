@@ -88,7 +88,7 @@ export function showcaseTypicalFloorRejoinSheet(model: ModelState): readonly Com
     name,
     viewType: "floor_plan",
     crop,
-    props: { level, discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+    props: { level, discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
   });
   return [
     { type: "create_group", groupId, name: "M-207 Typical Floor Rejoin", description: "Unit 1A on Level 1 and its copy, unit 2A, joined to Level 2's own air handler; shown only on M-207.", defaultVisibility: "hide" },
@@ -96,8 +96,8 @@ export function showcaseTypicalFloorRejoinSheet(model: ModelState): readonly Com
     view(REJOIN_VIEWS.L1, "Unit 1A — Level 1 (source)", "Level 1"),
     view(REJOIN_VIEWS.L2, "Unit 2A — Level 2 (copied, rejoined)", "Level 2"),
     { type: "create_sheet", sheetId: REJOIN_SHEET, number: "M-207", name: "COPY TO LEVELS: REJOIN", discipline: "mechanical", group: "Mechanical", sortOrder: 409 },
-    { type: "place_viewport", viewportId: REJOIN_VIEWPORTS.L1, sheetId: REJOIN_SHEET, viewId: REJOIN_VIEWS.L1, center: { x: 250, y: 330 }, scale: 48 },
-    { type: "place_viewport", viewportId: REJOIN_VIEWPORTS.L2, sheetId: REJOIN_SHEET, viewId: REJOIN_VIEWS.L2, center: { x: 600, y: 330 }, scale: 48 },
+    { type: "place_viewport", viewportId: REJOIN_VIEWPORTS.L1, sheetId: REJOIN_SHEET, viewId: REJOIN_VIEWS.L1, center: { x: 250, y: 330 }, scale: 24 },
+    { type: "place_viewport", viewportId: REJOIN_VIEWPORTS.L2, sheetId: REJOIN_SHEET, viewId: REJOIN_VIEWS.L2, center: { x: 600, y: 330 }, scale: 24 },
     {
       type: "create_text_note",
       itemId: "note-m207-typical-floor-rejoin",

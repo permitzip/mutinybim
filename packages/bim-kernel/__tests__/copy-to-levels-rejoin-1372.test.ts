@@ -197,8 +197,8 @@ describe("copy_to_levels rejoins outside links (#1372)", () => {
     const plan = allowAll(() => planCopyToLevels(wrong, copyCmd(unitIds(wrong), { rejoin: "coincident" }) as CopyToLevels));
     expect(plan.copies.map((c) => [c.levelName, c.rejoined, c.openEnds.map((e) => e.note)])).toEqual([
       ["Level 2", [], ["2B-AH's supply is return air; this run is Supply Air; left open"]],
-      // Nothing stands on Level 3: open, with nothing to say.
-      ["Level 3", [], [undefined]],
+      // Nothing stands on Level 3.
+      ["Level 3", [], ["No unjoined part connector meets this port on Level 3; left open"]],
     ]);
     const next = run(wrong, copyCmd(unitIds(wrong), { rejoin: "coincident" }));
     expect(el(next, "ah-2b", "part").links).toBeUndefined();
@@ -224,5 +224,62 @@ describe("copy_to_levels rejoins outside links (#1372)", () => {
     const written = decision.changeset.elements.map((e) => e.id);
     expect(written).toEqual(expect.arrayContaining(["ah-2b", "ah-3b", "sa-2b-trunk-s1", "sa-3b-trunk-s1"]));
     expect(written).not.toContain("ah-1b");
+    const undo = allowAll(() => planCommit(decision.model, [], {
+      ...request, idempotencyKey: "undo-1372", baseRevision: decision.model.revision,
+      command: { type: "undo", revision: decision.changeset.revision },
+    }, () => "2026-12-17T00:01:00.000Z", [decision.changeset]));
+    if (!undo.ok) throw new Error(undo.error.message);
+    for (const id of ["ah-1b", "ah-2b", "ah-3b"]) expect(el(undo.model, id, "part").links).toEqual(el(m, id, "part").links);
+    expect(undo.model.elements["sa-2b-trunk-s1"]).toBeUndefined();
+  });
+
+  it("only rejoins compatible direct part connections on a copied level", () => {
+    let m = unitWithAirHandlers([
+      AH("unit-1b", "L1", "1B-unit", { position: { x: 900, y: 1000 }, rotationDeg: 180 }),
+      AH("feed-1b", "L1", "1B-feed", { position: { x: 0, y: 1000 } }),
+      AH("feed-2b", "L2", "2B-feed", { position: { x: 0, y: 1000 }, typeId: "test.ah-return" }),
+      AH("feed-3b", "L3", "3B-feed", { position: { x: 0, y: 1000 } }),
+    ]);
+    m = run(m, { type: "join_parts", a: { elementId: "unit-1b", port: "supply" }, b: { elementId: "feed-1b", port: "supply" } });
+    const named = copyCmd(["unit-1b"], { targets: [{ levelId: "L2", token: "2b", linkTo: { "feed-1b": "feed-2b" } }] });
+    expect(refused(m, named)).toMatch(/return air/i);
+    const auto = copyCmd(["unit-1b"], { rejoin: "coincident" });
+    const plan = allowAll(() => planCopyToLevels(m, auto as CopyToLevels));
+    expect(plan.copies[0]?.openEnds[0]?.note).toMatch(/return air/i);
+    expect(plan.copies[0]?.rejoined).toHaveLength(0);
+    const next = run(m, auto);
+    expect(el(next, "feed-2b", "part").links).toBeUndefined();
+    expect(el(next, "feed-3b", "part").links?.supply).toEqual({ elementId: "unit-3b", port: "supply" });
+    expect(el(next, "unit-3b", "part").links?.supply).toEqual({ elementId: "feed-3b", port: "supply" });
+  });
+
+  it("does not infer an outside connection from a missing source", () => {
+    const m = unitWithAirHandlers();
+    const elements = { ...m.elements };
+    delete elements["ah-1b"];
+    const stale = { ...m, elements };
+    expect(refused(stale, copyCmd(unitIds(stale), linkTo("ah-2b")))).toMatch(/ah-1b/);
+    const plan = allowAll(() => planCopyToLevels(stale, copyCmd(unitIds(stale), { rejoin: "coincident" }) as CopyToLevels));
+    expect(plan.copies[0]?.openEnds[0]?.note).toMatch(/ah-1b/);
+    expect(plan.joined).toEqual([]);
+  });
+
+  it("reserves a named target before a coincident match regardless of source order", () => {
+    let m = unitWithAirHandlers([
+      AH("unit-1b", "L1", "1B-unit", { position: { x: 900, y: 0 }, rotationDeg: 180 }),
+      AH("feed-1b", "L1", "1B-feed"),
+      AH("ah-2b", "L2", "2B-AH"),
+    ]);
+    m = run(m, { type: "join_parts", a: { elementId: "unit-1b", port: "supply" }, b: { elementId: "feed-1b", port: "supply" } });
+    for (const ids of [[...unitIds(m), "unit-1b"], ["unit-1b", ...unitIds(m)]]) {
+      const ambiguous = copyCmd(ids, { rejoin: "coincident", targets: [{ levelId: "L2", token: "2b" }] });
+      const plan = allowAll(() => planCopyToLevels(m, ambiguous as CopyToLevels));
+      expect(plan.joined).toEqual([]);
+      expect(plan.copies[0]?.openEnds.map((e) => e.note)).toEqual([expect.stringContaining("Several copied ports"), expect.stringContaining("Several copied ports")]);
+      const command = copyCmd(ids, { rejoin: "coincident", targets: [{ levelId: "L2", token: "2b", linkTo: { "feed-1b": "ah-2b" } }] });
+      const next = run(m, command);
+      expect(el(next, "ah-2b", "part").links?.supply?.elementId).toBe("unit-2b");
+      expect(el(next, "sa-2b-trunk-s1", "run_segment").links.start).toBeUndefined();
+    }
   });
 });

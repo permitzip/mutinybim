@@ -39,7 +39,7 @@ describe("Showcase M-207: copy a unit and rejoin each floor's air handler (#1372
     const cmd: CopyToLevels = { type: "copy_to_levels", ids, targets: [{ levelId: "L2", idMap: Object.fromEntries(ids.map((id) => [id, `${id}-again`])) }], rejoin: "coincident" };
     const plan = withUpgradePolicy(() => true, () => planCopyToLevels(m, cmd));
     expect(plan.copies[0]?.rejoined).toEqual([]);
-    expect(plan.copies[0]?.openEnds.map((e) => [e.copyId, e.note])).toEqual([["m207-sa-1a-trunk-s1-again", undefined]]);
+    expect(plan.copies[0]?.openEnds.map((e) => [e.copyId, e.note])).toEqual([["m207-sa-1a-trunk-s1-again", "No unjoined part connector meets this port on Level 2; left open"]]);
     // And linkTo to the taken connector is refused in words.
     const taken = executeCommand(m, { ...cmd, rejoin: undefined, targets: [{ ...cmd.targets[0]!, linkTo: { [REJOIN_AIR_HANDLERS.L1]: REJOIN_AIR_HANDLERS.L2 } }] });
     expect(taken.ok ? "" : taken.error.message).toBe("Can't rejoin m207-sa-1a-trunk-s1-again's start to m207-ah-2a on Level 2: 2A-AH (m207-ah-2a)'s supply is already joined to m207-sa-2a-trunk-s1; disconnect it first");
