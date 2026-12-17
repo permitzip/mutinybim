@@ -2474,8 +2474,12 @@ export interface TrimExtendRunsOptions {
   readonly by?: Measure;
   readonly toFitting?: string;
   readonly closeWith?: "auto" | "elbow" | "cap";
+  /** \`axis\` with \`toHeight\` or \`by\`: cap the moved end when it is open. \`by: 0\` caps it where it is. */
+  readonly cap?: boolean;
   readonly id?: string;
 }
+/** routes.capEnd: the open end of a straight piece to cap where it is (\`routes.atRunEnd(pieceId, "start" | "end" | "top" | "bottom")\`). */
+export interface CapEndOptions { readonly at: RouteEnd; readonly id?: string }
 export interface ResizeRunsOptions {
   readonly segments: readonly string[];
   readonly size: RunSize;
