@@ -498,6 +498,22 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Riser: 20 DFU, 3 in branches, 3 in stack, 3 in building drain at 1/4 in per ft, 9 gpm water demand");
   }, 120_000);
 
+  it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {
+    const r = await run("riser-trap-arm");
+    const value = r.report?.find((x) => x.label === "riser-trap-arm")?.value as { tee: { label: string } | null; wasteHeightMm: number; teeHeightMm: number; fallIn: number } | undefined;
+    if (!value) throw new Error("Expected the riser-trap-arm report");
+    expect(value.tee?.label).toBe("Sanitary tee");
+    // The waste of builtin:lavatory-wall@1 placed on the floor; the arm meets it there.
+    expect(value.wasteHeightMm).toBeCloseTo(613.6, 1);
+    // 4 ft at 1/4 in. per ft, less the riser's half width: about an inch below the waste.
+    expect(value.teeHeightMm).toBeLessThan(value.wasteHeightMm);
+    expect(value.fallIn).toBeGreaterThan(0.75);
+    expect(value.fallIn).toBeLessThanOrEqual(1);
+    const lav = ofKind(r.model, "part").find((p) => field<string>(p, "mark") === "LAV-R");
+    expect(lav && runNeighbours(r.model.elements, `${lav.id}#waste`).length).toBeGreaterThan(0);
+    expect(r.label).toBe("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
+  }, 120_000);
+
   it("commercial-kitchen-dwv-grease: sanitary, grease and clear-water drains kept apart, and every fixture vented", async () => {
     const { model: m } = await run("commercial-kitchen-dwv-grease");
     const pipes = ofKind(m, "run_segment") as unknown as { systemId: string }[];
