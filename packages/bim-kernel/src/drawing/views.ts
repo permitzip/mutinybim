@@ -1070,6 +1070,11 @@ function spaceLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "space_labels").visible;
 }
 
+/** Whether a plan prints its rooms' and spaces' automatic name and number labels (Rooms shown, space labels and tags on). */
+export function automaticSpaceLabelsShown(view: ViewElement): boolean {
+  return categoryLook(view, "rooms").visible && spaceLabelsShown(view);
+}
+
 function runInsulationHidden(view: Pick<ViewElement, "props">): boolean {
   return insulationHiddenInView(view);
 }
@@ -3467,7 +3472,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
           ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, view.props.profile.stationStyle === "metric" ? "metric" : "imperial")}`
           : view.viewType === "detail" && viewport.scale === 1
             ? "SCALE: NONE"
-            : `SCALE: ${scaleLabel(viewport.scale)}`;
+            : `SCALE: ${scaleLabel(viewport.scale, unitSystemOf(model))}`;
     const backRef = referencingSheet(model, view);
     const bubble = !!backRef && shown.number;
     const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);
