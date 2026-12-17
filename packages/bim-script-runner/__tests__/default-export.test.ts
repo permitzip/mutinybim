@@ -6,7 +6,19 @@ const kit = 'import { defineScript } from "@permitzip/bim-script";';
 const definition = 'defineScript({ kind: "layout", reads: {}, parameters: {}, run() {} });';
 
 describe("default export in a script", () => {
-  it.each(["", " ", "\n", 'const label = "; export default 42"; /* ; export default 0 */ '])(
+  it.each([
+    "",
+    " ",
+    "\n",
+    'const label = "; export default 42"; /* ; export default 0 */ ',
+    'const inch = /"/;\n',
+    'const inches = () => { return /* unit */ /"/; }; ',
+    'const separator = /; export default /; ',
+    'const marks = /[/"\']/; ',
+    'const slash = /\\/"/; ',
+    "const ratio = 10 / 2 / 5; ",
+    "const ratio = 10 / 2; ",
+  ])(
     "checks and binds the same export with %j between statements",
     (between) => {
       const source = kit + between + "export default " + definition;

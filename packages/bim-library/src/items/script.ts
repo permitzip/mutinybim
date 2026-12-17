@@ -203,10 +203,29 @@ export function scriptDefaultExportAt(source: string): number {
   return match ? match.index + match[0].indexOf("export") : -1;
 }
 
+/** In the export scan, skip a regexp literal where an expression can start.
+ * A slash after an ordinary operand is division. Never scan past the line. */
+function patternEnd(source: string, slash: number, previous: number): number {
+  if (previous >= 0 && !"=([{,:;!?&|~^%*<>".includes(source.charAt(previous))
+    && !/\breturn$/.test(source.slice(Math.max(0, previous - 6), previous + 1))) return slash;
+  let inClass = false;
+  for (let i = slash + 1; i < source.length; i++) {
+    const c = source[i];
+    if (c === "\n" || c === "\r") return i;
+    if (c === "\\" && source[i + 1] !== "\n" && source[i + 1] !== "\r") i++;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) return i + 1;
+  }
+  // Leave malformed literals to syntax checking without rescanning their contents.
+  return source.length;
+}
+
 /** Source with comments and string bodies blanked, so a word inside a label never trips a rule (an import's module name is read from the raw text). Newlines stay, so lines keep their numbers. */
 function stripCommentsAndStrings(source: string, keepOffsets = false): string {
   let out = "";
   let i = 0;
+  let previous = -1;
   const skip = (to: number) => {
     for (; i < to && i < source.length; i++) if (!keepOffsets && source[i] === "\n") out += "\n";
   };
@@ -228,10 +247,16 @@ function stripCommentsAndStrings(source: string, keepOffsets = false): string {
         i += source[i] === "\\" ? 2 : 1;
       }
       i++;
+      previous = i - 1;
     } else {
-      out += c;
-      i++;
-      continue;
+      if (keepOffsets && c === "/") i = patternEnd(source, i, previous);
+      if (i === start) {
+        if (keepOffsets && !/\s/.test(c ?? "")) previous = i;
+        out += c;
+        i++;
+        continue;
+      }
+      previous = i - 1;
     }
     if (keepOffsets) out += source.slice(start, i).replace(/[^\n]/g, " ");
   }
