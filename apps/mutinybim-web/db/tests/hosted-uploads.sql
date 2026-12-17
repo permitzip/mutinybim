@@ -49,6 +49,8 @@ DECLARE
   bucket uuid := gen_random_uuid();
   backend text := 'personal-' || bucket::text;
   id1 uuid := gen_random_uuid();
+  id2 uuid := gen_random_uuid();
+  id3 uuid := gen_random_uuid();
   u text := 'test-bucket-user';
   m text := 'test-bucket-model';
 BEGIN
@@ -57,12 +59,26 @@ BEGIN
   IF public.web_reserve_upload(id1,u,m,backend,'test.pdf','drawing',4,NULL) <> 'denied' THEN RAISE EXCEPTION 'unregistered bucket'; END IF;
   PERFORM public.web_select_bucket(u,bucket,'test','sealed');
   IF public.web_reserve_upload(id1,u,m,backend,'test.pdf','drawing',4,NULL) <> 'reserved' THEN RAISE EXCEPTION 'personal reserve'; END IF;
+  IF public.web_reserve_upload(id2,u,m,backend,'second.pdf','drawing',4,NULL) <> 'reserved'
+    OR public.web_reserve_upload(id3,u,m,backend,'third.pdf','drawing',4,NULL) <> 'reserved'
+    THEN RAISE EXCEPTION 'extra personal reservations'; END IF;
   PERFORM public.web_select_bucket(u,NULL,NULL,NULL);
   IF NOT public.web_commit_upload(id1,u,backend,4,NULL) OR public.web_upload_usage(u)->>'used' <> '0'
      OR NOT EXISTS (SELECT FROM public.user_storage_buckets WHERE id=bucket AND NOT active)
      THEN RAISE EXCEPTION 'personal charge or lost original backend'; END IF;
   IF public.web_reserve_upload(gen_random_uuid(),u,m,backend,'test.pdf','drawing',4,NULL) <> 'denied' THEN RAISE EXCEPTION 'inactive bucket'; END IF;
+  DELETE FROM public.storage_uploads WHERE id=id2;
+  DELETE FROM public.storage_cleanup WHERE id=id2;
+  IF NOT EXISTS (SELECT FROM public.user_storage_buckets WHERE id=bucket) THEN
+    RAISE EXCEPTION 'credentials removed with a live file'; END IF;
   DELETE FROM public.models WHERE id=m;
+  DELETE FROM public.storage_cleanup WHERE id=id1;
+  IF NOT EXISTS (SELECT FROM public.storage_cleanup WHERE id=id3)
+    OR NOT EXISTS (SELECT FROM public.user_storage_buckets WHERE id=bucket) THEN
+    RAISE EXCEPTION 'credentials removed before last cleanup'; END IF;
+  DELETE FROM public.storage_cleanup WHERE id=id3;
+  IF EXISTS (SELECT FROM public.user_storage_buckets WHERE id=bucket) THEN
+    RAISE EXCEPTION 'unused credentials retained after final cleanup'; END IF;
   IF public.web_upload_usage(u)->>'used' <> '0' THEN RAISE EXCEPTION 'personal release'; END IF;
 END $test$;
 ROLLBACK;

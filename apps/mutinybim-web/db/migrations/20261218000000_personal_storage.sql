@@ -12,6 +12,32 @@ ALTER TABLE public.user_storage_buckets ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.user_storage_buckets FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.user_storage_buckets TO service_role;
 
+CREATE INDEX storage_uploads_backend ON public.storage_uploads(storage_backend_id);
+CREATE INDEX storage_cleanup_backend ON public.storage_cleanup(storage_backend_id);
+
+-- A disconnected bucket may still serve collaborators or pending deletions.
+-- Serialize concurrent final cleanups, then check both sets in a fresh statement.
+CREATE FUNCTION public.web_prune_bucket(p_bucket uuid)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+  PERFORM 1 FROM public.user_storage_buckets WHERE id=p_bucket FOR UPDATE;
+  DELETE FROM public.user_storage_buckets WHERE id=p_bucket AND NOT active
+    AND NOT EXISTS (SELECT FROM public.storage_uploads WHERE storage_backend_id='personal-'||p_bucket::text)
+    AND NOT EXISTS (SELECT FROM public.storage_cleanup WHERE storage_backend_id='personal-'||p_bucket::text);
+END $$;
+
+CREATE FUNCTION public.web_prune_after_cleanup() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+  PERFORM public.web_prune_bucket(substr(OLD.storage_backend_id,10)::uuid);
+  RETURN OLD;
+END $$;
+CREATE TRIGGER prune_after_cleanup AFTER DELETE ON public.storage_cleanup
+FOR EACH ROW WHEN (OLD.storage_backend_id ~ '^personal-[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
+EXECUTE FUNCTION public.web_prune_after_cleanup();
+REVOKE ALL ON FUNCTION public.web_prune_bucket(uuid), public.web_prune_after_cleanup() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.web_prune_bucket(uuid), public.web_prune_after_cleanup() TO service_role;
+
 CREATE FUNCTION public.web_select_bucket(p_user text, p_id uuid, p_label text, p_sealed text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
@@ -20,10 +46,8 @@ BEGIN
   IF p_id IS NOT NULL THEN
     INSERT INTO public.user_storage_buckets(id,user_id,label,sealed) VALUES(p_id,p_user,p_label,p_sealed);
   END IF;
-  -- Keep only credentials needed for past or pending uploads.
-  DELETE FROM public.user_storage_buckets b WHERE user_id=p_user AND NOT active
-    AND NOT EXISTS (SELECT FROM public.storage_uploads WHERE storage_backend_id='personal-'||b.id::text)
-    AND NOT EXISTS (SELECT FROM public.storage_cleanup WHERE storage_backend_id='personal-'||b.id::text);
+  PERFORM public.web_prune_bucket(id) FROM public.user_storage_buckets
+    WHERE user_id=p_user AND NOT active ORDER BY id;
 END $$;
 GRANT DELETE ON public.user_storage_buckets TO service_role;
 REVOKE ALL ON FUNCTION public.web_select_bucket(text,uuid,text,text) FROM PUBLIC, anon, authenticated;
