@@ -9,6 +9,7 @@ const FT = 304.8;
 const X0 = 345_000;
 const Y = 240_000;
 
+export const NECK_SWAP_GROUP = "group-m402-neck-swap";
 export const NECK_SWAP_SYSTEM = "sys-m402-ea";
 export const NECK_SWAP_SHEET = "sheet-m402";
 export const NECK_SWAP_VIEW = "view-m402-neck-swap";
@@ -98,7 +99,7 @@ export function showcaseTerminalNeckSwap(model: ModelState): readonly Command[] 
 
 /** M-402: the plan of both branches, an air device schedule with each grille's type, and the note. Run after `showcaseTerminalNeckSwap`. */
 export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-m402-neck-swap";
+  const groupId = NECK_SWAP_GROUP;
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "part") && /^m402-/.test(el.id))
     .map((el) => el.id);
@@ -109,7 +110,7 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
     {
       type: "create_view",
       viewId: NECK_SWAP_VIEW,
-      name: "Kitchen exhaust grilles, resized and swapped",
+      name: "Kitchen grille neck sizes",
       viewType: "floor_plan",
       crop: { min: pt(X0 - 600, Y - 900), max: pt(X0 + Math.round(16 * FT) + 900, Y + Math.round(5 * FT) + 900) },
       props: { level: "Level 1", discipline: "mechanical", scale: 12, groupDisplay: { [groupId]: "show" } },
@@ -124,7 +125,7 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
         scheduleV2: {
           ...AIR_DEVICE_SCHEDULE,
           name: "KITCHEN EXHAUST GRILLES",
-          filters: [{ path: "mark", op: "contains", value: "EK-" }],
+          filters: [...AIR_DEVICE_SCHEDULE.filters, { path: "group_id", op: "equals", value: NECK_SWAP_GROUP }],
           // The type names give ratings. Show design flow only if the designer assigns it.
           columns: AIR_DEVICE_SCHEDULE.columns.map((column) => column.id === "cfm" ? { ...column, heading: "DESIGN CFM", hideWhenEmpty: true } : column),
           grandTotals: false,
@@ -139,7 +140,7 @@ export function showcaseTerminalNeckSwapSheet(model: ModelState): readonly Comma
       width: 340,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: SWAP A TERMINAL FOR A DIFFERENT NECK SIZE", bold: true }] },
-        { runs: [{ text: "Both grilles started with a 4\"x4\" inlet on a 4\"x4\" branch. Both branches now measure 6\"x4\". The CFM values in the type names are grille ratings. Design airflow is unassigned." }] },
+        { runs: [{ text: "Both grilles started with a 4\"x4\" inlet on a 4\"x4\" branch. Both branches now measure 6\"x4\". The CFM values in the type names are grille ratings. The schedule shows design airflow only when assigned." }] },
         { runs: [{ text: "EK-1 (left): routes.resize alone. The branch is 6\"x4\", but the grille keeps its 4\"x4\" inlet behind a transition. Changing its type afterwards is refused: the new inlet doesn't fit the transition." }] },
         { runs: [{ text: "EK-2 (right): routes.resize with retypeEnd. The branch becomes 6\"x4\" and the grille becomes the 50 CFM 6\"x4\" type in the same edit, with no transition. It keeps its place, mark and connection; one undo reverts both." }] },
         { runs: [{ text: "The swap-terminal-neck-size example does the same from a script." }] },

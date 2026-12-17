@@ -6,7 +6,9 @@
  * `retypeEnd`), beside a control grille resized the old way, which keeps its
  * type behind a transition.
  */
-import { buildSheetSceneFor, sceneToSvg, scheduleV2Paper, sheetProof, validateModel, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
+import { AIRFLOW_GRILLES, AIRFLOW_SCHEDULE_VIEW } from "../src/seed/showcase-air-terminal-airflow";
+import { buildSheetSceneFor, executeCommand, sceneToSvg, scheduleV2Paper, sheetProof, validateModel, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
   NECK_SWAP_BRANCHES,
@@ -58,6 +60,27 @@ describe("Showcase M-402 terminal neck size swap (#1327)", () => {
     for (const mark of ["EK-1", "EK-2"]) expect(m202).not.toContain(mark);
     for (const mark of ["RTU-1", "CH-1"]) expect(m202).toContain(`>${mark}<`);
     expect(sheetProof(model, "sheet-m202", { projectName: "Showcase" }).counts.viewport_overhang).toBe(0);
+  });
+
+  it("keeps M-101, M-401 and M-402 separate when building terminals take the studies' marks", () => {
+    const members = (m: typeof model, viewId: string) => {
+      const view = m.elements[viewId];
+      if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`missing schedule ${viewId}`);
+      const rows = openScheduleWithFallback(m, view.props.scheduleV2, { viewId: view.id, revision: m.revision }).rows();
+      return (rows.rowElementIds?.flat() ?? [...rows.elementIds]).sort();
+    };
+    const building = ["eg-1", "eg-2", "rg-1", "rg-2", "sd-1", "sd-2", "sd-3", "sd-4"];
+    let edited = model;
+    for (const [id, mark] of [[NECK_SWAP_GRILLES[0], "STUDY-A"], ["eg-1", "EK-1"], [AIRFLOW_GRILLES[0], "STUDY-B"], ["eg-2", "EG-1"]] as const) {
+      const result = executeCommand(edited, { type: "set_parameters", scope: "instance", id, mark });
+      if (!result.ok) throw new Error(result.error.message);
+      edited = result.model;
+    }
+    for (const m of [model, edited]) {
+      expect(members(m, "view-sched-air")).toEqual(building);
+      expect(members(m, AIRFLOW_SCHEDULE_VIEW)).toEqual(AIRFLOW_GRILLES);
+      expect(members(m, NECK_SWAP_SCHEDULE_VIEW)).toEqual(NECK_SWAP_GRILLES);
+    }
   });
 
   it("schedules each grille's type and draws M-402 clear of collisions", () => {
