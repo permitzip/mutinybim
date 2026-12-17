@@ -212,7 +212,7 @@ function runMemberClash(ctx: RuleContext, el: BimElement): void {
       ctx.emit({
         rule: MEMBER_CLASH_RULE_ID, severity: "error", elementIds: [verdict.beamId, verdict.slabId], at,
         message: clip(`${beam} rises ${rise} above the top of ${nameOf(ctx, verdict.slabId)}`),
-        fix: { tool: "bim_move_elements", hint: clip(`lower ${beam} by at least ${lengthText(verdict.riseMm, units, { round: "up" })}, or set the slab on top of it`, 120) },
+        fix: { tool: "bim_run_script", hint: clip(`lower ${beam} by at least ${lengthText(verdict.riseMm, units, { round: "up" })}, or set the slab on top of it`, 120) },
       });
       continue;
     }
@@ -222,7 +222,7 @@ function runMemberClash(ctx: RuleContext, el: BimElement): void {
     ctx.emit({
       rule: MEMBER_CLASH_RULE_ID, severity: "error", elementIds: [first, second], at,
       message: clip(`${nameOf(ctx, first)} and ${nameOf(ctx, second)} overlap ${depth}, away from either one's end: not a joint`),
-      fix: { tool: "bim_move_elements", hint: clip(`move one by at least ${lengthText(verdict.depthMm + tolMm, units, { round: "up" })}, or end it at the other (a seat or a framed end)`, 120) },
+      fix: { tool: "bim_run_script", hint: clip(`move one by at least ${lengthText(verdict.depthMm + tolMm, units, { round: "up" })}, or end it at the other (a seat or a framed end)`, 120) },
     });
   }
 }
