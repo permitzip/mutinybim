@@ -3473,7 +3473,8 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_view", viewId: "view-sched-footings", name: "Pad Footing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: FOOTING_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: COLUMN_SCHEDULE } },
-    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_SCHEDULE } },
+    // The steel framing schedule: precast members (ramp, precast bay) carry no steel grade and print on their own sheets.
+    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), { path: "grade", op: "present" }] } } },
 
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
