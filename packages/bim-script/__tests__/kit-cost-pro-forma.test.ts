@@ -67,6 +67,7 @@ describe("cost.proForma from a script", () => {
 
   it("refuses a malformed assumption in the kit's words", async () => {
     await expect(run({ all: true }, (ctx) => cost.proForma(ctx, { ...INPUT, capRate: 6 }))).rejects.toThrow(/capRate is a share more than 0 and less than 1/);
-    await expect(run({ all: true }, () => (cost.proForma as unknown as (...a: unknown[]) => unknown)(INPUT))).rejects.toThrow(/takes your script's ctx, then the assumptions/);
+    await expect(run({ all: true }, (ctx) => cost.proForma(ctx, undefined as unknown as ProFormaInput))).rejects.toThrow(/takes your script's ctx, then the assumptions/);
+    await expect(run({ all: true }, () => (cost.proForma as unknown as (...a: unknown[]) => unknown)(INPUT))).rejects.toThrow(/cost\.proForma\(ctx, input\): the first argument must be the script context/);
   });
 });
