@@ -30,6 +30,7 @@ const MIN_FOV_DEG = 15;
 const MAX_FOV_DEG = 110;
 const DEFAULT_FOV_DEG = 45;
 
+const WEBM_WITH_SOUND = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
 const PREFERRED_VIDEO_MIME_TYPES: readonly string[] = [
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",
@@ -148,12 +149,12 @@ function clampFov(fovDeg: number | undefined): number {
   return Math.max(MIN_FOV_DEG, Math.min(MAX_FOV_DEG, fovDeg));
 }
 
-function resolveSupportedVideoMimeType(): string | null {
+function resolveSupportedVideoMimeType(withSound = false): string | null {
   if (typeof MediaRecorder === "undefined") return null;
   if (typeof MediaRecorder.isTypeSupported !== "function") {
     return "video/webm";
   }
-  for (const candidate of PREFERRED_VIDEO_MIME_TYPES) {
+  for (const candidate of withSound ? WEBM_WITH_SOUND : PREFERRED_VIDEO_MIME_TYPES) {
     try {
       if (MediaRecorder.isTypeSupported(candidate)) {
         return candidate;
@@ -426,10 +427,13 @@ export async function recordFlythroughTimeline<F extends FlythroughTimelineFrame
     };
 
     if (resolvedMode === "video" && canvas?.captureStream && videoCap.mimeType) {
-      const mimeType = videoCap.mimeType;
+      // An explicit video-only codec list can discard an attached audio
+      // track. If no combined encoding is available, report silent video.
+      const audioMime = opts?.audioTracks?.length ? resolveSupportedVideoMimeType(true) : null;
+      const mimeType = audioMime ?? videoCap.mimeType;
       const stream = canvas.captureStream(fps);
       activeStream = stream;
-      for (const track of opts?.audioTracks ?? []) {
+      for (const track of audioMime ? opts?.audioTracks ?? [] : []) {
         try {
           stream.addTrack(track);
         } catch {
@@ -451,7 +455,9 @@ export async function recordFlythroughTimeline<F extends FlythroughTimelineFrame
         recorder.onerror = () => reject(new Error("MediaRecorder encountered an encoding error."));
       });
 
-      const frameIntervalMs = Math.max(1, Math.round(1000 / fps));
+      // The audio clock continues while a frame renders. Sleep only
+      // until the next frame's deadline to avoid accumulating drift.
+      const started = performance.now();
       recorder.start();
       opts?.onRecordingStart?.();
 
@@ -466,7 +472,8 @@ export async function recordFlythroughTimeline<F extends FlythroughTimelineFrame
           mode: "video",
         });
 
-        await sleepMs(frameIntervalMs);
+        const remainingMs = started + (i + 1) * 1000 / fps - performance.now();
+        if (remainingMs > 0) await sleepMs(remainingMs);
       }
 
       throwIfAborted(signal);

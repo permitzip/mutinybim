@@ -1,5 +1,6 @@
+/** @jest-environment node */
 import { createFlythroughSampler, flythroughSchema, type Flythrough } from "@permitzip/bim-kernel";
-import { drawFlythroughOverlay, flythroughTimeline, loadFlythroughSoundtrack } from "../src/flythrough-storyboard";
+import { drawFlythroughOverlay, flythroughTimeline, loadFlythroughSoundtrack, recordFlythroughStoryboard } from "../src/flythrough-storyboard";
 
 /** A 2D context stand-in that records what the overlay paints. */
 function recordingContext() {
@@ -74,4 +75,42 @@ describe("flythrough storyboard overlay", () => {
     const result = await loadFlythroughSoundtrack({ uri: "https://media.example.com/theme.ogg" });
     expect("problem" in result && result.problem).toMatch(/exported without its soundtrack/);
   });
+});
+
+it("exports silent video with a warning if audio playback is refused after loading", async () => {
+  const tracks: MediaStreamTrack[] = [];
+  const stream = { addTrack: (t: MediaStreamTrack) => tracks.push(t), getTracks: () => tracks, getAudioTracks: () => tracks };
+  let mime = "";
+  class Recorder {
+    static isTypeSupported() { return true; }
+    state = "inactive";
+    onstop?: () => void;
+    constructor(_stream: MediaStream, opts: MediaRecorderOptions) { mime = opts.mimeType ?? ""; }
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "MediaRecorder");
+  Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, value: Recorder });
+  const stop = jest.fn();
+  try {
+    const base = { ...flythrough, fps: 10, titleCards: [], shots: [{ ...flythrough.shots[0]!, holdSec: 0 }, { ...flythrough.shots[1]!, timeSec: 0.2 }] };
+    const result = await recordFlythroughStoryboard({
+      getCanvas: () => ({ captureStream: () => stream } as unknown as HTMLCanvasElement),
+      applyCameraPose() {}, renderFrame() {},
+    }, { ...base, soundtrack: { uri: "/theme.ogg" } }, {
+      loadSoundtrack: async () => ({
+        tracks: [{ stop() {} } as MediaStreamTrack],
+        start() { throw new Error("playback disabled"); },
+        stop,
+      }),
+    });
+    expect(result.mode).toBe("video");
+    expect(result.soundtrackProblem).toMatch(/without sound/i);
+    expect(result.audioTrackCount).toBe(0);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(mime).toContain("opus");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "MediaRecorder", previous);
+    else Reflect.deleteProperty(globalThis, "MediaRecorder");
+  }
 });

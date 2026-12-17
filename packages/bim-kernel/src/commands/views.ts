@@ -2453,6 +2453,15 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             return { ok: false, error: { code: "conflict", message: `${describe(current)} changed since your edit; undoing would overwrite that work.`, elementIds: [current.id] } };
           }
           const restored = entry.before ? restoreRecord(entry.before, current) : { ...current, deleted: true };
+          // Restoring a cleared or deleted tour is a new write. Unrelated
+          // undo operations that leave an existing storyboard intact still work.
+          if (restored.kind === "view" && !restored.deleted && restored.props?.flythrough) {
+            const existing = current.kind === "view" && !current.deleted ? current.props?.flythrough : undefined;
+            if (!existing || restored.viewType !== "three_d" || canonicalJson(existing) !== canonicalJson(restored.props.flythrough)) {
+              checkFlythroughPatch(restored.viewType, restored.props.flythrough, restored.id);
+            }
+          }
+          if (restored.kind === "view_template") checkFlythroughPatch("template", (restored.props as ViewProps).flythrough, restored.id);
           write(restored);
         }
         break;

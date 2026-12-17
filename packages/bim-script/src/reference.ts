@@ -5548,13 +5548,17 @@ export interface FlythroughSpecInput {
 }
 export interface SavedFlythroughInfo {
   readonly id: string; readonly name: string; readonly fps: number; readonly durationSec: number;
+  readonly atmosphere?: ViewAtmosphere;
   readonly shots: readonly {
     readonly label?: string; readonly caption?: string; readonly timeSec: number; readonly holdSec?: number;
+    readonly fovDeg: number;
+    readonly easing?: CameraPathEasing;
+    readonly atmosphere?: ViewAtmosphere;
     readonly eyeMm: { readonly x: number; readonly y: number; readonly z: number };
     readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
   }[];
   readonly titleCards: readonly { readonly title: string; readonly subtitle?: string; readonly durationSec: number; readonly atShot: number }[];
-  readonly soundtrack?: { readonly uri: string; readonly title?: string; readonly credit?: string; readonly volume?: number };
+  readonly soundtrack?: FlythroughSoundtrackInput;
 }
 export interface RenderingExportGlbSummaryOptions {
   readonly detail?: "coarse" | "medium" | "fine"; readonly includeBase64?: boolean;

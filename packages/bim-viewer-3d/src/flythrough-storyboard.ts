@@ -108,7 +108,7 @@ export function drawFlythroughOverlay(ctx: CanvasRenderingContext2D, frame: Flyt
 export interface FlythroughSoundtrackHandle {
   readonly tracks: readonly MediaStreamTrack[];
   /** Start playback with its fades, timed to a `durationSec` video. */
-  start(durationSec: number): void;
+  start(durationSec: number): void | Promise<void>;
   /** Stop playback and release the audio context. */
   stop(): void;
 }
@@ -153,6 +153,9 @@ export async function loadFlythroughSoundtrack(
       problem: `The soundtrack couldn't be loaded from ${soundtrack.uri}. Check the address, and that its host allows playback from this site (CORS). The video was exported without sound.`,
     };
   }
+  if (Number.isFinite(audio.duration) && (soundtrack.startOffsetSec ?? 0) >= audio.duration) {
+    return { problem: "The soundtrack starts beyond the end of the audio file. The video was exported without sound." };
+  }
   let audioCtx: AudioContext;
   try {
     audioCtx = new AudioCtx();
@@ -167,8 +170,7 @@ export async function loadFlythroughSoundtrack(
   gain.connect(dest);
   return {
     tracks: dest.stream.getAudioTracks(),
-    start(durationSec: number) {
-      void audioCtx.resume();
+    async start(durationSec: number) {
       const now = audioCtx.currentTime;
       const volume = soundtrack.volume ?? 0.8;
       const fadeIn = Math.min(soundtrack.fadeInSec ?? 1, durationSec / 2);
@@ -182,7 +184,7 @@ export async function loadFlythroughSoundtrack(
         gain.gain.linearRampToValueAtTime(0, now + durationSec);
       }
       audio.currentTime = soundtrack.startOffsetSec ?? 0;
-      void audio.play().catch(() => undefined);
+      await Promise.all([audioCtx.resume(), audio.play()]);
     },
     stop() {
       audio.pause();
@@ -219,20 +221,35 @@ export async function recordFlythroughStoryboard(
   let soundtrack: FlythroughSoundtrackHandle | null = null;
   let soundtrackProblem: string | undefined;
   if (flythrough.soundtrack && opts?.mode !== "frames") {
-    const loaded = await (opts?.loadSoundtrack ?? loadFlythroughSoundtrack)(flythrough.soundtrack, opts?.soundtrackBaseUrl ? { baseUrl: opts.soundtrackBaseUrl } : undefined);
-    if ("problem" in loaded) soundtrackProblem = loaded.problem;
-    else soundtrack = loaded;
+    try {
+      const loaded = await (opts?.loadSoundtrack ?? loadFlythroughSoundtrack)(flythrough.soundtrack, opts?.soundtrackBaseUrl ? { baseUrl: opts.soundtrackBaseUrl } : undefined);
+      if ("problem" in loaded) soundtrackProblem = loaded.problem;
+      else soundtrack = loaded;
+    } catch {
+      soundtrackProblem = "Audio setup failed. The video was exported without sound.";
+    }
   }
   try {
     const result = await recordFlythroughTimeline(host, timeline, {
       ...opts,
       drawOverlay: drawFlythroughOverlay,
-      ...(soundtrack ? { audioTracks: soundtrack.tracks, onRecordingStart: () => soundtrack?.start(timeline.durationSec) } : {}),
+      ...(soundtrack ? {
+        audioTracks: soundtrack.tracks,
+        onRecordingStart: () => {
+          // A media stream track exists even when autoplay is blocked.
+          // Never wait for user activation while recording silent frames.
+          soundtrackProblem = "The soundtrack did not start. The video was exported without sound.";
+          void Promise.resolve().then(() => soundtrack?.start(timeline.durationSec)).then(
+            () => { soundtrackProblem = undefined; },
+            () => { soundtrackProblem = "The browser refused to play the soundtrack. The video was exported without sound."; },
+          );
+        },
+      } : {}),
     });
     if (soundtrack && result.mode === "video" && (result.audioTrackCount ?? 0) === 0) {
       soundtrackProblem ??= "The recorder left the soundtrack out, so the video was exported without sound.";
     }
-    return { ...result, ...(soundtrackProblem ? { soundtrackProblem } : {}) };
+    return { ...result, ...(soundtrackProblem ? { soundtrackProblem, audioTrackCount: 0 } : {}) };
   } finally {
     soundtrack?.stop();
   }

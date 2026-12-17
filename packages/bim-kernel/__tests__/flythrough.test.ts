@@ -81,6 +81,8 @@ describe("flythrough storyboard schema", () => {
   test.each([
     ["a javascript: soundtrack", { soundtrack: { uri: "javascript:alert(1)" } }, "https:// address"],
     ["a protocol-relative soundtrack", { soundtrack: { uri: "//evil.example/track.mp3" } }, "https:// address"],
+    ["a backslash host escape", { soundtrack: { uri: "/\\example.org/track.ogg" } }, "https:// address"],
+    ["an address without a host", { soundtrack: { uri: "https://?x" } }, "https:// address"],
     ["an http soundtrack", { soundtrack: { uri: "http://media.example.com/a.mp3" } }, "https:// address"],
     ["a card after the end", { titleCards: [{ title: "Late", durationSec: 2, atShot: 4 }] }, "at the end (3)"],
     ["an unknown field", { music: "loud" }, ""],
@@ -148,6 +150,15 @@ describe("flythrough video timeline", () => {
     expect(s.sample(15.2).pose.eyeMm).toEqual(STORYBOARD.shots[2]!.eyeMm);
   });
 
+  test("uses video time for title cards and respects a cut between shots at the same path time", () => {
+    expect(s.sample(17).pose.timeSec).toBe(17);
+    const [a, b, c] = STORYBOARD.shots;
+    const tour = createFlythroughSampler({ shots: [a!, { ...b!, holdSec: 1 }, { ...c!, timeSec: 4, holdSec: 2 }] });
+    expect(tour.sample(6.5).pose.eyeMm).toEqual(b!.eyeMm);
+    expect(tour.sample(7.5).pose.eyeMm).toEqual(c!.eyeMm);
+    expect(tour.sample(7.5).shotIndex).toBe(2);
+  });
+
   test("the plain camera path leaves out holds, captions and cards", () => {
     const path = flythroughCameraPath(STORYBOARD, { id: "v", name: "Tour" });
     expect(path.keyframes).toHaveLength(3);
@@ -200,6 +211,7 @@ describe("ViewProps.flythrough persistence", () => {
     const before = m0.elements[asElementId("v-fly")]!;
     const m1 = commit(m0, { type: "set_view_properties", viewId: "v-fly", props: { flythrough: null } }, []);
     const current = m1.elements[asElementId("v-fly")]!;
+    expect(refusal(m1, { type: "restore_document_elements", items: [{ elementId: "v-fly", before: toDocumentRecord(before), expectedVersion: current.version }] }, [])).toContain("Flythroughs can't be saved yet");
     const undone = commit(m1, { type: "restore_document_elements", items: [{ elementId: "v-fly", before: toDocumentRecord(before), expectedVersion: current.version }] });
     expect((undone.elements[asElementId("v-fly")] as ViewElement).props?.flythrough).toEqual(STORYBOARD);
   });

@@ -38,7 +38,18 @@ export const FLYTHROUGH_CAPTION_MAX_CHARS = 200;
 export const FLYTHROUGH_FADE_SEC = 0.5;
 
 /** https:// or a site-relative path (`/media/theme.mp3`), never `//host`, `data:`, `blob:` or `javascript:`. */
-const SAFE_SOUNDTRACK_URI_RE = /^(?:https:\/\/[^\s]+|\/(?!\/)[^\s]*)$/i;
+function validSoundtrackUri(uri: string): boolean {
+  // URL parsers treat a backslash like a slash for HTTP(S) origins.
+  if (/[\s\\]/.test(uri)) return false;
+  if (uri.startsWith("/")) return !uri.startsWith("//");
+  if (!/^https:\/\/[^/]/i.test(uri)) return false;
+  try {
+    const url = new URL(uri);
+    return url.protocol === "https:" && Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 /** One shot: a camera keyframe, plus how long the camera pauses there and the caption shown from it. */
 export const flythroughShotSchema = z
@@ -76,7 +87,7 @@ export const flythroughSoundtrackSchema = z
       .trim()
       .min(1)
       .max(2048)
-      .refine((u) => SAFE_SOUNDTRACK_URI_RE.test(u), "The soundtrack must be an https:// address or a site-relative /path."),
+      .refine(validSoundtrackUri, "The soundtrack must be an https:// address or a site-relative /path."),
     /** Track title, for the credits and the export dialog. */
     title: z.string().trim().min(1).max(120).optional(),
     /** Licence or attribution text for the track. */
@@ -223,7 +234,12 @@ export function createFlythroughSampler(f: FlythroughLike): FlythroughSampler {
   const segments = buildSegments(f);
   const durationSec = segments.length > 0 ? segments[segments.length - 1]!.endSec : 0;
   const path = flythroughCameraPath(f, { id: "flythrough", name: "Flythrough" });
-  const shotPose = (i: number): SampledCameraPose => sampleCameraPath(path, f.shots[Math.max(0, Math.min(f.shots.length - 1, i))]!.timeSec);
+  // Adjacent shots can cut instantly at one path time. A card or hold
+  // belongs to its exact shot, and progress uses video time throughout.
+  function shotPose(i: number, timeSec: number): SampledCameraPose {
+    const { eyeMm, targetMm, fovDeg, atmosphere } = path.keyframes[i]!;
+    return { timeSec, eyeMm, targetMm, fovDeg, ...(atmosphere ? { atmosphere } : {}) };
+  }
 
   // A caption's run: the shot's hold and move segments that follow each other without a card between.
   const captionRun = new Map<number, { start: number; end: number }>();
@@ -244,13 +260,13 @@ export function createFlythroughSampler(f: FlythroughLike): FlythroughSampler {
         break;
       }
     }
-    if (!seg) return { timeSec: t, pose: shotPose(0), shotIndex: 0 };
+    if (!seg) return { timeSec: t, pose: shotPose(0, t), shotIndex: 0 };
     if (seg.kind === "card") {
       const isFirst = seg.startSec <= 1e-9;
       const isLast = seg.endSec >= durationSec - 1e-9;
       return {
         timeSec: t,
-        pose: shotPose(seg.shotIndex),
+        pose: shotPose(seg.shotIndex, t),
         shotIndex: seg.shotIndex,
         titleCard: {
           title: seg.card.title,
@@ -259,7 +275,13 @@ export function createFlythroughSampler(f: FlythroughLike): FlythroughSampler {
         },
       };
     }
-    const pose = seg.kind === "hold" ? shotPose(seg.shotIndex) : sampleCameraPath(path, seg.pathFromSec + (t - seg.startSec));
+    if (seg.kind === "move" && t === durationSec) {
+      const shotIndex = path.keyframes.length - 1;
+      return { timeSec: t, shotIndex, pose: shotPose(shotIndex, t) };
+    }
+    const pose = seg.kind === "hold" || t === seg.startSec
+      ? shotPose(seg.shotIndex, t)
+      : sampleCameraPath(path, seg.pathFromSec + (t - seg.startSec));
     const text = f.shots[seg.shotIndex]?.caption;
     const run = captionRun.get(seg.shotIndex);
     return {

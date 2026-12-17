@@ -655,16 +655,20 @@ export interface SavedFlythroughInfo {
   readonly fps: number;
   /** Video length, title cards and holds included. */
   readonly durationSec: number;
+  readonly atmosphere?: ViewAtmosphere;
   readonly shots: readonly {
     readonly label?: string;
     readonly caption?: string;
     readonly timeSec: number;
     readonly holdSec?: number;
+    readonly fovDeg: number;
+    readonly easing?: CameraPathEasing;
+    readonly atmosphere?: ViewAtmosphere;
     readonly eyeMm: { readonly x: number; readonly y: number; readonly z: number };
     readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
   }[];
   readonly titleCards: readonly { readonly title: string; readonly subtitle?: string; readonly durationSec: number; readonly atShot: number }[];
-  readonly soundtrack?: { readonly uri: string; readonly title?: string; readonly credit?: string; readonly volume?: number };
+  readonly soundtrack?: FlythroughSoundtrackInput;
 }
 
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
@@ -1895,25 +1899,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
             name: v.name,
             fps: f.fps,
             durationSec: Math.round(flythroughSummary(f).durationSec * 1000) / 1000,
-            shots: f.shots.map((s) => ({
-              ...(s.label !== undefined ? { label: s.label } : {}),
-              ...(s.caption !== undefined ? { caption: s.caption } : {}),
-              timeSec: s.timeSec,
-              ...(s.holdSec !== undefined ? { holdSec: s.holdSec } : {}),
-              eyeMm: s.eyeMm,
-              targetMm: s.targetMm,
-            })),
-            titleCards: (f.titleCards ?? []).map((c) => ({ title: c.title, ...(c.subtitle !== undefined ? { subtitle: c.subtitle } : {}), durationSec: c.durationSec, atShot: c.atShot })),
-            ...(f.soundtrack
-              ? {
-                  soundtrack: {
-                    uri: f.soundtrack.uri,
-                    ...(f.soundtrack.title !== undefined ? { title: f.soundtrack.title } : {}),
-                    ...(f.soundtrack.credit !== undefined ? { credit: f.soundtrack.credit } : {}),
-                    ...(f.soundtrack.volume !== undefined ? { volume: f.soundtrack.volume } : {}),
-                  },
-                }
-              : {}),
+            ...(v.props?.atmosphere ? { atmosphere: v.props.atmosphere } : {}),
+            shots: f.shots.map((shot) => ({ ...shot })),
+            titleCards: (f.titleCards ?? []).map((card) => ({ ...card })),
+            ...(f.soundtrack ? { soundtrack: { ...f.soundtrack } } : {}),
           };
         }),
     );

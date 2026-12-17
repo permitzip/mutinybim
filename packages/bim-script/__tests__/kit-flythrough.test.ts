@@ -65,7 +65,7 @@ const save = defineScript({
         { title: "Riverside Commons", subtitle: "Mixed-use presentation" },
         { title: "Thank you", durationSec: 2, atShot: "end" },
       ],
-      soundtrack: { uri: "https://media.example.com/score/riverside-theme.mp3", title: "Riverside theme", volume: 0.6 },
+      soundtrack: { uri: "https://media.example.com/score/riverside-theme.mp3", title: "Riverside theme", volume: 0.6, startOffsetSec: 3, fadeInSec: 0.75, fadeOutSec: 1.5 },
     });
     ctx.report("id", id);
   },
@@ -103,7 +103,7 @@ describe("rendering.saveFlythrough", () => {
       { title: "Riverside Commons", subtitle: "Mixed-use presentation", durationSec: 3, atShot: 0 },
       { title: "Thank you", durationSec: 2, atShot: 3 },
     ]);
-    expect(f?.soundtrack).toEqual({ uri: "https://media.example.com/score/riverside-theme.mp3", title: "Riverside theme", volume: 0.6 });
+    expect(f?.soundtrack).toEqual({ uri: "https://media.example.com/score/riverside-theme.mp3", title: "Riverside theme", volume: 0.6, startOffsetSec: 3, fadeInSec: 0.75, fadeOutSec: 1.5 });
     expect(view.props?.camera3d?.eye).toEqual({ x: 60000, y: -40000, z: 30000 });
     expect(view.props?.visualStyle).toBe("realistic");
 
@@ -113,6 +113,8 @@ describe("rendering.saveFlythrough", () => {
     expect(list).toHaveLength(1);
     // 3 card + 2 hold + 5 + 6 + 1 hold + 2 card
     expect(list[0]).toMatchObject({ id: "fly-riverside", fps: 24, durationSec: 19 });
+    expect(list[0]!.shots).toEqual(f?.shots);
+    expect(list[0]!.soundtrack).toEqual(f?.soundtrack);
     expect(list[0]!.shots.map((s) => s.caption)).toEqual([
       "Riverside Commons: 196 homes over shops",
       "Unit mix: 1BR 52% / 2BR 40% / 3BR 8%",
