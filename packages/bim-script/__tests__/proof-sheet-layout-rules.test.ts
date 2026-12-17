@@ -52,6 +52,21 @@ describe("proofSheet and inspectSheetLayout use the drawing area an edit is warn
     expect(proof.findings.find((f) => f.kind === "viewport_overhang")?.message).toMatch(/Viewport "Level 1 Plan" on sheet S-101 .* runs past the sheet's drawing area/);
   });
 
+  it("selects finding kinds before the detail limit and retains the full sheet counts", async () => {
+    const { proof, bad } = await layoutAndProof((ctx) => {
+      const sh = documents.sheet(ctx, { number: "S-612", name: "DETAILS", fields: { client: "W".repeat(120) } });
+      const crop = { from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(60), y: units.ft(40) } };
+      const v = documents.planView(ctx, { level: "L1", name: "Key Plan", scale: 96, crop });
+      documents.place(ctx, sh, v, { x: units.mm(760), y: units.mm(300) }, 96);
+      ctx.report("out", { layout: documents.inspectSheetLayout(ctx, sh), proof: documents.proofSheet(ctx, sh) });
+      ctx.report("bad", documents.proofSheet(ctx, sh, { kinds: ["viewport_overhang"], maxFindings: 1 }));
+    });
+    expect(proof.findings.map((f) => f.kind)).toEqual(["title_block_overflow", "viewport_overhang"]);
+    expect(bad?.findings).toEqual([proof.findings[1]]);
+    expect(bad?.counts).toEqual(proof.counts);
+    expect(bad?.totalFindings).toBe(2);
+  });
+
   it("passes the same frame moved inside the drawing area in both", async () => {
     const { layout, proof } = await plan(30);
     expect(layout.outOfBounds).toEqual([]);

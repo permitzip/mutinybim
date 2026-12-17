@@ -575,6 +575,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Fit long title block values and proof the sheets");
     const value = r.report?.find((x) => x.label.startsWith("S-611:"))?.value as { fits: { findings: string[] }; tooLong: { findings: string[]; messages: string[] } };
     expect(value.fits.findings).toEqual([]);
+    expect(value.tooLong).toMatchObject({ counts: { title_block_overflow: 1, viewport_overhang: 1 } });
     expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
     expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 94\.0 mm slot even at 1\.8 mm text/);
     expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);

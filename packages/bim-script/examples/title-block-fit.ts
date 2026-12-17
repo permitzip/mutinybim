@@ -34,11 +34,12 @@ export default defineScript({
     documents.place(ctx, tooLong, plan, { x: units.mm(760), y: units.mm(300) }, 96);
 
     const ok = documents.proofSheet(ctx, fits);
-    const bad = documents.proofSheet(ctx, tooLong);
-    const kinds = (r: typeof ok) => r.findings.map((f) => f.kind);
+    // Existing plan labels can fill a bounded report before these two findings.
+    // Keep the complete counts and show the details this example demonstrates.
+    const bad = documents.proofSheet(ctx, tooLong, { kinds: ["title_block_overflow", "viewport_overhang"] });
     ctx.report(`${ok.sheetNumber}: ${ok.counts.title_block_overflow} title block overflow(s); ${bad.sheetNumber}: ${bad.counts.title_block_overflow} overflow(s), ${bad.counts.viewport_overhang} viewport overhang(s)`, {
-      fits: { sheet: ok.sheetNumber, findings: kinds(ok) },
-      tooLong: { sheet: bad.sheetNumber, findings: kinds(bad), messages: bad.findings.map((f) => f.message) },
+      fits: { sheet: ok.sheetNumber, findings: ok.findings.map((f) => f.kind) },
+      tooLong: { sheet: bad.sheetNumber, counts: bad.counts, findings: bad.findings.map((f) => f.kind), messages: bad.findings.map((f) => f.message) },
     });
   },
 });

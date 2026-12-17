@@ -241,7 +241,7 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
-import { sheetProof as kernelSheetProof, type SheetProofFinding, type SheetProofResult } from "@permitzip/bim-kernel";
+import { sheetProof as kernelSheetProof, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -1226,6 +1226,8 @@ export interface ProofSheetSpec {
   readonly projectName?: string;
   /** Only the label checks (collisions and tight pairs). */
   readonly labelsOnly?: boolean;
+  /** Select details before applying the cap. Counts and totalFindings still cover every check run. */
+  readonly kinds?: readonly SheetProofKind[];
   /** Findings to return, 1 to 500 (default 50); `counts` always covers all of them. */
   readonly maxFindings?: number;
 }
@@ -2307,7 +2309,9 @@ export const documents = {
         ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
       });
       const max = Math.max(1, Math.min(500, Math.round(spec.maxFindings ?? 50)));
-      return { ...r, findings: r.findings.slice(0, max), totalFindings: r.findings.length };
+      const kinds = spec.kinds && new Set(spec.kinds);
+      const details = kinds ? r.findings.filter((f) => kinds.has(f.kind)) : r.findings;
+      return { ...r, findings: details.slice(0, max), totalFindings: r.findings.length };
     });
   },
 
