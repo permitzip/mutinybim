@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { builtinPartType, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { builtinPartType, replaceLevelToken, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -11,6 +11,14 @@ const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y
 
 export const TYPICAL_FLOOR_SYSTEM = "sys-m205-typical-supply";
 export const TYPICAL_FLOOR_DIFFUSERS = ["m205-sd-1b-1", "m205-sd-1b-2"] as const;
+const FROM_TOKEN = "1b";
+const TARGET = { levelId: "L2", token: "2b" };
+/** The building diagram also lists terminals without a visible run. Keep both demo floors separate. */
+export const TYPICAL_FLOOR_TERMINALS = TYPICAL_FLOOR_DIFFUSERS.flatMap((id) => {
+  const copy = replaceLevelToken(id, FROM_TOKEN, TARGET.token);
+  if (!copy) throw new Error(`Missing level token in the typical floor diffuser ${id}`);
+  return [id, copy];
+});
 export const TYPICAL_FLOOR_MAIN = "m205-sa-main";
 export const TYPICAL_FLOOR_SHEET = "sheet-m205";
 export const TYPICAL_FLOOR_VIEWS = { L1: "view-m205-level-1", L2: "view-m205-level-2" } as const;
@@ -56,7 +64,7 @@ export function showcaseTypicalFloorCopy(model: ModelState): readonly Command[] 
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "ceiling") && TYPICAL_FLOOR_PREFIXES.some((p) => el.id.startsWith(p)))
     .map((el) => el.id);
-  return [{ type: "copy_to_levels", ids, targets: [{ levelId: "L2", token: "2b" }], fromToken: "1b", marks: "renumber" }];
+  return [{ type: "copy_to_levels", ids, targets: [TARGET], fromToken: FROM_TOKEN, marks: "renumber" }];
 }
 
 /** The group, a plan per level side by side, the sheet and its note. Run after `showcaseTypicalFloorCopy`. */

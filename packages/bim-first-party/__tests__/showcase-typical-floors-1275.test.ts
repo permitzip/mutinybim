@@ -6,7 +6,7 @@
  * Level 2 as unit 2B by one `copy_to_levels`. M-205 shows both plans.
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { validateModel, type BimElement, type Ceiling, type PartInstance, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, validateModel, type BimElement, type Ceiling, type PartInstance, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { TYPICAL_FLOOR_MAIN, TYPICAL_FLOOR_SHEET, TYPICAL_FLOOR_VIEWPORTS, TYPICAL_FLOOR_VIEWS } from "../src/seed/showcase-typical-floors";
 
 const FT = 304.8;
@@ -25,6 +25,17 @@ describe("Showcase M-205: copy a unit to a typical floor (#1275)", () => {
     expect(l1).toHaveLength(13);
     expect(unit("2b")).toEqual(l1.map((id) => id.replace("-1b-", "-2b-")).sort());
     for (const id of unit("2b")) expect((m.elements[id] as { levelId?: string }).levelId).toBe("L2");
+  });
+
+  it("shows both floors' terminals on M-205 and leaves them off the building schematic", () => {
+    const print = (id: string) => sceneToSvg(buildSheetSceneFor(m, id, { projectName: "Showcase" }));
+    const building = print("sheet-m202");
+    const detail = print(TYPICAL_FLOOR_SHEET);
+    expect(building).toContain(">RTU-1<");
+    for (const mark of ["1B-SD-1", "1B-SD-2", "2B-SD-1", "2B-SD-2"]) {
+      expect(detail).toContain(mark);
+      expect(building).not.toContain(mark);
+    }
   });
 
   it("keeps heights above each floor and renumbers the marks", () => {
