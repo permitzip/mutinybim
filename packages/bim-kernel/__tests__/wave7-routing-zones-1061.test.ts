@@ -286,6 +286,33 @@ describe("wave7 routing-zone policy rules (#1061)", () => {
       expect(evaluateRoutingZones(model, { rules: [split] }).violations).toHaveLength(1);
     });
 
+    it("requires both chase walls throughout the run and only prohibits embeds while they coexist", () => {
+      const run = pipe("run", { ...a, y: 125 }, { ...b, y: 125 });
+      const gone = { phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
+      const check = (first: Wall, second: Wall, segment: RunSegment, extra: Wall[] = []) =>
+        evaluateRoutingZones(makeModel("phased", [base[0]!, base[1]!, first, second, segment, ...extra]), { rules: [rule] });
+      expect(check({ ...south, ...gone }, north, run).violations).toMatchObject([{ segmentId: "run" }]);
+      expect(check(south, { ...north, ...gone }, run).violations).toMatchObject([{ segmentId: "run" }]);
+      expect(check(south, north, { ...run, ...gone }).violations).toMatchObject([{ segmentId: "run" }]);
+      const block = wallEl("block", run.start, run.end, { wallType: "CMU", thickness: 80 });
+      expect(check(south, north, run, [{ ...block, ...gone }]).violations).toEqual([]);
+      expect(check(south, north, run, [{ ...block, phaseCreated: "phase-new", phaseDemolished: "phase-new" }]).violations)
+        .toMatchObject([{ code: "routing_zone_disallowed_wall", wallId: "block" }]);
+    });
+
+    it("does not treat a clear run near a prohibited wall as an embed", () => {
+      const cmu = { ...south, wallType: "CMU" };
+      // Wrapped radius 15 mm plus 5 mm reserve, within the legacy cavity tolerance of 25 mm.
+      const sample = (y: number) => ({ ...pipe("run", { ...a, y }, { ...b, y }),
+        insulation: { kind: "wrap", thicknessMm: 5 } as const });
+      const check = (y: number, r: RoutingZoneRule = rule) =>
+        evaluateRoutingZones(makeModel("near", [base[0]!, base[1]!, cmu, north, sample(y)]), { rules: [r] }).violations;
+      expect(check(70)).toEqual([]);
+      expect(check(70, { ...rule, allowedZones: ["service_chase", "wall_cavity"] })).toEqual([]);
+      expect(check(69.9)).toMatchObject([{ code: "routing_zone_violation", zoneDetected: "exposed" }]);
+      expect(check(45)).toMatchObject([{ code: "routing_zone_disallowed_wall", wallId: "south" }]);
+    });
+
     it("accepts rotated tangency, and an embedded wall prohibition still wins", () => {
       const rotate = <T extends { x: number; y: number }>(p: T) =>
         ({ ...p, x: (p.x - p.y) / Math.SQRT2, y: (p.x + p.y) / Math.SQRT2 });

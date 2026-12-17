@@ -67,6 +67,13 @@ describe("phaseCoversOverlap", () => {
     expect(phaseCoversOverlap(org, cut("phase-new", "phase-later"), temporary, wall)).toBe(true);
   });
 
+  it("requires a single subject to be covered over its entire lifetime", () => {
+    expect(phaseCoversOverlap(org, wall, newRun)).toBe(true);
+    expect(phaseCoversOverlap(org, cut("phase-new", "phase-later"), newRun)).toBe(false);
+    expect(phaseCoversOverlap(org, cut("phase-new", "phase-later"), temporary)).toBe(true);
+    expect(phaseCoversOverlap(org, cut("phase-new"), wall)).toBe(false);
+  });
+
   it("handles temporary work and disjoint periods", () => {
     expect(phaseCoversOverlap(org, cut("phase-new", "phase-new"), temporary, wall)).toBe(true);
     expect(phaseCoversOverlap(org, cut("phase-new", "phase-new"), wall, newRun)).toBe(false);

@@ -209,6 +209,8 @@ Choose `allowedZones: ["service_chase"]` and supply one or more entries in
 Set the gap limit to the actual chase design. A room must never be inferred
 from nearby walls. Each straight round segment must fit one named pair of
 parallel, flat walls on its level. The walls can run in opposite directions.
+Both must stand throughout the run's lifetime. A prohibited embed only
+counts when the run and the obstructing wall coexist.
 Missing, profiled or staggered walls without a shared span cannot establish
 a chase. Space exemptions, other allowed zones and wall prohibitions still
 apply.

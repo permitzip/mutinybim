@@ -656,14 +656,16 @@ function lastStandingPhase(org: Organization, el: BimElement, created: number): 
  * Whether a third element stands throughout the time two others stand together.
  * For example, a sleeve or cut must already exist when the service and host
  * first meet, and last until one of them goes. Empty overlaps give no cover.
+ * Omit the second element to require coverage throughout the first one's life.
  */
-export function phaseCoversOverlap(org: Organization, cover: BimElement, a: BimElement, b: BimElement): boolean {
+export function phaseCoversOverlap(org: Organization, cover: BimElement, a: BimElement, b: BimElement = a): boolean {
   if (!isOrganized(a) || !isOrganized(b) || !isOrganized(cover)) return false;
   const ca = org.phaseIndex.get(phaseCreatedOf(org, a)) ?? 0;
-  const cb = org.phaseIndex.get(phaseCreatedOf(org, b)) ?? 0;
+  const cb = a === b ? ca : org.phaseIndex.get(phaseCreatedOf(org, b)) ?? 0;
   const cc = org.phaseIndex.get(phaseCreatedOf(org, cover)) ?? 0;
   const start = Math.max(ca, cb);
-  const end = Math.min(lastStandingPhase(org, a, ca), lastStandingPhase(org, b, cb));
+  const lastA = lastStandingPhase(org, a, ca);
+  const end = a === b ? lastA : Math.min(lastA, lastStandingPhase(org, b, cb));
   return start <= end && cc <= start && lastStandingPhase(org, cover, cc) >= end;
 }
 

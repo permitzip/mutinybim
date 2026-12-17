@@ -190,6 +190,9 @@ describe("wave7 routing-zone script helpers (#1061)", () => {
     const near = { ...far, start: { ...far.start, y: 1310 }, end: { ...far.end, y: 1310 } };
     const moved = { ...model, elements: { ...model.elements, [near.id]: near } };
     expect(await audit(moved)).toMatchObject({ checkedSegments: 1, violations: [] });
+    const removed = { ...near, phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
+    expect(await audit({ ...moved, elements: { ...moved.elements, [near.id]: removed } }))
+      .toMatchObject({ checkedSegments: 1, violations: [{ segmentId: id }] });
     // Missing named walls cannot grant containment on a partial read.
     const { [near.id]: _missing, ...partial } = moved.elements;
     expect(await audit({ ...moved, elements: partial })).toMatchObject({ violations: [{ segmentId: id }] });

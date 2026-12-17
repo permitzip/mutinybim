@@ -992,6 +992,7 @@ export const checks = {
    * Set wallFaceClearanceMm on a rule to check the outside width including wrap
    * along the entire segment. For a service_chase, name both parallel wall
    * IDs, maxGapMm and clearanceMm in serviceChases. Read both walls and levels.
+   * The pair must stand throughout the run's lifetime.
    * Check framing, openings and fittings separately.
    */
   routingZones(ctx: ScriptContext, options: RoutingZonesSpec = {}): RoutingZoneReport {
