@@ -870,6 +870,11 @@ function buildShowcase(modelId: string): ModelState {
     // New Construction, Phase 2, Site, Grading, Utility, Landscape, and Photometric sheets.
     { type: "create_phase", phaseId: "phase-esc-1", name: "Site E&SC 1 — Clearing & Grading", after: "phase-existing" },
     { type: "create_phase", phaseId: "phase-esc-2", name: "Site E&SC 2 — Stabilization", after: "phase-esc-1" },
+    // Isolated fixture for the Overlapping pick review plan. Hover the
+    // crossing in Model view and press Tab to see both walls in turn.
+    wall("pick-horizontal", "L1", 22000, 13000, 26000, 13000, 150, H1, "type-wall-interior"),
+    wall("pick-vertical", "L1", 24000, 11000, 24000, 15000, 150, H1, "type-wall-interior"),
+    { type: "set_element_phases", ids: ["pick-horizontal", "pick-vertical"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
     // Isolated fixture for the Group assignment review plan. Phased as existing/demolished
     // before New Construction so the review plan (phase-esc-1 / pf-all) shows all three walls
     // while New Construction & Phase 2 3D views stay clean of temporary test walls.
@@ -3167,6 +3172,7 @@ function buildShowcase(modelId: string): ModelState {
 
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
+    { type: "create_view", viewId: "view-overlap-picks", name: "Overlapping pick review", viewType: "floor_plan", crop: { min: pt(21000, 10000), max: pt(27000, 16000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-bulk-group-review", name: "Group assignment review", viewType: "floor_plan", crop: { min: pt(3100, 24800), max: pt(9100, 30000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-wall-gap", name: "Wall gap review", viewType: "floor_plan", crop: { min: pt(-1500, 15500), max: pt(7500, 22500) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
@@ -3473,6 +3479,34 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_view", viewId: "view-sched-footings", name: "Pad Footing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: FOOTING_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: COLUMN_SCHEDULE } },
+    // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
+    // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
+    // where the pieces differ.
+    {
+      type: "create_view",
+      viewId: "view-sched-column-pieces",
+      name: "Steel Column Pieces (By Section)",
+      viewType: "schedule",
+      props: {
+        discipline: "structure",
+        scheduleV2: {
+          ...COLUMN_SCHEDULE,
+          name: "STEEL COLUMN PIECES (BY SECTION)",
+          itemize: false,
+          grandTotals: true,
+          groups: [{ path: "section", header: false, footer: false, totals: false }],
+          sort: [{ path: "section", direction: "asc" }],
+          filters: [{ path: "section", op: "present" }],
+          columns: [
+            { id: "section", kind: "field", path: "section", heading: "SECTION" },
+            { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
+            { id: "count", kind: "field", path: "count", heading: "QTY", total: true },
+            { id: "height", kind: "field", path: "height", heading: "HEIGHT" },
+            { id: "total_length", kind: "field", path: "qto.length", heading: "TOTAL LENGTH", total: true },
+          ],
+        },
+      },
+    },
     { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_SCHEDULE } },
 
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
@@ -3507,6 +3541,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-s301", number: "S-301", name: "STRUCTURAL COLUMN & BEAM SCHEDULES", discipline: "structure", group: "Structural", sortOrder: 354 },
     { type: "place_viewport", viewportId: "vp-sched-columns", sheetId: "sheet-s301", viewId: "view-sched-columns", center: { x: 205, y: 240 } },
     { type: "place_viewport", viewportId: "vp-sched-beams", sheetId: "sheet-s301", viewId: "view-sched-beams", center: { x: 590, y: 295 } },
+    { type: "place_viewport", viewportId: "vp-sched-column-pieces", sheetId: "sheet-s301", viewId: "view-sched-column-pieces", center: { x: 368, y: 120 } },
     {
       type: "create_text_note",
       itemId: "note-s301-basis",
@@ -4197,7 +4232,9 @@ function buildShowcase(modelId: string): ModelState {
             { id: "family", kind: "field", path: "family", heading: "DESCRIPTION" },
             { id: "count", kind: "field", path: "count", heading: "QTY", total: true },
             { id: "lumens", kind: "parameter", path: "lumens", heading: "LUMENS", hideWhenEmpty: true },
-            { id: "watts", kind: "parameter", path: "watts", heading: "WATTS", total: true, hideWhenEmpty: true },
+            // WATTS is each fixture's input; TOTAL W totals, so each type's row shows QTY × its watts and the grand total the connected load.
+            { id: "watts", kind: "parameter", path: "watts", heading: "WATTS", hideWhenEmpty: true },
+            { id: "total_watts", kind: "parameter", path: "watts", heading: "TOTAL W", total: true, hideWhenEmpty: true },
             { id: "voltage", kind: "parameter", path: "voltage", heading: "VOLTS", hideWhenEmpty: true },
             { id: "emergency", kind: "parameter", path: "emergency", heading: "EM", hideWhenEmpty: true },
             { id: "cut_sheet", kind: "parameter", path: "cut_sheet", heading: "CUT SHEET", hideWhenEmpty: true },

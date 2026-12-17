@@ -54,6 +54,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
   { name: "door-schedule-category", title: "Door schedule category", builds: "Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.",
     topics: ["door schedule", "schedule category", "fire rating", "classes", "refusal"] },
+  { name: "piece-mark-schedule", title: "Precast piece-mark schedule",
+    builds: "Places six precast columns under two piece marks, one cast 1 in. taller, and schedules them one row per mark (itemize off, grouped by mark) with a count and the summed length and volume of each mark's pieces on its grouped row instead of <varies>.",
+    topics: ["piece mark", "precast", "schedule", "itemize", "grouped rows", "combined rows", "count", "totals", "sum", "volume", "qto.volume", "quantity takeoff", "<varies>", "Calculate totals"] },
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
@@ -279,6 +282,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Grouped lengths",
     builds: "Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.",
     topics: ["units", "length", "metric", "parse", "schedule", "grouped numbers"],
+  },
+  {
+    name: "plan-picks",
+    title: "Crossing walls",
+    builds: "Draws two crossing walls in a small plan, then reports the two authored elements the drawing can pick at the crossing.",
+    topics: ["walls", "plan", "overlap", "selection", "pick"],
   },
   {
     name: "small-office",

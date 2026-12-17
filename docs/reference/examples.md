@@ -776,6 +776,58 @@ export default defineScript({
 });
 ```
 
+## Precast piece-mark schedule
+
+Places six precast columns under two piece marks, one cast 1 in. taller, and schedules them one row per mark (itemize off, grouped by mark) with a count and the summed length and volume of each mark's pieces on its grouped row instead of <varies>.
+
+Run it: `npm run example -- piece-mark-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/piece-mark-schedule.ts`](../../packages/bim-script/examples/piece-mark-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A precast piece-mark schedule: one row per mark with its count, and the summed length and volume of its pieces.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["column", "view"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Schedule precast columns by piece mark with the summed volume on each grouped row." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const side = units.in(24);
+    // PC-1: three 12 ft pieces and one cast 1 in. taller, so its members differ only slightly. PC-2: two 10 ft pieces.
+    const pieces = [
+      { mark: "PC-1", x: 0, height: units.ft(12) },
+      { mark: "PC-1", x: 30, height: units.ft(12) },
+      { mark: "PC-1", x: 60, height: units.ft(12) },
+      { mark: "PC-1", x: 90, height: units.in(145) },
+      { mark: "PC-2", x: 0, height: units.ft(10) },
+      { mark: "PC-2", x: 30, height: units.ft(10) },
+    ];
+    for (const [i, p] of pieces.entries()) {
+      building.column(ctx, { level, at: { x: units.ft(p.x), y: units.ft(p.mark === "PC-1" ? 0 : 30) }, width: side, depth: side, height: p.height,
+        mark: p.mark, columnMaterial: "concrete", id: `pc-${i + 1}` });
+    }
+    // itemize: false + groups: one row per mark. totals: true gives every field that adds (length, volume) a total,
+    // and a total column shows the aggregate of its pieces on each grouped row instead of <varies>.
+    const schedule = documents.schedule(ctx, { name: "Precast Piece Marks", classes: ["struct.column"], columns: ["mark", "qto.length", "qto.volume"],
+      groups: ["mark"], sort: ["mark"], itemize: false, totals: true });
+    const { rows, totals } = documents.scheduleRows(ctx, schedule);
+    const byMark = Object.fromEntries(rows.map((row) => [row.cells.mark, row]));
+    // Each grouped row sums its own pieces: PC-1 is 3 × 12 ft + 145 in. of 2 ft × 2 ft section.
+    const expected = { "PC-1": (units.ft(36).value + units.in(145).value) * side.value * side.value, "PC-2": units.ft(20).value * side.value * side.value };
+    for (const [mark, volume] of Object.entries(expected)) {
+      const got = byMark[mark]?.cells.qto_volume;
+      if (typeof got !== "number" || Math.abs(got - volume) > 1e-9) throw new Error(`${mark}: expected the summed volume ${volume} m3 on its grouped row, got ${String(got)}.`);
+    }
+    ctx.label("Create a precast piece-mark schedule");
+    ctx.report("Piece marks", {
+      rows: rows.map((row) => ({ mark: row.cells.mark, count: row.cells.count, length: row.display.qto_length, volume: row.display.qto_volume })),
+      totalVolume: totals.qto_volume,
+    });
+  },
+});
+```
+
 ## Acoustic treatment and panel cut list
 
 Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.
@@ -2702,6 +2754,36 @@ export default defineScript({
         thickness: units.in(6), height: units.ft(10) });
       building.window(ctx, { wall, along: units.ft(6), width, height: units.ft(3), sill: units.ft(3), mark: "GROUP-1" });
     }
+  },
+});
+```
+
+## Crossing walls
+
+Draws two crossing walls in a small plan, then reports the two authored elements the drawing can pick at the crossing.
+
+Run it: `npm run example -- plan-picks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-picks.ts`](../../packages/bim-script/examples/plan-picks.ts).
+
+```ts
+/** Two crossing walls under one plan point, with the pick stack in the report. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review overlapping walls on a plan");
+    ctx.note({ publicNote: "Draw two sample walls and a plan to inspect both picks at their crossing." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const horizontal = building.wall(ctx, { id: "overlap-horizontal", level, from: at(0, 2000), to: at(4000, 2000), thickness: units.mm(150), height: units.mm(2500) });
+    const vertical = building.wall(ctx, { id: "overlap-vertical", level, from: at(2000, 0), to: at(2000, 4000), thickness: units.mm(150), height: units.mm(2500) });
+    const view = documents.planView(ctx, { id: "overlap-plan", name: "Crossing walls example", level, scale: 24 });
+    const hits = documents.planPicks(ctx, { view, at: at(2000, 2000) });
+    if (![horizontal, vertical].every((id) => hits.some((h) => h.id === id))) throw new Error("The crossing should pick both walls.");
+    ctx.report("Overlapping picks", hits);
   },
 });
 ```
