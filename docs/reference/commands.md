@@ -514,7 +514,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - elementId: string
 - levelId: string
-- placement: { kind: "point"; position: { x: number; y: number }; rotationDeg?: number } | { kind: "line"; start: { x: number; y: number }; end: { x: number; y: number } } | { kind: "area"; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; spanDirectionDeg?: number; slope?: { directionDeg: number; rise: number } }
+- placement: { kind: "point"; position: { x: number; y: number }; rotationDeg?: number } | { kind: "line"; start: { x: number; y: number }; end: { x: number; y: number } } | { kind: "area"; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; spanDirectionDeg?: number }
 - kind: string
 - classId?: string
 - typeId?: string
@@ -528,7 +528,6 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - topSurface?: { to: "structure"|"ceiling"|"roof"|"floor"|"terrain"; elementId?: string; face?: "top"|"underside"; offsetMm?: number }
 - baseSurface?: { to: "structure"|"ceiling"|"roof"|"floor"|"terrain"; elementId?: string; face?: "top"|"underside"; offsetMm?: number }
 - baseOffsetMm?: number
-- endOffsetMm?: number
 
 ## create_element_type
 
@@ -558,7 +557,6 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - topSurface?: { to: "structure"|"ceiling"|"roof"|"floor"|"terrain"; elementId?: string; face?: "top"|"underside"; offsetMm?: number }
 - baseSurface?: { to: "structure"|"ceiling"|"roof"|"floor"|"terrain"; elementId?: string; face?: "top"|"underside"; offsetMm?: number }
 - baseOffsetMm?: number
-- endOffsetMm?: number
 
 ## create_group
 
@@ -1938,11 +1936,16 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## trim_extend_runs
 
-- mode: "corner"|"single"|"multiple"
+- mode: "corner"|"single"|"multiple"|"axis"
 - primaryId: string
-- targetIds: string[]
+- targetIds?: string[]
 - keepSide?: "auto"|"start"|"end"
 - idPrefix?: string
+- end?: "start"|"end"|"top"|"bottom"
+- toHeightMm?: number
+- byMm?: number
+- toFittingId?: string
+- closeWith?: "auto"|"elbow"|"cap"
 
 ## undemolish_elements
 

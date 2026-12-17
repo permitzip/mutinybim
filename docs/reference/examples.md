@@ -558,6 +558,75 @@ export default defineScript({
 });
 ```
 
+## Vent dead leg trim
+
+Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
+
+Run it: `npm run example -- vent-dead-leg-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vent-dead-leg-trim.ts`](../../packages/bim-script/examples/vent-dead-leg-trim.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Trim a capped dead leg below a vent's header tee, and raise the vent
+ * through the roof, along the riser's own axis.
+ *
+ * A 3 in. PVC vent-through-roof (VTR) riser has a header tee partway up it.
+ * Below the tee the riser runs on as a capped dead leg with no drain stack
+ * beneath it. A vent has to drain back by gravity (IPC 905.2), so the leg
+ * comes out: `routes.trimExtend` with `mode: "axis"` and `toFitting` trims
+ * the riser back to the tee, removes the leg's cap, and turns the tee into
+ * the elbow the header and the riser now need, in one undo step. Then the
+ * same call with `toHeight` extends the top so the terminal stands 12 in.
+ * above the roof.
+ *
+ * When no elbow fits (a smaller header, say), the tee stays and the riser
+ * is capped just below it; `closeWith: "cap"` asks for that outright and
+ * `closeWith: "elbow"` refuses with the reason instead.
+ *
+ * The script draws its own synthetic riser first (outside the building in
+ * the Showcase demo), so it runs on any model. To trim a riser already in
+ * your model, keep only the `routes.trimExtend` calls and give `primaryId`
+ * the riser piece's id and `toFitting` the tee's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- vent-dead-leg-trim`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {
+    terminal: { type: "quantity", kind: "length", unit: "ft", label: "VTR terminal height above the demo base (12 in. over a 16 ft reference roof)", default: units.ft(17) },
+  },
+  run(ctx, v) {
+    // Use the highest datum as the base of this standalone exercise. An
+    // intervening floor would split the run above or below the header tee.
+    const highest = ctx.model.levels().at(-1);
+    const level = highest?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(240000 + x * 304.8), y: units.mm(200000 + y * 304.8) });
+    const vent = { id: ctx.id("vtr-vent"), kind: "vent" as const, name: "VTR dead leg exercise" };
+    const base = { level, domain: "pipe" as const, system: vent, size: routes.pipe(units.in(3), "pvc") };
+
+    // The riser as found: from 16 ft down to a capped foot at 6 ft, with the header tee at 10 ft.
+    const riser = routes.along(ctx, { ...base, id: "demo-vtr-riser", height: units.ft(16), points: [{ ...at(0, 0), height: units.ft(16) }, { ...at(0, 0), height: units.ft(6) }], capEnd: true });
+    routes.branch(ctx, { ...base, id: "demo-vtr-header", trunk: riser.segment(1), height: units.ft(10), points: [at(0, 0), at(12, 0)] });
+    const piece = riser.segment(1);
+    const tee = (Reflect.get(ctx.model.get(piece), "branches") as readonly string[])[0];
+    if (!tee) throw new Error("The header tee is missing.");
+
+    // Trim the dead leg back to the tee: the leg and its cap go, the tee becomes an elbow.
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, toFitting: tee, id: "demo-vtr-trim" });
+    // Raise the terminal to 12 in. above the 16 ft reference roof (the top is the riser's open end).
+    routes.trimExtend(ctx, { mode: "axis", primaryId: piece, end: "top", toHeight: v.terminal, id: "demo-vtr-raise" });
+
+    ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
+    ctx.label("Trim the VTR's dead leg back to its header tee (now an elbow) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
 ## Pipe plan offset
 
 Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
@@ -3795,6 +3864,98 @@ export default defineScript({
 });
 ```
 
+## Concrete footings and columns (ACI 318-19)
+
+Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.
+
+Run it: `npm run example -- concrete-foundation-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/concrete-foundation-design.ts`](../../packages/bim-script/examples/concrete-foundation-design.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Concrete foundations and columns of a precast parking garage, checked to
+ * ACI 318-19 with three Structural calcs (#1225), report only (no edits):
+ *
+ * - struct.spread_footing: F9 (9 x 9 x 2 ft, 9 #7 each way) and F16
+ *   (16 x 16 x 3 ft, 16 #8 each way) under 34 x 34 in. precast columns;
+ * - struct.wall_footing: WF4 (6 ft x 24 in., #6 at 10 in.) under a 10 in.
+ *   precast wall panel;
+ * - struct.rc_column: the 34 x 34 in. precast column, 12 #9, f'c 6000 psi.
+ *
+ * Loads are service dead and live; each calc factors them (the larger of
+ * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
+ * allowable bearing pressure is the geotechnical report's number: 4,000 psf
+ * here is an assumption for the example. A licensed engineer reviews any
+ * result before it is used.
+ *
+ * Set showcase to true on the Showcase model to check pad footing F2B with
+ * the dead and live load its gravity load path carries, read from the Pad
+ * Footing Schedule (the same check S-101 prints live).
+ *
+ * Run it: `npm run example -- concrete-foundation-design`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const ALLOWABLE_PSF = 4000;
+const COLUMN = { column_x_in: 34, column_y_in: 34 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
+  run(ctx, { showcase }) {
+    // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
+    const check = (calc: string, inputs: Record<string, unknown>, keys: readonly string[]) => {
+      const r = ctx.calc({ calc, inputs });
+      if (!r.ok) throw new Error(r.reason);
+      const v = (key: string) => r.run.values.find((x) => x.key === key);
+      const errors = (r.run.issues as { severity: string; message: string }[]).filter((i) => i.severity === "error").map((i) => i.message);
+      return {
+        mark: String(inputs.mark),
+        passes: v("passes")?.value === true,
+        governing: v("governing")?.value ?? "Axial load and bending",
+        largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
+        values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
+        errors,
+      };
+    };
+
+    if (showcase) {
+      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule", { units: "display" });
+      const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
+      if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
+      const n = (id: string) => Number(f2b.cells[id]);
+      const result = check(
+        "struct.spread_footing",
+        {
+          mark: "F2B", width_x_ft: n("width"), width_y_ft: n("depth"), thickness_in: n("thickness") * 12,
+          column_x_in: 10, column_y_in: 10, column_type: "steel_base_plate", base_plate_x_in: 14, base_plate_y_in: 14,
+          dead_kip: n("gravity_dead") + n("gravity_equipment"), live_kip: n("gravity_live"),
+          allowable_bearing_psf: 2500, bars_x: { size: "#6", count: 7 },
+        },
+        ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
+      );
+      ctx.report("Showcase F2B spread footing (ACI 318-19)", result);
+      return;
+    }
+
+    const footings = [
+      check("struct.spread_footing", { mark: "F9", width_x_ft: 9, width_y_ft: 9, thickness_in: 24, ...COLUMN, dead_kip: 180, live_kip: 70, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#7", count: 9 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "mu_y", "phi_mn_y"]),
+      check("struct.spread_footing", { mark: "F16", width_x_ft: 16, width_y_ft: 16, thickness_in: 36, ...COLUMN, dead_kip: 600, live_kip: 250, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#8", count: 16 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "vu_one_way_y", "phi_vc_one_way_y", "as_min_y", "as_provided_y"]),
+    ];
+    const wall = check("struct.wall_footing", { mark: "WF4", width_ft: 6, thickness_in: 24, wall_thickness_in: 10, dead_klf: 10, live_klf: 4, allowable_bearing_psf: 3000, transverse_bars: { size: "#6", spacing_in: 10 }, longitudinal_bars: { size: "#6", count: 8 } }, ["bearing_pressure", "vu", "phi_vc", "mu", "phi_mn", "as_min", "as_provided"]);
+    const column = check("struct.rc_column", { mark: "C-34", b_in: 34, h_in: 34, fc_psi: 6000, bar_size: "#9", bars_per_b_face: 4, bars_per_h_face: 4, tie_size: "#4", tie_spacing_in: 16, pu_kip: 1400, mu_kip_ft: 250, unsupported_length_ft: 10.5 }, ["phi_pn_max", "phi_pn", "phi_mn", "rho_g", "klu_r"]);
+    ctx.report("Precast garage foundations and columns (ACI 318-19)", {
+      basis: `f'c 4,000 psi foundations, 6,000 psi precast column, Grade 60 bars; allowable soil pressure ${ALLOWABLE_PSF.toLocaleString("en-US")} psf (assumed: use the geotechnical report's value)`,
+      footings,
+      wall,
+      column,
+      allPass: [...footings, wall, column].every((c) => c.passes),
+    });
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -5166,7 +5327,7 @@ export default defineScript({
 });
 ```
 
-## Export 3D object
+## Export 3D
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
 
@@ -6009,83 +6170,6 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
-  },
-});
-```
-
-## Parking ramp
-
-Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.
-
-Run it: `npm run example -- parking-ramp`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parking-ramp.ts`](../../packages/bim-script/examples/parking-ramp.ts).
-
-```ts
-// SPDX-License-Identifier: Apache-2.0
-/**
- * A precast parking ramp bay: four 12 ft double tees, 59.5 ft long, sloping
- * 5% from Level 1, two spandrel beams that follow them, and a 3 in topping
- * that slopes with them. Reads the topping's height back mid-ramp and the
- * members' sloped lengths, then shows a floor too steep to be one refused
- * in words.
- *
- * Run locally with `npm run example -- parking-ramp`.
- */
-import { building, cost, defineScript, units } from "@permitzip/bim-script";
-
-const { ft, inch } = { ft: units.ft, inch: units.in };
-const RAMP_FT = 59.5;
-const PITCH = 0.05;
-const RISE_FT = RAMP_FT * PITCH;
-
-export default defineScript({
-  kind: "layout",
-  reads: { levels: true, kinds: ["slab", "beam"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
-
-    // The double tees run up the ramp (east): each top starts on Level 1 and ends 2.975 ft higher.
-    for (let i = 0; i < 4; i++) {
-      const y = 6 + 12 * i;
-      building.beam(ctx, {
-        id: `pr-dt-${i + 1}`, level, from: p(0, y), to: p(RAMP_FT, y), width: ft(12), depth: inch(30),
-        startOffset: ft(0), endOffset: ft(RISE_FT), mark: `DT-R${i + 1}`,
-      });
-    }
-    // Spandrels along both edges follow the same slope, 3 ft above the tees' tops.
-    for (const [side, y] of [["S", -0.33], ["N", 48.33]] as const) {
-      building.beam(ctx, {
-        id: `pr-spandrel-${side}`, level, from: p(0, y), to: p(RAMP_FT, y), width: inch(8), depth: ft(5),
-        startOffset: ft(3), endOffset: ft(3 + RISE_FT), mark: `SP-${side}`,
-      });
-    }
-    // The topping: 3 in over the tees along its low (west) edge, rising 5% toward east (0°).
-    building.floor(ctx, {
-      id: "pr-topping", level, thickness: inch(3), baseOffset: inch(3),
-      points: [p(0, 0), p(RAMP_FT, 0), p(RAMP_FT, 48), p(0, 48)],
-      slope: { directionDeg: 0, pitch: PITCH }, mark: "RAMP TOPPING",
-    });
-
-    // Mid-ramp (30 ft up), the topping's top is 3 in + 1.5 ft above Level 1: 533 mm.
-    const mid = building.surfacesAt(ctx, { at: p(30, 6), level, elevation: ft(6) });
-    ctx.report("Topping top, 30 ft up the ramp", {
-      slab: mid.floor?.source.kind === "slab" ? mid.floor.source.id : null,
-      topMm: mid.floor ? Math.round(mid.floor.elevationMm) : null,
-      expectedMm: Math.round(units.in_(inch(3), "mm") + units.in_(ft(30 * PITCH), "mm")),
-    });
-
-    // A sloped beam is measured along its slope: 59.574 ft, not its 59.5 ft plan length.
-    const lines = cost.takeoff(ctx).filter((l) => l.measure.key === "qto.length" || l.measure.key === "qto.area_surface");
-    ctx.report("Sloped quantities", lines.map((l) => ({ group: l.group, measure: l.measure.key, value: Math.round(l.value * 1000) / 1000, unit: l.measure.unit, elements: l.elementCount })));
-
-    // A floor steeper than 45° isn't a floor: the kit says so instead of drawing it.
-    try {
-      building.floor(ctx, { level, thickness: inch(3), points: [p(70, 0), p(80, 0), p(80, 10), p(70, 10)], slope: { directionDeg: 0, pitch: 5 } });
-    } catch (err) {
-      ctx.report("Refused", { reason: err instanceof Error ? err.message : String(err) });
-    }
-    ctx.label("Draw a sloped precast parking ramp");
   },
 });
 ```
