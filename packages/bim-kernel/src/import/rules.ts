@@ -1961,7 +1961,7 @@ const part: ImportRuleDef = {
     const typeOf = (source: string, suffix: string) => (): PartTypeElement => {
       const definition: PartTypeDefinition = {
         // Exported types often name just a rating. Preserve the family as well
-        // so downstream tools can still tell a transformer from a panel.
+        // so downstream tools can distinguish products with the same rating.
         familyName: p.typeFamily?.trim().slice(0, 200) || typeName,
         typeName,
         category,
