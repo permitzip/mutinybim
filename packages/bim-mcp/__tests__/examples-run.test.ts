@@ -142,6 +142,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
+    const result = await run("beam-concrete-volume");
+    expect(result.model.elements).toBeDefined();
+    const [report] = result.report as { label: string; value: { rows: { mark: string; cubicYards: number | null; measuredFrom: string }[]; totalCubicYards: number } }[];
+    expect(report?.label).toBe("Beam concrete takeoff");
+    const rows = report!.value.rows;
+    // 18 x 30 in. x 30 ft = 4.17 yd3; 14 x 24 in. x 24 ft = 2.07; IT42/24 1,152 in2 x 36 ft = 10.67 (its 32 x 42 box would be 12.44).
+    expect(rows.map((r) => [r.mark, r.cubicYards])).toEqual([["CIP-B1", 2.07], ["CIP-G1", 4.17], ["CIP-G2", 4.17], ["CIP-IT1", 10.67], ["CIP-X1", null]]);
+    expect(report!.value.totalCubicYards).toBeCloseTo((18 * 30 * 360 * 2 + 14 * 24 * 288 + 1152 * 432) / 46656, 1);
+    expect(rows.find((r) => r.mark === "CIP-G1")?.measuredFrom).toContain("Volume: width × vertical depth × plan length");
+    expect(rows.find((r) => r.mark === "CIP-IT1")?.measuredFrom).toContain("Volume: section area × length");
+    expect(rows.find((r) => r.mark === "CIP-X1")?.measuredFrom).not.toContain("Volume");
+    expect(ofKind(result.model, "beam")).toHaveLength(5);
+    expect(ofKind(result.model, "view").map((v) => field<string>(v, "name"))).toEqual(["Beam Concrete Takeoff"]);
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);

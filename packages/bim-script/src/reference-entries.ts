@@ -4311,6 +4311,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     example: layout('    documents.takeoffSchedule(ctx, { name: "Quantity handoff" });'),
   },
   {
+    name: "Beam concrete volume",
+    task: "beam concrete volume",
+    summary: "Read the concrete volume of beams drawn as plain beams (cast-in-place, or precast drawn as a box with a type that names its section) from a schedule of struct.beam with qto.volume in cubic yards and a total. A beam that names a catalogue section is measured by that section's area; any other is width × vertical depth × plan length from its own size, else its type's; a beam with no size has no volume (a blank cell, never zero).",
+    steps: [
+      "building.beam with width and depth (or typeId of a sized type); add values: { \"struct.section\": \"IT42/24\" } to a plain beam that is a catalogue section drawn as its box.",
+      "documents.schedule with classes [\"struct.beam\"] and columns qto.length, { path: \"qto.volume\", unit: \"yd3\", total: true } and qto.measured_from (which basis gave each number); totals: true.",
+      "documents.scheduleRows: cells[\"qto.volume\"] is m³ (null when the beam states no size); totals[\"qto.volume\"] is the sum.",
+      "cost.takeoff: the same values by classId (struct.beam, struct.beam_precast, struct.beam_steel) for pricing.",
+    ],
+    uses: ["building.beam", "documents.schedule", "documents.scheduleRows", "cost.takeoff"],
+    topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "width x depth", "measured from", "concrete takeoff"],
+    example: KIT_EXAMPLE_SOURCES["beam-concrete-volume"]!,
+  },
+  {
     name: "Precast concrete framing and its concrete volume",
     task: "precast concrete",
     summary: "Draw a precast parking bay (columns, an L-beam, an inverted-tee girder, double tees and spandrels) with the Structural pack's precast catalogue, then read its concrete volume and weight by member class and price it with a private book.",

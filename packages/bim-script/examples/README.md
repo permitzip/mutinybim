@@ -26,6 +26,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`wall-top-slab-clearance.ts`](wall-top-slab-clearance.ts) | Lowers the slab over a wall, measures the wall top against the underside, then restores the designed 20 mm clearance. For a flush attachment, see the core wall at grid 2 on [Showcase sheet A-201](../../../docs/guide/images/showcase-wall-top-slab.png). |
 | [`stair-arrival.ts`](stair-arrival.ts) | Binds a stair to its upper slab, opens a 500 mm gap and restores the original opening. Compares `checks.stairArrival` with the junction findings at each step. See Showcase sheet A-102 for the U-stair arrival. |
 | [`precast-parking-bay.ts`](precast-parking-bay.ts) | One bay of a precast parking structure: precast columns on pad footings, an L-beam and an inverted-tee girder, three 12DT30 double tees spanning 60 ft on their ledges, and spandrels, each drawn with its real cross-section. Reports concrete cubic yards and tons by member class and prices them with a synthetic private book. |
+| [`beam-concrete-volume.ts`](beam-concrete-volume.ts) | Cast-in-place beams, an inverted tee drawn as a plain beam that names its section, and an unsized beam, then a beam concrete schedule (`qto.volume` in cubic yards with a total) read back with `documents.scheduleRows`. The tee is measured by its section, not its box; the unsized beam has no volume. |
 
 ## Run one with an assistant
 

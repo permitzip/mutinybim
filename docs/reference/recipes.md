@@ -279,6 +279,19 @@ Capture count, length and area from one calibrated PDF page as evidence separate
 
 Uses: `documents.recordReferenceMeasurement`, `documents.reviewReferenceMeasurement`, `documents.takeoffSchedule`
 
+## Beam concrete volume
+
+Task: beam concrete volume
+
+Read the concrete volume of beams drawn as plain beams (cast-in-place, or precast drawn as a box with a type that names its section) from a schedule of struct.beam with qto.volume in cubic yards and a total. A beam that names a catalogue section is measured by that section's area; any other is width × vertical depth × plan length from its own size, else its type's; a beam with no size has no volume (a blank cell, never zero).
+
+1. building.beam with width and depth (or typeId of a sized type); add values: { "struct.section": "IT42/24" } to a plain beam that is a catalogue section drawn as its box.
+2. documents.schedule with classes ["struct.beam"] and columns qto.length, { path: "qto.volume", unit: "yd3", total: true } and qto.measured_from (which basis gave each number); totals: true.
+3. documents.scheduleRows: cells["qto.volume"] is m³ (null when the beam states no size); totals["qto.volume"] is the sum.
+4. cost.takeoff: the same values by classId (struct.beam, struct.beam_precast, struct.beam_steel) for pricing.
+
+Uses: `building.beam`, `documents.schedule`, `documents.scheduleRows`, `cost.takeoff`
+
 ## Precast concrete framing and its concrete volume
 
 Task: precast concrete

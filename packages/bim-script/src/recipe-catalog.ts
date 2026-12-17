@@ -70,6 +70,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Hosted model branching": { stage: "setup" },
   "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
   "Precast concrete framing and its concrete volume": { stage: "model", packs: ["struct"] },
+  "Beam concrete volume": { stage: "document", packs: ["struct"] },
 };
 
 /** Leave unclassified recipes available through exact topic search. Coverage is enforced by a catalogue test. */
