@@ -17,6 +17,7 @@ import {
   type MepSystem,
   applyChangeset,
   canonicalJson,
+  executeCommand,
   planCommit,
   validateModel,
   withUpgradePolicy,
@@ -247,6 +248,8 @@ describe("trim_extend_runs mode axis: a vertical run along its own axis", () => 
   it.each([undefined, "elbow"] as const)("turns a 3 in. vent riser onto its 2 in. header on a 3 in. elbow with a 3x2 reducer past it (closeWith %s)", (closeWith) => {
     const m = vtr(`vtr-reducing-${closeWith ?? "auto"}`, PIPE2);
     const capId = m.seg("vtr-s1").links.end!.elementId;
+    const dry = withUpgradePolicy(() => true, () => executeCommand(m.head, axis({ toFittingId: "hdr-f1", ...(closeWith ? { closeWith } : {}) })));
+    const said = dry.ok ? (dry.summary ?? []).join(" | ") : dry.error.message;
     const cs = m.ok(axis({ toFittingId: "hdr-f1", ...(closeWith ? { closeWith } : {}) }));
     const { riser, elbow, stub, reducer, rest } = reducedHeader(m);
     // The dead leg is gone: the riser ends on the elbow at the tee's height, with no cap anywhere.
@@ -268,6 +271,8 @@ describe("trim_extend_runs mode axis: a vertical run along its own axis", () => 
     // The header's far end didn't move.
     expect(rest.end.x).toBeCloseTo(10 * FT, 3);
     expect(cs.revision).toBe(m.head.revision);
+    expect(said).toMatch(/back to the Vent tee \(2" PVC\)/);
+    expect(said).toMatch(/3" PVC by 2" PVC reducer/);
     expect(validateModel(m.head)).toEqual([]);
   });
 

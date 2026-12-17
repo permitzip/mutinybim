@@ -492,6 +492,10 @@ function reduceBranchThenElbow(model: ModelState, cmd: AxisTrimCommand, exec: Ex
       if (FINAL_CODES.has(last.code)) break;
       continue;
     }
+    // The trim step names the takeoff as the reducer step refit it (at the run's size): say the one the person picked.
+    const refitTee = resized.model.elements[f.id];
+    const refit = refitTee?.kind === "run_fitting" ? runLabel(resized.model.elements, refitTee) : tee;
+    const named = (line: string) => line.split(refit).join(tee);
     const done = chain.result("");
     const reducer = resized.changedIds.find((id) => {
       const el = done.model.elements[id];
@@ -500,7 +504,7 @@ function reduceBranchThenElbow(model: ModelState, cmd: AxisTrimCommand, exec: Ex
     return {
       ...done,
       summary: [
-        ...(trimmed.summary ?? []),
+        ...(trimmed.summary ?? []).map(named),
         `The ${sizeLabel(branch.size)} branch takes ${sizeLabel(seg.size)} for its first ${lengthText(stub, units)}, through a ${sizeLabel(seg.size)} by ${sizeLabel(branch.size)} reducer${reducer ? ` (${reducer})` : ""}, so the ${tee} becomes a plain ${sizeLabel(seg.size)} elbow`,
       ],
     };
