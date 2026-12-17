@@ -36,7 +36,7 @@ function emptyModel(): ModelState {
 
 function applyOutput(base: ModelState, output: Awaited<ReturnType<typeof runScript>>): ModelState {
   if (output.kind !== "edits") throw new Error("Expected edits output");
-  const features = new Set(FEATURES);
+  const features = new Set<string>(FEATURES);
   let cur = base;
   for (const batch of output.batches) {
     const r = withUpgradePolicy((f) => features.has(f), () => executeCommand(cur, batch as Command));

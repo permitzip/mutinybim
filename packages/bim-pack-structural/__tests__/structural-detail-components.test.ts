@@ -179,6 +179,6 @@ describe("structural detail components", () => {
   it("hatchBox clips its lines to the box", () => {
     const segs = hatchBox(0, 0, 100, 20, 45, 5);
     expect(segs.length).toBeGreaterThan(10);
-    for (const [[ax, ay], [bx, by]] of segs) for (const [x, y] of [[ax, ay], [bx, by]]) expect(x >= -1e-6 && x <= 100 + 1e-6 && y >= -1e-6 && y <= 20 + 1e-6).toBe(true);
+    for (const [[ax, ay], [bx, by]] of segs) for (const [x, y] of [[ax, ay], [bx, by]] as const) expect(x >= -1e-6 && x <= 100 + 1e-6 && y >= -1e-6 && y <= 20 + 1e-6).toBe(true);
   });
 });

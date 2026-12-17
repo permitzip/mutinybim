@@ -171,9 +171,9 @@ describe("kernel.component_form: parametric detail components", () => {
   it("match properties swaps the symbol with the picked item's options, never the old symbol's", () => {
     withPackSet(acmeSet(), () => {
       const items: DrawingItem[] = [
-        { id: "a", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "acme.tile_row", options: { tiles: 2 } } } as DrawingItem,
-        { id: "b", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "break_line", widthMm: 50 } } as DrawingItem,
-        { id: "c", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "acme.tile_row", widthMm: 70, options: { tiles: 5 } } } as DrawingItem,
+        { id: "a", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "acme.tile_row", options: { tiles: 2 } } } as unknown as DrawingItem,
+        { id: "b", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "break_line", widthMm: 50 } } as unknown as DrawingItem,
+        { id: "c", kind: "drawing_item", ownerId: "v1", shape: "component", points: [{ x: 0, y: 0 }], component: { symbolId: "acme.tile_row", widthMm: 70, options: { tiles: 5 } } } as unknown as DrawingItem,
       ];
       const byId = (id: string) => items.find((i) => i.id === id);
       const toB = planModify([items[0]!, items[2]!], { op: "match_type", sourceId: "b" }, "m", byId);
