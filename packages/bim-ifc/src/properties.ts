@@ -22,6 +22,20 @@ export interface ParameterHome {
 
 export const UNMAPPED_PARAMETER_SET = "MutinyBIM_Parameters";
 
+/** Standard cable Voltage is one design point. Keep discrete nameplate options separate from it, never a continuous range. */
+export const CONNECTOR_SET = "MutinyBIM_Connector";
+export const RATED_VOLTAGES = "electrical.rated_voltages";
+
+export function connectorRatings(text: unknown, voltage: number | undefined): string | undefined {
+  if (typeof text !== "string" || text.length > 400 || voltage === undefined) return;
+  const tokens = text.split("/").map(s => s.trim());
+  if (tokens.some(s => !/^\d+(?:\.\d+)?$/.test(s))) return;
+  const options = tokens.map(Number);
+  if (new Set(options).size < 2 || !options.every(v => v > 0 && v < 10000)) return;
+  // A contradictory list must never make an incompatible circuit appear valid.
+  return Math.round(Math.max(...options) * 1e6) === Math.round(voltage * 1e6) ? text : undefined;
+}
+
 export class ParameterHomes {
   private readonly byKey = new Map<string, ParameterIfc>();
 

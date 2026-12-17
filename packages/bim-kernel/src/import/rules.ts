@@ -1780,7 +1780,9 @@ function partConnectors(ctx: ImportRuleContext, p: ImportProduct, seat: PartSeat
       leave("it couldn't be read");
       continue;
     }
-    connectors.push(made.data);
+    // Optional connector inputs must not overwrite or invalidate its identity, dimensions or ratings.
+    const enriched = port.values && rated.success ? connectorSchema.safeParse({ ...made.data, values: port.values }) : null;
+    connectors.push(enriched?.success ? enriched.data : made.data);
     byPort.set(port.id, made.data.id);
     if (!stated) facedBySide += 1;
     if (kind.among) {

@@ -18,8 +18,8 @@ const PROJECT = { id: "8e4b2d17-3c6a-4f95-b0d1-5a7e9c2f4b31", name: "Circuit pol
 // Identical refusal reasons are grouped by the report, for example two
 // rack PDUs that need a three-pole circuit on the same tap box.
 const circuitNotes = (notes: readonly string[]) => notes.filter(n => /^\d+ (?:circuit or feeder wasn't|circuits and feeders weren't) brought in/.test(n));
-/** Showcase circuits whose loads take 2 or 3 poles: a 208 V receptacle group, a 480 V water heater and a 480 V rooftop unit. */
-const MULTI_POLE = ["ckt-lp-240v", "ckt-hp-wh", "ckt-disc-rtu1"] as const;
+/** Showcase circuits whose loads take 2 or 3 poles: a 208 V receptacle group, a 480 V water heater, a 480 V rooftop unit and a dual-rated air handler. */
+const MULTI_POLE = ["ckt-lp-240v", "ckt-hp-wh", "ckt-disc-rtu1", "ckt-lpu1-ah"] as const;
 
 describe("a connector's poles round-trip through IFC", () => {
   let model: ModelState;
@@ -70,6 +70,10 @@ describe("a connector's poles round-trip through IFC", () => {
       if (before.source.positions.length > 0) expect(after.source.positions).toEqual(before.source.positions);
       expect(after.members.map((m) => [gidOf(els[m.elementId]), m.connector]).sort()).toEqual(before.members.map((m) => [globalIds[m.elementId], m.connector]).sort());
     }
+    // AH-U1 can run on the supply's 208 V even though its highest nameplate rating is 230 V.
+    const unit = els[linkByGlobalId(Object.values(els), globalIds["ckt-lpu1-ah"])?.members[0]?.elementId ?? ""];
+    const airHandler = unit?.kind === "part" ? (els[unit.typeId] as PartTypeElement | undefined) : undefined;
+    expect(airHandler?.definition.connectors.find(c => c.domain === "electrical")).toMatchObject({ poles: 2, voltage: 230, values: { "electrical.rated_voltages": "208/230" } });
     // The 208 V receptacle's power connector comes back as the 2 poles it takes.
     const rec = els[linkByGlobalId(Object.values(els), globalIds["ckt-lp-240v"])?.members[0]?.elementId ?? ""];
     const type = rec?.kind === "part" ? (els[rec.typeId] as PartTypeElement | undefined) : undefined;
