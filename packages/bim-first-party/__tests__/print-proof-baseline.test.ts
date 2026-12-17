@@ -86,10 +86,10 @@ function headline(model: ModelState): PrintCounts {
  * title block print a metric model's scale as a ratio (1:48), not 1/4" = 1'-0".
  * Lowered 2026-12-17 to the measured numbers (#1301-#1306): P-112 adds a cleanout plan that prints clean, and the
  * P-101 fixture schedule lists the building's fixtures (each in a room), not the sheet details' (P-001, P-112).
- * Metric leaks 474 with the P-107 closet bend sheet (#1272) beside it.
+ * Metric leaks 476 with the P-107 closet bend (#1272) and P-110 vent header (#1283) sheets beside it.
  */
 const IMPERIAL: Headline = { collisions: 1324, collisionsOutsideDenseViews: 120, crowdedLabels: 950, crowdedLabelsOutsideDenseViews: 220, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0 };
-const METRIC: Headline = { collisions: 1390, collisionsOutsideDenseViews: 121, crowdedLabels: 963, crowdedLabelsOutsideDenseViews: 221, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 474 };
+const METRIC: Headline = { collisions: 1390, collisionsOutsideDenseViews: 121, crowdedLabels: 963, crowdedLabelsOutsideDenseViews: 221, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 476 };
 
 /** Every number over its ceiling, as "name: got > ceiling". Empty when the sheets print no new lie. */
 function over(got: PrintCounts, baseline: Headline): string[] {
