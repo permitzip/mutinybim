@@ -334,7 +334,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "column-head-contact",
     title: "Column head contact",
     builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",
-    topics: ["column head", "post", "rafter", "timber joint", "sloped beam", "junctions"],
+    topics: ["column head", "post edges", "rafter", "timber joint", "sloped beam", "junctions"],
   },
   {
     name: "civil-site-constraints",
