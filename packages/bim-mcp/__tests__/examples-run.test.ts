@@ -545,6 +545,16 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Create a precast piece-mark schedule");
   }, 120_000);
 
+  it("guarded-space-redraw reviews Showcase scope without editing", async () => {
+    const example = KIT_EXAMPLE_SOURCES["guarded-space-redraw"]!;
+    const result = await runExample(example, { repoRoot: REPO_ROOT, modelId: "guarded-redraw", start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Out-of-region proposal", value: { state: "refused" } },
+      { label: "Selected native redraw", value: { state: "reviewed", changedIds: ["sp-105"], keptIds: ["sp-102"] } },
+    ]);
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);

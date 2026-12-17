@@ -90,6 +90,7 @@ import {
   projectIssueVariant,
   resolveUnderlayFrame,
   resolveViewProps,
+  reviewSourceIntake,
   type HideDrafting,
   reviewAudienceDates,
   reviewQuestionExchangeReply,
@@ -168,6 +169,8 @@ import {
   type SheetTableGraphics,
   type SheetTableHeaderFill,
   type SheetTableTitleAlign,
+  type SourceIntakeInput,
+  type SourceIntakeReview,
   type StoredDiagramKind,
   type TagStylePreset,
   type TitleBlockDefinition,
@@ -198,6 +201,9 @@ import {
   type ViewportTitle,
   type VisualStyle,
   type DocumentEvidenceAnchor,
+  type DesignFactKey,
+  type DesignFactPin,
+  savedDesignFactEvidence,
   type IssuedArtifactType,
   type PartyPrivateNote,
   type RecordLink,
@@ -2420,6 +2426,10 @@ export const documents = {
     });
   },
 
+  /** Review declared mount witnesses and copy/link alias conflicts without reading or changing source files. */
+  reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview {
+    return reviewSourceIntake(input);
+  },
   ...projectTemplates,
   /** Preview supplied observations. Only the local host inspects and stages exact files. */
   reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]) {
@@ -2456,6 +2466,15 @@ export const documents = {
   /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
   deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
     return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+  /** Read public evidence pins for one fact from the saved model. This does not select or approve a baseline. */
+  designFactEvidence(ctx: ScriptContext, fact: DesignFactKey): readonly DesignFactPin[] {
+    const slice = sliceOf(ctx);
+    // Check declared scope. A list of IDs may cover a small snapshot by coincidence.
+    if (!slice || !sliceHoldsAll({ reads: slice.reads }, "determination")) {
+      throw new ScriptReadError('Include "determination" in reads.kinds to read the saved facts.');
+    }
+    return savedDesignFactEvidence(sliceAsModel(slice), fact);
   },
 
   /** Explain what blocks each phase, without changing, issuing or sharing a model. */

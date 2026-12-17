@@ -1558,6 +1558,20 @@ export default defineScript({
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
   },
   {
+    name: "building.layoutSpaceRegion",
+    summary: "Generate up to nine placements of one drawn room without changing its shape. Name the level, the moved room, and each kept room in reads. The native redraw guard checks each placement. Copy an accepted ID and the input digest from the review to stage an option; staging still needs normal approval. To carry reviewed saved outline changes to kept rooms, pass the earlier editBasis, exact reviewed revision and the changed kept IDs in carry. A changed room that the generator would move is a conflict. This is a grid sample, not a room-program or engineering solver.",
+    signature: "layoutSpaceRegion(ctx: ScriptContext, input: SpaceRegionLayout): SpaceRegionLayoutReport",
+    example: KIT_EXAMPLE_SOURCES["native-space-region-options"] ?? "",
+    topics: ["space layout", "native placement options", "kept rooms", "retained space", "hand edits", "bounded generation", "review", "translate a room", "held rooms"],
+  },
+  {
+    name: "building.redrawSpaceRegion",
+    summary: "Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level. Name the level, selected spaces, and protected spaces in reads. The kernel checks the exact model revision again at apply and refuses side effects outside the selected IDs. Stage still requires the regular preview and approval.",
+    signature: "redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview",
+    example: KIT_EXAMPLE_SOURCES["guarded-space-redraw"] ?? "",
+    topics: ["space redraw", "region regeneration", "held room", "reviewed changes", "outlines"],
+  },
+  {
     name: "building.editSpace",
     summary: "Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",
@@ -1752,6 +1766,24 @@ export default defineScript({
     signature: "deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix",
     example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
     topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
+  },
+  {
+    name: "documents.designFactEvidence",
+    summary: "Read one saved native design fact's value, version and public evidence pins. Planned edits, signatures and private notes are not used.",
+    signature: "designFactEvidence(ctx: ScriptContext, fact: DesignFactKey): readonly DesignFactPin[]",
+    example: `import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved design basis", documents.designFactEvidence(ctx, {
+      subjectKind: "model", subjectId: null, key: "design.nominal_clearance",
+    }));
+  },
+});`,
+    topics: ["feasibility", "design variance", "fact", "determination", "frozen baseline"],
   },
   {
     name: "documents.phaseReadiness",
@@ -2625,6 +2657,18 @@ export default defineScript({
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.reviewSourceIntake",
+    summary: "Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files. A mount needs one exact verified candidate. Duplicate or occupied destinations stay blocked while unrelated rows can be ready. Only the operator's local source command can probe original bytes or record a reviewed plan.",
+    signature: "reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview",
+    example: layout(`    const report = documents.reviewSourceIntake({
+      mounts: [{ id: "survey", pinnedFileIds: ["base"], candidates: [{ id: "example-root", status: "read-only" }] }],
+      occupiedAliases: [],
+      requests: [{ id: "base-copy", mountId: "survey", fileId: "base", destination: "Review/Base.dxf", transfer: "copy" }],
+    });
+    ctx.report("Source intake review", report);`),
+    topics: ["source mount", "relink", "intake", "immutable originals", "alias", "conflicting aliases", "copy", "copying linked files", "link", "collision", "renamed root", "read-only share"],
   },
   {
     name: "documents.projectIntakeBoard",

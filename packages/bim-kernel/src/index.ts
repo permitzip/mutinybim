@@ -34,6 +34,7 @@ export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";
 export * from "./coordination/project-intake";
+export * from "./coordination/source-intake";
 export * from "./coordination/project-template";
 export * from "./assistant-selection";
 export * from "./branches";

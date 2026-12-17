@@ -116,6 +116,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {
+    name: "native-space-region-options",
+    title: "Generate options while keeping selected rooms",
+    builds: "Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.",
+    fixture: "showcase",
+    topics: ["space layout", "room placement options", "retained space", "preview"],
+  },
+  {
+    name: "guarded-space-redraw",
+    title: "Keep one space while redrawing another",
+    builds: "Checks an out-of-region outline and a permitted redraw on synthetic Showcase sheet G-907. Optionally stages only the permitted redraw.",
+    fixture: "showcase",
+    topics: ["space redraw", "held room", "region guard", "reviewed changes"],
+  },
+  {
     name: "audience-calendar-review",
     title: "Consultant calendar review",
     builds: "Projects only synthetic consultant dates, showing fixed dates, explicit calendar- and business-day offsets, pending events and estimated windows. Run report-only or preview an unissued review sheet.",
@@ -305,6 +319,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change order priced with each party's own book",
     builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
     topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
+  },
+  {
+    name: "source-intake-review",
+    title: "Source intake and alias review",
+    builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
+    topics: ["source mount", "relink", "intake", "immutable originals", "alias", "copy", "link", "collision"],
   },
   {
     name: "quantity-handoff",

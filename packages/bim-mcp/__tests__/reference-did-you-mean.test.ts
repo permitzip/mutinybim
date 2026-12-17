@@ -15,7 +15,7 @@ import { installModelSetupHost } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, contribute, definePack, type Pack } from "@permitzip/bim-kernel/packs";
 import { addOnPack } from "../../bim-script-runner/__tests__/fixtures/opt-in-showcase";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
-import { KIT_RECIPES, RECIPE_STAGES, recipesForStage } from "@permitzip/bim-script";
+import { allKitRecipes, KIT_RECIPES, RECIPE_STAGES, recipesForStage, referenceTopic } from "@permitzip/bim-script";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -119,6 +119,16 @@ describe("reference-did-you-mean", () => {
       const read = { kind: "read", name: "optintest.answer", label: "Opt-in answer", addOn: "optintest", version: "0.1.0", signature: 'ctx.read("optintest.answer", input)' };
       const scoped = { target_add_ons: ["optintest"] };
       expect((await reference(scoped)).addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
+      const unavailable = await reference(scoped, false);
+      expect(unavailable.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("Synthetic runner not installed") });
+      expect(unavailable.addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
+      expect(JSON.stringify(unavailable).length).toBeLessThan(7_000);
+      const tasks = unavailable.tasks as Record<string, string>;
+      const recipes = Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name]));
+      expect(Object.keys(tasks)).toEqual(Object.keys(recipes));
+      for (const [task, topic] of Object.entries(tasks)) {
+        expect(referenceTopic(topic)).toMatchObject({ kind: "recipe", name: recipes[task] });
+      }
       expect((await reference({ ...scoped, search: "optintest.*" })).hits).toEqual(expect.arrayContaining([read]));
       expect(await reference({ ...scoped, topic: read.name })).toEqual(read);
       expect(await reference({ ...scoped, topic: "optintest.showcase_commands" })).toMatchObject({ example: expect.stringContaining("Proposed Showcase edits") });
