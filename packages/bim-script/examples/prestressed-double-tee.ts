@@ -2,7 +2,7 @@
 // add-on's struct.prestressed_member calc (ACI 318-19, PCI camber multipliers): strand and concrete
 // stresses at transfer and service, φMn against Mu, 1.2 Mcr, shear at h/2, camber and live deflection.
 // The section properties are an idealised 12DT34 (not the PCI table): a precast section catalogue is
-// issue #1209. The live calc block on S-501 reads the span from the tee it names as its subject.
+// issue #1209. The live calc block on S-502 reads the span from the tee it names as its subject.
 // Needs licensed review: a licensed structural engineer has not reviewed this method.
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
@@ -57,7 +57,7 @@ export default defineScript({
       issues: answer.run.issues.filter((i) => (i as { severity?: string }).severity !== "info").map((i) => (i as { message?: string }).message),
     });
     // The same check as a live block on a sheet: its span comes from the tee, the rest from the options.
-    const sheet = documents.sheet(ctx, { number: "S-501", name: "PRECAST MEMBER CALCULATIONS" });
+    const sheet = documents.sheet(ctx, { number: "S-502", name: "PRECAST MEMBER CALCULATIONS" });
     const { span_ft: _span, ...options } = inputs;
     documents.placeCalcBlock(ctx, sheet, "struct.prestressed_member", { x: units.mm(40), y: units.mm(40) }, { subjectId: tee, title: "DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)", options });
     ctx.label(value("checks_failed") === 0 ? `DT-1 passes with ${strands} strands` : `DT-1 fails ${value("checks_failed")} checks with ${strands} strands`);

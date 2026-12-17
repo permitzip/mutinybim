@@ -52,6 +52,8 @@ import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
+import { OPPOSITE_BRANCH_PORT, oppositeBranchAt, partAtBranchEnd } from "./hosted-double";
+import { withOppositeBranch } from "./hosted-double-commands";
 import { chooseFitting } from "./follow-core";
 import { activePackSet } from "../packs/scope";
 import { branchLabelOnFace, FITTING_FAMILY_POINT, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
@@ -442,7 +444,8 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, t
     const dz = end.position.z - start.position.z;
     if (Math.abs(dz) <= tol || Math.sign(dz) !== Math.sign(start.outward.z)) {
       const down = start.outward.z < 0;
-      refuse("unsupported_geometry", `${start.label} faces ${down ? "down" : "up"}, so ${end.label} has to sit ${down ? "below" : "above"} it`);
+      const where = Math.abs(dz) <= tol ? `both are at ${len(start.position.z)}` : `${end.label} is at ${len(end.position.z)}, ${len(Math.abs(dz))} ${dz < 0 ? "below" : "above"} ${start.label} at ${len(start.position.z)}`;
+      refuse("unsupported_geometry", `${start.label} faces ${down ? "down" : "up"}, so ${end.label} has to sit ${down ? "below" : "above"} it by at least the shortest straight piece; ${where}`);
     }
     // Keep both existing ports fixed. Within connector tolerance the new piece
     // follows one plumb axis, anchored to the takeoff when it ends on a trunk.
@@ -985,6 +988,36 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       const wAxis = a.branch.dir && hasSides(a.branch.host.size) ? segmentWidthAxis(b.working, a.branch.host) : undefined;
       const angled = a.branch.angleDeg !== undefined && Math.abs(a.branch.angleDeg - 90) > 1;
       const atPts = hostedPoints(a.branch.host, a.branch.s, a.branch.side, a.branch.dir, a.branch.face, a.branch.t, wAxis, a.branch);
+      // A branch at the same point as one leaving the other side (back to back on one riser): one double fitting takes both (#1176).
+      const hostNow = (edits.get(a.branch.host.id) ?? b.working[a.branch.host.id]) as RunSegment;
+      const opposite = pipe
+        ? oppositeBranchAt(b.working, hostNow, {
+            segmentId: hostNow.id,
+            s: a.branch.s,
+            side: a.branch.side,
+            ...(a.branch.dir ? { dir: a.branch.dir } : angled ? { dir: { x: atPts.outward.x, y: atPts.outward.y } } : {}),
+            ...(a.branch.face ? { face: a.branch.face } : {}),
+            ...(angled ? { angleDeg: a.branch.angleDeg, downstreamSign: a.branch.downstreamSign } : {}),
+          })
+        : null;
+      if (opposite) {
+        const slot = slotFor(type, [seg.size], {
+          gravity: isGravity(system.systemKind),
+          orientation: !isPumpedSegment(hostNow) ? branchOrientation(segmentAxis(hostNow), a.outward) : undefined,
+          angleDeg: a.branch.angleDeg,
+        });
+        // Either arm may continue through a pre-existing run. Track the links and
+        // part types the family choice depends on, including the older arm.
+        b.reader.get(opposite.id);
+        const find = (id: string) => b.reader.find(asElementId(id));
+        const far = which === "start" ? end : start;
+        const ends = [partAtBranchEnd(find, opposite.ports[0]?.link), partAtBranchEnd(find, far?.ref ?? undefined)];
+        for (const part of ends) if (part) b.reader.find(part.typeId);
+        const doubled = withOppositeBranch(fitSystem, hostNow, opposite, port(OPPOSITE_BRANCH_PORT, a.position, a.outward, seg.size, { elementId: seg.id, port: which }), cmd.fittings?.[slot], ends, b.working);
+        edits.set(doubled.id, doubled);
+        linkSeg(i, which, { elementId: doubled.id, port: OPPOSITE_BRANCH_PORT });
+        return;
+      }
       const f = fitting({
         fittingType: type,
         label: fittingLabel(type, rules, cmd.size),

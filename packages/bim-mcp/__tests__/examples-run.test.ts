@@ -409,6 +409,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(result.model, "sheet").map((row) => field<string>(row, "number")).sort()).toEqual(["G-993", "G-994"]);
     expect(ofKind(result.model, "wall")).toHaveLength(2);
     expect(result.label).toBe("Build a synthetic source for two issue variants");
+  });
+  it("phase-readiness: places one synthetic copy of the exact-handoff report", async () => {
+    const result = await run("phase-readiness");
+    expect(result.steps).toBe(3);
+    expect(ofKind(result.model, "sheet").map((row) => field<string>(row, "number"))).toEqual(["G-961"]);
+    expect(result.label).toBe("Show the reviewed basis and pending consultant handoff");
+    expect(JSON.stringify(result.model.elements)).toContain("Independent field check — ready");
+    expect(JSON.stringify(result.model.elements)).toContain("Consultant services — blocked (waiting for exact handoff receipt)");
   }, 120_000);
 
   it("small-office: IFC 4.3 preserves the storeys, typed walls and room identities", async () => {
@@ -521,12 +529,12 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
   }, 120_000);
 
-  it("prestressed-double-tee: the calc checks the tee through ctx.calc and puts a live block on S-501 that names it (#1224)", async () => {
+  it("prestressed-double-tee: the calc checks the tee through ctx.calc and puts a live block on S-502 that names it (#1224)", async () => {
     const { model: m, label, report } = await run("prestressed-double-tee");
     expect(label).toBe("DT-1 passes with 12 strands");
     const tee = ofKind(m, "beam").find((b) => field<Record<string, unknown>>(b, "values")?.mark === "DT-1");
     expect(tee).toBeDefined();
-    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "S-501");
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "S-502");
     const block = ofKind(m, "drawing_item").find((i) => field<string>(i, "shape") === "field_block");
     const spec = field<{ subjectId?: string; calc?: { template: string; options?: Record<string, unknown> } }>(block, "block");
     expect([field<string>(block, "ownerId") ?? field<string>(block, "sheetId"), spec?.subjectId, spec?.calc?.template]).toEqual([sheet?.id, tee?.id, "struct.prestressed_member"]);

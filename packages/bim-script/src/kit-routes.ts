@@ -6,11 +6,14 @@ import {
   collectRiserElements,
   collectRunElements,
   fittingFamilies,
+  isDoubleBranch,
+  isPlumbLeg,
   legalRunAngles,
   lengthText,
   linkAdapterId,
   linkDesign,
   planOrthogonalLRoute,
+  sub3,
   unitSystemOf,
   reviewRouteSelection,
   type BranchCollection,
@@ -110,6 +113,18 @@ export function slopeInPerFt(slope: Slope): number {
 }
 
 /** What a helper routed: its id prefix and the kernel's ids for its pieces. */
+/** One fitting hosted on a straight piece (`routes.hostedOn`). */
+export interface HostedFittingInfo {
+  readonly id: string;
+  readonly family: string | null;
+  readonly label: string;
+  /** Distance along the piece from its start, mm. */
+  readonly stationMm: number;
+  /** Two branches from opposite sides at one point (`branch` and `branch_2`). */
+  readonly double: boolean;
+  readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[];
+}
+
 export interface RouteHandle {
   readonly prefix: string;
   /** The kernel names segments `<prefix>-s1`, `-s2`, …: the first one is the start of the run. */
@@ -145,6 +160,31 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     ...(spec.pumped !== undefined ? { pumped: spec.pumped } : {}),
     ...overrides,
   };
+}
+
+/**
+ * A vertical riser's top, for `routes.branch({ face: "top" })`: which end is
+ * higher, and the two-way elbow there when the riser turns into a branch.
+ * Null when the trunk isn't a vertical straight piece the script can see (the
+ * kernel then decides, as for any trunk). Refuses in words when the top is
+ * something a run can't go on up out of.
+ */
+function topOfRiser(ctx: ScriptContext, trunkId: string): { port: "start" | "end"; elbow: { id: string; port: string } | null } | null {
+  const seg = ctx.model.find(trunkId);
+  if (seg?.kind !== "run_segment") return null;
+  if (!isPlumbLeg(sub3(seg.end, seg.start))) return null;
+  const port = seg.end.z > seg.start.z ? "end" : "start";
+  const link = seg.links[port];
+  if (!link) return { port, elbow: null };
+  const at = ctx.model.find(link.elementId);
+  const elbow = at?.kind === "run_fitting" && at.fittingType === "elbow" && !at.host && at.ports.length === 2 ? at : null;
+  if (!elbow) {
+    const what = at?.kind === "run_fitting" ? `a ${at.fittingType}` : at?.kind === "run_segment" ? "another straight piece" : at?.kind === "part" ? "a part's connector" : "something the script can't read";
+    throw new Error(`The top of ${trunkId} joins ${what}, so a run can't go on up out of it: only an open top or a two-way elbow (the riser turning into its branch) can`);
+  }
+  const through = elbow.ports.find((p) => p.link?.elementId === seg.id);
+  if (!through) throw new Error(`The elbow ${elbow.id} on top of ${trunkId} isn't joined to it`);
+  return { port, elbow: { id: elbow.id, port: through.id } };
 }
 
 function handle(cmd: RouteRun): RouteHandle {
@@ -246,15 +286,27 @@ const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
 });
 
 export interface TrimExtendRunsOptions {
-  readonly mode: "corner" | "single" | "multiple";
+  /** `axis`: `primaryId` (a riser, a stack, any straight piece) grows or shrinks along its own axis. */
+  readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
-  readonly targetIds: readonly string[];
+  /** `corner` / `single` / `multiple`: the runs that move. `axis` takes none. */
+  readonly targetIds?: readonly string[];
   readonly keepSide?: "auto" | "start" | "end";
+  /** `axis`: the end that moves (`top` / `bottom` on a run that isn't level). Absent: the capped end, else the open one. */
+  readonly end?: "start" | "end" | "top" | "bottom";
+  /** `axis`: where the moved end goes, as a height above the run's level. */
+  readonly toHeight?: Measure;
+  /** `axis`: how far the moved end goes: positive extends, negative trims. */
+  readonly by?: Measure;
+  /** `axis`: trim back to this takeoff (tee, wye, tap) hosted on the run. */
+  readonly toFitting?: string;
+  /** `axis` with `toFitting`: `elbow` (the takeoff becomes an elbow), `cap` (keep it, plug the run just past it), or `auto` (default: an elbow where one fits, else the cap). */
+  readonly closeWith?: "auto" | "elbow" | "cap";
   readonly id?: string;
 }
 
 const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
-  mode: true, primaryId: true, targetIds: true, keepSide: true, id: true,
+  mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, closeWith: true, id: true,
 });
 
 export interface ResizeRunsOptions {
@@ -369,6 +421,35 @@ export const routes = {
   fittingTypes(ctx: ScriptContext, filter: { readonly domain?: RunDomain; readonly service?: "water" | "drainage" | "vent" | "gas" } = {}): readonly FittingFamily[] {
     return onWorking(ctx, "routes.fittingTypes", () => fittingFamilies().filter((f) => (!filter.domain || f.domain === filter.domain) && (!filter.service || (f.pipe?.services ?? []).includes(filter.service))));
   },
+  /**
+   * The fittings hosted on a straight piece (branch tees and wyes, valves,
+   * cleanouts), in order along it from its start: each one's id, family,
+   * label, station (mm from the piece's start) and openings with what each
+   * is joined to. A double fitting (`double: true`: a double sanitary tee,
+   * double fixture fitting, double wye or cross) has two openings,
+   * `branch` and `branch_2`, on opposite sides at one station: `routes.branch`
+   * makes one when a second branch arrives opposite the first at the same point.
+   */
+  hostedOn(ctx: ScriptContext, segmentId: string): readonly HostedFittingInfo[] {
+    return onWorking(ctx, "routes.hostedOn", (model) => {
+      const seg = model.elements[segmentId];
+      if (seg?.kind !== "run_segment") throw new ScriptRunError(`routes.hostedOn: ${segmentId} is not a straight piece of a run`);
+      const out: HostedFittingInfo[] = [];
+      for (const id of seg.branches) {
+        const f = model.elements[id];
+        if (f?.kind !== "run_fitting" || !f.host) continue;
+        out.push({
+          id: f.id,
+          family: f.family ?? null,
+          label: f.label,
+          stationMm: f.host.s,
+          double: isDoubleBranch(f),
+          openings: f.ports.map((p) => ({ port: p.id, joinedTo: p.link ? { elementId: p.link.elementId, port: p.link.port } : null })),
+        });
+      }
+      return out.sort((a, b) => a.stationMm - b.stationMm || (a.id < b.id ? -1 : 1));
+    });
+  },
   /** Sizes as the kernel stores them. */
   rect: (width: Measure, height: Measure): RunSize => ({ shape: "rect", width: mm(width, "Width"), height: mm(height, "Height") }),
   openRect: (width: Measure, height: Measure, wall: Measure): RunSize => ({
@@ -399,12 +480,25 @@ export const routes = {
    * drop/rise and turn with a 90° elbow, or omit `points` when dropping/rising
    * straight into a vertically aligned connector. Pass `offset` with `face` to
    * shift the tap across the trunk face from its centreline. On a pipe side
-   * branch, `angleDeg` selects a 45° lateral or a square takeoff. Pass `fittings`
+   * branch, `angleDeg` selects a 45° lateral or a square takeoff. A pipe branch
+   * that leaves the opposite side of the trunk at the same point as an existing
+   * single tee or wye (back-to-back fixtures on one stack) joins it: the one
+   * fitting becomes its double (double sanitary tee, double wye, double
+   * combination wye, cross), or the double named in `fittings` (e.g.
+   * `{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`; the add-on's
+   * default for two water closets). Pass `fittings`
    * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
    * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
    * A branch is on its trunk's system unless an add-on lets the branch's service
    * leave the trunk's (`SERVICE_BRANCH_POINT`): a vent run may leave a sanitary, grease waste or
    * indirect waste pipe (an air admittance valve on its trap arm).
+   *
+   * `face: "top"` on a vertical riser goes on up out of its top, straight into
+   * `to` directly above it (no points): from an open top as `routes.along`
+   * does; from a top elbow (the riser turning into a trap arm) by first making
+   * that elbow the system's tee (`elbow_to_tee`, the riser running on just past
+   * the branch), then rising straight up, through a reducer where the sizes
+   * differ. The script reads `run_segment` and `run_fitting` to see the riser.
    */
   branch(
     ctx: ScriptContext,
@@ -419,6 +513,15 @@ export const routes = {
     // A branch starts on its trunk, never on a run end, so turnAtStart never applies (a spread RouteSpec may still carry it).
     const { turnAtStart: _never, offset, angleDeg, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
     const t = offset !== undefined ? mm(offset, "Face offset") : undefined;
+    const riserTop = spec.face === "top" ? topOfRiser(ctx, spec.trunk) : null;
+    if (riserTop) {
+      if (!spec.to) throw new Error(`${spec.trunk} runs straight up and down: going on up out of its top needs \`to\`, the connector or open end directly above it`);
+      if ((spec.points?.length ?? 0) > 0 || t !== undefined || angleDeg !== undefined) throw new Error(`Out of the top of the vertical ${spec.trunk} the run rises straight into \`to\`: leave out points, offset and angleDeg`);
+      const { height: _h, ...up } = rest;
+      const cmd = command(ctx, { ...up, points: [] }, { from: { kind: "run_end", elementId: spec.trunk, port: riserTop.port } });
+      if (riserTop.elbow) ctx.edit({ type: "elbow_to_tee", fittingId: riserTop.elbow.id, through: riserTop.elbow.port, idPrefix: `${cmd.idPrefix}-t`, runOn: "shortest" });
+      return send(ctx, cmd);
+    }
     return send(
       ctx,
       command(ctx, { ...rest, points: spec.points ?? [] }, {
@@ -459,9 +562,34 @@ export const routes = {
    * Trim or extend runs cleanly:
    * - `mode: "corner"` joins two segments at their exact 2D centerline intersection with a single elbow (or tee if one hits the interior of the other).
    * - `mode: "single" | "multiple"` trims/extends target segment open ends to meet `primaryId` (a run segment, wall, or grid line).
+   * - `mode: "axis"` trims or extends `primaryId` along its own axis: the only trim a vertical run (riser, stack) takes.
+   *   Give one of `toHeight`, `by` or `toFitting`. The moved end is open or capped (a cap moves with it).
+   *   `toFitting` trims back to a takeoff hosted on the run, e.g. a capped dead leg below a vent's header tee:
+   *   the leg and its cap go and the tee becomes an elbow, or (`closeWith: "cap"`, or when no elbow fits)
+   *   the tee stays and the run is capped just past it.
    */
   trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void {
     assertKnownOptions(opts, TRIM_EXTEND_OPTIONS, "routes.trimExtend");
+    if (opts.mode === "axis") {
+      if (opts.keepSide !== undefined) throw new ScriptRunError('routes.trimExtend: use end to select the moving end in axis mode. Omit keepSide.');
+      if (opts.targetIds && opts.targetIds.length > 0) throw new ScriptRunError("routes.trimExtend mode \"axis\" moves primaryId alone; leave out targetIds.");
+      ctx.edit({
+        type: "trim_extend_runs",
+        mode: "axis",
+        primaryId: opts.primaryId,
+        ...(opts.end !== undefined ? { end: opts.end } : {}),
+        ...(opts.toHeight !== undefined ? { toHeightMm: mm(opts.toHeight, "toHeight") } : {}),
+        ...(opts.by !== undefined ? { byMm: mm(opts.by, "by") } : {}),
+        ...(opts.toFitting !== undefined ? { toFittingId: opts.toFitting } : {}),
+        ...(opts.closeWith !== undefined ? { closeWith: opts.closeWith } : {}),
+        idPrefix: opts.id ?? ctx.id("trim"),
+      });
+      return;
+    }
+    for (const key of ["end", "toHeight", "by", "toFitting", "closeWith"] as const) {
+      if (opts[key] !== undefined) throw new ScriptRunError(`routes.trimExtend: \`${key}\` applies only to mode "axis".`);
+    }
+    if (!opts.targetIds || opts.targetIds.length === 0) throw new ScriptRunError(`routes.trimExtend mode "${opts.mode}" needs targetIds.`);
     ctx.edit({
       type: "trim_extend_runs",
       mode: opts.mode,
@@ -559,7 +687,8 @@ export const routes = {
   /**
    * Removes an entire routed run cleanly by id `prefix` (e.g. `"into-wc-1"`),
    * `handle`, connected `segment`, or explicit `ids`, stripping every segment,
-   * fitting, and orphaned takeoff together.
+   * fitting, and orphaned takeoff together. To shorten a run instead (a dead
+   * leg below a tee on a riser), use `routes.trimExtend` with `mode: "axis"`.
    */
   deleteRun(
     ctx: ScriptContext,
