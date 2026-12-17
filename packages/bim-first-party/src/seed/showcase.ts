@@ -139,6 +139,7 @@ import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
 import { showcaseProjectTemplatePlate } from "./showcase-project-templates";
 import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
+import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_COFFEE_TABLE,
@@ -3213,7 +3214,8 @@ function buildShowcase(modelId: string): ModelState {
       viewType: "section",
       crop: { min: pt(-2 * FT, -3 * FT), max: pt(D_ALL + 14 * FT, 31 * FT) },
       props: {
-        scale: 64,
+        // 3/32" = 1'-0" (1:128): a standard architect's scale, so A-201 titles it as one rather than 1:128.
+        scale: 128,
         discipline: "architecture",
         categoryOverrides: { pipe: { detailLevel: "fine" } },
         section: { start: pt(24 * FT, -4 * FT), end: pt(24 * FT, D_ALL + 4 * FT), depthMm: Math.round(22 * FT), direction: -1, referencingViewId: "view-plan-l1", showInDisciplines: ["architecture"] },
@@ -7212,6 +7214,7 @@ function buildShowcase(modelId: string): ModelState {
     }))),
     ...showcaseDeliverableMatrix(m),
     ...actionReviewShowcaseCommands(),
+    ...branchCloseShowcaseCommands(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
     { type: "set_strict_provenance", enabled: true },

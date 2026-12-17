@@ -281,6 +281,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "branch-close",
+    title: "Close a finished hosted branch",
+    builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
+    topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
+  },
+  {
     name: "grouped-lengths",
     title: "Grouped lengths",
     builds: "Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.",
