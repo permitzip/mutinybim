@@ -22,6 +22,7 @@ import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
+import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
@@ -593,7 +594,9 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1");
+    // The building's terminals: the M-401 bath exhaust grilles are a detail outside it.
+    const detail = new Set<string>(AIRFLOW_GRILLES);
+    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
     expect(l1AirTerminals.length).toBe(7);
 
@@ -609,7 +612,7 @@ describe("createShowcaseDemoModel", () => {
 
     // All horizontal L1 plenum ducts sit cleanly above 9'-6" ceiling (2896 mm), below 11'-4" deck underside (3454 mm),
     // and completely outside the L1→L2 stairwell shaft (26.7'..33.5', 15.2'..27.4')
-    const ducts = active.filter((el): el is Extract<typeof el, { kind: "run_segment" }> => el.kind === "run_segment" && el.domain === "duct");
+    const ducts = active.filter((el): el is Extract<typeof el, { kind: "run_segment" }> => el.kind === "run_segment" && el.domain === "duct" && el.systemId !== AIRFLOW_SYSTEM);
     const swMinX = Math.round(26.7 * 304.8);
     const swMaxX = Math.round(33.5 * 304.8);
     const swMinY = Math.round(15.2 * 304.8);
@@ -856,6 +859,7 @@ describe("createShowcaseDemoModel", () => {
       "M-301",
       "M-302",
       "M-303",
+      "M-401",
       "M-501",
       "P-001",
       "P-101",
@@ -864,6 +868,7 @@ describe("createShowcaseDemoModel", () => {
       "P-104",
       "P-105",
       "P-106",
+      "P-107",
       "P-501",
       "Q-001",
       "Q-005",
@@ -875,7 +880,9 @@ describe("createShowcaseDemoModel", () => {
       "S-201",
       "S-202",
       "S-301",
+      "S-501",
       "S-502",
+      "S-504",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -1203,15 +1210,15 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
-    // The campus frame bears on columns everywhere. The S-202 ramp (#1208) shows sloped framing only: its supports aren't modeled, and the walk says so.
-    expect(lp.unsupportedBeamEnds.filter((u) => !u.beamId.startsWith("ramp-"))).toEqual([]);
-    expect(new Set(lp.unsupportedBeamEnds.map((u) => u.beamId))).toEqual(new Set(["ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"]));
-    // Precast members have no steel catalogue section, so the walk names the ramp's four and counts no self-weight for them.
-    expect(lp.problems.filter((p) => !/^(DT-R\d|SP-[SN])'s section/.test(p))).toEqual([]);
-    expect(lp.problems).toHaveLength(4);
+    // S-501's tee-on-ledge and face-hung spandrel bearings are not yet
+    // represented (#1214). S-202 intentionally has no modeled supports.
+    const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
+    expect(lp.unsupportedBeamEnds.map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
+    expect(lp.problems).toEqual([]);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.length).toBe(48);
-    expect(lp.footings.length).toBe(39);
+    expect(lp.columns.length).toBe(52); // 48 campus columns + S-501's four PC24X24s
+    expect(lp.footings.length).toBe(43); // 39 campus pads + S-501's four
     for (const f of lp.footings) {
       expect(f.load.total).toBeGreaterThan(0);
     }
