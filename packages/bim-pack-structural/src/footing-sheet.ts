@@ -51,9 +51,14 @@ function footingFromModel(model: ModelState, footingId: string): { readonly labe
   const footing = frame.footings.find((f) => f.id === footingId);
   if (!footing) return { refused: "Pick a pad footing: this sheet checks one isolated spread footing." };
   const loads = loadPathOf(model).footings.find((f) => f.id === footingId);
+  // The load path sums all reactions on a pad. This check assumes a single centred reaction.
+  if (loads && loads.columnIds.length > 1) return { refused: `${footing.label} supports more than one column. Use a combined footing analysis.` };
   const columnId = loads?.columnIds[0];
   const column = columnId ? model.elements[columnId] : undefined;
   if (!loads || column?.kind !== "column") return { refused: `No column bears on ${footing.label}, so there is no load to check it for.` };
+  if (Math.hypot(column.position.x - footing.position.x, column.position.y - footing.position.y) > 1e-6) {
+    return { refused: `The column on ${footing.label} is off centre. Check eccentric bearing before using a uniform soil pressure.` };
+  }
   const el = model.elements[footingId];
   // The same value the footing's Thickness field shows (instance, then type, else 18 in.).
   const stored = el ? elementTypeValue(model.elements, el, "struct.footing_thickness_mm") : undefined;
@@ -79,8 +84,11 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
   const barsX = barsOption(o, "x");
   if (!barsX) return { refused: 'Give the bottom bars (options bars_x_size: "#6", bars_x_count: 7; bars_y_size and bars_y_count when the y bars differ).' };
   const barsY = barsOption(o, "y");
-  const plateX = num(o, "base_plate_x_in") ?? found.column.xIn + 4;
-  const plateY = num(o, "base_plate_y_in") ?? found.column.yIn + 4;
+  if (!barsY && (o?.bars_y_size !== undefined || o?.bars_y_count !== undefined)) return { refused: "Give both a valid bars_y_size and bars_y_count or omit both to match the x bars." };
+  const assumePlate = o?.base_plate_x_in === undefined && o?.base_plate_y_in === undefined;
+  const plateX = assumePlate ? found.column.xIn + 4 : num(o, "base_plate_x_in");
+  const plateY = assumePlate ? found.column.yIn + 4 : num(o, "base_plate_y_in");
+  if (found.column.steel && (plateX === undefined || plateY === undefined)) return { refused: "Give positive base_plate_x_in and base_plate_y_in together." };
   const parsed = spreadFootingInputSchema.safeParse({
     mark: found.label,
     width_x_ft: found.widthXFt,
@@ -93,13 +101,13 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
     dead_kip: found.deadKip,
     live_kip: found.liveKip,
     allowable_bearing_psf: allowable,
-    ...(num(o, "fc_psi") !== undefined ? { fc_psi: num(o, "fc_psi") } : {}),
-    ...(num(o, "fy_psi") !== undefined ? { fy_psi: num(o, "fy_psi") } : {}),
-    ...(num(o, "soil_depth_ft") !== undefined ? { soil_depth_ft: num(o, "soil_depth_ft") } : {}),
+    fc_psi: o?.fc_psi,
+    fy_psi: o?.fy_psi,
+    soil_depth_ft: o?.soil_depth_ft,
     bars_x: barsX,
     ...(barsY ? { bars_y: barsY } : {}),
   });
-  if (!parsed.success) return { refused: `${found.label} can't be checked: ${parsed.error.issues.map((i) => i.message).join("; ")}` };
+  if (!parsed.success) return { refused: `${found.label} can't be checked: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` };
   const i = parsed.data;
   const r = spreadFooting(i);
   const worst = r.checks.reduce((a, b) => (b.utilisation > a.utilisation ? b : a));
@@ -108,7 +116,7 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
     typed("width_x", "Footing size, x", "ft", i.width_x_ft, `${found.label} plan size (model)`),
     typed("width_y", "Footing size, y", "ft", i.width_y_ft, `${found.label} plan size (model)`),
     typed("thickness", "Footing thickness", "in", i.thickness_in, `${found.label} type (model)`),
-    typed("column", "Column size", "in", Math.max(i.column_x_in, i.column_y_in), `${found.column.label} (model)${found.column.steel ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate${num(o, "base_plate_x_in") === undefined ? " (assumed: column + 4 in.)" : ""}` : ""}`),
+    typed("column", "Column size", "in", Math.max(i.column_x_in, i.column_y_in), `${found.column.label} (model)${found.column.steel && plateX !== undefined && plateY !== undefined ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate${assumePlate ? " (assumed: column + 4 in.)" : ""}` : ""}`),
     typed("dead", "Service dead load", "kip", i.dead_kip, "gravity load path: member self-weight + fixed equipment (no deck or superimposed dead)"),
     typed("live", "Service live load", "kip", i.live_kip, "gravity load path: live, unreduced"),
     typed("pu", "Factored load Pu", "kip", round(r.pu / 1000, 2), `max(1.4D, 1.2D + 1.6L): ${r.puBasis}`),

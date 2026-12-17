@@ -44,6 +44,34 @@ describe("rc1225 spread footing calculation block", () => {
     });
   });
 
+  it("refuses an eccentric or shared pad and still tracks the columns that could fix it", () => {
+    withPackSet(SET, () => {
+      const model = twoBayFrame();
+      const column = model.elements["C2A"];
+      if (column?.kind !== "column" || column.placement?.kind !== "line") throw new Error("Missing C2A");
+      const position = { ...column.position, x: column.position.x + 300 };
+      const moved = { ...column, position, placement: { ...column.placement, start: position, end: position } };
+      for (const shared of [false, true]) {
+        const id = shared ? ("second" as ElementId) : column.id;
+        const changed = { ...model, elements: { ...model.elements, [id]: { ...moved, id } } };
+        const r = renderCalcBlock(changed, { template: SPREAD_FOOTING_SHEET_ID, options: OPTIONS }, "F2A" as ElementId);
+        expect(r.unresolved).toContain(SPREAD_FOOTING_SHEET_ID);
+        expect(r.text).toMatch(shared ? /more than one column/ : /off centre/);
+        expect(r.dependsOn).toContain(id);
+      }
+    });
+  });
+
+  it("does not replace an invalid explicit option with a design assumption", () => {
+    withPackSet(SET, () => {
+      const model = twoBayFrame();
+      for (const extra of [{ bars_y_size: "#6" }, { base_plate_x_in: 14 }, { base_plate_x_in: -12, base_plate_y_in: 14 }, { fc_psi: -4000 }, { soil_depth_ft: -1 }]) {
+        const r = renderCalcBlock(model, { template: SPREAD_FOOTING_SHEET_ID, options: { ...OPTIONS, ...extra } }, "F2A" as ElementId);
+        expect(r.unresolved).toContain(SPREAD_FOOTING_SHEET_ID);
+      }
+    });
+  });
+
   it("says what it needs instead of guessing the soil or the bars", () => {
     withPackSet(SET, () => {
       const model = twoBayFrame();
