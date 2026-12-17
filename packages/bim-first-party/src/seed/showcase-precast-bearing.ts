@@ -71,7 +71,7 @@ export function showcasePrecastBearing(): readonly Command[] {
     },
     { type: "assign_elements_to_group", groupId, ids: members },
     {
-      type: "create_view", viewId: planId, name: "Precast Bay Framing Plan", viewType: "floor_plan",
+      type: "create_view", viewId: planId, name: "Precast Bearing Bay Framing Plan", viewType: "floor_plan",
       crop: { min: at(-6, -6), max: at(36, 46) },
       props: { level: "Level 2", scale: 48, discipline: "structure", groupDisplay: { [groupId]: "show" } },
     },
