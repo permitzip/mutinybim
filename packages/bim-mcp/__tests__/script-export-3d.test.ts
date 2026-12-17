@@ -28,7 +28,7 @@ function glbTriangles(file: Uint8Array): { objects: number; vertices: number; tr
     nodes: { mesh: number }[];
     meshes: { primitives: { mode?: number; indices: number; attributes: { POSITION: number } }[] }[];
     accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; min?: number[] }[];
-    bufferViews: { byteOffset?: number; byteLength: number }[];
+    bufferViews: { buffer: number; byteOffset?: number; byteLength: number }[];
   };
   const binStart = 20 + jsonLength + 8;
   if (view.getUint32(20 + jsonLength + 4, true) !== 0x004e4942) throw new Error("the second .glb chunk isn't binary");
