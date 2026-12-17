@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase P-107 (#1301-#1306): cleanouts where the code asks for them, on the Showcase's own commands. A water
+ * Showcase P-108 (#1301-#1306): cleanouts where the code asks for them, on the Showcase's own commands. A water
  * closet, a lavatory and a bathtub drain to a manhole. The proposer (`proposeCleanouts`, what
  * `plumbing.proposeCleanouts` runs) put in exactly two cleanouts, past the tub drain's turn and at the sewer
  * junction. The closet's integral trap and the lavatory's removable trap are cleanout equivalents (708.1.6). Each
@@ -16,7 +16,7 @@ import { CLEANOUT_ID_PREFIX, CLEANOUT_PLAN, CLEANOUT_SANITARY_SYSTEM, CLEANOUT_S
 
 const IN = 25.4;
 
-describe("Showcase P-107: cleanouts and cleanout equivalents", () => {
+describe("Showcase P-108: cleanouts and cleanout equivalents", () => {
   const model = createShowcaseDemoModel("showcase-cleanouts-1301");
   const cleanouts = elementsOfKind(model.elements, "part").filter((p) => p.id.startsWith(CLEANOUT_ID_PREFIX));
 
@@ -37,7 +37,7 @@ describe("Showcase P-107: cleanouts and cleanout equivalents", () => {
     }
   });
 
-  it("the check flags nothing left on P-107's drains, the proposer agrees, and the tub stays vented", () => {
+  it("the check flags nothing left on P-108's drains, the proposer agrees, and the tub stays vented", () => {
     expect(missingCleanoutFindings(model.elements, asElementId(CLEANOUT_SANITARY_SYSTEM))).toEqual([]);
     const pipes = elementsOfKind(model.elements, "run_segment").filter((s) => s.systemId === CLEANOUT_SANITARY_SYSTEM).map((s) => s.id);
     const again = proposeCleanouts(model, { roomIds: pipes });
@@ -46,14 +46,14 @@ describe("Showcase P-107: cleanouts and cleanout equivalents", () => {
     const engine = new LintEngine(activeLintRules());
     engine.build(model, []);
     const findings = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" } }).concat(engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }));
-    const onP107 = findings.filter((f) => f.elementIds.some((id) => id.startsWith("p107-")));
-    // No cleanout, venting (unvented-fixture-trap among them) or clearance finding on P-107.
-    expect(onP107.filter((f) => /cleanout|vent|trap|clearance/.test(f.rule)).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
+    const onP108 = findings.filter((f) => f.elementIds.some((id) => id.startsWith("p108-")));
+    // No cleanout, venting (unvented-fixture-trap among them) or clearance finding on P-108.
+    expect(onP108.filter((f) => /cleanout|vent|trap|clearance/.test(f.rule)).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
     expect(engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).some((f) => f.rule === "unvented-fixture-trap")).toBe(false);
   });
 
   it("prints clean on its sheet, in imperial and metric", () => {
-    expect(model.elements[CLEANOUT_SHEET]).toMatchObject({ kind: "sheet", number: "P-107" });
+    expect(model.elements[CLEANOUT_SHEET]).toMatchObject({ kind: "sheet", number: "P-108" });
     expect(model.elements[CLEANOUT_PLAN]?.kind).toBe("view");
     const metric = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
     if (!metric.ok) throw new Error(metric.error.message);
