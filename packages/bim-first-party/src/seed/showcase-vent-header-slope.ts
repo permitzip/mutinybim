@@ -125,7 +125,7 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
     // Size and slope read from the headers.
     ...[
       { id: "routed", element: `${VENT_HEADER_SLOPE_ROUTED}-s1`, at: pt(X0 - 5 * FT, Y0 + 2.5 * FT) },
-      { id: "regraded", element: `${VENT_HEADER_SLOPE_REGRADED}-s1`, at: pt(X0 + 5 * FT, Y0 + 2.5 * FT) },
+      { id: "regraded", element: `${VENT_HEADER_SLOPE_REGRADED}-s1`, at: pt(X0 + 3.5 * FT, Y0 + 2.5 * FT) },
     ].map(({ id, element, at }): Command => ({
       type: "add_drawing_item", itemId: `tag-p110-${id}`, ownerId: VENT_HEADER_SLOPE_PLAN, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: 0.5, mask: true },
@@ -141,7 +141,7 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENT HEADERS GRADED BACK TO THEIR STACK (ELEVATION AND PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. Two 1-1/2\" branch vents leave the east header from a double vent tee and drop onto the 2\" fixture drains they vent. IPC 905.2 calls for gravity drainage back to the drainage pipe. This example uses a fall of 1/8\" per ft toward the stack." }] },
+        { runs: [{ text: "The PVC vent stack rises from the drain below Level 2 through the roof. Each header drops into the drain at its far end. Both branches off the east header drop to their own fixture drains. IPC 905.2 calls for gravity drainage. The tags show the sizes and example grade used here." }] },
         { runs: [{ text: "West: routed graded, with slope on the vent route (routes.branch or routes.along with slope). East: drawn level, then graded in place in one edit (routes.slope): the end at the stack held, the far end rose and the riser down to the drain stretched. The double vent tee carried both branches up with it. Each branch was then graded back to the tee at the same fall." }] },
         { runs: [{ text: "A vent route given no slope stays level. New water, gas and duct routes reject a slope option. drag_run with a grip moves one end together with everything joined there, so it is not how a header is graded. The vent-header-slope script demonstrates both." }] },
       ],
