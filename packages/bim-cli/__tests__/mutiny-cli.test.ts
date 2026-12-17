@@ -173,6 +173,17 @@ describe("mutiny run: check, preview, then --apply", () => {
     expect(existsSync(at("run.model.json.bak"))).toBe(false);
   }, 60_000);
 
+  it("keeps a part program out of the model file even with --apply", async () => {
+    const file = at("equipment.model.json");
+    await mutiny("new", file);
+    const before = readFileSync(file, "utf8");
+    const result = await mutiny("run", "equipment-assembly", "--model", file, "--apply", "--json");
+    expect(result.code).toBe(1);
+    expect(json(result)).toMatchObject({ status: "refused", kind: "part_types", nothing_changed: true });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(existsSync(file + ".bak")).toBe(false);
+  }, 60_000);
+
   it("--apply writes the model and keeps the file before as .bak", async () => {
     const before = readFileSync(at("run.model.json"), "utf8");
     const r = await mutiny("run", at("one-wall.ts"), "--model", at("run.model.json"), "--apply");

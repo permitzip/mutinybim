@@ -72,7 +72,11 @@ export async function runExample(source: string, options: { readonly repoRoot: s
     : options.start === "starter"
       ? starterModel(modelId)
       : { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const run = await runScriptThroughCoreTools(start, source, { repoRoot: options.repoRoot, apply: true, acceptReports: true });
+  const run = await runScriptThroughCoreTools(start, source, {
+    repoRoot: options.repoRoot, apply: true, acceptReports: true,
+    // Only this disposable example run may choose its own library identity.
+    partSaveAs: { key: "local.example", name: "Local example", version: "1.0.0" },
+  });
   const reported = run.preview?.status === "reported";
   if (!run.ok && !reported) throw new ExampleRunError(run.stage, run.stage === "bim_check_output" ? run.checked.findings : run.stage === "bim_run_script" ? run.preview : run.applied);
   const model = run.model;
@@ -166,11 +170,7 @@ export async function runScriptThroughCoreTools(
     const server = createBimToolServer({ host: { ...host, ...(options.apply ? { approvals: hostDecidedApproval } : {}) }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), client.connect(a)]);
-    // This host creates a fresh MemoryScriptLibrary for each invocation.
-    // No implicit save identity is supplied to the remote CLI.
-    const run = await runConnectedScript(client, { model_id: modelId, project_id: LOCAL_PROJECT_ID }, source, {
-      ...options, partSaveAs: options.partSaveAs ?? { key: "local.example", name: "Local example", version: "1.0.0" },
-    });
+    const run = await runConnectedScript(client, { model_id: modelId, project_id: LOCAL_PROJECT_ID }, source, options);
     const model = run.applied || (run.ok && run.preview?.status === "reported") ? await models.head(modelId) : start;
     if (!model) throw new ExampleRunError("model", "The model server has no model after the run.");
     return { ...run, model };

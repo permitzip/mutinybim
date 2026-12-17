@@ -281,8 +281,13 @@ async function cmdRun(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   const run = await runScriptThroughCoreTools(model, source, { repoRoot: io.repoRoot, apply, values });
   // apply_with and next tell an agent which tool to call; here --apply is that step.
   const { apply_with: _applyWith, next: _next, ...preview } = run.preview ?? {};
+  if (preview.kind === "part_types" && preview.status === "previewed") {
+    const message = "This script creates library parts. Open Library → New part → Script to review and save them. The model file is unchanged.";
+    out({ ...preview, status: apply ? "refused" : "previewed", file, message, nothing_changed: true }, message);
+    return apply ? 1 : 0;
+  }
   if (!run.ok) {
-    const stage = { bim_check_output: "The check found problems", bim_run_script: "The script didn't preview", bim_apply_output: "The apply didn't save" }[run.stage];
+    const stage = { bim_check_output: "The check found problems", bim_run_script: "The script didn't preview", bim_apply_output: "The apply didn't save", bim_save_part_type: "The library save failed" }[run.stage];
     out({ status: "failed", stage: run.stage, checked: run.checked, preview: run.preview ? preview : null, applied: run.applied, file, nothing_changed: true }, `${stage}; ${file} is unchanged.\n  ${stageMessage(run)}`);
     return 1;
   }
