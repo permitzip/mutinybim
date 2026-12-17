@@ -130,7 +130,7 @@ export function appendShowcasePrecastDetails(model: ModelState): ModelState {
   });
   m = run(m, [
     ...crops,
-    { type: "create_sheet", sheetId: PRECAST_DETAILS_SHEET, number: "S-501", name: "PRECAST CONNECTION DETAILS", discipline: "structure", group: "Structural", sortOrder: 355 },
+    { type: "create_sheet", sheetId: PRECAST_DETAILS_SHEET, number: "S-501", name: "PRECAST CONNECTION DETAILS", discipline: "structure", group: "Structural", sortOrder: 356 },
     { type: "place_viewport", viewportId: "vp-s501-ledge", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_LEDGE_VIEW, center: { x: 235, y: 205 } },
     { type: "place_viewport", viewportId: "vp-s501-base", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_COLUMN_BASE_VIEW, center: { x: 640, y: 205 } },
     { type: "place_viewport", viewportId: "vp-s501-flange", sheetId: PRECAST_DETAILS_SHEET, viewId: PRECAST_FLANGE_VIEW, center: { x: 440, y: 450 } },
