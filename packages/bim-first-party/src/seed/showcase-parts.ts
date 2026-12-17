@@ -320,6 +320,8 @@ export const SHOWCASE_INLINE_FAN: { readonly id: string; readonly definition: Pa
   id: "showcase:ef-greenheck-csp-b150@1",
   definition: {
     familyName: "Exhaust fan, inline cabinet",
+    // The inlet and power labels share the left side of the M-202 symbol.
+    schematic: { mode: "auto", heightMm: 20 },
     typeName: "Project inline (300 CFM, 120V/1Ø, Indoor)",
     category: "mechanical_equipment",
     description: "Acoustically lined indoor inline cabinet exhaust fan with 36\" bottom/front service clearance (IMC 306.3/306.5 compliant — keeps serviceable equipment off sloped roof).",

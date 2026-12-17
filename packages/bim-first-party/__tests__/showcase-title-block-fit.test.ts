@@ -67,7 +67,7 @@ describe("Showcase title blocks fit their slots", () => {
   it("counts every system once on G-026 and retains an itemized directory in the browser", () => {
     const sheet = model.elements["sheet-g026"];
     expect(sheet?.kind === "sheet" && sheet.viewIds).toContain("sched-mep-systems-summary");
-    const systems = Object.values(model.elements).flatMap(e => e.kind === "mep_system" && !e.deleted ? [e] : []);
+    const systems = Object.values(model.elements).flatMap(e => e.kind === "mep_system" ? [e] : []);
     const ids = systems.map(e => e.id).sort();
     const schedule = (viewId: string) => {
       const view = model.elements[viewId];

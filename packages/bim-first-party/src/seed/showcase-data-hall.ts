@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { CAMPUS_KEY_PLAN } from "./showcase-campus-labels";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { elementValues, payloadDigest, takeoffScheduleDefinition, utf8Bytes, type Command, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
@@ -430,7 +431,11 @@ export function showcaseDataHall(): readonly Command[] {
     ),
     // Data Hall 02 (x=176..212, y=-4..52): 4×5 grid + south-east corner egress balance (passes IES normal + NFPA 101 egress)
     ...[179, 188.5, 198.5, 208.5].flatMap((x, xi) =>
-      [0, 11, 21.5, 35, 48.5].map((y, yi) => led(`lt-dc-dh2-${xi}-${yi}`, x, y, `FD2-${xi * 5 + yi + 1}`)),
+      [0, 11, 21.5, 35, 48.5].map((y, yi) => {
+        // Centre the east aisle light on the gap between racks 5 and 6 so the upper banks do not shadow the exit path.
+        const centreX = x === 208.5 && y === 35 ? 205 : x;
+        return led(`lt-dc-dh2-${xi}-${yi}`, centreX, y, `FD2-${xi * 5 + yi + 1}`);
+      }),
     ),
     led("lt-dc-dh2-eg1", 204.5, 5, "FD2-21"),
     // Elec Room A (x=112..140, y=52..76): 3×3 uniform grid with tight corner uniformity
@@ -625,7 +630,8 @@ export function showcaseDataHall(): readonly Command[] {
       { id: "plant-dc-ev-6", typeId: "civil-tree-evergreen", x: 198, y: 98, z: -60, mark: "TO-9", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
       { id: "plant-dc-ev-7", typeId: "civil-tree-evergreen", x: 214, y: 98, z: -60, mark: "TO-10", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
       { id: "plant-dc-ev-8", typeId: "civil-tree-evergreen", x: 230, y: 98, z: -60, mark: "TO-11", bot: "Thuja standishii × plicata", com: "Green Giant Arborvitae", cat: "evergreen_tree", cal: 2.0, ht: 10, spr: 10, qty: 1, cont: "B&B", role: "street_buffer" },
-      { id: "plant-dc-tr-1", typeId: "civil-tree-deciduous", x: 101, y: 2, z: -60, mark: "AR-3", bot: "Acer rubrum", com: "Red Maple", cat: "shade_tree", cal: 2.5, ht: 12, spr: 20, qty: 1, cont: "B&B", role: "interior_parking" },
+      // The mature 20 ft canopy must stay west of the DC2 exit discharge and its wall light.
+      { id: "plant-dc-tr-1", typeId: "civil-tree-deciduous", x: 95, y: 2, z: -60, mark: "AR-3", bot: "Acer rubrum", com: "Red Maple", cat: "shade_tree", cal: 2.5, ht: 12, spr: 20, qty: 1, cont: "B&B", role: "interior_parking" },
       { id: "plant-dc-tr-2", typeId: "civil-tree-deciduous", x: 101, y: 26, z: -60, mark: "AR-4", bot: "Acer rubrum", com: "Red Maple", cat: "shade_tree", cal: 2.5, ht: 12, spr: 20, qty: 1, cont: "B&B", role: "interior_parking" },
       { id: "plant-dc-tr-3", typeId: "civil-tree-deciduous", x: 136, y: -33, z: -220, mark: "QR-8", bot: "Quercus rubra", com: "Northern Red Oak", cat: "shade_tree", cal: 2.5, ht: 12, spr: 25, qty: 1, cont: "B&B", role: "street_buffer" },
       { id: "plant-dc-tr-4", typeId: "civil-tree-deciduous", x: 174, y: -33, z: -220, mark: "QR-9", bot: "Quercus rubra", com: "Northern Red Oak", cat: "shade_tree", cal: 2.5, ht: 12, spr: 25, qty: 1, cont: "B&B", role: "street_buffer" },
@@ -687,6 +693,30 @@ export function showcaseDataHall(): readonly Command[] {
   const coolingSheetDigest = payloadDigest(utf8Bytes("campus-b:cooling-loads-xlsx:rev1"));
   const geotechScanDigest = payloadDigest(utf8Bytes("campus-b:geotech-boring-scan-png:rev1"));
 
+  // Keep the overhead routes sized on paper. Label source equipment with
+  // live tags instead of printing every tap and fiber ID over its rack.
+  const routingLabels = {
+    part_marks: { visible: false }, space_labels: { visible: false }, opening_tags: { visible: false },
+    "struct.footing": { visible: false }, lighting_fixtures: { visible: false },
+  } as const;
+  const rackCommands = rackPower(equipmentCmds);
+  // The floor plan cuts below the overhead drops. Keep the rack marks on that
+  // plan and the tap and fiber terminations on the overhead routing plan.
+  const overhead = rackCommands.flatMap(c => c.type === "batch_edits" ? c.commands.flatMap(edit =>
+    edit.type === "place_part" && (edit.typeId === RACK_TAP.id || edit.typeId === RACK_FIBER.id) ? [edit.partId] : [],
+  ) : []);
+  const equipmentMarks = equipmentCmds.flatMap((cmd): Command[] => {
+    if (cmd.type !== "place_part") return [];
+    const electrical = [DC_SWITCHBOARD_4000A, DC_UPS_1000KVA, DC_GENERATOR_2MW, DC_TRANSFORMER_2500KVA].some(t => t.id === cmd.typeId);
+    const mechanical = [DC_CRAH_UNIT, DC_CDU_LIQUID, DC_CHILLER_AIR].some(t => t.id === cmd.typeId);
+    if (!electrical && !mechanical) return [];
+    return [{
+      type: "add_drawing_item", shape: "tag", itemId: "tag-plant-" + cmd.partId,
+      ownerId: electrical ? "view-data-hall-electrical" : "view-data-hall-mechanical",
+      points: [pt(cmd.position.x, cmd.position.y + 4 * FT)],
+      tag: { elementId: cmd.partId, template: "mark", textSizeMm: 2, leader: false, mask: true },
+    }];
+  });
   return [
     // Register hall equipment and project power and data terminations
     {
@@ -928,7 +958,7 @@ export function showcaseDataHall(): readonly Command[] {
       points: [...points],
     })),
 
-    ...rackPower(equipmentCmds),
+    ...rackCommands,
 
     // Unified Campus Civil Drives, Parking, Loading Apron, Fire Main Extension, Landscaping & Dark-Sky Site Poles
     ...campusCivilCmds,
@@ -1009,7 +1039,9 @@ export function showcaseDataHall(): readonly Command[] {
       name: "Building B — Tier III Data Center Floor Plan & Equipment Yard",
       viewType: "floor_plan",
       crop: { min: pt(DC_X0 - 8 * FT, DC_Y0 - 10 * FT), max: pt(DC_X1 + 10 * FT, 98 * FT) },
-      props: { level: "Level 1", scale: 120, cutHeightMm: 1400, discipline: "architecture", phaseId: "phase-2-data-center" },
+      props: { level: "Level 1", scale: 120, cutHeightMm: 1400, discipline: "architecture", phaseId: "phase-2-data-center",
+        hiddenElementIds: overhead, showClearanceLabels: false,
+        categoryOverrides: { run_labels: { visible: false }, opening_tags: { visible: false }, "struct.footing": { visible: false }, lighting_fixtures: { visible: false } } },
     },
     {
       type: "create_view",
@@ -1017,7 +1049,7 @@ export function showcaseDataHall(): readonly Command[] {
       name: "Unified Campus Overall Plan (Building A Studio + Building B Data Center)",
       viewType: "floor_plan",
       crop: { min: pt(-48 * FT, -40 * FT), max: pt(260 * FT, 108 * FT) },
-      props: { level: "Level 1", scale: 360, cutHeightMm: 1400, discipline: "architecture", phaseId: "phase-2-data-center", phaseFilterId: "pf-complete" },
+      props: { level: "Level 1", scale: 360, cutHeightMm: 1400, discipline: "architecture", ...CAMPUS_KEY_PLAN, phaseId: "phase-2-data-center", phaseFilterId: "pf-complete" },
     },
     { type: "create_sheet", sheetId: "sheet-a151", number: "A-151", name: "BUILDING B — TIER III DATA CENTER PLAN & CAMPUS CONTEXT", discipline: "architecture", group: "Architectural", sortOrder: 151 },
     { type: "place_viewport", viewportId: "vp-plan-dh-l1", sheetId: "sheet-a151", viewId: "view-plan-dh-l1", center: { x: 255, y: 295 } },
@@ -1065,7 +1097,7 @@ export function showcaseDataHall(): readonly Command[] {
       name: "Building B — Overhead Open Cable Tray Grid & 2N Busway A/B Plan",
       viewType: "floor_plan",
       crop: { min: pt(DC_X0 - 6 * FT, DC_Y0 - 6 * FT), max: pt(DC_X1 + 6 * FT, 94 * FT) },
-      props: { level: "Level 1", scale: 120, cutHeightMm: 3400, discipline: "electrical", phaseId: "phase-2-data-center", circuitGraphics: { style: "off" } },
+      props: { level: "Level 1", scale: 120, cutHeightMm: 3400, discipline: "electrical", showClearanceLabels: false, categoryOverrides: routingLabels, phaseId: "phase-2-data-center", circuitGraphics: { style: "off" } },
     },
     { type: "create_sheet", sheetId: "sheet-e152", number: "E-152", name: "BUILDING B — DATA HALL CABLE TRAY & 2N BUSWAY PLAN", discipline: "electrical", group: "Electrical", sortOrder: 352 },
     { type: "place_viewport", viewportId: "vp-data-hall-electrical", sheetId: "sheet-e152", viewId: "view-data-hall-electrical", center: { x: 430, y: 315 } },
@@ -1088,7 +1120,7 @@ export function showcaseDataHall(): readonly Command[] {
       name: "Building B — Data Hall Liquid Cooling & Chilled-Water Plan",
       viewType: "floor_plan",
       crop: { min: pt(DC_X0 - 6 * FT, DC_Y0 - 6 * FT), max: pt(DC_X1 + 6 * FT, 94 * FT) },
-      props: { level: "Level 1", scale: 135, cutHeightMm: 3400, discipline: "mechanical", phaseId: "phase-2-data-center" },
+      props: { level: "Level 1", scale: 135, cutHeightMm: 3400, discipline: "mechanical", showClearanceLabels: false, categoryOverrides: routingLabels, phaseId: "phase-2-data-center" },
     },
     {
       type: "create_view",
@@ -1145,6 +1177,7 @@ export function showcaseDataHall(): readonly Command[] {
         { runs: [{ text: "Wet-below-electrical vertical stratification keeps cooling headers strictly below overhead open cable trays (9'-6\") and 2N busways (10'-4\")." }] },
       ],
     },
+    ...equipmentMarks,
   ];
 }
 
