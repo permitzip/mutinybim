@@ -1421,11 +1421,11 @@ function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id"
 }
 
 /** What a detailing shape needs besides its points: a known component for components and repeats, a thickness for batts. */
-function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string): void {
+function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string, units: UnitSystem): void {
   if (shape === "component" || shape === "repeat") {
     if (!fields.component) fail(`A ${shape === "repeat" ? "repeating detail" : "detail component"} needs a component.`, [itemId]);
     if (!detailComponent(fields.component.symbolId)) fail(`There is no detail component "${fields.component.symbolId}". List detail components first.`, [itemId], "element_not_found");
-    const optionProblems = componentOptionProblems(fields.component.symbolId, componentFormOf(fields.component.symbolId), fields.component.options);
+    const optionProblems = componentOptionProblems(fields.component.symbolId, componentFormOf(fields.component.symbolId), fields.component.options, units);
     if (optionProblems.length > 0) fail(optionProblems.join(" "), [itemId]);
     if (fields.component.options && Object.keys(fields.component.options).length > 0 && !peerReads(DRAFTING_COMPONENT_OPTIONS_FEATURE)) {
       fail("Detail component options can't be saved yet: the model server this model is open on is an older version. Place the component without options, or try again once it is updated.", [itemId]);
@@ -2262,7 +2262,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const points = command.points.map(roundVec);
         checkPoints(command.shape, points, command.text, command.itemId, command.dim, command.tag);
         checkCallout(reader, command.shape, command.callout, owner.id, command.itemId, points);
-        checkDetail(command.shape, command, command.itemId);
+        checkDetail(command.shape, command, command.itemId, unitSystemOf(reader.model));
         checkReferences(reader, owner.id, command.itemId, command.dim, command.tag);
         checkTagStored(command.itemId, command.tag);
         refuseUngatedCallouts(command.itemId, command.category);
@@ -2334,7 +2334,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.figure ? { figure: command.figure } : {}),
           ...detailFieldsOf({ ...command, detailGroup: command.detailGroup ?? undefined }),
         };
-        checkDetail(item.shape, merged, item.id);
+        checkDetail(item.shape, merged, item.id, unitSystemOf(reader.model));
         write(merged);
         const detailChanged = [command.lineStyle, command.closed, command.ccw, command.fill, command.component, command.batt, command.category, command.detailGroup, command.pinned].some((v) => v !== undefined);
         if (detailChanged) authored.push({ elementId: item.id, field: F.detail, value: documentFieldValue(merged, F.detail) ?? "" });

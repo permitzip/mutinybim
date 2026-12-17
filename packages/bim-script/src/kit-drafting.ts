@@ -12,6 +12,7 @@ import {
   checkDetailView,
   componentFormOf,
   componentOptionProblems,
+  unitSystemOf,
   detailComponent,
   detailComponents,
   detailContentBounds,
@@ -448,7 +449,7 @@ const isMeasure = (v: unknown): v is Measure => typeof v === "object" && v !== n
 
 /** A script's component options as stored: lengths in mm, choices as text; refused in words when the component doesn't take them. */
 function componentOptionsOf(ctx: ScriptContext, symbol: string, given: Readonly<Record<string, string | number | boolean | Measure>>): Record<string, ComponentOptionValue> {
-  return onWorking(ctx, "drafting.component", () => {
+  return onWorking(ctx, "drafting.component", (model) => {
     const form = componentFormOf(symbol);
     const byName = new Map<string, ComponentOptionDef>((form?.options ?? []).map((d) => [d.name, d]));
     const out: Record<string, ComponentOptionValue> = {};
@@ -461,7 +462,7 @@ function componentOptionsOf(ctx: ScriptContext, symbol: string, given: Readonly<
         throw new ScriptRunError(`drafting.component: option "${name}" of "${symbol}" is not a length; pass ${def?.kind === "count" ? "a whole number" : def?.kind === "flag" ? "true or false" : "its value as text"}.`);
       } else out[name] = def?.kind === "choice" && typeof value === "number" ? String(value) : value;
     }
-    const problems = componentOptionProblems(symbol, form, out);
+    const problems = componentOptionProblems(symbol, form, out, unitSystemOf(model));
     if (problems.length > 0) throw new ScriptRunError(`drafting.component: ${problems.join(" ")} (drafting.catalog(ctx) lists each component's options.)`);
     return out;
   });

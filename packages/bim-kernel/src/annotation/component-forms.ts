@@ -1,3 +1,4 @@
+import { DEFAULT_UNIT_SYSTEM, lengthText, type UnitSystem } from "../display-units";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { ComponentPlacement, Symbol2D, SymbolPrim } from "./detailing";
@@ -93,16 +94,15 @@ export function componentFormOf(symbolId: string): ComponentFormDef | null {
   return formIndex().get(symbolId) ?? null;
 }
 
-const round = (n: number): string => String(Math.round(n * 1000) / 1000);
 
-function describeAllowed(def: ComponentOptionDef): string {
+function describeAllowed(def: ComponentOptionDef, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   switch (def.kind) {
     case "choice":
       return `one of ${def.values.join(", ")}`;
     case "count":
       return `a whole number from ${def.min} to ${def.max}`;
     case "length":
-      return `a length from ${round(def.minMm)} mm to ${round(def.maxMm)} mm`;
+      return `a length from ${lengthText(def.minMm, units, { round: "up" })} to ${lengthText(def.maxMm, units, { round: "down" })}`;
     case "flag":
       return "true or false";
     case "text":
@@ -129,7 +129,7 @@ function valueFits(def: ComponentOptionDef, value: ComponentOptionValue): boolea
  * Why a placement's options don't fit its component, in words; empty when they do.
  * `form` is the component's parametric form (`componentFormOf`), or null when it has none.
  */
-export function componentOptionProblems(symbolId: string, form: ComponentFormDef | null, options: ComponentOptions | undefined): string[] {
+export function componentOptionProblems(symbolId: string, form: ComponentFormDef | null, options: ComponentOptions | undefined, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string[] {
   const names = Object.keys(options ?? {});
   if (names.length === 0 || !options) return [];
   if (!form) return [`Detail component "${symbolId}" takes no options; leave options out.`];
@@ -143,7 +143,7 @@ export function componentOptionProblems(symbolId: string, form: ComponentFormDef
       problems.push(`Detail component "${symbolId}" has no option "${name}". Its options: ${form.options.map((d) => d.name).join(", ") || "none"}.`);
       continue;
     }
-    if (value === undefined || !valueFits(def, value)) problems.push(`Option "${name}" (${def.label}) of "${symbolId}" can't be ${JSON.stringify(value)}; give ${describeAllowed(def)}.`);
+    if (value === undefined || !valueFits(def, value)) problems.push(`Option "${name}" (${def.label}) of "${symbolId}" can't be ${JSON.stringify(value)}; give ${describeAllowed(def, units)}.`);
   }
   return problems;
 }

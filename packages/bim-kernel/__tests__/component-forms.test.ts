@@ -100,7 +100,9 @@ describe("kernel.component_form: parametric detail components", () => {
       expect(componentOptionProblems("acme.tile_row", FORM, { tiles: 9 })).toEqual(['Option "tiles" (Tiles) of "acme.tile_row" can\'t be 9; give a whole number from 1 to 6.']);
       expect(componentOptionProblems("acme.tile_row", FORM, { tiles: 2.5 })[0]).toContain("whole number");
       expect(componentOptionProblems("acme.tile_row", FORM, { edge: "fancy" })[0]).toContain("one of plain, bold");
-      expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 })[0]).toContain("a length from 5 mm to 50 mm");
+      // The allowed range prints in the model's display units: millimetres on a metric model, feet and inches otherwise.
+      expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 }, "metric")[0]).toContain("a length from 5 mm to 50 mm");
+      expect(componentOptionProblems("acme.tile_row", FORM, { gap: 1 }, "imperial")[0]).not.toMatch(/\d mm/);
       expect(componentOptionProblems("acme.tile_row", FORM, { caption: "much too long" })[0]).toContain("at most 8 characters");
       expect(componentOptionProblems("acme.tile_row", FORM, { marked: "yes" })[0]).toContain("true or false");
       expect(componentOptionProblems("acme.tile_row", FORM, { colour: "red" })).toEqual(['Detail component "acme.tile_row" has no option "colour". Its options: tiles, edge, gap, caption, marked.']);

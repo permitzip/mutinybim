@@ -170,7 +170,7 @@ describe("structural detail components", () => {
     expect(check("structural.rebar_hook", { hook: "135" })[0]).toContain("one of 90, 180");
     expect(check("structural.embed_plate", { studs: 0 })[0]).toContain("a whole number from 1 to 8");
     expect(check("structural.embed_plate", { studs: 2.5 })[0]).toContain("a whole number from 1 to 8");
-    expect(check("structural.hss_section", { wall: 0.01 })[0]).toContain("a length from 3.175 mm to 25.4 mm");
+    expect(check("structural.hss_section", { wall: 0.01 })[0]).toContain('a length from 0\'-0 1/8" to 0\'-1"');
     expect(check("structural.weld_symbol", { fieldWeld: "yes" })[0]).toContain("true or false");
     expect(check("structural.weld_symbol", { size: "1/4 FILLET BOTH SIDES" })[0]).toContain("at most 12 characters");
     expect(check("structural.anchor_rod", { grade: "F1554" })).toEqual(['Detail component "structural.anchor_rod" has no option "grade". Its options: diameter, projection.']);
