@@ -59,6 +59,7 @@ interface Run {
   readonly ibc: readonly Finding[];
   readonly kit: readonly Finding[];
   readonly legacy: readonly Finding[];
+  readonly exception: readonly Finding[];
   readonly involvingSink: readonly Finding[];
   readonly kit48: readonly Finding[];
   readonly rules: readonly CheckRuleInfo[];
@@ -106,6 +107,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       const ibc = checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 100, ruleParams: { [RULE]: { code_basis: "IBC 1010.1.5" }, [EXT]: { code_basis: "IBC 1010.1.5" } } });
       const kit = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5" });
       const legacy = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.6", ids: [deep.id], involving: true });
+      const exception = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5 Exception" });
       const involvingSink = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5", ids: [deep.id], involving: true });
       const kit48 = checks.doorClearance(ctx, { landingDepth: units.in(30), includeLinked: false });
       const refusals: string[] = [];
@@ -121,7 +123,7 @@ async function run(linked: readonly LinkedSurfaceSource[] = []): Promise<Run> {
       ctx.report("out", {
         door, interior,
         ids: { high: high.segment(1), switch: wallSwitch.id, rolling: rolling.id, stack1: stack.segment(1), overhead: overhead.segment(1), beside: beside.id, deep: deep.id, swing: swing.id, linkedPart: linkedPart.id },
-        found, hard, ibc, kit, legacy, involvingSink, kit48, rules: checks.rules(ctx, { ids: RULES }), refusals,
+        found, hard, ibc, kit, legacy, exception, involvingSink, kit48, rules: checks.rules(ctx, { ids: RULES }), refusals,
       });
     },
   });
@@ -181,6 +183,15 @@ describe("door clearance: MEP and components in a door's swing or landing", () =
     expect(deep[0]!.message).toContain("2021 IBC 1010.1.5/VCC 44 in.");
     expect(r.legacy.map((f) => f.id)).toEqual([deep[0]!.id]);
     expect(r.legacy[0]!.message).toContain("IBC 1010.1.6 (legacy preset) 44 in.");
+  });
+
+  it("the IBC 1010.1.5 exception for R-3, U and in-unit R-2 doors stops the landing at 36 in. and names the exception", async () => {
+    const r = await run();
+    // The sink 40 in. out is past a 36 in. landing, as under the IRC preset.
+    expect(on(r.exception, r.ids.deep!)).toHaveLength(0);
+    expect(r.exception.map((f) => f.id).sort()).toEqual(r.found.filter((f) => RULES.includes(f.rule)).map((f) => f.id).sort());
+    expect(r.exception.length).toBeGreaterThan(0);
+    for (const f of r.exception) expect(f.message).toContain("2021 IBC 1010.1.5 Exc. (R-3, U, R-2 unit)/VCC 36 in.");
   });
 
   it("checks.doorClearance runs the rule alone, with its code basis and a depth of the project's own", async () => {

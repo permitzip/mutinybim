@@ -261,7 +261,7 @@ Pipe, duct, part or floor-standing component in a door's leaf swing or landing (
 
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
-| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors) or 2021 IBC 1010.1.5 / VCC (44 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.5 Exception`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors), 2021 IBC 1010.1.5 / VCC (44 in.), or its exception for Groups R-3 and U and within individual R-2 units (36 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
 | `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
 | `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
 
@@ -271,7 +271,7 @@ Pipe, duct, part or floor-standing component in an exterior door's landing (IRC 
 
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
-| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors) or 2021 IBC 1010.1.5 / VCC (44 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.5 Exception`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors), 2021 IBC 1010.1.5 / VCC (44 in.), or its exception for Groups R-3 and U and within individual R-2 units (36 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
 | `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
 | `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
 

@@ -2972,8 +2972,8 @@ export interface ClashCheckSpec {
 }
 /** checks.doorClearance: the landing's code basis and size, and which doors' findings to return. */
 export interface DoorClearanceSpec {
-  /** "IRC R311.3" (36 in. landing, exterior doors; default) or "IBC 1010.1.5" (44 in. under the 2021 code). Legacy "IBC 1010.1.6" also uses 44 in. */
-  readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.6";
+  /** "IRC R311.3" (36 in. landing, exterior doors; default) or "IBC 1010.1.5" (44 in. under the 2021 code). "IBC 1010.1.5 Exception" (36 in.) is its exception for Groups R-3 and U and within individual R-2 units. Legacy "IBC 1010.1.6" also uses 44 in. */
+  readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.5 Exception" | "IBC 1010.1.6";
   /** The project's own landing depth from the wall face, over the code basis's. */
   readonly landingDepth?: Measure;
   /** How far the landing reaches past each jamb (default 3 in.). */

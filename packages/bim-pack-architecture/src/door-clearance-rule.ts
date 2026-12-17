@@ -7,7 +7,8 @@
  *    door's hinge side and swing aren't in the link.
  * 2. The landing on each side of the doorway: the door's width plus an allowance at each jamb, as deep as the code
  *    basis asks from the wall face (36 in. for an exterior door under IRC R311.3 / VRC, 44 in. under IBC 1010.1.5
- *    / VCC), or a depth a firm or project sets. Both sides are checked for every door.
+ *    / VCC, 36 in. under its exception for Groups R-3 and U and within individual R-2 units), or a depth a firm or
+ *    project sets. Both sides are checked for every door.
  *
  * The landing screen stops at the lower of the door head or 80 in. The leaf sweep extends to the head.
  * The shallow-projection heuristic cannot establish wall attachment or code compliance. A
@@ -35,8 +36,11 @@ export const DOOR_CLEARANCE_RULES: readonly string[] = [DOOR_CLEARANCE_RULE, EXT
 /** The code bases a firm or project can pick, and the landing depth each asks for in the direction of travel (in.). */
 export const DOOR_LANDING_BASES = {
   "IRC R311.3": { depthIn: 36, cite: "IRC R311.3/VRC" },
-  // 2021 VCC, 13VAC5-63-245 K. The Group R-3, U and individual R-2 unit exception needs project review.
+  // 2021 IBC 1010.1.5 Landings at doors, as the VCC (2021 IBC as amended) adopts it: at least 44 in. in the direction of travel.
   "IBC 1010.1.5": { depthIn: 44, cite: "2021 IBC 1010.1.5/VCC" },
+  // Its exception: in Groups R-3 and U, and within individual units of Group R-2, the landing length need not exceed 36 in.
+  // The project picks it for those occupancies; the rule can't tell occupancy or whether a door is inside a unit.
+  "IBC 1010.1.5 Exception": { depthIn: 36, cite: "2021 IBC 1010.1.5 Exc. (R-3, U, R-2 unit)/VCC" },
   // Keep saved settings and scripts using the earlier section number at their selected depth.
   "IBC 1010.1.6": { depthIn: 44, cite: "IBC 1010.1.6 (legacy preset)" },
 } as const;
@@ -314,13 +318,13 @@ function outlinesBetween(body: BodyRecord, zLo: number, zHi: number): Vec2[][] {
 }
 
 /** The element as a person reads it: a component by its type name (lint's name for one is its id), else lint's name. */
-function describe(ctx: RuleContext, el: BimElement): string {
+function describe(ctx: RuleContext, el: BimElement, max = 36): string {
   const name = (el.kind === "component" ? el.typeName.trim() || el.category : ctx.name(el.id).trim()) || el.kind;
-  return JSON.stringify(name.length > 36 ? `${name.slice(0, 35)}…` : name);
+  return JSON.stringify(name.length > max ? `${name.slice(0, max - 1)}…` : name);
 }
 
 const PARAMS: NonNullable<RuleDef["params"]> = {
-  code_basis: { type: "string", default: DEFAULT_BASIS, options: Object.keys(DOOR_LANDING_BASES), description: "Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors) or 2021 IBC 1010.1.5 / VCC (44 in.). IBC 1010.1.6 is a legacy 44 in. preset." },
+  code_basis: { type: "string", default: DEFAULT_BASIS, options: Object.keys(DOOR_LANDING_BASES), description: "Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors), 2021 IBC 1010.1.5 / VCC (44 in.), or its exception for Groups R-3 and U and within individual R-2 units (36 in.). IBC 1010.1.6 is a legacy 44 in. preset." },
   landing_depth_in: { type: "number", default: 0, unit: "in", min: 0, max: 120, description: "Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth." },
   width_allowance_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "How far the landing extends past each jamb beyond the door's width." },
 };
@@ -409,15 +413,23 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
   return out;
 }
 
+const MESSAGE_MAX = 160;
+
 function emitHit(ctx: RuleContext, el: BimElement, rule: string, { d, cite, where }: DoorHit): void {
-  const message = `${d.label}${d.exterior ? " (exterior)" : ""}: ${describe(ctx, el)} is in its ${where} below the head (clear floor: ${cite})`;
+  const head = `${d.label}${d.exterior ? " (exterior)" : ""}: `;
+  const tail = ` is in its ${where} below the head (clear floor: ${cite})`;
+  // Shorten the element's name, not the citation, so the code basis survives the message limit.
+  let room = 36;
+  let name = describe(ctx, el, room);
+  while (room > 12 && head.length + name.length + tail.length > MESSAGE_MAX) name = describe(ctx, el, --room);
+  const message = `${head}${name}${tail}`;
   ctx.emit({
     rule,
     severity: rule === EXTERIOR_DOOR_LANDING_RULE ? "error" : "warning",
     elementIds: d.doorId ? [d.doorId, el.id] : [el.id],
     ...(d.linked ? { linked: [d.linked] } : {}),
     at: { level: d.level ?? ctx.levelNameOf(el), x_ft: feet(d.centre.x, 5), y_ft: feet(d.centre.y, 5), z_ft: feet(d.baseMm, 5) },
-    message: clip(message),
+    message: clip(message, MESSAGE_MAX),
     fix: { tool: "ctx.edit", hint: "Move it out of the door's swing and landing, or above the door head." },
   });
 }
