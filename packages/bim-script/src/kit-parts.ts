@@ -330,15 +330,24 @@ export interface ConnectorOnFace {
   readonly openAsDesigned?: boolean;
   /** How the opening joins the next piece: an end type an add-on declares (`<pack>.<name>`). */
   readonly endType?: string;
-  /** Electrical: voltage and poles of the supply or circuit. */
-  readonly voltage?: number;
+  /** Local width direction for a rectangular port. Must be perpendicular to its facing. */
+  readonly widthAxis?: readonly [number, number, number];
+  /** Outdoor air intake protection and connector-specific registered values. */
+  readonly intake?: PartConnector["intake"];
+  readonly values?: PartConnector["values"];
+  /** Electrical demand inputs. Voltage and motor horsepower may follow a parameter. */
+  readonly voltage?: Dim;
   readonly poles?: 1 | 2 | 3;
+  readonly loadClass?: string;
+  readonly continuous?: boolean;
+  readonly motorHp?: Dim;
 }
 
 /** Connector placement spec at an exact local point on the part. */
 export type ConnectorAtSpec = Omit<ConnectorOnFace, "offset"> & {
   readonly at: readonly [Length, Length, Length];
-  readonly facing: Face;
+  /** A named face or any nonzero outward vector in local XYZ coordinates. */
+  readonly facing: Face | readonly [number, number, number];
 };
 
 /** Common options of every body operation. */
@@ -383,6 +392,40 @@ const WIDTH_AXIS: Readonly<Record<Face, readonly [number, number, number]>> = {
   left: [1, 0, 0],
   right: [1, 0, 0],
 };
+
+type ConnectorAxis = readonly [number, number, number];
+
+function unitAxis(vector: ConnectorAxis, field: string): ConnectorAxis {
+  if (!Array.isArray(vector) || vector.length !== 3 || !vector.every(Number.isFinite)) {
+    throw new PartBuildError(`${field} needs three finite XYZ components.`);
+  }
+  const [x, y, z] = vector;
+  const length = Math.hypot(x, y, z);
+  if (!(length > 0 && Number.isFinite(length))) throw new PartBuildError(`${field} needs a nonzero direction.`);
+  return [x / length, y / length, z / length];
+}
+
+/** Match the usual face conventions and keep oblique openings level unless
+ * a width direction explicitly sets the roll. */
+function portFrame(facing: ConnectorAtSpec["facing"], c: Omit<ConnectorOnFace, "offset">) {
+  if (typeof facing === "string" && !FACES.includes(facing)) {
+    throw new PartBuildError(`Connector ${c.id} needs a face (${FACES.join(", ")}) or an outward XYZ vector.`);
+  }
+  const direction = typeof facing === "string" ? NORMALS[facing] : unitAxis(facing, `Connector ${c.id} facing`);
+  const [x, y, z] = direction;
+  if (c.widthAxis !== undefined) {
+    if (c.shape !== "rect") throw new PartBuildError(`Connector ${c.id} needs a rectangular opening to set widthAxis.`);
+    const width = unitAxis(c.widthAxis, `Connector ${c.id} widthAxis`);
+    if (Math.abs(x * width[0] + y * width[1] + z * width[2]) > 1e-6) {
+      throw new PartBuildError(`Connector ${c.id} widthAxis must be perpendicular to its facing.`);
+    }
+    return { direction, width };
+  }
+  const width = typeof facing === "string" ? WIDTH_AXIS[facing]
+    : x === 0 && y === 0 ? WIDTH_AXIS.top
+    : unitAxis([-y, x, 0], `Connector ${c.id} widthAxis`);
+  return { direction, width };
+}
 
 interface SketchDraft {
   readonly id: string;
@@ -618,7 +661,7 @@ const PART_CLEARANCE_OPTIONS = knownOptionKeys<{
   fromFloor: true,
 });
 
-const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({
+const CONNECTOR_OPTIONS = {
   id: true,
   label: true,
   domain: true,
@@ -627,35 +670,23 @@ const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({
   width: true,
   height: true,
   diameter: true,
-  offset: true,
   flow: true,
   flowDirection: true,
   role: true,
   openAsDesigned: true,
   endType: true,
+  widthAxis: true,
+  intake: true,
+  values: true,
   voltage: true,
   poles: true,
-});
+  loadClass: true,
+  continuous: true,
+  motorHp: true,
+} as const;
 
-const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({
-  id: true,
-  label: true,
-  domain: true,
-  systemKind: true,
-  shape: true,
-  width: true,
-  height: true,
-  diameter: true,
-  at: true,
-  facing: true,
-  flow: true,
-  flowDirection: true,
-  role: true,
-  openAsDesigned: true,
-  endType: true,
-  voltage: true,
-  poles: true,
-});
+const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({ ...CONNECTOR_OPTIONS, offset: true });
+const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({ ...CONNECTOR_OPTIONS, at: true, facing: true });
 
 export class PartBuilder {
   private readonly typeParams: ParamDef[] = [];
@@ -1306,22 +1337,23 @@ export class PartBuilder {
       : face === "back" ? [sum(env.x, scaled(env.length, -0.5)), sum(env.y, u), sum(midZ, v)]
       : face === "left" ? [sum(env.x, u), sum(env.y, scaled(env.width, 0.5)), sum(midZ, v)]
       : [sum(env.x, u), sum(env.y, scaled(env.width, -0.5)), sum(midZ, v)];
-    this.addConnector(c, position, NORMALS[face], WIDTH_AXIS[face]);
+    this.addConnector(c, position, face);
     return this;
   }
 
   /**
    * A connector at an exact point of the part (its local frame: x to the front,
-   * y to the left, z up), facing out of `facing`. Accepts `role`
+   * y to the left, z up). Set `facing` to a face or outward XYZ vector. Accepts `role`
    * (`"source" | "load" | "passthrough"`) and `openAsDesigned`.
    */
   connectorAt(c: ConnectorAtSpec): this {
     assertKnownOptions(c, PART_CONNECTOR_AT_OPTIONS, "PartBuilder.connectorAt");
-    this.addConnector(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], NORMALS[c.facing], WIDTH_AXIS[c.facing]);
+    this.addConnector(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], c.facing);
     return this;
   }
 
-  private readonly addConnector = (c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], normal: readonly [number, number, number], widthAxis: readonly [number, number, number]): void => {
+  private readonly addConnector = (c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], facing: ConnectorAtSpec["facing"]): void => {
+    const { direction: normal, width: widthAxis } = portFrame(facing, c);
     const sized = (l: Length | undefined, what: string) => (l === undefined ? undefined : mm(l, `${c.label} ${what}`));
     const width = sized(c.width, "width");
     const height = sized(c.height, "height");
@@ -1340,6 +1372,11 @@ export class PartBuilder {
       ...(c.flow !== undefined ? { flow: c.flow } : {}),
       ...(c.voltage !== undefined ? { voltage: c.voltage } : {}),
       ...(c.poles !== undefined ? { poles: c.poles } : {}),
+      ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
+      ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
+      ...(c.motorHp !== undefined ? { motorHp: c.motorHp } : {}),
+      ...(c.intake !== undefined ? { intake: c.intake } : {}),
+      ...(c.values !== undefined ? { values: c.values } : {}),
       ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
       ...(c.role ? { role: c.role } : {}),
       ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),

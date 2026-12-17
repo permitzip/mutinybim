@@ -5248,6 +5248,50 @@ export default defineScript({
 });
 ```
 
+## Angled air and power connectors
+
+Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.
+
+Run it: `npm run example -- angled-connectors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/angled-connectors.ts`](../../packages/bim-script/examples/angled-connectors.ts).
+
+```ts
+/** Synthetic equipment to demonstrate connector frames and load parameters. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const typeId = "example.angled-connectors";
+    if (ctx.model.find(typeId)) throw new Error("Choose a fresh type ID before running this example again.");
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const body = parts.part("Radial air unit", { category: "mechanical_equipment", type: "Frame demonstration" });
+    const diameter = body.param("shell_diameter", { label: "Shell diameter", value: units.mm(600) });
+    const voltage = body.param("voltage", { label: "Supply voltage", value: 208 });
+    const hp = body.param("motor_hp", { label: "Motor horsepower", value: 2 });
+    body.cylinder({ diameter, length: units.mm(900), axis: "z" });
+    // At the 3:4 radial direction, X and Y are 3/5 and 4/5 of the radius.
+    // The opening stays on the wall as the diameter changes.
+    body.connectorAt({
+      id: "supply", label: "Supply air", domain: "duct", systemKind: "supply_air",
+      at: [{ param: "shell_diameter", scale: 0.3 }, { param: "shell_diameter", scale: 0.4 }, units.mm(600)],
+      facing: [3, 4, 0], widthAxis: [-4, 3, 0], shape: "rect", width: units.mm(120), height: units.mm(80),
+      flowDirection: "out", role: "source", endType: "mechanical.flanged",
+    });
+    body.connector("top", {
+      id: "power", label: "Fan motor", domain: "electrical", systemKind: "power", shape: "none",
+      voltage, poles: 3, loadClass: "motor", continuous: true, motorHp: hp, flowDirection: "in", role: "load",
+    });
+    const definition = body.build();
+    ctx.note({ publicNote: "Added a synthetic part demonstrating a radial port and a motor connection." });
+    ctx.edit({ type: "save_part_types", label: "Create radial air unit", types: [{ typeId, definition }] });
+    equipment.place(ctx, { level, type: typeId, at: { x: units.mm(1200), y: units.mm(1200) }, mark: "DEMO-1" });
+    ctx.report("Connector frames and electrical inputs", definition.connectors);
+  },
+});
+```
+
 ## Native equipment interface
 
 Places mounted equipment on two synthetic levels. Compares the same facing ports before and after a native join, reports a different opening as incompatible, and leaves a missing route unresolved.
@@ -5279,12 +5323,9 @@ export default defineScript({
       fixture.box({ length: mm(40), width: mm(60), height: mm(80) });
       const common = { id: "mate", label: "Fixture opening", domain: "duct", systemKind: "supply_air", facing: "bottom",
         at: [mm(20), mm(30), mm(40)] } as const;
-      if (rectangular) fixture.connectorAt({ ...common, at: [...common.at], shape: "rect", width: mm(100), height: mm(50) });
+      if (rectangular) fixture.connectorAt({ ...common, at: [...common.at], shape: "rect", width: mm(100), height: mm(50), widthAxis: [1, 0, 0] });
       else fixture.connectorAt({ ...common, at: [...common.at], shape: "round", diameter: mm(100) });
-      const definition = fixture.build();
-      return { typeId, definition: rectangular ? {
-        ...definition, connectors: definition.connectors.map((c) => ({ ...c, widthAxis: [1, 0, 0] as [number, number, number] })),
-      } : definition };
+      return { typeId, definition: fixture.build() };
     };
     ctx.edit({ type: "save_part_types", label: "Distinct synthetic mounted connector profiles",
       types: [type("b04.adapter", true), type("b04.round", false)] });
