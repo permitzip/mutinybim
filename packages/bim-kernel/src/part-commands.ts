@@ -1246,7 +1246,7 @@ function touchedBy(cs: Changeset): ElementId[] {
  * (undo, undo walks back in order); a redo (an undo of an undo) stands again.
  * An undo of `revision` itself or of anything before it is never cancelled.
  */
-function standingSince(history: readonly Changeset[], revision: number): Changeset[] {
+function standingSince(history: readonly Changeset[], revision: number): { standing: Changeset[]; cancelled: Set<number> } {
   const later = history.filter((cs) => cs.revision > revision).sort((a, b) => b.revision - a.revision);
   const cancelled = new Set<number>();
   const standing: Changeset[] = [];
@@ -1258,7 +1258,12 @@ function standingSince(history: readonly Changeset[], revision: number): Changes
     }
     standing.push(cs);
   }
-  return standing;
+  return { standing, cancelled };
+}
+
+/** Revisions canceled by a standing undo. Undoing an undo reinstates the original revision. */
+export function undoneRevisions(history: readonly Changeset[]): ReadonlySet<number> {
+  return standingSince(history, 0).cancelled;
 }
 
 function changedSettingsKeys(change: Changeset): string[] {
@@ -1290,7 +1295,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   if (!before) refuse("undo_refused", `Revision ${target.revision} was saved before undo was available, so it can't be undone`);
   const affected = new Set(Object.keys(before));
   const settingsKeys = new Set(changedSettingsKeys(target));
-  for (const cs of standingSince(history, target.revision)) {
+  for (const cs of standingSince(history, target.revision).standing) {
     if (settingsKeys.size > 0 && changedSettingsKeys(cs).some((key) => settingsKeys.has(key))) {
       refuse("undo_refused", `Model settings changed again in revision ${cs.revision}; undo that change first`);
     }

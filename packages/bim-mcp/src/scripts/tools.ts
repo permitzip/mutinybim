@@ -3953,7 +3953,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       const baseRead = discardStep ? (typeof session.branchBase === "function" ? await session.branchBase(discardStep.ids) : { ok: false as const, reason: DISCARD_ON_MAIN }) : null;
       if (baseRead && !baseRead.ok) return { refuse: baseRead.reason } as const;
       const branchBase = baseRead?.ok ? baseRead.base : undefined;
-      const outputSlice = { ...sliceModel(head, {}, [], features), ...(undo ? { undo } : {}) };
+      const outputSlice = sliceModel(head, {}, [], features, {}, undo ? { undo } : {});
       const check = withModelStatePacks(head, () => checkScriptOutput(head, output, { features, ...(undo ? { slice: outputSlice } : {}), ...(branchBase ? { branchBase } : {}) }));
       const change = withModelStatePacks(head, () => editsChange(head, output, outputSlice, branchBase));
       if (head.revision > args.base_revision) {

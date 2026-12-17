@@ -8,7 +8,7 @@
  */
 import { DEFAULT_SETTINGS, commandSchema, planCommit, type Changeset, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { UNDO_ALONE, defineScript, parseScriptOutput, runScript, sliceModel, type ScriptUndoHistory } from "../src/index";
+import { UNDO_ALONE, branches, defineScript, parseScriptOutput, runScript, sliceModel, type ScriptUndoHistory } from "../src/index";
 
 const agent = { id: "agent:pat:run-1", name: "Agent", kind: "agent" as const };
 const pat = { id: "pat", name: "Pat", kind: "human" as const };
@@ -68,6 +68,25 @@ describe("script undo of your own saved revision (#1335)", () => {
     expect(landed.model.elements["lvl-pat"]).toMatchObject({ id: "lvl-pat", kind: "level", name: "Pat's level" });
   });
 
+  it("reinstates the original revision after undoing an undo", async () => {
+    const { head, history } = story();
+    const undo = commit(head, agent, { type: "undo", revision: 2 }, history);
+    const afterUndo = [...history, undo.changeset];
+    const redo = commit(undo.model, agent, { type: "undo", revision: undo.changeset.revision }, afterUndo);
+    const def = defineScript({
+      kind: "layout",
+      reads: { undo: true },
+      parameters: {},
+      run(ctx) {
+        ctx.report("undone", branches.ownRevisions(ctx).filter((r) => r.undone).map((r) => r.revision));
+      },
+    });
+    const first = await run(def, undo.model, { actorId: agent.id, history: afterUndo });
+    expect(first.report?.[0]?.value).toEqual([2]);
+    const second = await run(def, redo.model, { actorId: agent.id, history: [...afterUndo, redo.changeset] });
+    expect(second.report?.[0]?.value).toEqual([undo.changeset.revision]);
+  });
+
   it("the slice holds every element the read history touched, so the undo sees what stands now", () => {
     const { head, history } = story();
     const slice = sliceModel(head, { undo: 3 }, [], [], {}, { undo: { actorId: agent.id, history: history.filter((cs) => cs.revision >= 3) } });
@@ -122,10 +141,28 @@ describe("script undo of your own saved revision (#1335)", () => {
     const showcase = createShowcaseDemoModel("undo-1335-notes");
     const noted = Object.values(showcase.elements).find((el) => JSON.stringify(el).includes("privateNote"));
     if (!noted) throw new Error("Showcase has no record with an internal note");
-    const withNote: Changeset = { ...history[0]!, elements: [noted], before: { [noted.id]: noted } };
+    const withNote: Changeset = {
+      ...history[0]!,
+      elements: [noted],
+      before: { [noted.id]: noted },
+      privateNoteOrigin: { accountId: "authority-only", ids: [noted.id] },
+      command: commandSchema.parse({
+        type: "batch_edits",
+        label: "Update requirement",
+        commands: [{ type: "set_requirement_state", requirementId: "demo", status: "verified", by: "Pat", privateNote: "internal command details" }],
+      }),
+      authored: [{
+        elementId: noted.id,
+        field: "record",
+        value: JSON.stringify({ publicNote: "public basis", privateNotes: [{ partyId: "firm", text: "internal record details" }] }),
+      }],
+    };
     const stripped = sliceModel(head, { undo: 1 }, [], [], {}, { undo: { actorId: agent.id, history: [withNote] } });
-    expect(JSON.stringify(stripped.undo)).not.toMatch(/privateNote/);
+    expect(JSON.stringify(stripped.undo)).not.toMatch(/privateNote|internal command details|internal record details|authority-only/);
+    expect(JSON.stringify(stripped.undo)).toContain("public basis");
     const allowed = sliceModel(head, { undo: 1 }, [], [], {}, { includePrivateNotes: true, undo: { actorId: agent.id, history: [withNote] } });
-    expect(JSON.stringify(allowed.undo)).toMatch(/privateNote/);
+    expect(JSON.stringify(allowed.undo)).toContain("internal command details");
+    expect(JSON.stringify(allowed.undo)).toContain("internal record details");
+    expect(JSON.stringify(allowed.undo)).not.toMatch(/privateNoteOrigin|authority-only/);
   });
 });

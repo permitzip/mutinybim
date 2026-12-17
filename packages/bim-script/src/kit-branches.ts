@@ -1,6 +1,6 @@
 import type { ScriptContext } from "./context";
 import type { ScriptBranchRebaseResolution } from "./output";
-import type { Changeset } from "@permitzip/bim-kernel";
+import { undoneRevisions } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, recordBranchAction, workingSlice } from "./working";
 
@@ -361,14 +361,4 @@ function undoRead(ctx: ScriptContext, helper: string): Extract<ScriptUndoHistory
   const read = slice.undo ?? { actorId: "", history: [] };
   if ("refused" in read) throw new ScriptBuildError(`${helper}: ${read.refused}`);
   return read;
-}
-
-/** Revisions a standing undo has taken back (an undo of an undo is a redo: its target stands again). */
-function undoneRevisions(history: readonly Changeset[]): Set<number> {
-  const undone = new Set<number>();
-  for (const cs of [...history].sort((a, b) => b.revision - a.revision)) {
-    if (cs.command.type !== "undo" || undone.has(cs.revision)) continue;
-    undone.add(cs.command.revision);
-  }
-  return undone;
 }
