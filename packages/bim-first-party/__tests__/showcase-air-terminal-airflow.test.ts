@@ -48,8 +48,9 @@ describe("Showcase M-401 air terminal design airflow (#1245)", () => {
   });
 
   it("prints the building systems on M-202 without the standalone M-401 grilles", () => {
-    // Hiding the M-401 exhaust system takes its grilles with it, so M-202's HVAC System Schematic keeps its size.
-    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-m202", { projectName: "Showcase" }));
+    const scene = buildSheetSceneFor(model, "sheet-m202", { projectName: "Showcase" });
+    // Diagram labels are nested in the detail views on the printed sheet.
+    const svg = sceneToSvg(scene);
     for (const mark of ["RTU-1", "CH-1"]) expect(svg).toContain(`>${mark}<`);
     for (const id of AIRFLOW_GRILLES) {
       const grille = model.elements[id];
