@@ -99,6 +99,16 @@ describe("checks with ids: near them, or involving them", () => {
     expect(report<string[][]>(out, "clashes")).toEqual(elementsOf(involving));
   });
 
+  it("counts unique ids and reports unknown names even if they exist on Object.prototype", async () => {
+    const out = await run((ctx) => {
+      const duct = draw(ctx)["duct-1"]!;
+      ctx.report("summary", checks.clashReport(ctx, { ids: [duct, duct, "toString"], involving: true, types: [...TYPES], detail: "summary" }));
+    });
+    expect(report<ClashReport>(out, "summary")).toMatchObject({
+      total: 1, shown: 0, ids: { match: "involving", given: 2, notFound: ["toString"] },
+    });
+  });
+
   it("an id the model doesn't have narrows nothing and is named", async () => {
     const out = await run((ctx) => {
       const seg = draw(ctx);
@@ -155,4 +165,3 @@ describe("checks.clashReport findings: how many and under which key", () => {
     expect(report(out, "r")).toEqual({ total: 120, shown: 50 });
   });
 });
-

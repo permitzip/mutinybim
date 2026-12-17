@@ -390,10 +390,12 @@ export function evaluateClashes(
   const rules = allowedRules(options.types);
   const idSet = ids?.length ? new Set(ids) : null;
   const touched = scope === "touched" ? idSet : null;
+  const involving = options.involving && options.ids?.length ? idSet : null;
   const affected = new Map<string, Set<string>>();
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
-  if (partial || touched) {
+  // An exact match on a complete model needs no second scan for dependent readers.
+  if (partial || (touched && !involving)) {
     for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
@@ -437,7 +439,7 @@ export function evaluateClashes(
   });
 
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
-  const previous = touched && input && (!rules || rules.has(STAIR_ARRIVAL_RULE))
+  const previous = !involving && touched && input && (!rules || rules.has(STAIR_ARRIVAL_RULE))
     ? previousArrivalReaders(model, input.elements, touched) : undefined;
   let wantedLevel: string | null = null;
   if (options.level) {
@@ -451,6 +453,8 @@ export function evaluateClashes(
     if (rules && !rules.has(f.rule)) return false;
     if (SEVERITY_RANK[f.severity] > minRank) return false;
     if (wantedLevel !== null && !findingOnLevel(f, model, wantedLevel)) return false;
+    // A touched dependency can trigger a recheck without being named in its finding.
+    if (involving) return f.elementIds.some(id => involving.has(id));
     if (touched && !f.elementIds.some(id => touched.has(id) || affected.get(f.rule)?.has(id))) {
       return f.rule === STAIR_ARRIVAL_RULE && !!previous && f.elementIds.some(id => previous.has(id));
     }
@@ -458,7 +462,6 @@ export function evaluateClashes(
     // filter on an unrelated slab should not return these distant arrivals.
     if (!touched && idSet && f.rule === STAIR_ARRIVAL_RULE
         && !f.elementIds.some(id => idSet.has(id)) && !f.dependencyIds?.some(id => idSet.has(id))) return false;
-    if (!touched && idSet && options.involving && !f.elementIds.some(id => idSet.has(id))) return false;
     return true;
   });
 }
@@ -524,7 +527,7 @@ export function evaluateClashReport(
     : undefined;
   const turnedOff = clashRulesTurnedOff(model, options);
   const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
-  const notFound = givenIds?.filter((id) => !model.elements[id]) ?? [];
+  const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     scope, detail, total: all.length,
