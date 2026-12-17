@@ -16,6 +16,7 @@ import {
 import { lineageChain, lineageLookup, lineageModelId } from "@permitzip/bim-kernel/lineages";
 import { answerCoverage, COVERAGE_WORDS, CoverageRefusal } from "./coverage";
 import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessage } from "./protocol";
+import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
 import { BranchRefusal, type BranchRegistry } from "./registry";
 import { createChildLineage } from "../lineages/registry";
@@ -209,6 +210,8 @@ export class BranchService {
         if (visible && visible(at) < at) throw new BranchRefusal(HISTORY_EDIT_PENDING);
         return { type: "state_at_result", requestId, revision: at, elements: await history.elementsAt(at, msg.ids) };
       }
+      case "undo_history":
+        return answerUndoHistory(requestId, msg.revision, this.opts.history, this.branch, visibleRevision, msg.recent === true);
       case "changed_between": {
         // Symmetric branch/model endpoint comparison (supports `Main <-> Branch`, `Branch A <-> Branch B`, or `revA <-> revB`).
         if (typeof msg.to === "object" && msg.to !== null) {

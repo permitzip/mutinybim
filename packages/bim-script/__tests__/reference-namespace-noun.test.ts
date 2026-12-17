@@ -20,7 +20,8 @@ describe("search: a namespace's own name finds its functions", () => {
   it("respects short result limits unless the full namespace was explicitly requested", () => {
     expect(names("branch", 3)).toHaveLength(3);
     expect(names("branches", 3)).toHaveLength(3);
-    expect(names("branches.*", 3)).toHaveLength(7);
+    // The whole family: the seven lifecycle functions plus ownRevisions and undo (#1335).
+    expect(names("branches.*", 3)).toHaveLength(9);
   });
 
   it.each([

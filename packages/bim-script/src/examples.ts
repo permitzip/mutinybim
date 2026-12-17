@@ -405,6 +405,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["undo", "delete", "restore", "active group", "active phase", "wall", "showcase"],
   },
   {
+    name: "undo-own-revision",
+    title: "Undo your own saved revision",
+    builds: "On Showcase E-001, save a change (delete the isolated review wall), then undo your own saved revision from a script: the preview restores the wall with its original id and approval lands one undo step. Another person's revision, or one someone changed since, is refused.",
+    fixture: "showcase",
+    topics: ["undo", "undo my change", "revert", "roll back", "take back", "saved revision", "history", "restore", "original ids", "branch", "showcase"],
+  },
+  {
     name: "mechanical-details",
     title: "Mechanical details",
     builds: "Two permit-ready CAD mechanical details (RTU on 14 in insulated roof curb with concentric diffuser dog-leg, and ceiling toilet exhaust fan with 6 in hooded exterior wall cap) using halftone/screened hatches, mechanical 2D components, break lines, CAD dimensions, aligned callout stacks, and automated overlap QA on sheet M-501.",

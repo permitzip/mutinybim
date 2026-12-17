@@ -201,6 +201,8 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.proposeMerge",
       "branches.rebaseFromMain",
       "branches.close",
+      "branches.ownRevisions",
+      "branches.undo",
     ]);
     expect((byNamespace.recipes as { name: string }[]).map((r) => r.name)).toContain("Hosted model branching");
 
