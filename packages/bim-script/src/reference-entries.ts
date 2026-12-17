@@ -9,6 +9,13 @@
  */
 import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 
+/** Whole queries that request a kit namespace. Opt in explicitly because a
+ * namespace name can also be a trade term (for example, "check valve"). */
+export const KIT_NAMESPACE_SEARCH_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["branch", "branches."],
+  ["branches", "branches."],
+]);
+
 export interface KitEntry {
   /** As a script writes it: `routes.along`, `ctx.edit`, `PartBuilder.box`. */
   readonly name: string;
