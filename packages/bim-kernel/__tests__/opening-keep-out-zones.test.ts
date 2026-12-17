@@ -4,22 +4,22 @@ import { PackSet, withPackSet } from "../src/packs";
 import { element, twoLevels } from "./a13a-fixtures";
 
 const ZONES = {
-  "opening.keep_out.headroom_mm": 600,
-  "opening.keep_out.backroom_mm": 2500,
-  "opening.keep_out.sideroom_left_mm": 300,
-  "opening.keep_out.sideroom_right_mm": 450,
-  "opening.keep_out.operator_service_mm": 700,
-  "opening.keep_out.operator_side": "right",
+  "architecture.keep_out_headroom_mm": 600,
+  "architecture.keep_out_backroom_mm": 2500,
+  "architecture.keep_out_sideroom_left_mm": 300,
+  "architecture.keep_out_sideroom_right_mm": 450,
+  "architecture.keep_out_operator_service_mm": 700,
+  "architecture.keep_out_operator_side": "right",
 };
 
 describe("opening keep-out zones", () => {
   it("resolves typed door zones from command-created geometry and preserves the host side", () => {
     withPackSet(PackSet.create([ARCHITECTURE_PACK]), () => {
       const m = twoLevels("opening-zones");
-      m.ok({ type: "create_element_type", typeId: "sectional", name: "Sectional", classId: "ohdoor.sectional", forKinds: ["opening"], values: ZONES });
+      m.ok({ type: "create_element_type", typeId: "sectional", name: "Sectional", classId: "arch.sectional_door", forKinds: ["opening"], values: ZONES });
       m.ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "L2", size: { thicknessMm: 200, heightMm: 4000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 } } });
       m.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", mark: "O-1", hostId: "wall", s: 2500, side: -1, typeId: "sectional", size: { widthMm: 3000, heightMm: 2400 } });
-      m.ok({ type: "set_element_class", elementIds: ["door"], classId: "ohdoor.sectional" });
+      m.ok({ type: "set_element_class", elementIds: ["door"], classId: "arch.sectional_door" });
       const door = element(m.head, "door");
       if (door.kind !== "opening") throw new Error("expected a hosted opening");
 
@@ -46,13 +46,13 @@ describe("opening keep-out zones", () => {
   it("keeps valid zones when one type dimension is missing or invalid", () => {
     withPackSet(PackSet.create([ARCHITECTURE_PACK]), () => {
       const m = twoLevels("partial-opening-zones");
-      m.ok({ type: "create_element_type", typeId: "partial", name: "Partial", classId: "ohdoor.sectional", forKinds: ["opening"], values: {
+      m.ok({ type: "create_element_type", typeId: "partial", name: "Partial", classId: "arch.sectional_door", forKinds: ["opening"], values: {
         ...ZONES,
-        "opening.keep_out.headroom_mm": 0,
+        "architecture.keep_out_headroom_mm": 0,
       } });
       m.ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "L2", size: { thicknessMm: 200, heightMm: 4000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 } } });
       m.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", mark: "O-1", hostId: "wall", s: 2500, side: 1, typeId: "partial", size: { widthMm: 3000, heightMm: 2400 } });
-      m.ok({ type: "set_element_class", elementIds: ["door"], classId: "ohdoor.sectional" });
+      m.ok({ type: "set_element_class", elementIds: ["door"], classId: "arch.sectional_door" });
       const door = element(m.head, "door");
       if (door.kind !== "opening") throw new Error("expected a hosted opening");
       expect(openingKeepOutZones(m.head, door).map((zone) => zone.id)).toEqual(["sideroom-left", "sideroom-right", "operator-service"]);

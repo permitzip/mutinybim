@@ -709,7 +709,7 @@ describe("createShowcaseDemoModel", () => {
     const zones = openingKeepOutZones(model, door);
     const headroom = zones.find((zone) => zone.id === "headroom");
     if (!headroom) throw new Error("A-109 sectional door has no headroom zone");
-    const headroomMm = doorType.values?.["opening.keep_out.headroom_mm"];
+    const headroomMm = doorType.values?.["architecture.keep_out_headroom_mm"];
     if (typeof headroomMm !== "number") throw new Error("A-109 has no headroom dimension");
     const trackTopMm = headroom.bottomMm + Math.max(0, headroomMm - 270);
     const level = model.elements[duct.levelId];

@@ -11,7 +11,7 @@ function positive(value: unknown, fallback: number): number {
 }
 
 function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSolidPart[] | null {
-  if (el.kind !== "opening" || el.openingType !== "door" || el.classId !== "ohdoor.sectional") return null;
+  if (el.kind !== "opening" || el.openingType !== "door" || el.classId !== "arch.sectional_door") return null;
   const host = ctx.elements[el.hostId];
   if (host?.kind !== "wall") return null;
   const line = hostLineOf(host, ctx.elements);
@@ -33,8 +33,8 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
   const z0 = ctx.floorMm + hostBase + sillMm;
   const z1 = ctx.floorMm + hostBase + headMm;
   const wallHalf = Math.max(0, line.widthMm) / 2;
-  const backroom = positive(elementTypeValue(ctx.elements, el, "opening.keep_out.backroom_mm"), 2200);
-  const sectionCount = Math.max(1, Math.min(32, Math.round(positive(elementTypeValue(ctx.elements, el, "ohdoor.section_count"), Math.ceil((headMm - sillMm) / 450)))));
+  const backroom = positive(elementTypeValue(ctx.elements, el, "architecture.keep_out_backroom_mm"), 2200);
+  const sectionCount = Math.max(1, Math.min(32, Math.round(positive(elementTypeValue(ctx.elements, el, "architecture.sectional_section_count"), Math.ceil((headMm - sillMm) / 450)))));
   const point = (along: number, depth: number): Vec2 => ({
     x: line.start.x + u.x * along + n.x * depth,
     y: line.start.y + u.y * along + n.y * depth,
@@ -49,7 +49,7 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
     const high = z0 + (index + 1) * panelHeight - PANEL_GAP_MM / 2;
     if (high > low) panels.push(prism([point(minS, -wallHalf), point(maxS, -wallHalf), point(maxS, wallHalf), point(minS, wallHalf)], low, high));
   }
-  const headroom = positive(elementTypeValue(ctx.elements, el, "opening.keep_out.headroom_mm"), 450);
+  const headroom = positive(elementTypeValue(ctx.elements, el, "architecture.keep_out_headroom_mm"), 450);
   const trackTop = z1 + Math.max(0, headroom - 270);
   const trackBase = trackTop - TRACK_HEIGHT_MM;
   for (const at of [minS - TRACK_WIDTH_MM, maxS]) {
@@ -62,7 +62,7 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
 }
 
 export const SECTIONAL_DOOR_BODY: ClassSolidsRow = {
-  classId: "ohdoor.sectional",
+  classId: "arch.sectional_door",
   label: "Sectional door panels and track envelope",
   solids: sectionalBody,
 };

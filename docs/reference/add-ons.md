@@ -175,8 +175,8 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | --- | --- |
 | Add-on library rows | 5 |
 | Assembly rating kinds | 2 |
-| Bodies by class | 3 |
-| Element classes | 11 |
+| Bodies by class | 4 |
+| Element classes | 12 |
 | Element kinds | 4 |
 | Field providers | 1 |
 | IFC import rules | 2 |

@@ -13,10 +13,10 @@ function garage() {
   m.ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "lvl-1",
     placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 10000, y: 0 } }, size: { thicknessMm: 200, heightMm: 5500 } });
   m.ok({ type: "create_element_type", typeId: "high-lift", name: "Test high lift", forKinds: ["opening"],
-    size: { widthMm: 3000, heightMm: 3400 }, values: { "opening.keep_out.headroom_mm": 900,
-      "opening.keep_out.backroom_mm": 4500, "opening.keep_out.sideroom_left_mm": 300,
-      "opening.keep_out.sideroom_right_mm": 300, "opening.keep_out.operator_service_mm": 700,
-      "opening.keep_out.operator_side": "right" } });
+    size: { widthMm: 3000, heightMm: 3400 }, values: { "architecture.keep_out_headroom_mm": 900,
+      "architecture.keep_out_backroom_mm": 4500, "architecture.keep_out_sideroom_left_mm": 300,
+      "architecture.keep_out_sideroom_right_mm": 300, "architecture.keep_out_operator_service_mm": 700,
+      "architecture.keep_out_operator_side": "right" } });
   m.ok({ type: "create_hosted", kind: "opening", openingType: "door", elementId: "door", hostId: "wall",
     mark: "D1", s: 5000, side: 1, typeId: "high-lift" });
   return m;
@@ -29,7 +29,7 @@ const findings = (m: Model) => engineFor(m.head).check({ config: cfg })
 it("flags a 200 mm high-lift headroom intrusion when the real duct and track solids clear by 70 mm", () =>
   withUpgradePolicy(() => true, () => {
     const m = garage();
-    m.ok({ type: "set_element_class", elementIds: ["door"], classId: "ohdoor.sectional" });
+    m.ok({ type: "set_element_class", elementIds: ["door"], classId: "arch.sectional_door" });
     m.duct("air", SUPPLY, [[2500 / FT, 1500 / FT], [7500 / FT, 1500 / FT]], 4250 / FT, { shape: "rect", width: 400, height: 300 });
     const pieces = (id: string) => elementShape(m.head.elements, m.head.elements[id]!, () => 0)!.pieces();
     const gap = measurePair(pieces("door"), pieces("air-s1"), 100);

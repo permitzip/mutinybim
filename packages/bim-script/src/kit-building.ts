@@ -2000,20 +2000,20 @@ export const building = {
     const sideMm = Math.round(5.5 * 25.4);
     const operatorServiceMm = operator === "jackshaft" ? 450 : null;
     const typeValues = {
-      "ohdoor.track_radius_mm": radiusMm,
-      "ohdoor.lift_type": spec.liftType,
-      ...(spec.liftType === "high_lift" ? { "ohdoor.high_lift_mm": highLiftMm } : {}),
-      "ohdoor.section_count": sectionCount,
-      "ohdoor.operator": operator,
-      "opening.keep_out.headroom_mm": headroomMm,
-      "opening.keep_out.backroom_mm": backroomMm,
-      "opening.keep_out.sideroom_left_mm": sideMm,
-      "opening.keep_out.sideroom_right_mm": sideMm,
-      ...(operatorServiceMm === null ? {} : { "opening.keep_out.operator_service_mm": operatorServiceMm, "opening.keep_out.operator_side": operatorSide }),
+      "architecture.sectional_track_radius_mm": radiusMm,
+      "architecture.sectional_lift_type": spec.liftType,
+      ...(spec.liftType === "high_lift" ? { "architecture.sectional_high_lift_mm": highLiftMm } : {}),
+      "architecture.sectional_section_count": sectionCount,
+      "architecture.sectional_operator": operator,
+      "architecture.keep_out_headroom_mm": headroomMm,
+      "architecture.keep_out_backroom_mm": backroomMm,
+      "architecture.keep_out_sideroom_left_mm": sideMm,
+      "architecture.keep_out_sideroom_right_mm": sideMm,
+      ...(operatorServiceMm === null ? {} : { "architecture.keep_out_operator_service_mm": operatorServiceMm, "architecture.keep_out_operator_side": operatorSide }),
     } as const;
     if (spec.typeId) {
       const existing = ctx.model.get(spec.typeId);
-      if (existing.kind !== "element_type" || existing.classId !== "ohdoor.sectional" || !existing.forKinds?.includes("opening")) {
+      if (existing.kind !== "element_type" || existing.classId !== "arch.sectional_door" || !existing.forKinds?.includes("opening")) {
         throw new Error(`${spec.typeId} must be an existing sectional overhead door type for openings.`);
       }
       const compatibleSize = existing.size?.widthMm === widthMm && existing.size?.heightMm === heightMm;
@@ -2026,7 +2026,7 @@ export const building = {
         type: "create_element_type",
         typeId,
         name: spec.mark ? `Sectional door ${spec.mark}` : "Sectional overhead door",
-        classId: "ohdoor.sectional",
+        classId: "arch.sectional_door",
         forKinds: ["opening"],
         size: { widthMm, heightMm },
         values: typeValues,
@@ -2034,12 +2034,12 @@ export const building = {
     }
     const id = opening(ctx, "door", { ...spec, typeId }, {
       "architecture.door_operation": "ROLLINGUP",
-      "ohdoor.track_radius_mm": radiusMm,
-      "ohdoor.lift_type": spec.liftType,
-      "ohdoor.section_count": sectionCount,
-      "ohdoor.operator": operator,
+      "architecture.sectional_track_radius_mm": radiusMm,
+      "architecture.sectional_lift_type": spec.liftType,
+      "architecture.sectional_section_count": sectionCount,
+      "architecture.sectional_operator": operator,
     }, spec.side ?? 1);
-    ctx.edit({ type: "set_element_class", elementIds: [id], classId: "ohdoor.sectional" });
+    ctx.edit({ type: "set_element_class", elementIds: [id], classId: "arch.sectional_door" });
     return id;
   },
   /** Flip an existing door's hinge/hand (`"hinge"`), swing face (`"swing"`), or both (`"both"`). */

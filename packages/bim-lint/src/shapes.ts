@@ -745,7 +745,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       };
     }
     default:
-      return el.kind.includes(".") ? roofShape(elements, el) : null;
+      // An id such as "toString" reads an Object.prototype member, which has no kind.
+      return typeof el.kind === "string" && el.kind.includes(".") ? roofShape(elements, el) : null;
   }
 }
 

@@ -18,14 +18,14 @@ describe("sectional overhead door body", () => {
     withPackSet(PackSet.create([ARCHITECTURE_PACK]), () => withUpgradePolicy(() => true, () => {
       const model = run([
         { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-        { type: "create_element_type", typeId: "high-lift", name: "Synthetic high lift", classId: "ohdoor.sectional", forKinds: ["opening"], values: {
-          "ohdoor.section_count": 6,
-          "opening.keep_out.headroom_mm": 900,
-          "opening.keep_out.backroom_mm": 2400,
+        { type: "create_element_type", typeId: "high-lift", name: "Synthetic high lift", classId: "arch.sectional_door", forKinds: ["opening"], values: {
+          "architecture.sectional_section_count": 6,
+          "architecture.keep_out_headroom_mm": 900,
+          "architecture.keep_out_backroom_mm": 2400,
         } },
         { type: "create_element", elementId: "wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 12000, y: 0 } } },
         { type: "create_hosted", elementId: "sectional", kind: "opening", openingType: "door", hostId: "wall", mark: "OH-1", s: 3000, side: 1, typeId: "high-lift", size: { widthMm: 3000, heightMm: 2400 } },
-        { type: "set_element_class", elementIds: ["sectional"], classId: "ohdoor.sectional" },
+        { type: "set_element_class", elementIds: ["sectional"], classId: "arch.sectional_door" },
         { type: "create_hosted", elementId: "swing", kind: "opening", openingType: "door", hostId: "wall", mark: "D-1", s: 9000, side: 1, size: { widthMm: 900, heightMm: 2100 } },
       ]);
       const sectional = model.elements.sectional;

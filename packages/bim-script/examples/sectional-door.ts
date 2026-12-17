@@ -3,7 +3,7 @@
  * track. Its insulated envelope clears the track body by 70 mm and intrudes 200 mm into the
  * headroom zone. The clearances are synthetic planning values, not manufacturer data.
  *
- * Run it with `npm run example -- sectional-door-clearance`.
+ * Run it with `npm run example -- sectional-door`.
  */
 import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
 

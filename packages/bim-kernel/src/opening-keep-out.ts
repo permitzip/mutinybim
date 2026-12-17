@@ -6,12 +6,12 @@ import type { ModelState, Opening, Vec2 } from "./types";
 
 /** Fixed keep-out dimensions used by classes that define space around an opening. Values are millimetres. */
 export const OPENING_KEEP_OUT_KEYS = {
-  headroom: "opening.keep_out.headroom_mm",
-  backroom: "opening.keep_out.backroom_mm",
-  sideroomLeft: "opening.keep_out.sideroom_left_mm",
-  sideroomRight: "opening.keep_out.sideroom_right_mm",
-  operatorService: "opening.keep_out.operator_service_mm",
-  operatorSide: "opening.keep_out.operator_side",
+  headroom: "architecture.keep_out_headroom_mm",
+  backroom: "architecture.keep_out_backroom_mm",
+  sideroomLeft: "architecture.keep_out_sideroom_left_mm",
+  sideroomRight: "architecture.keep_out_sideroom_right_mm",
+  operatorService: "architecture.keep_out_operator_service_mm",
+  operatorSide: "architecture.keep_out_operator_side",
 } as const;
 
 /**
