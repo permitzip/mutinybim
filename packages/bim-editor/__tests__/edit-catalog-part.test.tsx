@@ -124,3 +124,49 @@ test('applying a placed part produces a distinct project type and explains the s
   expect(save.mock.calls[0]![0].typeId).not.toBe(entry.id)
   expect(save.mock.calls[0]![0].definition.typeName).toBe('Lobby air outlet')
 })
+
+test('a canvas dimension creates a driver, responds to Command Z after focus is lost, and saves diameter as a linked radius', () => {
+  const { save } = open('builtin:supply-diffuser-24@1', true)
+  fireEvent.click(screen.getByTestId('add-cylinder'))
+  click('Plan')
+  fireEvent.click(screen.getByTestId('dimension-x'))
+  change('Diameter value', '160')
+  change('Link to parameter', '+')
+  change('Parameter name', 'Duct opening')
+  click('Create and link')
+  expect(screen.getByRole('button', {name:'Edit Diameter'})).toHaveTextContent('160 mm')
+  const drawing = jest.fn()
+  window.addEventListener('keydown', drawing)
+  try {
+    fireEvent.keyDown(document.body, { key:'z', metaKey:true })
+    expect(screen.getByRole('button', {name:'Edit Diameter'})).toHaveTextContent('100 mm')
+    fireEvent.keyDown(document.body, { key:'Z', metaKey:true, shiftKey:true })
+    expect(screen.getByRole('button', {name:'Edit Diameter'})).toHaveTextContent('160 mm')
+    expect(drawing).not.toHaveBeenCalled()
+    click('Edit Diameter')
+    const input = screen.getByLabelText('Diameter value')
+    expect(fireEvent.keyDown(input, { key:'z', metaKey:true })).toBe(true)
+    fireEvent.change(input,{ target:{ value:'180' } })
+    click('Apply')
+    click('Save copy')
+    const saved = save.mock.calls[0]![0].definition
+    expect(saved.typeValues.duct_opening).toBe(180)
+    expect(saved.geometry.at(-1)).toMatchObject({ radius:{ param:'duct_opening', scale:0.5 } })
+    expect(resolveGeometry(saved).at(-1)).toMatchObject({ radius:90 })
+  } finally {
+    window.removeEventListener('keydown',drawing)
+  }
+})
+
+test('typing a part name takes one history step and Ctrl Y restores the whole name', () => {
+  open('builtin:supply-diffuser-24@1', true)
+  const input = screen.getByLabelText('Type name') as HTMLInputElement
+  const original = input.value
+  input.focus()
+  for (const name of ['A','AB','ABC']) change('Type name',name)
+  input.blur()
+  fireEvent.keyDown(document.body, { key:'z', ctrlKey:true })
+  expect(input.value).toBe(original)
+  fireEvent.keyDown(document.body, { key:'y', ctrlKey:true })
+  expect(input.value).toBe('ABC')
+})

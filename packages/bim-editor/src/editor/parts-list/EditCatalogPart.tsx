@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
-import { Box, Cylinder, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
+import { Box, Cylinder, PenLine, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
 import {
   CLEARANCE_FACES, CONNECTOR_ROLES, ELECTRICAL_LOAD_CLASSES, allMaterials, connectorEndTypeTable, localBounds, materialOf,
   partTypeDefinitionSchema, partTypeImportReport, partTypeIssues, resolveDim, resolveGeometry, routeServiceChoices,
@@ -9,6 +9,10 @@ import {
 } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import type { CatalogEntry } from '../model-session'
+import { PartSnap } from '../part-editor/PartSnap'
+import { usePartHistory } from '../part-editor/use-part-history'
+import { CatalogSize, SizeButtons } from './CatalogSize'
+import type { Axis } from './catalog-dimensions'
 import { paramKey } from '../part-editor/draft'
 import { newId } from '../views-sheets/types'
 import { PartElevation } from './PartElevation'
@@ -201,6 +205,8 @@ function Solids({ def, update, index, pick }: EditorFields) {
     {s && <>
       <Material name="Solid material" value={s.material ?? ''} change={value => edit({ ...s, material: value || undefined })} />
 
+      <p className="text-muted-foreground">Click a size below the drawing to enter a value or link it to a parameter.</p>
+      <details className="space-y-2 border-t pt-3"><summary className="cursor-pointer font-semibold">Geometry and formulas</summary>
       {s.kind === 'box' && <VectorFields name="Size" value={s.size} def={def} change={size => edit({ ...s, size })} />}
       {s.kind === 'cylinder' && <div className={triple}>
         <Dimension name="Radius" value={s.radius} def={def} change={radius => edit({ ...s, radius })} />
@@ -219,9 +225,9 @@ function Solids({ def, update, index, pick }: EditorFields) {
           </div>)}
         </details>
       </>}
+      </details>
       {s.kind !== 'extrusion' && <details className="space-y-3 border-t pt-3"><summary className="cursor-pointer font-semibold">Exact position</summary>
         <VectorFields name="Center" value={s.center} def={def} change={center => edit({ ...s, center })} /></details>}
-      {dimensionHelp}
     </>}
   </>
 }
@@ -401,9 +407,10 @@ interface Props {
   onPlace?: (entry: CatalogEntry) => void
   placementLabel?: string
   placed?: boolean
+  onOpenSketch?: (def: Definition) => string | null
 }
 
-export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabel, placed }: Props) {
+export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabel, placed, onOpenSketch }: Props) {
   const [initial] = useState<Definition>(() => ({ ...entry.definition, typeName: entry.definition.typeName.slice(0,190) + ' · Copy' }))
   const [drafts,setDrafts] = useState([initial])
   const [step,setStep] = useState(0)
@@ -413,24 +420,30 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   const [port,setPort] = useState(0)
   const [view,setView] = useState<View>('3d')
   const [dragging,setDragging] = useState<string | null>(null)
+  const [dimension, setDimension] = useState<Axis | null>(null)
+  const [snapMm,setSnapMm] = useState(10)
   const [angle,setAngle] = useState(0)
   const [discard,setDiscard] = useState(false)
   const [failure,setFailure] = useState<string | null>(null)
   const check = useMemo(() => inspect(def), [def])
   const solidIndex = Math.max(0, Math.min(solid,def.geometry.length-1))
   const portIndex = Math.max(0, Math.min(port,def.connectors.length-1))
-  const pickPort = (id: string) => { setPort(def.connectors.findIndex(c => c.id === id)); setTab('Ports') }
+  const pickPort = (id: string) => { setDimension(null); setPort(def.connectors.findIndex(c => c.id === id)); setTab('Ports') }
+  const groupEdit = usePartHistory(() => go(Math.max(0,step-1)), () => go(Math.min(drafts.length-1,step+1)), discard)
   function go(next: number) {
+    setDimension(null)
     setFailure(null)
     setDiscard(false)
     setStep(next)
   }
   function update(patch: Partial<Definition>) {
-    const history = drafts.slice(Math.max(0,step-79),step+1)
+    const end = groupEdit() && step ? step : step+1
+    const history = drafts.slice(Math.max(0,end-80),end)
     setDrafts([...history, { ...def, ...patch }])
     go(history.length)
   }
   function select(kind: 'solid' | 'port', index: number) {
+    setDimension(null)
     if (kind === 'solid') { setSolid(index); setTab('Solids') }
     else { setPort(index); setTab('Ports') }
   }
@@ -471,12 +484,9 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col bg-background text-xs" aria-label="Edit catalog part" onKeyDown={e => {
       e.stopPropagation()
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement)) {
-        e.preventDefault()
-        go(Math.max(0, Math.min(drafts.length-1, step + (e.shiftKey ? 1 : -1))))
-      }
       if (e.key === 'Escape') {
-        if (discard) setDiscard(false)
+        if (dimension != null) setDimension(null)
+        else if (discard) setDiscard(false)
         else if (def !== initial) setDiscard(true)
         else onClose()
       }
@@ -484,8 +494,8 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
         <Button variant="ghost" size="sm" aria-label={placed ? 'Back to drawing' : 'Back to library'} onClick={() => def !== initial ? setDiscard(true) : onClose()}><ArrowLeft /><span className="hidden md:inline">{placed ? 'Drawing' : 'Library'}</span></Button>
         <div className="min-w-0 flex-1 truncate border-l pl-3 text-sm font-semibold">{def.typeName}</div>
-        <Button size="icon-sm" variant="ghost" aria-label="Undo edit" disabled={!step} onClick={() => go(step-1)}><Undo2 /></Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Redo edit" disabled={step >= drafts.length-1} onClick={() => go(step+1)}><Redo2 /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Undo edit" title="Undo part edit (⌘Z / Ctrl+Z)" disabled={!step} onClick={() => go(step-1)}><Undo2 /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Redo edit" title="Redo part edit (⇧⌘Z / Ctrl+Shift+Z)" disabled={step >= drafts.length-1} onClick={() => go(step+1)}><Redo2 /></Button>
         <Button className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={!!check.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
         {onPlace && <Button disabled={!!check.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
       </header>
@@ -512,12 +522,16 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
                 <Icon />{label}
               </Button>
             })}
+            {onOpenSketch && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={!!check.error}
+              title="Continue in a new project copy to draw profiles, extrude, cut voids or revolve."
+              onClick={() => setFailure(onOpenSketch(def))}><PenLine />Sketch &amp; cut</Button>}
           </div>
-          <div className="flex shrink-0 items-center gap-2 px-3 pt-3">
+          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 pt-3">
             <div className="flex rounded-lg border bg-background p-0.5 shadow-sm" role="group" aria-label="View part">
               {(Object.keys(views) as View[]).map(key => <Button type="button" variant="ghost" key={key} size="sm" aria-pressed={view === key}
-                className="h-7 px-2 text-xs aria-pressed:bg-(--mutiny-accent-subtle) aria-pressed:font-semibold" onClick={() => setView(key)}>{views[key]}</Button>)}
+                className="h-7 px-2 text-xs aria-pressed:bg-(--mutiny-accent-subtle) aria-pressed:font-semibold" onClick={() => { setDimension(null); setView(key) }}>{views[key]}</Button>)}
             </div>
+            <PartSnap unit="mm" value={snapMm} change={setSnapMm} />
             <span className="ml-auto hidden min-w-0 truncate text-muted-foreground tabular-nums lg:inline">{check.extent}</span>
             {view === '3d' && <div className="flex gap-0.5">
               <Button variant="ghost" size="icon-sm" aria-label="Rotate left" title="Rotate left" onClick={() => setAngle(a => (a & 4) + (a+3)%4)}><RotateCcw /></Button>
@@ -529,21 +543,23 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
             onDragOver={e => { if (dragging) e.preventDefault() }}
             onDrop={e => { if (dragging && !e.defaultPrevented) { e.preventDefault(); add(e.dataTransfer.getData('text/plain').slice(5)) } }}>
             {view === '3d' || !check.extent ? <PartPreview large definition={check.extent ? def : initial} angle={angle}
+              grips={check.extent ? { snapMm, update, onDimension:setDimension } : undefined}
               selectedSolid={tab === 'Solids' ? solidIndex : undefined} onPickSolid={check.extent ? i => select('solid',i) : undefined}
               port={tab === 'Ports' ? def.connectors[portIndex]?.id : undefined} onPickPort={check.extent ? pickPort : undefined}
-              onDropTool={add} className="aspect-[1.5] w-[min(94%,141cqh)]" />
+              onDropTool={add} className="aspect-[1.5] w-[min(90%,132cqh)]" />
               : <PartElevation def={def} view={view} selection={tab === 'Solids' ? { kind: 'solid', index: solidIndex } : tab === 'Ports' ? { kind: 'port', index: portIndex } : null}
-                onSelect={select} onAdd={add} update={update} />}
+                onDimension={setDimension} snapMm={snapMm} onSelect={select} onAdd={add} update={update} />}
+            {dimension != null && tab === 'Solids' && check.extent && <CatalogSize key={solidIndex+'-'+dimension} index={solidIndex} def={def} open={setDimension} update={update} axis={dimension} step={snapMm || 1} />}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 px-3 pb-3 text-center text-muted-foreground">
-            {!check.extent ? 'Showing original until dimensions are valid.' : dragging ? 'Drop ' + dragging.toLowerCase() + ' onto the part.' : view === '3d' ?
-              <>Click a shape or connection to edit it.<Button size="xs" variant="outline" onClick={() => setView('plan')}>Move and resize in plan</Button></> :
-              'Drag a shape or connection to move it. Drag a corner handle to resize.'}
+            {!check.extent ? 'Showing original until dimensions are valid.' : dragging ? 'Drop ' + dragging.toLowerCase() + ' onto the part.' : tab === 'Solids' ?
+              <><SizeButtons index={solidIndex} def={def} open={setDimension} />{view === '3d' && <span>Drag a handle or click a size. Hold Alt to move freely.</span>}</> :
+              view === '3d' ? 'Select a shape to stretch it or link its dimensions.' : 'Select a shape to edit its dimensions. Drag to move.'}
           </div>
         </div>
         <div className="flex min-h-0 flex-col border-t md:border-t-0 md:border-l">
           <nav className="flex shrink-0 justify-between gap-1 overflow-x-auto border-b px-3">
-            {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className="cursor-pointer border-b-2 border-transparent px-1 py-3 font-medium text-muted-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground">{tabLabel[t]}</button>)}
+            {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => { setDimension(null); setTab(t) }} className="cursor-pointer border-b-2 border-transparent px-1 py-3 font-medium text-muted-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground">{tabLabel[t]}</button>)}
           </nav>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" key={tab + ':' + (tab === 'Ports' ? portIndex : tab === 'Solids' ? solidIndex : '')}>
             <datalist id="part-dimension-names">{[...def.typeParams,...def.instanceParams].filter(p => ['length','number','angle'].includes(p.kind)).map(p => <option key={p.name} value={p.name}>{p.label}</option>)}</datalist>
@@ -558,7 +574,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
                 </button>)}
               </div>}
             </>}
-            {tab === 'Solids' && <Solids def={def} update={update} index={solidIndex} pick={setSolid} />}
+            {tab === 'Solids' && <Solids def={def} update={update} index={solidIndex} pick={n => select('solid',n)} />}
             {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={setPort} />}
             {tab === 'Access' && <Access def={def} update={update} />}
           </div>

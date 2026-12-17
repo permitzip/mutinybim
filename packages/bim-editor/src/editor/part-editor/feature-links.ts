@@ -55,7 +55,7 @@ export function featureRows(draft: Draft, selected: string | null): Row[] {
           e.id === entity.id && e.kind === 'circle' ? { ...e, radius: name ? { param: name, scale: 0.5 } : mm / 2 } : e) })) })
     } else if (entity.kind === 'rectangle') {
       if (sketch.constraints.some(c => c.kind !== 'on_plane' && !(c.kind === 'fix' && !entity.corners.includes(c.point)))) return
-      for (const axis of [u, v]) {
+      for (const axis of [u, v] as const) {
         const label = axis === 'x' ? 'Length' : axis === 'y' ? 'Width' : 'Height'
         rectangleRow(model, sketch, entity, points, planes, axis, axis === u ? 'u' : 'v', prefix + label, add)
       }

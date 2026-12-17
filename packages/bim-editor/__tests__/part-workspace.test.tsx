@@ -105,3 +105,29 @@ test('the integrated library keeps a part search while visiting all three origin
   expect(screen.getByLabelText('Search parts')).toHaveValue('Mechanical')
   expect(screen.getByText('Edit a copy')).toBeEnabled()
 })
+
+test('the part owns history after a canvas click moves focus to the document, then releases it on close', () => {
+  const drawing = jest.fn()
+  window.addEventListener('keydown', drawing)
+  try {
+    const editor = render(
+      <TooltipProvider><PartEditorWindow initial={null} canEdit onSave={() => null} onClose={jest.fn()} /></TooltipProvider>,
+    )
+    const name = screen.getByLabelText('Part name')
+    const original = (name as HTMLInputElement).value
+    name.focus()
+    fireEvent.change(name, { target: { value: 'Unit' } })
+    fireEvent.change(name, { target: { value: 'Unit 3' } })
+    name.blur()
+    fireEvent.keyDown(document.body, { metaKey:true, key:'z' })
+    expect(name).toHaveValue(original)
+    fireEvent.keyDown(document.body, { metaKey:true, shiftKey:true, key:'Z' })
+    expect(name).toHaveValue('Unit 3')
+    expect(drawing).not.toHaveBeenCalled()
+    editor.unmount()
+    fireEvent.keyDown(document.body, { metaKey:true, key:'z' })
+    expect(drawing).toHaveBeenCalledTimes(1)
+  } finally {
+    window.removeEventListener('keydown',drawing)
+  }
+})

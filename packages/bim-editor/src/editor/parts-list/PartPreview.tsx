@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Shape, type BufferGeometry } from 'three'
 import { materialOf, partMesh, resolveGeometry, resolveConnectors, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { initPartGeometry } from '../../contracts/bim/part-geometry'
+import { CatalogGrips, type Projection } from './CatalogGrips'
 import { cn } from '../../ui/cn'
 
 type DrawTriangle = (a: number, b: number, c: number) => void
@@ -49,7 +50,7 @@ function triangles(def: PartTypeDefinition, emit: (xyz: ArrayLike<number>, visit
 // Orthographic thumbnails use a small depth buffer so overlapping solids
 // occlude correctly without allocating a WebGL context per result.
 type Point = [number, number, number]
-type Preview = { surface?: (x: number, y: number) => { position: Point; direction: Point } | null; url: string; pick?: Uint8Array; pins: { id: string; x: number; y: number }[] }
+type Preview = { project?: Projection; surface?: (x: number, y: number) => { position: Point; direction: Point } | null; url: string; pick?: Uint8Array; pins: { id: string; x: number; y: number }[] }
 const CACHE = new WeakMap<PartTypeDefinition, Map<number, Preview>>()
 
 function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolean, selected?: number): Preview {
@@ -156,7 +157,11 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
       direction[axis] = Math.sign(normal[axis]!)
       return { position, direction }
     }
-    return { ...result, pick, surface }
+    const project: Projection = ([x,y,z]) => [
+      W/2 + (screenX(x,y) - (left+right)/2)*scale,
+      H/2 + (screenY(x,y,z) - (top+bottom)/2)*scale,
+    ]
+    return { ...result, pick, surface, project }
   }
   const map = cached ?? new Map<number, Preview>()
   map.set(key, result)
@@ -171,12 +176,13 @@ interface Props {
   angle?: number
   port?: string
   selectedSolid?: number
+  grips?: { snapMm: number; update: (patch: Partial<PartTypeDefinition>) => void; onDimension: (axis: 0|1|2) => void }
   onPickSolid?: (index: number) => void
   onPickPort?: (id: string) => void
   onDropTool?: (item: string, position?: Point, direction?: Point) => void
 }
 
-export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, port, large = false, selectedSolid, onPickSolid, onPickPort, onDropTool }: Props) {
+export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, grips, port, large = false, selectedSolid, onPickSolid, onPickPort, onDropTool }: Props) {
   const interactive = !!onPickSolid
   const host = useRef<HTMLSpanElement>(null)
   const [result, setResult] = useState<{ def: PartTypeDefinition; angle: number; view: Preview }>()
@@ -232,6 +238,7 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
           aria-pressed={marker.id === port} onClick={() => onPickPort(marker.id)}
           className="absolute size-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-white bg-slate-600 shadow hover:scale-125 aria-pressed:z-10 aria-pressed:bg-blue-600 aria-pressed:ring-4 aria-pressed:ring-blue-500/40"
           style={{ left: marker.x+'%', top: marker.y+'%' }} />)}
+      {grips && large && view?.project && selectedSolid != null && <CatalogGrips key={selectedSolid+'-'+angle} index={selectedSolid} def={definition} project={view.project} {...grips} />}
       {!onPickPort && pin && <span aria-hidden="true" data-testid="product-port-pin" className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow-[0_0_0_5px_#2563eb55]" style={{ left: pin.x+'%', top: pin.y+'%' }} />}
     </span>
   )

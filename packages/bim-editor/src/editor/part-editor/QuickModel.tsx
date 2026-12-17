@@ -5,9 +5,11 @@ import { Cable, Droplet, Flame, Minus, Plus, Wind, Zap } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { MM_PER_IN, removeConnector, setTypeValue, sizedDefinition, type Draft } from './draft'
-import { services, starterProfile, type QuickService } from './quick-model'
+import { services, starterAxes, starterProfile, type QuickService } from './quick-model'
 
 interface Props {
+  unit?: 'in' | 'mm'
+  changeUnit?: (unit: 'in' | 'mm') => void
   draft: Draft
   edit: (change: (d: Draft) => Draft) => void
   canEdit: boolean
@@ -17,26 +19,29 @@ interface Props {
   hasBody: boolean
 }
 
-export function QuickModel({ draft, edit, canEdit, service, choose, onConnectors, hasBody }: Props) {
+export function QuickModel({ unit: shownUnit, changeUnit, draft, edit, canEdit, service, choose, onConnectors, hasBody }: Props) {
   const [warning, setWarning] = useState('')
-  const [unit, setUnit] = useState<'in' | 'mm'>('in')
+  const [fallbackUnit, setUnit] = useState<'in' | 'mm'>('in')
+  const unit = shownUnit ?? fallbackUnit
   const factor = unit === 'in' ? MM_PER_IN : 1
   const step = unit === 'in' ? 1 : 10
   const profile = starterProfile(draft)
+  const drivers = starterAxes(draft)
+  const diameter = profile === 'cylinder' ? drivers[0] : null
   const sized = sizedDefinition(draft)
   const dimensions = sized.typeParams.filter(p => p.kind === 'length' && !p.formula &&
-    typeof sized.typeValues[p.name] === 'number' && !(profile === 'cylinder' && p.name === 'length'))
+    typeof sized.typeValues[p.name] === 'number' && !(profile === 'cylinder' && !drivers.includes(p.name) && ['length','width','height'].includes(p.name)))
   return <>
     {dimensions.length > 0 && <section className="space-y-2.5">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">Dimensions</h3>
         <div className="flex rounded-md bg-muted p-0.5">
           {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
-            className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => setUnit(u)}>{u}</Button>)}
+            className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => (changeUnit ?? setUnit)(u)}>{u}</Button>)}
         </div>
       </div>
       {dimensions.map(p => {
-        const label = p.name === 'width' && profile === 'cylinder' ? 'Diameter' : p.label
+        const label = p.name === diameter ? p.name === 'width' ? 'Diameter' : 'Ø ' + p.label : p.label
         const mm = Number(sized.typeValues[p.name])
         const shown = +(mm / factor).toFixed(3)
         const valid = (next: number) => Number.isFinite(next) && next >= (p.min ?? -Infinity) && next <= (p.max ?? Infinity)

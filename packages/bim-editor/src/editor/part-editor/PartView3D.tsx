@@ -28,6 +28,7 @@ interface Props {
   selectedFeatureId?: string | null
   unit?: 'in' | 'mm'
   snapMm?: number
+  portLabels?: boolean
   ports: readonly { id: string; label: string; position: readonly [number, number, number] }[]
   placing: string | null
   onPlace: (hit: SurfaceHit) => void
@@ -75,7 +76,7 @@ function pick(ctx: Ctx, e: MouseEvent<HTMLDivElement>): SurfaceHit | null {
 
 export function PartView3D({
   draft, onResize, selectedFeatureId, unit = 'in', snapMm = MM_PER_IN,
-  ports: basePorts, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
+  ports: basePorts, portLabels = true, placing, onPlace, mesh: baseMesh, planes: basePlanes, selectedPlane, visible, fitKey, guides = true,
 }: Props) {
   const [projection, setProjection] = useState<OrbitProjection | null>(null)
   const [pendingResize, setPendingResize] = useState<{
@@ -203,6 +204,7 @@ export function PartView3D({
       const dot = document.createElement('span')
       dot.className = 'size-3 rounded-full border-2 border-background bg-primary shadow'
       const label = document.createElement('span')
+      label.hidden = !portLabels && ports.length > 3
       label.className = 'rounded bg-background/90 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-sm'
       label.textContent = port.label
       el.append(dot, label)
@@ -210,7 +212,7 @@ export function PartView3D({
       return { el, at: toScene(...port.position) }
     })
     ctx.request()
-  }, [ports])
+  }, [ports, portLabels])
 
   // The solid.
   useEffect(() => {

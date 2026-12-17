@@ -38,6 +38,7 @@ interface Props {
   edit?: (next: Draft) => void
   unit?: DisplayUnit
   snapMm?: number
+  portLabels?: boolean
   guides?: boolean
   linework: PartViewLinework | null
   planes: readonly PlaneLine[]
@@ -61,7 +62,7 @@ interface Props {
 const fmt = (n: number) => Math.round(n * 100) / 100
 const FIT: FlatViewState = { zoom: 1, center: null }
 
-export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, unit = 'in', snapMm = MM_PER_IN, guides = true, linework, planes, dims, paramLabels, selectedDim, onDim, sketches, activeSketchId, tool, fitKey, onRectangle, onCircle, onPolyline, onAxis }: Props) {
+export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, unit = 'in', snapMm = MM_PER_IN, portLabels = true, guides = true, linework, planes, dims, paramLabels, selectedDim, onDim, sketches, activeSketchId, tool, fitKey, onRectangle, onCircle, onPolyline, onAxis }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [nav, setNav] = useState<FlatViewState>(FIT)
   const [lastFit, setLastFit] = useState(fitKey)
@@ -83,9 +84,9 @@ export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, un
   const editable = handles.some(h => h.axis === u || h.axis === v || h.radialAxis === u || h.radialAxis === v)
   const targets = useMemo(() => targetsFor(view, planes, resolved), [view, planes, resolved])
   const drawing = !!edit && activeSketchId !== null && tool !== 'select'
-  const showPlanes = guides || !editable || drawing || selectedDim !== null
+  const showPlanes = guides || (!editable && !drawing) || selectedDim !== null
   const shownPlanes = showPlanes ? planes : []
-  const shownDims = showPlanes ? dims : []
+  const shownDims = showPlanes && !drawing ? dims : []
   const [poly, setPoly] = useState<UV[]>([])
   const [hover, setHover] = useState<UV | null>(null)
 
@@ -276,14 +277,14 @@ export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, un
         {shownPlanes.map((p) =>
           p.coordinate === 'u' ? (
             <g key={p.id}>
-              <line data-plane={p.id} x1={X(p.value)} y1={Y(box.minV)} x2={X(p.value)} y2={Y(box.maxV)} className="stroke-primary" strokeWidth={stroke} strokeDasharray={`${8 * stroke} ${4 * stroke}`} opacity={0.6} />
+              <line data-plane={p.id} x1={X(p.value)} y1={Y(box.minV)} x2={X(p.value)} y2={Y(box.maxV)} className="stroke-blue-500" strokeWidth={stroke} strokeDasharray={`${8 * stroke} ${4 * stroke}`} opacity={0.6} />
               <text x={X(p.value) + 4 * stroke} y={Y(box.maxV) + 14 * stroke} fontSize={11 * stroke} className="fill-muted-foreground">
                 {p.name}
               </text>
             </g>
           ) : (
             <g key={p.id}>
-              <line data-plane={p.id} x1={X(box.minU)} y1={Y(p.value)} x2={X(box.maxU)} y2={Y(p.value)} className="stroke-primary" strokeWidth={stroke} strokeDasharray={`${8 * stroke} ${4 * stroke}`} opacity={0.6} />
+              <line data-plane={p.id} x1={X(box.minU)} y1={Y(p.value)} x2={X(box.maxU)} y2={Y(p.value)} className="stroke-blue-500" strokeWidth={stroke} strokeDasharray={`${8 * stroke} ${4 * stroke}`} opacity={0.6} />
               <text textAnchor="end" x={X(box.maxU) - 4 * stroke} y={Y(p.value) - 4 * stroke} fontSize={11 * stroke} className="fill-muted-foreground">
                 {p.name}
               </text>
@@ -298,22 +299,22 @@ export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, un
           const u = left - (36 + 30 * i) * stroke
           return <DimMark key={d.id} dim={d} text={dimText(d)} a={{ u, v: d.from }} b={{ u, v: d.to }} ext={{ coordinate: 'v', base: left }} stroke={stroke} selected={selectedDim === d.id} onPick={onDim} />
         })}
-        {sketches.filter(rs => drawing || !linework || rs.sketch.id === selected || rs.sketch.id === activeSketchId).map((rs) => (
+        {sketches.filter(rs => !linework || rs.sketch.id === selected || rs.sketch.id === activeSketchId).map((rs) => (
           <SketchShapes sized={sized} key={rs.sketch.id} rs={rs} active={rs.sketch.id === activeSketchId} stroke={stroke} />
         ))}
         {linework?.connectors.map((c) => (
           <g key={c.id}>
             <circle cx={X(c.u)} cy={Y(c.v)} r={6 * stroke} className={c.domain === 'duct' ? 'fill-info-500' : c.domain === 'pipe' ? 'fill-success-600' : 'fill-warning-500'} />
-            <text x={X(c.u) + 8 * stroke} y={Y(c.v) - 8 * stroke} fontSize={11 * stroke} className="fill-foreground">
+            {(portLabels || (linework?.connectors.length ?? 0) < 4) && <text x={X(c.u) + 8 * stroke} y={Y(c.v) - 8 * stroke} fontSize={11 * stroke} className="fill-foreground">
               {c.label}
-            </text>
+            </text>}
           </g>
         ))}
         {drag && tool === 'rectangle' && (
-          <rect x={Math.min(drag.a.u, drag.b.u)} y={Math.min(-drag.a.v, -drag.b.v)} width={Math.abs(drag.b.u - drag.a.u)} height={Math.abs(drag.b.v - drag.a.v)} className="fill-primary/10 stroke-primary" strokeWidth={stroke} />
+          <rect x={Math.min(drag.a.u, drag.b.u)} y={Math.min(-drag.a.v, -drag.b.v)} width={Math.abs(drag.b.u - drag.a.u)} height={Math.abs(drag.b.v - drag.a.v)} className="fill-blue-500/10 stroke-blue-500" strokeWidth={stroke} />
         )}
-        {drag && tool === 'circle' && <circle cx={drag.a.u} cy={-drag.a.v} r={radius(drag)} className="fill-primary/10 stroke-primary" strokeWidth={stroke} />}
-        {drag && tool === 'axis' && <line x1={drag.a.u} y1={-drag.a.v} x2={drag.b.u} y2={-drag.b.v} className="stroke-primary" strokeWidth={stroke} strokeDasharray={`${6 * stroke} ${3 * stroke}`} />}
+        {drag && tool === 'circle' && <circle cx={drag.a.u} cy={-drag.a.v} r={radius(drag)} className="fill-blue-500/10 stroke-blue-500" strokeWidth={stroke} />}
+        {drag && tool === 'axis' && <line x1={drag.a.u} y1={-drag.a.v} x2={drag.b.u} y2={-drag.b.v} className="stroke-blue-500" strokeWidth={stroke} strokeDasharray={`${6 * stroke} ${3 * stroke}`} />}
         {drawing && hover && <g className="pointer-events-none" stroke="#0d9488" strokeWidth={1.5 * stroke}>
           {snapLines.map(g => g.coordinate === 'u'
             ? <line key="u" x1={g.value} x2={g.value} y1={-box.maxV} y2={-box.minV} />
@@ -356,8 +357,8 @@ function svgPoint(svg: SVGSVGElement | null, e: { clientX: number; clientY: numb
 
 /** A dimension line with its text; the whole mark is one click target. */
 function DimMark({ dim, text, a, b, ext, stroke, selected, onPick }: { dim: PlaneDim; text: string; a: UV; b: UV; ext: { coordinate: 'u' | 'v'; base: number }; stroke: number; selected: boolean; onPick: (id: string) => void }) {
-  const cls = selected ? 'stroke-accent-600' : dim.param ? 'stroke-primary' : 'stroke-muted-foreground'
-  const fill = selected ? 'fill-accent-700' : dim.param ? 'fill-primary' : 'fill-muted-foreground'
+  const cls = selected ? 'stroke-accent-600' : dim.param ? 'stroke-blue-500' : 'stroke-muted-foreground'
+  const fill = selected ? 'fill-accent-700' : dim.param ? 'fill-blue-600 dark:fill-blue-400' : 'fill-muted-foreground'
   const tick = 5 * stroke
   const mid = { u: (a.u + b.u) / 2, v: (a.v + b.v) / 2 }
   const ends = [a, b]
@@ -413,7 +414,7 @@ function DimMark({ dim, text, a, b, ext, stroke, selected, onPick }: { dim: Plan
 
 function SketchShapes({ sized, rs, active, stroke }: { sized: Draft['definition']; rs: ResolvedSketch; active: boolean; stroke: number }) {
   const pt = (id: string) => rs.solution.points.get(id)
-  const cls = active ? 'stroke-primary' : 'stroke-accent-600'
+  const cls = active ? 'stroke-blue-500' : 'stroke-accent-600'
   const out: React.ReactNode[] = []
   for (const e of rs.sketch.entities) {
     if (e.kind === 'line') {
@@ -443,6 +444,6 @@ function SketchShapes({ sized, rs, active, stroke }: { sized: Draft['definition'
       }
     }
   }
-  for (const p of rs.solution.points.values()) out.push(<circle key={`pt-${p.u}-${p.v}-${out.length}`} cx={p.u} cy={-p.v} r={2.5 * stroke} className={active ? 'fill-primary' : 'fill-accent-600'} />)
+  for (const p of rs.solution.points.values()) out.push(<circle key={`pt-${p.u}-${p.v}-${out.length}`} cx={p.u} cy={-p.v} r={2.5 * stroke} className={active ? 'fill-blue-500' : 'fill-accent-600'} />)
   return <g data-testid={`sketch-${rs.sketch.id}`}>{out}</g>
 }
