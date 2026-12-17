@@ -14,11 +14,12 @@ const branch: BranchRef = {
   state: 'open', baseRevision: 10, createdBy: 'Designer', createdAt: '2026-01-01T00:00:00Z',
 }
 
-function showHeader(canEdit = true, current = branch) {
+function showHeader(canEdit = true, current = branch, mergeAvailable = false) {
   const onProposeMerge = jest.fn()
   const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
   const channel: BranchChannel = {
     branchesAvailable: () => true,
+    mergeIntoAvailable: () => mergeAvailable,
     branch: () => current,
     request: async () => ({ type: 'branches', requestId: 'r', branches: [current] }),
   }
@@ -40,6 +41,15 @@ async function openPicker() {
   fireEvent.keyDown(trigger, { key: 'ArrowDown' })
   return screen.findByRole('menu')
 }
+
+test.each([[true, true, true], [true, false, false], [false, true, false]] as const)(
+  'compact picker respects edit access %s and server support %s for merge into branch',
+  async (canEdit, available, visible) => {
+    showHeader(canEdit, branch, available)
+    const menu = await openPicker()
+    expect(menu.textContent?.includes('Merge into branch…')).toBe(visible)
+  },
+)
 
 test('branch commands share the picker without repeating the active branch below the header', async () => {
   const propose = showHeader()
