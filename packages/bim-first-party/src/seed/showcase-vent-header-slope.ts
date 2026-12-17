@@ -103,7 +103,7 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
       type: "add_drawing_item", itemId: `tag-p110-${id}`, ownerId: VENT_HEADER_SLOPE_PLAN, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: 0.5, mask: true },
     })),
-    { type: "create_sheet", sheetId: VENT_HEADER_SLOPE_SHEET, number: "P-110", name: "VENT HEADERS GRADED BACK TO THEIR STACK", discipline: "plumbing", group: "Plumbing", sortOrder: 610 },
+    { type: "create_sheet", sheetId: VENT_HEADER_SLOPE_SHEET, number: "P-110", name: "GRADED VENT HEADERS", discipline: "plumbing", group: "Plumbing", sortOrder: 610 },
     { type: "place_viewport", viewportId: "vp-p110-vent-header-slope-elev", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_ELEVATION, center: { x: 330, y: 250 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-p110-vent-header-slope", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_PLAN, center: { x: 330, y: 450 }, scale: 48 },
     {
