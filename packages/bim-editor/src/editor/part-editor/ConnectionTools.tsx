@@ -1,5 +1,6 @@
 'use client'
 
+import { RATED_VOLTAGES_KEY } from '@permitzip/bim-pack-electrical'
 import { ValueList } from './AssemblyFields'
 import { useState } from 'react'
 import { routeServiceChoices, takesIntake, type ParamDef, type PartConnector } from '@permitzip/bim-kernel'
@@ -113,7 +114,7 @@ export function ConnectionTools({ connector: c, change, disabled, compact, param
   return <details className="w-full min-w-0 border-t pt-2 text-xs">
     <summary className="cursor-pointer py-1 font-medium">{compact ? 'Custom direction and inputs' : 'Direction and flow'} · {face ?? 'angled'}</summary>
     <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-3">
-      <ValueList connector values={c.values} change={values => update({ values })} />
+      <ValueList connector reserved={c.domain === 'electrical' ? RATED_VOLTAGES_KEY : undefined} values={c.values} change={values => update({ values })} />
       {!compact && <><EditText label="Connector label" maxLength={80} value={c.label} save={label => {
         if (!label) return 'Give this connection a name.'
         return update({ label })

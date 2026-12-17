@@ -10,6 +10,7 @@ import {
 import { Button } from '../../ui/button'
 import type { CatalogEntry } from '../model-session'
 import { LoadClassField, continuousDefault } from '../part-editor/LoadClassField'
+import { VoltageField, clearRatings, useVoltageValidity, type VoltageValidity } from '../part-editor/VoltageField'
 import { PartSnap } from '../part-editor/PartSnap'
 import { usePartHistory } from '../part-editor/use-part-history'
 import { CatalogSize, SizeButtons } from './CatalogSize'
@@ -292,7 +293,7 @@ function newPort(domain: 'duct' | 'pipe' | 'electrical', id: string, def: Defini
   return { ...base, shape: 'round', systemKind: 'supply_air', diameter: 152.4, endType: 'mechanical.slip' }
 }
 
-function Ports({ def, update, index, pick, place, placing }: EditorFields & { place: () => void; placing: boolean }) {
+function Ports({ def, update, index, pick, place, placing, report }: EditorFields & { report: VoltageValidity; place: () => void; placing: boolean }) {
   const list = def.connectors, c = list[index]
   const edit = (patch: Partial<PartConnector>) => {
     if (c) update({ connectors: replace(list, index, { ...c, ...patch }) })
@@ -301,7 +302,7 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
   const systems = c ? routeServiceChoices(c.domain) : []
   const ends = c ? connectorEndTypeTable().forDomain(c.domain) : []
   const electrical = c?.domain === 'electrical'
-  const power = electrical && c?.systemKind === 'power'
+  const power = electrical && (c?.systemKind === 'power' || c?.systemKind === 'lighting')
   const directions: Record<string, PartConnector['direction']> = {
     '+X': [1,0,0], '−X': [-1,0,0], '+Y': [0,1,0], '−Y': [0,-1,0], '+Z': [0,0,1], '−Z': [0,0,-1],
   }
@@ -331,7 +332,7 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
           edit({
             systemKind,
             ...(!['outside_air','exhaust_air'].includes(systemKind) && { intake: undefined }),
-            ...(electrical && systemKind !== 'power' && { voltage: undefined, poles: undefined, motorHp: undefined, continuous: undefined, loadClass: undefined, flow: undefined }),
+            ...(electrical && systemKind !== 'power' && systemKind !== 'lighting' && { ...clearRatings(c), voltage: undefined, poles: undefined, motorHp: undefined, continuous: undefined, loadClass: undefined, flow: undefined }),
           })
         }}>
           {!systems.some(s => s.kind === c.systemKind) && <option value={c.systemKind}>{words(c.systemKind)}</option>}
@@ -358,7 +359,7 @@ function Ports({ def, update, index, pick, place, placing }: EditorFields & { pl
           <Dimension name="Height" value={c.height ?? 0} def={def} change={height => edit({ height })} />
         </>}
         {power && <>
-          <Dimension name="Voltage (V)" value={c.voltage ?? 0} def={def} change={voltage => edit({ voltage })} />
+          <VoltageField key={c.id} id={'catalog-voltage-' + c.id} connector={c} params={[...def.typeParams, ...def.instanceParams]} onChange={edit} report={report} />
           <Options name="Poles" choices={['','1','2','3']} value={String(c.poles ?? '')} change={v => edit({ poles: v ? Number(v) : undefined })} />
           <LoadClassField id={`catalog-load-${c.id}`} value={c.loadClass} change={loadClass => edit({ loadClass })} />
           <Dimension name="Motor (hp)" value={c.motorHp ?? 0} def={def} change={motorHp => edit({ motorHp: motorHp === 0 ? undefined : motorHp })} />
@@ -435,6 +436,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
   const profiling = profile != null
   const [discard,setDiscard] = useState(false)
   const [failure,setFailure] = useState<string | null>(null)
+  const voltage = useVoltageValidity()
   const check = useMemo(() => inspect(def), [def])
   const solidIndex = Math.max(0, Math.min(solid,def.geometry.length-1))
   const portIndex = Math.max(0, Math.min(port,def.connectors.length-1))
@@ -491,7 +493,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
     }
   }
   function save(place = false) {
-    if (check.error) return
+    if (check.error || voltage.error) return
     const copy = { typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: PART_CATEGORY_LABELS[def.category] }
     const error = onSave(copy)
     setFailure(error)
@@ -514,8 +516,8 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
         <div className="min-w-0 flex-1 truncate border-l pl-3 text-sm font-semibold">{def.typeName}</div>
         <Button size="icon-sm" variant="ghost" aria-label="Undo edit" title="Undo part edit (⌘Z / Ctrl+Z)" disabled={profiling || !step} onClick={() => go(step-1)}><Undo2 /></Button>
         <Button size="icon-sm" variant="ghost" aria-label="Redo edit" title="Redo part edit (⇧⌘Z / Ctrl+Shift+Z)" disabled={profiling || step >= drafts.length-1} onClick={() => go(step+1)}><Redo2 /></Button>
-        <Button className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={profiling || !!check.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
-        {onPlace && <Button disabled={profiling || !!check.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
+        <Button className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={profiling || !!check.error || !!voltage.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
+        {onPlace && <Button disabled={profiling || !!check.error || !!voltage.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
       </header>
       {discard && <div className="flex flex-wrap items-center justify-end gap-2 border-b bg-muted px-3 py-2">
         <strong className="mr-auto">Discard your changes?</strong>
@@ -613,7 +615,7 @@ export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabe
               </div>}
             </>}
             {tab === 'Solids' && <Solids def={def} editOutline={check.extent ? () => { setDimension(null); setProfile(solidIndex) } : undefined} update={update} index={solidIndex} pick={n => select('solid',n)} />}
-            {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={n => select('port',n)} placing={placing} place={() => { setView('3d'); setPlacing(!placing) }} />}
+            {tab === 'Ports' && <Ports report={voltage.report} def={def} update={update} index={portIndex} pick={n => select('port',n)} placing={placing} place={() => { setView('3d'); setPlacing(!placing) }} />}
             {tab === 'Script' && <ScriptTools original={partSource} remember={setPartSource} def={def} change={next => { update({}, next); setTab('Parameters') }} />}
             {tab === 'Assembly' && <AssemblyTools def={def} canEdit change={next => update({}, next)} />}
             {tab === 'Access' && <ClearancesPanel def={def} unit="mm" canEdit change={clearances => update({ clearances })} />}

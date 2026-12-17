@@ -5,6 +5,7 @@ import { LoadClassField, continuousDefault } from './LoadClassField'
 import { Checkbox } from '../../ui/checkbox'
 import { Field, FieldLabel } from '../../ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
+import { VoltageField, type VoltageValidity } from './VoltageField'
 import { DimField } from './DimField'
 
 /**
@@ -14,11 +15,11 @@ import { DimField } from './DimField'
  * (load, class, continuous at 125%, a motor through the code's tables).
  * Numbers or the part's own parameters, like every other connector field.
  */
-export function ElectricalConnectorFields({ connector, params, disabled, onChange }: { connector: PartConnector; params: readonly ParamDef[]; disabled: boolean; onChange: (patch: Partial<PartConnector>) => void }) {
+export function ElectricalConnectorFields({ connector, params, disabled, onChange, report }: { report?: VoltageValidity; connector: PartConnector; params: readonly ParamDef[]; disabled: boolean; onChange: (patch: Partial<PartConnector>) => void }) {
   const id = connector.id
   return (
     <div className="grid grid-cols-2 gap-1" data-testid={`pe-c-${id}-electrical`}>
-      <DimField id={`pe-c-${id}-voltage`} label="Voltage (V)" unit="number" value={connector.voltage ?? 0} params={params} disabled={disabled} onChange={(dim) => onChange({ voltage: dim })} />
+      <VoltageField id={`pe-c-${id}-voltage`} connector={connector} params={params} disabled={disabled} onChange={onChange} report={report} />
       <Field>
         <FieldLabel htmlFor={`pe-c-${id}-poles`}>Poles</FieldLabel>
         <Select value={String(connector.poles ?? 1)} onValueChange={(v) => onChange({ poles: Number(v) })} disabled={disabled}>

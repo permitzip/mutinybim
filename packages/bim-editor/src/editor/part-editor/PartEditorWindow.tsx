@@ -44,6 +44,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
+import { useVoltageValidity, type VoltageValidity } from './VoltageField'
 import { ElectricalConnectorFields } from './ElectricalConnectorFields'
 import { ConnectorReport } from './ConnectorReport'
 import { ClearancesPanel } from './ClearancesPanel'
@@ -380,15 +381,17 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   const sizeCount = Math.max(1, model?.types.length ?? 1)
   const sizesText = `${sizeCount} size${sizeCount === 1 ? '' : 's'}`
   const save = () => {
-    const issue = allIssues[0]
+    // A focused input can commit on the same Ctrl+S that reaches this window.
+    const latest = current.current
+    const issue = (latest === draft ? allIssues : partTypeIssues(draftDefinition(latest)))[0]
     if (issue) {
       setSaveMessage({ ok: false, text: `Not saved: ${issue.message}` })
       return
     }
-    const refused = onSave(draftDefinition(draft), saved ? draftDefinition(saved) : null)
+    const refused = onSave(draftDefinition(latest), saved ? draftDefinition(saved) : null)
     if (refused) setSaveMessage({ ok: false, text: refused })
     else {
-      setSaved(draft)
+      setSaved(latest)
       setSaveMessage({ ok: true, text: placesAt ? `Saved to the project library (${sizesText}) and placed at ${placesAt}. Undo removes both.${reportNote}` : `Saved to the project library (${sizesText}). Placed parts update.${reportNote}` })
     }
   }
@@ -403,8 +406,9 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
   }
   const requestClose = () => (dirty && canEdit ? setConfirmClose(true) : onClose())
 
-  const saveBlocked = !canEdit ? 'You can view this part but not change the project library' : allIssues[0] ? `Fix first: ${allIssues[0].message}` : !dirty ? 'No unsaved changes' : null
-  const firmBlocked = !firmLibrary ? null : !firmLibrary.canWrite ? (firmLibrary.reason ?? 'You can’t add parts to the firm library') : allIssues[0] ? `Fix first: ${allIssues[0].message}` : publishing ? 'Publishing…' : null
+  const voltage = useVoltageValidity()
+  const saveBlocked = voltage.error || (!canEdit ? 'You can view this part but not change the project library' : allIssues[0] ? `Fix first: ${allIssues[0].message}` : !dirty ? 'No unsaved changes' : null)
+  const firmBlocked = voltage.error || (!firmLibrary ? null : !firmLibrary.canWrite ? (firmLibrary.reason ?? 'You can’t add parts to the firm library') : allIssues[0] ? `Fix first: ${allIssues[0].message}` : publishing ? 'Publishing…' : null)
   const noFeatures = (full?.features.length ?? 0) === 0
   const activeAction = activeSketchRow && activeSketch === opening.id ? opening.action : undefined
   const hasProfile = activeSketchRow?.entities.some(e => e.kind !== 'line' || !e.construction)
@@ -428,7 +432,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
         }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
           event.preventDefault()
-          if (!saveBlocked) save()
+          if (!saveBlocked || (current.current !== draft && canEdit && !voltage.error)) save()
         }
       }}
     >
@@ -909,7 +913,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
             {panel === 'parameters' && <TypeSettings definition={definition} canEdit={canEdit} unit={unit} change={applyDefinition} />}
             {panel === 'parameters' && canEdit && <TypeFormula def={definition} change={applyDefinition} />}
             {panel === 'parameters' && <InstanceTools definition={definition} change={applyDefinition} unit={unit} canEdit={canEdit} />}
-            {panel === 'connectors' && <ConnectorsPanel focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
+            {panel === 'connectors' && <ConnectorsPanel report={voltage.report} focus={portFocus} draft={draft} params={params} canEdit={canEdit} edit={edit} />}
             {panel === 'clearances' && <ClearancesPanel def={sized} unit={unit} canEdit={canEdit}
               change={clearances => edit(d => ({ ...d, definition: { ...d.definition, clearances } }))} />}
             {panel === 'test' && <TestPanel draft={draft} engineReady={engine.status === 'ready'} onShow={(name) => show({ ...current.current, typeName: name })} />}
@@ -1380,7 +1384,7 @@ function ParametersPanel({ draft, canEdit, edit, setShown, unit }: PanelProps & 
 /** The end-type picker's "none" row (Select values can't be empty). */
 const NO_END_TYPE = '__none__'
 
-function ConnectorsPanel({ draft, params, canEdit, edit, focus }: PanelProps & { params: readonly ParamDef[]; focus: { id: string } | null }) {
+function ConnectorsPanel({ draft, params, canEdit, edit, focus, report: reportVoltage }: PanelProps & { report: VoltageValidity; params: readonly ParamDef[]; focus: { id: string } | null }) {
   const card = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focus) card.current?.scrollIntoView?.({ block: 'nearest' })
@@ -1460,7 +1464,7 @@ function ConnectorsPanel({ draft, params, canEdit, edit, focus }: PanelProps & {
               </div>
             )}
             {c.shape === 'round' && <DimField id={`pe-c-${c.id}-d`} label="Diameter" value={c.diameter ?? 0} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateConnector(d, c.id, { diameter: dim }))} />}
-            {c.domain === 'electrical' && <ElectricalConnectorFields connector={c} params={params} disabled={!canEdit} onChange={(patch) => edit((d) => updateConnector(d, c.id, patch))} />}
+            {c.domain === 'electrical' && <ElectricalConnectorFields report={reportVoltage} connector={c} params={params} disabled={!canEdit} onChange={(patch) => edit((d) => updateConnector(d, c.id, patch))} />}
             {(endTypes.declaresDomain(c.domain) || c.endType !== undefined) && (
               <Field>
                 <FieldLabel htmlFor={`pe-c-${c.id}-end`}>End type</FieldLabel>

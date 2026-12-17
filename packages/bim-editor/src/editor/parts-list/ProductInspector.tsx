@@ -10,6 +10,7 @@ import {
 import { newId } from '../views-sheets/types'
 import { Button } from '../../ui/button'
 import type { CatalogEntry } from '../model-session'
+import { voltageText } from '../part-editor/VoltageField'
 import { PartPreview } from './PartPreview'
 
 function size(mm: number) {
@@ -19,7 +20,7 @@ function size(mm: number) {
 function portSize(c: ResolvedConnector) {
   if (c.diameter) return 'Ø ' + size(c.diameter)
   if (c.width && c.height) return Math.round(c.width) + ' × ' + size(c.height)
-  return [c.voltage && c.voltage + ' V', c.poles && c.poles + 'P'].filter(Boolean).join(' · ')
+  return [c.voltage && voltageText(c) + ' V', c.poles && c.poles + 'P'].filter(Boolean).join(' · ')
 }
 
 function referenceUrl(value: unknown) {

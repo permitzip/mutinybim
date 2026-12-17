@@ -56,7 +56,8 @@ export function namedId(name: string, items: readonly { id: string }[]) {
   return id
 }
 
-export function ValueList({ values = {}, change, connector }: {
+export function ValueList({ values = {}, change, connector, reserved }: {
+  reserved?: string
   values?: Record<string, ParamValue>; change: (next?: Record<string, ParamValue>) => void; connector?: boolean
 }) {
   const [key, setKey] = useState('')
@@ -75,9 +76,10 @@ export function ValueList({ values = {}, change, connector }: {
     change(Object.keys(next).length ? next : undefined)
   }
   const name = key.trim()
+  const entries = Object.entries(values).filter(([name]) => name !== reserved)
   return <details className="space-y-2">
-    <summary className="cursor-pointer py-1 font-medium">{connector ? 'Connection inputs' : 'Component properties'} · {Object.keys(values).length}</summary>
-    {Object.entries(values).map(([field, val]) => <div key={field} className="flex items-end gap-1">
+    <summary className="cursor-pointer py-1 font-medium">{connector ? 'Connection inputs' : 'Component properties'} · {entries.length}</summary>
+    {entries.map(([field, val]) => <div key={field} className="flex items-end gap-1">
       <div className="min-w-0 flex-1 break-words">
         {typeof val === 'boolean'
           ? <PickField label={field} value={val ? 'Yes' : 'No'} options={['Yes','No']} change={v => apply(field, v === 'Yes')}/>
@@ -91,7 +93,7 @@ export function ValueList({ values = {}, change, connector }: {
       <label>Property name<Input maxLength={64} value={key} placeholder={connector ? 'plumb.bowl_length' : 'Rated power'} onChange={e => setKey(e.target.value)}/></label>
       <PickField label="Value type" options={['Number', 'Text', 'Yes / No']} value={kind} change={v => setKind(v)} />
     </div>
-    <Button size="sm" variant="outline" disabled={!name || name in values} onClick={() => apply(name, kind === 'Number' ? 0 : kind === 'Text' ? '' : false)}>Add property</Button>
+    <Button size="sm" variant="outline" disabled={!name || name === reserved || name in values} onClick={() => apply(name, kind === 'Number' ? 0 : kind === 'Text' ? '' : false)}>Add property</Button>
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </details>
 }
