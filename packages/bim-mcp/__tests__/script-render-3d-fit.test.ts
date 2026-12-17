@@ -115,6 +115,21 @@ describe("linked models in a printed 3D view", () => {
     expect(prims(model, [only(wallFar)])).toEqual(bare);
   });
 
+  it("keeps sheet renders isolated across opt-out and refreshed geometry under the same link ID", async () => {
+    const req = { kind: "sheet" as const, targetId: "sheet-p108", label: "Pipe iso", maxPx: 920 };
+    const crop = (SHOWCASE.elements["view-p108-dcw-service-iso"] as ViewElement).props!.cropBox3d!;
+    const { x, y } = crop.center;
+    const context = { linked3d: [only({ ...wallIn, box: [x - 1500, y - 100, 0, x + 1500, y + 100, 3000] })] };
+    const off = { ...req, linkedModels: false };
+    const [withWall, withoutWall] = await renderScriptRequests(SHOWCASE, [req, off], context);
+    const [bare, restored] = await renderScriptRequests(SHOWCASE, [off, req], context);
+    const [refreshed] = await renderScriptRequests(SHOWCASE, [req], { linked3d: [only(wallFar)] });
+    expect(withWall!.png.equals(withoutWall!.png)).toBe(false);
+    expect(restored!.png.equals(withWall!.png)).toBe(true);
+    expect(bare!.png.equals(withoutWall!.png)).toBe(true);
+    expect(refreshed!.png.equals(withoutWall!.png)).toBe(true);
+  });
+
   it("leaves out spaces and overhead slabs, a hidden linked model and a render that opts out", async () => {
     const bare = prims(model);
     expect(prims(model, [only(space, overhead)])).toEqual(bare);

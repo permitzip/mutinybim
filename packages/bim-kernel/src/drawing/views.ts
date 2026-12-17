@@ -3304,7 +3304,21 @@ export function sheetDependsOn(
 
 // ── Printable sheet base-scene cache (carried across non-printing / unrelated revisions) ──
 
+// A refreshed link can keep its model and link IDs while every bound changes.
+// Key by the immutable source snapshot without keeping its geometry alive.
+const linked3dKeys = new WeakMap<readonly LinkedSurfaceSource[], symbol>();
+function linked3dKey(sources: readonly LinkedSurfaceSource[] | undefined): symbol | undefined {
+  if (!sources?.length) return undefined;
+  let key = linked3dKeys.get(sources);
+  if (!key) {
+    key = Symbol();
+    linked3dKeys.set(sources, key);
+  }
+  return key;
+}
+
 interface SheetBaseCacheEntry {
+  readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
   readonly projectName: string;
@@ -3640,6 +3654,7 @@ function buildSheetBaseSceneInScope(
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
+  const sourceKey = linked3dKey(opts.linked3d);
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);
   if (existing && perSheet) {
@@ -3654,6 +3669,7 @@ function buildSheetBaseSceneInScope(
         e.categories === categories &&
         e.packs === packs &&
         e.frozenBlocks === opts.frozenBlocks &&
+        e.linked3dKey === sourceKey &&
         backgroundsEqual(e.backgrounds, opts.backgrounds) &&
         connectionsUnchangedForSheet(e.connections, model.connections, model.elements, e.dependsOn)
       ) {
@@ -3670,6 +3686,7 @@ function buildSheetBaseSceneInScope(
   sheetBaseBuildCount += 1;
   const scene = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
   const entry: SheetBaseCacheEntry = {
+    linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
     projectName: opts.projectName,
