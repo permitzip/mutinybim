@@ -411,7 +411,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const plan = ofKind(model, "view").find((v) => field<string>(v, "name") === "Site Context - Aerial");
     expect(field<Record<string, unknown>>(plan, "props")?.siteImagery).toEqual({ show: true, opacityPct: 70, halftone: true });
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toContain("C-001");
-    expect(report.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
+    expect(report?.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
   }, 120_000);
 
   it("terrain-wall-contact asks for the omitted wall openings in a partial model read", async () => {
