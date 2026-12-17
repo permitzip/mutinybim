@@ -108,7 +108,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
       const paper = paperOf(model, view);
       const n = normalOf(direction);
       const line = dot(n, paper(points[0] as Vec2)) + offsetMm;
-      const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, line + Math.sign(offsetMm || 1) * AUTO_DIMENSION_STRING_STEP_MM);
+      const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, line + Math.sign(offsetMm || 1) * AUTO_DIMENSION_STRING_STEP_MM, unitSystemOf(model));
       if (typeof overall === "string") return overall;
       steps.push(overall);
     }
