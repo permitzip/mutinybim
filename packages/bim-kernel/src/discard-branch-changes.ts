@@ -7,27 +7,29 @@ import { asElementId, type BimElement, type Connection, type ElementId, type Mod
 
 /**
  * Discard a branch's changes to given elements (#1335): each goes back to
- * Main's record at the branch base. Created on the branch (absent at the
+ * the parent's record at the branch base. Created on the branch (absent at the
  * base) → removed; deleted on the branch → put back with its original id;
- * edited → Main's record. Run links come back consistent: a restored segment,
- * fitting or part is re-attached to what it was connected to on Main (the
+ * edited → the parent's record. Run links come back consistent: a restored segment,
+ * fitting or part is re-attached to what it was connected to on the parent (the
  * other side's link is set back), a link the branch made to a discarded
  * element is cleared on the other side, and the model's connections touching
- * them return to Main's. A link or connection that can't be put back refuses
+ * them return to the parent's. A link or connection that can't be put back refuses
  * the whole command, naming why. Locks refuse as for any edit.
  *
- * The base is never the client's: the model server reads Main at the branch
+ * The base is never the client's: the model server reads the parent at the branch
  * base for exactly these ids and hands it in (`CommandContext.branchBase`), as
  * it does a merge's records. On Main there is no base, so the command is refused.
  */
 
-/** Main's records and connections at a branch's base, for the ids a discard names: what the server supplies. */
+/** The parent's records and connections at a branch's base, for the ids a discard names: what the server supplies. */
 export interface BranchBase {
-  /** Main's revision the branch started from (its base). */
+  /** Absent when the parent is Main. */
+  readonly parentBranchId?: string;
+  /** The parent revision at the branch base. */
   readonly revision: number;
-  /** Each id asked for, as it was on Main at the base (null: not on Main then). */
+  /** Each id asked for, as it was on Main at the base (null: not on the parent then). */
   readonly elements: Readonly<Record<string, BimElement | null>>;
-  /** Main's connections at the base that touch any of those ids. */
+  /** The parent's connections at the base that touch any of those ids. */
   readonly connections: readonly Connection[];
 }
 
@@ -38,7 +40,7 @@ export interface DiscardBranchChangesCommand {
 }
 
 /** Said when the command runs where no branch base is known: on Main, or a server that doesn't supply one. */
-export const DISCARD_ON_MAIN = "Discarding changes works only on a branch: it takes elements back to Main's version at the branch's start. This is Main, or this model server doesn't read a branch's base yet.";
+export const DISCARD_ON_MAIN = "Discarding changes works only on a branch: it takes elements back to the parent's version at the branch's start. This is Main, or this model server doesn't read a branch's base yet.";
 
 /** A record as content: the version counter and when fields were authored don't make two records different. */
 function sameRecord(a: BimElement, b: BimElement): boolean {
@@ -119,6 +121,24 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
   const reader = new TrackedReader(model);
   const working = draftElements(model.elements);
   const ids = [...new Set(command.ids)].map(asElementId);
+  const parent = base.parentBranchId ? `parent branch ${base.parentBranchId}` : "Main";
+  // Connections live outside element records. Account for a joint changing
+  // by itself, including one whose id was reused for different endpoints.
+  const selected = new Set(ids);
+  const touches = (c: Connection) => selected.has(c.a.elementId) || selected.has(c.b.elementId);
+  const missing = new Map(base.connections.filter(touches).map((c) => [c.id, c] as const));
+  const removedConnections: Connection[] = [];
+  for (const c of model.connections) {
+    const prior = missing.get(c.id);
+    if (!touches(c)) {
+      if (prior) refuse("invalid_value", `Connection ${c.id} now joins ${c.a.elementId} and ${c.b.elementId}. Include those elements to restore it.`, [c.a.elementId, c.b.elementId]);
+      continue;
+    }
+    if (prior && canonicalJson(prior) === canonicalJson(c)) missing.delete(c.id);
+    else removedConnections.push(c);
+  }
+  const addedConnections = [...missing.values()];
+  const rewired = new Set([...removedConnections, ...addedConnections].flatMap((c) => [c.a.elementId, c.b.elementId]));
   const discarded = new Set<string>();
   const restored: ElementId[] = [];
   const removed: ElementId[] = [];
@@ -126,8 +146,15 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
     if (!(id in base.elements)) refuse("invalid_value", `The model server didn't read ${id} at the branch's start; preview the discard again.`, [id]);
     const was = base.elements[id] ?? null;
     const now = reader.find(id);
-    if (!was && !now) refuse("element_not_found", `${id} exists neither on this branch nor on Main, so there is nothing to discard.`, [id]);
-    if (was && now && sameRecord(was, now)) continue;
+    if (!was && !now) refuse("element_not_found", `${id} exists neither on this branch nor on ${parent}, so there is nothing to discard.`, [id]);
+    if (was && now && sameRecord(was, now)) {
+      if (!rewired.has(id)) continue;
+      // Keep the current authoring metadata. A changed link still requires
+      // checking this record's lock in finish().
+      working[id] = { ...now };
+      discarded.add(id);
+      continue;
+    }
     discarded.add(id);
     if (was) {
       working[id] = was;
@@ -137,7 +164,7 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
       removed.push(id);
     }
   }
-  if (discarded.size === 0) refuse("invalid_value", `${ids.length === 1 ? `${ids[0]} is` : "These elements are"} already as on Main at the branch's start; nothing to discard.`, ids);
+  if (discarded.size === 0) refuse("invalid_value", `${ids.length === 1 ? `${ids[0]} is` : "These elements are"} already as on ${parent} at the branch's start; nothing to discard.`, ids);
 
   const touched = new Set<ElementId>(discarded as Set<ElementId>);
   const other = (id: string): BimElement | undefined => {
@@ -166,11 +193,11 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
       }
     }
   }
-  // Links Main had from a restored element: re-attach the other side, or say why it can't be.
+  // Links the parent had from a restored element: re-attach the other side, or say why it can't be.
   for (const id of restored) {
     for (const [port, link] of linksOf(working[id])) {
       const t = other(link.elementId);
-      if (!t) refuse("invalid_value", `On Main, ${id} (${port}) was connected to ${link.elementId}, which isn't on this branch; discard ${link.elementId} too, or keep ${id}.`, [asElementId(id), asElementId(link.elementId)]);
+      if (!t) refuse("invalid_value", `On ${parent}, ${id} (${port}) was connected to ${link.elementId}, which isn't on this branch; discard ${link.elementId} too, or keep ${id}.`, [asElementId(id), asElementId(link.elementId)]);
       const back = linkAt(t, link.port);
       if (sameRef(back, { elementId: asElementId(id), port })) continue;
       if (back && back.elementId !== id && working[back.elementId] && !discarded.has(link.elementId)) {
@@ -185,7 +212,7 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
     const host = hostOf(working[id]);
     if (host) {
       const s = other(host);
-      if (!s) refuse("invalid_value", `On Main, ${id} sat on ${host}, which isn't on this branch; discard ${host} too, or keep ${id}.`, [asElementId(id), asElementId(host)]);
+      if (!s) refuse("invalid_value", `On ${parent}, ${id} sat on ${host}, which isn't on this branch; discard ${host} too, or keep ${id}.`, [asElementId(id), asElementId(host)]);
       if (!hostedOn(s).includes(id)) {
         if (discarded.has(host)) refuse("invalid_value", `${id} and ${host} don't host each other at the branch's start, so they can't be restored together.`, [asElementId(id), asElementId(host)]);
         working[host] = withHosted(s, [...hostedOn(s), id]);
@@ -193,17 +220,10 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
       }
     }
     for (const fitting of hostedOn(working[id]!)) {
-      if (!other(fitting)) refuse("invalid_value", `On Main, ${fitting} sat on ${id}, and it isn't on this branch; discard ${fitting} too, or keep ${id}.`, [asElementId(id), asElementId(fitting)]);
+      if (!other(fitting)) refuse("invalid_value", `On ${parent}, ${fitting} sat on ${id}, and it isn't on this branch; discard ${fitting} too, or keep ${id}.`, [asElementId(id), asElementId(fitting)]);
     }
   }
 
-  // The model's connections touching discarded elements go back to Main's.
-  const touchesDiscarded = (c: Connection) => discarded.has(c.a.elementId) || discarded.has(c.b.elementId);
-  const baseConnections = base.connections.filter(touchesDiscarded);
-  const baseKeys = new Map(baseConnections.map((c) => [c.id, canonicalJson(c)]));
-  const removedConnections = model.connections.filter((c) => touchesDiscarded(c) && baseKeys.get(c.id) !== canonicalJson(c));
-  const kept = new Set(model.connections.filter((c) => !removedConnections.includes(c)).map((c) => c.id));
-  const addedConnections = baseConnections.filter((c) => !kept.has(c.id));
   const removedIds = new Set(removedConnections.map((c) => c.id));
   const inUse = new Map<string, string>();
   for (const c of model.connections) {
@@ -213,14 +233,14 @@ export function discardBranchChanges(model: ModelState, command: DiscardBranchCh
   }
   for (const c of addedConnections) {
     for (const end of [c.a, c.b]) {
-      if (!working[end.elementId]) refuse("invalid_value", `Connection ${c.id} on Main joins ${c.a.elementId} and ${c.b.elementId}, and ${end.elementId} isn't on this branch; discard it too, or keep the others.`, [end.elementId]);
+      if (!working[end.elementId]) refuse("invalid_value", `Connection ${c.id} on ${parent} joins ${c.a.elementId} and ${c.b.elementId}, and ${end.elementId} isn't on this branch; discard it too, or keep the others.`, [end.elementId]);
       const holder = inUse.get(`${end.elementId}|${end.end}`);
-      if (holder) refuse("invalid_value", `${end.elementId} (${end.end}) is joined by ${holder} on this branch, so Main's connection ${c.id} can't be put back; discard what ${holder} joins too.`, [end.elementId]);
+      if (holder) refuse("invalid_value", `${end.elementId} (${end.end}) is joined by ${holder} on this branch, so ${parent}'s connection ${c.id} can't be put back; discard what ${holder} joins too.`, [end.elementId]);
     }
   }
 
   const result = finish(reader, working, touched, [], () => [], { removedIds: removed, restoredIds: restored, removedConnections, addedConnections });
   if (!result.ok) return result;
   const words = command.reason ? `: ${command.reason}` : "";
-  return { ...result, summary: [...(result.summary ?? []), `Discarded this branch's changes to ${discarded.size} element${discarded.size === 1 ? "" : "s"} (back to Main at Rev ${base.revision})${words}`] };
+  return { ...result, summary: [...(result.summary ?? []), `Discarded this branch's changes to ${discarded.size} element${discarded.size === 1 ? "" : "s"} (back to ${parent} at Rev ${base.revision})${words}`] };
 }

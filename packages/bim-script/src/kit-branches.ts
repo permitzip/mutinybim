@@ -1,6 +1,6 @@
 import type { ScriptContext } from "./context";
 import type { ScriptBranchRebaseResolution } from "./output";
-import type { Changeset } from "@permitzip/bim-kernel";
+import { undoneRevisions } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, recordBranchAction, workingSlice } from "./working";
 
@@ -40,7 +40,7 @@ export interface OwnRevision {
 }
 
 export interface BranchDiscardSpec {
-  /** Elements to take back to Main's version at the branch's start. */
+  /** Elements to take back to the parent’s version at the branch base (Main or a parent branch). */
   readonly ids: readonly string[];
   /** Why, in words (shown on the approval and in history). */
   readonly reason?: string;
@@ -197,10 +197,10 @@ export const branches = {
 
   /**
    * Discard this branch's changes to these elements (#1335): each goes back to
-   * Main's version at the branch's start. Created on the branch → removed;
-   * deleted → back with its original id; edited → Main's record. Runs are
-   * re-attached to the parts they were connected to on Main; a connection that
-   * can't be put back refuses, naming why. The model server reads Main's base,
+   * the parent’s version at the branch base (Main or a parent branch). Created on the branch → removed;
+   * deleted → back with its original id; edited → the parent’s record. Runs are
+   * re-attached to the parts they were connected to on the parent; a connection that
+   * can't be put back refuses, naming why. The model server reads the branch base,
    * the host previews it like any result, and it applies through
    * `bim_apply_output` as one step. Refused on Main, for ids on neither side,
    * and for locked elements. Run it alone (no other edits in the script).
@@ -361,14 +361,4 @@ function undoRead(ctx: ScriptContext, helper: string): Extract<ScriptUndoHistory
   const read = slice.undo ?? { actorId: "", history: [] };
   if ("refused" in read) throw new ScriptBuildError(`${helper}: ${read.refused}`);
   return read;
-}
-
-/** Revisions a standing undo has taken back (an undo of an undo is a redo: its target stands again). */
-function undoneRevisions(history: readonly Changeset[]): Set<number> {
-  const undone = new Set<number>();
-  for (const cs of [...history].sort((a, b) => b.revision - a.revision)) {
-    if (cs.command.type !== "undo" || undone.has(cs.revision)) continue;
-    undone.add(cs.command.revision);
-  }
-  return undone;
 }
