@@ -40,6 +40,13 @@ describe("Showcase M-401 air terminal design airflow (#1245)", () => {
     expect(text).toContain(`"${AIRFLOW_BATH_CFM * AIRFLOW_GRILLES.length} CFM"`);
   });
 
+  it("keeps the standalone exhaust detail out of both building schematics", () => {
+    for (const id of ["view-diag-air", "view-diag-hvac-system"]) {
+      const view = model.elements[id];
+      expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toContain(AIRFLOW_SYSTEM);
+    }
+  });
+
   it("draws M-401 with its note, plan and schedule clear of each other", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, AIRFLOW_SHEET, { projectName: "Showcase" }));
     for (const words of ["AIR TERMINAL DESIGN AIRFLOW", "BATH EXHAUST GRILLES", "EG-2", "150 CFM"]) expect(svg).toContain(words);
