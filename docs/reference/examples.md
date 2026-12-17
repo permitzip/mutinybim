@@ -1209,6 +1209,89 @@ export default defineScript({
 });
 ```
 
+## Move stack with a multi-leg lateral
+
+Draws a four-storey 1 in. PVC condensate stack on a lateral that leaves a sloped drain on a combination wye, runs north, then east, then up into the stack, and moves the stack diagonally with plumbing.moveStack. Each leg that runs the way the stack moves stretches on its own slope, the wye stays, and the vertical piece at the foot takes up the height.
+
+Run it: `npm run example -- move-stack-legs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/move-stack-legs.ts`](../../packages/bim-script/examples/move-stack-legs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Move a condensate stack whose foot lateral has more than one leg.
+ *
+ * Stack A rises through four storeys from a lateral that leaves a sloped
+ * condensate drain on a combination wye, runs north, turns east, and turns up
+ * into the stack. `plumbing.moveStack` moves the stack in plan and the kernel
+ * re-fits the lateral: each leg that runs the way the stack moves stretches or
+ * shrinks on its own slope (north for a move north, east for a move east,
+ * both for a diagonal one), the other legs move square to themselves, the wye
+ * stays where it is on the drain, and the vertical piece at the foot takes up
+ * the change in height. A move that would shrink a leg shorter than its
+ * fittings need is refused, naming the leg: move less that way, or re-route.
+ *
+ * The script draws its own synthetic stack first (outside the building in the
+ * Showcase demo), so it runs on any model. To move a stack that is already in
+ * your model, keep only the `plumbing.moveStack` call and give `stack` one of
+ * its pipes' ids, or a named stack's number ("CD-1A").
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- move-stack-legs`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const SLOPE = { rise: units.in(0.25), per: units.ft(1) };
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "part", "mep_system", "vertical_run"] },
+  parameters: {
+    east: { type: "quantity", kind: "length", unit: "ft", label: "Move east", default: units.ft(1) },
+    north: { type: "quantity", kind: "length", unit: "ft", label: "Move north", default: units.ft(1) },
+  },
+  run(ctx, v) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Outside the building in the Showcase demo, on its own synthetic system.
+    const at = (x: number, y: number) => ({ x: units.mm(220000 + x * 304.8), y: units.mm(205000 + y * 304.8) });
+    const system = { id: ctx.id("move-stack-legs-condensate"), kind: "condensate" as const, name: "Move stack legs exercise" };
+    const pipe = (inches: number) => routes.pipe(units.in(inches), "pvc");
+    const base = { level, domain: "pipe" as const, system };
+    const lengthOf = (id: string) => {
+      const el = ctx.model.get(id);
+      const [a, b] = (["start", "end"] as const).map((k) => Reflect.get(el, k) as { x: number; y: number });
+      return Math.round(Math.hypot(b!.x - a!.x, b!.y - a!.y) * 1000) / 1000;
+    };
+
+    // The condensate drain runs east, 3 ft under the floor, falling 1/4 in. per foot.
+    const drain = routes.along(ctx, { ...base, id: "demo-move-stack-legs-drain", size: pipe(2), height: units.ft(-3), slope: SLOPE, flow: "with_points", points: [at(0, 0), at(30, 0)] });
+    // Stack A: 1 in. PVC from 2 ft under the floor up four storeys.
+    routes.along(ctx, { ...base, id: "demo-move-stack-legs-cd-1a", size: pipe(1), height: units.ft(-2), points: [at(16, 4), { ...at(16, 4), height: units.ft(44) }] });
+    // The lateral: off a combination wye on the drain, north 4 ft, east 6 ft, then up into the foot of the stack; each leg rises 1/4 in. per foot.
+    const lateral = routes.branch(ctx, {
+      ...base, id: "demo-move-stack-legs-lateral", trunk: drain.segment(1), size: pipe(1), slope: SLOPE,
+      points: [at(10, 0), at(10, 4), at(16, 4)], to: routes.atRunEnd("demo-move-stack-legs-cd-1a-s1", "start"),
+    });
+
+    const north = lateral.segment(1);
+    const east = lateral.segment(2);
+    const before = { north: lengthOf(north), east: lengthOf(east) };
+
+    // The redline: move the stack, named by its lowest piece.
+    const moved = plumbing.moveStack(ctx, { stack: "demo-move-stack-legs-cd-1a-s1", by: { x: v.east, y: v.north } });
+
+    ctx.report("Stack moved", {
+      verticalPieces: moved.segmentIds.length,
+      movedMm: moved.delta,
+      // Each leg that runs the way the stack moved got longer (or shorter) by that much; its slope is unchanged.
+      northLegChangeMm: Math.round((lengthOf(north) - before.north) * 1000) / 1000,
+      eastLegChangeMm: Math.round((lengthOf(east) - before.east) * 1000) / 1000,
+    });
+    ctx.note({ publicNote: "Move a synthetic condensate stack whose foot lateral runs north, then east, off a sloped drain." });
+    ctx.label("Move the stack and stretch the legs of its lateral");
+  },
+});
+```
+
 ## Vent dead leg trim
 
 Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
@@ -1456,6 +1539,76 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Route a riser through a beam datum and tap a branch just above it; the riser is cut only at building stories." });
     ctx.label("Tap a branch just above a beam datum on a riser");
+  },
+});
+```
+
+## Stack schedule
+
+A stack schedule on mep.pipe: system, level range, floors, DFU and WSFU, combined by system and level range, with a DFU total that counts each stack once (a stack drawn in 5 pieces reads its own DFU, not 5 times it). Floors and level ranges count building stories only, so the L1 Ceiling and Roof datums are not floors. Reads the whole model, as the stack fields need; a narrower reads is refused with the kinds to add.
+
+Run it: `npm run example -- stack-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stack-schedule.ts`](../../packages/bim-script/examples/stack-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A stack schedule that reads what the sheet prints (#1289, #1290, #1291).
+ *
+ * Lists every drainage stack and water riser with the stories it spans, its
+ * floor count and its fixture units, combined by system and level range, with
+ * a DFU total.
+ *
+ * - Every piece of a stack carries the stack's own DFU, so a combined row and
+ *   the total count each stack once: a stack drawn in 5 pieces reads 21 DFU,
+ *   not 105.
+ * - Floors and level ranges count building stories only: a datum level the
+ *   stack passes ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is not a floor.
+ * - `documents.scheduleRows` reads the schedule through the same engine the
+ *   sheet prints with. It needs every kind the stack fields walk (pipes,
+ *   fittings, fixtures, load points, levels…), so this script reads the whole
+ *   model; a narrower `reads` is refused with the kinds to add, never answered
+ *   with a smaller number than the sheet's.
+ *
+ * On Showcase it lists the G-026 stacks; on a new model the schedule is empty.
+ * Run it: `npm run example -- stack-schedule --showcase`.
+ */
+import { building, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add a stack DFU schedule that totals each stack once over building stories." });
+    const schedule = documents.schedule(ctx, {
+      id: "sched-stack-dfu",
+      name: "Stack DFU Schedule",
+      classes: ["mep.pipe"],
+      columns: ["system", "stack.level_range", "stack.floors", "stack.dfu", "stack.wsfu"],
+      filters: [{ path: "stack.level_range", op: "present" }],
+      sort: ["system", "stack.level_range"],
+      groups: [
+        { path: "system", header: false, footer: false },
+        { path: "stack.level_range", header: false, footer: false },
+      ],
+      itemize: false,
+      // A total on every column that adds: DFU and WSFU, once per stack.
+      totals: true,
+    });
+    const read = documents.scheduleRows(ctx, schedule, { units: "display" });
+    ctx.report("Stacks", read.rows.map((r) => ({
+      system: r.display.system,
+      levels: r.display.stack_level_range,
+      floors: r.display.stack_floors,
+      dfu: r.display.stack_dfu,
+      pieces: r.cells.count,
+    })));
+    ctx.report("DFU total, each stack once", read.displayTotals.stack_dfu ?? "");
+    // Which levels count as floors: a datum reads from its name, or from building.setBuildingStory.
+    ctx.report("Datum levels (not floors)", ctx.model.ofKind("level")
+      .filter((level) => !building.isBuildingStory(ctx, level.id))
+      .map((level) => level.name));
+    ctx.label("Stack DFU schedule: each stack once, building stories only");
   },
 });
 ```
@@ -4421,6 +4574,11 @@ export default defineScript({
     // The panel names the profile as its own, with the reason. A read that asks for no method now follows the panel,
     // and the schedule prints "Set on LP-1: <reason>". Without a reason the profile is not used and the schedule says so.
     electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
+    // Review the same subtotal without selecting a device or feeder.
+    const inventory = ctx.read<{ sizingA: number | null; demand: { demandVa: number; minimumDeviceA: number | null; sizingHold?: { code: string } } }>(
+      "electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: { ...LAB_BENCHES, id: "example.review", inventoryOnly: true } },
+    );
+    ctx.report("Inventory only", { subtotalVa: inventory.demand.demandVa, sizingA: inventory.sizingA, deviceA: inventory.demand.minimumDeviceA, hold: inventory.demand.sizingHold });
     const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
 
     // The load classes a profile line can name: the eight the standard method has a row for, and any an add-on

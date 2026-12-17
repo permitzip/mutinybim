@@ -47,6 +47,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },
+  "Stack DFU schedule": { stage: "document", packs: ["plumbing_gas"] },
   "Read a schedule's numbers": { stage: "document" },
   "Piece-mark schedule with summed quantities": { stage: "document", packs: ["struct"] },
   "Rebalance a panel": { stage: "model", packs: ["electrical"] },
