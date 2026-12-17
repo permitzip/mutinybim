@@ -6,7 +6,7 @@
  * changed. They inform the review and never block it.
  */
 import { changedSheets, mergeProposalChecks } from "../src";
-import { Model, RETURN, SUPPLY } from "./fixtures";
+import { FT, Model, RETURN, SUPPLY } from "./fixtures";
 
 const LONG_CLIENT = "Metropolitan Regional Transit Authority, Capital Programs and Facilities Design Division";
 
@@ -34,6 +34,21 @@ describe("mergeProposalChecks", () => {
     expect(checks.top.every((f) => !f.elementIds.some((id) => id.startsWith("old-")))).toBe(true);
     expect(checks.counts.error + checks.counts.warning + checks.counts.info).toBe(checks.total);
     expect(checks.words).toMatch(/clash/);
+  });
+
+  it("checks placed equipment when only its shared type changes", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 20 * FT, y: 20 * FT });
+    m.placeRtu("rtu-2", { x: 25 * FT, y: 20 * FT });
+    const changed = m.ok({
+      type: "set_part_clearances", id: "rtu-1", scope: "type",
+      zones: [{ id: "service", name: "Service access", purpose: "service_access", face: "front", depth: 4 * FT }],
+    });
+    expect(changed.map((id) => m.head.elements[id]?.kind)).toEqual(["part_type"]);
+    const checks = mergeProposalChecks(m.head, changed);
+    expect(checks.checked).toBe(1);
+    expect(checks.top.some((f) => f.rule === "clearance-intrusion")).toBe(true);
+    expect(mergeProposalChecks(m.head, changed, { maxClashIds: 1 }).complete).toBe(false);
   });
 
   it("proofs a sheet the branch created and reports a title block value that can't fit", () => {

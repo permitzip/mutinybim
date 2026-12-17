@@ -9,7 +9,7 @@ import { readLintConfig, type Finding, type Severity } from "./types";
  * the branch changed, on the branch head:
  *
  * - **clash**: the coordination lint (the engine `checks.clashes` and the
- *   Coordination panel run), around each changed element, keeping the
+ *   Coordination panel run), around changed elements and instances of changed types, keeping the
  *   findings that name one of them or depend on one;
  * - **validation**: the model invariants and routing-zone rules
  *   (`bim_validation_issues`) that name a changed element;
@@ -82,7 +82,7 @@ export interface MergeProposalCheckOptions {
   readonly top?: number;
   /** Most sheets Print Proof reads (default 8). The rest are counted in the sheet check's note. */
   readonly maxSheets?: number;
-  /** Most changed elements the clash check looks around (default 5000). */
+  /** Most affected elements the clash check looks around (default 5000). */
   readonly maxClashIds?: number;
   /** Printed on the title block for Print Proof. */
   readonly projectName?: string;
@@ -118,15 +118,22 @@ function live(model: ModelState, id: string): BimElement | undefined {
   return isLiveElement(el) ? el : undefined;
 }
 
-function clashFindings(model: ModelState, ids: readonly string[]): MergeCheckFinding[] {
-  if (ids.length === 0) return [];
+function clashFindings(model: ModelState, present: readonly string[], limit: number): { findings: MergeCheckFinding[]; note?: string } {
+  if (present.length === 0) return { findings: [] };
   const engine = new LintEngine();
   engine.build(model);
+  // A type-only edit can move a placed body or its clearance into another element.
+  // Use the same indexed expansion as lintEdit, bounded by the proposal budget.
+  const affected = engine.withTypedInstances(present.slice(0, limit), model, model);
+  const ids = affected.slice(0, limit);
   const changed = new Set(ids);
   const raw: readonly Finding[] = engine.check({ config: readLintConfig({ ruleset: "coordination" }), ids });
-  return raw
+  const findings: MergeCheckFinding[] = raw
     .filter((f) => f.elementIds.some((id) => changed.has(id)) || f.dependencyIds?.some((id) => changed.has(id)))
     .map((f) => ({ check: "clash", rule: f.rule, severity: f.severity, message: f.message, elementIds: f.elementIds, ...(f.at.level ? { level: f.at.level } : {}) }));
+  if (present.length > limit) return { findings, note: `Looked around the first ${limit} of ${present.length} changed elements.` };
+  if (affected.length > limit) return { findings, note: `Looked around the first ${limit} of ${affected.length} affected elements, including instances of changed types.` };
+  return { findings };
 }
 
 function validationFindings(model: ModelState, changed: ReadonlySet<string>): MergeCheckFinding[] {
@@ -228,10 +235,7 @@ export function mergeProposalChecks(model: ModelState, changedIds: readonly stri
     }
   };
 
-  run("clash", () => {
-    const ids = present.slice(0, maxClash);
-    return { findings: clashFindings(model, ids), ...(present.length > ids.length ? { note: `Looked around the first ${ids.length} of ${present.length} changed elements.` } : {}) };
-  });
+  run("clash", () => clashFindings(model, present, maxClash));
   run("validation", () => ({ findings: changed.size ? validationFindings(model, changed) : [] }));
   let numbers: string[] = [];
   run("sheet", () => {
