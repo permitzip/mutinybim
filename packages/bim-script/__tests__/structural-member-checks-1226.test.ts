@@ -82,7 +82,7 @@ describe("#1226 structure against structure: the precast bay example", () => {
     const seat = before.findings?.find((f: Finding) => f.message.includes("IT-1"));
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
-    const rules = report<{ id: string; parameters: string[] }[]>(output, "The rules and their settings");
+    const rules = report<{ id: string; severity: string; parameters: string[] }[]>(output, "The rules and their settings");
     expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
     expect(rules.map((r) => r.severity)).toEqual(["error", "error", "warning"]);
     expect(rules[1]!.parameters).toEqual(expect.arrayContaining(["min_bearing_in = 3 in", "span_ratio = 180 ratio", "seat_gap_in = 1 in"]));
