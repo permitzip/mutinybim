@@ -2557,6 +2557,15 @@ export interface ResizeRunsOptions {
   readonly slideHosted?: boolean;
   readonly id?: string;
 }
+export interface SlopeRunOptions {
+  /** Straight pieces of one run in drain order: the first meets the stack, drain or trunk. Plumb pieces between are passed over. */
+  readonly segments: readonly string[];
+  readonly slope: Slope;
+  /** The first piece's low end. Absent: the way it slopes, else the end at a trunk or fixture, else its start. */
+  readonly toward?: "start" | "end";
+  /** downstream (default): the drainage end holds, the far end rises. upstream: the far end holds, the drainage end drops. */
+  readonly keep?: "downstream" | "upstream";
+}
 export interface AlignElementsOptions {
   readonly referenceId: string;
   readonly elementIds: readonly string[];
@@ -2766,7 +2775,7 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
-export type DemandProfileData = { readonly id: string } & Readonly<Record<string, unknown>>;
+export type DemandProfileData = { readonly id: string; readonly inventoryOnly?: boolean } & Readonly<Record<string, unknown>>;
 export interface DemandProfileSaveSpec {
   readonly profile: DemandProfileData; readonly edition: string; readonly description?: string;
   readonly facts?: Readonly<Record<string, number>>;
@@ -2824,6 +2833,21 @@ export type PlanSymbolPrimitive = Exclude<SymbolPrimitive, { kind: "rect" | "pol
 export type CeilingGridSpec =
   | { readonly preset: "2x4" | "2x2"; readonly origin?: PlanPoint; readonly rotationDeg?: number }
   | { readonly preset?: undefined; readonly spacingX: Measure; readonly spacingY: Measure; readonly origin?: PlanPoint; readonly rotationDeg?: number };
+export interface CopyTargetSpec { readonly level: string; readonly token?: string; readonly idMap?: Readonly<Record<string, string>> }
+export interface CopyToLevelsSpec {
+  readonly ids?: readonly string[]; readonly prefixes?: readonly string[]; readonly levels: readonly (string | CopyTargetSpec)[];
+  readonly fromToken?: string; readonly marks?: "clear" | "renumber";
+}
+export interface CopyOpenEnd { readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string } }
+export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
+export interface LevelCopyResult {
+  readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
+  readonly openEnds: readonly CopyOpenEnd[]; readonly detached: readonly CopyDetached[];
+}
+export interface CopyToLevelsResult {
+  readonly sourceLevel: string; readonly sourceLevelName: string; readonly copies: readonly LevelCopyResult[];
+  readonly copied: number; readonly openEnds: number;
+}
 export interface SiteLocationSpec {
   readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevation?: Measure;
   readonly timeZoneOffsetHours?: number; readonly label?: string;
@@ -2922,6 +2946,13 @@ export interface StairArrivalCheck {
   readonly uncoveredWidthMm?: number;
   readonly gapMm?: number;
 }
+/** checks.buildingCode: which rules (ids from checks.rules), which stairs and slabs, which results, how many items. */
+export interface BuildingCodeSpec { readonly rules?: readonly string[]; readonly ids?: readonly string[]; readonly status?: readonly ("fail" | "pass" | "unverified")[]; readonly maxItems?: number; }
+/** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. at is a marker in feet. */
+export interface BuildingCodeItem { readonly rule: string; readonly section: string; readonly status: "fail" | "pass" | "unverified"; readonly elementIds: readonly string[]; readonly subject: string; readonly measured?: number; readonly required?: number; readonly unit?: "in" | "ft" | "%"; readonly message: string; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly values?: Readonly<Record<string, number>>; }
+/** One building-code rule as it ran: its section, whether a setting turned it off, and every limit in force. */
+export interface BuildingCodeRuleState { readonly id: string; readonly section: string; readonly enabled: boolean; readonly severity: "error" | "warning" | "info"; readonly parameters: readonly { readonly name: string; readonly value: number | string | boolean | readonly string[]; readonly default: number | string | boolean | readonly string[]; readonly unit?: string; readonly overridden: boolean }[]; }
+export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
