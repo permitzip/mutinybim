@@ -106,10 +106,6 @@ export function showcaseDuctRiserCapSheet(model: ModelState): readonly Command[]
       crop: { min: pt(X0 - 3 * FT, Y0 - 4 * FT), max: pt(X0 + 29 * FT, Y0 + 4 * FT) },
       props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
-    ...RISERS.map(([prefix, station]): Command => ({
-      type: "add_drawing_item", itemId: `tag-${prefix}-tap`, ownerId: RISER_CAP_PLAN, shape: "tag", points: [pt(X0 + (station + 3) * FT, Y0 + 2.5 * FT)],
-      tag: { elementId: `${prefix}-tap-s1`, template: "duct_size", leader: true, anchorT: 0.5, mask: true },
-    })),
     { type: "create_sheet", sheetId: RISER_CAP_SHEET, number: "M-206", name: "DUCT RISER OPEN ENDS CAPPED", discipline: "mechanical", group: "Mechanical", sortOrder: 408 },
     { type: "place_viewport", viewportId: "vp-m206-riser-cap-elev", sheetId: RISER_CAP_SHEET, viewId: RISER_CAP_ELEVATION, center: { x: 330, y: 270 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-m206-riser-cap", sheetId: RISER_CAP_SHEET, viewId: RISER_CAP_PLAN, center: { x: 330, y: 480 }, scale: 24 },
