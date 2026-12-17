@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { resolveDim, type PartViewLinework, type PlaneAxis, type ResolvedSketch, type ResolvedPartModel } from '@permitzip/bim-kernel'
+import type { TriangleMesh } from '@permitzip/bim-geometry'
+import { resolveDim, type ResolvedConnector, type PartViewLinework, type PlaneAxis, type ResolvedSketch, type ResolvedPartModel } from '@permitzip/bim-kernel'
 import { MM_PER_IN, sizedDefinition, dimLength, type Draft, type PlaneDim, type PlaneLine } from './draft'
+import { CanvasPorts } from './CanvasPorts'
 import { CanvasHandles } from './CanvasHandles'
 import { measure, snapPoint, targetsFor, viewAxes, type DisplayUnit } from './canvas-snaps'
 import { resizeHandles } from './resize-handles'
@@ -39,6 +41,10 @@ interface Props {
   unit?: DisplayUnit
   snapMm?: number
   portLabels?: boolean
+  ports?: readonly ResolvedConnector[]
+  mesh?: TriangleMesh | null
+  selectedPort?: string | null
+  onSelectPort?: (id: string) => void
   guides?: boolean
   linework: PartViewLinework | null
   planes: readonly PlaneLine[]
@@ -62,7 +68,7 @@ interface Props {
 const fmt = (n: number) => Math.round(n * 100) / 100
 const FIT: FlatViewState = { zoom: 1, center: null }
 
-export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, unit = 'in', snapMm = MM_PER_IN, portLabels = true, guides = true, linework, planes, dims, paramLabels, selectedDim, onDim, sketches, activeSketchId, tool, fitKey, onRectangle, onCircle, onPolyline, onAxis }: Props) {
+export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, unit = 'in', snapMm = MM_PER_IN, ports, mesh, selectedPort, onSelectPort, portLabels = true, guides = true, linework, planes, dims, paramLabels, selectedDim, onDim, sketches, activeSketchId, tool, fitKey, onRectangle, onCircle, onPolyline, onAxis }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [nav, setNav] = useState<FlatViewState>(FIT)
   const [lastFit, setLastFit] = useState(fitKey)
@@ -302,7 +308,7 @@ export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, un
         {sketches.filter(rs => !linework || rs.sketch.id === selected || rs.sketch.id === activeSketchId).map((rs) => (
           <SketchShapes sized={sized} key={rs.sketch.id} rs={rs} active={rs.sketch.id === activeSketchId} stroke={stroke} />
         ))}
-        {linework?.connectors.map((c) => (
+        {(drawing || !ports) && linework?.connectors.map((c) => (
           <g key={c.id}>
             <circle cx={X(c.u)} cy={Y(c.v)} r={6 * stroke} className={c.domain === 'duct' ? 'fill-info-500' : c.domain === 'pipe' ? 'fill-success-600' : 'fill-warning-500'} />
             {(portLabels || (linework?.connectors.length ?? 0) < 4) && <text x={X(c.u) + 8 * stroke} y={Y(c.v) - 8 * stroke} fontSize={11 * stroke} className="fill-foreground">
@@ -340,6 +346,10 @@ export function PartCanvas({ view, draft, edit, selected, onSelect, resolved, un
           setFixed({ ...frame, view })
           edit(next)
         }} unit={unit} snapMm={snapMm} />}
+      {!drawing && !!ports?.length && <CanvasPorts key={view + '-ports'} draft={draft} ports={ports} handles={handles}
+        view={view} center={center} scale={pxPerUnit} viewport={viewport} edit={edit} targets={targets}
+        snapMm={snapMm} unit={unit} mesh={mesh} resolved={resolved} labels={portLabels}
+        selectedPort={selectedPort} onSelectPort={onSelectPort} />}
       {!drawing && !editable && shownDims.length > 0 && (
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground">Click a dimension to change it or link it to a parameter · Scroll to zoom</div>
       )}
