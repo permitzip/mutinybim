@@ -91,6 +91,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Network adapters | 1 |
 | Network couplings | 1 |
 | Pack reads | 1 |
+| Parameter sets | 1 |
 | Pipe products | 15 |
 | Pipe run checks | 1 |
 | Proposers | 1 |
@@ -175,8 +176,8 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Add-on library rows | 5 |
 | Assembly rating kinds | 2 |
 | Bodies by class | 3 |
-| Element classes | 10 |
-| Element kinds | 3 |
+| Element classes | 11 |
+| Element kinds | 4 |
 | Field providers | 1 |
 | IFC import rules | 2 |
 | IFC relationships | 3 |

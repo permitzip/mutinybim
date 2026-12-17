@@ -38,6 +38,7 @@ export { measurePair, penetration, distance, loftConvex, prismConvex, boxConvex,
 export { convexBoundary, plateSolid, planarGap, type PlanarPlate, type PlanarGap } from "./geometry/planar-fit";
 export { memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";
 export { UniformGrid } from "./spatial/grid";
+export { aabbOfPoints, aabbOverlap } from "./geometry/convex";
 export { elementShape, elementName, convexHull2 } from "./shapes";
 export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 export { compareSharedSiteClashes } from "./shared-site-clashes";
