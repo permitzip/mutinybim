@@ -341,6 +341,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["slab-head-slab-level"]).toMatchObject({ elevationMm: 4000 });
   }, 120_000);
 
+  it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
+    const { report } = await run("clashes-near-ids");
+    const [west, east] = report?.[0]?.value as string[];
+    const near = report?.[1]?.value as { rule: string; elements: string[] }[];
+    expect(near).toHaveLength(1);
+    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
+    expect(near[0]?.elements).not.toContain(east);
+    expect(report?.slice(2)).toEqual([
+      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 } }) },
+      { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
+    ]);
+  }, 120_000);
+
   it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
     const { model, report } = await run("stair-arrival");
     const flush = { arrival: { status: "valid", arrivalMm: 3000 }, junctions: { total: 0 } };
