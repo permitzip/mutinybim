@@ -4356,7 +4356,7 @@ export default defineScript({
 });
 ```
 
-## Phase a renovation: existing, demolition, new work
+## Phasing a renovation from demolition to new work
 
 A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.
 
