@@ -7,6 +7,7 @@
  * type behind a transition.
  */
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
+import { RISER_CAP_SYSTEM } from "../src/seed/showcase-duct-riser-cap";
 import { AIRFLOW_GRILLES, AIRFLOW_SCHEDULE_VIEW } from "../src/seed/showcase-air-terminal-airflow";
 import { buildSheetSceneFor, executeCommand, sceneToSvg, scheduleV2Paper, sheetProof, validateModel, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -53,7 +54,7 @@ describe("Showcase M-402 terminal neck size swap (#1327)", () => {
     for (const id of ["view-diag-air", "view-diag-hvac-system"]) {
       const view = model.elements[id];
       const hidden = view?.kind === "view" ? view.props?.diagram?.hints?.hidden : undefined;
-      expect(hidden).toContain(NECK_SWAP_SYSTEM);
+      expect(hidden).toEqual(expect.arrayContaining([NECK_SWAP_SYSTEM, RISER_CAP_SYSTEM]));
     }
     // A hidden system's terminals stay off the HVAC system schematic too (#1313): M-202 prints neither grille.
     const m202 = sceneToSvg(buildSheetSceneFor(model, "sheet-m202", { projectName: "Showcase" }));
