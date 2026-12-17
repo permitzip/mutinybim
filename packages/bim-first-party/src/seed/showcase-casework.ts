@@ -77,7 +77,7 @@ export function kitchenette() {
     // Leave the sink base open for the basket and field trap.
     for (const x of [390, 1286]) box(walnut, s * x, 300, 496, 18, 580, 756);
     for (const z of [352, 590]) box(walnut, s * 838, 291, z, 878, 530, 18);
-    for (const [center, width, pull] of [[195, 386, 43], [616, 448, 795], [1068, 448, 886]]) {
+    for (const [center, width, pull] of [[195, 386, 43], [616, 448, 795], [1068, 448, 886]] as const) {
       box(walnut, center * s, 600, 487, width, 20, 766);
       cylinder(brass, pull * s, 628, 709, 6, 152);
       for (const z of [650, 768]) cylinder(brass, pull * s, 619, z, 5, 18, "y");
@@ -105,7 +105,7 @@ export function basin(lav: boolean): Pick<PartTypeDefinition, "geometry" | "symb
     const outline: [number, number][] = [];
     for (let i = 0; i < 4; i++) {
       outline.push(...ellipticalArc(0, lavY, ovalWidth, ovalDepth, i).slice(0, -1));
-      for (const [w, d, wi, di, z, height] of [[492, 411, ovalWidth, ovalDepth, 801, 23], [458, 376, 364, 286, 757, 44], [388, 311, 244, 176, 712, 45]]) {
+      for (const [w, d, wi, di, z, height] of [[492, 411, ovalWidth, ovalDepth, 801, 23], [458, 376, 364, 286, 757, 44], [388, 311, 244, 176, 712, 45]] as const) {
         const outer = ellipticalArc(0, lavY, w, d, i);
         const inner = ellipticalArc(0, lavY, wi, di, i).reverse();
         geometry.push({ kind: "extrusion", profile: [...outer, ...inner], z, height, material: china });

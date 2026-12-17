@@ -125,7 +125,7 @@ export function lineup(unit: "ups" | "board" | "battery"): Electrical {
     for (const x of [222, 322]) cylinder(copper, x, -120, top - 12, 31, 24);
   }
   const clearances = equipmentNotes(unit).clearances;
-  if (board) {
+  if (board && clearances[0]) {
     // This lineup faces +Y (the clearance resolver's "left" face).
     clearances[0] = { ...clearances[0], id: "nec-110-26", name: "NEC 110.26 Working Space", cite: "NEC 110.26(A)(1)" };
   }

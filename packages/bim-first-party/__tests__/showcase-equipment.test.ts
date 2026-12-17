@@ -53,9 +53,9 @@ test("counter cutouts leave each bowl open and rough-ins retain their existing r
     const resized = { ...def, typeValues: { ...def.typeValues, cw_connection_size: 9.525 } };
     const ports = resolveConnectors(resized);
     expect(ports.map(p => p.id)).toEqual(["w", "cw", "hw", "v"]);
-    expect(ports[0].position).toEqual(waste);
-    expect(ports[1].diameter).toBe(9.525);
-    expect(ports[2].diameter).toBe(12.7);
+    expect(ports[0]?.position).toEqual(waste);
+    expect(ports[1]?.diameter).toBe(9.525);
+    expect(ports[2]?.diameter).toBe(12.7);
   }
   const kitchen = resolveGeometry(SHOWCASE_KITCHENETTE_COUNTER.definition);
   const rails = kitchen.filter(s => s.kind === "box" && s.center[2] === 894);
@@ -75,7 +75,7 @@ test("custom powered assemblies expose separate signal services and adjustable m
     const sized = { ...def, typeValues: { ...def.typeValues, [param]: value, load_va: 400 } };
     const ports = resolveConnectors(sized);
     expect(ports.map(port => port.systemKind)).toEqual(["power", service]);
-    expect(ports[0].flow).toBe(400);
+    expect(ports[0]?.flow).toBe(400);
     expect(resolveGeometry(sized).some(s => s.kind === "box" && s.center[2] === value)).toBe(true);
   }
 });
