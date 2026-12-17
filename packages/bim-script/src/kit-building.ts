@@ -31,6 +31,9 @@ import {
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
+  nativeLevelCoverage,
+  type NativeLevelCoverage,
+  type NativeLevelCoverageRequest,
   isCoreElement,
   isLockableCategory,
   lengthText,
@@ -118,7 +121,7 @@ export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyRes
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
-import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { hasSliceFeature, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
@@ -160,6 +163,12 @@ export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
 }
+
+export type { NativeLevelCoverageRequest, NativeLevelCoverageSelection, NativeLevelCoverage, NativeLevelCoverageRow } from "@permitzip/bim-kernel";
+export interface SavedLevelCoverageSpec extends NativeLevelCoverageRequest {
+  readonly expected?: { readonly modelId: string; readonly revision: number };
+}
+export type SavedLevelCoverage = NativeLevelCoverage & { readonly snapshot: { readonly modelId: string; readonly revision: number } };
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
@@ -899,6 +908,25 @@ function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T
 }
 
 export const building = {
+  /** Measure only explicitly selected saved native levels; no current script edits. */
+  levelAreaCoverage(ctx: ScriptContext, input: SavedLevelCoverageSpec): SavedLevelCoverage {
+    return onWorking(ctx, "building.levelAreaCoverage", (model) => {
+      const slice = onUneditedInput(ctx, "building.levelAreaCoverage", (saved, source) => saved === model ? source : undefined);
+      const snapshot = { modelId: model.modelId, revision: model.revision };
+      if (!slice || slice.modelId !== snapshot.modelId || slice.revision !== snapshot.revision) {
+        return { state: "not_checked", reason: "Read a saved model without proposing edits in the same script.", ids: [], snapshot };
+      }
+      if (input.expected && (input.expected.modelId !== snapshot.modelId || input.expected.revision !== snapshot.revision)) {
+        return { state: "not_checked", reason: "The model or saved revision changed. Select the level evidence again.", ids: [], snapshot };
+      }
+      // Match ctx.model.levels() declarations even when IDs happen to cover this snapshot.
+      if (!sliceHoldsAll({ reads: slice.reads }, "level")) {
+        return { state: "not_checked", reason: "The native levels are not in this read. Add reads.levels.", ids: [], snapshot };
+      }
+      return { ...nativeLevelCoverage((id) => ctx.model.find(id), ctx.model.levels().filter((el) => el.kind === "level"), input), snapshot };
+    });
+  },
+
   /** Copies parts, runs, fittings (hosted taps included) and ceilings or soffits to other levels as one edit: typical floors. Links inside the set are rewired; links leaving it are reported as open ends. */
   copyToLevels,
   readCampusFootprints,

@@ -12,6 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
+- [`building.levelAreaCoverage`](#buildinglevelareacoverage): Review selected saved native levels, slabs and spaces.
 - [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces.
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) with optional `form`, `slopeRise`, `slopeDirectionDeg`, `baseOffset`, and `material`; returns its id.
 - [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings.
@@ -295,6 +296,40 @@ export default defineScript({
   run(ctx) {
     ctx.label("Review each synthetic building's selected discipline records");
     ctx.report("Campus discipline handoff", building.readCampusDisciplineHandoff(ctx, input));
+  },
+});
+```
+
+</details>
+
+## building.levelAreaCoverage
+
+Review selected saved native levels, slabs and spaces. Unions same-level rectangular floor pieces after their own openings, reports room cover and overlaps, and distinguishes stacked area from shared plan projection. Requires readable native level datums.
+
+```ts
+levelAreaCoverage(ctx: ScriptContext, input: SavedLevelCoverageSpec): SavedLevelCoverage
+```
+
+Topics: level area, setback, mezzanine, basement, slab openings, plan projection, overlapping slabs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["below-slab", "ground-west", "ground-east", "ground-occupied", "mezz-slab", "setback-slab"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review areas by exact saved levels");
+    ctx.report("Native level areas", building.levelAreaCoverage(ctx, { datumLevelId: "ground", levels: [
+      { levelId: "below", role: "basement", slabIds: ["below-slab"], roomIds: [] },
+      { levelId: "ground", role: "ordinary", slabIds: ["ground-west", "ground-east"], roomIds: ["ground-occupied"] },
+      { levelId: "mezz", role: "mezzanine", slabIds: ["mezz-slab"], roomIds: [] },
+      { levelId: "setback", role: "setback", slabIds: ["setback-slab"], roomIds: [] },
+    ] }));
   },
 });
 ```
