@@ -4840,6 +4840,8 @@ export function referenceMarkdown(): string {
     "",
     "Workflow: reference → write → check → run (preview) → Approve.",
     "",
+    "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
+    "",
     "## Start here: whole example scripts",
     "",
     `Copy and adapt an example from \`${KIT_EXAMPLES_PATH}\`. Read-only examples report their findings. Examples that edit a model produce a preview to check and apply.`,

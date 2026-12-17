@@ -28,6 +28,11 @@ export function bindWorking(ctx: ScriptContext, working: Working): void {
   WORKING.set(ctx, working);
 }
 
+/** Whether `value` is a running script's context (one `runScript` made). */
+export function isBoundContext(value: object): boolean {
+  return WORKING.has(value as ScriptContext);
+}
+
 export class KitContextError extends Error {
   constructor(helper: string) {
     super(`${helper} plans on the running script's model: call it with the ctx your script's run was given.`);

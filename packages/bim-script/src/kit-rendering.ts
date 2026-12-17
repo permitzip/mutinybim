@@ -416,7 +416,12 @@ export interface SiteContextSpec {
   readonly replace?: boolean;
 }
 
-/** Strongly-typed script-first rendering API bound to a `ScriptContext`. */
+/**
+ * Strongly-typed script-first rendering API bound to a `ScriptContext`: what
+ * `rendering(ctx)` returns, so its functions take no ctx
+ * (`rendering(ctx).setSiteContext(spec)`). The namespace form takes ctx first
+ * (`rendering.setSiteContext(ctx, spec)`; see `RenderingNamespace`).
+ */
 export interface RenderingKit {
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
   materials(filter?: MaterialFilter): readonly RenderingMaterialInfo[];

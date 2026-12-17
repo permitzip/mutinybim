@@ -1,3 +1,5 @@
+import { guardKitNamespaces } from "./kit-ctx";
+
 export * from "./define";
 export * from "./determinism";
 export { scriptRefusalOf, scriptRefusalSchema, type ScriptRefusal } from "./refusal";
@@ -53,6 +55,7 @@ export { branches, type BranchCheckoutSpec, type BranchCreateSpec, type BranchPr
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./lint";
+export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx";
 export * from "./reference";
 export * from "./recipe-catalog";
 export * from "./starters";
@@ -60,3 +63,6 @@ export * from "./examples";
 export * from "./standard-notes";
 
 export { stairArrivalDependencies } from "./stair-reads";
+
+// Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
+guardKitNamespaces();

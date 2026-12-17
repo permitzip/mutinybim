@@ -1,24 +1,7 @@
 import { BOUNDING_ELEMENT_POINT } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
-import { units } from "./define";
-import { branches } from "./kit-branches";
-import { building, equipment } from "./kit-building";
-import { civil } from "./kit-civil";
-import { checks } from "./kit-checks";
-import { cost } from "./kit-cost";
-import { documents } from "./kit-documents";
-import { markups } from "./kit-markups";
-import { drafting } from "./kit-drafting";
-import { electrical } from "./kit-electrical";
-import { mechanical } from "./kit-mechanical";
-import { parts } from "./kit-parts";
-import { acoustics } from "./kit-acoustics";
-import { plumbing } from "./kit-plumbing";
-import { rendering } from "./kit-rendering";
-import { routes } from "./kit-routes";
-import { schedule } from "./kit-schedule";
-import { thermal } from "./kit-thermal";
+import { KIT_NAMESPACES, ctxFirstCallWords, ctxFirstKitCalls } from "./kit-ctx";
 import { scriptCommands, searchCommands } from "./reference";
 export { nativeFirstOutputWarnings, nativeFirstSourceWarnings, type NativeFirstWarning, type NativeFirstWarningCode } from "./native-first-check";
 
@@ -90,27 +73,6 @@ export interface ScriptKitWarning {
   readonly message: string;
 }
 
-const KIT_NAMESPACES: Readonly<Record<string, object>> = {
-  units,
-  routes,
-  parts,
-  acoustics,
-  building,
-  equipment,
-  documents,
-  markups,
-  drafting,
-  checks,
-  cost,
-  schedule,
-  electrical,
-  plumbing,
-  mechanical,
-  thermal,
-  civil,
-  rendering,
-  branches,
-};
 const KIT_NAMESPACE_MEMBER_RE = new RegExp(`(?<![.\\w$"'\\\`])(${Object.keys(KIT_NAMESPACES).join("|")})\\.([A-Za-z_$][\\w$]*)`, "g");
 const KIT_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']@permitzip\/bim-script["'];?/;
 
@@ -127,11 +89,35 @@ function declaresOwn(body: string, name: string): boolean {
   return new RegExp(String.raw`\b(?:const|let|var|function|class)\s+${name}\b|[({,\[]\s*${name}\s*(?:[,)}\]]|:\s*[A-Za-z{])|\b${name}\s*=>`).test(body);
 }
 
+/** Literal first arguments by their opening: what the call gives where ctx belongs, and how to write it with ctx. */
+const LITERAL_ARGS: readonly (readonly [RegExp, string, string])[] = [
+  [/^\)/, "with no arguments", ""],
+  [/^\{/, "with an object literal", "{ ... }"],
+  [/^\[/, "with a list literal", "[ ... ]"],
+  [/^["'`]/, "with a text literal", "\"...\""],
+  [/^-?\.?\d/, "with a number", "..."],
+  [/^(?:null|undefined|true|false)\b/, "with a literal value", "..."],
+];
+
+/**
+ * A ctx-first kit call whose first argument is plainly not the script context:
+ * none at all, or a literal (an object, list, text, number). An identifier or
+ * an expression may be the context under another name, so it is left alone.
+ */
+function notCtxArgument(source: string, afterMember: number): { readonly words: string; readonly literal: string } | null {
+  const open = /^\s*\(\s*/.exec(source.slice(afterMember, afterMember + 200));
+  if (!open) return null;
+  const rest = source.slice(afterMember + open[0].length, afterMember + open[0].length + 40);
+  for (const [re, words, literal] of LITERAL_ARGS) if (re.test(rest)) return { words, literal };
+  return null;
+}
+
 /**
  * Kit calls that can't work, found by reading the source (nothing runs): a
  * function the kit's `units`, `routes`, `parts`, `building`, `equipment`,
- * `documents` or `checks` doesn't have, and a `ctx.edit({ type: "..." })`
- * whose command no schema here has. Each names its line and the closest real
+ * `documents` or `checks` doesn't have, a namespace function that takes
+ * `ctx` first called without it (`rendering.setSiteContext({ ... })`), and a
+ * `ctx.edit({ type: "..." })` whose command no schema here has. Each names its line and the closest real
  * names. Warnings, not findings: a script that names its own variable
  * `parts` is left alone, and anything this misses still fails in the run
  * with its line.
@@ -155,7 +141,17 @@ export function kitUseWarnings(source: string): ScriptKitWarning[] {
     const member = m[2] ?? "";
     const kit = KIT_NAMESPACES[ns];
     const line = lineAt(m.index ?? 0);
-    if (!kit || !imported.has(ns) || member in kit || member in Array.prototype || seen.has(`${ns}.${member}`) || commented(line) || declaresOwn(body, ns)) continue;
+    if (kit && member in kit) {
+      const call = ctxFirstKitCalls().get(`${ns}.${member}`);
+      const got = call ? notCtxArgument(source, (m.index ?? 0) + m[0].length) : null;
+      if (!call || !got || !imported.has(ns) || seen.has(`ctx:${ns}.${member}`) || commented(line) || declaresOwn(body, ns)) continue;
+      seen.add(`ctx:${ns}.${member}`);
+      const written = ctxFirstCallWords(call);
+      const literal = ` write ${ns}.${member}(ctx${got.literal ? `, ${got.literal}` : ""}).`;
+      out.push({ line, rule: "kit", message: `Line ${line} calls ${ns}.${member} ${got.words} where the script context belongs. The namespace form takes ctx first, ${written}:${literal}` });
+      continue;
+    }
+    if (!kit || !imported.has(ns) || member in Array.prototype || seen.has(`${ns}.${member}`) || commented(line) || declaresOwn(body, ns)) continue;
     seen.add(`${ns}.${member}`);
     const near = nearNames(member, Object.keys(kit));
     out.push({ line, rule: "kit", message: `Line ${line} calls ${ns}.${member}, but the kit's ${ns} has no ${member}.${near.length > 0 ? ` Near: ${near.map((n) => `${ns}.${n}`).join(", ")}.` : ""} bim_script_reference({ search: "${ns}" }) lists what it has.` });
