@@ -29,7 +29,11 @@ export interface ScriptRenderRequest {
   readonly kind: "sheet" | "view";
   readonly targetId: string;
   readonly label: string;
-  /** Optional crop region in paper millimetres from the top-left corner (sheets and views alike). */
+  /**
+   * Optional crop of the image in PAPER millimetres from the top-left corner of
+   * the printed page (a sheet) or of the view's own frame (a view) — not model
+   * millimetres. A first render answers with its `region_mm` (the whole page).
+   */
   readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
   /** View renders: a crop in model millimetres (plan x/y, optional z), placed on the view's paper by the host. */
   readonly modelRegionMm?: { readonly min: { readonly x: number; readonly y: number; readonly z?: number }; readonly max: { readonly x: number; readonly y: number; readonly z?: number } };
@@ -45,6 +49,8 @@ export interface ScriptRenderRequest {
   readonly monochromeSheet?: boolean;
   /** Element or markup ids to outline with a focus frame on the rendered image. */
   readonly highlightIds?: readonly string[];
+  /** Draw the linked models (an architect's IFC) as halftone context in saved 3D views, as each view's linked-model display allows (default true; the host must hold the linked models). */
+  readonly linkedModels?: boolean;
   readonly dpi?: number;
   readonly maxPx?: number;
 }
@@ -214,6 +220,7 @@ const renderRequestSchema = z
     includeResolvedMarkups: z.boolean().optional(),
     monochromeSheet: z.boolean().optional(),
     highlightIds: z.array(z.string().min(1).max(200)).max(50).optional(),
+    linkedModels: z.boolean().optional(),
     dpi: z.number().min(20).max(400).optional(),
     maxPx: z.number().int().min(200).max(2400).optional(),
   })
