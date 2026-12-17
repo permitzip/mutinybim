@@ -6,7 +6,7 @@ import { modelToPaper, turnedFrame, viewCropAndWindow, viewScale } from "../draw
 import { viewRotationDeg } from "../drawing/north";
 import { siteOf } from "../site";
 import type { ModelState, Vec2, ViewElement } from "../types";
-import { anchorInView, type AnchorRef, type DimSpec } from "./annotations";
+import { DIMENSION_MAX_OFFSET_MM, anchorInView, dimensionChainLimitProblem, type AnchorRef, type DimSpec } from "./annotations";
 import { gridBubbleEndpoints } from "./callouts";
 
 /**
@@ -33,8 +33,6 @@ export const AUTO_DIMENSION_STRING_STEP_MM = 9.525;
 /** Paper mm a string sits from what it is measured from when no offset is given: 3/8" from the elements, 1/4" in from the grid bubbles. */
 export const AUTO_DIMENSION_DEFAULT_OFFSET_MM = 9.525;
 export const AUTO_DIMENSION_DEFAULT_SIDE_GAP_MM = 6.35;
-/** The farthest a dimension line may sit from its first point (the dimension spec's limit). */
-const MAX_OFFSET_MM = 200;
 
 export interface AutoDimensionOptions {
   readonly mode: "each" | "chain";
@@ -65,6 +63,8 @@ const roundMm = (v: number): number => Math.round(v * 1000) / 1000;
 /** The one edit that dimensions these elements, or why not, in words. */
 export function autoDimensionCommand(model: ModelState, viewId: string, view: ViewElement, elementIds: readonly string[], opts: AutoDimensionOptions): ViewCommand | BatchCommand | string {
   if (view.viewType === "detail") return "Automatic dimensions measure model elements; give a plan or a section.";
+  if (opts.mode === "each" && (opts.side || opts.at || opts.overall)) return 'Side, at and overall place a chain; use mode: "chain".';
+  if (opts.side !== undefined && !AUTO_DIMENSION_SIDES.includes(opts.side)) return `Choose a side from ${AUTO_DIMENSION_SIDES.join(", ")}.`;
   const steps: ViewCommand[] = [];
   if (opts.mode === "each") {
     const offsetMm = opts.offsetMm ?? AUTO_DIMENSION_DEFAULT_OFFSET_MM;
@@ -86,6 +86,8 @@ export function autoDimensionCommand(model: ModelState, viewId: string, view: Vi
 
 function chainSteps(model: ModelState, viewId: string, view: ViewElement, elementIds: readonly string[], opts: AutoDimensionOptions): ViewCommand[] | string {
   if (elementIds.length < 2) return "A chain needs at least two elements.";
+  const limit = dimensionChainLimitProblem(elementIds.length);
+  if (limit) return limit;
   if (opts.side && opts.at) return "Give the chain a side or a point to pass through (at), not both.";
   const plan = isPlanView(view);
   const allGrids = elementIds.every((id) => model.elements[id]?.kind === "grid");
@@ -129,7 +131,10 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
     if (a && b && Math.hypot(a.x - b.x, a.y - b.y) > 0.5) {
       const pa = paper(a);
       const pb = paper(b);
-      const takeEnd = atPaper ? Math.hypot(pb.x - atPaper.x, pb.y - atPaper.y) < Math.hypot(pa.x - atPaper.x, pa.y - atPaper.y) : dot(pb, OUTWARD[side as AutoDimensionSide]) > dot(pa, OUTWARD[side as AutoDimensionSide]);
+      // Only the perpendicular distance to the string matters, even for a sloped grid.
+      const takeEnd = atPaper
+        ? Math.abs(dot(n, pb) - dot(n, atPaper)) < Math.abs(dot(n, pa) - dot(n, atPaper))
+        : dot(pb, OUTWARD[side as AutoDimensionSide]) > dot(pa, OUTWARD[side as AutoDimensionSide]);
       refs.push(takeEnd ? end : start);
       points.push(takeEnd ? b : a);
       continue;
@@ -172,7 +177,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
   }
   const first = points[0] as Vec2;
   const offsetMm = roundMm(chainLine - dot(n, paper(first)));
-  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm, unitSystemOf(model));
+  if (Math.abs(offsetMm) > DIMENSION_MAX_OFFSET_MM) return reachWords(offsetMm, unitSystemOf(model));
   const steps: ViewCommand[] = [chainItem(opts.idPrefix, viewId, direction, points, refs, offsetMm)];
   if (opts.overall) {
     const overall = overallItem(opts.idPrefix, viewId, direction, points, refs, paper, overallLine, unitSystemOf(model));
@@ -183,7 +188,7 @@ function chainSteps(model: ModelState, viewId: string, view: ViewElement, elemen
 }
 
 function reachWords(offsetMm: number, units: UnitSystem): string {
-  return `The string would sit ${paperLengthText(Math.abs(offsetMm), units)} of paper from the elements' ends; a dimension reaches at most ${paperLengthText(MAX_OFFSET_MM, units)}. Pick a point (at) nearer the elements, or a side.`;
+  return `The string would sit ${paperLengthText(Math.abs(offsetMm), units)} of paper from the elements' ends; a dimension reaches at most ${paperLengthText(DIMENSION_MAX_OFFSET_MM, units)}. Pick a point (at) nearer the elements, or a side.`;
 }
 
 function chainItem(idPrefix: string, viewId: string, direction: "horizontal" | "vertical", points: readonly Vec2[], refs: readonly AnchorRef[], offsetMm: number): ViewCommand {
@@ -201,7 +206,7 @@ function overallItem(idPrefix: string, viewId: string, direction: "horizontal" |
   const a = points[lo.i] as Vec2;
   const b = points[hi.i] as Vec2;
   const offsetMm = roundMm(line - dot(normalOf(direction), paper(a)));
-  if (Math.abs(offsetMm) > MAX_OFFSET_MM) return reachWords(offsetMm, units);
+  if (Math.abs(offsetMm) > DIMENSION_MAX_OFFSET_MM) return reachWords(offsetMm, units);
   const dim: DimSpec = { kind: "linear", direction, refs: [refs[lo.i] as AnchorRef, refs[hi.i] as AnchorRef], offsetMm };
   return { type: "add_drawing_item", itemId: `${idPrefix}-overall`.slice(0, 200), ownerId: viewId, shape: "dimension", points: [a, b], dim };
 }

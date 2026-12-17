@@ -24,7 +24,6 @@ import {
   TAG_FIELDS,
   allUnderlays,
   asElementId,
-  AUTO_DIMENSION_SIDES,
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
@@ -112,6 +111,7 @@ import {
   type Aabb3,
   type AudienceCalendarInput,
   type AudienceCalendarReview,
+  type AutoDimensionSide,
   type AutoTagCategory,
   type BimElement,
   type CadUnit,
@@ -439,7 +439,7 @@ export interface AutoDimensionSpec {
    * lines in a plan defaults to "top" (horizontal) or "left" (vertical), just
    * inside the grid bubbles; other elements default to their centrelines.
    */
-  readonly side?: "top" | "bottom" | "left" | "right";
+  readonly side?: AutoDimensionSide;
   /** Chain only: a point on the plan the string passes through (instead of `side`). Each line is measured at its end nearer it. */
   readonly at?: { readonly x: Measure; readonly y: Measure };
   /** Chain only: also one overall dimension, first element to last, as a second string further out. */
@@ -3656,13 +3656,11 @@ export const documents = {
   autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
     const command = onWorking(ctx, "documents.autoDimension", (model) => {
       const v = viewIn(model, spec.view, "view");
-      if (spec.mode === "each" && (spec.side || spec.at || spec.overall)) throw new ScriptRunError('documents.autoDimension: side, at and overall place a chain; use mode: "chain".');
-      if (spec.side && !AUTO_DIMENSION_SIDES.includes(spec.side)) throw new ScriptRunError(`documents.autoDimension: side is one of ${AUTO_DIMENSION_SIDES.join(", ")}.`);
       return autoDimensionCommand(model, v.id, v, spec.elements, {
         mode: spec.mode,
         ...(spec.direction ? { direction: spec.direction } : {}),
         ...(spec.offset ? { offsetMm: mm(spec.offset, "Dimension offset") } : {}),
-        ...(spec.side ? { side: spec.side } : {}),
+        ...(spec.side !== undefined ? { side: spec.side } : {}),
         ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
         ...(spec.overall ? { overall: true } : {}),
         idPrefix: ctx.id("adim"),

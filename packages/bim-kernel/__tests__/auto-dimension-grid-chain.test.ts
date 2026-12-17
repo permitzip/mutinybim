@@ -127,6 +127,25 @@ describe("grid-line chains sit inside the bubbles", () => {
     expect(autoDimensionCommand(m.head, "plan", view, NUMBERS, { mode: "chain", idPrefix: "x", at: { x: 0, y: TOP / 2 } })).toMatch(/reaches at most 7 7\/8"/);
   });
 
+  it("rejects chain placement on individual dimensions at the shared command boundary", () => {
+    const m = garage();
+    for (const option of [{ side: "top" as const }, { at: { x: 0, y: TOP } }, { overall: true }]) {
+      expect(autoDimensionCommand(m.head, "plan", viewOf(m.head), NUMBERS, { mode: "each", idPrefix: "x", ...option })).toMatch(/use mode: "chain"/);
+    }
+  });
+
+  it("moving the guide point along the same horizontal string keeps the nearer end of a sloped grid", () => {
+    const m = garage();
+    const g = m.head.elements["g-1"];
+    if (g?.kind !== "grid") throw new Error("no grid");
+    const tilted = { ...m.head, elements: { ...m.head.elements, "g-1": { ...g, end: { ...g.end, x: 10 * FT } } } };
+    for (const x of [0, -5000 * FT]) {
+      const cmd = autoDimensionCommand(tilted, "plan", viewOf(tilted), NUMBERS, { mode: "chain", idPrefix: "x", at: { x, y: TOP } });
+      if (typeof cmd === "string" || cmd.type !== "add_drawing_item") throw new Error("no chain");
+      expect(cmd.dim?.refs?.[0]).toEqual({ elementId: "g-1", anchor: "end" });
+    }
+  });
+
   it("a chain that is not all grid lines, with no side or point, still runs through the centrelines", () => {
     const m = garage();
     m.ok({ type: "add_drawing_item", itemId: "line-1", ownerId: "plan", shape: "line", points: [{ x: 5 * FT, y: 0 }, { x: 5 * FT, y: 10 * FT }] });

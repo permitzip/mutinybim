@@ -13,6 +13,7 @@ import {
   detailComponent,
   detailComponents,
   detailContentBounds,
+  dimensionChainLimitProblem,
   documentIndex,
   layoutNote,
   lineStyleFor,
@@ -1155,7 +1156,8 @@ export const drafting = {
     } else {
       throw new ScriptRunError("drafting.dimension requires `from` and `to`, or `points` (>= 2 points).");
     }
-    if (pts.length > 50) throw new ScriptRunError(`drafting.dimension: a chain takes at most 50 points; it has ${pts.length}. Split it into strings of 50 or fewer.`);
+    const limit = dimensionChainLimitProblem(pts.length);
+    if (limit) throw new ScriptRunError(`drafting.dimension: ${limit}`);
     if (spec.chain !== undefined && spec.chain !== "continuous" && spec.chain !== "baseline") throw new ScriptRunError('drafting.dimension: chain is "continuous" or "baseline".');
     const chain = spec.chain ?? (pts.length > 2 ? "continuous" : undefined);
     const itemId = spec.id ?? ctx.id("dim");
