@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { useShowcaseFixture } from "./fixtures/showcase";
+import { useShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { IMPORT_LIMITS, MeshCache, readGltf, readObj } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { setPartMeshProvider } from "@permitzip/bim-kernel";
