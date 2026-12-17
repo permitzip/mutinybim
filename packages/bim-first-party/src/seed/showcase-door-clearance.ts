@@ -62,7 +62,8 @@ export function showcaseDoorClearance(model: ModelState): readonly Command[] {
       size: { heightMm: Math.round(9 * FT), thicknessMm: Math.round(4.5 * IN) } },
     { type: "create_hosted", elementId: DOOR_CLEARANCE_INTERIOR, kind: "opening", openingType: "door", hostId: interiorWall, s: Math.round(7 * FT), side: 1,
       mark: "P107-2", size: { widthMm: Math.round(36 * IN), heightMm: Math.round(80 * IN) }, values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
-    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkInSwing, typeId: SINK, levelId: "L1", position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(16.25 * IN)), mark: "P107-MS2", discipline: "plumbing" },
+    // Keep the floor-mounted mop sink in the swing and its printed mark beyond the arc.
+    { type: "place_part", partId: DOOR_CLEARANCE_IDS.sinkInSwing, typeId: SINK, levelId: "L1", position: pt(at(6.25, 12).x, at(0, 12).y + Math.round(25 * IN)), mark: "P107-MS2", discipline: "plumbing" },
   ];
 }
 
