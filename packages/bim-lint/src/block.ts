@@ -102,14 +102,16 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const obstacleEditBoxes: Aabb[] = [];
   const beforeBoxes = engine.boxesIn(before, moved, obstacleEditBoxes);
   const afterBoxes = engine.boxesIn(after, moved, obstacleEditBoxes);
-  // When an obstacle that doesn't emit pair clashes itself (e.g. a beam, column, wall, slab, or its
-  // element_type) moves or resizes, include nearby pair-speaking elements (runs, parts) in `pairsFrom`
-  // so newly introduced and resolved clashes against that obstacle appear in `lintEdit`.
+  // When an obstacle (a beam, column, wall, slab, or another kind that doesn't speak MEP pair clashes,
+  // or its element_type) moves or resizes, include nearby pair-speaking elements (runs, parts, and
+  // neighboring structural members) in `pairsFrom` so newly introduced and resolved clashes and seats
+  // against that obstacle appear in `lintEdit`.
+  const obstacleKinds = new Set(["beam", "column", "wall", "slab"]);
   const nonSpeakerIds = moved.filter((id) => {
     const k = before.elements[id]?.kind ?? after.elements[id]?.kind;
-    return k !== undefined && !engine.isPairSpeakerKind(k);
+    return k !== undefined && (!engine.isPairSpeakerKind(k) || obstacleKinds.has(k));
   });
-  const pairPadMm = Math.max(config.soft_clearance_in, config.structure_clearance_in, config.tolerance_in, 1) * 25.4;
+  const pairPadMm = Math.max(config.soft_clearance_in, config.structure_clearance_in, config.tolerance_in, 2) * 25.4;
   const nonSpeakerBoxes = nonSpeakerIds.length === moved.length
     ? [...beforeBoxes, ...afterBoxes]
     : nonSpeakerIds.length > 0
