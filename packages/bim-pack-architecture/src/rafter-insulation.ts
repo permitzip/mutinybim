@@ -3,7 +3,7 @@ import {
   distance, dot, elementsOfKind, hostVoidsOf, isParallel, levelOf, materialOf, perp, rectangularBeamPrism,
   scale, signedPolygonArea, sub, tiltedZ, unit, type BimElement, type ElementKindItem, type Vec2,
 } from "@permitzip/bim-kernel";
-import { elementShape, loftConvex, penetration } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, elementShape, loftConvex, penetration } from "@permitzip/bim-lint";
 import { asRoof, roofFacets } from "./kinds";
 
 export const RAFTER_INSULATION_KIND = "architecture.rafter_insulation";
@@ -124,9 +124,12 @@ function fit(elements: Elements, levelId: string, outline: readonly Vec2[], valu
 
   // Check other framing at commit time too, including a beam added since preview.
   const solid = loftConvex(bottom, top);
+  // A beam on another storey may cross the bay. Cull only by world bounds.
+  const bounds = aabbOfPoints(solid.points);
   for (const beam of elementsOfKind(elements, "beam")) {
     const shape = elementShape(elements, beam, () => levelOf(elements, beam)?.elevationMm ?? null);
-    if (shape?.pieces().some(piece => penetration(solid, piece) > EPS)) return `Insulation would overlap beam ${beam.id}. Check the rafters and edges.`;
+    if (!shape || !aabbOverlap(bounds, shape.box)) continue;
+    if (shape.pieces().some(piece => penetration(solid, piece) > EPS)) return `Insulation would overlap beam ${beam.id}. Check the rafters and edges.`;
   }
   return field;
 }
