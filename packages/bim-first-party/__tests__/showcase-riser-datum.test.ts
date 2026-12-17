@@ -14,6 +14,7 @@ import {
   RISER_DATUM_PLAN,
   RISER_DATUM_PREFIX,
   RISER_DATUM_SHEET,
+  RISER_DATUM_SYSTEM,
   RISER_DATUM_TAP_ABOVE_MM,
 } from "../src/seed/showcase-riser-datum";
 
@@ -42,6 +43,13 @@ describe("Showcase M-204: a supply riser through a datum level", () => {
     expect(tap).toBeDefined();
     expect(low.start.z + tap!.host!.s).toBeCloseTo(levelElevationOf(m.elements, RISER_DATUM_LEVEL) + RISER_DATUM_TAP_ABOVE_MM, 0);
     expect(m.elements[`${RISER_DATUM_BRANCH}-s1`]?.kind).toBe("run_segment");
+  });
+
+  it("keeps the isolated riser off the two building air schematics", () => {
+    for (const id of ["view-diag-air", "view-diag-hvac-system"]) {
+      const view = m.elements[id];
+      expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toContain(RISER_DATUM_SYSTEM);
+    }
   });
 
   it("raises no issue on the demo's runs, and has its sheet and views", () => {

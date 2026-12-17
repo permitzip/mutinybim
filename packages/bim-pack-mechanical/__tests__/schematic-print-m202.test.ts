@@ -24,7 +24,9 @@ describe("Showcase system schematics on M-202", () => {
     expect(isSchematicCategory("plumbing_fixture")).toBe(false);
     expect(isSchematicCategory("mechanical_equipment")).toBe(true);
 
-    const hvac = hvacSystemSchematicGraph(model.elements, {});
+    const view = model.elements["view-diag-hvac-system"];
+    if (view?.kind !== "view" || view.props?.diagram?.kind !== "hvac_system_schematic") throw new Error("Expected the M-202 HVAC schematic");
+    const hvac = hvacSystemSchematicGraph(model.elements, view.props.diagram.hints);
     const hydro = hydronicSchematicGraph(model.elements, {});
     for (const graph of [hvac, hydro]) {
       const names = diagramNodes(graph).map((n) => n.name);
