@@ -104,7 +104,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
       routes.along(counted, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air", name: "Supply air" }, height: units.ft(11), from: unit.connector("supply"), points: [at(15, 15), at(8, 15)] });
       ctx.edit({ type: "rotate_elements", ids: [unit.id], angleDeg: 90 });
     });
-    expect(got.message).toMatch(/^Step \d+ \(rotate_elements\) was refused: RTU-1 has runs connected to it; disconnect them before rotating it$/);
+    expect(got.message).toMatch(/^Step \d+ \(rotate_elements\) was refused: RTU-1 has runs connected to it; disconnect them before rotating it(\. What it reported before stopping: .*)?$/);
     expect(got.refusal).toEqual({ kernel_code: "anchored_would_move", element_ids: [unitId] });
     // Steps count from 1 over everything the script sent: the placement, the route's own steps, then the rotation.
     expect(got.message).toContain(`Step ${steps + 2} (`);
