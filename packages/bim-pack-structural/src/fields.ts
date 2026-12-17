@@ -1,6 +1,7 @@
 import { columnVerticalSpan, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
+import { footingThicknessMm } from "./bodies";
 import { STRUCT_KEYS } from "./frame";
 import { structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { sectionById } from "./sections";
@@ -14,7 +15,6 @@ import { sectionById } from "./sections";
 type Field = NonNullable<FieldProvider["fields"]>[number];
 type Elements = Readonly<Record<string, BimElement>>;
 
-const DEFAULT_FOOTING_THICKNESS_MM = 18 * 25.4;
 const locked = (reason: string): FieldWriter => ({ kind: "none", reason });
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -220,11 +220,7 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       "thickness",
       "Thickness",
       ["struct.footing"],
-      (el, els) => {
-        if (el.kind !== "component") return null;
-        const v = elementTypeValue(els, el, "struct.footing_thickness_mm");
-        return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULT_FOOTING_THICKNESS_MM;
-      },
+      (el, els) => el.kind === "component" ? footingThicknessMm(els, el) : null,
       locked("Set struct.footing_thickness_mm on the footing or its type."),
       READS_TYPE,
     ),

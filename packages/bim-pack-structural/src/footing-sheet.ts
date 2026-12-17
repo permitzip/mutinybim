@@ -1,8 +1,9 @@
-import { elementTypeValue, type BlockDependencyDef } from "@permitzip/bim-pack/runtime";
+import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import type { CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { elementValueSource, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { barSizeSchema, fmt, passes, round, type BarSize } from "./aci-concrete";
+import { footingThicknessMm } from "./bodies";
 import { frameOf } from "./frame";
 import { structuralLoadPath, type LoadPathResult } from "./load-path";
 import { SPREAD_FOOTING_CALC_ID, spreadFooting, spreadFootingInputSchema } from "./spread-footing";
@@ -46,7 +47,7 @@ function barsOption(opts: Readonly<Record<string, unknown>> | undefined, dir: "x
 }
 
 /** Footing data the sheet reads from the model, or why it can't. */
-function footingFromModel(model: ModelState, footingId: string): { readonly label: string; readonly widthXFt: number; readonly widthYFt: number; readonly thicknessIn: number; readonly column: { readonly label: string; readonly xIn: number; readonly yIn: number; readonly steel: boolean }; readonly deadKip: number; readonly liveKip: number } | { readonly refused: string } {
+function footingFromModel(model: ModelState, footingId: string): { readonly label: string; readonly widthXFt: number; readonly widthYFt: number; readonly thicknessIn: number; readonly thicknessBasis: string; readonly column: { readonly label: string; readonly xIn: number; readonly yIn: number; readonly steel: boolean }; readonly deadKip: number; readonly liveKip: number } | { readonly refused: string } {
   const frame = frameOf(model);
   const footing = frame.footings.find((f) => f.id === footingId);
   if (!footing) return { refused: "Pick a pad footing: this sheet checks one isolated spread footing." };
@@ -60,14 +61,16 @@ function footingFromModel(model: ModelState, footingId: string): { readonly labe
     return { refused: `The column on ${footing.label} is off centre. Check eccentric bearing before using a uniform soil pressure.` };
   }
   const el = model.elements[footingId];
-  // The same value the footing's Thickness field shows (instance, then type, else 18 in.).
-  const stored = el ? elementTypeValue(model.elements, el, "struct.footing_thickness_mm") : undefined;
-  const thicknessMm = typeof stored === "number" && Number.isFinite(stored) && stored > 0 ? stored : 18 * 25.4;
+  if (!el) return { refused: "Pick a pad footing in the model." };
+  const thicknessMm = footingThicknessMm(model.elements, el);
+  const stored = elementValueSource(model.elements, el, "struct.footing_thickness_mm");
+  if (stored.from && stored.value !== thicknessMm) return { refused: `Correct the thickness on ${footing.label} or its type before checking it.` };
   return {
     label: footing.label,
     widthXFt: round(footing.size.x / 304.8, 2),
     widthYFt: round(footing.size.y / 304.8, 2),
     thicknessIn: round(thicknessMm / 25.4, 2),
+    thicknessBasis: stored.from ? `${footing.label} ${stored.from} (model)` : "assumed default, verify footing thickness",
     column: { label: (typeof column.values?.["mark"] === "string" ? column.values["mark"] : null) ?? column.id, xIn: round(column.size.x / 25.4, 2), yIn: round(column.size.y / 25.4, 2), steel: column.material === "steel" },
     deadKip: round((to(loads.load.dead, "N") + to(loads.load.equipment, "N")) / N_PER_KIP, 2),
     liveKip: round(to(loads.load.live, "N") / N_PER_KIP, 2),
@@ -115,7 +118,7 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
   const inputs: CalcSheetInput[] = [
     typed("width_x", "Footing size, x", "ft", i.width_x_ft, `${found.label} plan size (model)`),
     typed("width_y", "Footing size, y", "ft", i.width_y_ft, `${found.label} plan size (model)`),
-    typed("thickness", "Footing thickness", "in", i.thickness_in, `${found.label} type (model)`),
+    typed("thickness", "Footing thickness", "in", i.thickness_in, found.thicknessBasis),
     typed("column", "Column size", "in", Math.max(i.column_x_in, i.column_y_in), `${found.column.label} (model)${found.column.steel && plateX !== undefined && plateY !== undefined ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate${assumePlate ? " (assumed: column + 4 in.)" : ""}` : ""}`),
     typed("dead", "Service dead load", "kip", i.dead_kip, "gravity load path: member self-weight + fixed equipment (no deck or superimposed dead)"),
     typed("live", "Service live load", "kip", i.live_kip, "gravity load path: live, unreduced"),

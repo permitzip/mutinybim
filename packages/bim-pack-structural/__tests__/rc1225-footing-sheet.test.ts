@@ -44,6 +44,22 @@ describe("rc1225 spread footing calculation block", () => {
     });
   });
 
+  it("identifies an assumed thickness and follows a pad override without hiding invalid values", () => {
+    withPackSet(SET, () => {
+      const model = twoBayFrame();
+      const pad = model.elements["F2A"];
+      if (pad?.kind !== "component") throw new Error("Missing F2A");
+      const calc = { template: SPREAD_FOOTING_SHEET_ID, options: OPTIONS };
+      expect(renderCalcBlock(model, calc, pad.id).text).toContain("Footing thickness | 18 | in | assumed default");
+      const at = (mm: number) => {
+        const updated = { ...pad, values: { ...pad.values, "struct.footing_thickness_mm": mm } };
+        return renderCalcBlock({ ...model, elements: { ...model.elements, [pad.id]: updated } }, calc, pad.id);
+      };
+      expect(at(508).text).toContain("Footing thickness | 20 | in | F2A instance");
+      expect(at(-3).unresolved).toContain(SPREAD_FOOTING_SHEET_ID);
+    });
+  });
+
   it("refuses an eccentric or shared pad and still tracks the columns that could fix it", () => {
     withPackSet(SET, () => {
       const model = twoBayFrame();
@@ -65,7 +81,8 @@ describe("rc1225 spread footing calculation block", () => {
   it("does not replace an invalid explicit option with a design assumption", () => {
     withPackSet(SET, () => {
       const model = twoBayFrame();
-      for (const extra of [{ bars_y_size: "#6" }, { base_plate_x_in: 14 }, { base_plate_x_in: -12, base_plate_y_in: 14 }, { fc_psi: -4000 }, { soil_depth_ft: -1 }]) {
+      const invalid: Record<string, string | number>[] = [{ bars_y_size: "#6" }, { base_plate_x_in: 14 }, { base_plate_x_in: -12, base_plate_y_in: 14 }, { fc_psi: -4000 }, { soil_depth_ft: -1 }];
+      for (const extra of invalid) {
         const r = renderCalcBlock(model, { template: SPREAD_FOOTING_SHEET_ID, options: { ...OPTIONS, ...extra } }, "F2A" as ElementId);
         expect(r.unresolved).toContain(SPREAD_FOOTING_SHEET_ID);
       }
