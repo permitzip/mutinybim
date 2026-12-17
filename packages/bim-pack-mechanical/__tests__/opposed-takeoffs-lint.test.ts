@@ -48,7 +48,7 @@ describe("duct-opposed-takeoffs (#1247)", () => {
     const found = lint(m);
     expect(found).toHaveLength(1);
     expect(found[0]?.severity).toBe("warning");
-    expect(found[0]?.message).toMatch(/^Opposed takeoffs 0'-0" apart on .*; stagger them 1'-11 5\/8" so the air splits evenly$/);
+    expect(found[0]?.message).toMatch(/^Opposed takeoffs 0'-0" apart on .*\. Check airflow balance or stagger them by 1'-11 5\/8"$/);
   });
 
   it("says nothing once the opposed takeoffs are staggered by the spacing", () => {

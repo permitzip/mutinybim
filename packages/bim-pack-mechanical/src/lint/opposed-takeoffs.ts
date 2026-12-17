@@ -5,8 +5,8 @@ import { clip, feet, type RuleDef } from "@permitzip/bim-lint";
  * #1247: the kernel accepts takeoffs that leave opposite faces of a duct at
  * the same station, since their fittings never touch. On a level main that
  * is an opposed (bullhead-like) takeoff, which the SMACNA HVAC Duct
- * Construction Standards discourage where it can be avoided: the two
- * branches split the main's air unevenly and the junction is noisy. This is
+ * Construction Standards discourage where it can be avoided. Staggering
+ * alone does not establish airflow balance or noise performance. This is
  * advice, not a refusal. Risers are left alone: branches leaving a shaft
  * riser on opposite faces at one ceiling height are the usual layout.
  *
@@ -41,7 +41,7 @@ export const opposedTakeoffRules: readonly RuleDef[] = [
           severity: "warning",
           elementIds: [pair.a, pair.b],
           at: { level: ctx.levelNameOf(el), x_ft: feet(at.x), y_ft: feet(at.y), z_ft: feet(at.z) },
-          message: clip(`Opposed takeoffs ${lengthText(pair.gapMm, units)} apart on ${ctx.name(el.id)}; stagger them ${lengthText(spacing, units, { round: "up" })} so the air splits evenly`),
+          message: clip(`Opposed takeoffs ${lengthText(pair.gapMm, units)} apart on ${ctx.name(el.id)}. Check airflow balance or stagger them by ${lengthText(spacing, units, { round: "up" })}`),
           fix: { tool: "bim_run_script", hint: clip(`move one branch at least ${lengthText(spacing, units, { round: "up" })} along the main from the other`, 120) },
         });
       }

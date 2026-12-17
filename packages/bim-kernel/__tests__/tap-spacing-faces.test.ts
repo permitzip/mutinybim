@@ -84,6 +84,32 @@ describe("duct takeoff spacing reads which face each takeoff leaves (#1247)", ()
     }
   });
 
+  it.each([-0.25, 0])("refuses corner contact with %s mm axial clearance, even outside the spacing window", (clearanceMm) => {
+    const model = riser();
+    const m = ok({ ...model, settings: { ...model.settings, minTapSpacingMm: 50 } }, branch("N", R8x4, { x: 0, y: 1 }));
+    const d = submit(m, branch("E", R8x4, { x: 1, y: 0 }, H + 4 * IN + clearanceMm));
+    expect(d.ok ? null : d.error.code).toBe("tap_spacing");
+  });
+
+  it("accepts full-width adjacent openings with a clear axial gap", () => {
+    const m = ok(riser(), branch("N", R8x4, { x: 0, y: 1 }));
+    expect(submit(m, branch("E", R8x4, { x: 1, y: 0 }, H + 4 * IN + 1)).ok).toBe(true);
+  });
+
+  it("does not infer independent faces from the directions of single-line tees", () => {
+    const route = { type: "route_run", levelId: "lvl-1", domain: "pipe", elevationMm: H, system: { id: "cw", kind: "domestic_cold_water" } } as const;
+    const size: RunSize = { shape: "pipe", nominalMm: IN, material: "copper" };
+    let m = ok(riser(), { ...route, idPrefix: "C", size, points: [{ x: 5 * FT, y: 0 }, { x: 15 * FT, y: 0 }] });
+    const side = (idPrefix: string, x: number, y: number): Command => ({
+      ...route, idPrefix, size, from: { kind: "run_branch", segmentId: "C-s1" }, points: [{ x, y: 0 }, { x, y }],
+    });
+    m = ok(m, side("CN", 10 * FT, 4 * FT));
+    m = ok(m, side("CS", 11 * FT, -4 * FT));
+    const trunk = m.elements["C-s1"];
+    if (trunk?.kind !== "run_segment") throw new Error("fixture: no trunk");
+    expect(takeoffPairs(m.elements, trunk, 2 * FT)).toEqual([expect.objectContaining({ relation: "same_face" })]);
+  });
+
   it("still refuses two branches on the same face closer than the spacing", () => {
     let m = riser();
     m = ok(m, branch("N1", R4x4, { x: 0, y: 1 }));

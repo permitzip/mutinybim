@@ -1,5 +1,5 @@
 import type { BimElement, ElementId } from "../types";
-import { dot3, p3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { dot3, hostHalfWidth, p3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { sizeHeight, sizeWidth } from "./rules";
 import type { RunFitting, RunPoint, RunSegment } from "./types";
 
@@ -50,7 +50,8 @@ const TOUCH_MM = 0.5;
 const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 
 function openingOf(trunk: RunSegment, axis: RunPoint, f: RunFitting): Opening | null {
-  if (!f.host) return null;
+  // Single-line runs connect at the centreline and have no separate faces.
+  if (!f.host || hostHalfWidth(trunk.size) === 0) return null;
   const port = f.ports.find((p) => p.id === "branch") ?? (f.ports.length === 1 ? f.ports[0] : undefined);
   if (!port) return null;
   const n = unit3(port.direction);
@@ -91,6 +92,7 @@ function relationOf(a: Opening, b: Opening): TakeoffRelation {
  * every other takeoff, as before faces were read.
  */
 export function takeoffPairs(elements: Elements, trunk: RunSegment, windowMm: number): TakeoffPair[] {
+  if (trunk.branches.length < 2) return [];
   const axis = segmentAxis(trunk);
   const items: Array<{ id: ElementId; s: number; opening: Opening | null }> = [];
   for (const id of trunk.branches) {
@@ -100,7 +102,8 @@ export function takeoffPairs(elements: Elements, trunk: RunSegment, windowMm: nu
   }
   items.sort((x, y) => x.s - y.s);
   const maxAlong = items.reduce((m, it) => Math.max(m, it.opening?.alongHalf ?? 0), 0);
-  const limit = Math.max(windowMm, 2 * maxAlong);
+  // Include the contact tolerance here too, even if the spacing window is shorter than an opening.
+  const limit = Math.max(windowMm, 2 * maxAlong + TOUCH_MM);
   const pairs: TakeoffPair[] = [];
   for (let i = 0; i < items.length; i++) {
     const a = items[i];
@@ -111,7 +114,7 @@ export function takeoffPairs(elements: Elements, trunk: RunSegment, windowMm: nu
       const b = items[j];
       if (!b) continue;
       const gapMm = b.s - a.s;
-      if (gapMm >= limit) break;
+      if (gapMm > limit) break;
       if (!a.opening || !b.opening) {
         // Unknown face: the old rule, nearest neighbour only.
         if (!legacySeen && gapMm < windowMm) pairs.push({ a: a.id, b: b.id, gapMm, relation: "same_face", bodiesOverlap: false });
@@ -127,7 +130,7 @@ export function takeoffPairs(elements: Elements, trunk: RunSegment, windowMm: nu
         if (gapMm < windowMm) pairs.push({ a: a.id, b: b.id, gapMm, relation, bodiesOverlap: false });
         continue;
       }
-      const alongOverlap = gapMm < a.opening.alongHalf + b.opening.alongHalf - TOUCH_MM;
+      const alongOverlap = gapMm <= a.opening.alongHalf + b.opening.alongHalf + TOUCH_MM;
       // Openings on two faces meet only if each reaches the other's face plane (at their shared corner).
       const bodiesOverlap =
         relation === "adjacent" &&
