@@ -2917,7 +2917,7 @@ function buildShowcase(modelId: string): ModelState {
   // =========================================================================
   // 7. SAVED 2D / 3D VIEWS, SCHEDULES, LIVE DIAGRAMS & ARCH D PERMIT SET
   // =========================================================================
-  // The building's fixtures, each in its room: the sheet details (P-001's valve, P-108's cleanouts) have fixtures in no room, and stay off it.
+  // The building's fixtures, each in its room: the sheet details (P-001's valve, P-112's cleanouts) have fixtures in no room, and stay off it.
   const plumbingScheduleDef = { ...PLUMBING_FIXTURE_SCHEDULE, filters: [{ path: "room", op: "present" as const }] };
   const waterHeaterScheduleDef = {
     ...WATER_HEATER_SCHEDULE,
@@ -7465,7 +7465,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
-  // P-108 (#1301-#1306): cleanouts where the code asks for them; fixture traps as cleanout equivalents.
+  // P-112 (#1301-#1306): cleanouts where the code asks for them; fixture traps as cleanout equivalents.
   m = runCmds(m, showcaseCleanoutRuns(m));
   m = runCmds(m, showcaseCleanoutTubVent(m));
   m = runCmds(m, showcaseCleanoutProposal(m));
