@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import type { BranchRef } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Field, FieldHint, Label, NativeSelect, Spinner } from '@permitzip/bim-ui'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
@@ -30,26 +30,25 @@ export function defaultMergeTarget(source: BranchRef, targets: readonly BranchRe
  * target here: work goes to Main only through Propose merge, which the
  * engineer of record reviews.
  */
-export function MergeIntoBranchDialog({ source, branches, onOpenChange, onMerge, onMerged }: MergeIntoBranchDialogProps) {
+export function MergeIntoBranchDialog(props: MergeIntoBranchDialogProps) {
+  // Reopening or switching the source must not reuse an in-flight preview,
+  // even when both branches have the same revision and parent.
+  return <MergeSession key={props.source?.modelId} {...props} />
+}
+
+function MergeSession({ source, branches, onOpenChange, onMerge, onMerged }: MergeIntoBranchDialogProps) {
   const selectId = useId()
   const targets = source ? branches.filter((b) => isOpenBranch(b) && b.branchId !== source.branchId) : []
   const [picked, setPicked] = useState('')
   // The list can arrive after the dialog opens: until the person picks one that is listed, the default (the parent) stands.
   const target = source && targets.some((b) => b.branchId === picked) ? picked : source ? defaultMergeTarget(source, targets) : ''
-  const [preview, setPreview] = useState<BranchMergeIntoReply | null>(null)
+  const [reply, setPreview] = useState<BranchMergeIntoReply | null>(null)
   const [busy, setBusy] = useState<'preview' | 'merge' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!source) return
-    setPicked('')
-    setPreview(null)
-    setError(null)
-    // Reset only when the dialog opens for a branch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source?.modelId])
-
-  const targetName = targets.find((b) => b.branchId === target)?.name ?? ''
+  const destination = targets.find((b) => b.branchId === target)
+  const targetName = destination?.name ?? ''
+  const preview = reply && reply.source.modelId === source?.modelId && reply.target.modelId === destination?.modelId ? reply : null
   const run = (mode: 'preview' | 'merge') => {
     if (!source || !target) return
     setBusy(mode)
@@ -95,6 +94,7 @@ export function MergeIntoBranchDialog({ source, branches, onOpenChange, onMerge,
             <NativeSelect
               id={selectId}
               value={target}
+              disabled={busy !== null}
               onChange={(e) => {
                 setPicked(e.target.value)
                 setPreview(null)

@@ -168,7 +168,7 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
         }}
       />
       <MergeIntoBranchDialog
-        source={mergingFrom}
+        source={canEdit && canMergeInto && current?.modelId === mergingFrom?.modelId ? mergingFrom : null}
         branches={listed}
         onOpenChange={(isOpen) => {
           if (!isOpen) setMergingFrom(null)

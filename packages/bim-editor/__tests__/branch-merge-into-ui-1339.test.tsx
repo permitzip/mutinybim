@@ -7,7 +7,7 @@
  * heads the person saw.
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { BranchRef } from '@permitzip/bim-kernel'
 import { BranchBanner } from '../src/editor/branches/BranchBanner'
 import { BranchPicker, branchRevisionLabel } from '../src/editor/branches/BranchPicker'
@@ -93,6 +93,22 @@ describe('MergeIntoBranchDialog (#1339)', () => {
     expect(screen.getByTestId('merge-into-preview-button')).toBeDisabled()
     rerender(<MergeIntoBranchDialog source={PLUMBING} branches={[ELECTRICAL, UNIFIED, PLUMBING]} onOpenChange={() => {}} onMerge={jest.fn()} />)
     expect((screen.getByTestId('merge-into-target') as HTMLSelectElement).value).toBe('a')
+    expect(screen.getByTestId('merge-into-preview-button')).toBeEnabled()
+  })
+
+  it('drops a delayed preview after switching sources even if both branches target the same parent', async () => {
+    let finish!: (reply: BranchMergeIntoReply) => void
+    const pending = new Promise<BranchMergeIntoReply>((resolve) => { finish = resolve })
+    const props = { branches: [UNIFIED, PLUMBING, ELECTRICAL], onOpenChange: jest.fn(), onMerge: jest.fn(() => pending) }
+    const { rerender } = render(<MergeIntoBranchDialog {...props} source={PLUMBING} />)
+    fireEvent.click(screen.getByTestId('merge-into-preview-button'))
+    rerender(<MergeIntoBranchDialog {...props} source={ELECTRICAL} />)
+    await act(async () => {
+      finish(reply('preview'))
+      await pending
+    })
+    expect(screen.getByTestId('merge-into-confirm')).toBeDisabled()
+    expect(screen.queryByTestId('merge-into-preview')).toBeNull()
     expect(screen.getByTestId('merge-into-preview-button')).toBeEnabled()
   })
 
