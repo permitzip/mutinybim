@@ -560,6 +560,97 @@ export default defineScript({
 });
 ```
 
+## Door clearance for pipes and fixtures
+
+Draws an exterior entry door with a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
+
+Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-clearance-mep.ts`](../../packages/bim-script/examples/door-clearance-mep.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Pipes and fixtures in front of a door: the door clearance check.
+//
+// A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
+// touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
+// swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
+// jamb, 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
+// IBC 1010.1.5 / VCC). The landing screen stops at the lower of the head and 80 in.
+// Check the full native swing to the head. Confirm applicable code and exceptions separately.
+// An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
+// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
+//
+// `checks.doorClearance` runs the rule alone; `checks.clashes` runs it with every other coordination rule.
+// It checks doors in a linked architectural IFC the same way (both landings; a linked door's swing
+// isn't in the link). With a linked model attached, the last report lists those findings.
+//
+// Run with `bim_run_script` or `npm run example -- door-clearance-mep`.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// The warning, and the error for an element in an exterior door's landing, each under its own rule id.
+const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] },
+  parameters: { stackOffset: { type: "quantity", kind: "length", unit: "in", label: "Drain stack in front of the door's wall face", default: inch(12), min: inch(2), max: inch(120) } },
+  run(ctx, { stackOffset }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Well clear of the Showcase building.
+    const X = 260000;
+    const Y = 200000;
+    const at = (xFt: number, yIn: number) => ({ x: units.mm(X + Math.round(xFt * 304.8)), y: units.mm(Y + Math.round(yIn * 25.4)) });
+
+    // A 6 in. exterior wall along +x with a 36 x 80 in. exterior entry door at its middle; the door swings to +y.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), thickness: inch(6), height: ft(9) });
+    const door = building.door(ctx, { wall, along: ft(6), width: inch(36), height: inch(80), mark: "DC-1", swing: "inward", external: true });
+
+    // A 2 in. drain stack in front of the door: wall face (3 in.) plus the offset.
+    const system = { id: ctx.id("door-clearance-san"), kind: "sanitary" as const, name: "Laundry drain" };
+    const y = 3 + units.in_(stackOffset, "in");
+    const stack = routes.along(ctx, { id: "door-clearance-stack", level, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system,
+      height: ft(0), points: [{ ...at(6.3, y), height: ft(0) }, { ...at(6.3, y), height: ft(8.5) }] });
+    // A pipe above the 80 in. door head, crossing in front of the door: clears the doorway, not flagged.
+    const overhead = routes.along(ctx, { id: "door-clearance-overhead", level, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system,
+      height: ft(8.5), points: [at(2, 24), at(10, 24)] });
+    // A utility sink 4 ft along the wall from the door's edge: outside both landings, not flagged.
+    const beside = equipment.place(ctx, { id: "door-clearance-sink", level, type: "builtin:plumbing-mop-sink@1", at: at(11, 18), mark: "DC-MS1" });
+
+    // The check on what this script drew, then the same check under the IBC landing depth.
+    const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
+    // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
+    const ibc = checks.doorClearance(ctx, { codeBasis: "IBC 1010.1.5", scope: "touched" });
+    const deeper = checks.clashes(ctx, { onlyRules: RULES, scope: "touched", ruleParams: Object.fromEntries(RULES.map((id) => [id, { landing_depth_in: 60 }])) });
+    const stackIds = new Set([stack.segment(1), stack.segment(2)]);
+    const onStack = found.filter((f) => f.elementIds.some((id) => stackIds.has(id)));
+    if (onStack.length === 0 || !onStack.every((f) => f.elementIds.includes(door) && f.severity === "error")) {
+      throw new Error(`Expected the stack in front of exterior door DC-1 to be an error; got ${JSON.stringify(found.map((f) => f.message))}`);
+    }
+    if (found.some((f) => f.elementIds.includes(overhead.segment(1)) || f.elementIds.includes(beside.id))) {
+      throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
+    }
+
+    // Doors in a linked architectural model, when one is attached: every element in their landings, model-wide.
+    const linkedDoors = ctx.model.linkedOpenings({ levelId: ctx.model.levels().find((l) => l.name === "Level 1")?.id, kind: "door" });
+    const linked = linkedDoors.length > 0 ? checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 50 }).filter((f) => (f.linked?.length ?? 0) > 0) : [];
+
+    const rules = checks.rules(ctx, { ids: RULES });
+    ctx.report("Door clearance", {
+      rules: rules.map((r) => ({ id: r.id, severity: r.severity })),
+      parameters: rules[0]?.parameters.map((p) => ({ name: p.name, value: p.value, default: p.default })),
+      findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
+      ibc: ibc.map((f) => f.message),
+      landing60in: deeper.map((f) => f.message),
+      linkedDoors: linkedDoors.length,
+      linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
+    });
+    ctx.note({ publicNote: "Check a drain stack, an overhead pipe and a sink against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack; overhead pipe and sink clear`);
+  },
+});
+```
+
 ## Riser trap arm
 
 Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.
@@ -7914,6 +8005,88 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Precast bearing and member clashes
+
+Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
+
+Run it: `npm run example -- precast-bearing-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/precast-bearing-check.ts`](../../packages/bim-script/examples/precast-bearing-check.ts).
+
+```ts
+/**
+ * A precast bay: two inverted-tee girders on 34 x 34 in. columns, two 12 ft
+ * double tees on the girders' ledges and a 3 in. topping over them, plus a
+ * drop beam at the next column line. Check structure against structure
+ * (`types: ["structure"]`): member clashes and each beam end's bearing.
+ *
+ * DT-2 sits only 1 in. on each ledge and the drop beam runs through column
+ * C-5 at mid-span. The script reports both, seats DT-2 4 in., splits the drop
+ * beam at the column and checks again. DT-1's 4 in. seats, the girders on
+ * their columns and the topping over the tees are joints and stay quiet.
+ *
+ * Three rules answer: `struct.member_clash` and `struct.bearing_length`
+ * (errors: a short seat, an end short of its column) and
+ * `struct.beam_end_unsupported` (a warning under its own id: an end on
+ * nothing may be a cantilever, and accepting it never hides a seat error).
+ * The seat settings on `struct.bearing_length` govern both bearing rules.
+ *
+ * Run locally with `npm run example -- precast-bearing-check`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  parameters: {},
+  notes: { publicNote: "Check a precast bay's tee seats and member clashes, then seat DT-2 4 in. and split the drop beam at C-5." },
+  run(ctx) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const X = 600, Y = 0;
+    const at = (x: number, y: number) => ({ x: ft(X + x), y: ft(Y + y) });
+    const l1 = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "PC Level 2", elevation: ft(12) });
+    const l3 = building.level(ctx, { name: "PC Level 3", elevation: ft(23) });
+
+    const column = (mark: string, x: number, y: number, top = l2) =>
+      building.column(ctx, { level: l1, topLevel: top, at: at(x, y), width: inch(34), depth: inch(34), columnMaterial: "concrete", mark });
+    // An inverted tee drawn as its envelope: 24 in. over the ledges, 46 in. deep (a 34 in. tee on a 12 in. ledge).
+    const girder = (mark: string, y: number) =>
+      building.beam(ctx, { level: l2, from: at(0, y), to: at(30, y), width: inch(24), depth: inch(46), mark });
+    // A 12DT34 drawn as its envelope, spanning between the girders; `seat` is how far each end sits on a ledge.
+    const tee = (mark: string, x: number, seat: number) =>
+      building.beam(ctx, { level: l2, from: at(x, 1 - seat / 12), to: at(x, 39 + seat / 12), width: ft(12), depth: inch(34), mark });
+
+    const ids = [
+      column("C-1", 0, 0), column("C-2", 30, 0), column("C-3", 0, 40), column("C-4", 30, 40),
+      girder("IT-1", 0), girder("IT-2", 40),
+    ];
+    const dt1 = tee("DT-1", 10, 4);
+    let dt2 = tee("DT-2", 22, 1);
+    const topping = building.floor(ctx, { level: l2, thickness: inch(3), points: [at(4, 0), at(28, 0), at(28, 40), at(4, 40)] });
+    // A drop beam on the next line, run straight through column C-5, which continues to the level above.
+    ids.push(column("C-5", 60, 0, l3), column("C-6", 50, 0), column("C-7", 70, 0));
+    let drop = [building.beam(ctx, { level: l2, from: at(50, 0), to: at(70, 0), width: inch(16), depth: inch(24), mark: "B-1" })];
+    ids.push(dt1, topping);
+
+    const structure = () => checks.clashReport(ctx, { ids: [...ids, dt2, ...drop], types: ["structure"], detail: "full", maxFindings: 50 });
+    ctx.report("Before: structure against structure", structure());
+
+    // Seat DT-2 4 in. on each ledge, and frame the drop beam into C-5 from each side.
+    ctx.edit({ type: "delete_elements", ids: [dt2, ...drop], policy: "disconnect" });
+    dt2 = tee("DT-2", 22, 4);
+    drop = [
+      building.beam(ctx, { level: l2, from: at(50, 0), to: at(60, 0), width: inch(16), depth: inch(24), mark: "B-1A" }),
+      building.beam(ctx, { level: l2, from: at(60, 0), to: at(70, 0), width: inch(16), depth: inch(24), mark: "B-1B" }),
+    ];
+    ctx.report("After: structure against structure", structure());
+    ctx.report("The rules and their settings", checks.rules(ctx, { ids: ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"] })
+      .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`), ...(r.limits ? { limits: r.limits } : {}) })));
+    ctx.label("Check precast bearing and member clashes");
   },
 });
 ```
