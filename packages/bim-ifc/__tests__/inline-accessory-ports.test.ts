@@ -23,8 +23,8 @@ beforeAll(() => {
 
 describe("inline items on a pipe", () => {
   it("the showcase has the expected inline items this checks, with no ports of their own in the model", () => {
-    // Includes one stack-base cleanout on P-001, two on P-105, two on P-107 (#1253) and one on the P-109 door clearance stack.
-    expect(items.length).toBe(17);
+    // Includes one stack-base cleanout on P-001, two on P-105, two on P-107 (#1253), one on P-104's stack C lateral (#1266) and one on the P-109 door clearance stack.
+    expect(items.length).toBe(18);
     expect(items.find((f) => f.id === "p109-stack-co")).toMatchObject({
       family: "dwv.cleanout_tee", host: { segmentId: "p109-stack-s1" },
     });
