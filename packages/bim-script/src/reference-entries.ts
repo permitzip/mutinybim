@@ -1651,6 +1651,27 @@ export default defineScript({
     topics: ["level", "datum", "building story", "buildingStory", "story", "storey", "is datum", "riser"],
   },
   {
+    name: "building.createPhase",
+    summary: "Adds a construction phase right after another (`after`: id or name; null: first; absent: last); returns its id (default `phase-<name>`). When it lands before phases that already hold work, the preview reports what a view set to it won't draw and how to move work that already exists to an earlier phase. Site context (parcel, setback and easement zones, existing ground) is created in the first phase already, so later phases still draw it. One create_phase edit.",
+    signature: "createPhase(ctx: ScriptContext, spec: { name: string; after?: string | null; id?: string }): string",
+    example: KIT_EXAMPLE_SOURCES["phasing"]!,
+    topics: ["phase", "phasing", "create phase", "construction phase", "phase 1", "phase 2", "existing", "new construction", "demolition", "renovation", "create_phase", "hidden", "future", "4D"],
+  },
+  {
+    name: "building.setPhases",
+    summary: "Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit. Put existing walls in \"Existing\", demolish in \"Phase 1\", build in \"Phase 2\". A demolition before creation is refused in words.",
+    signature: "setPhases(ctx: ScriptContext, ids: readonly string[], spec: { created?: string; demolished?: string | null }): void",
+    example: KIT_EXAMPLE_SOURCES["phasing"]!,
+    topics: ["phase", "phasing", "existing", "demolish", "demolition", "phase created", "phase demolished", "set_element_phases", "renovation", "move to existing"],
+  },
+  {
+    name: "building.phaseStatus",
+    summary: "Where each element stands as of one phase (id or name), as a view set to that phase sees it: new, existing, demolished, temporary, future (created later: not drawn) or gone (demolished earlier: not drawn). Use it to check that a phased plan still draws the parcel, existing ground or walls you expect. Reads only.",
+    signature: "phaseStatus(ctx: ScriptContext, ids: readonly string[], phase: string): Readonly<Record<string, \"new\" | \"existing\" | \"demolished\" | \"temporary\" | \"future\" | \"gone\">>",
+    example: KIT_EXAMPLE_SOURCES["phasing"]!,
+    topics: ["phase", "phase status", "phasing", "future", "hidden by phase", "not shown", "missing from plan", "existing", "demolished", "view phase", "phase filter"],
+  },
+  {
     name: "building.groupAssignmentReview",
     summary: "Preview assigning eligible selected elements to an existing group. Reports how many selected elements are incompatible, locked, or already there. Returns an assign_elements_to_group command for the eligible subset, with no phase changes. Requires a complete model read and never writes.",
     signature: "groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview",
@@ -3925,7 +3946,7 @@ export default defineScript({
   },
   {
     name: "civil.buildGradingSurface",
-    summary: "Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id.",
+    summary: "Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id. A `role: \"existing\"` surface is existing ground: it is created in the first phase (Existing), so plans of later phases still draw its contours.",
     signature: "buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string",
     example: layout(`    const pad = civil.featureLine(ctx, { name: "Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(30), elevation: units.ft(100) }, { x: units.ft(0), y: units.ft(30), elevation: units.ft(100) }] });\n    const fg = civil.buildGradingSurface(ctx, { name: "Proposed Grade", role: "proposed", level: "L1", featureLineIds: [pad] });\n    ctx.report("Proposed TIN", { fg });`),
     topics: ["civil", "grading", "tin", "delaunay", "surface", "breakline", "composite", "contours"],
@@ -4051,7 +4072,7 @@ export default defineScript({
   },
   {
     name: "civil.siteZone",
-    summary: "Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone.",
+    summary: "Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone. Parcel, setback and easement zones are site context: they are created in the first phase (Existing), whichever phase is active, so plans of later phases still draw them (see building.createPhase and the phasing example).",
     signature: "siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string",
     example: layout(`    civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }], values: { "civil.zoning_district": "C-2", "civil.max_far": 0.5 } });`),
     topics: ["civil", "parcel", "setback", "easement", "parking bay", "open space", "esc", "lod", "landscape bed"],
