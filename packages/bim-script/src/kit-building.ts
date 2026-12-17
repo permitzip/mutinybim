@@ -46,6 +46,10 @@ import {
   previewWallGapRepair,
   querySurfaceElevation,
   resolveLoadTemplate,
+  reviewNativeSubsystem,
+  reviewNativeSubsystemAssembly,
+  type NativeSubsystemAssembly,
+  type NativeSubsystemAssemblyReceipt,
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
@@ -70,6 +74,8 @@ import {
   type LoadTemplateItem,
   type LockableCategory,
   type MaterialLayer,
+  type NativeSubsystemReceipt,
+  type NativeSubsystemRecipe,
   type ParsedThermalValue,
   type PartHost,
   type PinnedSpaceUse,
@@ -97,6 +103,10 @@ import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { readCampusDisciplineHandoff } from "./kit-campus-disciplines";
+export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemberCheck, CampusZoneCheck } from "./kit-campus-disciplines";
+import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
+export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { materialFlow } from "./kit-material-flow";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
@@ -106,6 +116,7 @@ import { compareWallAlternatives, type WallAlternativesResult, type WallAlternat
 import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
+export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
 export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
 
 /**
@@ -158,6 +169,16 @@ function ksi(m: Measure, what: string): number {
 
 function planMm(p: PlanPoint, what: string): { x: number; y: number } {
   return { x: mm(p.x, `${what} x`), y: mm(p.y, `${what} y`) };
+}
+
+/** A floor's slope as the kernel stores it (`rise` per unit run toward `directionDeg`), or an error in words. A zero pitch is a flat floor. */
+function floorSlope(slope: { readonly directionDeg: number; readonly pitch: number }): { readonly directionDeg: number; readonly rise: number } | undefined {
+  const { directionDeg, pitch } = slope;
+  if (typeof directionDeg !== "number" || !Number.isFinite(directionDeg)) throw new Error("A floor slope needs directionDeg: the direction it rises toward, in degrees counter-clockwise from east (90 rises toward north).");
+  if (typeof pitch !== "number" || !Number.isFinite(pitch)) throw new Error("A floor slope needs pitch: its rise over run (0.05 is a 5% ramp).");
+  if (pitch < 0) throw new Error(`A floor slope's pitch is how much it rises toward directionDeg, so it can't be negative (${pitch}); turn the direction around (${(((directionDeg + 180) % 360) + 360) % 360}°) instead.`);
+  if (pitch > 1) throw new Error(`A floor rising ${Math.round(pitch * 1000) / 10}% is steeper than 45° (pitch 1); a pitch is rise over run, so a 5% ramp is 0.05.`);
+  return pitch === 0 ? undefined : { directionDeg, rise: pitch };
 }
 
 function sizeMm(size: { readonly thickness?: Measure; readonly height?: Measure; readonly width?: Measure; readonly depth?: Measure } | undefined): ElementSize | undefined {
@@ -839,7 +860,7 @@ const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({
 });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, onWall: true, zone: true, id: true,
+  values: true, onSlab: true, onWall: true, mount: true, zone: true, id: true,
 });
 
 function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T) {
@@ -851,6 +872,9 @@ function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T
 }
 
 export const building = {
+  readCampusFootprints,
+  scaffoldCampus,
+  readCampusDisciplineHandoff,
   /** Review named handling routes and equipment against saved plan footprints. */
   materialFlow,
   compareMaterialFlowAlternatives,
@@ -1038,19 +1062,23 @@ export const building = {
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
   },
-  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. */
+  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
     spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & {
       readonly holes?: readonly (readonly PlanPoint[])[];
       readonly spanDirectionDeg?: number;
+      /** Its top's height above the level; on a sloped floor, along its low edge. */
       readonly baseOffset?: Measure;
+      /** A sloped floor: the direction it rises toward (degrees counter-clockwise from east) and its rise over run (0.05 is a 5% ramp; at most 1). */
+      readonly slope?: { readonly directionDeg: number; readonly pitch: number };
       readonly classId?: string;
       readonly occupancy?: string;
       readonly mark?: string;
     },
   ): string {
     const size = sizeMm({ thickness: spec.thickness });
+    const slope = spec.slope ? floorSlope(spec.slope) : undefined;
     const mergedValues =
       spec.material || spec.values || spec.occupancy || spec.mark
         ? {
@@ -1070,6 +1098,7 @@ export const building = {
         outline: spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)),
         ...(spec.holes ? { holes: spec.holes.map((h, i) => h.map((p, j) => planMm(p, `Slab hole ${i + 1} corner ${j + 1}`))) } : {}),
         ...(spec.spanDirectionDeg !== undefined ? { spanDirectionDeg: spec.spanDirectionDeg } : {}),
+        ...(slope ? { slope } : {}),
       },
       ...(spec.classId ? { classId: spec.classId } : {}),
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
@@ -1322,7 +1351,7 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
-  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. */
+  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). */
   beam(
     ctx: ScriptContext,
     spec: {
@@ -1337,6 +1366,10 @@ export const building = {
       readonly camber?: Measure;
       readonly mark?: string;
       readonly baseOffset?: Measure;
+      /** A sloped beam: its start's top above the level (the same as `baseOffset`; give one or the other). */
+      readonly startOffset?: Measure;
+      /** A sloped beam: its end's top above the level. Absent: level with the start. */
+      readonly endOffset?: Measure;
       readonly typeId?: string;
       readonly classId?: string;
       readonly material?: string;
@@ -1344,6 +1377,10 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    if (spec.baseOffset !== undefined && spec.startOffset !== undefined) throw new Error("Give the beam's start height as baseOffset or startOffset, not both.");
+    const startOffset = spec.startOffset ?? spec.baseOffset;
+    const startOffsetMm = startOffset !== undefined ? mm(startOffset, "Beam start offset") : undefined;
+    const endOffsetMm = spec.endOffset !== undefined ? mm(spec.endOffset, "Beam end offset") : undefined;
     const mergedValues =
       spec.material || spec.values || spec.section || spec.grade || spec.elasticModulus || spec.camber || spec.mark
         ? {
@@ -1372,7 +1409,8 @@ export const building = {
       ...(spec.classId ? { classId: spec.classId } : spec.section ? { classId: "struct.beam_steel" } : {}),
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
       ...(spec.section ? { label: spec.section } : {}),
-      ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Beam offset") } : {}),
+      ...(startOffsetMm !== undefined ? { baseOffsetMm: startOffsetMm } : {}),
+      ...(endOffsetMm !== undefined && endOffsetMm !== (startOffsetMm ?? 0) ? { endOffsetMm } : {}),
       ...(size ? { size } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
     };
@@ -2510,6 +2548,7 @@ export interface PlaceSpec {
   readonly height?: Measure;
   readonly rotationDeg?: number;
   readonly mark?: string;
+  readonly mount?: PlacePart["mount"];
   readonly values?: NonNullable<PlacePart["values"]>;
   /** Stands on a slab or roof (its id): the part's base follows the slab's top. */
   readonly onSlab?: string;
@@ -2521,6 +2560,20 @@ export interface PlaceSpec {
   readonly onWall?: WallMountSpec | "nearest";
   readonly zone?: string;
   readonly id?: string;
+}
+
+/** A catalog member at an authored fixed pose, inside an explicit service zone. */
+export interface SubsystemMemberPlacement {
+  readonly id: string;
+  readonly type: string;
+  readonly level: string;
+  readonly zone: string;
+  readonly at: PlanPoint;
+  readonly height: Measure;
+  readonly rotationDeg: number;
+  readonly mark?: string;
+  readonly mount?: PlacePart["mount"];
+  readonly values?: PlaceSpec["values"];
 }
 
 function resolveWallMount(
@@ -2576,6 +2629,28 @@ export const equipment = {
   setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void {
     ctx.edit({ type: "set_part_position", ids: typeof partIds === "string" ? [partIds] : [...partIds], position });
   },
+  /** Place a bounded assembly of already-defined native parts; it does not create, guess or route any connection. */
+  placeSubsystem(ctx: ScriptContext, members: readonly SubsystemMemberPlacement[]): readonly PlacedPart[] {
+    if (members.length < 2 || members.length > 100) throw new ScriptRunError("A subsystem layout needs 2 to 100 authored members.");
+    const seen = new Set<string>();
+    for (const member of members) {
+      if (!member.id.trim() || !member.zone.trim() || !Number.isFinite(member.rotationDeg)) {
+        throw new ScriptRunError("Each subsystem member needs an ID, a zone, and finite authored rotation.");
+      }
+      if (seen.has(member.id) || ctx.model.find(member.id)) throw new ScriptRunError(`Subsystem member "${member.id}" must have a fresh, unique model ID.`);
+      seen.add(member.id);
+    }
+    return members.map((member) => equipment.place(ctx, member));
+  },
+
+  /** Review the exact placed parts, connector references and authored route path. Unresolved interfaces are not connected. */
+  reviewSubsystem(ctx: ScriptContext, recipe: NativeSubsystemRecipe): NativeSubsystemReceipt {
+    return onWorking(ctx, "equipment.reviewSubsystem", (model) => reviewNativeSubsystem(model, recipe));
+  },
+  /** Review named boundaries between native equipment groups without authoring connections. */
+  reviewSubsystemAssembly(ctx: ScriptContext, input: NativeSubsystemAssembly): NativeSubsystemAssemblyReceipt {
+    return onWorking(ctx, "equipment.reviewSubsystemAssembly", (model) => reviewNativeSubsystemAssembly(model, input));
+  },
 
   /** Places one part (equipment, a fixture, a device) on a level; connect it with `routes.along({ from: placed.connector("supply") })`. */
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
@@ -2601,6 +2676,7 @@ export const equipment = {
       ...(spec.height ? { offsetMm: mm(spec.height, "Height") } : {}),
       ...(rotationDeg !== undefined ? { rotationDeg } : {}),
       ...(spec.mark ? { mark: spec.mark } : {}),
+      ...(spec.mount ? { mount: spec.mount } : {}),
       ...(spec.values ? { values: spec.values } : {}),
       ...(host ? { host } : {}),
       ...(spec.zone ? { zone: spec.zone } : {}),

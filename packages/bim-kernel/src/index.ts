@@ -74,6 +74,7 @@ export * from "./commands/levels";
 export * from "./routing/types";
 export * from "./routing/rules";
 export * from "./routing/geometry";
+export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
 export * from "./routing/commands";
 export * from "./routing/route-height";
@@ -82,6 +83,7 @@ export * from "./routing/trim-align-commands";
 export * from "./routing/flow-direction";
 export * from "./routing/run-index";
 export * from "./routing/validate";
+export * from "./routing/takeoff-faces";
 export * from "./routing/route-review";
 export * from "./routing/derive";
 export * from "./routing/fittings/library";
@@ -171,7 +173,7 @@ export * from "./balance";
 export * from "./spaces";
 export { previewWallGapRepair, type WallGapEnd, type WallGapRepairPreview } from "./spaces/wall-gap-repair";
 export * from "./surfaces";
-export { flatSlabTopOffsetMm } from "./placement/slab-top";
+export { flatSlabTopOffsetMm, slabIsSloped, slabSlopeGradient, slabTop, slabTopAt, slabTopRange, type SlabTop } from "./placement/slab-top";
 export * from "./blocks";
 export * from "./questions";
 export * from "./submittals";
@@ -194,6 +196,7 @@ export * from "./qto";
 export * from "./drawing/issue-variants";
 export * from "./drawing/deliverable-matrix";
 export * from "./drawing/deliverable-approval";
+export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export * as fieldProviderSupport from "./fields/providers/support";
@@ -325,6 +328,7 @@ export * from "./branches/history-graph";
 // Dated coordination over explicitly supplied, content-pinned native models.
 export * from "./coordination/federation";
 export * from "./coordination/federation-scene";
+export * from "./coordination/native-subsystems";
 // Shared revision-carried 3D spatial occlusion, convex visibility culling & surface-material index.
 export * from "./spatial-occlusion";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.

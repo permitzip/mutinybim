@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
 - [`documents.issueVariantPlan`](#documentsissuevariantplan): Preview the named inclusion list of native plan walls and static paper notes on the working model.
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
+- [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.
@@ -19,6 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`).
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`) for every live sheet in the model, sorted by `sortOrder` then numeric sheet number.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: ["tags"]` hides equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed.
+- [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
 - [`documents.setView`](#documentssetview): Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed.
 - [`documents.viewTemplate`](#documentsviewtemplate): Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `"callouts"` is listed.
 - [`documents.applyViewTemplate`](#documentsapplyviewtemplate): Bind a template by ID or name to one or more views.
@@ -120,6 +122,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.linkRecords`](#documentslinkrecords): Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record.
 - [`documents.setNotes`](#documentssetnotes): Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind.
 - [`documents.attachEvidence`](#documentsattachevidence): Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+- [`documents.prepareQuestionExchange`](#documentspreparequestionexchange): Prepare portable public JSON from an exact saved question, one subject and one pinned PDF page.
+- [`documents.prepareQuestionExchangeResponse`](#documentspreparequestionexchangeresponse): Prepare a portable response to an exact packet.
+- [`documents.attachQuestionExchangeResponse`](#documentsattachquestionexchangeresponse): Preview a native thread reply from the packet, response and separately retained packet digest.
 - [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
 - [`documents.recordOpeningReview`](#documentsrecordopeningreview): Stages a proposed or accepted Storybook review of an existing opening.
 - [`documents.reviewedOpenings`](#documentsreviewedopenings): Reads the accepted opening schedule from the saved input slice.
@@ -410,6 +415,82 @@ export default defineScript({
 
 </details>
 
+## documents.phaseReadiness
+
+Review declared phase dependencies and exact deliverable inputs. Show which independent phases can proceed and which still need a joint freeze or a recipient's matching handoff receipt. This report does not authorize an issue or send files.
+
+```ts
+phaseReadiness(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly plan: PhaseReadinessPlan; readonly deliveries?: DeliverableEvidence; readonly readiness?: PhaseReadinessEvidence }): PhaseReadinessReport
+```
+
+Topics: phase readiness, freeze, prerequisite, blocked, handoff, path to readiness
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents, type DeliverableEvidence, type DeliverableScope, type DeliverableTemplate, type PhaseReadinessPlan } from "@permitzip/bim-script";
+
+const layout = { phase: "basis", discipline: "layout", deliverable: "layout" } satisfies DeliverableScope;
+const support = { phase: "basis", discipline: "support", deliverable: "support" } satisfies DeliverableScope;
+const survey = { phase: "field", discipline: "field", deliverable: "site" } satisfies DeliverableScope;
+const lead = { organizationId: "layout-studio", role: "layout lead" };
+const checker = { organizationId: "frame-studio", role: "support lead" };
+const workshop = { organizationId: "sample-workshop", role: "process designer" };
+const consultant = { organizationId: "sample-services", role: "service designer" };
+
+const template: DeliverableTemplate = {
+  id: "sample-basis-deliveries", version: "1",
+  rules: [layout, support, survey].map(({ phase, discipline, deliverable }) => ({
+    phases: [phase], disciplines: [discipline], requirements: [{ id: deliverable, label: deliverable,
+      kind: "report", requiredStanding: "reviewed" }],
+  })),
+};
+const plan: PhaseReadinessPlan = {
+  id: "sample-work-sequence", version: "1",
+  phases: [
+    { id: "basis", label: "Shared layout and support basis", deliverables: [layout, support], freezeBy: [lead, checker] },
+    { id: "field", label: "Independent field check", deliverables: [survey] },
+    { id: "process", label: "Process layout", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: workshop }] },
+    { id: "services", label: "Consultant services", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: consultant }] },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // Sample receipts only. On a project, read the current files and keep their real review and handoff references.
+    const receipts = [layout, support, survey].map((scope, i) => ({ ...scope, receiptRef: `sample-file-${i}`,
+      artifact: { sourceId: `${scope.deliverable}.pdf`, revision: "1", digest: "sha256:" + (i + 1).toString().repeat(64) } }));
+    const deliveries: DeliverableEvidence = { receipts, reviews: receipts.map(({ artifact, ...scope }, i) =>
+      ({ ...scope, artifact, reviewRef: `sample-review-${i}` })) };
+    const initial = documents.phaseReadiness(ctx, { template, plan, deliveries });
+    const basisDigest = initial.rows.find(({ id }) => id === "basis")?.basisDigest;
+    if (!basisDigest) throw new Error("Review both source files before freezing the shared basis.");
+    const report = documents.phaseReadiness(ctx, { template, plan, deliveries, readiness: {
+      freezes: [lead, checker].map((party, i) => ({ phaseId: "basis", party, basisDigest, receiptRef: `sample-freeze-${i}` })),
+      handoffs: [{ fromPhaseId: "basis", toPhaseId: "process", recipient: workshop, basisDigest, receiptRef: "sample-received-01" }],
+    } });
+    ctx.report("Phase readiness", report);
+
+    // Optional Showcase display. The report above needs no edit or file export.
+    const sheet = documents.sheet(ctx, { number: "G-961", name: "Synthetic phase readiness" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("readiness"), ownerId: sheet,
+      at: { x: 70, y: 120 }, width: 420, textSize: 5,
+      paragraphs: [
+        { runs: [{ text: "SAMPLE PHASE READINESS", bold: true }] },
+        ...report.rows.map((row) => ({ runs: [{ text: `${row.label} — ${row.state}${row.blockers.some(({ kind }) => kind === "missing-handoff") ? " (waiting for exact handoff receipt)" : ""}` }] })),
+      ] });
+    ctx.note({ publicNote: "Place a synthetic phase-readiness summary. It does not issue, send or share any file." });
+    ctx.label("Show the reviewed basis and pending consultant handoff");
+  },
+});
+```
+
+</details>
+
 ## documents.issuedDeliverableReceipt
 
 Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.
@@ -677,6 +758,35 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing", scale: 48, viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true });
+  },
+});
+```
+
+</details>
+
+## documents.planPicks
+
+Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility. Requires a complete model read. Does not read linked models, live camera state or editor selection locks. See the plan-picks example.
+
+```ts
+planPicks(ctx: ScriptContext, spec: { view: string; at: PlanPoint; tolerance?: Measure }): readonly { id: string; kind: string }[]
+```
+
+Topics: overlap, pick, selection, floor plan, plan drawing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Create a sample wall and plan to review overlapping picks." });
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
+    ctx.report("Plan picks", documents.planPicks(ctx, { view: plan, at: { x: units.ft(15), y: units.ft(0) } }));
   },
 });
 ```
@@ -1296,13 +1406,13 @@ export default defineScript({
 
 ## documents.schedule
 
-Creates a schedule view and returns its id. Pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`), OR `category` + string `columns`. Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. Place with `documents.place`; edit with `documents.editSchedule`.
+Creates a schedule view and returns its id. Pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`), OR `category` + string `columns`. Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Place with `documents.place`; edit with `documents.editSchedule`.
 
 ```ts
 schedule(ctx: ScriptContext, spec: { name: string; category: ScheduleCategory; columns: readonly string[]; title?: string; itemize?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
 ```
 
-Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border
+Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, piece mark, summed column
 
 <details><summary>Example script</summary>
 
@@ -3926,6 +4036,87 @@ export default defineScript({
     const subId = documents.addSubmittal(ctx, { title: "SUB-EV1 Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "i1", label: "CRAH Unit" }] });
     documents.attachEvidence(ctx, subId, { assetRef: "crah-cutsheet.pdf", digest: "sha256:" + "a".repeat(64), reading: "direct", locator: { kind: "pdf_page", page: 4 } });
     ctx.report("Attached evidence", subId);
+  },
+});
+```
+
+</details>
+
+## documents.prepareQuestionExchange
+
+Prepare portable public JSON from an exact saved question, one subject and one pinned PDF page. Only the supplied wording and selected evidence pins leave the helper.
+
+```ts
+prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket
+```
+
+Topics: question, coordination, portable packet, evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "beam"] },
+  parameters: {},
+  run(ctx) {
+    const q = ctx.model.ofKind("question").find((el) => el.id === "q-duct");
+    const beam = ctx.model.ofKind("beam").find((el) => el.id === "beam-1");
+    if (q && beam) ctx.report("Issue packet", documents.prepareQuestionExchange(ctx, { questionId: q.id, subjectId: beam.id, pdfIndex: 0, publicTitle: "Beam opening", publicQuestion: "Confirm the opening on the selected drawing.", owner: "Structure", discipline: "structure" }));
+    else ctx.report("Issue packet", "Select an existing question tied to a subject and reviewed PDF page.");
+  },
+});
+```
+
+</details>
+
+## documents.prepareQuestionExchangeResponse
+
+Prepare a portable response to an exact packet. The responder name is supplied, not authenticated. No model is read or changed.
+
+```ts
+prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse
+```
+
+Topics: question, coordination, portable reply
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Portable reply", "Pass the received packet JSON, your display name and public reply to documents.prepareQuestionExchangeResponse.");
+  },
+});
+```
+
+</details>
+
+## documents.attachQuestionExchangeResponse
+
+Preview a native thread reply from the packet, response and separately retained packet digest. Read all question_answer and question_reply records to number the reply and detect duplicates. Attaching a response leaves the question status unchanged.
+
+```ts
+attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): "queued" | "duplicate"
+```
+
+Topics: question, coordination, thread reply, exact evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "beam", "question_answer", "question_reply"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Attach reply", "Read the original question, its subject and all answers and replies. Supply the original reviewed packet hash with both received JSON envelopes, then review the native reply preview before applying.");
   },
 });
 ```

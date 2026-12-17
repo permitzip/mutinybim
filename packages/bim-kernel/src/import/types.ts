@@ -31,8 +31,8 @@ export interface ImportExtrusion {
   readonly holes?: readonly (readonly ImportPoint[])[];
   /**
    * Set when `base` is only the profile's outer bound, not its true outline: a hollow section's outside edge, a
-   * rounded rectangle with its corners squared, or a rolled shape (I, L, T, U, C, Z) as the box around it. Right for
-   * a member read by its size; a rule whose kind is its plan outline should not take `base` for that outline.
+   * rounded rectangle with its corners squared, or a rolled shape (I, L, T, U, C, Z) as the box around it. Only suitable
+   * for rules that need outside dimensions alone. A solid member would overstate the material volume.
    */
   readonly outerBound?: true;
   /** Planes cutting the top off, set with `TOP_CUTS` (see `ImportTopCut`). Set only when every cut was read. */
@@ -95,6 +95,16 @@ export interface ImportGeometry {
    * faces (world coordinates, ordered outwards). The kernel still has to match it to the saved box.
    */
   readonly boxEvidence?: "extrusion" | { readonly faces: readonly (readonly ImportPoint[])[] };
+}
+
+/** An opening without a usable fill, a recess or a projection the file gives a product (`ImportProduct.features`). */
+export interface ImportFeature {
+  /** `empty`: an opening with no fill; `unplaced`: the fill has no readable position; `recess`: one that stops inside its host; `projection`: added to it. */
+  readonly kind: "empty" | "unplaced" | "recess" | "projection";
+  /** Its body's corners, in world coordinates (mm). Empty: it has no body the reader could read. */
+  readonly points: readonly ImportPoint[];
+  /** Its body's volume when that is one closed solid the reader measured, mm³. */
+  readonly volume?: number;
 }
 
 /**
@@ -230,10 +240,16 @@ export interface ImportProduct {
   readonly measuredOpeningBody?: true;
   /** How many openings the file cuts through it as separate elements (not as holes in its own outline). Absent: none. */
   readonly openings?: number;
+  /**
+   * What the file cuts from it or adds to it that a placed door or window cannot fill: openings, recesses and
+   * projections, as separate elements. Absent: none. A model element here only holds a hole a door or window fills,
+   * so these say how its body differs from the file's.
+   */
+  readonly features?: readonly ImportFeature[];
   /** Groups it is assigned to (distribution systems), by `sourceId`. */
   readonly groupIds: readonly string[];
   readonly geometry: ImportGeometry;
-  /** Its own placement. Absent or null: the reader can't say (placed on a grid or an alignment). */
+  /** Its own placement. Absent if not supplied. Null if unreadable, so even its world bounds can't be trusted. */
   readonly placement?: ImportPlacement | null;
   /**
    * Which face of its section a member's line is (top, centre or bottom), when the file says so (a file this
