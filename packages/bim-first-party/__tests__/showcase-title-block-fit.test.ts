@@ -5,7 +5,7 @@
  * it prints on two lines inside the SHEET TITLE slot, and Print Proof finds nothing. Every other title block
  * prints as it did unless its value overflowed its slot at its own size, which is the only case the fit changes.
  */
-import { buildSheetSceneFor, sheetProof, titleBlockTextWidthMm, type Primitive } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, frameForViewport, sheetProof, sheetViewports, titleBlockTextWidthMm, type Primitive } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
 const PROJECT = "MutinyBIM Showcase";
@@ -29,6 +29,16 @@ describe("Showcase title blocks fit their slots", () => {
     }
     const proof = sheetProof(model, "sheet-s301", { projectName: PROJECT });
     expect(proof.findings.filter((f) => ["title_block_overflow", "viewport_overhang", "viewport_overlap"].includes(f.kind))).toEqual([]);
+  });
+
+  it("keeps the full column schedule above the S-301 design basis note", () => {
+    const sheet = model.elements["sheet-s301"];
+    const note = model.elements["note-s301-basis"];
+    if (sheet?.kind !== "sheet" || note?.kind !== "drawing_item") throw new Error("missing S-301 or its basis note");
+    const column = sheetViewports(model, sheet).find(({ viewport }) => viewport.id === "vp-sched-columns");
+    if (!column) throw new Error("missing S-301 column schedule");
+    const frame = frameForViewport(model, column.viewport, column.view);
+    expect(frame.center.y + frame.size.y / 2).toBeLessThan(note.points[0]!.y);
   });
 
   it("only values that overflowed their slot at their own size changed, and every one now fits", () => {
