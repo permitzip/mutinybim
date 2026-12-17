@@ -46,12 +46,23 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
   eng.build(model, []);
   const findings = eng.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } });
 
-  it("requires proof of the shared stack outlet for both P-001 valves", () => {
+  it("requires proof of the shared stack outlet for all three P-001 valves", () => {
     const elements = { ...model.elements };
     delete elements["p001-aav-roof"];
     const unverified = analyzeVentLayout({ elements, settings: model.settings }).findings.filter((f) => f.rule === "air-admittance-valve-check");
     expect(unverified.map((f) => [f.code, f.elementIds])).toEqual([
-      ["aav_open_air_unverified", ["p001-aav-valve", "p001-aav-valve-top"]],
+      ["aav_open_air_unverified", ["p001-aav-valve", "p001-aav-valve-tee", "p001-aav-valve-top"]],
+    ]);
+  });
+
+  it("flags only AAV-3 when its branch loses the physical connection to the stack", () => {
+    const disconnected = withUpgradePolicy(() => true, () =>
+      executeCommand(model, { type: "delete_elements", ids: ["p001-aav-lav2-f3"], policy: "disconnect" }),
+    );
+    if (!disconnected.ok) throw new Error(disconnected.error.message);
+    const findings = analyzeVentLayout(disconnected.model).findings.filter((f) => f.rule === "air-admittance-valve-check");
+    expect(findings.map((f) => [f.code, f.elementIds])).toEqual([
+      ["aav_no_open_air_vent", ["p001-aav-valve-tee"]],
     ]);
   });
 
@@ -471,7 +482,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const ventNote = model.elements["note-p102-venting-check"];
     const ventNoteText = ventNote?.kind === "drawing_item" ? JSON.stringify(ventNote) : "";
     expect(ventNoteText).toContain("VENTING CHECK (IPC CHAPTER 9)");
-    expect(ventNoteText).toContain("9 fixtures, 9 venting layout rules, no findings.");
+    expect(ventNoteText).toContain("9 fixtures, 10 venting layout rules, no findings.");
     expect(ventNoteText).toMatch(/Horizontal wet vent \(912\): WC-1, WC-2, WC-3, WC-4/);
     const venting = analyzeVentLayout(model);
     // No venting finding, the P-001 valve detail included: its drain has a stack vent to the open air (IPC 918.7).
