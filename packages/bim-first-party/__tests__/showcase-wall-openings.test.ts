@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase M-209: an outside-air duct that ends inside a layered exterior wall
+ * Showcase M-211: an outside-air duct that ends inside a layered exterior wall
  * at a round opening made for it, and an exhaust duct through a louver
  * opening. Neither is a hard clash with the wall; each is a penetration to
  * sleeve and seal. Before the fix, the duct ending in the wall reported
@@ -24,7 +24,7 @@ import {
   WALL_OPENINGS_WALL,
 } from "../src/seed/showcase-wall-openings";
 
-describe("Showcase M-209: ducts through wall openings", () => {
+describe("Showcase M-211: ducts through wall openings", () => {
   let m: ModelState;
   let found: Finding[];
   beforeAll(() => {
@@ -32,7 +32,7 @@ describe("Showcase M-209: ducts through wall openings", () => {
     m = createShowcaseDemoModel();
     const engine = new LintEngine();
     engine.build(m);
-    found = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.elementIds.some((id) => id.startsWith("m209-")));
+    found = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.elementIds.some((id) => id.startsWith("m211-")));
   });
 
   it("lists each duct as a penetration at its opening, not a hard clash with the layered wall", () => {
@@ -56,19 +56,21 @@ describe("Showcase M-209: ducts through wall openings", () => {
     expect(Math.max(oa.start.y, oa.end.y) - wall.start.y).toBeLessThan(wall.thickness / 2);
   });
 
-  it("puts the elevation, the plan and the note on M-209, and the demo adds no model problems", () => {
-    expect(m.elements[WALL_OPENINGS_SHEET]).toMatchObject({ kind: "sheet", number: "M-209" });
+  it("puts the elevation, the plan and the note on M-211, and the demo adds no model problems", () => {
+    expect(m.elements[WALL_OPENINGS_SHEET]).toMatchObject({ kind: "sheet", number: "M-211", sortOrder: 413 });
+    const sheets = Object.values(m.elements).filter((e) => e.kind === "sheet");
+    expect(sheets.filter((e) => e.number === "M-211" || (e.discipline === "mechanical" && e.sortOrder === 413)).map((e) => e.id)).toEqual([WALL_OPENINGS_SHEET]);
     const viewports = Object.values(m.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === WALL_OPENINGS_SHEET);
     expect(viewports.map((v) => (v as { viewId?: string }).viewId).sort()).toEqual([WALL_OPENINGS_PLAN, WALL_OPENINGS_ELEVATION].sort());
     // Each view draws the demo: hiding its group takes the wall, openings and ducts away.
     for (const viewId of [WALL_OPENINGS_PLAN, WALL_OPENINGS_ELEVATION]) {
       const view = m.elements[viewId];
       if (view?.kind !== "view") throw new Error(`Missing ${viewId}`);
-      const hidden: ModelState = { ...m, elements: { ...m.elements, [viewId]: { ...view, props: { ...view.props, groupDisplay: { "group-m209-wall-openings": "hide" } } } } };
+      const hidden: ModelState = { ...m, elements: { ...m.elements, [viewId]: { ...view, props: { ...view.props, groupDisplay: { "group-m211-wall-openings": "hide" } } } } };
       expect(buildViewScene(m, viewId).scene.primitives.length).toBeGreaterThan(buildViewScene(hidden, viewId).scene.primitives.length + 10);
     }
     expect(m.elements[WALL_OPENINGS_ROUND]).toMatchObject({ kind: "opening", mark: "OA-1" });
     expect(m.elements[WALL_OPENINGS_LOUVER]).toMatchObject({ kind: "opening", mark: "L-1" });
-    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m209-")))).toEqual([]);
+    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m211-")))).toEqual([]);
   });
 });

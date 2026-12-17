@@ -7534,7 +7534,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
-  // M-209: ducts through wall openings made for them are penetrations, not hard clashes, even ending inside the wall.
+  // M-211: ducts through wall openings made for them are penetrations, not hard clashes, even ending inside the wall.
   m = runCmds(m, showcaseWallOpeningRuns());
   m = runCmds(m, showcaseWallOpeningSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());

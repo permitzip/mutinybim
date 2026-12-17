@@ -4,25 +4,25 @@ import { levelElevationOf, OPENING_SHAPE_KEY, OPENING_SILL_KEY, type Command, ty
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
 const IN = 25.4;
-// Far outside the campus, east of the M-208 change-height demo.
-const X0 = 430_000;
+// Far outside the campus, east of the M-209 elbow and M-210 connector examples.
+const X0 = 460_000;
 const Y0 = 250_000;
 
-export const WALL_OPENINGS_SYSTEM_OA = "sys-m209-outside-air";
-export const WALL_OPENINGS_SYSTEM_EA = "sys-m209-exhaust";
-export const WALL_OPENINGS_SHEET = "sheet-m209";
-export const WALL_OPENINGS_PLAN = "view-m209-wall-openings";
-export const WALL_OPENINGS_ELEVATION = "view-m209-wall-openings-elev";
-export const WALL_OPENINGS_WALL = "m209-ext-wall";
+export const WALL_OPENINGS_SYSTEM_OA = "sys-m211-outside-air";
+export const WALL_OPENINGS_SYSTEM_EA = "sys-m211-exhaust";
+export const WALL_OPENINGS_SHEET = "sheet-m211";
+export const WALL_OPENINGS_PLAN = "view-m211-wall-openings";
+export const WALL_OPENINGS_ELEVATION = "view-m211-wall-openings-elev";
+export const WALL_OPENINGS_WALL = "m211-ext-wall";
 /** The 7" round opening the outside-air duct ends in, and the 13" x 9" louver opening the exhaust duct passes. */
-export const WALL_OPENINGS_ROUND = "m209-oa-opening";
-export const WALL_OPENINGS_LOUVER = "m209-louver-opening";
+export const WALL_OPENINGS_ROUND = "m211-oa-opening";
+export const WALL_OPENINGS_LOUVER = "m211-louver-opening";
 /** A packaged unit's wall plenum (a part, not a run) seated in a second louver opening. */
-export const WALL_OPENINGS_PLENUM_OPENING = "m209-plenum-opening";
-export const WALL_OPENINGS_PLENUM = "m209-plenum";
+export const WALL_OPENINGS_PLENUM_OPENING = "m211-plenum-opening";
+export const WALL_OPENINGS_PLENUM = "m211-plenum";
 /** Duct id prefixes. */
-export const WALL_OPENINGS_OA_DUCT = "m209-oa";
-export const WALL_OPENINGS_EA_DUCT = "m209-ea";
+export const WALL_OPENINGS_OA_DUCT = "m211-oa";
+export const WALL_OPENINGS_EA_DUCT = "m211-ea";
 /** The ducts' centreline above Level 1, as in a typical apartment unit's outside-air intake. */
 export const WALL_OPENINGS_CENTRE_MM = Math.round(10.85 * FT);
 
@@ -40,7 +40,7 @@ const PLENUM_TYPE: PartTypeDefinition = {
 };
 
 /**
- * M-209: a 6" round outside-air duct that ends inside a layered exterior wall
+ * M-211: a 6" round outside-air duct that ends inside a layered exterior wall
  * at a 7" round opening (where its wall cap goes), and a 12" x 8" exhaust duct
  * through a 13" x 9" louver opening beside it, and a packaged unit's 15" x 11"
  * wall plenum seated in a 16" x 12" louver opening. Each opening is centred on
@@ -51,8 +51,8 @@ const PLENUM_TYPE: PartTypeDefinition = {
 export function showcaseWallOpeningRuns(): readonly Command[] {
   const at = (along: number, y: number) => pt(X0 + along, Y0 + y);
   const sill = (heightMm: number) => WALL_OPENINGS_CENTRE_MM - heightMm / 2;
-  const OA = { id: WALL_OPENINGS_SYSTEM_OA, kind: "outside_air" as const, name: "Outside Air (M-209 demo)" };
-  const EA = { id: WALL_OPENINGS_SYSTEM_EA, kind: "exhaust_air" as const, name: "Exhaust (M-209 demo)" };
+  const OA = { id: WALL_OPENINGS_SYSTEM_OA, kind: "outside_air" as const, name: "Outside Air (M-211 demo)" };
+  const EA = { id: WALL_OPENINGS_SYSTEM_EA, kind: "exhaust_air" as const, name: "Exhaust (M-211 demo)" };
   return [
     // The Showcase's own layered exterior wall type (10" cedar rainscreen); its exterior face is to the north.
     {
@@ -76,7 +76,7 @@ export function showcaseWallOpeningRuns(): readonly Command[] {
       values: { [OPENING_SILL_KEY]: sill(12 * IN) },
     },
     // A box 15" wide, 12" deep (through the 10" wall and 2" into the room) and 11" tall, centred on the opening.
-    { type: "place_part", partId: WALL_OPENINGS_PLENUM, typeId: "m209-wall-plenum-type", partType: PLENUM_TYPE, levelId: "L1", position: at(PLENUM_ALONG, -1 * IN), offsetMm: WALL_OPENINGS_CENTRE_MM, mark: "PTAC-1" },
+    { type: "place_part", partId: WALL_OPENINGS_PLENUM, typeId: "m211-wall-plenum-type", partType: PLENUM_TYPE, levelId: "L1", position: at(PLENUM_ALONG, -1 * IN), offsetMm: WALL_OPENINGS_CENTRE_MM, mark: "PTAC-1" },
     // Ends 2" past the wall line, inside the wall, where its wall cap goes.
     {
       type: "route_run", idPrefix: WALL_OPENINGS_OA_DUCT, levelId: "L1", domain: "duct", size: { shape: "round", diameter: 6 * IN }, system: OA,
@@ -94,13 +94,13 @@ export function showcaseWallOpeningRuns(): readonly Command[] {
 
 /** The sheet, its elevation and plan, and its note, with every piece kept to those views. Run after `showcaseWallOpeningRuns`. */
 export function showcaseWallOpeningSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-m209-wall-openings";
+  const groupId = "group-m211-wall-openings";
   const ids = Object.values(model.elements)
-    .filter((el) => /^m209-/.test(el.id) && el.kind !== "part_type")
+    .filter((el) => /^m211-/.test(el.id) && el.kind !== "part_type")
     .map((el) => el.id);
   const l1 = levelElevationOf(model.elements, "L1");
   return [
-    { type: "create_group", groupId, name: "M-209 Ducts Through Wall Openings", description: "An outside-air duct ending in a round wall opening, an exhaust duct through a louver opening and a unit's wall plenum in another; shown only on M-209.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-211 Ducts Through Wall Openings", description: "An outside-air duct ending in a round wall opening, an exhaust duct through a louver opening and a unit's wall plenum in another; shown only on M-211.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     // Looking north from inside the unit at the wall: both openings with their ducts centred in them.
     {
@@ -124,12 +124,12 @@ export function showcaseWallOpeningSheet(model: ModelState): readonly Command[] 
       crop: { min: pt(X0, Y0 - 7 * FT), max: pt(X0 + 19 * FT, Y0 + 2 * FT) },
       props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
-    { type: "create_sheet", sheetId: WALL_OPENINGS_SHEET, number: "M-209", name: "DUCTS THROUGH WALL OPENINGS", discipline: "mechanical", group: "Mechanical", sortOrder: 411 },
-    { type: "place_viewport", viewportId: "vp-m209-wall-openings-elev", sheetId: WALL_OPENINGS_SHEET, viewId: WALL_OPENINGS_ELEVATION, center: { x: 330, y: 270 }, scale: 12 },
-    { type: "place_viewport", viewportId: "vp-m209-wall-openings", sheetId: WALL_OPENINGS_SHEET, viewId: WALL_OPENINGS_PLAN, center: { x: 330, y: 470 }, scale: 24 },
+    { type: "create_sheet", sheetId: WALL_OPENINGS_SHEET, number: "M-211", name: "DUCTS THROUGH WALL OPENINGS", discipline: "mechanical", group: "Mechanical", sortOrder: 413 },
+    { type: "place_viewport", viewportId: "vp-m211-wall-openings-elev", sheetId: WALL_OPENINGS_SHEET, viewId: WALL_OPENINGS_ELEVATION, center: { x: 330, y: 270 }, scale: 12 },
+    { type: "place_viewport", viewportId: "vp-m211-wall-openings", sheetId: WALL_OPENINGS_SHEET, viewId: WALL_OPENINGS_PLAN, center: { x: 330, y: 470 }, scale: 24 },
     {
       type: "create_text_note",
-      itemId: "note-m209-wall-openings",
+      itemId: "note-m211-wall-openings",
       ownerId: WALL_OPENINGS_SHEET,
       at: { x: 45, y: 55 },
       width: 520,
