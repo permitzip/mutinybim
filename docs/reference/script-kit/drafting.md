@@ -26,7 +26,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.editNote`](#draftingeditnote): Changes or patches a text note (`edit_text_note`) on a view or sheet: either full `text`/`paragraphs`, OR targeted `replace: [{ old, new, all? }]`, `append`, `insertAt`, `removeParagraphs` (preserving bold/italic/size/list formatting without resending the whole note).
 - [`drafting.calloutStack`](#draftingcalloutstack): Places a vertically aligned left or right margin column of callout notes auto-spaced by exact wrapped line height (zero text overlaps) with horizontal-shoulder leaders to each target.
 - [`drafting.detailTitle`](#draftingdetailtitle): Draws an NCS-standard detail subtitle heading (bold title + heavy underline rule + optional scale/subtitle) inside a drafting view.
-- [`drafting.dimension`](#draftingdimension): Draws a CAD detail dimension (two-point `from`/`to` or continuous chain `points`) with typed paper offset, prefix, suffix, text override, and style.
+- [`drafting.dimension`](#draftingdimension): Draws a CAD dimension in a view (two-point `from`/`to`, or `points`) with typed paper offset, prefix, suffix, text override, and style.
 - [`drafting.modify`](#draftingmodify): Runs any CAD Modify operation (move, copy, rotate, scale, mirror, arrays, align, offset, trim/extend, split, fillet, chamfer, pin, match_type, delete) on drafted items.
 - [`drafting.group`](#draftinggroup): Assigns drafted items to a named detail group so they select, move, and copy together.
 - [`drafting.catalog`](#draftingcatalog): Lists all available 2D detail components (kernel + active discipline packs), hatch patterns, region tones, line styles, line patterns, line weights, and leader arrows.
@@ -578,13 +578,13 @@ export default defineScript({
 
 ## drafting.dimension
 
-Draws a CAD detail dimension (two-point `from`/`to` or continuous chain `points`) with typed paper offset, prefix, suffix, text override, and style.
+Draws a CAD dimension in a view (two-point `from`/`to`, or `points`) with typed paper offset, prefix, suffix, text override, and style. Three or more `points` (at most 50) draw one continuous chain, a dimension between each neighbouring pair; `chain: "baseline"` measures each from the first instead. `refs` (one per point) make the points follow elements, e.g. each grid line's end.
 
 ```ts
-dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; offset?: Measure; kind?: "linear" | "aligned"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; id?: string }): string
+dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; chain?: "continuous" | "baseline"; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; id?: string }): string
 ```
 
-Topics: dimension, detail dimension, chain dimension, clearance dimension, linear dimension
+Topics: dimension, detail dimension, chain dimension, clearance dimension, linear dimension, continuous dimension, baseline dimension, dimension string, multi-point dimension
 
 <details><summary>Example script</summary>
 

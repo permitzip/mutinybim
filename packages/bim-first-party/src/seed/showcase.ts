@@ -22,6 +22,7 @@ import {
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
+  autoDimensionCommand,
   planAutoTags,
   querySurfaceElevation,
   START_INVERT_KEY,
@@ -558,7 +559,7 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
   return withUpgradePolicy(
     () => true,
     () => {
-      const model = addOverviewTags(buildShowcase(modelId));
+      const model = addStructuralGridDimensions(addOverviewTags(buildShowcase(modelId)));
       const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
       return options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks;
     },
@@ -589,6 +590,26 @@ function addOverviewTags(model: ModelState): ModelState {
       type: "add_drawing_item", itemId: item.itemId, ownerId: overview, shape: "tag", points: [item.at], tag: item.tag,
     })),
   }]);
+}
+
+/** S-101 dimensions its grid lines the way a framing plan is dimensioned (#1239). */
+export const SHOWCASE_S101_GRID_DIMENSIONS = { numbers: "dim-s101-grid-1-4", letters: "dim-s101-grid-a-c" } as const;
+
+function addStructuralGridDimensions(model: ModelState): ModelState {
+  // The same edit as documents.autoDimension: bay strings just inside the grid bubbles,
+  // numbers along the top with the overall further out, letters down the left. The
+  // letters carry no overall: its words would print on the grid B section head.
+  const view = model.elements["view-struct-fnd"];
+  if (view?.kind !== "view") throw new Error("showcase: missing the S-101 foundation plan");
+  const chains = [
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.numbers, grids: ["grid-1", "grid-2", "grid-3", "grid-4"], side: "top" as const, overall: true },
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.letters, grids: ["grid-a", "grid-b", "grid-c"], side: "left" as const, overall: false },
+  ];
+  return runCmds(model, chains.map((c) => {
+    const command = autoDimensionCommand(model, view.id, view, c.grids, { mode: "chain", side: c.side, overall: c.overall, idPrefix: c.idPrefix });
+    if (typeof command === "string") throw new Error(`showcase: S-101 grid dimensions: ${command}`);
+    return command;
+  }));
 }
 
 /** The Showcase switched to other display units, as Model settings would switch it (one recorded edit). */

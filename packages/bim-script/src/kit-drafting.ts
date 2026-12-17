@@ -330,8 +330,14 @@ export interface DraftDimensionSpec {
   /** Start point (for a 2-point dimension). Provide either `from`/`to` or `points` (>= 2 points for a chain). */
   readonly from?: DraftPoint;
   readonly to?: DraftPoint;
-  /** Two or more points for a continuous chain dimension. */
+  /** Two or more points (at most 50): three or more draw one continuous chain, a dimension between each neighbouring pair. */
   readonly points?: readonly DraftPoint[];
+  /**
+   * How several `points` are measured: "continuous" (default for three or
+   * more: end to end) or "baseline" (each from the first, stacked). Two
+   * points draw one dimension unless a chain is named.
+   */
+  readonly chain?: "continuous" | "baseline";
   /** Paper-space offset from measured points to the dimension line (default `units.in(0.35)`). */
   readonly offset?: Measure;
   readonly kind?: "linear" | "aligned";
@@ -1149,9 +1155,13 @@ export const drafting = {
     } else {
       throw new ScriptRunError("drafting.dimension requires `from` and `to`, or `points` (>= 2 points).");
     }
+    if (pts.length > 50) throw new ScriptRunError(`drafting.dimension: a chain takes at most 50 points; it has ${pts.length}. Split it into strings of 50 or fewer.`);
+    if (spec.chain !== undefined && spec.chain !== "continuous" && spec.chain !== "baseline") throw new ScriptRunError('drafting.dimension: chain is "continuous" or "baseline".');
+    const chain = spec.chain ?? (pts.length > 2 ? "continuous" : undefined);
     const itemId = spec.id ?? ctx.id("dim");
     const dim: DimOf = {
       kind: spec.kind ?? "aligned",
+      ...(chain ? { chain } : {}),
       offsetMm: spec.offset ? mm(spec.offset, "dimension.offset") : 0.35 * IN_MM,
       ...(spec.direction ? { direction: spec.direction } : {}),
       ...(spec.refs ? { refs: spec.refs } : {}),
