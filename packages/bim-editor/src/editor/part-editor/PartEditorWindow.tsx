@@ -50,7 +50,7 @@ import { ConnectorReport } from './ConnectorReport'
 import { ClearancesPanel } from './ClearancesPanel'
 import { DimField } from './DimField'
 import { AXIS_VIEW, PartCanvas, VIEW_AXIS, type DrawTool, type FlatView } from './PartCanvas'
-import { ConnectionShelf, QuickModel } from './QuickModel'
+import { ConnectionShelf, DrawingUnits, QuickModel } from './QuickModel'
 import { connectAt, defaultEnd, moveConnectorAt, starterCylinder, starterProfile, type QuickService } from './quick-model'
 import { usePartHistory } from './use-part-history'
 import { bodyTools } from './BodyToolbar'
@@ -749,13 +749,10 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, sketch
                 <ToggleGroupItem value="3d" data-testid="pe-view-3d" disabled={flatOnly}>3D</ToggleGroupItem>
               </ToggleGroup>
               {flatOnly && <span role="status" className="text-xs text-muted-foreground">3D requires WebGL</span>}
-              <div role="group" aria-label="Drawing units" className="flex shrink-0 rounded-md bg-muted p-0.5">
-                {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
-                  className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => {
-                    setUnit(u)
-                    if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10)
-                  }}>{u}</Button>)}
-              </div>
+              <DrawingUnits unit={unit} onChange={u => {
+                setUnit(u)
+                if (u !== unit && snap) setSnap(u === 'in' ? 1 : 10)
+              }} />
               {canEdit && <PartSnap unit={unit} value={snap} change={setSnap} />}
               {activeSketchRow && (
                 <Badge variant="outline" className="ml-2">

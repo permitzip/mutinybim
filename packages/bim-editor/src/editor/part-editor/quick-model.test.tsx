@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { partTypeImportReport, partTypeIssues, resolveConnectors } from '@permitzip/bim-kernel'
 import { addStarterBox, blankDraft, MM_PER_IN, setTypeValue, sizedDefinition, type Draft } from './draft'
 import { connectAt, services, starterCylinder, type SurfaceHit } from './quick-model'
-import { QuickModel } from './QuickModel'
+import { useState } from 'react'
+import { DrawingUnits, QuickModel } from './QuickModel'
 
 const hit: SurfaceHit = { point: [18 * MM_PER_IN, 0, 12 * MM_PER_IN], normal: [1, 0, 0] }
 
@@ -34,8 +35,14 @@ test('quick controls give click and drag paths to the same service and respect r
   const draft = addStarterBox(blankDraft()).draft
   const edit = jest.fn((change: (d: Draft) => Draft) => change(draft))
   const choose = jest.fn()
-  const ui = (canEdit: boolean) => <QuickModel draft={draft} canEdit={canEdit} edit={edit} service={null} choose={choose} onConnectors={() => {}} hasBody />
-  const view = render(ui(true))
+  function Workspace({ canEdit }: { canEdit: boolean }) {
+    const [unit, setUnit] = useState<'in' | 'mm'>('in')
+    return <>
+      <DrawingUnits unit={unit} onChange={setUnit} />
+      <QuickModel unit={unit} draft={draft} canEdit={canEdit} edit={edit} service={null} choose={choose} onConnectors={() => {}} hasBody />
+    </>
+  }
+  const view = render(<Workspace canEdit />)
   const service = screen.getByTestId('pe-service-power')
   fireEvent.click(service)
   expect(choose).toHaveBeenLastCalledWith(services[3])
@@ -49,7 +56,7 @@ test('quick controls give click and drag paths to the same service and respect r
   fireEvent.change(size, { target: { value: '550' } })
   fireEvent.blur(size)
   expect(sizedDefinition(edit.mock.results[0]!.value).typeValues.height).toBe(550)
-  view.rerender(ui(false))
+  view.rerender(<Workspace canEdit={false} />)
   expect(service).toBeDisabled()
   expect(service).toHaveAttribute('draggable', 'false')
   expect(screen.getByLabelText('Height')).toBeDisabled()

@@ -7,6 +7,15 @@ import { Input } from '../../ui/input'
 import { MM_PER_IN, removeConnector, setTypeValue, sizedDefinition, type Draft } from './draft'
 import { PORT_DRAG_TYPE, services, starterAxes, starterProfile, type QuickService } from './quick-model'
 
+export function DrawingUnits({ unit, onChange }: { unit: 'in' | 'mm'; onChange: (unit: 'in' | 'mm') => void }) {
+  return (
+    <div role="group" aria-label="Drawing units" className="flex shrink-0 rounded-md bg-muted p-0.5">
+      {(['in', 'mm'] as const).map(u => <Button key={u} variant="ghost" size="xs" aria-pressed={unit === u}
+        className="aria-pressed:bg-background aria-pressed:shadow-sm" onClick={() => onChange(u)}>{u}</Button>)}
+    </div>
+  )
+}
+
 interface Props {
   unit?: 'in' | 'mm'
   draft: Draft
