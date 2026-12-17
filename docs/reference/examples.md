@@ -21,6 +21,7 @@ export default defineScript({
   parameters: {},
   reads: { all: true },
   run(ctx) {
+    ctx.note({ publicNote: "Link a sample CAD grid and reload its revised 4.8 m line in place to verify the drawing stays calibrated." });
     const level = building.level(ctx, { name: "CAD coordination", elevation: units.mm(0) });
     const vectors = (x: number) => ({
       cadUnit: "mm" as const,
