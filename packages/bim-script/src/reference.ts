@@ -1339,7 +1339,11 @@ export interface KitNamespaceQueryResult {
 function namespacePreview(summary: string): string {
   if (summary.length <= 240) return summary;
   const sentence = summary.match(/^.{1,238}[.!?](?=\s)/u);
-  return sentence ? sentence[0] + " …" : summary;
+  if (sentence) return sentence[0] + " …";
+  // No sentence ends early enough: cut at the last word that fits, so one long summary can't swell the catalog.
+  const cut = summary.slice(0, 238);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 120 ? cut.slice(0, space) : cut).replace(/[\s,;:(]+$/u, "")} …`;
 }
 
 /**
