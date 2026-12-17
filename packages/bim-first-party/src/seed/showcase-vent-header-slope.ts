@@ -8,15 +8,15 @@ const IN = 25.4;
 const X0 = 270_000;
 const Y0 = 290_000;
 
-export const VENT_HEADER_SLOPE_SYSTEM = "sys-p107-vent";
-export const VENT_HEADER_SLOPE_DRAIN_SYSTEM = "sys-p107-drain";
-export const VENT_HEADER_SLOPE_SHEET = "sheet-p107";
-export const VENT_HEADER_SLOPE_PLAN = "view-p107-vent-header-slope";
-export const VENT_HEADER_SLOPE_ELEVATION = "view-p107-vent-header-slope-elev";
+export const VENT_HEADER_SLOPE_SYSTEM = "sys-p110-vent";
+export const VENT_HEADER_SLOPE_DRAIN_SYSTEM = "sys-p110-drain";
+export const VENT_HEADER_SLOPE_SHEET = "sheet-p110";
+export const VENT_HEADER_SLOPE_PLAN = "view-p110-vent-header-slope";
+export const VENT_HEADER_SLOPE_ELEVATION = "view-p110-vent-header-slope-elev";
 /** The stack, the header routed graded, and the header drawn level then re-graded in place. */
-export const VENT_HEADER_SLOPE_STACK = "p107-stack";
-export const VENT_HEADER_SLOPE_ROUTED = "p107-routed";
-export const VENT_HEADER_SLOPE_REGRADED = "p107-regraded";
+export const VENT_HEADER_SLOPE_STACK = "p110-stack";
+export const VENT_HEADER_SLOPE_ROUTED = "p110-routed";
+export const VENT_HEADER_SLOPE_REGRADED = "p110-regraded";
 /** 1/8 in. per ft. */
 export const VENT_HEADER_SLOPE_IN_PER_FT = 0.125;
 /** Heights above Level 2: the routed header's far end, the level header as drawn, and the drain under the floor. */
@@ -29,7 +29,7 @@ const DRAIN = { id: VENT_HEADER_SLOPE_DRAIN_SYSTEM, kind: "sanitary" as const, n
 const pipe = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "pvc" as const });
 
 /**
- * P-107: a 3" PVC drain under Level 2 with a 3" vent stack up off its top
+ * P-110: a 3" PVC drain under Level 2 with a 3" vent stack up off its top
  * through the roof. Two 2" dry-vent headers leave the stack; each drops at its
  * far end into the drain it vents, so it is held at both ends. The west one is
  * routed graded (`slopeInPerFt` on a vent route); the east one is drawn level,
@@ -66,12 +66,12 @@ export function showcaseVentHeaderRegrade(model: ModelState): readonly Command[]
 
 /** The sheet, its plan, its elevation and its note, with every piece kept to those views. Run after `showcaseVentHeaderRegrade`. */
 export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-p107-vent-header-slope";
+  const groupId = "group-p110-vent-header-slope";
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p107-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p110-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId, name: "P-107 Graded Vent Headers", description: "Two dry-vent headers graded back to their stack; shown only on P-107.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "P-110 Graded Vent Headers", description: "Two dry-vent headers graded back to their stack; shown only on P-110.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
@@ -100,23 +100,23 @@ export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
       { id: "routed", element: `${VENT_HEADER_SLOPE_ROUTED}-s1`, at: pt(X0 - 5 * FT, Y0 + 2.5 * FT) },
       { id: "regraded", element: `${VENT_HEADER_SLOPE_REGRADED}-s1`, at: pt(X0 + 5 * FT, Y0 + 2.5 * FT) },
     ].map(({ id, element, at }): Command => ({
-      type: "add_drawing_item", itemId: `tag-p107-${id}`, ownerId: VENT_HEADER_SLOPE_PLAN, shape: "tag", points: [at],
+      type: "add_drawing_item", itemId: `tag-p110-${id}`, ownerId: VENT_HEADER_SLOPE_PLAN, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: 0.5, mask: true },
     })),
-    { type: "create_sheet", sheetId: VENT_HEADER_SLOPE_SHEET, number: "P-107", name: "VENT HEADERS GRADED BACK TO THEIR STACK", discipline: "plumbing", group: "Plumbing", sortOrder: 607 },
-    { type: "place_viewport", viewportId: "vp-p107-vent-header-slope-elev", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_ELEVATION, center: { x: 330, y: 250 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-p107-vent-header-slope", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_PLAN, center: { x: 330, y: 450 }, scale: 48 },
+    { type: "create_sheet", sheetId: VENT_HEADER_SLOPE_SHEET, number: "P-110", name: "VENT HEADERS GRADED BACK TO THEIR STACK", discipline: "plumbing", group: "Plumbing", sortOrder: 610 },
+    { type: "place_viewport", viewportId: "vp-p110-vent-header-slope-elev", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_ELEVATION, center: { x: 330, y: 250 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-p110-vent-header-slope", sheetId: VENT_HEADER_SLOPE_SHEET, viewId: VENT_HEADER_SLOPE_PLAN, center: { x: 330, y: 450 }, scale: 48 },
     {
       type: "create_text_note",
-      itemId: "note-p107-vent-header-slope",
+      itemId: "note-p110-vent-header-slope",
       ownerId: VENT_HEADER_SLOPE_SHEET,
       at: { x: 45, y: 55 },
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENT HEADERS GRADED BACK TO THEIR STACK (ELEVATION AND PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. A vent has to be graded to drain back to the drainage pipe by gravity (IPC 905.2), so each header falls 1/8\" per ft toward the stack." }] },
+        { runs: [{ text: "A 3\" PVC vent stack rises off the 3\" drain under Level 2 and through the roof. Two 2\" dry-vent headers leave it and drop at their far ends into the drain they vent. IPC 905.2 calls for gravity drainage back to the drainage pipe. This example uses a fall of 1/8\" per ft toward the stack." }] },
         { runs: [{ text: "West: routed graded, with slope on the vent route (routes.branch or routes.along with slope). East: drawn level, then graded in place in one edit (routes.slope): the end at the stack held, the far end rose and the riser down to the drain stretched." }] },
-        { runs: [{ text: "A vent route given no slope stays level. A slope on water, gas or duct is refused, not dropped. drag_run with a grip moves one end together with everything joined there, so it is not how a header is graded. The vent-header-slope script demonstrates both." }] },
+        { runs: [{ text: "A vent route given no slope stays level. New water, gas and duct routes reject a slope option. drag_run with a grip moves one end together with everything joined there, so it is not how a header is graded. The vent-header-slope script demonstrates both." }] },
       ],
     },
   ];

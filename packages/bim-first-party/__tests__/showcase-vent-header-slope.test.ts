@@ -1,10 +1,10 @@
 /**
  * @jest-environment node
  *
- * Showcase P-107: two 2" dry-vent headers off a vent stack, each held at both
+ * Showcase P-110: two 2" dry-vent headers off a vent stack, each held at both
  * ends (the stack tee and a riser into the drain it vents). One is routed with
  * a slope on the vent route, the other drawn level and graded in place with
- * `set_slope`. Both fall 1/8" per ft toward the stack, as IPC 905.2 asks.
+ * `set_slope`. Both use an example grade of 1/8" per ft toward the stack for gravity drainage (IPC 905.2).
  */
 import { slopeInPerFt, validateModel, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -20,7 +20,7 @@ import {
   VENT_HEADER_SLOPE_SYSTEM,
 } from "../src/seed/showcase-vent-header-slope";
 
-describe("Showcase P-107: vent headers graded back to their stack", () => {
+describe("Showcase P-110: vent headers graded back to their stack", () => {
   let m: ModelState;
   beforeAll(() => {
     m = createShowcaseDemoModel();
@@ -50,7 +50,7 @@ describe("Showcase P-107: vent headers graded back to their stack", () => {
   });
 
   it("raises no issue on the demo's runs, and is drawn only on its own sheet", () => {
-    const ids = new Set(Object.values(m.elements).filter((el) => el.id.startsWith("p107-")).map((el) => el.id));
+    const ids = new Set(Object.values(m.elements).filter((el) => el.id.startsWith("p110-")).map((el) => el.id));
     expect(validateModel(m).filter((issue) => issue.elementIds.some((id) => ids.has(id)))).toEqual([]);
     expect(m.elements[VENT_HEADER_SLOPE_SHEET]?.kind).toBe("sheet");
     expect(m.elements[VENT_HEADER_SLOPE_PLAN]?.kind).toBe("view");
