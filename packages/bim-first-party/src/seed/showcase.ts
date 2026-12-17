@@ -173,6 +173,7 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
+import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
@@ -7441,6 +7442,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseOpeningSills());
   m = runCmds(m, showcasePrecastBearing());
+  m = runCmds(m, showcaseBuildingCodeGarage());
+  m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseAirTerminalAirflowRuns());
   m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseShortTakeoffRuns());
