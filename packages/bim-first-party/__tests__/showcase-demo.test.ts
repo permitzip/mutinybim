@@ -590,9 +590,11 @@ describe("createShowcaseDemoModel", () => {
     const swMaxX = Math.round(33.5 * 304.8);
     const swMinY = Math.round(15.2 * 304.8);
     const swMaxY = Math.round(27.4 * 304.8);
+    // The campus building's plenum: synthetic demos far outside the lot (-48'..264' x -40'..108'), such as M-204's riser, keep their own heights.
+    const onCampus = (d: { start: { x: number; y: number } }) => d.start.x > -48 * 304.8 && d.start.x < 264 * 304.8 && d.start.y > -40 * 304.8 && d.start.y < 108 * 304.8;
     for (const d of ducts) {
       const isHoriz = Math.abs(d.start.z - d.end.z) < 20;
-      if (isHoriz && d.start.z < 3658) {
+      if (isHoriz && d.start.z < 3658 && onCampus(d)) {
         const halfH = d.size.shape === "rect" ? d.size.height / 2 : d.size.shape === "round" ? d.size.diameter / 2 : 0;
         expect(d.start.z - halfH).toBeGreaterThanOrEqual(2896);
         expect(d.start.z + halfH).toBeLessThanOrEqual(3454);
@@ -824,6 +826,7 @@ describe("createShowcaseDemoModel", () => {
       "M-152",
       "M-201",
       "M-202",
+      "M-204",
       "M-301",
       "M-302",
       "M-303",

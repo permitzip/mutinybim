@@ -1549,6 +1549,20 @@ export default defineScript({
     topics: ["level", "levels", "storey", "floor level", "roof level"],
   },
   {
+    name: "building.setBuildingStory",
+    summary: "Marks a level a building story (true) or a reference datum (false: a ceiling, beam underside, top of steel, roof bearing), over what its name says; null goes back to reading it from the name. Names already read as datums: ceiling, soffit, plenum, parapet, roof, datum, beam, joist, truss, bearing, metal/steel deck, and U.S., U/S, B.O., T.O., TOS, BOS, \"underside of\", \"top of\". Risers routed after this are cut, and their pieces filed, at building stories only, so a branch can be tapped right next to a datum line. One update_level edit.",
+    signature: "setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    topics: ["level", "datum", "datum level", "building story", "buildingStory", "story", "storey", "reference level", "beam datum", "ceiling level", "riser cut", "update_level"],
+  },
+  {
+    name: "building.isBuildingStory",
+    summary: "Whether a level is a building story: its own buildingStory when set, else what its name says (\"U.S. 4TH FLOOR BEAM\", \"B.O.JOIST\", \"T.O. STEEL\", \"TOS\", \"Ceiling\", \"Roof\" are datums; \"Level 4\", \"Basement\", \"Pool Deck\" are stories). Risers are cut and filed at building stories only. Read the levels (reads.levels).",
+    signature: "isBuildingStory(ctx: ScriptContext, level: string): boolean",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    topics: ["level", "datum", "building story", "buildingStory", "story", "storey", "is datum", "riser"],
+  },
+  {
     name: "building.groupAssignmentReview",
     summary: "Preview assigning eligible selected elements to an existing group. Reports how many selected elements are incompatible, locked, or already there. Returns an assign_elements_to_group command for the eligible subset, with no phase changes. Requires a complete model read and never writes.",
     signature: "groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview",
@@ -4174,6 +4188,19 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     ],
     uses: ["routes.trimExtend", "routes.branch", "routes.along"],
     topics: ["dead leg", "vent dead leg", "VTR", "trim riser", "trim back to tee", "tee to elbow", "IPC 905.2", "vent drain back", "riser", "vertical run"],
+  },
+  {
+    name: "Tap a branch next to a datum level on a riser",
+    task: "duct routing",
+    example: KIT_EXAMPLE_SOURCES["riser-datum-taps"]!,
+    summary: "A riser is cut only where it passes a building story, never at a datum (a ceiling, a beam underside, a top of steel, a roof bearing), so a branch can be tapped right next to a datum line; the takeoff end clearance applies only at the story cuts and the riser's ends. Each piece is filed under the story it runs through.",
+    steps: [
+      "Check the levels: building.isBuildingStory(ctx, level) reads a level's buildingStory, else its name (U.S., B.O., T.O., TOS, BOS, beam, joist, truss, bearing, ceiling, roof read as datums).",
+      "A level whose name reads wrong: building.setBuildingStory(ctx, level, false) for a datum, true for a story, null to read the name again. It applies to risers routed afterwards.",
+      "routes.along with a point at the same plan position and a new height rises the riser; routes.branch({ trunk: <the piece at the tap height>, height }) taps it.",
+    ],
+    uses: ["building.isBuildingStory", "building.setBuildingStory", "building.level", "routes.along", "routes.branch"],
+    topics: ["riser", "datum", "datum level", "building story", "buildingStory", "beam datum", "U.S. beam", "tap near datum", "within 11 13/16 of the end", "end clearance", "outside_host", "riser cut at level", "level line"],
   },
   {
     name: "Walls, doors and windows",

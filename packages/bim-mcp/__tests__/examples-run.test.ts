@@ -485,6 +485,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Riser: 20 DFU, 3 in branches, 3 in stack, 3 in building drain at 1/4 in per ft, 9 gpm water demand");
   }, 120_000);
 
+  it("riser-datum-taps: the riser runs through the beam datum as one piece and a branch is tapped 6 in. above it (#1251)", async () => {
+    const r = await run("riser-datum-taps");
+    const value = r.report?.find((x) => x.label === "Riser through the beam datum")?.value as { beamDatumIsStory: boolean; pipeRackIsStory: boolean; riserPieces: number; riserFloors: string[]; branchHostedOn: string } | undefined;
+    expect(value).toEqual({ beamDatumIsStory: false, pipeRackIsStory: false, riserPieces: 2, riserFloors: ["Level 1", "Level 2"], branchHostedOn: "demo-riser-datum-s2" });
+    const m = r.model;
+    expect(field<boolean>(ofKind(m, "level").find((l) => field<string>(l, "name") === "Pipe Rack"), "buildingStory")).toBe(false);
+    // The tap sits on the piece through the datum, and nothing about it is out of place.
+    const tap = ofKind(m, "run_fitting").find((f) => field<{ segmentId: string }>(f, "host")?.segmentId === "demo-riser-datum-s2");
+    expect(tap).toBeDefined();
+  }, 120_000);
+
   it("commercial-kitchen-dwv-grease: sanitary, grease and clear-water drains kept apart, and every fixture vented", async () => {
     const { model: m } = await run("commercial-kitchen-dwv-grease");
     const pipes = ofKind(m, "run_segment") as unknown as { systemId: string }[];
