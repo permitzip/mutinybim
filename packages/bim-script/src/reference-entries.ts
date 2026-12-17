@@ -1850,7 +1850,7 @@ export default defineScript({
     summary: "A saved 3D view with its 3D crop box, live projection (`perspective` or `orthographic`), and camera (`lookFrom` corner/side preset or explicit `eye`/`target`, vertical lens angle `fovDeg` in 5–120°, and `orthoHeight`). `fitElements` (or `fitRegion`) fits the crop box to those elements, grown to the levels and grid lines around them, and the camera aims at that box; give an explicit `cropBox` instead to set it exactly. Printed and rendered, it clips to the box and shows linked models as halftone context. Returns the view's id. Worked example: `pipe-iso-in-context`.",
     signature: "view3d(ctx: ScriptContext, spec: View3dSpec): string",
     example: layout(`${WALLS}\n    const v = documents.view3d(ctx, { name: "South-East Perspective", lookFrom: "south_east", fovDeg: 55, projection: "perspective" });\n    const sheet = documents.sheet(ctx, { number: "A-501", name: "3D Views" });\n    documents.place(ctx, sheet, v, { x: units.mm(420), y: units.mm(300) });`),
-    topics: ["view", "3d view", "camera", "perspective", "orthographic", "field of view", "fov", "isometric", "3d crop box", "fit elements", "pipe iso", "coordination iso", "linked model context"],
+    topics: ["view", "3d view", "camera", "perspective", "orthographic", "field of view", "fov", "isometric", "3d crop box", "fit elements", "pipe iso", "coordination iso", "linked model context", "zoom to selection"],
   },
   {
     name: "documents.setCamera3d",
@@ -2335,7 +2335,7 @@ export default defineScript({
   },
   {
     name: "documents.renderSheet",
-    summary: "Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner, not model millimetres.",
+    summary: "Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner, not model millimetres. Set `linkedModels: false` to omit linked context from saved 3D views on the sheet.",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    documents.renderSheet(ctx, sh, { includeMarkups: true, monochromeSheet: true });`, "{ ids: [] }"),
     topics: ["render sheet", "sheet image", "png", "visual check", "markup"],
@@ -2345,7 +2345,7 @@ export default defineScript({
     summary: "Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres of the view's printed frame from its top-left corner, NOT model millimetres (the first render's `region_mm` gives the frame size); to frame model elements, fit the view itself (`view3d` `fitElements`, a plan's crop). A saved 3D view prints from its camera, clipped to its 3D crop box, with linked models (the architect's IFC) as halftone context unless `linkedModels: false`.",
     signature: "renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest",
     example: layout(`${PLAN}\n    documents.renderView(ctx, plan, { dpi: 150 });`),
-    topics: ["render view", "view image", "png", "visual check", "paper mm", "regionMm", "3d render", "iso render", "linked model context"],
+    topics: ["render view", "view image", "png", "visual check", "paper mm", "regionMm", "3d render", "iso render", "linked model context", "linked IFC walls"],
   },
   {
     name: "documents.exportModel",

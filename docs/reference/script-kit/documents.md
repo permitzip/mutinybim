@@ -1078,7 +1078,7 @@ A saved 3D view with its 3D crop box, live projection (`perspective` or `orthogr
 view3d(ctx: ScriptContext, spec: View3dSpec): string
 ```
 
-Topics: view, 3d view, camera, perspective, orthographic, field of view, fov, isometric, 3d crop box, fit elements, pipe iso, coordination iso, linked model context
+Topics: view, 3d view, camera, perspective, orthographic, field of view, fov, isometric, 3d crop box, fit elements, pipe iso, coordination iso, linked model context, zoom to selection
 
 <details><summary>Example script</summary>
 
@@ -2571,7 +2571,7 @@ export default defineScript({
 
 ## documents.renderSheet
 
-Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner, not model millimetres.
+Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner, not model millimetres. Set `linkedModels: false` to omit linked context from saved 3D views on the sheet.
 
 ```ts
 renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest
@@ -2604,7 +2604,7 @@ Queues a PNG image of one view (by id or exact name) to be rasterized by the hos
 renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest
 ```
 
-Topics: render view, view image, png, visual check, paper mm, regionMm, 3d render, iso render, linked model context
+Topics: render view, view image, png, visual check, paper mm, regionMm, 3d render, iso render, linked model context, linked IFC walls
 
 <details><summary>Example script</summary>
 

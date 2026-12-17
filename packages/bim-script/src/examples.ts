@@ -515,7 +515,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "pipe-iso-in-context",
     title: "Pipe iso in the context of the building",
     builds: "Fits a saved 3D view to three cold-water pipes (`fitElements`), looks from the south-east and renders it: the camera aims at the fitted box, the picture clips to it, and linked architectural IFC draws as halftone context. Pipes in the next bay and on the floor above stay out. `regionMm` on a render is paper mm, not model mm.",
-    topics: ["3d view", "iso", "isometric", "pipe iso", "coordination", "fit elements", "crop box", "render view", "linked model", "ifc", "context", "construction documents", "paper mm"],
+    topics: ["3d view", "iso", "isometric", "pipe iso", "coordination", "fit elements", "zoom to pipes", "linked IFC walls", "crop box", "render view", "linked model", "ifc", "context", "construction documents", "paper mm"],
   },
   {
     name: "parking-ramp",
