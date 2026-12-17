@@ -4965,6 +4965,78 @@ export default defineScript({
 });
 ```
 
+## Swap terminal neck size
+
+A kitchen exhaust grille E2 with a 4"x4" inlet on a 4"x4" branch, swapped for the 50 CFM grille whose inlet is 6"x4". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.
+
+Run it: `npm run example -- swap-terminal-neck-size`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/swap-terminal-neck-size.ts`](../../packages/bim-script/examples/swap-terminal-neck-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Swap a terminal for a different neck size, with its branch, in one edit.
+ *
+ * A kitchen exhaust grille E2 (4"x4" inlet) sits at the end of a 4"x4"
+ * branch. To balance the ERV it is swapped for the 50 CFM grille of the same
+ * family, whose inlet is 6"x4". Retyping the grille alone is refused (its new
+ * inlet doesn't fit the 4"x4" branch), and resizing the branch alone leaves
+ * the grille behind a transition. `routes.resize` with `retypeEnd` does both
+ * at once: the branch becomes 6"x4", E2 takes the new type with its place,
+ * mark and connection, and no transition is placed. One edit, one undo step.
+ *
+ * Run it: `npm run example -- swap-terminal-neck-size`.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** A 12x12 ceiling exhaust grille with a rectangular inlet `width` x 4 in. */
+function grille(width: number, cfm: number) {
+  const part = parts.part("Exhaust grille, ceiling", { type: `12x12, ${width}"x4" inlet, ${cfm} CFM`, category: "air_terminal" });
+  part.box({ length: inch(12), width: inch(12), height: inch(2) });
+  part.connector("top", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "rect", width: inch(width), height: inch(4) });
+  return part.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Swap a kitchen exhaust grille for the next neck size up and resize its branch in the same edit." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({ type: "save_part_types", label: "Kitchen exhaust grilles", types: [
+      { typeId: "example.eg-4x4", definition: grille(4, 25) },
+      { typeId: "example.eg-6x4", definition: grille(6, 50) },
+    ] });
+
+    // A 4"x4" exhaust branch at 10 ft ending on grille E2 in the ceiling at 9 ft.
+    const e2 = equipment.place(ctx, { level, type: "example.eg-4x4", at: at(14, 6), height: ft(9), mark: "E2" });
+    const branch = routes.along(ctx, {
+      id: "ea-e2",
+      level,
+      domain: "duct",
+      size: routes.rect(inch(4), inch(4)),
+      system: { id: "ea-erv", kind: "exhaust_air", name: "ERV exhaust" },
+      height: ft(10),
+      points: [at(0, 0), at(14, 0)],
+      to: e2.connector("inlet"),
+    });
+    // Over the grille the branch turns down to its inlet: three straight pieces, two elbows.
+    const segments = [1, 2, 3].map((n) => branch.segment(n));
+
+    // The swap: the branch takes 6"x4" and E2 takes the 6"x4" grille, in one edit.
+    routes.resize(ctx, { segments, size: routes.rect(inch(6), inch(4)), retypeEnd: { part: e2.id, type: "example.eg-6x4" } });
+
+    const swapped = ctx.model.find(e2.id);
+    ctx.report("swap", { part: e2.id, type: swapped?.kind === "part" ? swapped.typeId : null, segments });
+    ctx.label("E2 swapped for the 50 CFM 6\"x4\" grille; its branch is 6\"x4\" with no transition");
+  },
+});
+```
+
 ## Service runs
 
 Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.
@@ -5140,6 +5212,72 @@ export default defineScript({
       effectivePhase: el ? el.phaseCreated ?? "phase-new" : null,
       activeGroup: active?.activeGroupId ?? "grp-general",
       activePhase: active?.activePhaseId ?? "phase-new",
+    });
+  },
+});
+```
+
+## Undo your own saved revision
+
+On Showcase E-001, save a change (delete the isolated review wall), then undo your own saved revision from a script: the preview restores the wall with its original id and approval lands one undo step. Another person's revision, or one someone changed since, is refused.
+
+Run it: `npm run example -- undo-own-revision --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/undo-own-revision.ts`](../../packages/bim-script/examples/undo-own-revision.ts).
+
+```ts
+/**
+ * Save a change, then undo your own saved revision from a script (#1335).
+ *
+ * Use a disposable Showcase. "inspect" (the default) reads the review wall on
+ * sheet E-001 and your saved revisions and saves nothing. Run "save" to
+ * delete the wall and approve it. Then run "undo" (revision 0 takes back your
+ * newest save that still stands, or name one): the preview lists the wall
+ * restored with its original id, and approving lands one undo step. Only your
+ * own revisions can be undone; the undo is refused when anyone has changed
+ * the same elements since. An undo is the only edit in its script.
+ *
+ * Read-only start: npm run example -- undo-own-revision --showcase
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+const wall = "group-review-already";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["group-review-already", "sheet-e001"], undo: true },
+  notes: { publicNote: "Save a change to a synthetic Showcase wall, then undo the agent's own saved revision." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Read the wall and your saved revisions" },
+        { value: "save", label: "Save a change: delete the isolated review wall" },
+        { value: "undo", label: "Undo your own saved revision" },
+      ],
+    },
+    revision: { type: "number", label: "Revision to undo (0: your newest that still stands)", integer: true, min: 0, default: 0 },
+  },
+  run(ctx, { step, revision }) {
+    if (ctx.model.find("sheet-e001")?.kind !== "sheet") {
+      if (step !== "inspect") throw new Error("Use a disposable copy of the Showcase model.");
+      ctx.report("Exercise needs Showcase", "Open a disposable Showcase copy and start with sheet E-001.");
+      return;
+    }
+    const present = ctx.model.find(wall)?.kind === "wall";
+    if (step === "save") {
+      if (!present) throw new Error("The review wall is already gone; run the undo step first.");
+      ctx.edit({ type: "delete_elements", ids: [wall], policy: "refuse" });
+      ctx.label("Delete the isolated Showcase review wall");
+      return;
+    }
+    if (step === "undo") {
+      const undone = branches.undo(ctx, revision > 0 ? { revision } : undefined);
+      ctx.label(`Undo Rev ${undone}`);
+      return;
+    }
+    ctx.report("Undo exercise", {
+      revision: ctx.model.revision,
+      wallPresent: present,
+      mine: branches.ownRevisions(ctx).slice(0, 5),
     });
   },
 });
