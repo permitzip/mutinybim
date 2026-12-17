@@ -32,6 +32,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "aav-trap-arm", title: "AAV trap arm",
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
+  { name: "riser-trap-arm", title: "Riser trap arm",
+    builds: "Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.",
+    topics: ["riser", "vertical riser", "side branch", "branch off riser", "riser branch", "connector height", "branch height", "trap arm", "lavatory", "p-trap", "waste connector", "sloped branch", "slope", "fall", "sanitary tee", "no height", "leave the height out", "runs straight up and down", "give the branch its height", "route at that height to meet it", "elevation_ft"] },
   { name: "plumbing-venting-check", title: "Plumbing venting check",
     builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
     topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
@@ -321,6 +324,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "demand-profile",
+    title: "Demand profile",
+    builds: "One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.",
+    topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
+  },
+  {
     name: "change-equipment-type",
     title: "Change equipment type",
     builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",
@@ -468,6 +477,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Precast bearing and member clashes",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both and checks again.",
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length"],
+  },
+  {
+    name: "clashes-near-ids",
+    title: "Check clashes near new pipes",
+    builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
+    topics: ["clash", "clashes", "ids", "near", "scope", "new work", "pipe", "coordination", "clash report"],
   },
   {
     name: "parking-ramp",
