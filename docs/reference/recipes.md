@@ -96,9 +96,21 @@ Task: pipe routing
 
 Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.
 
-1. One route script: routes.along with slope { rise, per } (absent: the system's minimum); pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once.
+1. One route script: routes.along with slope { rise, per } (absent: the system's minimum; a vent stays level unless given one); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
+
+## Grade a vent header back to its stack
+
+Task: pipe routing
+
+A horizontal dry vent has to fall back to the drainage pipe by gravity (IPC 905.2). Route a new header with a slope, or re-grade one already drawn level in place.
+
+1. New header: routes.branch / routes.along on the vent system with slope { rise: units.in(0.125), per: units.ft(1) }: a branch falls into the stack it leaves; a run on its own falls the way flow says (with_points by default). With no slope a vent stays level.
+2. Header already drawn level: routes.slope({ segments: [<piece at the stack>, …], slope }) grades each piece in drain order; the end at the stack holds, the far end rises and the vent riser there stretches (keep: "upstream" drops the stack end instead).
+3. Check the raised end still clears the framing it runs in before applying.
+
+Uses: `routes.slope`, `routes.branch`, `routes.along`
 
 ## Trim a vent dead leg back to its tee
 

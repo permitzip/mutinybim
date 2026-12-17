@@ -205,6 +205,9 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   if (gravity && !slopeMeets(target, need)) {
     refuse("invalid_value", `${inPerFtLabel(target, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`, [seg.id]);
   }
+  if (serviceOf(system.systemKind) === "vent" && cmd.inPerFt === undefined) {
+    refuse("invalid_value", `A vent (${system.name}) has no slope rule of its own; give the slope you want (1/8" per ft, say) so it drains back to the drainage pipe`, [seg.id]);
+  }
   if (serviceOf(system.systemKind) === "water" || serviceOf(system.systemKind) === "gas") {
     if (cmd.inPerFt === undefined) refuse("invalid_value", `${system.name} isn't a drain; give the slope you want`, [seg.id]);
   }

@@ -876,6 +876,13 @@ export default defineScript({
     topics: ["trim", "extend", "corner", "elbow", "join", "tr", "boundary", "pipe", "duct", "routing", "axis", "vertical run", "trim riser", "extend riser", "trim vertical run", "Cannot trim or extend vertical run", "dead leg", "capped dead leg", "trim back to tee", "tee to elbow", "VTR", "vent through roof", "vent terminal", "IPC 905.2", "plug tee", "cap", "closeWith", "toFitting", "toHeight", "stack"],
   },
   {
+    name: "routes.slope",
+    summary: "Grade level pipe already drawn, in place (`set_slope`, one per piece): a vent header drawn level, which has to drain back to the drainage pipe by gravity (IPC 905.2), or a drain re-sloped. List the run's straight pieces in drain order (the first meets the stack, drain or trunk); plumb pieces between them are passed over and stretch. `slope` is `{ rise, per }` (1/8 in per ft, or 1% as `{ rise: units.mm(1), per: units.mm(100) }`). `keep: \"downstream\"` (default) holds the drainage end and raises the far end; `\"upstream\"` holds the far end and drops the drainage end. `toward` names the first piece's low end when the kernel can't tell (absent: the way it slopes, else the end at a trunk or fixture). What is joined beyond a moving end follows: level runs move, plumb runs stretch, a fixed part refuses with the reason. A piece already at the slope is left alone. Returns the ids graded. Not `drag_run` with `grip`: that moves one end together with everything joined there (a taller rise), so a header held at both ends refuses it. A vent route drawn new takes `slope` on `routes.along` / `routes.branch` instead.",
+    signature: "slope(ctx: ScriptContext, opts: SlopeRunOptions): readonly string[]",
+    example: KIT_EXAMPLE_SOURCES["vent-header-slope"]!,
+    topics: ["slope", "regrade", "re-grade", "grade", "pitch", "set_slope", "set slope", "slope existing pipe", "vent slope", "vent grade", "vent header", "dry vent", "horizontal vent", "drain back", "IPC 905.2", "905.2", "vent pipe grade", "level vent", "drag_run", "grip", "re-slope", "fall", "1/8 in per ft", "percent slope", "drain"],
+  },
+  {
     name: "routes.align",
     summary: "Align parallel run segments, parts, or walls to a reference element's centerline (`axis: \"center\"`, default), X/Y coordinate (`\"x\" | \"y\"`), or elevation (`\"elevation\"`). Runs move via `drag_run` so connected fittings follow cleanly.",
     signature: "align(ctx: ScriptContext, opts: AlignElementsOptions): void",
@@ -4206,9 +4213,22 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     task: "pipe routing",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.25), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
     summary: "Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.",
-    steps: ["One route script: routes.along with slope { rise, per } (absent: the system's minimum); pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once."],
+    steps: ["One route script: routes.along with slope { rise, per } (absent: the system's minimum; a vent stays level unless given one); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once."],
     uses: ["routes.along", "routes.connectInto", "routes.pipe"],
     topics: ["drain", "slope", "sanitary", "storm", "pumped", "force main", "sump pump", "connect fixtures to drain"],
+  },
+  {
+    name: "Grade a vent header back to its stack",
+    task: "pipe routing",
+    example: KIT_EXAMPLE_SOURCES["vent-header-slope"]!,
+    summary: "A horizontal dry vent has to fall back to the drainage pipe by gravity (IPC 905.2). Route a new header with a slope, or re-grade one already drawn level in place.",
+    steps: [
+      "New header: routes.branch / routes.along on the vent system with slope { rise: units.in(0.125), per: units.ft(1) }: a branch falls into the stack it leaves; a run on its own falls the way flow says (with_points by default). With no slope a vent stays level.",
+      "Header already drawn level: routes.slope({ segments: [<piece at the stack>, …], slope }) grades each piece in drain order; the end at the stack holds, the far end rises and the vent riser there stretches (keep: \"upstream\" drops the stack end instead).",
+      "Check the raised end still clears the framing it runs in before applying.",
+    ],
+    uses: ["routes.slope", "routes.branch", "routes.along"],
+    topics: ["vent slope", "vent grade", "vent header", "dry vent", "IPC 905.2", "drain back", "regrade", "level vent", "slope existing pipe", "set_slope"],
   },
   {
     name: "Trim a vent dead leg back to its tee",

@@ -165,6 +165,16 @@ export function isGravity(kind: SystemKind): boolean {
   return serviceOf(kind) === "drainage";
 }
 
+/**
+ * Pipe whose level runs can be graded: drains always fall (`isGravity`), and a
+ * vent falls when given a slope, so it drains back to the drainage pipe by
+ * gravity (IPC 905.2). Absent a slope a vent stays level. Water and gas never take one.
+ */
+export function takesSlope(kind: SystemKind): boolean {
+  const service = serviceOf(kind);
+  return service === "drainage" || service === "vent";
+}
+
 /** Firm values under the project's own: the project wins field by field. */
 export function mergePipeDesign(firm: PipeDesign | undefined, project: PipeDesign | undefined): PipeDesign {
   return { ...(firm ?? {}), ...(project ?? {}) };
