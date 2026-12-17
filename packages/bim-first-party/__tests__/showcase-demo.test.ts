@@ -848,6 +848,7 @@ describe("createShowcaseDemoModel", () => {
       "M-152",
       "M-201",
       "M-202",
+      "M-203",
       "M-301",
       "M-302",
       "M-303",
@@ -870,6 +871,7 @@ describe("createShowcaseDemoModel", () => {
       "S-201",
       "S-202",
       "S-301",
+      "S-502",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -920,6 +922,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PIPES AND FIXTURES IN FRONT OF DOORS");
         expect(text).toContain("P107-1");
+      } else if (sh.number === "M-203") {
+        // One small riser plan (#1247): the riser, three takeoffs and their caps, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OPPOSED TAKEOFFS ON A SHAFT RISER");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1154,6 +1160,18 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("STRUCTURAL BEAM FRAMING SCHEDULE");
         expect(svg).toContain("W10×33");
         expect(svg).toContain("W16×26");
+      }
+      if (sh.number === "S-502") {
+        // The live struct.prestressed_member block (#1224): the 12DT34-like tee's checks, each with its ACI 318-19 clause.
+        // Keep the design assumptions clear of the Arch D title block (100 mm plus the border).
+        const basis = scene.textBlocks?.find((block) => block.itemId === "note-s502-basis");
+        if (!basis) throw new Error("S-502 is missing the basis of design");
+        expect(basis.origin.x + basis.layout.width).toBeLessThan(scene.paper.x - 12.7 - 100);
+        expect(basis.layout.overflow).toBe(false);
+        expect(svg).toContain("DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)");
+        expect(svg).toContain("Strength: Mu ≤ phi Mn");
+        expect(svg).toContain("Table 24.5.3.1");
+        expect(svg.replace(/\u00a0/g, " ")).toContain("NEEDS LICENSED REVIEW");
       }
     }
   });
