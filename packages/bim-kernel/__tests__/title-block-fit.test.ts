@@ -150,7 +150,11 @@ describe("built-in ARCH D title block", () => {
     const proof = sheetProof(m, "s1", { projectName: "Test" });
     const overflow = proof.findings.filter((f) => f.kind === "title_block_overflow");
     expect(overflow).toHaveLength(1);
-    expect(overflow[0]!.message).toMatch(/client .*does not fit its 94\.0 mm slot even at 1\.8 mm text/);
+    expect(overflow[0]!.message).toMatch(/client .*does not fit its 3\.701" slot even at 0\.071" text/);
+    const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const issue = sheetProof(metric, "s1", { projectName: "Test" }).findings.find((f) => f.kind === "title_block_overflow");
+    expect(issue?.message).toMatch(/client .*does not fit its 94 mm slot even at 1\.8 mm text/);
+    expect(issue?.at).toEqual(overflow[0]!.at);
     expect(proof.counts.title_block_overflow).toBe(1);
     // The printed value is cut short and stays inside the strip.
     const cut = texts(m).find((p) => p.text.endsWith("…") && p.text.startsWith(CLIENT.slice(0, 20)));
@@ -216,7 +220,7 @@ describe("library title block", () => {
     expect(name).toMatchObject({ size: 5 });
     const bad = sheet("PLAN", { contract_number: "CONTRACT 2026-TRANSIT-PROGRAM-000123-PHASE-2" }, { titleBlockRow: row });
     const proof = sheetProof(bad, "s1", { projectName: "Test" });
-    expect(proof.findings.filter((f) => f.kind === "title_block_overflow").map((f) => f.message)).toEqual([expect.stringMatching(/contract number .*30\.0 mm slot/)]);
+    expect(proof.findings.filter((f) => f.kind === "title_block_overflow").map((f) => f.message)).toEqual([expect.stringMatching(/contract number .*1\.181" slot/)]);
   });
 });
 

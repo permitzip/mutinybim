@@ -44,7 +44,7 @@ import { boxToPaper, type TextBlock } from "../annotation/text-note";
 import { elementLook } from "../categories/element";
 import { documentIndex } from "../commands/views";
 import { resolveViewElement } from "../documents";
-import { unitSystemOf } from "../display-units";
+import { fineLengthText, unitSystemOf } from "../display-units";
 import { viewModelLevel } from "../levels";
 import { elementsOfKind } from "../store";
 import { formatScheduleCell } from "../schedules/cell-links";
@@ -395,6 +395,8 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   }
 
   if (!opts.labelsOnly) {
+    // Text heights and available slot widths can be smaller than the paper ruler step.
+    const units = unitSystemOf(model);
     // The title block's own values: one finding per value that cannot fit its slot even at the legible minimum.
     for (const fit of scene.titleBlockFits ?? []) {
       if (fit.fits) continue;
@@ -402,7 +404,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
         kind: "title_block_overflow",
         ids: [sheetId],
         at: round(fit.at),
-        message: `title block ${fit.field.replace(/_/g, " ")} "${fit.text}" does not fit its ${fit.widthMm.toFixed(1)} mm slot even at ${fit.size.toFixed(1)} mm text; it prints as "${fit.lines.join(" ")}". Shorten it, or use a title block with a wider slot.`,
+        message: `title block ${fit.field.replace(/_/g, " ")} "${fit.text}" does not fit its ${fineLengthText(fit.widthMm, units)} slot even at ${fineLengthText(fit.size, units)} text; it prints as "${fit.lines.join(" ")}". Shorten it, or use a title block with a wider slot.`,
       });
     }
     for (const o of sheetViewportOverhangs(model, sheetId)) {

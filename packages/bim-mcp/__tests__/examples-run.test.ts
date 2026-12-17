@@ -577,7 +577,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value.fits.findings).toEqual([]);
     expect(value.tooLong).toMatchObject({ counts: { title_block_overflow: 1, viewport_overhang: 1 } });
     expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
-    expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 94\.0 mm slot even at 1\.8 mm text/);
+    expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 3\.701" slot even at 0\.071" text/);
     expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);
   }, 120_000);
 
