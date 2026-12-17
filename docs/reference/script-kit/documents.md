@@ -19,17 +19,17 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setSheet`](#documentssetsheet): Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`).
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`) for every live sheet in the model, sorted by `sortOrder` then numeric sheet number.
-- [`documents.planView`](#documentsplanview): A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: ["tags"]` hides equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed.
+- [`documents.planView`](#documentsplanview): A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed.
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
 - [`documents.setView`](#documentssetview): Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed.
-- [`documents.viewTemplate`](#documentsviewtemplate): Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `"callouts"` is listed.
+- [`documents.viewTemplate`](#documentsviewtemplate): Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides every tag (placed ones included; `"explicit_tags"` hides only the placed ones), and enlarged-plan callouts stay until `"callouts"` is listed.
 - [`documents.applyViewTemplate`](#documentsapplyviewtemplate): Bind a template by ID or name to one or more views.
 - [`documents.detachViewTemplate`](#documentsdetachviewtemplate): Detach from one or more views, keeping resolved settings.
 - [`documents.viewTemplates`](#documentsviewtemplates): Lists all active view templates in the model with their locks, applicable view types, library source id, and bound view ids.
 - [`documents.deleteViewTemplate`](#documentsdeleteviewtemplate): Delete a template by ID or name.
 - [`documents.viewSettings`](#documentsviewsettings): Inspects a view's effective settings (resolved through any bound `view_template`, returning `viewTemplateId`, `viewTemplateName`, `lockedGroups`, effective view range low/high mm & auto top description, browserGroup, sortOrder, and categoryOverrides).
 - [`documents.ceilingView`](#documentsceilingview): A reflected ceiling plan of one level; returns the view's id.
-- [`documents.sectionView`](#documentssectionview): A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`.
+- [`documents.sectionView`](#documentssectionview): A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from `from` toward `to` (0 at `from`; negative is behind it), y is the elevation above project zero (model z, not above a level); either corner order.
 - [`documents.elevationView`](#documentselevationview): An interior or exterior elevation looking from `from..to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines`, and `categoryOverrides`.
 - [`documents.view3d`](#documentsview3d): A saved 3D view with its 3D crop box, live projection (`perspective` or `orthographic`), and camera (`lookFrom` corner/side preset or explicit `eye`/`target`, vertical lens angle `fovDeg` in 5–120°, and `orthoHeight`).
 - [`documents.setCamera3d`](#documentssetcamera3d): Updates a saved 3D view's camera (`fovDeg` 5–120°, `lookFrom`, `eye`/`target`, `orthoHeight`, or `projection`), preserving any unspecified fields from its current camera.
@@ -137,9 +137,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.impactedSheets`](#documentsimpactedsheets): Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.
 - [`documents.codeReferences`](#documentscodereferences): List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.
 - [`documents.scheduleFields`](#documentsschedulefields): Lists registered schedule classes (`mep.system`, `mep.pipe`, `mep.riser`, `mep.load_point`) with populated `fields` (incl. `stack.level_range`, `stack.wsfu`, `stack.dfu`) and `relationships`.
-- [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags.
+- [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
-- [`documents.packSheet`](#documentspacksheet): Arranges a sheet's viewports in its drawing area (the editor's Arrange): packed or a grid, optionally shrinking views to a standard scale that fits, as one edit.
+- [`documents.packSheet`](#documentspacksheet): Arranges a sheet's viewports in its drawing area (the editor's Arrange): packed or a grid, optionally shrinking views to a standard architect's scale that fits (1/8", then 3/32", then 1/16" = 1'-0"; minScale 384 also allows 1/32"), as one edit.
 - [`documents.diagramKinds`](#documentsdiagramkinds): Lists every live diagram kind registered by active packs (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"plumbing_riser"`, …) with its label.
 - [`documents.diagram`](#documentsdiagram): Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds).
 - [`documents.setDiagram`](#documentssetdiagram): Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (e.g. `{ compact: true, maxWidthMm: 760 }` to fit wide risers on paper without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`.
@@ -740,7 +740,7 @@ export default defineScript({
 
 ## documents.planView
 
-A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: ["tags"]` hides equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
+A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
 
 ```ts
 planView(ctx: ScriptContext, spec: PlanViewSpec): string
@@ -823,7 +823,7 @@ export default defineScript({
 
 ## documents.viewTemplate
 
-Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `"callouts"` is listed.
+Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides every tag (placed ones included; `"explicit_tags"` hides only the placed ones), and enlarged-plan callouts stay until `"callouts"` is listed.
 
 ```ts
 viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string
@@ -1014,13 +1014,13 @@ export default defineScript({
 
 ## documents.sectionView
 
-A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. Returns the view's id.
+A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from `from` toward `to` (0 at `from`; negative is behind it), y is the elevation above project zero (model z, not above a level); either corner order. Example: `crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } }` shows 2 ft before the cut's start to 32 ft along it, from 1 ft below project zero to 14 ft above. Returns the view's id.
 
 ```ts
 sectionView(ctx: ScriptContext, spec: VerticalViewSpec): string
 ```
 
-Topics: view, section, section cut, building section, section marker, split gap, level lines, discipline filter
+Topics: view, section, section cut, building section, section marker, split gap, level lines, discipline filter, section crop, crop, crop box
 
 <details><summary>Example script</summary>
 
@@ -1032,7 +1032,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
-    const sec = documents.sectionView(ctx, { name: "Building Section A-A", from: { x: units.ft(0), y: units.ft(10) }, to: { x: units.ft(30), y: units.ft(10) }, direction: 1, depth: units.ft(15), scale: 48, splitGap: true, showInDisciplines: ["architecture"] });
+    const sec = documents.sectionView(ctx, { name: "Building Section A-A", from: { x: units.ft(0), y: units.ft(10) }, to: { x: units.ft(30), y: units.ft(10) }, direction: 1, depth: units.ft(15), scale: 48, splitGap: true, showInDisciplines: ["architecture"], crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } } });
     const sheet = documents.sheet(ctx, { number: "A-301", name: "Sections" });
     documents.place(ctx, sheet, sec, { x: units.mm(400), y: units.mm(300) });
   },
@@ -2574,7 +2574,7 @@ export default defineScript({
 Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 
 ```ts
-renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest
+renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: RenderBox; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest
 ```
 
 Topics: render sheet, sheet image, png, visual check, markup
@@ -2598,13 +2598,13 @@ export default defineScript({
 
 ## documents.renderView
 
-Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
+Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer. Crop with one of: regionMm, paper millimetres from the image's top-left corner, the same on every view and sheet (the answer's region_mm is in these units; the view's paper is its crop at its scale plus a 10 mm margin); modelRegion, model coordinates (plan x/y; give z too for a section or elevation, which shows z up the page), which the host places on the view's paper through the view's own mapping; or around: [ids] (with padding, default 1 m), the elements' boxes. Every coordinate is a number of millimetres or a length (units.ft(53.5)). A region off the view's paper is refused in words (render_note) rather than shrunk to a corner.
 
 ```ts
-renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest
+renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: RenderBox; modelRegion?: RenderBox; around?: readonly string[]; padding?: Measure; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest
 ```
 
-Topics: render view, view image, png, visual check
+Topics: render view, view image, png, visual check, crop render, regionMm, modelRegion, render around elements, zoom view image, paper millimetres
 
 <details><summary>Example script</summary>
 
@@ -2617,6 +2617,8 @@ export default defineScript({
   run(ctx) {
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     documents.renderView(ctx, plan, { dpi: 150 });
+    // The same plan cropped to model coordinates: a 20 ft x 15 ft corner of the building.
+    documents.renderView(ctx, plan, { label: "Corner", modelRegion: { min: { x: units.ft(0), y: units.ft(0) }, max: { x: units.ft(20), y: units.ft(15) } }, dpi: 200 });
   },
 });
 ```
@@ -4466,13 +4468,13 @@ export default defineScript({
 
 ## documents.autoTag
 
-Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags. The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it; `crossing` lists any tag that had to sit across a grid line or section cut, with their ids.
+Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags. Members print their mark (`values.mark`, e.g. a precast piece mark); a beam or wall tag sits at midspan, clear of the members beside it, horizontal unless its tag style turns text `along` the member. A placed tag replaces the plan's own label for its element (a beam's size, a footing's mark and size), so tag members on a piece-mark or erection plan, not on the plan that shows the sizes; Tag all leaves members alone. `dedupeBy: "mark"` gives each piece one tag when several elements share a mark (a double tee's flange and two stems). The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it (`code: "no_mark"` for a member with no mark, `"same_piece"` for a piece already tagged); `crossing` lists any tag that had to sit across a grid line or section cut, with their ids.
 
 ```ts
-autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
+autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
 ```
 
-Topics: auto tag, tag all, tag every duct, tags, annotate
+Topics: auto tag, tag all, tag every duct, tags, annotate, tag beams, tag columns, piece mark, precast, double tee, framing plan tags, structural tags, one tag per mark, dedupe, mark tag, beam mark, column mark, footing mark
 
 <details><summary>Example script</summary>
 
@@ -4524,13 +4526,13 @@ export default defineScript({
 
 ## documents.packSheet
 
-Arranges a sheet's viewports in its drawing area (the editor's Arrange): packed or a grid, optionally shrinking views to a standard scale that fits, as one edit. Returns how many moved.
+Arranges a sheet's viewports in its drawing area (the editor's Arrange): packed or a grid, optionally shrinking views to a standard architect's scale that fits (1/8", then 3/32", then 1/16" = 1'-0"; minScale 384 also allows 1/32"), as one edit. Returns how many moved.
 
 ```ts
 packSheet(ctx: ScriptContext, sheet: string, spec?: { mode?: "pack" | "grid"; columns?: number; fitScales?: boolean; minScale?: number; order?: readonly string[]; gap?: Measure }): { moved: number }
 ```
 
-Topics: sheet layout, arrange sheet, pack views, sheet packing, fit views
+Topics: sheet layout, arrange sheet, pack views, sheet packing, fit views, standard scales, 3/32 scale
 
 <details><summary>Example script</summary>
 

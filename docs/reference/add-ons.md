@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -199,9 +199,10 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
+| Block dependencies | 1 |
 | Bodies by class | 3 |
-| Calculation sheets | 1 |
-| Calculations | 2 |
+| Calculation sheets | 2 |
+| Calculations | 5 |
 | Derived-zone rules | 1 |
 | Element classes | 9 |
 | Field providers | 1 |
