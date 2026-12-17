@@ -741,7 +741,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Capped 3 open riser feet: A in place, B at its tap's end clearance, C at the height given");
   }, 120_000);
 
-  it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275)", async () => {
+  it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275); unit 1A rejoined to each floor's air handler (#1372)", async () => {
     const r = await run("copy-to-typical-floors");
     const levelOf = (id: string) => field<string>(r.model.elements[id], "levelId");
     // 13 elements per floor: 2 diffusers, the trunk's 2 segments and 2 fittings, the branch's 3 segments and 3 fittings (its tap included), the soffit.
@@ -757,7 +757,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     }
     expect(field<string>(r.model.elements["sd-2b-1"], "mark")).toBe("2B-SD-1");
     expect(field<{ end: { elementId: string } }>(r.model.elements["sa-main-s1"], "links")?.end.elementId).toBe("sa-1b-trunk-s1");
-    expect(r.label).toBe("Copied 13 elements of unit 1B from Level 1 to Level 2 and Level 3; 2 open ends where the unit meets the shared main");
+    // #1372: unit 1A, fed from an air handler on every floor, copies with its trunk rejoined to 2A-AH and 3A-AH: zero open ends.
+    for (const token of ["2a", "3a"]) {
+      expect(field<{ start?: { elementId: string; port: string } }>(r.model.elements[`sa-${token}-trunk-s1`], "links")?.start).toEqual({ elementId: `ah-${token}`, port: "supply" });
+      expect(field<Record<string, { elementId: string; port: string }>>(r.model.elements[`ah-${token}`], "links")).toEqual({ supply: { elementId: `sa-${token}-trunk-s1`, port: "start" } });
+      expect(field<string>(r.model.elements[`sd-${token}-1`], "mark")).toBe(`${token.toUpperCase()}-SD-1`);
+    }
+    expect(field<{ supply: { elementId: string } }>(r.model.elements["ah-1a"], "links")?.supply.elementId).toBe("sa-1a-trunk-s1");
+    expect(r.label).toBe("Copied units 1B (13 elements, 2 open ends at the shared main) and 1A (5 elements, rejoined to ah-2a and ah-3a, 0 open ends) to Level 2 and Level 3");
   }, 120_000);
 
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {
