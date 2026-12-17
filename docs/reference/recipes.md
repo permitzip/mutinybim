@@ -346,6 +346,19 @@ Draw a precast parking bay (columns, an L-beam, an inverted-tee girder, double t
 
 Uses: `building.column`, `building.footing`, `building.beam`, `cost.takeoff`, `cost.price`
 
+## Schematic development pro forma from the model
+
+Task: pro forma
+
+Turn the model's floor areas, dwelling units and parking stalls into development cost, NOI, yield on cost, value and residual land value per phase, construction stage or building, with the party's own assumptions kept in the script.
+
+1. Tag each floor with its use (building.floor occupancy, stored as struct.occupancy): "residential", "parking_garage", "retail_sales"… Optionally tag rooms or spaces with development.unit_type (one unit each), decks or bays with development.parking_stalls, and any element with development.building.
+2. Give floors a phase (set_element_phases) or a construction stage (schedule.addStage with elementIds) so each gets its own column.
+3. cost.proForma(ctx, { currency, columns, uses: { residential: { hardCost, rent, units? }, parking_garage: { hardCost, stalls? } }, capRate, vacancy, opex, softCostShare, land, targetProfit }). Rates are { amount: { minor, currency }, per: "ft2" | "m2" | "unit" | "stall" } (rent and opex add period). Needs reads: { all: true }.
+4. Read report.sources (model or input for each count) and report.warnings (untagged floors, unmapped uses, counts in conflict) before the figures; print report.table on a sheet with create_text_note if the person wants it. Nothing financial is written to the model.
+
+Uses: `cost.proForma`, `building.floor`, `building.room`, `schedule.addStage`, `documents.sheet`
+
 ## IFC export
 
 Task: ifc export

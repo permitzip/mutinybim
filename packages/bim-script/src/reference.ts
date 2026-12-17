@@ -4908,6 +4908,66 @@ export interface PricedTakeoff {
   readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
   readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[]; readonly totalProvenance: Record<string, unknown>;
 }
+export type ProFormaColumnBy = "phase" | "stage" | "building" | "none";
+/** amount per area unit ("ft2", "m2"), per dwelling "unit" or per parking "stall". */
+export interface ProFormaRate { readonly amount: Money; readonly per: string; }
+export interface ProFormaIncomeRate extends ProFormaRate { readonly period: "month" | "year"; }
+export type ProFormaOpex = { readonly shareOfIncome: number } | ProFormaIncomeRate;
+/** A total (spread over the columns by the use's floor area) or one count per column key. */
+export type ProFormaCountInput = number | Readonly<Record<string, number>>;
+export interface ProFormaUseInput {
+  readonly label?: string; readonly hardCost?: ProFormaRate; readonly rent?: ProFormaIncomeRate;
+  /** Rentable ÷ gross area for a rent per area, 0 to 1. */
+  readonly efficiency?: number; readonly vacancy?: number; readonly opex?: ProFormaOpex;
+  readonly units?: ProFormaCountInput; readonly stalls?: ProFormaCountInput;
+}
+export interface ProFormaInput {
+  readonly currency: string; readonly columns?: ProFormaColumnBy;
+  /** Assumptions per use tag ("residential", "parking_garage"); only floors with these tags count. */
+  readonly uses: Readonly<Record<string, ProFormaUseInput>>;
+  readonly capRate: number; readonly vacancy?: number; readonly opex?: ProFormaOpex; readonly softCostShare?: number;
+  readonly land?: Money | Readonly<Record<string, Money>>;
+  readonly targetProfit?: { readonly share: number; readonly of: "cost" | "value" };
+  readonly ignore?: readonly string[]; readonly groups?: readonly string[]; readonly areaUnit?: string;
+  readonly occupancyKey?: string; readonly unitTypeKey?: string; readonly stallCountKeys?: readonly string[];
+}
+export type ProFormaSourceKind = "model" | "input" | "input_allocated" | "none";
+export interface ProFormaSource {
+  readonly quantity: "gsf" | "units" | "stalls" | "land"; readonly column: string; readonly use?: string;
+  readonly source: ProFormaSourceKind; readonly count?: number; readonly area?: Measure;
+  readonly elementIds?: readonly string[]; readonly elementCount?: number; readonly note?: string;
+}
+export interface ProFormaWarning {
+  readonly code: "missing_occupancy" | "unmapped_occupancy" | "zero_area" | "count_conflict" | "missing_count" | "unassigned_count" | "demolished" | "unknown_column" | "no_target_profit" | "negative_count";
+  readonly message: string; readonly ids?: readonly string[];
+}
+export interface ProFormaAreaRow {
+  readonly column: string; readonly building: string; readonly level: { readonly id: string; readonly name: string } | null;
+  readonly use: string; readonly area: Measure; readonly floors: number; readonly elementIds: readonly string[];
+}
+export interface ProFormaUseLine {
+  readonly use: string; readonly label: string; readonly gsf: Measure; readonly units: number; readonly stalls: number;
+  readonly hardCost: Money; readonly grossPotentialRent: Money; readonly vacancy: Money; readonly effectiveGrossIncome: Money;
+  readonly operatingExpenses: Money; readonly noi: Money;
+}
+export interface ProFormaFigures {
+  readonly gsf: Measure; readonly units: number; readonly stalls: number;
+  readonly hardCost: Money; readonly softCost: Money; readonly land: Money; readonly totalDevelopmentCost: Money;
+  readonly grossPotentialRent: Money; readonly vacancy: Money; readonly effectiveGrossIncome: Money; readonly operatingExpenses: Money;
+  readonly noi: Money; readonly yieldOnCost: number | null; readonly stabilizedValue: Money; readonly profit: Money;
+  readonly margin: number | null; readonly residualLandValue: Money;
+}
+export interface ProFormaColumn extends ProFormaFigures {
+  readonly key: string; readonly label: string; readonly byUse: readonly ProFormaUseLine[]; readonly unitMix: Readonly<Record<string, number>>;
+}
+export interface ProFormaReport {
+  readonly basis: { readonly modelId: string; readonly revision: number }; readonly currency: string; readonly columnBy: ProFormaColumnBy;
+  readonly columns: readonly ProFormaColumn[];
+  readonly total: ProFormaFigures & { readonly byUse: readonly ProFormaUseLine[]; readonly unitMix: Readonly<Record<string, number>> };
+  readonly areas: readonly ProFormaAreaRow[]; readonly sources: readonly ProFormaSource[]; readonly warnings: readonly ProFormaWarning[];
+  readonly assumptions: { readonly capRate: number; readonly vacancy: number; readonly softCostShare: number; readonly targetProfit: { readonly share: number; readonly of: "cost" | "value" } | null };
+  readonly table: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] };
+}
 export interface PricedDeltaLine {
   readonly group: string; readonly measure: string; readonly label: string;
   readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;

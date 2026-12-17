@@ -289,6 +289,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("development-pro-forma works each stage from the drawn floors, units and stalls, and keeps the money out of the model", async () => {
+    const result = await run("development-pro-forma");
+    const [byStage, sources, warnings] = result.report ?? [];
+    // Phase 1, by hand: 3 × 14,400 SF residential × $185 + 120 stalls × $22,000 = $10,632,000 hard.
+    // Rent 48 units × $2,600 × 12 + 120 stalls × $90 × 12 = $1,627,200; less 5% and 10% vacancy, less 35% opex: NOI $1,000,584.
+    // Phase 2: 9 units and 56 stalls from the assumptions; NOI $266,760 × 0.65 + $54,432 × 0.65 = $208,774.80.
+    expect(byStage?.value).toMatchObject([
+      { stage: "Phase 1 — Wrap and garage", gsf_sf: 64_800, units: 48, stalls: 120, noi: { minor: 100_058_400, currency: "USD" } },
+      { stage: "Phase 2 — Liner and garage", gsf_sf: 18_900, units: 9, stalls: 56, noi: { minor: 20_877_480, currency: "USD" } },
+    ]);
+    expect(sources?.value).toEqual(expect.arrayContaining([
+      "stage-pf-phase-1 residential units: model (48)", "stage-pf-phase-1 parking_garage stalls: model (120)",
+      "stage-pf-phase-2 residential units: input (9)", "stage-pf-phase-2 parking_garage stalls: input (56)",
+    ]));
+    expect(warnings?.value).toEqual([]);
+    const note = ofKind(result.model, "drawing_item").find((el) => el.id === "note-schematic-pro-forma");
+    expect(JSON.stringify(note)).toContain("PLACEHOLDER ASSUMPTIONS");
+    expect(JSON.stringify(note)).toContain("$1,000,584.00");
+    // The assumptions live in the script: the saved floors and rooms carry areas, uses and counts, never a rate.
+    const saved = JSON.stringify([...ofKind(result.model, "slab"), ...ofKind(result.model, "room")]);
+    expect(saved).not.toMatch(/minor|capRate|USD/);
+    expect(ofKind(result.model, "room")).toHaveLength(48);
+  }, 120_000);
+
   it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
     const result = await run("change-order-pricing");
     expect(result.steps).toBe(0);
