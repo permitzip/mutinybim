@@ -2,7 +2,7 @@ import { runOuterSize, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf
 import { growAabb, measurePair, sharedCentre, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
-import { boreEntries, convexHull2, isHollowBody, levelElevation } from "../../shapes";
+import { boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
@@ -239,13 +239,17 @@ function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" 
   const body = ctx.body(el.id);
   if (!body) return;
   const c = sharedCentre(body.box, p.other.box);
+  // A mesh host and a script without a mesh provider can use different
+  // approximations for general solids. State which one produced the finding.
+  const basis = (el.kind === "part" && partApproximation(body.pieces())) ||
+    (p.other.elementId && ctx.model.elements[p.other.elementId]?.kind === "part" && partApproximation(p.other.pieces()));
   ctx.emit({
     rule,
     severity,
     elementIds: p.other.elementId ? [el.id, p.other.elementId] : [el.id],
     ...(p.other.linked ? { linked: [p.other.linked] } : {}),
     at: { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) },
-    message: clip(message),
+    message: clip(basis ? `Approximate (${basis}): ${message}` : message),
     fix: { tool: fixTool, hint: clip(fixHint, 120) },
   });
 }
