@@ -23,6 +23,7 @@ import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, fram
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
+import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
@@ -594,7 +595,9 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1");
+    // The building's terminals: the M-401 bath exhaust grilles are a detail outside it.
+    const detail = new Set<string>(AIRFLOW_GRILLES);
+    const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
     expect(l1AirTerminals.length).toBe(7);
 
@@ -610,7 +613,7 @@ describe("createShowcaseDemoModel", () => {
 
     // All horizontal L1 plenum ducts sit cleanly above 9'-6" ceiling (2896 mm), below 11'-4" deck underside (3454 mm),
     // and completely outside the L1→L2 stairwell shaft (26.7'..33.5', 15.2'..27.4')
-    const ducts = active.filter((el): el is Extract<typeof el, { kind: "run_segment" }> => el.kind === "run_segment" && el.domain === "duct");
+    const ducts = active.filter((el): el is Extract<typeof el, { kind: "run_segment" }> => el.kind === "run_segment" && el.domain === "duct" && el.systemId !== AIRFLOW_SYSTEM);
     const swMinX = Math.round(26.7 * 304.8);
     const swMaxX = Math.round(33.5 * 304.8);
     const swMinY = Math.round(15.2 * 304.8);
@@ -857,6 +860,7 @@ describe("createShowcaseDemoModel", () => {
       "M-301",
       "M-302",
       "M-303",
+      "M-401",
       "M-501",
       "P-001",
       "P-101",
