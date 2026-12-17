@@ -22,6 +22,7 @@ import {
   type BlockTableDef,
   type ElementId,
   type LoadPointElement,
+  type BlockTableModel,
   type ModelState,
   type PartInstance,
   type QuantityBag,
@@ -42,6 +43,7 @@ import {
   type MultiZoneVentilationResult,
 } from "../calc/ventilation/multi-zone";
 import { THERMAL_LOAD_CHANNELS } from "../loads/thermal-channels";
+import { tableUnits } from "./table-units";
 
 /**
  * Live HVAC thermal load & psychrometric coil sheet block tables (permitzip/mutinybim#307).
@@ -235,7 +237,7 @@ function spaceDisplayLabel(elements: Elements, b: SpaceAnalyticalBoundaries): st
   return b.spaceNumber ? `${b.spaceNumber} ${b.spaceName}`.trim() : b.spaceName || b.spaceId;
 }
 
-function formatSiteLine(model: Pick<ModelState, "elements">): string {
+function formatSiteLine(model: BlockTableModel): string {
   const site = siteOf(model);
   const label = site.location?.label ?? "Unassigned site (sea-level default)";
   const cz = site.climate?.climateZone ? `Climate Zone ${site.climate.climateZone}` : "Climate Zone —";
@@ -245,7 +247,8 @@ function formatSiteLine(model: Pick<ModelState, "elements">): string {
   const baroKpa = convert(baroPa, "Pa", "kPa");
   const baroPsi = convert(baroPa, "Pa", "psi");
   const baroInHg = convert(baroPa, "Pa", "inHg");
-  return `Site: ${label} · ${cz}${station} · Elev. ${fmtInt(elevFt)} ft · ISA Barometric Pressure ${fmtFixed(baroKpa, 2)} kPa (${fmtFixed(baroPsi, 2)} psia / ${fmtFixed(baroInHg, 2)} in.Hg)`;
+  const elev = tableUnits(model)("ft", "length", 0);
+  return `Site: ${label} · ${cz}${station} · Elev. ${elev.text(elevFt)} ${elev.symbol} · ISA Barometric Pressure ${fmtFixed(baroKpa, 2)} kPa${elev.same ? ` (${fmtFixed(baroPsi, 2)} psia / ${fmtFixed(baroInHg, 2)} in.Hg)` : ""}`;
 }
 
 const HVAC_LOADS_HEADER = [
@@ -261,13 +264,24 @@ const HVAC_LOADS_HEADER = [
   "ft²/Ton",
 ].join(" | ");
 
+/** The metric schedule: SI loads in kW, airflow in L/s, and cooling density in W/m² in place of ft²/ton. */
+function metricHvacLoadsHeader(area: string, load: string, air: string): string {
+  return ["Space", `Floor Area (${area})`, "Ext Wall / WWR", `Cooling Sens (${load})`, `Cooling Lat (${load})`, `Cooling Total (${load})`, `Heating (${load})`, `Supply (${air})`, "W/m²"].join(" | ");
+}
+
+/** Cooling per floor area, W/m², from Btu/h and ft²: `—` with no load or no floor. */
+function coolingDensityText(coolingBtuh: number | null, floorFt2: number): string {
+  const floorM2 = convert(floorFt2, "ft2", "m2");
+  return coolingBtuh === null || floorM2 <= 1e-6 ? "—" : fmtInt(convert(coolingBtuh, "Btu/h", "W") / floorM2);
+}
+
 /**
  * Renders the live space-by-space HVAC Heating & Cooling Loads schedule block
  * combining 3D analytical boundaries (`extractModelAnalyticalBoundaries`) and
  * per-space calculated HVAC `load_point` records.
  */
 export function renderHvacLoadsTable(
-  model: Pick<ModelState, "elements">,
+  model: BlockTableModel,
   scope: ThermalTableScope = { kind: "model" },
 ): RenderedBlock {
   const fullModel = asFullModel(model);
@@ -288,7 +302,15 @@ export function renderHvacLoadsTable(
   }
 
   const allLoads = elementsOfKind(elements, "load_point");
-  const lines: string[] = [HVAC_LOADS_HEADER];
+  const unitOf = tableUnits(model);
+  const area = unitOf("ft2", "area", 0);
+  const load = unitOf("Btu/h", "thermal_power", 0);
+  const air = unitOf("cfm", "flow_air", 0);
+  const vol = unitOf("ft3", "volume", 0);
+  const metric = !area.same;
+  const lines: string[] = [metric ? metricHvacLoadsHeader(area.symbol, load.symbol, air.symbol) : HVAC_LOADS_HEADER];
+  const wallCell = (wallFt2: number, pct: number): string =>
+    wallFt2 > 0.5 ? `${area.text(wallFt2)} ${area.symbol} / ${fmtFixed(pct, 0)}%` : `0 ${area.symbol} / —`;
 
   let totalFloorFt2 = 0;
   let totalVolumeFt3 = 0;
@@ -360,22 +382,20 @@ export function renderHvacLoadsTable(
     if (shown.includes(b)) {
       const tons = loads.coolingTotalBtuh !== null ? convert(loads.coolingTotalBtuh, "Btu/h", "ton_r") : null;
       const ft2PerTon = tons !== null && tons > 1e-6 ? floorFt2 / tons : null;
-      const extWwrCell =
-        extWallFt2 > 0.5 ? `${fmtInt(extWallFt2)} ft² / ${fmtFixed(wwrPct, 0)}%` : "0 ft² / —";
       const badge = b.isConvex ? "" : " [NC]";
 
       lines.push(
         [
           `${label}${badge}`,
-          fmtInt(floorFt2),
-          extWwrCell,
-          fmtIntOrDash(loads.coolingSensibleBtuh),
-          fmtIntOrDash(loads.coolingLatentBtuh),
-          fmtIntOrDash(loads.coolingTotalBtuh),
-          fmtFixedOrDash(tons, 2),
-          fmtIntOrDash(loads.heatingTotalBtuh),
-          fmtIntOrDash(loads.supplyCfm),
-          fmtIntOrDash(ft2PerTon),
+          area.text(floorFt2),
+          wallCell(extWallFt2, wwrPct),
+          load.text(loads.coolingSensibleBtuh),
+          load.text(loads.coolingLatentBtuh),
+          load.text(loads.coolingTotalBtuh),
+          ...(metric ? [] : [fmtFixedOrDash(tons, 2)]),
+          load.text(loads.heatingTotalBtuh),
+          air.text(loads.supplyCfm),
+          metric ? coolingDensityText(loads.coolingTotalBtuh, floorFt2) : fmtIntOrDash(ft2PerTon),
         ].join(" | "),
       );
     }
@@ -388,15 +408,15 @@ export function renderHvacLoadsTable(
   lines.push(
     [
       "TOTAL / SUMMARY",
-      fmtInt(totalFloorFt2),
-      totalExtWallFt2 > 0.5 ? `${fmtInt(totalExtWallFt2)} ft² / ${fmtFixed(totalWwrPct, 0)}%` : "0 ft² / —",
-      fmtIntOrDash(anySens ? totalSensBtuh : null),
-      fmtIntOrDash(anyLat ? totalLatBtuh : null),
-      fmtIntOrDash(anyCool ? totalCoolBtuh : null),
-      fmtFixedOrDash(totalTons, 2),
-      fmtIntOrDash(anyHeat ? totalHeatBtuh : null),
-      fmtIntOrDash(anySupply ? totalSupplyCfm : null),
-      fmtIntOrDash(totalFt2PerTon),
+      area.text(totalFloorFt2),
+      wallCell(totalExtWallFt2, totalWwrPct),
+      load.text(anySens ? totalSensBtuh : null),
+      load.text(anyLat ? totalLatBtuh : null),
+      load.text(anyCool ? totalCoolBtuh : null),
+      ...(metric ? [] : [fmtFixedOrDash(totalTons, 2)]),
+      load.text(anyHeat ? totalHeatBtuh : null),
+      air.text(anySupply ? totalSupplyCfm : null),
+      metric ? coolingDensityText(anyCool ? totalCoolBtuh : null, totalFloorFt2) : fmtIntOrDash(totalFt2PerTon),
     ].join(" | "),
   );
 
@@ -406,10 +426,10 @@ export function renderHvacLoadsTable(
 
   if (anyCool || anyHeat || anySupply) {
     const parts: string[] = [];
-    if (anyCool && totalTons !== null) parts.push(`Cooling ${fmtInt(totalCoolBtuh)} Btu/h (${fmtFixed(totalTons, 2)} tons)`);
-    if (anyHeat) parts.push(`Heating ${fmtInt(totalHeatBtuh)} Btu/h`);
-    if (anySupply) parts.push(`Supply ${fmtInt(totalSupplyCfm)} CFM`);
-    parts.push(`Volume ${fmtInt(totalVolumeFt3)} ft³`);
+    if (anyCool && totalTons !== null) parts.push(metric ? `Cooling ${load.text(totalCoolBtuh)} ${load.symbol}` : `Cooling ${fmtInt(totalCoolBtuh)} Btu/h (${fmtFixed(totalTons, 2)} tons)`);
+    if (anyHeat) parts.push(`Heating ${load.text(totalHeatBtuh)} ${load.symbol}`);
+    if (anySupply) parts.push(`Supply ${air.text(totalSupplyCfm)} ${air.symbol}`);
+    parts.push(`Volume ${vol.text(totalVolumeFt3)} ${vol.symbol}`);
     lines.push(`Result: ${parts.join(" · ")}`);
   } else {
     lines.push("Result: No thermal load_point calculations recorded on spaces in this scope yet.");
