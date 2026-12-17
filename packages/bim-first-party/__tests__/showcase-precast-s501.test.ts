@@ -7,7 +7,7 @@
  * and weight from the takeoff) and the printed sheet, and stay off every
  * other view.
  */
-import { buildSheetSceneFor, buildViewScene, executeCommand, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, takeoffTotals, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, documentIndex, executeCommand, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, tagSituation, takeoffTotals, type ModelState } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { footingUnsupportedAll, PRECAST_SCHEDULE, precastSectionById, profileProperties } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
@@ -62,6 +62,27 @@ it("schedules each member's designation, concrete volume and weight from the tak
   expect(vol).toBeCloseTo(bayVolume + rampVolume, 6);
   const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
   for (const text of ["12DT30", "IT42/24", "L42/24", "SP72/8", "PC24X24", "PRECAST CONCRETE MEMBER SCHEDULE"]) expect(page).toContain(text);
+});
+
+it("tags each piece with its mark, a double tee's on the tee itself at midspan", () => {
+  const tags = (documentIndex(model).itemsByOwner.get(PRECAST_PLAN_VIEW) ?? []).filter((i) => !i.deleted && i.tag);
+  const byHost = new Map(tags.map((t) => [t.tag!.elementId, t]));
+  // Every beam of the bay (the columns stand on Level 1, below this plan).
+  expect([...byHost.keys()].sort()).toEqual([...beams].sort());
+  for (const id of ["s501-dt1", "s501-dt2", "s501-dt3"]) {
+    const at = byHost.get(id)!.points[0]!;
+    const el = model.elements[id];
+    if (el?.kind !== "beam" || el.placement?.kind !== "line") throw new Error(`${id} is not a line beam`);
+    const { start, end } = el.placement;
+    // On the tee (it runs north-south): inside its 12 ft flange, at midspan. DT-2's sits off its centreline,
+    // clear of the S-503 cut drawn down it and of the S-501 cut along its west stem.
+    expect(Math.abs(at.x - start.x)).toBeLessThan(6 * FT);
+    expect(Math.abs(at.y - (start.y + end.y) / 2)).toBeLessThan(1 * FT);
+  }
+  for (const t of tags) expect({ id: t.id, clear: tagSituation(model, PRECAST_PLAN_VIEW, t)?.clear }).toEqual({ id: t.id, clear: true });
+  // The sheet prints the marks.
+  const svg = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
+  for (const mark of ["DT-1", "DT-2", "DT-3", "IT-1", "LB-1"]) expect(svg).toContain(`>${mark}<`);
 });
 
 it("keeps S-501's labels clear and the bay off the campus sheets", () => {

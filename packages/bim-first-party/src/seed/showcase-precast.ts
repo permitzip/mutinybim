@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { planAutoTags, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { PRECAST_SCHEDULE, precastSectionById } from "@permitzip/bim-pack-structural";
 
@@ -148,4 +148,22 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
       ],
     },
   ];
+}
+
+/**
+ * S-501's piece marks: the same automatic placement as documents.autoTag on the
+ * bay's framing plan. Each double tee is one beam as wide as its flange and its
+ * neighbours abut it, so its mark sits on the tee itself at midspan; the girders
+ * and spandrels keep theirs beside them. Run after `showcasePrecastSheet`.
+ */
+export function showcasePrecastTags(model: ModelState): readonly Command[] {
+  const plan = planAutoTags(model, PRECAST_PLAN_VIEW, { categories: ["beam"], idPrefix: "tag-s501", onlyElementIds: new Set(PRECAST_ELEMENT_IDS), leader: "never" });
+  if (plan.skipped.length > 0) throw new Error(`showcase: S-501 piece marks left untagged: ${plan.skipped.map((s) => `${s.elementId} (${s.reason})`).join("; ")}`);
+  const crossing = plan.items.filter((i) => i.crosses !== undefined);
+  if (crossing.length > 0) throw new Error(`showcase: S-501 piece marks across a grid line or section cut: ${crossing.map((i) => `${i.elementId} (${i.crosses!.join(", ")})`).join("; ")}`);
+  return [{
+    type: "batch_documents",
+    label: "Tag S-501 piece marks",
+    commands: plan.items.map((item) => ({ type: "add_drawing_item", itemId: item.itemId, ownerId: PRECAST_PLAN_VIEW, shape: "tag", points: [item.at], tag: item.tag })),
+  }];
 }

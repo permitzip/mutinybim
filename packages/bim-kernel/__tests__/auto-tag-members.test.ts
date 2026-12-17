@@ -113,6 +113,48 @@ describe("auto-tag members by mark (#1238)", () => {
     }
   });
 
+  it("a deck of abutting double tees, each one wide beam, tags every tee on itself at midspan; a girder's tag still sits beside it", () => {
+    // Four 12 ft tees side by side between the girders, as a precast section draws them: one beam each, as wide as its flange.
+    const tees = [0, 6, 12, 18].map((y0, i) => ({ id: `tee-${i}`, a: pt(1, y0 + 3), b: pt(59, y0 + 3) }));
+    let m = deck();
+    m = run(m, [
+      { type: "delete_elements", ids: ["dt0-flange", "dt0-stem-a", "dt0-stem-b", "dt1-flange", "dt1-stem-a", "dt1-stem-b"], policy: "refuse" } as Command,
+      ...tees.map((t, i) => beam(t.id, t.a, t.b, `DT-${201 + i}`, 6 * FT)),
+    ]);
+    const plan = planAutoTags(m, "plan", { categories: ["beam"], idPrefix: "t", leader: "never" });
+    expect(plan.skipped).toEqual([]);
+    const byElement = new Map(plan.items.map((i) => [i.elementId, i]));
+    for (const [i, t] of tees.entries()) {
+      const item = byElement.get(t.id)!;
+      expect(item.text).toBe(`DT-${201 + i}`);
+      const hit = along(item.at, t.a, t.b);
+      // On its own tee, at midspan: within its half-width of its centreline, so inside it and clear of the tees beside it.
+      expect({ id: t.id, t: Math.round(hit.t * 100) / 100 }).toEqual({ id: t.id, t: 0.5 });
+      expect(hit.d).toBeLessThan(3 * FT);
+      expect({ id: t.id, clear: tagSituation(m, "plan", asItem("plan", item))?.clear }).toEqual({ id: t.id, clear: true });
+    }
+    // A 2 ft girder is too narrow on paper to hold its tag, so it keeps the spot beside it.
+    for (const [id, a, b] of [["it-1", pt(0, 0), pt(0, 24)], ["it-2", pt(60, 0), pt(60, 24)]] as const) expect(along(byElement.get(id)!.at, a, b).d).toBeGreaterThan(305);
+  });
+
+  it("a section cut down a tee's centreline keeps its tag off the cut: the tag moves across the tee, still on it", () => {
+    const tees = [0, 6, 12, 18].map((y0, i) => ({ id: `tee-${i}`, a: pt(1, y0 + 3), b: pt(59, y0 + 3) }));
+    let m = deck();
+    m = run(m, [
+      { type: "delete_elements", ids: ["dt0-flange", "dt0-stem-a", "dt0-stem-b", "dt1-flange", "dt1-stem-a", "dt1-stem-b"], policy: "refuse" } as Command,
+      ...tees.map((t, i) => beam(t.id, t.a, t.b, `DT-${201 + i}`, 6 * FT)),
+      // A section along tee-1's centreline (y = 9 ft), drawn on the framing plan.
+      { type: "create_view", viewId: "cut", name: "Along tee-1", viewType: "section", crop: { min: { x: 0, y: -FT }, max: { x: 62 * FT, y: 20 * FT } }, props: { scale: 96, section: { start: pt(-6, 9), end: pt(66, 9), depthMm: FT, direction: 1, referencingViewId: "plan" } } } as Command,
+    ]);
+    const plan = planAutoTags(m, "plan", { categories: ["beam"], idPrefix: "t", leader: "never" });
+    const tee1 = plan.items.find((i) => i.elementId === "tee-1")!;
+    expect(tee1.crosses).toBeUndefined();
+    const hit = along(tee1.at, tees[1]!.a, tees[1]!.b);
+    // Off the cut, and still on its own 6 ft tee.
+    expect(hit.d).toBeGreaterThan(0.5 * FT);
+    expect(hit.d).toBeLessThan(3 * FT);
+  });
+
   it("dedupeBy mark: one tag per double tee, the rest of the piece skipped with the tag's holder named", () => {
     const m = deck();
     const plan = planAutoTags(m, "plan", { categories: ["beam", "column", "slab"], idPrefix: "t", leader: "never", dedupeBy: "mark" });
