@@ -95,7 +95,7 @@ export function showcaseVentHeaderRegrade(model: ModelState): readonly Command[]
 export function showcaseVentHeaderSheet(model: ModelState): readonly Command[] {
   const groupId = "group-p110-vent-header-slope";
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^p110-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && (el.systemId === VENT_HEADER_SLOPE_SYSTEM || el.systemId === VENT_HEADER_SLOPE_DRAIN_SYSTEM))
     .map((el) => el.id);
   return [
     { type: "create_group", groupId, name: "P-110 Graded Vent Headers", description: "Two dry-vent headers graded back to their stack; shown only on P-110.", defaultVisibility: "hide" },
