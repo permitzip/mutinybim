@@ -149,6 +149,24 @@ describe("#1288 stack vents and vent headers (VPC 906.1, 904.5)", () => {
     expect(size(sized, "sys-v").proposals.every((p) => p.change === "same")).toBe(true);
   });
 
+  it("reads the drain an individual vent serves at its drawn size: a 3\" branch that needs only 1-1/2\" is still a 3\" drain", () => {
+    let m = commit(twoStacks(), { type: "route_run", idPrefix: "lav", levelId: "lvl-1", domain: "pipe", size: pvc(3), elevationMm: 26 * FT, system: SAN, points: [{ x: 26 * FT, y: 3 * FT }, { x: 20 * FT, y: 3 * FT }, { x: 20 * FT, y: 0 }], to: { kind: "run_branch", segmentId: pieceAt(twoStacks(), "sa", 26) } });
+    // Its vent joins A's stack vent through a hosted tee.
+    m = commit(m, { type: "route_run", idPrefix: "vl", levelId: "lvl-1", domain: "pipe", size: pvc(1.5), elevationMm: 33 * FT, system: VENT, points: [{ x: 26 * FT, y: 3 * FT }, { x: 20 * FT, y: 3 * FT }, { x: 20 * FT, y: 0 }], to: { kind: "run_branch", segmentId: "va-s1" } });
+    m = commit(m, { type: "create_load_point", points: [
+      { hostId: "lav-s1", port: "start", connectionType: "", values: { dfu: 1 }, mark: "LAV-1" },
+      { hostId: "vl-s1", port: "start", connectionType: "", values: { dfu: 1 }, mark: "LAV-1" },
+    ] } as Command);
+    const s = size(m, "sys-v");
+    const p = proposal(s, "vl-s1");
+    expect(p?.ventKind).toBe("individual_vent");
+    expect(p?.dfu).toBe(1);
+    expect(p?.carries).toMatch(/serving the 3" drain$/);
+    expect(p?.proposed).toBe("1-1/4");
+    // The stack vent it joins now carries A's 13 DFU at the base.
+    expect(proposal(s, "va-s1")?.dfu).toBe(13);
+  });
+
   it("never proposes a vent below 906.1: no downsizing on an undersized vent, and a 4\" vent comes down no further than 2-1/2\"", () => {
     expect(vent.proposals.filter((p) => p.change === "down")).toEqual([]);
     const big = size(twoStacks(4), "sys-v");

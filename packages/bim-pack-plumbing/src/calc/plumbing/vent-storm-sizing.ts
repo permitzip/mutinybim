@@ -305,7 +305,8 @@ function drainServed(model: ModelState, served: readonly Served[]): { readonly s
       const p = view.sizing?.proposals.find((x) => x.segmentId === seg.id);
       // Drains without sizing proposals still have a drawn size and a stack axis.
       const role: PipeSizingRole | null = p?.role ?? (vertical(seg) ? "stack" : null);
-      return { segment: seg, inches: p?.proposedIn ?? nominalInOf(seg.size), role };
+      // The larger of what is drawn and what its sizing requires: a 3" drain that only needs 1-1/2" is still a 3" drain to vent.
+      return { segment: seg, inches: Math.max(p?.proposedIn ?? 0, nominalInOf(seg.size)), role };
     }
     return null;
   };
