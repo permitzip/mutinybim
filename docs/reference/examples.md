@@ -305,7 +305,8 @@ Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant con
 // touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
 // swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
 // jamb, 36 in. deep from the wall face for a dwelling-unit door under IRC R311.3 / VRC, 44 in. under
-// IBC 1010.1.6 / VCC). Anything below the door head counts; a pipe above the head does not.
+// IBC 1010.1.6 / VCC). The landing screen stops at the lower of the head and 80 in.
+// Check the full native swing to the head. Confirm applicable code and exceptions separately.
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
 // warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
 //
