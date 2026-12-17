@@ -67,6 +67,27 @@ describe("site imagery prints", () => {
     expect(extGStates).toContain("/Saturation");
   });
 
+  it("screens a greyed picture over paper white, so the wash keeps it as light as the plan shows it", async () => {
+    // Found on Showcase C-001: the Saturation wash over the page's empty backdrop filled the
+    // screened half with grey, and a 50% halftone printed darker than the photo itself.
+    const { bytes } = await renderSheetPdfWith(scene(PNG, { opacity: 0.5, grayscale: true }), META, null);
+    const { text } = await pageContent(bytes);
+    const clipAt = text.search(/\bW\s+n\b/);
+    const drawAt = text.indexOf(" Do", clipAt);
+    expect(clipAt).toBeGreaterThanOrEqual(0);
+    expect(drawAt).toBeGreaterThan(clipAt);
+    // Inside the picture's clip, before the picture: paper white filled over the crop.
+    expect(text.slice(clipAt, drawAt)).toMatch(/\b1 g\b[\s\S]*\bh\s+f\b/);
+  });
+
+  it("leaves a full-colour picture over whatever is under it", async () => {
+    const { bytes } = await renderSheetPdfWith(scene(PNG, { opacity: 0.5 }), META, null);
+    const { text, extGStates } = await pageContent(bytes);
+    const clipAt = text.search(/\bW\s+n\b/);
+    expect(text.slice(clipAt, text.indexOf(" Do", clipAt))).not.toMatch(/\bh\s+f\b/);
+    expect(extGStates).not.toContain("/Saturation");
+  });
+
   it("prints the outline and the reason when the picture can't be read", async () => {
     const fetchImage = () => Promise.reject(new Error("HTTP 403"));
     const { bytes } = await renderSheetPdfWith(scene("https://example.com/ortho.jpg"), META, null, null, null, { fetchImage });

@@ -598,7 +598,13 @@ async function drawUriPicture(
   const width = Math.hypot(tr.x - tl.x, tr.y - tl.y);
   const tall = Math.hypot(bl.x - tl.x, bl.y - tl.y);
   const angle = (Math.atan2(tr.y - tl.y, tr.x - tl.x) * 180) / Math.PI;
+  const washed = im.grayscale === true || ctx.monochrome;
   page.pushOperators(pushGraphicsState(), ...tracePath(), clip(), endPath());
+  // A Saturation wash blends with what is under it. Over the page's empty
+  // backdrop it would fill the screened picture's see-through half with the
+  // wash's grey and print it darker than the photo itself, so a greyed
+  // picture is screened over paper white first, as the plan shows it.
+  if (washed) page.pushOperators(setFillingGrayscaleColor(1), ...tracePath(), fill());
   page.drawImage(embedded, {
     x: bl.x,
     y: bl.y,
@@ -607,7 +613,7 @@ async function drawUriPicture(
     ...(Math.abs(angle) > 1e-9 ? { rotate: degrees(angle) } : {}),
     ...(im.opacity !== undefined && im.opacity < 1 ? { opacity: im.opacity } : {}),
   });
-  if (im.grayscale || ctx.monochrome) {
+  if (washed) {
     const wash = doc.context.obj({ Type: "ExtGState", BM: "Saturation" });
     const gs = page.node.newExtGState("GSSat", doc.context.register(wash));
     page.pushOperators(pushGraphicsState(), setGraphicsState(gs), setFillingGrayscaleColor(0.5), ...tracePath(), fill(), popGraphicsState());
