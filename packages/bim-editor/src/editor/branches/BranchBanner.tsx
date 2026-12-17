@@ -13,6 +13,7 @@ export interface BranchRebaseConflictBanner {
 
 export interface BranchBannerProps {
   readonly branch: BranchRef
+  readonly parentName?: string
   readonly onBackToMain: () => void
   /** Absent: the person can't close branches (the button is not shown). */
   readonly onClose?: () => void
@@ -30,6 +31,7 @@ export interface BranchBannerProps {
 /** Embedded branch controls and expanded warnings: which branch, where it came from, that Main is untouched, and primary branch actions. */
 export function BranchBanner({
   branch,
+  parentName = 'Main',
   onBackToMain,
   onClose,
   onUpdateFromMain,
@@ -47,7 +49,9 @@ export function BranchBanner({
     <Alert role="status" aria-live="polite">
       <GitBranchIcon aria-hidden />
       <AlertTitle>
-        Branch: {branch.name} (from version {branch.baseRevision}). Main is not changed.
+        Branch: {branch.name} {parentName === 'Main'
+          ? `(from version ${branch.baseRevision}). Main is not changed.`
+          : `(from ${parentName} Rev ${branch.baseRevision}).`}
       </AlertTitle>
       {ended ? (
         <AlertDescription>
@@ -79,7 +83,7 @@ export function BranchBanner({
       <div className="col-span-full mt-1 flex flex-wrap items-center gap-1.5" data-testid="branch-banner-actions">
         {onUpdateFromMain && !ended ? (
           <Button size="sm" variant="outline" disabled={updatingFromMain} onClick={onUpdateFromMain} data-testid="branch-update-from-main">
-            {updatingFromMain ? 'Updating from Main…' : 'Update from Main'}
+            {updatingFromMain ? `Updating from ${parentName}…` : `Update from ${parentName}`}
           </Button>
         ) : null}
         {!ended && proposeMergeAction ? (

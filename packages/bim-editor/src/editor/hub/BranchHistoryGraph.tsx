@@ -33,7 +33,7 @@ import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { Spinner } from '../../ui/spinner'
-import { ask, isOpenBranch, type BranchChannel } from '../branches/useBranches'
+import { ask, branchParent, isOpenBranch, type BranchChannel } from '../branches/useBranches'
 
 export interface BranchHistoryGraphProps {
   readonly model: ModelState | null
@@ -171,7 +171,7 @@ function HistoryBrowser({
   const refresh = useCallback(() => setNonce((n) => n + 1), [])
 
   const branchesKey = useMemo(
-    () => branches.map((b) => `${b.branchId}:${b.state}:${b.baseRevision}:${b.name}`).join('|'),
+    () => branches.map((b) => `${b.branchId}:${b.state}:${b.baseRevision}:${b.parentBranchId ?? ""}:${b.name}`).join('|'),
     [branches],
   )
 
@@ -195,22 +195,34 @@ function HistoryBrowser({
       for (const b of fetchedBranches) byId.set(b.branchId, b)
     }
     if (currentBranch) {
-      byId.set(currentBranch.branchId, currentBranch)
+      // The live session owns state and revision. Older session messages
+      // omit the parent carried by the authoritative branch list.
+      const parentBranchId = currentBranch.parentBranchId ?? byId.get(currentBranch.branchId)?.parentBranchId
+      byId.set(currentBranch.branchId, parentBranchId ? { ...currentBranch, parentBranchId } : currentBranch)
     }
     return [...byId.values()]
   }, [branches, fetchedBranches, currentBranch])
 
   const branchById = useMemo(() => new Map(effectiveBranches.map((b) => [b.branchId, b])), [effectiveBranches])
+  const { id: rootId, name: rootName } = branchParent(currentBranch, effectiveBranches)
+  const branchLabels = useMemo(() => {
+    const labels = new Map(effectiveBranches.map(b => [b.branchId, b.name]))
+    for (const b of effectiveBranches) {
+      if (b.parentBranchId && !labels.has(b.parentBranchId)) labels.set(b.parentBranchId, 'Parent branch')
+    }
+    return labels
+  }, [effectiveBranches])
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return effectiveBranches.filter(b => {
+      if (b.branchId === rootId) return false
       if (scope === 'Open' && !isOpenBranch(b)) return false
       if (scope === 'Watching' && !watching.has(b.branchId)) return false
       return !needle || [b.name, b.createdBy, b.branchId].some(label => label.toLowerCase().includes(needle))
     }).sort((a, b) =>
       Number(b.branchId === currentBranch?.branchId) - Number(a.branchId === currentBranch?.branchId)
       || b.createdAt.localeCompare(a.createdAt) || a.name.localeCompare(b.name) || a.branchId.localeCompare(b.branchId))
-  }, [effectiveBranches, scope, watching, query, currentBranch?.branchId])
+  }, [effectiveBranches, rootId, scope, watching, query, currentBranch?.branchId])
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1))
   const offset = currentPage * PAGE_SIZE
   // Recompute lane numbers, fork anchors and edges together. Hiding individual
@@ -273,7 +285,9 @@ function HistoryBrowser({
   const graph = useMemo(() => {
     const mainHead = log?.mainHead ?? (currentBranch ? currentBranch.baseRevision : Number(model?.revision ?? 0))
     return buildHistoryGraph({
-      mainModelId,
+      mainModelId: rootId ? branchById.get(rootId)?.modelId ?? mainModelId + '~' + rootId : mainModelId,
+      rootBranch: rootId ? { branchId: rootId, name: rootName } : undefined,
+      branchLabels,
       mainHead,
       mainCommits: log?.mainCommits ?? [],
       branches: pageBranches,
@@ -281,9 +295,9 @@ function HistoryBrowser({
       versions,
       activeLineageId: currentBranch ? currentBranch.branchId : HISTORY_MAIN_LINEAGE_ID,
     })
-  }, [log, mainModelId, currentBranch, model?.revision, pageBranches, versions])
+  }, [log, mainModelId, rootId, rootName, branchById, branchLabels, currentBranch, model?.revision, pageBranches, versions])
 
-  const hasOlderEdits = log?.hasOlder ?? (graph.lanes.some(lane => !lane.isMain && lane.headRevision - (lane.baseRevision ?? 0) > lane.aheadCount)
+  const hasOlderEdits = log?.hasOlder ?? (graph.lanes.some(lane => lane.laneIndex > 0 && lane.headRevision - (lane.baseRevision ?? 0) > lane.aheadCount)
     || (log?.mainCommits.length ?? 0) >= historyLimit)
   const laneMap = useMemo(() => new Map(graph.lanes.map((l) => [l.lineageId, l])), [graph.lanes])
   const activeBranchHeadRev = currentBranch ? Math.max(
@@ -301,6 +315,9 @@ function HistoryBrowser({
   }, [graph.nodes, selectedNodeId])
 
   const selectedLane = selectedNode ? laneMap.get(selectedNode.lineageId) ?? null : null
+  const parentId = selectedLane?.parentLineageId
+  const parentName = parentId && parentId !== HISTORY_MAIN_LINEAGE_ID ? branchLabels.get(parentId) ?? 'Parent branch' : 'Main'
+  const parentVisible = parentId && laneMap.has(parentId)
   const selectedBranch = selectedNode && selectedNode.lineageId !== HISTORY_MAIN_LINEAGE_ID
     ? branchById.get(selectedNode.lineageId) ?? null
     : null
@@ -366,7 +383,7 @@ function HistoryBrowser({
       }
       refresh()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update branch from Main.')
+      toast.error(err instanceof Error ? err.message : `Could not update branch from ${rootName}.`)
     } finally {
       setRebasing(false)
     }
@@ -378,8 +395,8 @@ function HistoryBrowser({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <GitBranch className="size-4 text-primary" aria-hidden />
           <h2 className="text-sm font-semibold">Revision history</h2>
-          <Badge variant="outline" className="font-mono text-[11px]">
-            Main @ Rev {graph.mainHead}
+          <Badge variant="outline" className="max-w-full whitespace-normal break-all font-mono text-[11px]">
+            {rootName} @ Rev {graph.mainHead}
           </Badge>
           {currentBranch && activeBranchHeadRev !== null ? (
             <Badge variant="outline" className="max-w-full whitespace-normal break-all font-mono text-[11px]" data-testid="graph-active-branch-badge">
@@ -489,9 +506,11 @@ function HistoryBrowser({
                   <span className="min-w-0 text-xs">
                     <span className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere] font-semibold">{lane.label}</span>
                     <span className="mt-0.5 block text-[11px] font-normal whitespace-normal text-muted-foreground tabular-nums">
-                      {lane.isMain ? `Revision ${lane.headRevision}` :
+                      {lane.laneIndex === 0 ? `Revision ${lane.headRevision}` :
                         lane.state === 'closed' || lane.state === 'merged' ? lane.state === 'merged' ? 'Merged' : 'Closed' :
-                        `+${lane.headRevision - (lane.baseRevision ?? 0)} ahead · ${lane.behindCount} behind`}
+                        lane.parentLineageId && !laneMap.has(lane.parentLineageId)
+                          ? `From ${branchLabels.get(lane.parentLineageId) ?? 'Main'} · r${lane.baseRevision}`
+                          : `+${lane.headRevision - (lane.baseRevision ?? 0)} ahead · ${lane.behindCount} behind`}
                       {lane.state === 'merge_proposed' && ' · In review'}
                     </span>
                   </span>
@@ -510,7 +529,7 @@ function HistoryBrowser({
         <div ref={scroller} className="max-h-[min(60vh,520px)] min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-border bg-background" data-testid="graph-dag-scroll">
           <div className="relative flex min-w-0">
             <svg width={svgWidth} height={svgHeight} className="shrink-0 select-none" aria-label="Branch and revision DAG">
-              {/* Commit chains, smooth cubic Bezier fork curves & solid merge curves back to Main */}
+              {/* Commit chains, smooth cubic Bezier fork curves & solid merge curves to the receiving lane */}
               {graph.edges.map((edge) => {
                 const r0 = visibleRowById.get(edge.fromNodeId)
                 const r1 = visibleRowById.get(edge.toNodeId)
@@ -534,6 +553,8 @@ function HistoryBrowser({
                     strokeDasharray={edge.kind === 'fork' ? '4 2.5' : undefined}
                     strokeLinecap="round"
                     data-edge-kind={edge.kind}
+                    data-edge-from={edge.fromNodeId}
+                    data-edge-to={edge.toNodeId}
                   />
                 )
               })}
@@ -678,16 +699,25 @@ function HistoryBrowser({
                   </span>
                 </div>
 
-                {!selectedLane.isMain ? (
+                {selectedNode.isMergeCommit && selectedNode.commit.mergedFromBranchId && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Merged from {branchLabels.get(selectedNode.commit.mergedFromBranchId) ?? 'another branch'}
+                    {selectedNode.commit.mergedFromRevision !== undefined && ` Rev ${selectedNode.commit.mergedFromRevision}`}
+                  </p>
+                )}
+
+                {selectedLane.laneIndex > 0 ? (
                   <div className="rounded border border-border bg-muted/40 p-2 text-[11px] text-muted-foreground">
-                    Forked from <strong className="text-foreground">Main Rev {selectedLane.baseRevision}</strong> ·{' '}
+                    Forked from <strong className="text-foreground">{parentName} Rev {selectedLane.baseRevision}</strong> ·{' '}
                     <span className="font-mono text-foreground">+{selectedLane.headRevision - (selectedLane.baseRevision ?? 0)} ahead</span>
-                    {selectedLane.behindCount > 0 ? (
+                    {!parentVisible ? (
+                      <> · {parentName} outside this view</>
+                    ) : selectedLane.behindCount > 0 ? (
                       <>
-                        {' '}· <span className="font-mono text-warning-600 dark:text-warning-400">-{selectedLane.behindCount} behind Main</span>
+                        {' '}· <span className="font-mono text-warning-600 dark:text-warning-400">-{selectedLane.behindCount} behind {parentName}</span>
                       </>
                     ) : (
-                      <> · up to date with Main</>
+                      <> · up to date with {parentName}</>
                     )}
                   </div>
                 ) : null}
@@ -728,7 +758,7 @@ function HistoryBrowser({
                     data-testid="graph-inspect-rebase"
                   >
                     {rebasing ? <Spinner /> : <GitPullRequestArrow className="mr-1.5 size-3.5" aria-hidden />}
-                    {rebasing ? 'Updating from Main…' : `Update from Main (-${selectedLane.behindCount} behind)`}
+                    {rebasing ? `Updating from ${rootName}…` : `Update from ${rootName} (-${selectedLane.behindCount} behind)`}
                   </Button>
                 ) : null}
 
@@ -741,11 +771,11 @@ function HistoryBrowser({
                     data-testid="graph-inspect-merge"
                   >
                     <GitMerge className="mr-1.5 size-3.5" aria-hidden />
-                    Merge into Main
+                    Merge into {rootName}
                   </Button>
                 ) : null}
 
-                {selectedBranch && onCompareBranch ? (
+                {selectedBranch && selectedLane.laneIndex > 0 && onCompareBranch ? (
                   <Button
                     type="button"
                     size="sm"
@@ -753,7 +783,7 @@ function HistoryBrowser({
                     data-testid="graph-inspect-compare"
                   >
                     <GitCompare className="mr-1.5 size-3.5" aria-hidden />
-                    Compare vs Main (3D + Sheets)
+                    Compare vs {rootName} (3D + Sheets)
                   </Button>
                 ) : null}
 
@@ -829,7 +859,7 @@ function HistoryBrowser({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
-        <span>Up to {historyLimit} recent edits per branch · Main always shown</span>
+        <span>Up to {historyLimit} recent edits per branch · {rootName} always shown</span>
         {hasOlderEdits && (
           <Button size="xs" variant="outline" disabled={loading || !connected} onClick={() => void loadOlder()}>
             Load older edits

@@ -62,7 +62,7 @@ import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
 import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
 import { selectionLabel as questionSelectionLabel } from './questions/question-rows'
-import { ask as askBranch, type BranchChannel } from './branches/useBranches'
+import { ask as askBranch, branchParent, type BranchChannel } from './branches/useBranches'
 import { placementHint, catalogTarget, isCatalogPlan } from './parts-list/placement-target'
 import { useFirmPartLibrary } from './part-editor/use-firm-part-library'
 import { BranchHeader, CANT_START_BRANCHES } from './branches/BranchHeader'
@@ -1534,6 +1534,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [switchAuthorityUrl, switchModelId, openBranch])
   const { personChose } = useFollowThreadBranchFrom({ agent: host.agent, threadBranch: host.data.threadBranch }, { projectId, pageBranch, navigate: openBranch })
   const onBranch = sessionChrome.branch
+  const mergeTarget = branchParent(onBranch, knownBranches)
   const connectedBranch = socketLive && onBranch?.branchId === pageBranch && !loadError && !problem ? onBranch : null
   const connectedId = connectedBranch?.branchId
   const connectedName = connectedBranch?.name
@@ -4440,7 +4441,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     <TooltipTrigger asChild>
                       <span tabIndex={0}>
                         <Button size="sm" variant="outline" disabled data-testid="propose-merge-open">
-                          Propose merge to Main
+                          Propose merge to {mergeTarget.name}
                         </Button>
                       </span>
                     </TooltipTrigger>
@@ -4448,7 +4449,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   </Tooltip>
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setHistoryDialog('propose_merge')} data-testid="propose-merge-open">
-                    Propose merge to Main
+                    Propose merge to {mergeTarget.name}
                   </Button>
                 )
               }
@@ -6161,11 +6162,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onOpenChange={(isOpen) => !isOpen && setHistoryDialog(null)}
             projectId={projectId}
             branchId={onBranch.branchId}
+            targetName={mergeTarget.name}
             blockedReason={mergeBlocked}
             requestPreview={requestMergePreview}
             requestApply={requestMergeApply}
             onReview={() => setCoordinationOpen(true)}
-            onMain={() => { personChose(null); openBranch(null) }}
+            onMain={() => { personChose(mergeTarget.id); openBranch(mergeTarget.id) }}
           />
         )}</ModelFromStore>
       ) : null}

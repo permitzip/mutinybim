@@ -30,6 +30,15 @@ export async function ask<T extends BranchServerMessage['type']>(channel: Branch
 
 export type BranchRebaseReply = Extract<BranchServerMessage, { type: 'branch_rebase_result' }>
 
+/** The socket's initial branch may predate parent metadata. The branch list
+ * also supplies it, and remains the source of display names. */
+export function branchParent(branch: BranchRef | null, branches: readonly BranchRef[]) {
+  if (!branch) return { id: null, name: 'Main' }
+  const id = branch.parentBranchId ?? branches.find(b => b.branchId === branch.branchId)?.parentBranchId
+  const name = id ? branches.find(b => b.branchId === id)?.name ?? 'Parent branch' : 'Main'
+  return { id: id ?? null, name }
+}
+
 export function isOpenBranch(b: BranchRef): boolean {
   return b.state === 'open' || b.state === 'merge_proposed'
 }

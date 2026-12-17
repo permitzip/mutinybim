@@ -8,7 +8,7 @@ import { ProposeMergeDialog } from '../src/editor/merge/ProposeMergeDialog'
 
 const part = { discipline: 'mechanical', elementIds: [asElementId('ahu')], responsibilityIds: [], approvers: ['Rao'], lastChangedRevision: 2, deltaDigest: 'd'.repeat(64) }
 const preview = { branchId: 'b', branchName: 'Option', baseRevision: 1, branchHead: 2, mainHead: 1, parts: [part], conflicts: [], alreadyOnMain: 0 }
-function review(digest: string) {
+function review(digest: string, targetName?: string) {
   const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
   const proposal = { ...preview, id: 'p', status: 'open', proposedBy: 'u', proposedByLabel: 'Rao',
     parts: [{ discipline: part.discipline, deltaDigest: digest, waiting: null, elementCount: 1, approvers: [] }] }
@@ -22,7 +22,7 @@ function review(digest: string) {
   const onMain = jest.fn()
   render(
     <EditorHostProvider host={host}>
-      <ProposeMergeDialog open onOpenChange={jest.fn()} projectId="site" branchId="b" blockedReason={null} requestPreview={requestPreview} requestApply={requestApply} onMain={onMain} />
+      <ProposeMergeDialog open onOpenChange={jest.fn()} projectId="site" branchId="b" targetName={targetName} blockedReason={null} requestPreview={requestPreview} requestApply={requestApply} onMain={onMain} />
     </EditorHostProvider>,
   )
   return { requestPreview, requestApply, onMain, recordLanded }
@@ -45,6 +45,16 @@ test('a successful merge keeps its receipt and returns to Main without re-previe
   expect(requestPreview).toHaveBeenCalledTimes(1)
   expect(screen.queryByTestId('propose-merge-merge')).toBeNull()
   fireEvent.click(screen.getByText('Back to Main'))
+  expect(onMain).toHaveBeenCalledTimes(1)
+})
+
+test('a nested branch names its actual merge target in preview, receipt and return action', async () => {
+  const { onMain } = review(part.deltaDigest, 'Mechanical')
+  fireEvent.click(await screen.findByTestId('propose-merge-merge'))
+  expect(await screen.findByTestId('propose-merge-result')).toHaveTextContent('Merged into Mechanical')
+  expect(screen.getByText('Propose merge to Mechanical')).toBeVisible()
+  expect(screen.getByText(/Option · Rev 2 → Mechanical · Rev 1/)).toBeVisible()
+  fireEvent.click(screen.getByText('Back to Mechanical'))
   expect(onMain).toHaveBeenCalledTimes(1)
 })
 

@@ -12,7 +12,7 @@ import { withBranch } from '../../contracts/building-model/branch-href'
 import type { VersionEntry } from '../../contracts/building-model/branch-versions'
 import { BranchBanner, type BranchRebaseConflictBanner } from './BranchBanner'
 import { BranchPicker } from './BranchPicker'
-import { isOpenBranch, useBranches, type BranchChannel } from './useBranches'
+import { branchParent, isOpenBranch, useBranches, type BranchChannel } from './useBranches'
 
 const CloseBranchDialog = dynamic(() => import('./CloseBranchDialog').then((m) => m.CloseBranchDialog), { ssr: false })
 const NewBranchDialog = dynamic(() => import('./NewBranchDialog').then((m) => m.NewBranchDialog), { ssr: false })
@@ -74,6 +74,7 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
     if (state.status === 'ready') onBranchesLoaded?.(state.branches)
   }, [state, onBranchesLoaded])
   const current = channel?.branch() ?? null
+  const parent = branchParent(current, state.status === 'ready' ? state.branches : [])
   const [newOpen, setNewOpen] = useState(false)
   const [fromKey, setFromKey] = useState<string | undefined>(undefined)
   const [closing, setClosing] = useState<BranchRef | null>(null)
@@ -117,11 +118,11 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
         toast.error(reply.message)
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update branch from Main.")
+      toast.error(err instanceof Error ? err.message : `Couldn't update branch from ${parent.name}.`)
     } finally {
       setUpdatingFromMain(false)
     }
-  }, [rebaseFromMain])
+  }, [rebaseFromMain, parent.name])
 
   return (
     <div className="flex shrink-0 flex-col border-b border-border bg-(--mutiny-panel)" data-testid="building-model-branches">
@@ -134,13 +135,13 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
               <>
                 {canEdit && connected && (
                   <DropdownMenuItem disabled={updatingFromMain} onSelect={handleUpdateFromMain} data-testid="branch-update-from-main">
-                    <RefreshCw />{updatingFromMain ? 'Updating from Main…' : 'Update from Main'}
+                    <RefreshCw />{updatingFromMain ? `Updating from ${parent.name}…` : `Update from ${parent.name}`}
                   </DropdownMenuItem>
                 )}
                 {onProposeMerge && (
                   <DropdownMenuItem disabled={!!mergeBlocked} onSelect={onProposeMerge} data-testid="propose-merge-open">
                     <GitPullRequest />
-                    <span>Propose merge to Main{mergeBlocked && <span className="block text-xs">{mergeBlocked}</span>}</span>
+                    <span className="whitespace-normal [overflow-wrap:anywhere]">Propose merge to {parent.name}{mergeBlocked && <span className="block text-xs">{mergeBlocked}</span>}</span>
                   </DropdownMenuItem>
                 )}
                 {canEdit && (
@@ -167,6 +168,7 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
         <div className="border-t border-border px-3 py-1.5">
           <BranchBanner
             branch={current}
+            parentName={parent.name}
             onBackToMain={() => open(null)}
             {...(canEdit ? { onClose: () => setClosing(current) } : {})}
             {...(canEdit && connected ? { onUpdateFromMain: handleUpdateFromMain, updatingFromMain } : {})}

@@ -589,3 +589,66 @@ describe('Large project history', () => {
     expect(lane(102)).toBeInTheDocument()
   })
 })
+
+describe('Nested branch history', () => {
+  const parent: BranchRef = {
+    branchId: 'struct', name: 'Structure', baseRevision: 3, baseModelId: MODEL_ID,
+    modelId: MODEL_ID + '~struct', state: 'open', createdAt: now(), createdBy: 'Kai',
+  }
+  const child: BranchRef = {
+    ...parent, branchId: 'detail', name: 'Detail', baseRevision: 8,
+    modelId: MODEL_ID + '~detail', parentBranchId: 'struct',
+  }
+  const props = {
+    model: { ...initialModel(), revision: asRevision(5) }, branches: [parent, child],
+    channel: null, connected: false, currentBranch: null, versions: [], canEdit: true, onShowInModel: jest.fn(),
+  }
+  const inspect = () => screen.getByTestId('graph-node-inspector')
+
+  it('does not reassign a child to Main when the search hides the parent', () => {
+    const { container } = render(<BranchHistoryGraph {...props} />)
+    fireEvent.change(screen.getByLabelText('Search branches'), { target: { value: 'Detail' } })
+    fireEvent.click(screen.getByTestId('graph-lane-detail'))
+    expect(screen.queryByTestId('graph-lane-struct')).toBeNull()
+    expect(screen.queryByTestId('graph-node-main@8')).toBeNull()
+    expect(container.querySelectorAll('[data-edge-kind="fork"]')).toHaveLength(0)
+    expect(inspect()).toHaveTextContent('Forked from Structure Rev 8')
+    expect(inspect()).not.toHaveTextContent(/from Main|behind Main|up to date with Main/)
+  })
+
+  it('uses parent history once and shows the correct merge and rebase destination even with an older session ref', async () => {
+    const current = { ...child, parentBranchId: undefined }
+    const model = { ...props.model, modelId: child.modelId, revision: asRevision(11) }
+    const commit = (revision: number, lineageId: string) => ({
+      revision, lineageId, actorName: 'Kai', actorKind: 'human' as const, committedAt: now(),
+      commandType: 'batch_edits', summary: 'Edit ' + revision, elementCount: 1, changedIds: ['wall'], rebased: false,
+    })
+    const channel: BranchChannel = {
+      branchesAvailable: () => true, branch: () => current,
+      request: async msg => {
+        if (msg.type === 'branch_list') return { type: 'branches', requestId: 'r', branches: [parent, child] }
+        if (msg.type !== 'history_log') throw new Error(msg.type)
+        return {
+          type: 'history_log_result', requestId: 'r', mainHead: 10,
+          mainCommits: [commit(8, 'main'), {
+            ...commit(10, 'main'), commandType: 'merge_branch_part', mergedFromBranchId: 'detail', mergedFromRevision: 9,
+          }],
+          branchCommits: { detail: [commit(9, 'detail'), commit(11, 'detail')] },
+        }
+      },
+    }
+    const propose = jest.fn()
+    const { container } = render(<BranchHistoryGraph {...props} branches={[]} model={model} channel={channel}
+      currentBranch={current} connected onProposeMerge={propose} />)
+    expect(await screen.findByTestId('graph-node-struct@10')).toBeVisible()
+    expect(screen.queryByTestId('graph-lane-main')).toBeNull()
+    expect(screen.getAllByTestId('graph-lane-struct')).toHaveLength(1)
+    expect(container.querySelector('[data-edge-from="struct@8"][data-edge-to="detail@9"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-edge-from="detail@9"][data-edge-to="struct@10"]')).toBeInTheDocument()
+    expect(screen.getByTestId('graph-inspect-rebase')).toHaveTextContent('Update from Structure (-2 behind)')
+    fireEvent.click(screen.getByRole('button', { name: 'Merge into Structure' }))
+    expect(propose).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('graph-node-struct@10'))
+    expect(inspect()).toHaveTextContent('Merged from Detail Rev 9')
+  })
+})
