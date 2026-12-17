@@ -128,7 +128,7 @@ Requests proposing a merge of the current hosted branch into Main (a person appr
 proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void
 ```
 
-Topics: branch, branches, merge, propose merge, pull request, hosted branch
+Topics: branch, branches, merge, merge branch, merge a branch into main, propose merge, propose branch merge, send branch for review, pull request, hosted branch
 
 <details><summary>Example script</summary>
 

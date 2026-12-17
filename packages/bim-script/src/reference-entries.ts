@@ -3916,7 +3916,7 @@ export default defineScript({
     summary: "Requests proposing a merge of the current hosted branch into Main (a person approves the merge). Run in its own script without model edits.",
     signature: "proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void",
     example: layout(`    branches.proposeMerge(ctx, { summary: "Ready for review and merge into Main" });\n    ctx.label("Propose merge to Main");`, "{}"),
-    topics: ["branch", "branches", "merge", "propose merge", "pull request", "hosted branch"],
+    topics: ["branch", "branches", "merge", "merge branch", "merge a branch into main", "propose merge", "propose branch merge", "send branch for review", "pull request", "hosted branch"],
   },
   {
     name: "branches.rebaseFromMain",
