@@ -16,9 +16,8 @@ import { building, defineScript, runScript, sliceModel, units, type ScriptContex
 const FT = 304.8;
 const empty = (): ModelState => ({ modelId: "script-precast", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS });
 
-async function run(body: (ctx: ScriptContext) => void): Promise<ModelState> {
+async function run(body: (ctx: ScriptContext) => void, start = empty()): Promise<ModelState> {
   const script = defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run: body });
-  const start = empty();
   const out = await runScript(script, { slice: sliceModel(start, script.manifest.reads, [], [ELEMENTS_CREATE_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE]), values: {}, scriptHash: "sha256:precast-test" });
   if (out.kind !== "edits") throw new Error(`expected edits, got ${out.kind}`);
   let model = start;
@@ -138,7 +137,11 @@ describe("building.beam and building.column with a precast section", () => {
     await expect(run((ctx) => {
       levels(ctx);
       building.beam(ctx, { level: "L2", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(0), y: units.ft(60) }, section: "12DT34+3", width: units.ft(6) });
-    })).rejects.toThrow(/building\.beam: 12DT34\+3's flange can't be narrower than its stems' outer faces, 80\.95 in\./);
+    })).rejects.toThrow(`building.beam: 12DT34+3's flange can't be narrower than its stems' outer faces. Use at least 6'-9".`);
+    await expect(run((ctx) => {
+      levels(ctx);
+      building.beam(ctx, { level: "L2", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(0), y: units.ft(60) }, section: "12DT34+3", width: units.mm(2000) });
+    }, { ...empty(), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" } })).rejects.toThrow("Use at least 2 057 mm.");
     // Width is still the catalogue's on any other precast section.
     await expect(run((ctx) => {
       levels(ctx);

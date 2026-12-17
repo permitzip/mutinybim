@@ -1,3 +1,4 @@
+import { lengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { qty, to, type Quantity } from "@permitzip/bim-units";
 
 /**
@@ -322,7 +323,7 @@ const WIDTH_CACHE_LIMIT = 1024;
  * the width is its own; a reason in words when the row isn't a double tee or
  * the flange would miss its stems or overhang more than the space between them.
  */
-export function doubleTeeOfWidth(sec: PrecastSection, widthMm: number): PrecastSection | string {
+export function doubleTeeOfWidth(sec: PrecastSection, widthMm: number, units?: UnitSystem): PrecastSection | string {
   const range = doubleTeeWidthRange(sec);
   if (!range) return `${sec.id} isn't a double tee, so it has no flange width to set.`;
   if (!Number.isFinite(widthMm) || widthMm <= 0) return `A flange width must be a positive length.`;
@@ -330,9 +331,8 @@ export function doubleTeeOfWidth(sec: PrecastSection, widthMm: number): PrecastS
   // BIMScript stores lengths to 0.001 mm. Accept rounding at a limit only,
   // then use the exact limit so the outline never folds back over a stem.
   const rounding = 0.0005;
-  const inches = (mm: number) => Math.round((mm / IN) * 100) / 100;
-  if (widthMm < range.minMm - rounding) return `${sec.id}'s flange can't be narrower than its stems' outer faces, ${inches(range.minMm)} in. (${Math.round(range.minMm)} mm).`;
-  if (widthMm > range.maxMm + rounding) return `${sec.id}'s flange can't overhang its stems by more than the space between them: ${inches(range.maxMm)} in. (${Math.round(range.maxMm)} mm) wide at most.`;
+  if (widthMm < range.minMm - rounding) return `${sec.id}'s flange can't be narrower than its stems' outer faces. Use at least ${lengthText(range.minMm, units, { round: "up" })}.`;
+  if (widthMm > range.maxMm + rounding) return `${sec.id}'s flange can't overhang its stems by more than the space between them. Use at most ${lengthText(range.maxMm, units, { round: "down" })}.`;
   const actualMm = Math.max(range.minMm, Math.min(widthMm, range.maxMm));
   const key = `${sec.id}@${actualMm}`;
   const hit = WIDTH_CACHE.get(key);

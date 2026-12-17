@@ -213,13 +213,13 @@ function memberSection(name: string, member: "beam" | "column"): MemberSection {
  * wider, the stems where they are): the sized tee is returned, or the width
  * is refused in words.
  */
-function checkPrecastSize(section: MemberSection | null, spec: { readonly width?: Measure; readonly depth?: Measure; readonly classId?: string }): PrecastSection | null {
+function checkPrecastSize(ctx: ScriptContext, section: MemberSection | null, spec: { readonly width?: Measure; readonly depth?: Measure; readonly classId?: string }): PrecastSection | null {
   if (!isPrecastSection(section)) return null;
   const expected = `struct.${section.member}_precast`;
   if (spec.classId !== undefined && spec.classId !== expected) throw new ScriptRunError(`building.${section.member}: ${section.id} needs class ${expected}.`);
   let sized: PrecastSection = section;
   if (section.family === "double_tee" && spec.width !== undefined) {
-    const tee = doubleTeeOfWidth(section, mm(spec.width, "Flange width"));
+    const tee = doubleTeeOfWidth(section, mm(spec.width, "Flange width"), onWorkingIfAny(ctx, unitSystemOf));
     if (typeof tee === "string") throw new ScriptRunError(`building.beam: ${tee}`);
     sized = tee;
   }
@@ -1540,7 +1540,7 @@ export const building = {
     },
   ): string {
     const sec = spec.section !== undefined ? memberSection(spec.section, "column") : null;
-    checkPrecastSize(sec, spec);
+    checkPrecastSize(ctx, sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
     const size = sizeMm({
       width: spec.width ?? (precast ? measure("length", qtyIn(precast.width, "mm"), "mm") : undefined),
@@ -1608,7 +1608,7 @@ export const building = {
   ): string {
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
     const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
-    const precast = checkPrecastSize(sec, spec);
+    const precast = checkPrecastSize(ctx, sec, spec);
     // A double tee at other than its nominal width keeps the width as its flange width.
     const flangeWidthMm = precast && precast.family === "double_tee" && precast !== sec ? mm(measure("length", qtyIn(precast.width, "mm"), "mm"), "Flange width") : undefined;
     const material = spec.material ?? (precast ? STRUCTURAL_MATERIAL.precastConcrete : undefined);
