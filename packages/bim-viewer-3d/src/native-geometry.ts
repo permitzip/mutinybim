@@ -8,10 +8,12 @@
  */
 import {
   beamDimensions,
+  componentBaseMm,
+  componentHeightMm,
   rectangularBeamPrism,
   colourNumber,
   columnVerticalSpan,
-  flatSlabTopOffsetMm,
+  slabTop,
   FITTING_FAMILY_POINT,
   fittingBody,
   fittingMesh,
@@ -52,7 +54,6 @@ import {
   type RunSegment,
   elementEntries, elementTypeValue, elementsOfKind,
   levelOf as kernelLevelOf,
-  KNOWN_COMPONENT_CATEGORIES,
   asCeiling,
   hostSolidBlocks,
   lineJoinsOf,
@@ -850,20 +851,34 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const xs = el.outline.map((p) => p.x);
       const ys = el.outline.map((p) => p.y);
       if (xs.length === 0) return [];
-      // Preserve the existing fallback for unsupported sloped area bodies.
-      const slabTop = floor + (el.placement?.kind === "area" && el.placement.slope && Number.isFinite(el.placement.offsetMm)
-        ? el.placement.offsetMm : flatSlabTopOffsetMm(el));
-      const slabBot = slabTop - el.thickness;
+      const plane = slabTop(el);
+      const slabTopZ = floor + plane.topMm;
+      const slabBot = slabTopZ - el.thickness;
       const faces = model ? resolveElementFaceMaterials(model, el) : null;
       const splitSlabFaces = Boolean(faces?.top && faces?.bottom && faces.top.id !== faces.bottom.id && el.thickness > 10);
       const topLayerThick = Math.min(el.thickness * 0.4, 45);
-      const slabMid = slabTop - topLayerThick;
+      const slabMid = slabTopZ - topLayerThick;
       const singleSlabMatId = faces?.top?.id ?? faces?.bottom?.id ?? faces?.primary?.id;
       const holes = el.placement?.kind === "area" && el.placement.holes ? el.placement.holes.filter((h) => h.length >= 3) : [];
+      // A sloped floor (a ramp): the kernel's one plane, its top and underside tilted alike so its thickness stays plumb.
+      if (plane.tilt) {
+        const tilt = plane.tilt;
+        const tilted = (z0: number, z1: number) => [{ outline: el.outline, ...(holes.length > 0 ? { holes } : {}), z0, z1, tilt0: tilt, tilt1: tilt }];
+        if (splitSlabFaces && faces?.top && faces?.bottom) {
+          const out: Solid[] = [];
+          const topSolid = prismsSolid(el.id, el.version, "slab", tilted(slabMid, slabTopZ));
+          const botSolid = prismsSolid(el.id, el.version, "slab", tilted(slabBot, slabMid));
+          if (topSolid) out.push({ ...topSolid, materialId: faces.top.id });
+          if (botSolid) out.push({ ...botSolid, materialId: faces.bottom.id });
+          return out;
+        }
+        const solid = prismsSolid(el.id, el.version, "slab", tilted(slabBot, slabTopZ));
+        return solid ? [{ ...solid, ...(singleSlabMatId ? { materialId: singleSlabMatId } : {}) }] : [];
+      }
       if (holes.length > 0) {
         if (splitSlabFaces && faces?.top && faces?.bottom) {
           const out: Solid[] = [];
-          const topSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, holes, z0: slabMid, z1: slabTop }]);
+          const topSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, holes, z0: slabMid, z1: slabTopZ }]);
           const botSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, holes, z0: slabBot, z1: slabMid }]);
           if (topSolid) out.push({ ...topSolid, materialId: faces.top.id });
           if (botSolid) out.push({ ...botSolid, materialId: faces.bottom.id });
@@ -873,7 +888,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           el.id,
           el.version,
           "slab",
-          [{ outline: el.outline, holes, z0: slabBot, z1: slabTop }],
+          [{ outline: el.outline, holes, z0: slabBot, z1: slabTopZ }],
         );
         return solid ? [{ ...solid, ...(singleSlabMatId ? { materialId: singleSlabMatId } : {}) }] : [];
       }
@@ -881,13 +896,13 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (!isAxisRectangle(el.outline)) {
         if (splitSlabFaces && faces?.top && faces?.bottom) {
           const out: Solid[] = [];
-          const topSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, z0: slabMid, z1: slabTop }]);
+          const topSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, z0: slabMid, z1: slabTopZ }]);
           const botSolid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, z0: slabBot, z1: slabMid }]);
           if (topSolid) out.push({ ...topSolid, materialId: faces.top.id });
           if (botSolid) out.push({ ...botSolid, materialId: faces.bottom.id });
           return out;
         }
-        const solid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, z0: slabBot, z1: slabTop }]);
+        const solid = prismsSolid(el.id, el.version, "slab", [{ outline: el.outline, z0: slabBot, z1: slabTopZ }]);
         return solid ? [{ ...solid, ...(singleSlabMatId ? { materialId: singleSlabMatId } : {}) }] : [];
       }
       const minX = Math.min(...xs);
@@ -901,7 +916,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
             ...base,
             group: "slab",
             shape: "box",
-            center: kernelToScene((minX + maxX) / 2, (minY + maxY) / 2, slabTop - topLayerThick / 2),
+            center: kernelToScene((minX + maxX) / 2, (minY + maxY) / 2, slabTopZ - topLayerThick / 2),
             size: [(maxX - minX) * MM, topLayerThick * MM, (maxY - minY) * MM],
             yaw: 0,
             materialId: faces.top.id,
@@ -922,7 +937,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           ...base,
           group: "slab",
           shape: "box",
-          center: kernelToScene((minX + maxX) / 2, (minY + maxY) / 2, slabTop - el.thickness / 2),
+          center: kernelToScene((minX + maxX) / 2, (minY + maxY) / 2, slabTopZ - el.thickness / 2),
           size: [(maxX - minX) * MM, el.thickness * MM, (maxY - minY) * MM],
           yaw: 0,
           ...(singleSlabMatId ? { materialId: singleSlabMatId } : {}),
@@ -1007,9 +1022,9 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       ];
     }
     case "component": {
-      const height = componentHeightMm(el.category);
+      const height = componentHeightMm(el);
       if (height === null) return [];
-      const z = el.category === "ceiling" ? rules.ceilingAboveFloorMm : el.category === "floor_finish" ? 0 : height / 2;
+      const z = el.category === "ceiling" ? rules.ceilingAboveFloorMm : el.category === "floor_finish" ? 0 : componentBaseMm(el) + height / 2;
       return [
         {
           ...base,
@@ -1623,23 +1638,6 @@ function kindShapeSolids(el: BimElement, shape: KindSolidShape, group: RenderGro
 
 /** Thin enough to read as a plane, thick enough to pick; its top is at the plane's height. */
 const MOUNTING_PLANE_THICKNESS_MM = 10;
-
-/** Box height per known component category; null is not drawn in 3D yet. */
-const COMPONENT_HEIGHT_MM: Record<(typeof KNOWN_COMPONENT_CATEGORIES)[number], number | null> = {
-  furniture: 760,
-  casework: 900,
-  ceiling: 20,
-  floor_finish: 10,
-  curtain_panel: null,
-  mullion: null,
-  footing: null,
-};
-const COMPONENT_HEIGHTS: ReadonlyMap<string, number | null> = new Map(Object.entries(COMPONENT_HEIGHT_MM));
-
-/** A newer peer's category (`paving`, `curb`) is kept in the model but not drawn in 3D yet. */
-function componentHeightMm(category: string): number | null {
-  return COMPONENT_HEIGHTS.get(category) ?? null;
-}
 
 export interface SolidsDiff {
   readonly added: Solid[];

@@ -8,7 +8,7 @@ import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
 import { recomputeDerivedAfter } from "../derived";
 import { recordDirectTouched, type ExecuteOk } from "../command-core";
-import { peerReads } from "../elements/feature";
+import { decidingUndo, peerReads } from "../elements/feature";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
@@ -63,6 +63,7 @@ import { KernelError, TrackedReader, isKind } from "../model";
 import { markKnownIssues } from "../network";
 import { disciplineSchema, isStoredDiscipline, partitionMembers, sharePartitionIndex } from "../partition";
 import { checkStoredDisciplines } from "../elements/discipline-gate";
+import { disciplineWriteProblem } from "../disciplines/registry";
 import { draftElements } from "../store";
 import { canonicalViewLevel } from "../levels";
 import { fieldBlockSpecSchema } from "../blocks/schema";
@@ -73,6 +74,7 @@ import {
   type BimElement,
   type Discipline,
   type ElementId,
+  type ModelSettings,
   type ModelState,
   type Partition,
   type Sheet,
@@ -87,6 +89,7 @@ import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
@@ -996,6 +999,20 @@ const F = DOCUMENT_FIELDS;
 
 export { documentFieldValue };
 
+/**
+ * A sheet's discipline (its browser heading and the discipline its reviewed
+ * title block binds to) follows the same writer rule as a view's: a new value
+ * must be a discipline this model may store, and a refusal names the closest
+ * ids (`structural` → `structure`). A value the sheet already carries passes,
+ * so a sheet saved with an older free-text discipline still edits; undo
+ * stands aside, as it does for the partition gate.
+ */
+function checkSheetDiscipline(next: string | null | undefined, stored: string | undefined, sheetId: string): void {
+  if (next === undefined || next === null || next === stored || decidingUndo()) return;
+  const problem = disciplineWriteProblem(next);
+  if (problem) fail(problem, [sheetId]);
+}
+
 function fail(message: string, ids: readonly string[] = [], code: "invalid_value" | "already_exists" | "in_use" | "element_not_found" | "wrong_kind" = "invalid_value"): never {
   throw new KernelError(code, message, ids.map(asElementId));
 }
@@ -1382,15 +1399,15 @@ export function viewportFrameSize(model: Pick<ModelState, "elements" | "connecti
 }
 
 /** The view's window in its drawing frame: its crop box, or all of its content with crop off. */
-export function viewWindowIn(model: Pick<ModelState, "elements" | "connections">, view: ViewElement): Rect {
+export function viewWindowIn(model: Pick<ModelState, "elements" | "connections"> & { readonly settings?: Partial<ModelSettings> }, view: ViewElement): Rect {
   return viewWindow(view, effectiveCrop(model, view, viewContentItems(model, view)));
 }
 
 /** What a view draws as drawing items: its own, then (a live diagram) what the diagram draws from the model now. */
-export function viewContentItems(model: Pick<ModelState, "elements" | "connections">, view: ViewElement): readonly DrawingItem[] {
+export function viewContentItems(model: Pick<ModelState, "elements" | "connections"> & { readonly settings?: Partial<ModelSettings> }, view: ViewElement): readonly DrawingItem[] {
   const own = documentIndex(model).itemsByOwner.get(view.id) ?? [];
   if (!view.props?.diagram) return own;
-  return [...diagramItemsOf(model.elements, view), ...own];
+  return [...diagramItemsOf(model.elements, view, unitSystemOf(model)), ...own];
 }
 
 /**
@@ -1445,10 +1462,15 @@ function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id"
 }
 
 /** What a detailing shape needs besides its points: a known component for components and repeats, a thickness for batts. */
-function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string): void {
+function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string, units: UnitSystem): void {
   if (shape === "component" || shape === "repeat") {
     if (!fields.component) fail(`A ${shape === "repeat" ? "repeating detail" : "detail component"} needs a component.`, [itemId]);
     if (!detailComponent(fields.component.symbolId)) fail(`There is no detail component "${fields.component.symbolId}". List detail components first.`, [itemId], "element_not_found");
+    const optionProblems = componentOptionProblems(fields.component.symbolId, componentFormOf(fields.component.symbolId), fields.component.options, units);
+    if (optionProblems.length > 0) fail(optionProblems.join(" "), [itemId]);
+    if (fields.component.options && Object.keys(fields.component.options).length > 0 && !peerReads(DRAFTING_COMPONENT_OPTIONS_FEATURE)) {
+      fail("Detail component options can't be saved yet: the model server this model is open on is an older version. Place the component without options, or try again once it is updated.", [itemId]);
+    }
   }
   if (shape === "batt" && !fields.batt) fail("Insulation needs its thickness.", [itemId]);
   if (fields.fill && shape !== "region") fail("Only a region takes a fill.", [itemId]);
@@ -1994,6 +2016,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       case "create_sheet": {
         mustBeNew(model, command.sheetId);
         uniqueSheetNumber(docs(), command.number, null);
+        checkSheetDiscipline(command.discipline, undefined, command.sheetId);
         const props: SheetProps = {
           titleBlock: command.titleBlock ?? "arch_d_mutinybim",
           ...(command.titleBlockRow ? { titleBlockRow: command.titleBlockRow } : {}),
@@ -2008,6 +2031,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       }
       case "set_sheet_properties": {
         const sheet = live(reader, command.sheetId, "sheet", "The sheet");
+        checkSheetDiscipline(command.discipline, sheet.props?.discipline, sheet.id);
         if (command.number !== undefined) {
           uniqueSheetNumber(docs(), command.number, sheet.id);
           authored.push({ elementId: sheet.id, field: F.number, value: command.number });
@@ -2281,7 +2305,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const points = command.points.map(roundVec);
         checkPoints(command.shape, points, command.text, command.itemId, command.dim, command.tag);
         checkCallout(reader, command.shape, command.callout, owner.id, command.itemId, points);
-        checkDetail(command.shape, command, command.itemId);
+        checkDetail(command.shape, command, command.itemId, unitSystemOf(reader.model));
         checkReferences(reader, owner.id, command.itemId, command.dim, command.tag);
         checkTagStored(command.itemId, command.tag);
         refuseUngatedCallouts(command.itemId, command.category);
@@ -2353,7 +2377,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.figure ? { figure: command.figure } : {}),
           ...detailFieldsOf({ ...command, detailGroup: command.detailGroup ?? undefined }),
         };
-        checkDetail(item.shape, merged, item.id);
+        checkDetail(item.shape, merged, item.id, unitSystemOf(reader.model));
         write(merged);
         const detailChanged = [command.lineStyle, command.closed, command.ccw, command.fill, command.component, command.batt, command.category, command.detailGroup, command.pinned].some((v) => v !== undefined);
         if (detailChanged) authored.push({ elementId: item.id, field: F.detail, value: documentFieldValue(merged, F.detail) ?? "" });

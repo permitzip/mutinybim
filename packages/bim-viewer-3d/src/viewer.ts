@@ -39,7 +39,8 @@ import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-asse
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
-import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
+import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from "./coords";
+import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
@@ -69,13 +70,14 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { walkKeyOf } from "./walk-keys";
-import { NORMAL_REFERENCE_TONE, PICK_HIGHLIGHT_ID, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, toneMaterial, type ReferenceTone } from "./reference-tone";
+import { NORMAL_REFERENCE_TONE, PICK_HIGHLIGHT_ID, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, setReferencePlanFaces, toneMaterial, type ReferenceTone } from "./reference-tone";
 import { NO_INSETS, planFit, type FrameInsets } from "./plan-fit";
 import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, gripsOnScreen, keptByPlanes, type GripOnScreen } from "./crop-box";
 import { CropCaps } from "./crop-caps";
 import { facingRay, SurfacePicker, toSurfaceHit, type SceneSurfaceHit, type SurfaceHit, type SurfaceQuery } from "./surface-pick";
 import { solidRotation } from "./solid-pose";
 import { nativeHiddenByLinked } from "./hover-occlusion";
+import { uniquePlanPicks } from "./overlap-picks";
 
 export type ViewMode = "3d" | "plan";
 
@@ -105,6 +107,8 @@ interface LoadedEntry {
   /** Items of the IFC categories the open view hides. */
   toneHiddenIds: number[];
   readonly categoryIds: Map<string, number[]>;
+  /** Undoes the importer's recentring (the file's own base point), so a new placement can be applied without reloading. */
+  readonly toIfc: THREE.Matrix4;
   /** True when tone paint/category hides were deferred while the reference was hidden. */
   dirtyTone?: boolean;
 }
@@ -131,6 +135,7 @@ export type Pick =
   | { readonly source: "native"; readonly elementId: ElementId; readonly point: THREE.Vector3 }
   | { readonly source: "reference"; readonly referenceId: string; readonly localId: number; readonly point: THREE.Vector3 }
   | { readonly source: "marker"; readonly referenceId: string; readonly markerId: string; readonly point: THREE.Vector3 };
+type NativeHit = Extract<Pick, { source: "native" }> & { readonly distance: number };
 
 /**
  * A symbol for an element a reference's IFC left out (a receptacle has no 3D
@@ -691,6 +696,7 @@ export class ModelViewer3D {
     this.fragments.settings.autoCoordinate = false;
     this.fragments.models.materials.list.onItemSet.add(({ value: material }) => {
       this.referenceMaterialFrames = REFERENCE_MATERIAL_WATCH_FRAMES;
+      if (this.mode === "plan") setReferencePlanFaces(material, true);
       if (!("isLodMaterial" in material && material.isLodMaterial)) {
         material.polygonOffset = true;
         material.polygonOffsetUnits = 1;
@@ -910,9 +916,7 @@ export class ModelViewer3D {
     // reference sits in its true IFC coordinates, then apply the link placement.
     const [cx = 0, cy = 0, cz = 0] = await model.getCoordinates();
     const toIfc = new THREE.Matrix4().makeTranslation(-cx, -cy, -cz);
-    const placement = spec.ifcPlacement ? new THREE.Matrix4().fromArray(toColumnMajor(ifcPlacementToScene(spec.ifcPlacement))) : new THREE.Matrix4();
-    model.object.applyMatrix4(placement.multiply(toIfc));
-    model.object.updateMatrixWorld(true);
+    placeReference(model.object, spec.ifcPlacement, toIfc);
     this.referenceRoot.add(model.object);
     this.gameWalk?.invalidateColliders();
     this.styleReferences(model.object);
@@ -921,12 +925,15 @@ export class ModelViewer3D {
     // Rooms and annotation are bookkeeping, not geometry anyone wants to look at.
     const hidden = await model.getItemsOfCategories([/^IFCSPACE$/, /^IFCANNOTATION$/, /^IFCOPENINGELEMENT$/]);
     const hiddenIds = Object.values(hidden).flat();
-    if (hiddenIds.length > 0) await model.setVisible(hiddenIds, false);
+    const levels = await storeyItems(model);
+    const info = { id: spec.id, label: spec.label, discipline: spec.discipline, loadMs: 0, levels } satisfies LoadedReference;
+    const entry: LoadedEntry = { model, info, hiddenIds, toneHiddenIds: [], categoryIds: new Map(), dirtyTone: false, toIfc };
+    // A replacement arrives after the view has already isolated its storey or plan.
+    if (this.isolatedLevel !== null || this.mode === "plan") await this.applyReferenceVisibility(entry);
+    else if (hiddenIds.length > 0) await model.setVisible(hiddenIds, false);
     await this.fragments.update(true);
     this.gameWalk?.invalidateColliders();
-    const levels = await storeyItems(model);
-    const info: LoadedReference = { id: spec.id, label: spec.label, discipline: spec.discipline, loadMs: Math.round(performance.now() - t0), levels };
-    const entry: LoadedEntry = { model, info, hiddenIds, toneHiddenIds: [], categoryIds: new Map(), dirtyTone: false };
+    info.loadMs = Math.round(performance.now() - t0);
     this.references.set(spec.id, entry);
     this.referencesBoxCache = null;
     if (this.referenceTones.has(spec.id) || this.sessionHiddenReferences.has(spec.id)) await this.applyReferenceTone(spec.id, entry);
@@ -952,6 +959,24 @@ export class ModelViewer3D {
 
   hasReference(id: string): boolean {
     return this.references.has(id);
+  }
+
+  /**
+   * Move a loaded reference to a new link placement without loading its file
+   * again (the person moved it with Adjust position). Its tone, hidden state,
+   * level isolation and selection stay; boxes, picking, clipping and streaming
+   * read the new placement from here on. False when it isn't loaded.
+   */
+  async setReferencePlacement(id: string, ifcPlacement: Mat4Rows | undefined): Promise<boolean> {
+    const entry = this.references.get(id);
+    if (!entry) return false;
+    placeReference(entry.model.object, ifcPlacement, entry.toIfc);
+    this.referencesBoxCache = null;
+    this.gameWalk?.invalidateColliders();
+    await this.fragments.update(true);
+    this.invalidateShadows();
+    await this.refreshOrbitFallback();
+    return true;
   }
 
   setReferenceVisible(id: string, visible: boolean) {
@@ -1076,9 +1101,10 @@ export class ModelViewer3D {
     if (specs.length === 0) return;
     const group = new THREE.Group();
     group.visible = this.references.get(referenceId)?.model.object.visible ?? true;
-    const { normal } = this.markerMaterial();
+    const { normal, selected } = this.markerMaterial();
+    const pick = this.selected;
     const items = specs.map((spec) => {
-      const sprite = new THREE.Sprite(normal);
+      const sprite = new THREE.Sprite(pick?.source === "marker" && pick.referenceId === referenceId && pick.markerId === spec.id ? selected : normal);
       sprite.scale.set(MARKER_SCREEN_SIZE, MARKER_SCREEN_SIZE, 1);
       sprite.userData.markerId = spec.id;
       sprite.userData.referenceId = referenceId;
@@ -2573,6 +2599,8 @@ export class ModelViewer3D {
     const enabled = this.controls.enabled;
     this.controls.dispose();
     this.mode = mode;
+    // Include cached materials on tiles currently outside the camera frustum.
+    for (const material of this.fragments.models.materials.list.values()) setReferencePlanFaces(material, mode === "plan");
     // Switching between whole-model views can reuse every authored draw.
     this.sync3dLayerVisibility();
     if (mode === "plan") {
@@ -4224,11 +4252,24 @@ export class ModelViewer3D {
     return nativeHiddenByLinked(front, native.distance, (id) => this.referenceToneOf(id)) ? null : native;
   }
 
-  /** `accept` skips hits it rejects (a live preview's own pieces, for example) and looks behind them. */
-  private pickNativeExact(clientX: number, clientY: number, accept?: (elementId: string) => boolean): { readonly solid: (Pick & { source: "native"; distance: number }) | null; readonly seeThrough: (Pick & { source: "native"; distance: number }) | null } | null {
+  /**
+   * Other exact, visible native hits under this plan point. Asked by Tab or by
+   * a click confirming a cycle, never on an ordinary pointer move. Reuses
+   * the native scene's ray intersection and linked-surface occlusion.
+   */
+  pickPlanOverlaps(clientX: number, clientY: number, accept: (id: string) => boolean): readonly NativeHit[] {
+    if (this.mode !== "plan") return [];
+    const front = this.references.size === 0 ? null : this.surfacePicker.pick(this.surfaceQuery(clientX, clientY));
+    const picks = [];
+    for (const hit of this.nativeHits(clientX, clientY, accept)) {
+      if (!hit.seeThrough && !nativeHiddenByLinked(front, hit.pick.distance, (id) => this.referenceToneOf(id))) picks.push(hit.pick);
+    }
+    return uniquePlanPicks(picks);
+  }
+
+  private *nativeHits(clientX: number, clientY: number, accept?: (elementId: string) => boolean): Iterable<{ readonly pick: NativeHit; readonly seeThrough: boolean }> {
     this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera());
     const planes = this.renderer.clippingPlanes;
-    const hits: { readonly pick: Pick & { source: "native"; distance: number }; readonly seeThrough: boolean }[] = [];
     const previewPartId = this.positionPreview?.part.id ?? null;
     for (const h of this.raycaster.intersectObjects(this.nativePickRoots, true)) {
       if (!keptByPlanes(planes, h.point)) continue;
@@ -4239,10 +4280,18 @@ export class ModelViewer3D {
       // replacement's own ray hits are valid for that id until the preview clears.
       if (id === previewPartId && h.object.userData.positionPreview !== true) continue;
       const seeThrough = this.isSeeThroughPick(id);
-      hits.push({ pick: { source: "native", elementId: asElementId(id), point: h.point, distance: h.distance }, seeThrough });
-      if (!seeThrough) break;
+      yield { pick: { source: "native", elementId: asElementId(id), point: h.point, distance: h.distance }, seeThrough };
     }
-    return hits.length === 0 ? null : choosePickHits(hits);
+  }
+
+  /** `accept` skips hits it rejects (a live preview's own pieces, for example) and looks behind them. */
+  private pickNativeExact(clientX: number, clientY: number, accept?: (elementId: string) => boolean): { readonly solid: NativeHit | null; readonly seeThrough: NativeHit | null } | null {
+    let seeThrough: NativeHit | null = null;
+    for (const hit of this.nativeHits(clientX, clientY, accept)) {
+      if (!hit.seeThrough) return { solid: hit.pick, seeThrough };
+      seeThrough ??= hit.pick;
+    }
+    return seeThrough !== null ? { solid: null, seeThrough } : null;
   }
 
   async pick(clientX: number, clientY: number): Promise<Pick | null> {
@@ -4449,6 +4498,12 @@ export class ModelViewer3D {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -elevationMm * MM);
     const point = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
     return point ? sceneToKernel(point) : null;
+  }
+
+  /** A file owns both its fragment ids and its device marker ids. */
+  get selectedReferenceId(): string | null {
+    const pick = this.selected;
+    return pick && pick.source !== "native" ? pick.referenceId : null;
   }
 
   async select(pick: Pick | null) {

@@ -35,7 +35,8 @@ function run(model: ModelState, commands: readonly Command[]): ModelState {
   return cur;
 }
 
-class DetailBuilder {
+/** Builds one drafted detail's commands (lines, regions, components, break lines, dimensions, notes). */
+export class DetailBuilder {
   private seq = 0;
   readonly commands: Command[] = [];
   constructor(
@@ -127,7 +128,7 @@ class DetailBuilder {
   component(
     symbolId: string,
     at: Vec2,
-    opts: { widthIn: number; heightIn: number; rotationDeg?: number; mirror?: boolean },
+    opts: { widthIn?: number; heightIn?: number; rotationDeg?: number; mirror?: boolean; options?: Readonly<Record<string, string | number | boolean>> },
   ): void {
     this.commands.push({
       type: "add_drawing_item",
@@ -137,10 +138,11 @@ class DetailBuilder {
       points: [at],
       component: {
         symbolId,
-        widthMm: opts.widthIn * IN,
-        heightMm: opts.heightIn * IN,
+        ...(opts.widthIn !== undefined ? { widthMm: opts.widthIn * IN } : {}),
+        ...(opts.heightIn !== undefined ? { heightMm: opts.heightIn * IN } : {}),
         ...(opts.rotationDeg !== undefined ? { rotationDeg: opts.rotationDeg } : {}),
         ...(opts.mirror ? { mirror: true } : {}),
+        ...(opts.options ? { options: opts.options } : {}),
       },
     });
   }
@@ -284,7 +286,7 @@ class DetailBuilder {
 
 /**
  * Appends Sheet M-501 (Mechanical Details) with two CAD-standard 2D drafting details
- * tailored to the Showcase building's RTU-1 (Carrier 50FC-A06) and restroom exhaust
+ * tailored to the Showcase building's RTU-1 (Carrier 48FCDA06) and restroom exhaust
  * assembly: lineweight hierarchy, hatched assemblies, detail components, break lines
  * with cut masks, real CAD dimensions, and opaque-masked aligned callout stacks.
  */
@@ -319,14 +321,14 @@ export function appendShowcaseDetails(model: ModelState): ModelState {
   rtu.component("mechanical.roof_curb_rail", pt(-2, 1.5), { widthIn: 8, heightIn: 14 });
   rtu.component("mechanical.roof_curb_rail", pt(58, 1.5), { widthIn: 8, heightIn: 14, mirror: true });
 
-  // Carrier 50FC-A06 RTU-1 cabinet + condenser discharge shroud + OA intake hood
+  // Carrier 48FCDA06 RTU-1 cabinet + condenser discharge shroud + OA intake hood
   rtu.regionRect(0, 15.5, 64, 34, { hatch: "solid", tone: "screened", boundary: false });
   rtu.rect(0, 15.5, 64, 34, "wide");
   rtu.line(pt(24, 15.5), pt(24, 49.5), "thin");
   rtu.line(pt(48, 15.5), pt(48, 49.5), "thin");
   rtu.rect(8, 49.5, 22, 4, "medium");
   rtu.chain([pt(64, 39.5), pt(74, 31.5), pt(74, 23.5), pt(64, 23.5)], "medium");
-  rtu.note(pt(8, 37.5), 2.9, "CARRIER 50FC-A06 PACKAGED RTU\nRTU-1 (5-TON, 480V/3PH)\nEAST PARAPET ROOF DECK", {
+  rtu.note(pt(8, 37.5), 2.9, "CARRIER 48FCDA06 PACKAGED RTU\nRTU-1 (5-TON, 480V/3PH)\nEAST PARAPET ROOF DECK", {
     align: "center",
     bold: true,
     textHeightIn: 0.1,

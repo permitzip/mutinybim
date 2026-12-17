@@ -173,10 +173,22 @@ export const plumbingCodeRulesSchema = z
         spacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
         /** Cumulative horizontal change of direction before a cleanout is required (deg; IPC 708.1.4 default 45°, UPC 707.4 135°). */
         maxDirectionChangeDeg: z.number().finite().positive().max(360).optional(),
-        /** Require a cleanout at the base of each drainage stack (IPC 708.1.5, default true). */
+        /** One cleanout serves every change of direction within this developed length after it (ft; IPC 708.1.4 default 40). */
+        directionChangeRunFt: z.number().finite().nonnegative().max(1000).optional(),
+        /**
+         * Require a cleanout at the base of each drainage stack. Default by the code edition in `codeBasis`:
+         * on for IPC 2015 and earlier (708.3.4), off for IPC 2018 and later and the codes built on them (VPC 2021).
+         */
         requireAtStackBase: z.boolean().optional(),
-        /** Require a cleanout near the building drain exit / sewer connection (IPC 708.1.2, default true). */
+        /** Require a cleanout at the upper terminal of each horizontal drain. Default by `codeBasis`: on for the UPC (707.4), off for the IPC. */
+        requireAtUpperEnd: z.boolean().optional(),
+        /** Require a cleanout near the junction of the building drain and the building sewer (IPC 708.1.3, default true). */
         requireAtBuildingExit: z.boolean().optional(),
+        /**
+         * Count cleanout equivalents (IPC 708.1.6): a water closet (integral trap) and a removable P-trap, for drain piping
+         * up to one size larger than the trap (708.1.5 Exception 1). Never at the building drain/sewer junction (708.1.3). Default true.
+         */
+        creditEquivalents: z.boolean().optional(),
         /** Distance (ft) within which an existing cleanout satisfies a required spot (default 3 ft). */
         existingClearanceFt: z.number().finite().positive().max(50).optional(),
       })
@@ -207,6 +219,8 @@ export const plumbingCodeRulesSchema = z
         trapToVentMaxFtByTrapIn: trapLengthTableSchema.optional(),
         /** Trap to vent (IPC 909.2): the most a fixture drain may fall between trap weir and vent, in fixture drain diameters (default 1). */
         trapArmMaxFallDiameters: z.number().finite().positive().max(100).optional(),
+        /** Back-to-back water closets on a double sanitary tee pattern (IPC 706.3 exception, 2018 and 2021): the least horizontal developed length (in.) from each closet outlet to the fitting that lets them share one (default 18). 0: no such exception, as where the adopted code has none. */
+        backToBackWcMinIn: z.number().finite().min(0).max(240).optional(),
         /** Fixture outlet to trap weir (IPC 1002.1): the most vertical drop (in.) read as the fixture's tailpiece ahead of its trap (default 24). */
         fixtureOutletToTrapMaxIn: z.number().finite().min(0).max(240).optional(),
         /** Horizontal wet vent (IPC 912.2.1): the most wet-vented fixture drains upstream of the dry-vented fixture drain connection (default 1). */
@@ -261,8 +275,11 @@ export interface ResolvedPlumbingCodeRules {
     readonly maxSpacingSmallDrainFt: number;
     readonly spacingBySize: readonly CleanoutSpacingBand[];
     readonly maxDirectionChangeDeg: number;
+    readonly directionChangeRunFt: number;
     readonly requireAtStackBase: boolean;
+    readonly requireAtUpperEnd: boolean;
     readonly requireAtBuildingExit: boolean;
+    readonly creditEquivalents: boolean;
     readonly existingClearanceFt: number;
   };
   readonly venting: {
@@ -277,6 +294,7 @@ export interface ResolvedPlumbingCodeRules {
     readonly stackVentMaxDfu: number | null;
     readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
     readonly trapArmMaxFallDiameters: number;
+    readonly backToBackWcMinIn: number;
     readonly fixtureOutletToTrapMaxIn: number;
     readonly wetVentMaxUpstreamFixtures: number;
     readonly dryVentMinRiseAboveFloodRimIn: number;
@@ -310,8 +328,11 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
       { maxNominalIn: 1000, spacingFt: 100 },
     ],
     maxDirectionChangeDeg: 45,
-    requireAtStackBase: true,
+    directionChangeRunFt: 40,
+    requireAtStackBase: false,
+    requireAtUpperEnd: false,
     requireAtBuildingExit: true,
+    creditEquivalents: true,
     existingClearanceFt: 3,
   },
   venting: {
@@ -327,6 +348,8 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
     // IPC Table 909.1 (the same rows as `ipcTables.TABLE_909_1` in bim-calc; a test holds the two together).
     trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
     trapArmMaxFallDiameters: 1,
+    // IPC 706.3 exception (2018, 2021).
+    backToBackWcMinIn: 18,
     fixtureOutletToTrapMaxIn: 24,
     wetVentMaxUpstreamFixtures: 1,
     dryVentMinRiseAboveFloodRimIn: 6,
@@ -391,6 +414,21 @@ export const plumbingSettingsEntrySchema = z
   .strict();
 export type PlumbingSettingsEntry = z.infer<typeof plumbingSettingsEntrySchema>;
 
+/**
+ * The cleanout spots a code edition requires beyond spacing, changes of direction and the building
+ * drain junction, read from the project's code basis label:
+ *  - the base of each stack: IPC 2015 and earlier (708.3.4), and the state codes built on them; IPC 2018 dropped it,
+ *  - the upper terminal of each horizontal drain: the UPC (707.4).
+ * The VPC 2021 is built on the IPC 2021, so it asks for neither. A project sets either rule outright with
+ * `codeRules.cleanouts.requireAtStackBase` / `requireAtUpperEnd`.
+ */
+export function cleanoutEditionDefaults(codeBasis: string): { readonly requireAtStackBase: boolean; readonly requireAtUpperEnd: boolean; readonly stackBaseCite: string } {
+  const upc = /\bUPC\b|uniform plumbing/i.test(codeBasis);
+  const year = Number(/\b(19|20)\d{2}\b/.exec(codeBasis)?.[0] ?? NaN);
+  const stackBase = !upc && Number.isFinite(year) && year <= 2015;
+  return { requireAtStackBase: stackBase, requireAtUpperEnd: upc, stackBaseCite: upc ? "UPC 707" : "IPC 2015 708.3.4" };
+}
+
 /** Resolve effective plumbing code rules by merging `plumbing_settings` overrides over IPC 2021 / ASPE defaults. */
 export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry | null | undefined): ResolvedPlumbingCodeRules {
   const cr = entry?.codeRules;
@@ -411,16 +449,20 @@ export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry |
         ]
       : DEFAULT_PLUMBING_CODE_RULES.cleanouts.spacingBySize);
 
+  const codeBasis = cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis;
   return {
-    codeBasis: cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis,
+    codeBasis,
     configured,
     cleanouts: {
       maxSpacingFt,
       maxSpacingSmallDrainFt,
       spacingBySize,
       maxDirectionChangeDeg: cr?.cleanouts?.maxDirectionChangeDeg ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxDirectionChangeDeg,
-      requireAtStackBase: cr?.cleanouts?.requireAtStackBase ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.requireAtStackBase,
+      directionChangeRunFt: cr?.cleanouts?.directionChangeRunFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.directionChangeRunFt,
+      requireAtStackBase: cr?.cleanouts?.requireAtStackBase ?? cleanoutEditionDefaults(codeBasis).requireAtStackBase,
+      requireAtUpperEnd: cr?.cleanouts?.requireAtUpperEnd ?? cleanoutEditionDefaults(codeBasis).requireAtUpperEnd,
       requireAtBuildingExit: cr?.cleanouts?.requireAtBuildingExit ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.requireAtBuildingExit,
+      creditEquivalents: cr?.cleanouts?.creditEquivalents ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.creditEquivalents,
       existingClearanceFt: cr?.cleanouts?.existingClearanceFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.existingClearanceFt,
     },
     venting: {
@@ -439,6 +481,7 @@ export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry |
       // A project's table replaces the built-in one whole: a jurisdiction that drops a row must not get the IPC row back.
       trapToVentMaxFtByTrapIn: cr?.venting?.trapToVentMaxFtByTrapIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.trapToVentMaxFtByTrapIn,
       trapArmMaxFallDiameters: cr?.venting?.trapArmMaxFallDiameters ?? DEFAULT_PLUMBING_CODE_RULES.venting.trapArmMaxFallDiameters,
+      backToBackWcMinIn: cr?.venting?.backToBackWcMinIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.backToBackWcMinIn,
       fixtureOutletToTrapMaxIn: cr?.venting?.fixtureOutletToTrapMaxIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.fixtureOutletToTrapMaxIn,
       wetVentMaxUpstreamFixtures: cr?.venting?.wetVentMaxUpstreamFixtures ?? DEFAULT_PLUMBING_CODE_RULES.venting.wetVentMaxUpstreamFixtures,
       dryVentMinRiseAboveFloodRimIn: cr?.venting?.dryVentMinRiseAboveFloodRimIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.dryVentMinRiseAboveFloodRimIn,

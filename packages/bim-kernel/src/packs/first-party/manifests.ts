@@ -26,7 +26,7 @@ export const FIRE_PROTECTION_MANIFEST: PackManifest = { id: "fire_protection", n
 export const ARCHITECTURE_MANIFEST: PackManifest = { id: "architecture", name: "Architecture", version: "1.0.0", kernel: KERNEL_RANGE, firstParty: true, description: "Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and stairs with their types; clean corners, openings cut in their hosts, rooms bounded by walls, and the building in IFC." };
 
 /** Round 14: Structural, always installed (it was a Preview add-on a model switched on). Id and version unchanged, so its classes, rows and stored switches keep theirs. */
-export const STRUCTURAL_MANIFEST: PackManifest = { id: "struct", name: "Structural", version: "0.1.0", kernel: KERNEL_RANGE, firstParty: true, description: "Steel beams, columns and pad footings, a wide-flange catalogue, live load by use, tributary areas and the gravity load path to the footings. One service-level load case." };
+export const STRUCTURAL_MANIFEST: PackManifest = { id: "struct", name: "Structural", version: "0.1.0", kernel: KERNEL_RANGE, firstParty: true, description: "Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case." };
 
 /** Civil, always installed alongside the other first-party trades. Id and version unchanged, so its classes, rows and stored switches keep theirs. */
 export const CIVIL_MANIFEST: PackManifest = { id: "civil", name: "Civil", version: "0.1.0", kernel: KERNEL_RANGE, firstParty: true, description: "Storm catchments, inlets, manholes, outfalls and alignments; rational-method runoff on a gravity network; existing and proposed TIN surfaces from LandXML with prismoidal cut and fill." };
@@ -77,7 +77,7 @@ const STORED_OWNERS: Readonly<Record<StoredNameKind, ReadonlyMap<string, FirstPa
   /** Built-in pipe materials whose products (sizes, joints) a first-party add-on supplies. */
   pipe_material: new Map(["copper", "pex", "cpvc", "cast_iron", "pvc", "abs", "steel", "black_steel", "galvanized", "pp_r", "csst", "pe"].map((m) => [m, P])),
   /** Stored catalog record types (`CATALOG_ENTRY_POINT`) a first-party add-on registers (round 12, E12). */
-  catalog: new Map([["feeder_type", E], ["circuit_template", E], ["photometric_profile", E], ["pipe_type", P], ["plumbing_settings", P]]),
+  catalog: new Map([["feeder_type", E], ["circuit_template", E], ["photometric_profile", E], ["demand_profile", E], ["pipe_type", P], ["plumbing_settings", P]]),
   /** Stored fitting family ids by their first word (`pipe.…`): the kernel draws no pipe family of its own (round 12). */
   fitting_family: new Map([["pipe", P]]),
 };

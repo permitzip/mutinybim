@@ -18,15 +18,16 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.edit`](#ctxedit): One kernel command, applied at once to the script's working copy (later steps see it).
 - [`ctx.label`](#ctxlabel): What the edits do, in words, for the Approve card ("Receptacles every 12 ft, Level 2").
 - [`ctx.reviewActions`](#ctxreviewactions): Require an exact model action review.
+- [`ctx.partTravelContact`](#ctxparttravelcontact): Check one rigid slide or hinge swing from the current driver to the requested target.
 - [`ctx.report`](#ctxreport): Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview.
 - [`ctx.render`](#ctxrender): Queues a sheet or view PNG image (up to 6 per run) to be rasterized by the host and attached directly to bim_run_script's response so a vision-capable agent can inspect rendered sheets and human markups.
 - [`ctx.export`](#ctxexport): Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format).
 - [`ctx.parts.define`](#ctxpartsdefine): Part scripts only (kind: "part"): one part type (one size of the part) saved under its type id.
-- [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams.
+- [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19).
 - [`ctx.calc`](#ctxcalc): Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't.
 - [`ctx.editSteps`](#ctxeditsteps): Sends a plan's edit as an add-on read or proposer returned it (one edit, or a batch such as a room template's circuits or a rebalance's moves), step by step.
 - [`ctx.reads`](#ctxreads): The computed reads the model's add-ons offer, by id: panel loads (`electrical.loads`), the electrical check (`electrical.check`), feeder sizing (`electrical.feeder_proposal`), rebalance and room-template plans, the electrical and plumbing catalogues, duct size advice (`mechanical.duct_size`). `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal` resolve NEC demand rules in unified code-of-record order: explicit `nec_edition` -> model's active `code_of_record.electrical` determination -> model's active `jurisdiction` adoption -> connected-load-only fallback (`electrical.feeder_proposal` requires an NEC edition from one of the first three sources).
-- [`ctx.read`](#ctxread): Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>).
+- [`ctx.read`](#ctxread): Runs an add-on read on the script's current model.
 - [`ctx.proposers`](#ctxproposers): The proposers the model's add-ons offer: devices placed by a code's spacing or coverage (electrical.receptacles, plumbing.cleanouts…), each with what it places on.
 - [`ctx.propose`](#ctxpropose): Runs a proposer on rooms: ghost placements, each with the requirement it meets and the code clause, and a summary that says whether the rooms pass.
 - [`ctx.acceptGhosts`](#ctxacceptghosts): Places the ghosts kept (all, or a filtered list) as one edit on their level, each type pinned from the starter library when the model lacks it.
@@ -364,6 +365,32 @@ export default defineScript({
 
 </details>
 
+## ctx.partTravelContact
+
+Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked.
+
+```ts
+partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string} | {kind: "not-checked"; reason: string}
+```
+
+Topics: door, swing, hinge, slide, travel, first contact
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Door swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
+</details>
+
 ## ctx.report
 
 Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview. Plain data only (numbers, text, lists, objects); at most 50 reports and 16 KB a run. A script that only reports and makes no edits still runs (nothing to apply), and a run that stops says what it reported so far. Use it instead of throwing an error to see a value.
@@ -474,7 +501,7 @@ export default defineScript({
 
 ## ctx.calcs
 
-The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams. Each has an id, a title and whether it reads the model.
+The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19). Each has an id, a title and whether it reads the model.
 
 ```ts
 calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean }[]
@@ -554,7 +581,7 @@ export default defineScript({
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(14), y: units.ft(14) }], thickness: units.in(4), height: units.ft(9) });
     const bedroom = building.room(ctx, { level: "L1", number: "101", name: "Bedroom", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }, { x: units.ft(14), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }] });
     const living = building.room(ctx, { level: "L1", number: "102", name: "Living room", outline: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(14), y: units.ft(14) }] });
-    equipment.place(ctx, { level: "L1", type: "builtin:panelboard-125-208-1ph@1", at: { x: units.ft(1), y: units.ft(13) }, mark: "LP-1" });
+    equipment.place(ctx, { level: "L1", type: "builtin:panelboard-125-208-1ph@2", at: { x: units.ft(1), y: units.ft(13) }, mark: "LP-1" });
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });
     ctx.acceptGhosts(proposal.ghosts, proposal.summary);
     ctx.edit({ type: "save_catalog_entry", entry: { type: "circuit_template", name: "Dwelling unit", description: "Bedroom and living room receptacles", rules: [{ room: "bedroom", devices: "receptacles" }, { room: "living", devices: "receptacles" }] } });
@@ -596,13 +623,13 @@ export default defineScript({
 
 ## ctx.read
 
-Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>). For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's active `code_of_record.electrical` (or `jurisdiction` adoption, else connected-load-only fallback); passing an explicit `nec_edition` that differs from the model's recorded code appends a concise override note. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.
+Runs an add-on read on the script's current model. A refusal stops the script with the add-on's reason. Send a plan's command with ctx.editSteps to keep it. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to use `code_of_record.electrical`, then `jurisdiction` adoption, else connected load only. An explicit edition differing from the model adds an override note. For incomplete loads use `electrical.load_inventory` with `{ panel }` for recorded VA and missing evidence only. `electrical.check` takes an optional `panel` (mark, panel name or id): that panel and everything it feeds, with `scope: { panel, nodes }` in the answer; loads on no circuit belong to no panel and are left out. Without `panel` it checks the whole model. Never size from a subtotal. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_optional` method (220.82, one dwelling) requires positive floor area and remains unverified pending licensed review. Pass the answer's `rules.id` as `rules` to documents.formSchedule. Showcase E-204 compares `ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })` with `occupancy: "hospital"`. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous) with an engineer. They can differ on the optional profile. See `loadBasis.notes`. For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile for rules and load classes and electrical.setDemandProfile for panel facts and served area. Copy `bim_script_reference({ example: "demand-profile" })`. `ctx.read("electrical.conduit_fill", { segmentId })` checks modeled EMT fill with recorded NEC and assigned individual conductors. It identifies missing evidence and requires licensed review.
 
 ```ts
 read<T = unknown>(id: string, input?: unknown): T
 ```
 
-Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition
+Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition, check one panel, check panel and downstream, occupancy, dwelling, hospital lighting, E-204, HP-1, demand method, dwelling_optional, demand factors, demand profile, profile, facts, 220.82, load calculation, conduit fill, raceway fill, installed conduit, electrical.conduit_fill, conductor area, shared raceway, NEC Chapter 9, EMT fill
 
 <details><summary>Example script</summary>
 
@@ -904,13 +931,13 @@ export default defineScript({
 
 ## ctx.decisions.query
 
-Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). A subject outside the script's `reads`, or a `key` across the whole model, needs `"determination"` in `reads.kinds` (the call stops and says so).
+Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries; omits `privateNote` by default unless host authorized `includePrivateNotes: true`). Each item has its `key` at the top level; a determination also has its decided `value` (with `unit` and `edition` when recorded), so a script can confirm the code of record: `ctx.decisions.query({ subjectId: "model", key: "code_of_record.electrical" })[0]?.value` ("NEC 2023"). `ctx.model.ofKind("determination")` returns the stored records, whose key and value sit under `record.determination`. A subject outside the script's `reads`, or a `key` across the whole model, needs `"determination"` in `reads.kinds` (the call stops and says so).
 
 ```ts
 decisions.query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[]
 ```
 
-Topics: query decisions, provenance, determinations, rules
+Topics: query decisions, provenance, determinations, rules, code of record, code_of_record.electrical, determination key, determination value, confirm code edition
 
 <details><summary>Example script</summary>
 
@@ -918,9 +945,11 @@ Topics: query decisions, provenance, determinations, rules
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["determination"] },
   parameters: {},
   run(ctx) {
+    const code = ctx.decisions.query({ subjectId: "model", key: "code_of_record.electrical" })[0];
+    ctx.report("Electrical code of record", code ? { key: code.key, value: code.value, edition: code.edition } : "none recorded");
     ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));
   },
 });

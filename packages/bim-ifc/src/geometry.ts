@@ -271,19 +271,43 @@ export class GeometryWriter {
   }
 
   /**
-   * A plan outline pushed up from `z` by `depth`, less any `holes` cut through it.
-   * Null for fewer than three points or no depth; a hole with fewer than three points is left out.
+   * A plan outline pushed vertically by depth, less any holes. The base
+   * plane passes through z at the tilt origin. Translate the perimeter and
+   * every opening into the same face frame before extruding the profile.
    */
-  prism(outline: readonly Vec2[], z: number, depth: number, holes: readonly (readonly Vec2[])[] = []): StepRef | null {
+  prism(outline: readonly Vec2[], z: number, depth: number, holes: readonly (readonly Vec2[])[] = [], tilt?: Tilt): StepRef | null {
     const ring = this.ring(outline);
-    if (!ring || !(depth > EPS)) return null;
-    const curve = this.closedPolyline(ring);
-    const voids = holes.flatMap((h) => {
-      const inner = this.ring(h);
-      return inner ? [this.closedPolyline(inner)] : [];
+    const first = ring?.[0];
+    if (!ring || !first || !(depth > EPS)) return null;
+    const solid = this.uprightPrism(ring, first, tiltedZ(z, tilt, first), depth, tilt?.rise ?? { x: 0, y: 0 }, holes);
+    return solid ? this.shape(solid) : null;
+  }
+
+  private uprightPrism(ring: readonly Vec2[], first: Vec2, base: number, depth: number, rise: Vec2, holes: readonly (readonly Vec2[])[] = []): StepRef | null {
+    const profile = (inFace: (point: Vec2) => Vec2) => {
+      const curve = this.closedPolyline(ring.map(inFace));
+      const voids = holes.flatMap((hole) => {
+        const inner = this.ring(hole);
+        return inner ? [this.closedPolyline(inner.map(inFace))] : [];
+      });
+      return voids.length > 0
+        ? this.g.add("IFCARBITRARYPROFILEDEFWITHVOIDS", [en("AREA"), $, curve, list(voids)])
+        : this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, curve]);
+    };
+    if (Math.abs(rise.x) <= EPS && Math.abs(rise.y) <= EPS) {
+      return this.extrude(profile((p) => p), this.axis({ x: 0, y: 0, z: base }), depth);
+    }
+    // The sloped face's frame at its first corner, with z normal to the plane.
+    const z = unit({ x: -rise.x, y: -rise.y, z: 1 });
+    const x = unit({ x: 1, y: 0, z: rise.x });
+    if (!z || !x) return null;
+    const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
+    const section = profile((p) => {
+      const d = { x: p.x - first.x, y: p.y - first.y, z: rise.x * (p.x - first.x) + rise.y * (p.y - first.y) };
+      return { x: d.x * x.x + d.y * x.y + d.z * x.z, y: d.x * y.x + d.y * y.y + d.z * y.z };
     });
-    const profile = voids.length > 0 ? this.g.add("IFCARBITRARYPROFILEDEFWITHVOIDS", [en("AREA"), $, curve, list(voids)]) : this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, curve]);
-    return this.shape(this.extrude(profile, this.axis({ x: 0, y: 0, z }), depth));
+    // World vertical expressed in the face frame keeps the sides plumb.
+    return this.extrude(section, this.axis({ x: first.x, y: first.y, z: base }, z, x), depth, { x: x.z, y: y.z, z: z.z });
   }
 
   /**
@@ -312,22 +336,8 @@ export class GeometryWriter {
       const base = tiltedZ(b.z0, b.tilt0, first);
       const depth = tiltedZ(b.z1, b.tilt1, first) - base;
       if (!(depth > EPS)) continue;
-      if (Math.abs(rise.x) <= EPS && Math.abs(rise.y) <= EPS) {
-        solids.push(this.extrude(this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(ring)]), this.axis({ x: 0, y: 0, z: base }), depth));
-        continue;
-      }
-      // The sloped face's own frame, at its first corner: z square to the slope, x up the slope over plan x.
-      const z = unit({ x: -rise.x, y: -rise.y, z: 1 });
-      const x = unit({ x: 1, y: 0, z: rise.x });
-      if (!z || !x) continue;
-      const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
-      const inFace = ring.map((p) => {
-        const d = { x: p.x - first.x, y: p.y - first.y, z: rise.x * (p.x - first.x) + rise.y * (p.y - first.y) };
-        return { x: d.x * x.x + d.y * x.y + d.z * x.z, y: d.x * y.x + d.y * y.y + d.z * y.z };
-      });
-      const profile = this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(inFace)]);
-      // Straight up, said in the face's frame.
-      solids.push(this.extrude(profile, this.axis({ x: first.x, y: first.y, z: base }, z, x), depth, { x: x.z, y: y.z, z: z.z }));
+      const solid = this.uprightPrism(ring, first, base, depth, rise);
+      if (solid) solids.push(solid);
     }
     return solids.length > 0 ? this.shape(...solids) : null;
   }
@@ -367,6 +377,33 @@ export class GeometryWriter {
       sets.push(this.faceSet(positions, indices, true));
     }
     return sets.length > 0 ? this.tessellated(...sets) : null;
+  }
+
+  /**
+   * A counterclockwise elevation (distance, height) pushed across local y.
+   * One closed shell keeps both sides of each step and lets a reader cut
+   * the host's openings once, through their IfcRelVoidsElement relations.
+   */
+  elevationPrism(outline: readonly Vec2[], thickness: number): StepRef | null {
+    const ring = this.ring(outline);
+    if (!ring || !(thickness > EPS)) return null;
+    const side = (y: number) => ring.map((p) => this.point({ x: p.x, y, z: p.y }));
+    const front = side(-thickness / 2);
+    const back = side(thickness / 2);
+    const face = (loop: readonly StepRef[]) => {
+      const poly = this.g.add("IFCPOLYLOOP", [list(loop)]);
+      const bound = this.g.add("IFCFACEOUTERBOUND", [poly, bool(true)]);
+      return this.g.add("IFCFACE", [list([bound])]);
+    };
+    const faces = [face(front), face([...back].reverse())];
+    for (let i = 0; i < ring.length; i++) {
+      const next = (i + 1) % ring.length;
+      faces.push(face([front[i]!, back[i]!, back[next]!, front[next]!]));
+    }
+    const shell = this.g.add("IFCCLOSEDSHELL", [list(faces)]);
+    const solid = this.g.add("IFCFACETEDBREP", [shell]);
+    const rep = this.g.add("IFCSHAPEREPRESENTATION", [this.body, str("Body"), str("Brep"), list([solid])]);
+    return this.g.add("IFCPRODUCTDEFINITIONSHAPE", [$, $, list([rep])]);
   }
 
   /** A wall-like slab of plan length `length` along local x, `thickness` across, `height` up. */
@@ -427,6 +464,17 @@ export class GeometryWriter {
   sweep(start: Vec3, end: Vec3, section: Section, across?: Vec3): StepRef | null {
     const solid = this.sweptSolid(start, end, section, across);
     return solid ? this.shape(solid) : null;
+  }
+
+  /** A plumb rectangular end swept obliquely along the beam. Its width is horizontal and its height stays vertical. */
+  plumbSweep(start: Vec3, end: Vec3, section: { readonly width: number; readonly height: number }): StepRef | null {
+    const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+    const run = Math.hypot(dx, dy);
+    if (!(run > EPS && section.width > EPS && section.height > EPS)) return null;
+    const length = Math.hypot(run, dz);
+    // Profile x points left, y up and z along the plan axis. Only the extrusion direction slopes.
+    const frame = this.axis(start, { x: dx / run, y: dy / run, z: 0 }, { x: -dy / run, y: dx / run, z: 0 });
+    return this.shape(this.extrude(this.rectangle(section.width, section.height), frame, length, { x: 0, y: dz / length, z: run / length }));
   }
 
   /** One open rectangular section extruded along a level path, with no top lid. */

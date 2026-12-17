@@ -47,6 +47,22 @@ export function angleBetween(a: RunPoint, b: RunPoint): number {
 
 export const isVertical = (d: RunPoint): boolean => Math.abs(d.x) < 1e-6 && Math.abs(d.y) < 1e-6 && Math.abs(d.z) > 0;
 
+/** Test an unnormalized leg in millimetres. The plan residual allowed for a
+ * plumb piece is independent of the tolerance between mating connectors. */
+export function isPlumbLeg(delta: RunPoint): boolean {
+  return Math.hypot(delta.x, delta.y) < 0.01 && Math.abs(delta.z) >= 0.01;
+}
+
+const PLUMB_PLAN_TOLERANCE = 1e-6;
+
+/** Use the same centreline tolerance when moving a riser in plan or changing a network's elevation. */
+export function isPlumbRiserSegment(seg: Pick<RunSegment, "start" | "end">): boolean {
+  const dx = seg.end.x - seg.start.x;
+  const dy = seg.end.y - seg.start.y;
+  const dz = seg.end.z - seg.start.z;
+  return Math.abs(dz) > PLUMB_PLAN_TOLERANCE && Math.hypot(dx, dy) <= PLUMB_PLAN_TOLERANCE * Math.max(1, Math.abs(dz));
+}
+
 export function segmentAxis(seg: Pick<RunSegment, "start" | "end">): RunPoint {
   return unit3(sub3(seg.end, seg.start));
 }
@@ -134,9 +150,13 @@ export interface PortInfo {
 }
 
 export function segmentPort(seg: RunSegment, port: string): PortInfo | null {
-  if (port === "start") return { position: seg.start, direction: dir3(sub3(seg.start, seg.end)), size: seg.size, link: seg.links.start };
-  if (port === "end") return { position: seg.end, direction: dir3(sub3(seg.end, seg.start)), size: seg.size, link: seg.links.end };
-  return null;
+  if (port !== "start" && port !== "end") return null;
+  const position = seg[port];
+  const delta = sub3(position, port === "start" ? seg.end : seg.start);
+  // Normalize only after classifying the stored piece, or a short plumb leg
+  // can incorrectly acquire a sloping connector from rounding in plan.
+  const direction = isPlumbLeg(delta) ? p3(0, 0, Math.sign(delta.z)) : dir3(delta);
+  return { position, direction, size: seg.size, link: seg.links[port] };
 }
 
 export function fittingPort(f: RunFitting, port: string): RunPort | null {

@@ -144,12 +144,20 @@ a full multi-discipline creative studio and data hall campus (architecture,
 structural steel frame & footings, mechanical RTU/CRAH & flex ductwork,
 480V/208V electrical distribution & photometrics, plumbing/gas risers & site
 utilities, civil grading TINs, thermal envelope, Project Hub determinations &
-deliverables, 50+ Arch D drawing sheets, 3 pre-seeded working copies for visual
-branch comparison, and a seeded Agent Review Queue) against an in-memory model
+deliverables, 50+ Arch D drawing sheets, working copies with revision history,
+and a seeded Agent Review Queue) against an in-memory model
 on the dev server. The first start
 builds the editor (about a minute); later starts reuse that build. Open the
 same address in a second window with `&name=Priya` added to edit together.
 Nothing is saved when you stop the server.
+
+[Open revision history](http://127.0.0.1:3095/m/showcase-demo?view=history)
+to explore the local showcase. Choose **All** and search for `Cooling` to
+compare closed, conflicting and merged alternatives. Search for `Rack power`
+to expand a long run of edits, or `Rack layout` to compare a moved row in 3D.
+The `MEP · Phase 2` branch has landed its electrical changes while mechanical
+work remains open. Use `BIM_DEV_SHOWCASE_HISTORY=0 npm run demo` to start
+with only the three original working copies.
 
 Other focused showcase demos:
 
@@ -394,8 +402,10 @@ open an issue, or send a pull request. Start with
 - Questions, ideas and show-and-tell go in [Discussions](https://github.com/permitzip/mutinybim/discussions). Bug reports and feature requests use the issue forms.
 - Every commit needs a DCO sign-off (`git commit -s`). No other paperwork.
 - Build on the shared kernel, never beside it. Trade logic goes in add-ons.
-- Engineering calculations get the `needs licensed review` label and a review
-  by a licensed professional in that discipline.
+- Engineering calculations get the `needs licensed review` label: an
+  invitation to a courtesy review by a licensed professional in that
+  discipline, not a seal or a sign-off. A maintainer decides when the pull
+  request proceeds.
 
 Please read [Governance](GOVERNANCE.md). Report security problems privately: see
 [SECURITY.md](SECURITY.md).

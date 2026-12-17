@@ -28,6 +28,13 @@ export function bindWorking(ctx: ScriptContext, working: Working): void {
   WORKING.set(ctx, working);
 }
 
+/** Running contexts have a working model. Lightweight kit callers can supply
+ * an edit sink, but an empty options object is never a context. */
+export function mayBeScriptContext(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  return WORKING.has(value as ScriptContext) || ("edit" in value && typeof value.edit === "function");
+}
+
 export class KitContextError extends Error {
   constructor(helper: string) {
     super(`${helper} plans on the running script's model: call it with the ctx your script's run was given.`);
@@ -48,7 +55,7 @@ function runInWorkingScope<T>(w: Working, fn: () => T): T {
   return withPackSet(w.packs, run);
 }
 
-/** Keep the framing rule inside the kit. Only the final numeric crop goes to the render host. */
+/** Keep the framing rule inside the kit. Pass only data to the render host, never the crop callback. */
 export function queueWorkingRender(
   ctx: ScriptContext,
   request: ScriptRenderRequest,

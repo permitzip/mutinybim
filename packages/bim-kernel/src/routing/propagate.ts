@@ -1,7 +1,8 @@
 import { KernelError, type TrackedReader } from "../model";
 import type { BimElement, ElementId, PartInstance } from "../types";
-import { add3, dot3, hostedPoints, len3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
-import { segmentWidthAxis, straightPiece } from "./fittings/geometry";
+import { add3, dot3, len3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { hostedPortsAt } from "./hosted-double";
+import { straightPiece } from "./fittings/geometry";
 import { bentFlex } from "./flex";
 import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { partLabelOf, runLabel } from "./validate";
@@ -155,6 +156,7 @@ export class RunPropagator {
     // A level push can look parallel to a shallow lateral or nearly square to a steeper one.
     // Resolve the slide and change of length before either angular shortcut.
     if (this.refitOntoTakeoff(seg, end, d)) return;
+    if (this.refitLateralLegs(seg, end, d)) return;
     if (parallel(d, axis) && this.carryThroughTransition(seg, end, d)) return;
     if (parallel(d, axis)) {
       // Stretch or shrink: only the entered end moves. Branches keep their place in the building.
@@ -284,10 +286,12 @@ export class RunPropagator {
         );
       }
       const s = Math.round((f.host.s + along) * 1000) / 1000;
-      const at = hostedPoints(host, s, f.host.side, f.host.dir, f.host.face, f.host.t, f.host.dir ? segmentWidthAxis(this.working, host) : undefined, f.host);
+      const at = hostedPortsAt(this.working, host, { ...f.host, s }, f.ports);
       const was = f.ports[0]?.position;
       this.moved.set(f.id, d);
-      this.set({ ...f, host: { ...f.host, s }, position: at.onAxis, ports: f.ports.map((p) => ({ ...p, position: at.branch, direction: at.outward })) });
+      this.set({ ...f, host: { ...f.host, s }, position: at.onAxis, ports: at.ports });
+      // A double fitting: the branch on the other side slides with it.
+      this.followOtherBranches(f, at.ports, port);
       // A level push along a pitched trunk: the takeoff followed the trunk's fall, so its branch takes that change in height too.
       const fall = was && !onAxis ? Math.round((at.branch.z - was.z - d.z) * 1000) / 1000 : 0;
       if (Math.abs(fall) > EPS) {
@@ -366,6 +370,194 @@ export class RunPropagator {
   }
 
   /**
+   * A lateral of more than one leg, at least one of them pitched, pushed level
+   * by `d` at its foot while its far end sits on a takeoff on a trunk that
+   * stays (a stack's foot lateral that runs north off its wye, then east, then
+   * turns up into the moved stack). Each leg keeps its direction and slope:
+   * the legs that run with the move stretch or shrink to take it up (the one
+   * nearest the foot that runs with `d`, or else the first two that run in
+   * different directions), the others move square to themselves, and the
+   * takeoff stays. Only when every leg runs one way does the takeoff slide
+   * along its trunk for the rest. What pushed the foot takes the change in
+   * height. Refuses naming the leg when nothing can take up the move, or when
+   * a leg would shrink shorter than its fittings need. False when this isn't
+   * that case, and the usual rules apply.
+   */
+  private refitLateralLegs(seg: RunSegment, end: string, d: RunPoint): boolean {
+    if (seg.domain !== "pipe" || (end !== "start" && end !== "end") || Math.abs(d.z) > EPS) return false;
+    interface Leg {
+      readonly id: ElementId;
+      readonly foot: "start" | "end";
+      /** From its takeoff end to its foot end, per unit of plan length; null for a plumb leg. */
+      readonly along: RunPoint | null;
+      readonly plan: { readonly x: number; readonly y: number } | null;
+      readonly planLength: number;
+    }
+    const legs: Leg[] = [];
+    const joints: ElementId[] = [];
+    let cur: RunSegment = seg;
+    let foot: "start" | "end" = end;
+    let takeoff: RunFitting | null = null;
+    let takeoffRef: PortRef | null = null;
+    for (let guard = 0; guard < 32 && !takeoff; guard++) {
+      if (cur.domain !== "pipe" || cur.flex || this.moving.has(cur.id) || (cur.id !== seg.id && this.moved.has(cur.id))) return false;
+      // Hosted fittings that join nothing (a cleanout on the lateral) ride along; a branch off a leg is left to the usual rules.
+      for (const bid of cur.branches) {
+        const b = this.current(bid);
+        if (b.kind !== "run_fitting" || !b.host || this.moving.has(b.id) || b.ports.some((p) => p.link)) return false;
+      }
+      const other: "start" | "end" = foot === "start" ? "end" : "start";
+      const v = sub3(cur[foot], cur[other]);
+      const planLength = Math.hypot(v.x, v.y);
+      const length = len3(v);
+      if (length < EPS) return false;
+      if (planLength > EPS && Math.abs(v.z) / length > PITCH_SIN) return false;
+      legs.push({
+        id: cur.id,
+        foot,
+        along: planLength > EPS ? scale3(v, 1 / planLength) : null,
+        plan: planLength > EPS ? { x: v.x / planLength, y: v.y / planLength } : null,
+        planLength,
+      });
+      const far = cur.links[other];
+      if (!far) return false;
+      const next = this.current(far.elementId);
+      if (next.kind === "run_fitting" && next.host) {
+        const trunk = this.current(next.host.segmentId);
+        if (trunk.kind !== "run_segment" || this.moving.has(next.id) || this.moving.has(trunk.id) || this.moved.has(next.id)) return false;
+        takeoff = next;
+        takeoffRef = far;
+        break;
+      }
+      let into: PortRef | undefined = far;
+      if (next.kind === "run_fitting") {
+        if (next.ports.length !== 2 || this.moving.has(next.id) || this.moved.has(next.id)) return false;
+        joints.push(next.id);
+        into = next.ports.find((p) => p.id !== far.port)?.link;
+      } else if (next.kind !== "run_segment") {
+        return false;
+      }
+      const after = into ? this.current(into.elementId) : null;
+      if (!into || after?.kind !== "run_segment" || (into.port !== "start" && into.port !== "end")) return false;
+      cur = after;
+      foot = into.port;
+    }
+    if (!takeoff || !takeoffRef || legs.length < 2 || !legs.some((l) => l.along && Math.abs(l.along.z) > EPS)) return false;
+    if (joints.length !== legs.length - 1) return false;
+
+    const cross = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x * b.y - a.y * b.x;
+    const push = { x: d.x, y: d.y };
+    const size = Math.hypot(push.x, push.y);
+    const sideways = (p: { x: number; y: number }) => Math.abs(cross(p, push)) <= Math.max(1e-6 * size, HALF_STEP_MM);
+    const stretch = new Map<number, number>();
+    let slide: RunPoint = { x: 0, y: 0, z: 0 };
+    const running = legs.map((l, i) => ({ i, plan: l.plan })).filter((l): l is { i: number; plan: { x: number; y: number } } => l.plan !== null);
+    const withMove = running.find((l) => sideways(l.plan));
+    if (withMove) {
+      stretch.set(withMove.i, withMove.plan.x * push.x + withMove.plan.y * push.y);
+    } else {
+      let pair: [(typeof running)[number], (typeof running)[number]] | null = null;
+      for (let a = 0; a < running.length && !pair; a++) {
+        for (let b = a + 1; b < running.length && !pair; b++) {
+          if (Math.abs(cross(running[a]!.plan, running[b]!.plan)) > 1e-6) pair = [running[a]!, running[b]!];
+        }
+      }
+      if (pair) {
+        const [p, q] = pair;
+        const det = cross(p.plan, q.plan);
+        stretch.set(p.i, cross(push, q.plan) / det);
+        stretch.set(q.i, cross(p.plan, push) / det);
+      } else {
+        // Every leg runs one way: the takeoff slides along its trunk for the rest.
+        const first = running[0];
+        const trunk = this.current(takeoff.host!.segmentId) as RunSegment;
+        const t = segmentAxis(trunk);
+        const tPlan = Math.hypot(t.x, t.y);
+        const tp = tPlan > EPS ? { x: t.x / tPlan, y: t.y / tPlan } : null;
+        if (!first || !tp || Math.abs(cross(first.plan, tp)) <= 1e-6) {
+          const leg = this.current(legs[first?.i ?? 0]!.id);
+          throw new KernelError(
+            "unsupported_geometry",
+            `Every leg of the lateral runs the same way as ${this.label(leg)} (${leg.id}), and its ${this.label(takeoff)} can only slide along its trunk, so nothing can take up a move across it. Move the stack along that leg only, or re-route the lateral with a leg that runs the way the stack moves`,
+            [leg.id, takeoff.id],
+          );
+        }
+        const det = cross(first.plan, tp);
+        stretch.set(first.i, cross(push, tp) / det);
+        const mu = cross(first.plan, push) / det;
+        slide = { x: tp.x * mu, y: tp.y * mu, z: 0 };
+      }
+    }
+    const units = unitSystemOf(this.reader.model);
+    for (const [i, lambda] of stretch) {
+      const leg = legs[i]!;
+      const el = this.current(leg.id) as RunSegment;
+      const piece = straightPiece(this.working, el);
+      const scale = leg.along ? len3(leg.along) : 1;
+      const now = (leg.planLength + lambda) * scale;
+      if (now < piece.cutStart + piece.cutEnd + EPS) {
+        throw new KernelError(
+          "unsupported_geometry",
+          `${this.label(el)} (${el.id}) would ${now <= 0 ? "have to shrink past its own length" : `shrink to ${lengthText(now, units)}, shorter than the ${lengthText(piece.cutStart + piece.cutEnd, units)} its fittings need`}. Move the stack less that way, or re-route the lateral`,
+          [el.id],
+        );
+      }
+    }
+
+    // Everything on the lateral is accounted for here: nothing should push back into it.
+    for (const l of legs) this.moved.set(l.id, d);
+    for (const j of joints) this.moved.set(j, d);
+    if (len3(slide) > EPS) {
+      for (const l of legs) {
+        const el = this.current(l.id) as RunSegment;
+        this.set({ ...el, start: round3(add3(el.start, slide)), end: round3(add3(el.end, slide)) });
+      }
+      for (const j of joints) {
+        const f = this.current(j) as RunFitting;
+        this.set({ ...f, position: round3(add3(f.position, slide)), ports: f.ports.map((p) => ({ ...p, position: round3(add3(p.position, slide)) })) });
+      }
+      this.translateInto(takeoffRef, slide);
+    }
+    // From the takeoff back to the foot: each leg's takeoff end moves by what the legs past it did, its foot end by that plus its own change of length.
+    let carried: RunPoint = { x: 0, y: 0, z: 0 };
+    for (let i = legs.length - 1; i >= 0; i--) {
+      const leg = legs[i]!;
+      const el = this.current(leg.id) as RunSegment;
+      const lambda = stretch.get(i) ?? 0;
+      const atFoot = leg.along ? add3(carried, scale3(leg.along, lambda)) : carried;
+      const back: "start" | "end" = leg.foot === "start" ? "end" : "start";
+      this.set({ ...el, [back]: round3(add3(el[back], carried)), [leg.foot]: round3(add3(el[leg.foot], atFoot)) });
+      carried = atFoot;
+      const joint = i > 0 ? joints[i - 1] : undefined;
+      if (joint && len3(carried) > EPS) {
+        const f = this.current(joint) as RunFitting;
+        this.set({ ...f, position: round3(add3(f.position, carried)), ports: f.ports.map((p) => ({ ...p, position: round3(add3(p.position, carried)) })) });
+      }
+    }
+    // A fitting hosted on a leg keeps its distance from the leg's takeoff end, so it stays where it was along the lateral.
+    for (const [i, leg] of legs.entries()) {
+      const el = this.current(leg.id) as RunSegment;
+      const grew = leg.foot === "start" && leg.along ? (stretch.get(i) ?? 0) * len3(leg.along) : 0;
+      for (const bid of el.branches) {
+        const b = this.current(bid);
+        if (b.kind !== "run_fitting" || !b.host) continue;
+        const host = { ...b.host, s: Math.round((b.host.s + grew) * 1000) / 1000 };
+        const at = hostedPortsAt(this.working, el, host, b.ports);
+        this.moved.set(b.id, d);
+        this.set({ ...b, host, position: at.onAxis, ports: at.ports });
+      }
+    }
+    const dz = Math.round(carried.z * 1000) / 1000;
+    const back = seg.links[end];
+    if (back && Math.abs(dz) > EPS) {
+      const cause: SlopeCause = { id: seg.id, words: `The lateral's legs keep their slope as their lengths change, which ${dz < 0 ? "lowers" : "raises"} its foot by ${this.heightText(dz)}` };
+      const wave = new Map<ElementId, number>([...legs.map((l) => [l.id, 0] as const), ...joints.map((j) => [j, 0] as const)]);
+      this.settleInto(back, dz, cause, wave);
+    }
+    return true;
+  }
+
+  /**
    * A change in height `dz` that following a slope produced (a takeoff slid
    * along its pitched trunk, a pitched pipe changed length), carried into what
    * is linked at `entering` on top of the move itself:
@@ -439,9 +631,11 @@ export class RunPropagator {
             );
           }
           const s = Math.round((el.host.s + dot3(r, axis)) * 1000) / 1000;
-          const at = hostedPoints(host, s, el.host.side, el.host.dir, el.host.face, el.host.t, el.host.dir ? segmentWidthAxis(this.working, host) : undefined, el.host);
+          const at = hostedPortsAt(this.working, host, { ...el.host, s }, el.ports);
           wave.set(el.id, dz);
-          this.set({ ...el, host: { ...el.host, s }, position: at.onAxis, ports: el.ports.map((p) => ({ ...p, position: at.branch, direction: at.outward })) });
+          this.set({ ...el, host: { ...el.host, s }, position: at.onAxis, ports: at.ports });
+          // A double fitting: the branch on the other side settles by the same height.
+          for (const p of el.ports) if (p.id !== entering.port && p.link) this.settleInto(p.link, dz, cause, wave);
           return;
         }
         wave.set(el.id, dz);
@@ -459,13 +653,23 @@ export class RunPropagator {
     if (!f.host) throw new KernelError("wrong_kind", `${f.label} isn't on a trunk, so it doesn't slide`, [f.id]);
     const host = this.current(f.host.segmentId);
     if (host.kind !== "run_segment") throw new KernelError("disconnected", `${f.label} isn't on a trunk`, [f.id]);
-    const at = hostedPoints(host, s, f.host.side, f.host.dir, f.host.face, f.host.t, f.host.dir ? segmentWidthAxis(this.working, host) : undefined, f.host);
+    const at = hostedPortsAt(this.working, host, { ...f.host, s }, f.ports);
     const d = round3(sub3(at.branch, f.ports[0]?.position ?? at.branch));
     this.moved.set(host.id, scale3(d, 0));
     this.moved.set(f.id, d);
-    this.set({ ...f, host: { ...f.host, s }, position: at.onAxis, ports: f.ports.map((p) => ({ ...p, position: at.branch, direction: at.outward })) });
-    const branch = f.ports[0]?.link;
-    if (branch) this.translateInto(branch, d);
+    this.set({ ...f, host: { ...f.host, s }, position: at.onAxis, ports: at.ports });
+    this.followOtherBranches(f, at.ports, null);
+  }
+
+  /** Push each branch of a hosted fitting by how far its own opening moved (both branches of a double fitting; `except` came in through one). */
+  private followOtherBranches(was: RunFitting, now: readonly RunFitting["ports"][number][], except: string | null): void {
+    for (const p of was.ports) {
+      if (p.id === except || !p.link) continue;
+      const to = now.find((q) => q.id === p.id);
+      if (!to) continue;
+      const d = round3(sub3(to.position, p.position));
+      if (len3(d) > EPS) this.translateInto(p.link, d);
+    }
   }
 
   /** A host's branch ports move when the host gets wider or narrower: push that into each branch. */
@@ -474,14 +678,13 @@ export class RunPropagator {
     for (const id of host.branches) {
       const b = this.current(id);
       if (b.kind !== "run_fitting" || !b.host) continue;
-      const at = hostedPoints(host, b.host.s, b.host.side, b.host.dir, b.host.face, b.host.t, b.host.dir ? segmentWidthAxis(this.working, host) : undefined, b.host);
+      const at = hostedPortsAt(this.working, host, b.host, b.ports);
       const old = b.ports[0]?.position;
       if (!old) continue;
       const d = round3(sub3(at.branch, old));
       this.moved.set(b.id, d);
-      this.set({ ...b, position: at.onAxis, ports: b.ports.map((p) => ({ ...p, position: at.branch, direction: at.outward })) });
-      const link = b.ports[0]?.link;
-      if (link && len3(d) > EPS) this.translateInto(link, d);
+      this.set({ ...b, position: at.onAxis, ports: at.ports });
+      this.followOtherBranches(b, at.ports, null);
     }
   }
 

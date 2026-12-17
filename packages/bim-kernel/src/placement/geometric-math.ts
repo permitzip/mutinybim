@@ -1,5 +1,5 @@
 import type { Vec2 } from "../types";
-import type { AreaPlacement, LinePlacement, PathPlacement, PathSegment } from "./geometric";
+import type { AreaPlacement, GeometricPlacement, LinePlacement, PathPlacement, PathSegment } from "./geometric";
 
 /**
  * Measuring the geometric placements (`geometric.ts`): path length, the point
@@ -207,6 +207,17 @@ export interface PlacedPoint {
 }
 
 /**
+ * Length along a member and distance between its plumb end planes. Sweeping
+ * a vertical profile through a rise adds length but no material to the solid.
+ */
+export function lineLengthsMm(line: { readonly start: Vec2; readonly end: Vec2; readonly placement?: GeometricPlacement }): { readonly planMm: number; readonly lengthMm: number } {
+  const planMm = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
+  const p = line.placement;
+  const rise = p?.kind === "line" && Number.isFinite(p.startOffsetMm) && Number.isFinite(p.endOffsetMm) ? p.endOffsetMm - p.startOffsetMm : 0;
+  return { planMm, lengthMm: rise === 0 ? planMm : Math.hypot(planMm, rise) };
+}
+
+/**
  * A line placement's centreline once justification is applied, for an
  * element `widthMm` wide (across the line, plan) and `depthMm` deep: a wall
  * placed by its left face sits half its thickness to the right; a beam placed
@@ -224,4 +235,22 @@ export function lineCentreline(placement: LinePlacement, widthMm: number, depthM
   const start = { x: placement.start.x + nx * lateral, y: placement.start.y + ny * lateral, z: placement.startOffsetMm + vertical };
   const end = { x: placement.end.x + nx * lateral, y: placement.end.y + ny * lateral, z: placement.endOffsetMm + vertical };
   return { start, end, lengthMm: Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) };
+}
+
+/**
+ * Area between two piecewise linear edges at matching stations. Equal stations
+ * are steps. Import uses exact elevations before rounding to the model's mm.
+ */
+export function profileAreaMm2<T extends { readonly atMm: number }>(stations: readonly T[], height: (s: T) => number): number | null {
+  let area = 0;
+  for (let i = 1; i < stations.length; i++) {
+    const a = stations[i - 1]!;
+    const b = stations[i]!;
+    const run = b.atMm - a.atMm;
+    const left = height(a);
+    const right = height(b);
+    if (run < 0 || left < 0 || right < 0) return null;
+    area += run * (left + right) / 2;
+  }
+  return Number.isFinite(area) && area > 0 ? area : null;
 }

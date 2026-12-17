@@ -20,35 +20,35 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 46 |
+| Built-in part types | 104 |
 | Calculations | 11 |
-| Catalog record types | 4 |
+| Catalog record types | 5 |
 | Commands | 1 |
 | Connection fields | 3 |
-| Demand rule sets | 2 |
+| Demand rule sets | 12 |
 | Derived-zone rules | 1 |
 | Design limit defaults | 7 |
 | Diagram graphs | 3 |
 | Diagram layouts | 2 |
 | Disciplines | 1 |
-| Element classes | 2 |
+| Element classes | 3 |
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 14 |
+| Lint rules | 17 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 12 |
-| Parameter sets | 3 |
+| Pack reads | 15 |
+| Parameter sets | 5 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
 | Service inline codes | 1 |
-| Services | 6 |
+| Services | 8 |
 | Source supplies | 1 |
 | Symbols | 35 |
 | Tag style presets | 1 |
@@ -65,13 +65,13 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 53 |
+| Built-in part types | 118 |
 | Calculation sheets | 5 |
 | Calculations | 15 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection quantity checks | 1 |
-| Connector end types | 11 |
+| Connector end types | 19 |
 | Design limit defaults | 9 |
 | Design limit measures | 1 |
 | Diagram graphs | 2 |
@@ -80,26 +80,27 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 54 |
+| Fitting families | 60 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
 | Lint rules | 40 |
 | Load sections | 3 |
-| Materials | 15 |
+| Materials | 17 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
 | Pack reads | 1 |
+| Parameter sets | 1 |
 | Pipe products | 15 |
 | Pipe run checks | 1 |
 | Proposers | 1 |
 | Serves relationships | 1 |
 | Service inline codes | 12 |
-| Services | 15 |
+| Services | 22 |
 | Services that branch off other services | 1 |
 | Sheet chart kinds | 2 |
-| Starter connection types | 47 |
+| Starter connection types | 91 |
 | System words | 1 |
 | Tag style presets | 10 |
 | View graphics | 1 |
@@ -114,11 +115,11 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | --- | --- |
 | Add-on library rows | 5 |
 | Block tables | 6 |
-| Built-in part types | 9 |
+| Built-in part types | 29 |
 | Calculations | 12 |
 | Clearance purposes | 1 |
 | Commands | 6 |
-| Connector end types | 4 |
+| Connector end types | 6 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
@@ -130,20 +131,20 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 6 |
+| Lint rules | 7 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 2 |
-| Parameter sets | 1 |
+| Pack reads | 3 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
 | Service inline codes | 8 |
-| Services | 13 |
+| Services | 15 |
 | Space-use rate values | 20 |
 | Space-use rates | 2 |
 | Symbols | 12 |
@@ -175,13 +176,13 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Add-on library rows | 5 |
 | Assembly rating kinds | 2 |
 | Bodies by class | 3 |
-| Element classes | 10 |
-| Element kinds | 3 |
+| Element classes | 11 |
+| Element kinds | 4 |
 | Field providers | 1 |
 | IFC import rules | 2 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 1 |
+| Lint rules | 13 |
 | Material layer sets | 9 |
 | Materials | 41 |
 | Parameter sets | 1 |
@@ -194,27 +195,32 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 
 Id `struct`, version 0.1.0, written for kernel contract ^1.14.0.
 
-Steel beams, columns and pad footings, a wide-flange catalogue, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
+Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 5 |
-| Bodies by class | 3 |
-| Calculations | 1 |
+| Add-on library rows | 6 |
+| Block dependencies | 1 |
+| Bodies by class | 4 |
+| Calculation sheets | 2 |
+| Calculations | 5 |
 | Derived-zone rules | 1 |
-| Element classes | 9 |
+| Element classes | 11 |
 | Field providers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 1 |
-| Materials | 5 |
+| Lint rules | 4 |
+| Materials | 6 |
+| Measure rules | 4 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
-| Plan graphics by class | 5 |
+| Parametric detail components | 13 |
+| Plan graphics by class | 6 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil
@@ -235,7 +241,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Lint rules | 25 |
 | Materials | 13 |
 | Network adapters | 1 |
-| Pack reads | 10 |
+| Pack reads | 12 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
