@@ -37,7 +37,8 @@ test('click a closed polygon, undo and redo closure, link height and add a singl
   expect(screen.queryByText('Close outline')).toBeNull()
   click('Change outline length')
   expect(screen.getByLabelText('Extrusion length')).toHaveFocus()
-  fireEvent.change(screen.getByLabelText('Link height'), { target: { value: 'depth' } })
+  fireEvent.keyDown(screen.getByLabelText('Link height'), { key: 'Enter' })
+  fireEvent.keyDown(screen.getByRole('option', { name: /Depth/ }), { key: 'Enter' })
   expect(screen.getByLabelText('Extrusion height')).toBeDisabled()
   click('Add extrusion')
   expect(add).toHaveBeenCalledTimes(1)
@@ -102,7 +103,7 @@ test('reopen an extrusion at capacity, reshape and preserve its material and dri
   const geometry = [...Array<PartPrimitive>(63).fill(def.geometry[0]!),profile]
   const add = jest.fn((_solid: PartPrimitive) => {})
   render(<ProfileTool def={{...def,geometry}} index={63} snapMm={10} onAdd={add} onClose={jest.fn()} />)
-  expect(screen.getByLabelText('Link height')).toHaveValue('depth')
+  expect(screen.getByLabelText('Link height')).toHaveTextContent(/Depth/)
   const length = screen.getByLabelText('Extrusion length')
   fireEvent.change(length,{target:{value:'125'}})
   fireEvent.blur(length)
