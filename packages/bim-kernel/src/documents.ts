@@ -943,9 +943,9 @@ export function dualScaleLabel(hScale: number, vScale: number, unitSystem?: "imp
 }
 
 /**
- * A drawing scale as a sheet prints it: an architect's scale (`3/32" = 1'-0"`) or
+ * A drawing scale as a sheet prints it: an architect's scale (`1/4" = 1'-0"`) or
  * engineer's scale (`1" = 20'`) on an imperial set, else a ratio (`1:100`). A metric
- * set always prints the ratio, so 1:2 never reads as `6" = 1'-0"`.
+ * set always prints the ratio, so 1:48 never reads as `1/4" = 1'-0"`.
  */
 export function scaleLabel(scale: number, unitSystem?: "imperial" | "metric"): string {
   if (unitSystem === "metric") return `1:${Number(scale.toFixed(2))}`;
