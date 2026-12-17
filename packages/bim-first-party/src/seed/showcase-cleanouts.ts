@@ -68,6 +68,7 @@ export function showcaseCleanoutRuns(model: ModelState): readonly Command[] {
     { type: "place_part", partId: CLEANOUT_MANHOLE, typeId: manhole, partType: starter(manhole), levelId: "L1", position: pt(24, -14), offsetMm: DRAIN_MM, rotationDeg: 0, mark: "MH-P112" },
     // The Showcase's flushometer closet (its type is the restrooms'), its waste 1 ft in front of its centre.
     { type: "place_part", partId: CLEANOUT_WC, typeId: SHOWCASE_WC_COMMERCIAL.id, levelId: "L1", position: { x: pt(0, 0).x, y: pt(0, 0).y - 305 }, offsetMm: 0, rotationDeg: 0, mark: "WC-P112" },
+    { type: "set_element_values", elementIds: [CLEANOUT_WC], values: { "plumbing_gas.cleanout_access": "integral_trap", "plumbing_gas.cleanout_first_turn_mm": 10 * FT } },
     // The building drain: 10 ft south, 10 ft east, 4 ft south, 10 ft east, into the manhole. Its bends are 10, 20 and 24 ft from the closet.
     { type: "route_run", idPrefix: "p112-bd", levelId: "L1", domain: "pipe", size: pvc(3), elevationMm: DRAIN_MM, system: SANITARY, from: { kind: "part", partId: CLEANOUT_WC, connectorId: "w" }, points: [pt(0, 0), pt(0, -10), pt(10, -10), pt(10, -14), pt(20, -14)], to: { kind: "part", partId: CLEANOUT_MANHOLE, connectorId: "in" } },
     // The closet's vent: off the top of its drain 2 ft from it, up through the roof.
@@ -75,6 +76,7 @@ export function showcaseCleanoutRuns(model: ModelState): readonly Command[] {
     // The Showcase's undermount lavatory (its type is the restrooms'), its waste over the trap, and its 1-1/2" trap arm:
     // 4 ft east, 2 ft south, 4 ft east into the side of the building drain.
     { type: "place_part", partId: CLEANOUT_LAV, typeId: SHOWCASE_LAV_UNDERMOUNT.id, levelId: "L1", position: { x: pt(-8, -4).x, y: pt(-8, -4).y - 315 }, offsetMm: 0, rotationDeg: 0, mark: "L-P112" },
+    { type: "set_element_values", elementIds: [CLEANOUT_LAV], values: { "plumbing_gas.cleanout_access": "removable_trap", "plumbing_gas.cleanout_first_turn_mm": 4 * FT } },
     { type: "route_run", idPrefix: "p112-lav-arm", levelId: "L1", domain: "pipe", size: pvc(1.5), elevationMm: DRAIN_MM, system: SANITARY, from: { kind: "part", partId: CLEANOUT_LAV, connectorId: "w" }, points: [pt(-8, -4), pt(-4, -4), pt(-4, -6), pt(0, -6)], to: { kind: "run_branch", segmentId: "p112-bd-s2" } },
     { type: "route_run", idPrefix: "p112-lav-vent", levelId: "L1", domain: "pipe", size: pvc(1.5), elevationMm: roof, system: VENT, from: { kind: "part", partId: CLEANOUT_LAV, connectorId: "v" }, points: [up({ x: pt(-8, -4).x, y: pt(-8, -4).y - 315 + 50 })] },
     // The tub, its drain 2 ft east, then 7 ft south into the building drain.
@@ -134,7 +136,7 @@ export function showcaseCleanoutSheet(model: ModelState): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: CLEANOUTS WHERE THE CODE ASKS FOR THEM (VPC/IPC 2021 708; PLAN BELOW)", bold: true }] },
         { runs: [{ text: "WC-P112 drains to manhole MH-P112 on a 3\" PVC building drain that turns three times, 10, 20 and 24 ft from the closet. L-P112's 1-1/2\" trap arm turns twice; BT-P112's 1-1/2\" drain turns once, 2 ft from the tub. Each change of direction over 45 degrees needs a cleanout, and one cleanout serves the changes in the 40 ft after it (708.1.4)." }] },
-        { runs: [{ text: "A fixture trap that comes off without altering concealed piping is a cleanout equivalent (708.1.6). The closet's integral trap serves the building drain's turns. The lavatory's removable P-trap serves its arm's turns, as drain piping up to one size larger than the trap (708.1.5 Exception 1). The tub's trap is under the floor, so its turn takes a cleanout." }] },
+        { runs: [{ text: "This example assumes removable access without disturbing concealed piping (708.1.6). The WC and lavatory have explicit first-turn access at 10 and 4 ft respectively. The 40 ft interval starts at each first turn. Confirm the lavatory P-trap joints and size (708.1.5 Exception 1). The concealed tub trap provides no access." }] },
         { runs: [{ text: "plumbing.proposeCleanouts proposed two cleanouts, exactly what the cleanout-required-missing check flagged: past the tub drain's turn, and at the sewer junction, where a water closet never counts (708.1.3). Both went in line in PVC, matching the drain. Each keeps 18\" clear in front of its plug (708.1.10), straight up from it; anything solid there is a clearance finding." }] },
         { runs: [{ text: "The tub's cleanout sits between its trap and its vent. The venting checks read through it, so the tub stays vented. A base-of-stack cleanout is asked for only under IPC 2015 and earlier (708.3.4), and an upper-end cleanout only under the UPC (707.4); the project's code basis decides. Example: cleanout-equivalents." }] },
       ],

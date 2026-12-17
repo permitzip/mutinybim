@@ -7,7 +7,7 @@
 // exactly what the `cleanout-required-missing` check flags, from the same rule:
 //
 //  - the closet's integral trap and the hand sink's removable 1-1/2 in. P-trap are cleanout equivalents
-//    (708.1.6). They serve the changes of direction within 40 ft below them, the P-trap for drain piping up
+//    (708.1.6). This example confirms access to each first turn. The 40 ft grouping starts there. The P-trap serves up
 //    to one size larger (708.1.5 Exception 1). No cleanout goes there.
 //  - the floor drain's trap is concealed, so the turn in its drain needs a cleanout (708.1.4).
 //  - the building drain/sewer junction needs one too, and the closet doesn't count there (708.1.3).
@@ -41,6 +41,7 @@ export default defineScript({
     const manhole = equipment.place(ctx, { id: "cleanout-equivalents-mh", level, type: "builtin:plumbing-sanitary-manhole-existing@1", at: at(24, -14), height: ft(-2), mark: "MH-1" });
     // The water closet and its 4 in. building drain: three 90° turns, 10, 20 and 24 ft from the closet, then the manhole.
     const wc = equipment.place(ctx, { id: "cleanout-equivalents-wc", level, type: "builtin:plumbing-wc-flush-tank@1", at: at(0, 0), mark: "WC-1" });
+    ctx.edit({ type: "set_element_values", elementIds: [wc.id], values: { "plumbing_gas.cleanout_access": "integral_trap", "plumbing_gas.cleanout_first_turn_mm": 10 * 304.8 } });
     const drain = routes.along(ctx, {
       id: "cleanout-equivalents-bd", level, domain: "pipe", size: pvc(4), system: sanitary, height: ft(-2),
       from: routes.atConnector(wc.id, "w"),
@@ -49,6 +50,7 @@ export default defineScript({
     });
     // The hand sink's 1-1/2 in. trap arm turns twice on its way to the closet's drain.
     const sink = equipment.place(ctx, { id: "cleanout-equivalents-hs", level, type: "builtin:plumbing-hand-sink@1", at: at(-8, -4), height: ft(2), mark: "HS-1" });
+    ctx.edit({ type: "set_element_values", elementIds: [sink.id], values: { "plumbing_gas.cleanout_access": "removable_trap", "plumbing_gas.cleanout_first_turn_mm": 4 * 304.8 } });
     routes.along(ctx, { id: "cleanout-equivalents-hs-arm", level, domain: "pipe", size: pvc(1.5), system: sanitary, height: ft(-2), from: routes.atConnector(sink.id, "w"), points: [at(-8, -4), at(-4, -4), at(-4, -6), at(0, -6)], to: { kind: "run_branch", segmentId: drain.segment(2) } });
     // The floor drain's 2 in. drain turns once before it joins the building drain.
     const fd = equipment.place(ctx, { id: "cleanout-equivalents-fd", level, type: "builtin:plumbing-floor-drain@1", at: at(4, -2), mark: "FD-1" });

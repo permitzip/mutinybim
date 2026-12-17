@@ -101,10 +101,22 @@ function expectAgree(b: TestBuilding): void {
   expect(proposal(b.head).passes).toBe(true);
 }
 
+function verifyAccess(b: TestBuilding, mark: string, kind: "removable_trap" | "integral_trap" | "unverified", reachFt?: number): void {
+  b.ok({
+    type: "set_element_values",
+    elementIds: [`fx-${mark}`],
+    values: { "plumbing_gas.cleanout_access": kind, "plumbing_gas.cleanout_first_turn_mm": reachFt === undefined ? null : reachFt * FT },
+  });
+}
+
 describe("#1301 cleanout equivalents (VPC/IPC 2021 708.1.6)", () => {
   it("a lavatory's removable trap serves the 90° bend in its trap arm; the check and the proposer agree", () => {
     const b = new TestBuilding();
     fixtureDrain(b, LAV, starter(LAV), 1.5, [{ x: 0, y: 0 }, { x: 4 * FT, y: 0 }, { x: 4 * FT, y: 4 * FT }], "LAV-1");
+    expect(fixtureCleanoutEquivalent(b.head.elements, b.head.elements["fx-LAV-1"])).toBeNull();
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    expect(proposal(b.head).passes).toBe(false);
+    verifyAccess(b, "LAV-1", "removable_trap", 4);
     expect(fixtureCleanoutEquivalent(b.head.elements, b.head.elements["fx-LAV-1"])).toMatchObject({ kind: "removable_trap", maxDrainIn: 2 });
     expect(reasons(b.head)).toEqual([]);
     expect(proposal(b.head)).toMatchObject({ ghosts: [], passes: true });
@@ -122,15 +134,29 @@ describe("#1301 cleanout equivalents (VPC/IPC 2021 708.1.6)", () => {
   ] as const)("a 1-1/2\" sink trap serves drain piping one size larger, no more (708.1.5 Exception 1): a %s\" drain", (sizeIn, expected) => {
     const b = new TestBuilding();
     fixtureDrain(b, SINK, starter(SINK), 1.5, [{ x: 0, y: 0 }, { x: 4 * FT, y: 0 }], "SK-1", { sizeIn, points: [{ x: 8 * FT, y: 0 }, { x: 8 * FT, y: 4 * FT }] });
+    verifyAccess(b, "SK-1", "removable_trap", 8);
     expect(fixtureCleanoutEquivalent(b.head.elements, b.head.elements["fx-SK-1"])).toMatchObject({ kind: "removable_trap", maxDrainIn: 2 });
     expect(reasons(b.head)).toEqual([...expected]);
     expectAgree(b);
   });
 
-  it("a water closet's integral trap serves its drain's bends within 40 ft; the third bend, past 40 ft, needs a cleanout", () => {
+  it("a closet needs confirmed removal and first-turn access. Group turns from that bend, never from the closet", () => {
     const b = new TestBuilding();
     fixtureDrain(b, WC, starter(WC), 4, [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }, { x: 35 * FT, y: 10 * FT }, { x: 35 * FT, y: 30 * FT }], "WC-1");
-    // Bends 10 ft and 20 ft along the drain (served by the closet), and 45 ft along (not).
+    // Bends at 10, 20 and 45 ft. The first bend is within reach only after both confirmations.
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    verifyAccess(b, "WC-1", "integral_trap");
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    verifyAccess(b, "WC-1", "integral_trap", 9);
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    verifyAccess(b, "WC-1", "integral_trap", 10);
+    expect(reasons(b.head)).toEqual([]);
+    expect(proposal(b.head).passes).toBe(true);
+    // The last turn is 35 ft past the first. Shortening the grouping interval leaves it outstanding.
+    code(b, { cleanouts: { directionChangeRunFt: 34 } });
+    expect(reasons(b.head)).toEqual(["direction_change"]);
+    code(b, { cleanouts: { directionChangeRunFt: 40 } });
+    verifyAccess(b, "WC-1", "unverified", 10);
     expect(reasons(b.head)).toEqual(["direction_change"]);
     expect(missingCleanoutFindings(b.head.elements, asElementId(SAN.id))[0]?.message).toMatch(/IPC 708\.1\.4/);
     expectAgree(b);
@@ -150,6 +176,7 @@ describe("#1301 cleanout equivalents (VPC/IPC 2021 708.1.6)", () => {
     b.ok({ type: "place_part", partId: "mh-1", typeId: MANHOLE, partType: starter(MANHOLE), levelId: "lvl-1", position: { x: 12 * FT, y: 0 }, offsetMm: -2 * FT, rotationDeg: 0, mark: "MH-1" });
     b.ok({ type: "place_part", partId: "fx-WC-2", typeId: WC, partType: starter(WC), levelId: "lvl-1", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "WC-2" });
     b.ok({ type: "route_run", idPrefix: "bd", levelId: "lvl-1", domain: "pipe", size: PVC(4), elevationMm: -2 * FT, system: SAN, from: { kind: "part", partId: "fx-WC-2", connectorId: "w" }, points: [{ x: 0, y: 0 }, { x: 6 * FT, y: 0 }], to: { kind: "part", partId: "mh-1", connectorId: "in" } });
+    verifyAccess(b, "WC-2", "integral_trap", 10);
     const found = missingCleanoutFindings(b.head.elements, asElementId(SAN.id));
     expect(found.map((f) => f.reason)).toEqual(["building_exit"]);
     expect(found[0]?.message).toMatch(/708\.1\.3; a water closet doesn't count there/);

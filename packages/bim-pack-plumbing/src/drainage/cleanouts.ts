@@ -283,43 +283,55 @@ const FIXTURE_DRAIN_MAX_MM = 1800;
 const DRAIN_SIZES_IN = [1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15] as const;
 const nextSizeUpIn = (inches: number): number => DRAIN_SIZES_IN.find((s) => s > inches + 0.01) ?? inches;
 
-/** Fixtures with an integral trap that comes off without altering concealed piping (IPC 708.1.6): a water closet, a urinal. */
-const INTEGRAL_TRAP_RE = /\b(water[- ]?closets?|toilets?|urinals?)\b/i;
-const INTEGRAL_TRAP_STARTERS = /^(WC|WC-FT|WC-FV|UR)$/i;
-/** Fixtures whose P-trap is exposed and slip-jointed (IPC 708.1.5 Exception 1). A tub, shower, floor drain, mop sink or washer box trap is concealed. */
-const REMOVABLE_TRAP_RE = /\b(lavator\w*|lavs?|(?:hand|kitchen|bar|break[- ]?room|island|counter|utility|laundry)?[- ]?sinks?|drinking[- ]fountains?|bidets?)\b/i;
-const CONCEALED_TRAP_RE = /\b(mop|floor|service|bath[- ]?tubs?|tubs?|showers?|washer|washing|trench|area|roof)\b/i;
-const REMOVABLE_TRAP_STARTERS = /^(LAV|HS|SK\d?|DF|BID)$/i;
+/** Installation evidence belongs to one fixture. A type or family name cannot prove field access. */
+const ACCESS_KIND = "plumbing_gas.cleanout_access";
+const FIRST_TURN_MM = "plumbing_gas.cleanout_first_turn_mm";
+export const CLEANOUT_ACCESS_PARAMETERS: import("@permitzip/bim-kernel").PackParameterSet = {
+  id: "plumbing_gas.cleanout_access",
+  label: "Fixture cleanout access",
+  parameters: [
+    {
+      key: ACCESS_KIND, classes: ["mep.plumbing_fixture"], valueType: "choice", group: "Cleanout access",
+      label: "Confirmed removable access", choices: ["unverified", "integral_trap", "removable_trap"],
+      description: "Confirm removal without altering concealed piping. For a removable P-trap verify slip or ground joints and the modeled trap size.",
+    },
+    {
+      key: FIRST_TURN_MM, classes: ["mep.plumbing_fixture"], valueType: "quantity", kind: "length", unit: "mm", group: "Cleanout access",
+      label: "Verified horizontal reach to first turn",
+      description: "Project confirmation that removal provides access at the first required turn, measured along the horizontal drain. Leave blank when unverified.",
+    },
+  ],
+};
 
 /** A cleanout equivalent at a drain's upper end (IPC 708.1.6): the fixture it is the drain of, and the largest drain it serves. */
 export interface CleanoutEquivalent {
   readonly fixtureId: ElementId;
+  readonly firstTurnMm: number;
   readonly kind: "integral_trap" | "removable_trap";
   /** The largest drain (in.) it serves: a removable P-trap one size above its own (708.1.5 Exception 1); an integral trap any. */
   readonly maxDrainIn: number;
   readonly words: string;
 }
 
-/** Whether a fixture's trap counts as a cleanout (IPC 708.1.6), and for what size of drain. A `cleanout_equivalent` yes/no value on the part or its type decides outright. */
+/** Whether a fixture's trap counts as a cleanout (IPC 708.1.6), and for what size of drain. Only the installation can confirm access. */
 export function fixtureCleanoutEquivalent(elements: Elements, part: BimElement | undefined): CleanoutEquivalent | null {
   if (part?.kind !== "part") return null;
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return null;
   const def = type.definition;
   if (def.category !== "plumbing_fixture") return null;
-  const said = part.values?.cleanout_equivalent ?? def.typeValues.cleanout_equivalent;
-  const starter = String(part.values?.default_connection_type ?? def.typeValues.default_connection_type ?? "").trim();
-  const words = `${def.familyName} ${def.typeName}`;
+  const kind = part.values?.[ACCESS_KIND];
+  if (kind !== "integral_trap" && kind !== "removable_trap") return null;
+  const reach = part.values?.[FIRST_TURN_MM];
+  const firstTurnMm = typeof reach === "number" && Number.isFinite(reach) && reach > 0 ? reach : 0;
   const drain = def.connectors.find((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste"));
   const trapMm = typeof drain?.diameter === "number" ? drain.diameter : typeof def.typeValues.connection_size === "number" ? def.typeValues.connection_size : null;
   const trapIn = trapMm ? Math.round((trapMm / IN) * 100) / 100 : null;
   const name = part.mark.trim() || part.id;
-  const integral = INTEGRAL_TRAP_STARTERS.test(starter) || INTEGRAL_TRAP_RE.test(words);
-  if (said === false) return null;
-  if (integral) return { fixtureId: part.id, kind: "integral_trap", maxDrainIn: Infinity, words: `${name}'s integral trap` };
-  const removable = said === true || ((REMOVABLE_TRAP_STARTERS.test(starter) || REMOVABLE_TRAP_RE.test(words)) && !CONCEALED_TRAP_RE.test(words));
-  if (!removable || trapIn === null) return null;
-  return { fixtureId: part.id, kind: "removable_trap", maxDrainIn: nextSizeUpIn(trapIn), words: `${name}'s removable trap` };
+  if (!drain) return null;
+  if (kind === "integral_trap") return { fixtureId: part.id, kind, firstTurnMm, maxDrainIn: Infinity, words: `${name}'s integral trap` };
+  if (trapIn === null || trapIn <= 0) return null;
+  return { fixtureId: part.id, kind, firstTurnMm, maxDrainIn: nextSizeUpIn(trapIn), words: `${name}'s removable trap` };
 }
 
 /**
@@ -401,7 +413,7 @@ interface RequirementOptions {
  *  - Building drain junction: where the drain meets the sewer connection (708.1.3). A water closet never serves it.
  *  - Base of stack and upper terminal: only where the code edition asks (see `cleanoutEditionDefaults`).
  *  - Cleanout equivalents (708.1.6) serve the upper end of their own drain: a water closet any size, a removable P-trap
- *    for drain piping up to one size larger (708.1.5 Exception 1), and the changes of direction within 40 ft below it.
+ *    for drain piping up to one size larger (708.1.5 Exception 1), with separate project confirmation for the first turn.
  */
 export function cleanoutRequirements(elements: Elements, lines: readonly (readonly Piece[])[], opts: RequirementOptions): CleanoutRequirement[] {
   const { rules, units } = opts;
@@ -432,7 +444,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
     const lineName = runLabel(elements, first.seg);
 
     // The upper terminal (UPC 707.4), unless the drain is a fixture's own: its trap is the way in.
-    const upperEnd = cr.requireAtUpperEnd && !fixture;
+    const upperEnd = cr.requireAtUpperEnd && (!equivalent || nominalInOf(first.seg.size) > equivalent.maxDrainIn + 1e-6);
     if (upperEnd) {
       out.push({
         reason: "upper_end",
@@ -452,12 +464,13 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
     let sinceMm = 0;
     let turnDeg = 0;
     let stationMm = 0;
-    // What serves the changes of direction in the next 40 ft (708.1.4): the cleanout at an earlier change, or the
-    // fixture trap the drain starts at (708.1.6), for drain piping its size allows. Where it is, what, and the largest drain.
-    let access: { stationMm: number; by: string; maxDrainIn: number } | null = equivalent
-      ? { stationMm: 0, by: equivalent.words, maxDrainIn: equivalent.maxDrainIn }
-      : null;
-    const changeCleanoutAt = (station: number) => ({ stationMm: station, by: "the cleanout at the change of direction", maxDrainIn: Infinity });
+    // The project confirms the horizontal reach shown in plan. Grouping still follows the developed pipe length.
+    let planMm = 0;
+    // The grouping interval starts at the first qualifying turn, never at a fixture.
+    type ChangeAccess = { stationMm: number; by: string; maxDrainIn: number };
+    const withinRun = (prior: ChangeAccess | null, sizeIn: number): ChangeAccess | null =>
+      prior && stationMm - prior.stationMm <= runMm + 1e-6 && sizeIn <= prior.maxDrainIn + 1e-6 ? prior : null;
+    let access: ChangeAccess | null = null;
     for (let i = 0; i < line.length; i += 1) {
       const p = line[i] as Piece;
       const seg = p.seg;
@@ -477,9 +490,10 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
         turnDeg += deg;
         if (turnDeg > cr.maxDirectionChangeDeg + 1e-6) {
           const bendWorld = worldPtOf(elements, bend.levelId, bend.position);
-          const fromAccess = access && stationMm - access.stationMm <= runMm + 1e-6 && sizeIn <= access.maxDrainIn + 1e-6 ? access : null;
+          const fromAccess = withinRun(access, sizeIn);
           const existingHere = near(bendWorld, nearMm);
-          const servedBy = existingHere ?? (fromAccess ? `${fromAccess.by}, ${lengthText(stationMm - fromAccess.stationMm, units)} upstream (one cleanout serves the changes in ${lengthText(runMm, units)})` : null);
+          const confirmed: CleanoutEquivalent | null = !access && equivalent && equivalent.firstTurnMm > 0 && planMm <= equivalent.firstTurnMm + 1e-6 && sizeIn <= equivalent.maxDrainIn + 1e-6 ? equivalent : null;
+          const servedBy: string | null = existingHere ?? confirmed?.words ?? (fromAccess ? `${fromAccess.by}, ${lengthText(stationMm - fromAccess.stationMm, units)} upstream (one cleanout serves the changes in ${lengthText(runMm, units)})` : null);
           const prev = line[i - 1] as Piece;
           out.push({
             reason: "direction_change",
@@ -495,7 +509,11 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
             words: `a ${Math.round(deg)}° change of direction`,
           });
           // The cleanout at this change (found or proposed) serves the changes in the run after it.
-          if (!fromAccess) access = changeCleanoutAt(stationMm);
+          if (!fromAccess) access = {
+            stationMm,
+            by: servedBy ?? "the cleanout at the change of direction",
+            maxDrainIn: existingHere ? Infinity : confirmed?.maxDrainIn ?? Infinity,
+          };
           turnDeg = 0;
         }
       }
@@ -554,6 +572,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
         }
       }
       stationMm += total;
+      planMm += Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
     }
   }
   if (cr.requireAtStackBase) out.push(...stackBaseRequirements(elements, lines, anchorsByLine, { stackNearMm, units, code }));
