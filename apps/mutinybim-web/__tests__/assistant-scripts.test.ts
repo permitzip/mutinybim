@@ -723,6 +723,12 @@ test("exact private copy exports wait for approval and live only under their own
     expect(readOnlyResponse.headers.get("content-disposition")).toContain(`filename="${download!.file_name}"`);
     const repeated = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
     expect((repeated.exported_files as Row[])[0]?.download_url).toBe(download!.download_url);
+    // The base id with the copy named as the branch exports the same copy, under the same copy access.
+    const byBranch = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: baseId, branch: branchId, script: { source: readOnly, reads: {} } });
+    expect(byBranch.export_note).toBeUndefined();
+    expect(byBranch).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect((byBranch.exported_files as Row[])[0]?.download_url).toBe(download!.download_url);
+    expect(await app!.db.files.of(baseId)).toEqual([]);
     expect((await app!.db.accessTo(principal.id, baseId))?.model.updated_at).toBe(listedBefore);
     expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(glb.revision);
     const viewerPreview = await call(visitor, "bim_run_script", {
@@ -781,7 +787,7 @@ test("exact private copy exports wait for approval and live only under their own
     expect((await fetchFor(receiptPath, reviewer)).status).toBe(404);
     expect(await app!.db.files.of(baseId)).toEqual([]);
   } finally { main.close(); await visitor.close(); await client.close(); }
-}, 120_000);
+}, 180_000);
 
 test.each(["editor", "approvals page", "assistant"] as const)("the same level edit waits for one confirmation in the %s and changes only that level", async (surface) => {
   await app?.close();
