@@ -100,7 +100,7 @@ export default function PartLibrary({ section = 'parts', onSectionChange, placem
   )
   if (editing && onSaveCopy) {
     return <div className="min-w-0 flex-1" onKeyDown={event => event.stopPropagation()}>
-      <EditCatalogPart entry={editing} onClose={() => setEditing(null)} onSave={copy => {
+      <EditCatalogPart entry={editing} placementLabel={placementLabel} onPlace={onPlace} onClose={() => setEditing(null)} onSave={copy => {
         const error = onSaveCopy(copy)
         if (!error) {
           clear()

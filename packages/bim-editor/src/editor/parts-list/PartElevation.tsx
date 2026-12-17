@@ -161,14 +161,14 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd }:
     move[v] = snap((g.y - e.clientY) / scale, e.altKey)
     return move
   }
-  const location = (e: React.DragEvent<SVGSVGElement>, port: boolean) => {
+  const location = (e: React.DragEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
     const p: Position = [0, 0, 0]
     p[u] = snap((e.clientX - rect.left - ox) / scale, e.altKey)
     p[v] = snap((oy - e.clientY + rect.top) / scale, e.altKey)
     const hit = (e.target as Element).closest('[data-solid]')
     const surface = hit && picture.solids[Number(hit.getAttribute('data-solid'))]
-    p[depth] = port ? (surface || picture)[near][depth] : (picture.min[depth] + picture.max[depth]) / 2
+    p[depth] = (surface || picture)[near][depth]
     return p
   }
   const line = 'var(--mutiny-text)', accent = 'var(--mutiny-selection)', panel = 'var(--mutiny-panel)'
@@ -194,7 +194,7 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd }:
         if (!e.dataTransfer.types.includes('text/plain')) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
-        setHover(location(e, false))
+        setHover(location(e))
       }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHover(null) }}
       onDrop={e => {
@@ -203,7 +203,7 @@ export function PartElevation({ def, view, selection, onSelect, update, onAdd }:
         if (!match) return
         e.preventDefault()
         const item = match[1]!
-        onAdd(item, location(e, item !== 'box' && item !== 'cylinder'))
+        onAdd(item, location(e))
       }}>
       <defs>
         <pattern id={grid} x={ox} y={oy} width={pitch * scale} height={pitch * scale} patternUnits="userSpaceOnUse">

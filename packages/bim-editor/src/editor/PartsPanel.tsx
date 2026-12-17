@@ -14,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Spinner } from '../ui/spinner'
 import type { CatalogEntry } from './model-session'
 import type { FirmLibraryStatus } from './part-editor/use-firm-part-library'
+import { PartPreview } from './parts-list/PartPreview'
 import { GroupedPartsList } from './parts-list/GroupedPartsList'
 import { MM_PER_FT } from './placement'
 
@@ -21,6 +22,7 @@ interface Props {
   catalog: readonly CatalogEntry[]
   levels: readonly Level[]
   selectedTypeId: string | null
+  selectedPart?: CatalogEntry | null
   onSelectType: (entry: CatalogEntry) => void
   levelId: string | null
   onLevel: (levelId: string) => void
@@ -40,7 +42,8 @@ interface Props {
 }
 
 /** Left panel while the Place part tool is on: pick a type (any discipline), a level and a height, then click in the view. */
-export function PartsPanel({ catalog, levels, selectedTypeId, onSelectType, levelId, onLevel, heightFt, onHeight, onAddLevel, onStop, onBrowse, onNewPart, onEditPart, onUseArchitectLevels, firmLibrary }: Props) {
+export function PartsPanel({ catalog, levels, selectedTypeId, selectedPart, onSelectType, levelId, onLevel, heightFt, onHeight, onAddLevel, onStop, onBrowse, onNewPart, onEditPart, onUseArchitectLevels, firmLibrary }: Props) {
+  const chosen = selectedPart ?? catalog.find(entry => entry.typeId === selectedTypeId)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const categories = useMemo(() => {
@@ -66,6 +69,13 @@ export function PartsPanel({ catalog, levels, selectedTypeId, onSelectType, leve
           </Button>
         </div>
       </div>
+      {chosen && <div className="flex min-w-0 items-center gap-2 rounded-md border border-(--mutiny-selection) bg-(--mutiny-accent-subtle) p-2" data-testid="placing-part">
+        <PartPreview definition={chosen.definition} className="h-10 w-14 shrink-0" />
+        <div className="min-w-0 text-xs">
+          <p className="line-clamp-2 font-semibold">{chosen.definition.typeName === 'Standard' ? chosen.definition.familyName : chosen.definition.typeName}</p>
+          <p className="text-muted-foreground">R to rotate · Esc to finish</p>
+        </div>
+      </div>}
       {onBrowse && <Button variant="outline" size="sm" onClick={onBrowse}><Search />Browse full library</Button>}
       {levels.length === 0 ? (
         <AddLevel onAddLevel={onAddLevel} onUseArchitectLevels={onUseArchitectLevels} />

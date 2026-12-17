@@ -150,7 +150,7 @@ function GroupHeader({ row, onToggle }: { row: Extract<PartsListRow, { kind: 'ca
 
 function TypeRow({ entry, selected, onSelect, onOpenEditor, canEdit }: { entry: CatalogEntry; selected: boolean; onSelect: () => void; onOpenEditor: () => void; canEdit: boolean }) {
   const origin = entry.inModel ? null : entry.library === 'firm' ? 'firm library' : 'starter library'
-  const why = canEdit && entry.definition.model ? partEditBlockedReason(entry, true) : null
+  const why = canEdit ? partEditBlockedReason(entry, true) : null
   return (
     <Item size="sm" variant={selected ? 'outline' : 'default'} className={selected ? 'border-(--mutiny-selection) bg-(--mutiny-accent-subtle) p-1' : 'p-1'} asChild>
       <div className="flex items-center gap-1">
@@ -169,7 +169,7 @@ function TypeRow({ entry, selected, onSelect, onOpenEditor, canEdit }: { entry: 
             {origin && <ItemDescription className="text-xs">{origin}</ItemDescription>}
           </ItemContent>
         </Button>
-        {canEdit && entry.definition.model && (
+        {canEdit && (
           <ItemActions>
             {why === null ? (
               <Button variant="ghost" size="icon-sm" aria-label={`Edit part ${partGroupName(entry.definition)}`} title="Edit part" onClick={onOpenEditor} data-testid={`edit-part-${entry.typeId}`}>

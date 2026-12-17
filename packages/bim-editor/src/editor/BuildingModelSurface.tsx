@@ -72,6 +72,7 @@ import { branchIdFromHref, withBranch } from '../contracts/building-model/branch
 import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
+const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').then((m) => m.ModelSchedulePane), { ssr: false })
@@ -691,14 +692,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The part editor; `spot`: Model in place, whose first save also places the part there. */
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; spot?: InPlaceSpot | null } | null>(null)
-  const partPage = libraryOpen || partEditor !== null
+  const [shapeEditor,setShapeEditor] = useState<{ entry: CatalogEntry; partId?: string } | null>(null)
+  const partPage = libraryOpen || partEditor !== null || shapeEditor !== null
   function browseLibrary(section: LibrarySection) {
     setLibrarySection(section)
     setLibraryOpen(true)
   }
-  const editProjectPart = (definition: PartTypeDefinition) => setPartEditor({
-    definition, projectDefinition: sessionRef.current?.partFamilyForEditing(definition) ?? definition,
-  })
+  const editProjectPart = (definition: PartTypeDefinition) => {
+    if (!definition.model && selection?.kind === 'authored' && selection.element.kind === 'part') {
+      const part = selection.element
+      const entry = sessionRef.current?.partCatalog().find(t => t.typeId === part.typeId)
+      if (entry && canEdit) setShapeEditor({ entry, partId: part.id })
+      return
+    }
+    setPartEditor({ definition, projectDefinition: sessionRef.current?.partFamilyForEditing(definition) ?? definition })
+  }
   /** Model in place is waiting for the click that says where the part goes. */
   const [inPlacePick, setInPlacePick] = useState(false)
   const movingRef = useRef(false)
@@ -3613,7 +3621,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const autoTab = autoRibbonTab({ routing: tool === 'route', drawingOpen, drawingTool, drawnSelected, modelSelected: ribbonSelection !== null, selectionTab: workflows.autoTab ?? null, scheduleOpen: openView?.viewType === 'schedule' })
 
-  /** The selected placed part's type, when it was drawn in the part editor (catalog parts have no shape to edit). */
+  /** Resolve the selected part to its project type for either editor. */
   const selectedPartType = (() => {
     if (selection?.kind !== 'authored' || selection.element.kind !== 'part' || !live) return null
     const type = live.element(selection.element.typeId)
@@ -4194,12 +4202,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }
   const pickPart = (entry: CatalogEntry) => {
     setPlaceType(entry)
-    setToolHint(`Click in the view to place ${entry.definition.typeName}. R rotates, Esc stops.`)
+    const label = entry.definition.typeName === 'Standard' ? entry.definition.familyName : entry.definition.typeName
+    setToolHint(`Click in the view to place ${label}. R rotates, Esc stops.`)
     const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
   }
-  const editCatalogPart = (entry: CatalogEntry) => entry.inModel ? editProjectPart(entry.definition) : setPartEditor({ definition: entry.definition })
+  const editCatalogPart = (entry: CatalogEntry) => {
+    if (!entry.definition.model) setShapeEditor({ entry })
+    else if (entry.inModel) editProjectPart(entry.definition)
+    else setPartEditor({ definition: entry.definition })
+  }
   const rail = useStableHandlers<SurfaceRailProps>({
     store: modelStore,
     onOpenChecklist: () => setCoordinationOpen(true),
@@ -4272,6 +4285,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             catalog,
             levels,
             selectedTypeId: placeType?.typeId ?? null,
+            selectedPart: placeType,
             onSelectType: pickPart,
             onBrowse: () => browseLibrary('parts'),
             levelId: activeLevel,
@@ -4456,7 +4470,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
       data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
     >
-      <div className={partEditor ? 'hidden' : 'contents'} inert={!!partEditor}>
+      <div className={partEditor || shapeEditor ? 'hidden' : 'contents'} inert={!!partEditor || !!shapeEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
       {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
       {hosted || studio ? null : (
@@ -6024,6 +6038,26 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         <ModelFromStore store={modelStore}>
           {(shown) => shown && <TextStylesDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setTextStylesOpen(false)} />}
         </ModelFromStore>
+      )}
+      {shapeEditor && (
+        <EditCatalogPart entry={shapeEditor.entry} placed={!!shapeEditor.partId} onClose={() => setShapeEditor(null)}
+          onSave={copy => {
+            if (!canEdit) return blockedReason ?? 'This project is read-only.'
+            const { partId, entry } = shapeEditor
+            if (partId) {
+              const part = sessionRef.current?.element(partId)
+              if (part?.kind !== 'part' || part.typeId !== entry.typeId) return 'This part changed. Reopen it before saving.'
+            }
+            const error = partId
+              ? submitWithUndo({ type: 'set_part_type', partIds: [partId], typeId: copy.typeId, partType: copy.definition, label: 'Edit placed part' }, 'Edit placed part')
+              : submitWithUndo({ type: 'save_part_types', types: [{ typeId: copy.typeId, definition: copy.definition }], label: 'Save library copy' }, 'Save library copy')
+            if (!error) {
+              setShapeEditor(null)
+              if (!partId) pickPart({ ...copy, inModel: true })
+              toast.success(partId ? 'Updated this part only' : 'Saved to project parts')
+            }
+            return error
+          }} />
       )}
       {partEditor && (
         <PartEditorWindow

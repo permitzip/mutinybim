@@ -48,7 +48,8 @@ function triangles(def: PartTypeDefinition, emit: (xyz: ArrayLike<number>, visit
 
 // Orthographic thumbnails use a small depth buffer so overlapping solids
 // occlude correctly without allocating a WebGL context per result.
-type Preview = { url: string; pick?: Uint8Array; pins: { id: string; x: number; y: number }[] }
+type Point = [number, number, number]
+type Preview = { surface?: (x: number, y: number) => { position: Point; direction: Point } | null; url: string; pick?: Uint8Array; pins: { id: string; x: number; y: number }[] }
 const CACHE = new WeakMap<PartTypeDefinition, Map<number, Preview>>()
 
 function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolean, selected?: number): Preview {
@@ -135,7 +136,28 @@ function renderPartPreview(def: PartTypeDefinition, angle: number, large: boolea
     y: 50 + 100 * (screenY(x,y,z) - (top + bottom)/2) * scale / H,
   })) : []
   const result = { url: canvas.toDataURL(), pins }
-  if (pick) return { ...result, pick }
+  if (pick) {
+    // Invert the orthographic projection at the visible surface. The depth buffer
+    // already accounts for overlapping solids, rotation and the underside view.
+    const unproject = (u: number, v: number, d: number): Point => {
+      const t = (0.5 * v + 0.866 * d) / (0.25 + 0.866 ** 2)
+      return [cos*u + sin*t, sin*u - cos*t, side * (0.5*d - 0.866*v) / (0.25 + 0.866 ** 2)]
+    }
+    const surface = (x: number, y: number) => {
+      if (x < 0 || x >= W || y < 0 || y >= H) return null
+      const k = y*W + x
+      if (!pick[k]) return null
+      const d = depth[k]!
+      const position = unproject((x-W/2)/scale + (left+right)/2, (y-H/2)/scale + (top+bottom)/2, d/scale)
+      const slope = (step: number) => pick[k+step] === pick[k] ? depth[k+step]! - d : pick[k-step] === pick[k] ? d - depth[k-step]! : 0
+      const normal = unproject(-slope(1), -slope(W), 1)
+      const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)))
+      const direction: Point = [0,0,0]
+      direction[axis] = Math.sign(normal[axis]!)
+      return { position, direction }
+    }
+    return { ...result, pick, surface }
+  }
   const map = cached ?? new Map<number, Preview>()
   map.set(key, result)
   CACHE.set(def, map)
@@ -151,9 +173,11 @@ interface Props {
   selectedSolid?: number
   onPickSolid?: (index: number) => void
   onPickPort?: (id: string) => void
+  onDropTool?: (item: string, position?: Point, direction?: Point) => void
 }
 
-export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, port, large = false, selectedSolid, onPickSolid, onPickPort }: Props) {
+export const PartPreview = memo(function PartPreview({ definition, className, angle = 0, port, large = false, selectedSolid, onPickSolid, onPickPort, onDropTool }: Props) {
+  const interactive = !!onPickSolid
   const host = useRef<HTMLSpanElement>(null)
   const [result, setResult] = useState<{ def: PartTypeDefinition; angle: number; view: Preview }>()
   useEffect(() => {
@@ -165,7 +189,7 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
       void (async () => {
         try {
           if (definition.model) await initPartGeometry()
-          if (active) setResult({ def: definition, angle, view: renderPartPreview(definition, angle, large, selectedSolid) })
+          if (active) setResult({ def: definition, angle, view: renderPartPreview(definition, angle, large, selectedSolid ?? (interactive ? -1 : undefined)) })
         } catch {
           if (active) setResult({ def: definition, angle, view: { url: '', pins: [] } })
         }
@@ -173,12 +197,24 @@ export const PartPreview = memo(function PartPreview({ definition, className, an
     }, { rootMargin: '120px' })
     observer.observe(host.current)
     return () => { active = false; observer.disconnect() }
-  }, [definition, angle, large, selectedSolid])
+  }, [definition, angle, large, selectedSolid, interactive])
   const view = result?.def === definition && result.angle === angle ? result.view : undefined
   const src = view?.url
   const pin = port ? view?.pins.find(p => p.id === port) : undefined
   return (
-    <span ref={host} className={cn('relative flex items-center justify-center rounded-md bg-(--mutiny-panel)', className)} data-testid="part-preview">
+    <span ref={host} className={cn('relative flex items-center justify-center rounded-md bg-(--mutiny-panel)', className)} data-testid="part-preview"
+      onDragOver={onDropTool && (e => e.preventDefault())}
+      onDrop={onDropTool && (e => {
+        const data = e.dataTransfer.getData('text/plain')
+        if (!data.startsWith('part:')) return
+        e.preventDefault()
+        e.stopPropagation()
+        const rect = e.currentTarget.getBoundingClientRect()
+        const w = large ? 1080 : 432, h = w * 2 / 3
+        const scale = Math.min(rect.width / w, rect.height / h)
+        const hit = view?.surface?.(Math.round((e.clientX-rect.left-rect.width/2)/scale+w/2), Math.round((e.clientY-rect.top-rect.height/2)/scale+h/2))
+        onDropTool(data.slice(5), hit?.position, hit?.direction)
+      })}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element -- locally rasterized geometry
         <img src={src} alt="" draggable={false} className={cn("size-full object-contain drop-shadow-sm", onPickSolid && 'cursor-crosshair')} onClick={onPickSolid && (e => {

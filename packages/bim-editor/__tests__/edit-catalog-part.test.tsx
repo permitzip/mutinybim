@@ -26,12 +26,12 @@ test('a manufacturer copy keeps its cut sheet and links edited geometry, nominal
   change('New length parameter', 'Rim thickness')
   click('Add')
   change('Rim thickness (mm)', '9')
-  click('Solids')
+  click('Shapes')
   change('Solid material', 'mechanical.galvanized_duct')
   change('Size X', 'rim_thickness * 2')
-  click('Ports')
+  click('Connections')
   change('Port label', 'Lobby supply')
-  click('Access')
+  click('Clearance')
   click('Add clearance')
   change('Depth', '475')
   click('Save copy')
@@ -48,12 +48,12 @@ test('a manufacturer copy keeps its cut sheet and links edited geometry, nominal
 
 test('a pinned primitive type stays untouched after failed validation, undo, a rejected save and discard', () => {
   const { source, before, save, close } = open('builtin:supply-diffuser-24@1', true, 'The model changed')
-  click('Solids')
+  click('Shapes')
   change('Size X','-10')
   expect(screen.getByRole('alert')).toHaveTextContent(/positive/)
   expect(screen.getByRole('button',{ name:'Save copy' })).toBeDisabled()
   click('Undo edit')
-  click('Ports')
+  click('Connections')
   change('Diameter', '0')
   expect(screen.getByRole('alert')).toHaveTextContent(/diameter/i)
   click('Undo edit')
@@ -72,13 +72,55 @@ test('a pinned primitive type stays untouched after failed validation, undo, a r
 
 test('a new connection lands on the outside of the body and can be centred on another face', () => {
   const { save } = open('builtin:supply-diffuser-24@1', true)
-  click('Ports')
+  click('Connections')
   click('pipe')
   change('Facing', '−X')
-  click('Center on −X face')
+  click('Center on back face')
   click('Save copy')
   expect(save).toHaveBeenCalledTimes(1)
   const port = resolveConnectors(save.mock.calls[0]![0].definition).at(-1)
   expect(port).toMatchObject({ domain: 'pipe', direction: [-1,0,0], position: [expect.any(Number),0,25] })
   expect(port?.position[0]).toBeCloseTo(-304.8)
+})
+
+test('dragging a shape onto a plan adds it on the surface and saves the exact copy before placement', () => {
+  const entry = builtinPartTypes().find(t => t.id === 'builtin:supply-diffuser-24@1')!
+  const source: CatalogEntry = { typeId: entry.id, definition: entry.definition, categoryLabel: 'Air terminals', inModel: false }
+  const save = jest.fn((_copy: CatalogEntry): string | null => null).mockReturnValueOnce('Project is offline')
+  const place = jest.fn()
+  render(<EditCatalogPart entry={source} onSave={save} onClose={jest.fn()} onPlace={place} placementLabel="Level 1" />)
+  click('Plan')
+  const first = screen.getByTestId('solid-0')
+  const dataTransfer = { getData: () => 'part:cylinder' }
+  // jsdom has no DragEvent constructor, so give the drop real mouse coordinates.
+  const drop = new MouseEvent('drop', { clientX: 221, clientY: 160, bubbles: true, cancelable: true })
+  fireEvent(first, Object.assign(drop, { dataTransfer }))
+  const count = source.definition.geometry.length
+  expect(screen.getByTestId('solid-' + count)).toBeInTheDocument()
+  click('Undo edit')
+  expect(screen.queryByTestId('solid-' + count)).toBeNull()
+  click('Redo edit')
+  click('Save & place')
+  expect(place).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent('Project is offline')
+  click('Save & place')
+  const saved = save.mock.calls[1]![0]
+  expect(place).toHaveBeenCalledWith({ ...saved, inModel: true })
+  const shapes = resolveGeometry(saved.definition)
+  const face = shapes[0]!
+  const dropped = shapes[count]!
+  if (face.kind !== 'box' || dropped.kind !== 'cylinder') throw new Error('Expected a round collar on a box')
+  expect(dropped.center[2] - dropped.height / 2).toBeCloseTo(face.center[2] + face.size[2] / 2)
+})
+
+test('applying a placed part produces a distinct project type and explains the scope', () => {
+  const entry = builtinPartTypes().find(t => t.id === 'builtin:supply-diffuser-24@1')!
+  const source: CatalogEntry = { typeId: entry.id, definition: entry.definition, categoryLabel: 'Air terminals', inModel: true }
+  const save = jest.fn((_copy: CatalogEntry) => null)
+  render(<EditCatalogPart entry={source} placed onSave={save} onClose={jest.fn()} />)
+  expect(screen.getByText(/this placement only/)).toBeVisible()
+  change('Type name', 'Lobby air outlet')
+  click('Apply to this part')
+  expect(save.mock.calls[0]![0].typeId).not.toBe(entry.id)
+  expect(save.mock.calls[0]![0].definition.typeName).toBe('Lobby air outlet')
 })

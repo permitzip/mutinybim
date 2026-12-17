@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
+import { Box, Cylinder, Zap, Wind, Droplets, MousePointer2, GripVertical, Scan, ArrowLeft, ChevronLeft, ChevronRight, Copy, FlipVertical2, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from 'lucide-react'
 import {
   CLEARANCE_FACES, CONNECTOR_ROLES, ELECTRICAL_LOAD_CLASSES, allMaterials, connectorEndTypeTable, localBounds, materialOf,
   partTypeDefinitionSchema, partTypeImportReport, partTypeIssues, resolveDim, resolveGeometry, routeServiceChoices,
@@ -11,9 +11,20 @@ import { Button } from '../../ui/button'
 import type { CatalogEntry } from '../model-session'
 import { paramKey } from '../part-editor/draft'
 import { newId } from '../views-sheets/types'
+import { PartElevation } from './PartElevation'
 import { PartPreview } from './PartPreview'
 
 const tabs = ['Parameters', 'Solids', 'Ports', 'Access'] as const
+const tabLabel = { Parameters: 'Part', Solids: 'Shapes', Ports: 'Connections', Access: 'Clearance' }
+const tools = [
+  { id: 'box', label: 'Box', icon: Box }, { id: 'cylinder', label: 'Cylinder', icon: Cylinder },
+  { id: 'duct', label: 'Duct', icon: Wind }, { id: 'pipe', label: 'Pipe', icon: Droplets },
+  { id: 'electrical', label: 'Power', icon: Zap },
+] as const
+const views = { '3d': '3D', plan: 'Plan', front: 'Front', side: 'Side' } as const
+type View = keyof typeof views
+type Point = [number, number, number]
+const faces = { '+X': 'Front', '−X': 'Back', '+Y': 'Left', '−Y': 'Right', '+Z': 'Top', '−Z': 'Bottom' }
 type Tab = typeof tabs[number]
 type Change = (patch: Partial<Definition>) => void
 const field = 'h-8 min-w-0 w-full rounded-md border bg-background px-2 text-xs text-foreground tabular-nums outline-none focus:border-ring focus:ring-2 focus:ring-ring/25'
@@ -25,7 +36,7 @@ const omit = <T,>(list: T[], index: number) => list.filter((_, i) => i !== index
 const numberText = (n: number) => +n.toFixed(3)
 
 function Field({ name, children }: { name: string; children: ReactNode }) {
-  return <label className="block min-w-0 space-y-1"><span className="block truncate text-muted-foreground" title={name}>{name}</span>{children}</label>
+  return <label className="block min-w-0 space-y-1 has-[select[data-material]]:col-span-2"><span className="block leading-snug text-muted-foreground" title={name}>{name}</span>{children}</label>
 }
 
 function Options<T extends string>({ name, value, choices, change }: {
@@ -41,7 +52,7 @@ function Material({ name, value, change }: { name: string; value: string; change
   const swatch = materialOf(value)
   return <Field name={name}><span className="flex items-center gap-2">
     <span className="size-5 shrink-0 rounded border" style={{ background: swatch?.color }} />
-    <select className={field} value={value} onChange={e => change(e.target.value)}>
+    <select data-material="" className={field} value={value} onChange={e => change(e.target.value)}>
       <option value="">Default</option>
       {value && !swatch && <option value={value}>{value}</option>}
       {materials.map(m => <option value={m.id} key={m.id}>{m.name}</option>)}
@@ -125,14 +136,25 @@ function Parameters({ def, update }: { def: Definition; update: Change }) {
       value={p.formula ?? (v == null || Number.isNaN(v) ? '' : String(v))}
       onChange={e => change(numeric ? e.target.valueAsNumber : e.target.value)} /></Field>
   }
+  const editable = def.typeParams.filter(p => !internal.has(p.name))
+  const common = editable.filter(p => ['length','material','choice'].includes(p.kind) || p.name === 'material_id')
+  const more = editable.filter(p => !common.includes(p))
   return <>
     <Field name="Type name"><input className={field} maxLength={200} value={def.typeName} onChange={e => update({ typeName: e.target.value })} /></Field>
+    {!!common.length && <>
+      <h3 className="border-t pt-3 font-semibold">Size and finish</h3>
+      <div className={pair}>{common.map(p => render(p))}</div>
+    </>}
+    <details className="group space-y-3 border-t pt-3">
+    <summary className="cursor-pointer font-semibold">Product details and specifications</summary>
     <div className={pair}>
       <Field name="Family"><input className={field} maxLength={200} value={def.familyName} onChange={e => update({ familyName: e.target.value })} /></Field>
       <Field name="Type mark"><input className={field} maxLength={48} value={def.typeMark ?? ''} onChange={e => update({ typeMark: e.target.value })} /></Field>
     </div>
-    <h3 className="border-t pt-3 font-semibold">Type parameters</h3>
-    <div className={pair}>{def.typeParams.filter(p => !internal.has(p.name)).map(p => render(p))}</div>
+    <div className={pair}>{more.map(p => render(p))}</div>
+    </details>
+    <details className="space-y-3 border-t pt-3">
+    <summary className="cursor-pointer font-semibold">Add a custom dimension</summary>
     <div className="flex items-end gap-2">
       <Field name="New length parameter"><input className={field} placeholder="e.g. Collar depth" value={label} onChange={e => setLabel(e.target.value)} /></Field>
       <Button variant="outline" disabled={!key || exists || def.typeParams.length >= 80} onClick={() => {
@@ -142,10 +164,11 @@ function Parameters({ def, update }: { def: Definition; update: Change }) {
       }}><Plus />Add</Button>
     </div>
     {label && <p className="text-muted-foreground">{!key ? 'Start with a letter and use a short name.' : exists ? 'This parameter already exists.' : 'Use ' + key + ' in dimension formulas.'}</p>}
-    {!!def.instanceParams.length && <>
-      <h3 className="border-t pt-3 font-semibold">Defaults for new placements</h3>
+    </details>
+    {!!def.instanceParams.length && <details className="space-y-3 border-t pt-3">
+      <summary className="cursor-pointer font-semibold">Defaults for new placements</summary>
       <div className={pair}>{def.instanceParams.map(p => render(p, true))}</div>
-    </>}
+    </details>}
   </>
 }
 
@@ -156,7 +179,7 @@ interface EditorFields {
   pick: (n: number) => void
 }
 
-const dimensionHelp = <p className="leading-relaxed text-muted-foreground">Enter millimetres or use a parameter name in a formula. Changing a linked dimension to a number fixes its size.</p>
+const dimensionHelp = <p className="leading-relaxed text-muted-foreground">Dimensions are in millimetres. A name links a field to a part dimension. Enter a number to set a fixed value.</p>
 
 function Solids({ def, update, index, pick }: EditorFields) {
   const list = def.geometry, s = list[index]
@@ -177,7 +200,7 @@ function Solids({ def, update, index, pick }: EditorFields) {
     {full && <p>All 64 solid slots are in use.</p>}
     {s && <>
       <Material name="Solid material" value={s.material ?? ''} change={value => edit({ ...s, material: value || undefined })} />
-      {s.kind !== 'extrusion' && <VectorFields name="Center" value={s.center} def={def} change={center => edit({ ...s, center })} />}
+
       {s.kind === 'box' && <VectorFields name="Size" value={s.size} def={def} change={size => edit({ ...s, size })} />}
       {s.kind === 'cylinder' && <div className={triple}>
         <Dimension name="Radius" value={s.radius} def={def} change={radius => edit({ ...s, radius })} />
@@ -196,6 +219,8 @@ function Solids({ def, update, index, pick }: EditorFields) {
           </div>)}
         </details>
       </>}
+      {s.kind !== 'extrusion' && <details className="space-y-3 border-t pt-3"><summary className="cursor-pointer font-semibold">Exact position</summary>
+        <VectorFields name="Center" value={s.center} def={def} change={center => edit({ ...s, center })} /></details>}
       {dimensionHelp}
     </>}
   </>
@@ -279,11 +304,10 @@ function Ports({ def, update, index, pick }: EditorFields) {
         </select></Field>
         <Field name="Facing"><select className={field} value={facing ?? ''} onChange={e => edit({ direction: directions[e.target.value], widthAxis: undefined })}>
           {!facing && <option value="">{c.direction.join(', ')}</option>}
-          {Object.keys(directions).map(key => <option key={key}>{key}</option>)}
+          {Object.keys(directions).map(key => <option key={key} value={key}>{faces[key as keyof typeof faces]} ({key})</option>)}
         </select></Field>
       </div>
-      <VectorFields name="Position" value={c.position} def={def} change={position => edit({ position })} />
-      {surface && facing && <Button variant="outline" size="sm" onClick={() => edit({ position: surface })}>Center on {facing} face</Button>}
+      {surface && facing && <Button variant="outline" size="sm" onClick={() => edit({ position: surface })}><Scan />Center on {faces[facing as keyof typeof faces]?.toLowerCase()} face</Button>}
       <div className={pair}>
         {!electrical && <Options name="Profile" choices={['round','rect','none'] as const} value={c.shape} change={shape => edit({
           shape, width: shape === 'rect' ? c.width ?? 150 : undefined, height: shape === 'rect' ? c.height ?? 150 : undefined,
@@ -305,12 +329,17 @@ function Ports({ def, update, index, pick }: EditorFields) {
           <Dimension name="Motor (hp)" value={c.motorHp ?? 0} def={def} change={motorHp => edit({ motorHp: motorHp === 0 ? undefined : motorHp })} />
         </>}
         {(!electrical || power) && <Dimension name={power ? 'Load (VA)' : c.domain === 'duct' ? 'Flow (CFM)' : 'Flow (GPM)'} value={c.flow ?? 0} def={def} change={flow => edit({ flow })} />}
+      </div>
+      <details className="space-y-3 border-t pt-3"><summary className="cursor-pointer font-semibold">Exact position and routing</summary>
+      <VectorFields name="Position" value={c.position} def={def} change={position => edit({ position })} />
+      <div className={pair}>
         <Options name="Flow direction" choices={['','in','out','bidirectional'] as const} value={c.flowDirection ?? ''} change={v => edit({ flowDirection: v || undefined })} />
         <Options name="Network role" choices={['',...CONNECTOR_ROLES] as const} value={c.role ?? ''} change={v => edit({ role: v || undefined })} />
       </div>
       {power && <label className="flex gap-2"><input type="checkbox" checked={c.continuous ?? false} onChange={e => edit({ continuous: e.target.checked })} />Continuous load</label>}
       <label className="flex gap-2"><input type="checkbox" checked={c.openAsDesigned ?? false} onChange={e => edit({ openAsDesigned: e.target.checked })} />Open by design</label>
       {dimensionHelp}
+      </details>
     </>}
   </>
 }
@@ -369,9 +398,12 @@ interface Props {
   entry: CatalogEntry
   onClose: () => void
   onSave: (entry: CatalogEntry) => string | null
+  onPlace?: (entry: CatalogEntry) => void
+  placementLabel?: string
+  placed?: boolean
 }
 
-export function EditCatalogPart({ entry, onClose, onSave }: Props) {
+export function EditCatalogPart({ entry, onClose, onSave, onPlace, placementLabel, placed }: Props) {
   const [initial] = useState<Definition>(() => ({ ...entry.definition, typeName: entry.definition.typeName.slice(0,190) + ' · Copy' }))
   const [drafts,setDrafts] = useState([initial])
   const [step,setStep] = useState(0)
@@ -379,6 +411,8 @@ export function EditCatalogPart({ entry, onClose, onSave }: Props) {
   const [tab,setTab] = useState<Tab>('Parameters')
   const [solid,setSolid] = useState(0)
   const [port,setPort] = useState(0)
+  const [view,setView] = useState<View>('3d')
+  const [dragging,setDragging] = useState<string | null>(null)
   const [angle,setAngle] = useState(0)
   const [discard,setDiscard] = useState(false)
   const [failure,setFailure] = useState<string | null>(null)
@@ -396,13 +430,51 @@ export function EditCatalogPart({ entry, onClose, onSave }: Props) {
     setDrafts([...history, { ...def, ...patch }])
     go(history.length)
   }
-  function save() {
+  function select(kind: 'solid' | 'port', index: number) {
+    if (kind === 'solid') { setSolid(index); setTab('Solids') }
+    else { setPort(index); setTab('Ports') }
+  }
+  function add(id: string, point?: Point, normal?: Point) {
+    if (!check.extent) return
+    const position: Point = point ? [numberText(point[0]),numberText(point[1]),numberText(point[2])] : [0,0,0]
+    const facing: Point = normal ?? (view === 'front' ? [1,0,0] : view === 'side' ? [0,-1,0] : [0,0,1])
+    if (id === 'box' || id === 'cylinder') {
+      if (def.geometry.length >= 64) return
+      const { min,max } = localBounds(resolveGeometry(def))
+      const size = Math.max(10, Math.min(100, Math.round(Math.max(...max.map((n,i) => n-min[i]!))/4)))
+      if (!point) position[2] = max[2] + size/2
+      // Put a dropped shape on the visible surface so it stays visible and selectable.
+      if (point) facing.forEach((n,i) => { position[i] = numberText(position[i]! + n*size/2) })
+      const shape: PartPrimitive = id === 'box'
+        ? { kind: 'box', center: position, size: [size,size,size] }
+        : { kind: 'cylinder', axis: 'z', center: position, radius: size/2, height: size }
+      update({ geometry: [...def.geometry,shape] })
+      select('solid',def.geometry.length)
+    } else if (id === 'duct' || id === 'pipe' || id === 'electrical') {
+      if (def.connectors.length >= 24) return
+      const c = newPort(id, nextId(id + '_',def.connectors),def)
+      if (point) {
+        c.position = position
+        c.direction = facing
+      }
+      update({ connectors: [...def.connectors, c] })
+      select('port',def.connectors.length)
+    }
+  }
+  function save(place = false) {
     if (check.error) return
-    setFailure(onSave({ typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: entry.categoryLabel }))
+    const copy = { typeId: newId('part-type'), definition: partTypeDefinitionSchema.parse(def), inModel: false, categoryLabel: entry.categoryLabel }
+    const error = onSave(copy)
+    setFailure(error)
+    if (place && !error) onPlace?.({ ...copy, inModel: true })
   }
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col bg-background text-xs" aria-label="Edit catalog part" onKeyDown={e => {
       e.stopPropagation()
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault()
+        go(Math.max(0, Math.min(drafts.length-1, step + (e.shiftKey ? 1 : -1))))
+      }
       if (e.key === 'Escape') {
         if (discard) setDiscard(false)
         else if (def !== initial) setDiscard(true)
@@ -410,43 +482,82 @@ export function EditCatalogPart({ entry, onClose, onSave }: Props) {
       }
     }}>
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button variant="ghost" size="sm" aria-label="Back to library" onClick={() => def !== initial ? setDiscard(true) : onClose()}><ArrowLeft /><span className="hidden md:inline">Library</span></Button>
+        <Button variant="ghost" size="sm" aria-label={placed ? 'Back to drawing' : 'Back to library'} onClick={() => def !== initial ? setDiscard(true) : onClose()}><ArrowLeft /><span className="hidden md:inline">{placed ? 'Drawing' : 'Library'}</span></Button>
         <div className="min-w-0 flex-1 truncate border-l pl-3 text-sm font-semibold">{def.typeName}</div>
         <Button size="icon-sm" variant="ghost" aria-label="Undo edit" disabled={!step} onClick={() => go(step-1)}><Undo2 /></Button>
         <Button size="icon-sm" variant="ghost" aria-label="Redo edit" disabled={step >= drafts.length-1} onClick={() => go(step+1)}><Redo2 /></Button>
-        <Button disabled={!!check.error} onClick={save}><Save />Save copy</Button>
+        <Button className="max-sm:px-2" variant={onPlace ? 'outline' : 'default'} disabled={!!check.error} onClick={() => save()}><Save />{placed ? 'Apply to this part' : 'Save copy'}</Button>
+        {onPlace && <Button disabled={!!check.error} onClick={() => save(true)} title={placementLabel ? 'Save and place in ' + placementLabel : undefined}><MousePointer2 />Save &amp; place</Button>}
       </header>
       {discard && <div className="flex flex-wrap items-center justify-end gap-2 border-b bg-muted px-3 py-2">
         <strong className="mr-auto">Discard your changes?</strong>
         <Button variant="outline" size="sm" onClick={() => setDiscard(false)}>Keep editing</Button>
         <Button variant="destructive" size="sm" onClick={onClose}>Discard copy</Button>
       </div>}
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(120px,32%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_clamp(350px,32%,440px)] md:grid-rows-1">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,48%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_clamp(340px,29%,390px)] md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col bg-(--mutiny-panel)">
-          <div className="flex items-center justify-end gap-1 px-3 pt-2">
-            <span className="mr-auto min-w-0 truncate text-muted-foreground tabular-nums">{check.extent}</span>
-            <Button variant="ghost" size="icon-sm" aria-label="Rotate left" onClick={() => setAngle(a => (a & 4) + (a+3)%4)}><RotateCcw /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label="Rotate right" onClick={() => setAngle(a => (a & 4) + (a+1)%4)}><RotateCw /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label="View opposite side" aria-pressed={angle >= 4} onClick={() => setAngle(a => a ^ 4)}><FlipVertical2 /></Button>
+          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-background px-2 py-1.5">
+            <span className="hidden items-center gap-1 px-2 text-muted-foreground xl:flex"><GripVertical className="size-3.5" />Drag or click</span>
+            {tools.map(({id,label,icon:Icon},i) => {
+              const full = i < 2 ? def.geometry.length >= 64 : def.connectors.length >= 24
+              return <Button type="button" size="sm" variant="ghost" key={id} data-testid={'add-' + id}
+                draggable={!!check.extent && !full} disabled={full || !check.extent} onClick={() => add(id)}
+                title={full ? 'No more space for this component' : 'Drag onto the part or click to add ' + label.toLowerCase()}
+                className={'cursor-grab gap-1.5 px-2 text-xs active:cursor-grabbing ' + (i === 2 ? 'ml-1 border-l pl-3' : '')}
+                onDragStart={e => {
+                  e.dataTransfer.setData('text/plain', 'part:' + id)
+                  e.dataTransfer.effectAllowed = 'copy'
+                  setDragging(label)
+                }} onDragEnd={() => setDragging(null)}>
+                <Icon />{label}
+              </Button>
+            })}
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center [container-type:size]">
-            <PartPreview large definition={check.extent ? def : initial} angle={angle}
-              selectedSolid={tab === 'Solids' ? solidIndex : undefined} onPickSolid={tab === 'Solids' ? setSolid : undefined}
-              port={tab === 'Ports' ? def.connectors[portIndex]?.id : undefined} onPickPort={tab === 'Ports' ? pickPort : undefined}
-              className="aspect-[1.5] w-[min(92%,138cqh)]" />
+          <div className="flex shrink-0 items-center gap-2 px-3 pt-3">
+            <div className="flex rounded-lg border bg-background p-0.5 shadow-sm" role="group" aria-label="View part">
+              {(Object.keys(views) as View[]).map(key => <Button type="button" variant="ghost" key={key} size="sm" aria-pressed={view === key}
+                className="h-7 px-2 text-xs aria-pressed:bg-(--mutiny-accent-subtle) aria-pressed:font-semibold" onClick={() => setView(key)}>{views[key]}</Button>)}
+            </div>
+            <span className="ml-auto hidden min-w-0 truncate text-muted-foreground tabular-nums lg:inline">{check.extent}</span>
+            {view === '3d' && <div className="flex gap-0.5">
+              <Button variant="ghost" size="icon-sm" aria-label="Rotate left" title="Rotate left" onClick={() => setAngle(a => (a & 4) + (a+3)%4)}><RotateCcw /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Rotate right" title="Rotate right" onClick={() => setAngle(a => (a & 4) + (a+1)%4)}><RotateCw /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label="View opposite side" title="View opposite side" aria-pressed={angle >= 4} onClick={() => setAngle(a => a ^ 4)}><FlipVertical2 /></Button>
+            </div>}
           </div>
-          <p className="hidden px-4 py-3 text-center text-muted-foreground md:block">
-            {!check.extent ? 'Showing original until dimensions are valid.' : tab === 'Solids' ? 'Select a solid in the preview or use the list.' :
-              tab === 'Ports' ? 'Select a connection point or use the list.' : def.geometry.length + ' solids · ' + def.connectors.length + ' ports'}
-          </p>
+          <div className={'relative m-2 flex min-h-0 flex-1 items-center justify-center rounded-lg [container-type:size] ' + (dragging ? 'ring-2 ring-inset ring-(--mutiny-selection)' : '')}
+            onDragOver={e => { if (dragging) e.preventDefault() }}
+            onDrop={e => { if (dragging && !e.defaultPrevented) { e.preventDefault(); add(e.dataTransfer.getData('text/plain').slice(5)) } }}>
+            {view === '3d' || !check.extent ? <PartPreview large definition={check.extent ? def : initial} angle={angle}
+              selectedSolid={tab === 'Solids' ? solidIndex : undefined} onPickSolid={check.extent ? i => select('solid',i) : undefined}
+              port={tab === 'Ports' ? def.connectors[portIndex]?.id : undefined} onPickPort={check.extent ? pickPort : undefined}
+              onDropTool={add} className="aspect-[1.5] w-[min(94%,141cqh)]" />
+              : <PartElevation def={def} view={view} selection={tab === 'Solids' ? { kind: 'solid', index: solidIndex } : tab === 'Ports' ? { kind: 'port', index: portIndex } : null}
+                onSelect={select} onAdd={add} update={update} />}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 px-3 pb-3 text-center text-muted-foreground">
+            {!check.extent ? 'Showing original until dimensions are valid.' : dragging ? 'Drop ' + dragging.toLowerCase() + ' onto the part.' : view === '3d' ?
+              <>Click a shape or connection to edit it.<Button size="xs" variant="outline" onClick={() => setView('plan')}>Move and resize in plan</Button></> :
+              'Drag a shape or connection to move it. Drag a corner handle to resize.'}
+          </div>
         </div>
         <div className="flex min-h-0 flex-col border-t md:border-t-0 md:border-l">
-          <nav className="flex shrink-0 justify-between gap-1 border-b px-3">
-            {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className="cursor-pointer border-b-2 border-transparent px-1 py-3 font-medium text-muted-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground">{t}</button>)}
+          <nav className="flex shrink-0 justify-between gap-1 overflow-x-auto border-b px-3">
+            {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className="cursor-pointer border-b-2 border-transparent px-1 py-3 font-medium text-muted-foreground aria-pressed:border-(--mutiny-selection) aria-pressed:text-foreground">{tabLabel[t]}</button>)}
           </nav>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" key={tab}>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" key={tab + ':' + (tab === 'Ports' ? portIndex : tab === 'Solids' ? solidIndex : '')}>
             <datalist id="part-dimension-names">{[...def.typeParams,...def.instanceParams].filter(p => ['length','number','angle'].includes(p.kind)).map(p => <option key={p.name} value={p.name}>{p.label}</option>)}</datalist>
-            {tab === 'Parameters' && <Parameters def={def} update={update} />}
+            {tab === 'Parameters' && <>
+              <Parameters def={def} update={update} />
+              {!!def.connectors.length && <div className="space-y-1 border-t pt-3">
+                <h3 className="mb-2 font-semibold">Connections · {def.connectors.length}</h3>
+                {def.connectors.map((c,i) => <button type="button" key={c.id} onClick={() => select('port',i)}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md border px-2 py-2 text-left hover:bg-muted">
+                  {c.domain === 'electrical' ? <Zap className="size-4 text-amber-500" /> : c.domain === 'pipe' ? <Droplets className="size-4 text-blue-500" /> : <Wind className="size-4 text-teal-500" />}
+                  <span className="flex-1 truncate">{c.label}</span><span className="truncate capitalize text-muted-foreground">{words(c.systemKind)}</span><ChevronRight className="size-3" />
+                </button>)}
+              </div>}
+            </>}
             {tab === 'Solids' && <Solids def={def} update={update} index={solidIndex} pick={setSolid} />}
             {tab === 'Ports' && <Ports def={def} update={update} index={portIndex} pick={setPort} />}
             {tab === 'Access' && <Access def={def} update={update} />}
@@ -454,7 +565,7 @@ export function EditCatalogPart({ entry, onClose, onSave }: Props) {
           <div className="max-h-32 shrink-0 overflow-y-auto border-t px-4 py-3 leading-relaxed text-muted-foreground">
             {check.error || failure ? <div role="alert" className="text-destructive">{check.error || failure}
               {check.port && <button type="button" className="ml-2 cursor-pointer underline" onClick={() => pickPort(check.port!)}>Inspect port</button>}
-            </div> : 'Saves a new project type. The original and its placements stay unchanged.'}
+            </div> : placed ? 'Creates a new project type for this placement only. Other parts stay unchanged.' : placementLabel ? <>Save a project copy and place it in <strong>{placementLabel}</strong>. The original stays unchanged.</> : 'Save a project copy. The original stays unchanged.'}
           </div>
         </div>
       </div>
