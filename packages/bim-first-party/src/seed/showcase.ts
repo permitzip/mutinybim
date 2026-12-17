@@ -7952,7 +7952,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
     { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
     { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
-    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
+    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }] },
     { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
       paragraphs: [
         { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },
@@ -7968,7 +7968,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `• Basis: ${SHOWCASE_RULE_SETTINGS_NOTE}` }] },
         { runs: [{ text: "" }] },
         { runs: [{ text: "WET WALL   /   L1 COLD WATER HEADER AT SETUP", bold: true }] },
-        { runs: [{ text: `${headerId}   •   ${headerCheck.checkedSegments === 0 ? "Unchecked" : headerCheck.violations.length ? "Review route" : "Fits"}   •   5 mm required beyond the outside surface at both wall faces.` }] },
+        { runs: [{ text: `${headerId}   •   ${headerCheck.checkedSegments === 0 ? "Unchecked" : headerCheck.violations.length ? "Review route" : "Fits"}   •   Sample allowance of 5 mm from the outside surface to each wall face.` }] },
         { runs: [{ text: "Run checks.routingZones with wallFaceClearanceMm set to 5. Review fittings and framing separately." }] },
       ],
     },
