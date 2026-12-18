@@ -635,6 +635,96 @@ export default defineScript({
 });
 ```
 
+## Move roof equipment to a lowered roof
+
+Lowers the equipment on a roof by 4'-0" to a new roof level with equipment.changeLevel: EF-1 goes from its cap slab onto the new roof's cap slab and still stands on it, HP-1 keeps its 2'-4" stand and the refrigerant line set it is the source of to AH-1 indoors, and EF-2 takes the exhaust riser from a Level 1 ceiling grille with it (the riser shrinks 4'-0" and stays joined). Each part keeps its id, type, mark, values, position and rotation, in one undo step; keep: "elevation" instead keeps where it is in the building.
+
+Run it: `npm run example -- change-level`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-level.ts`](../../packages/bim-script/examples/change-level.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Move roof equipment down to a lowered roof, keeping every link.
+ *
+ * A design revision lowers the roof over a wing by 4'-0". The equipment on it
+ * has to go down to the new roof level:
+ * - EF-1, an exhaust fan standing on a cap slab, goes onto the new roof's cap
+ *   slab and still stands on it;
+ * - HP-1, a heat pump on a 2'-4" stand, is the source of the refrigerant line
+ *   set to AH-1 indoors (a service link); it keeps the link and its stand;
+ * - EF-2, an exhaust fan drawing up a duct riser from a ceiling grille on
+ *   Level 1, takes its riser with it: the riser shrinks 4'-0" and stays joined.
+ *
+ * Demonstrates `equipment.changeLevel` (`set_part_level`): each part keeps its
+ * id, type, mark, values, plan position, rotation, service links and joined
+ * runs; only its level and height change, in one undo step. `keep:
+ * "elevation"` instead keeps where a part is in the building and works out its
+ * height above the new level. A level duct joined to a part that would have to
+ * move with it (and stay on the old level) is refused, naming the connector and
+ * the run; so is a fan left buried in its old cap slab.
+ *
+ * Run it: `npm run example -- change-level`.
+ */
+import { building, defineScript, equipment, mechanical, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const IN = 25.4;
+// An isolated demonstration area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(1600 + x), y: ft(1400 + y) });
+const square = (x: number, y: number, half: number) => [at(x - half, y - half), at(x + half, y - half), at(x + half, y + half), at(x - half, y + half)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "slab", "service_link", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Move EF-1, HP-1 and EF-2 from the roof as drawn down to the roof lowered 4'-0\", keeping their links." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const highRoof = building.level(ctx, { name: "High Roof", elevation: ft(30) });
+    const lowRoof = building.level(ctx, { name: "Low Roof", elevation: ft(26) });
+
+    // 1. Part types: a roof exhaust fan drawing up through its base, a ceiling grille, a heat pump and an air handler.
+    const box = (size: [number, number, number]) => ({ geometry: [{ kind: "box", center: [0, 0, size[2] / 2], size }], symbol: [{ kind: "rect", center: [0, 0], size: [size[0], size[1]] }] });
+    const duct = (id: string, label: string, z: number, dz: number) =>
+      ({ id, label, domain: "duct", systemKind: "exhaust_air", position: [0, 0, z], direction: [0, 0, dz], shape: "rect", width: 10 * IN, height: 10 * IN });
+    const type = (familyName: string, typeName: string, category: string, connectors: unknown[], size: [number, number, number]) =>
+      ({ familyName, typeName, category, typeParams: [], typeValues: {}, instanceParams: [], connectors, ...box(size), tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" } });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Roof equipment",
+      types: [
+        { typeId: "example.relevel.exhaust-fan", definition: type("Roof exhaust fan", "Downblast, 800 cfm", "mechanical_equipment", [duct("inlet", "Inlet", 0, -1)], [762, 762, 610]) },
+        { typeId: "example.relevel.grille", definition: type("Ceiling exhaust grille", "10\"x10\"", "air_terminal", [duct("neck", "Neck", 0, 1)], [305, 305, 76]) },
+        { typeId: "example.relevel.heat-pump", definition: type("Heat pump", "3 ton", "mechanical_equipment", [], [914, 381, 914]) },
+        { typeId: "example.relevel.air-handler", definition: type("Air handler", "3 ton", "mechanical_equipment", [], [559, 533, 1219]) },
+      ],
+    } as never);
+
+    // 2. A cap slab on each roof where EF-1 stands.
+    const capHigh = building.floor(ctx, { id: "relevel-cap-high", level: highRoof, points: square(0, 0, 2), thickness: inch(6) });
+    const capLow = building.floor(ctx, { id: "relevel-cap-low", level: lowRoof, points: square(0, 0, 2), thickness: inch(6) });
+
+    // 3. The equipment on the roof as drawn.
+    const ef1 = equipment.place(ctx, { id: "relevel-ef-1", type: "example.relevel.exhaust-fan", level: highRoof, at: at(0, 0), onSlab: capHigh, mark: "EF-1" });
+    const hp1 = equipment.place(ctx, { id: "relevel-hp-1", type: "example.relevel.heat-pump", level: highRoof, at: at(12, 0), height: units.mm(711), rotationDeg: 90, mark: "HP-1" });
+    const ah1 = equipment.place(ctx, { id: "relevel-ah-1", type: "example.relevel.air-handler", level: l1, at: at(12, 12), mark: "AH-1" });
+    const lineSet = mechanical.linkSystems(ctx, { id: "relevel-ls-1", sourceId: hp1, members: [{ elementId: ah1.id }], description: "Refrigerant line set HP-1 to AH-1" });
+    const ef2 = equipment.place(ctx, { id: "relevel-ef-2", type: "example.relevel.exhaust-fan", level: highRoof, at: at(24, 0), mark: "EF-2" });
+    const grille = equipment.place(ctx, { id: "relevel-eg-1", type: "example.relevel.grille", level: l1, at: at(24, 0), height: ft(9), mark: "EG-1" });
+    routes.along(ctx, { id: "relevel-ex", level: l1, domain: "duct", size: routes.rect(inch(10), inch(10)), system: { id: "relevel-exhaust", kind: "exhaust_air", name: "Toilet exhaust" }, from: grille.connector("neck"), to: ef2.connector("inlet"), points: [] });
+
+    // 4. The roof is lowered 4'-0": EF-1 onto the new cap slab, HP-1 and EF-2 at the same height above the new roof.
+    const fan = equipment.changeLevel(ctx, { parts: ef1, level: lowRoof, onSlab: capLow });
+    const rest = equipment.changeLevel(ctx, { parts: [hp1, ef2], level: lowRoof });
+
+    ctx.report("moved", [...fan.parts, ...rest.parts].map((p) => ({ id: p.id, offsetMm: p.offsetMm, elevationMm: p.elevationMm })));
+    ctx.report("line set kept", { link: lineSet.linkId, source: lineSet.sourceId });
+    ctx.label(`Moved EF-1, HP-1 and EF-2 down to Low Roof (${[...fan.parts, ...rest.parts].map((p) => `${p.id.replace("relevel-", "").toUpperCase()} at ${Math.round(p.elevationMm)} mm`).join(", ")}); the line set and EF-2's riser stay joined`);
+  },
+});
+```
+
 ## Copy a unit to typical floors
 
 Copies unit 1B's supply trunk, its tapped branch, two diffusers and the bulkhead soffit from Level 1 to Levels 2 and 3 in one edit with building.copyToLevels: ids and marks follow the level token (sa-1b-* to sa-2b-*, 1B-SD-1 to 2B-SD-1), heights stay above each floor, links inside the unit are rewired to the copies and the trunk's start on the shared main comes back as an open end per floor.
@@ -5574,7 +5664,7 @@ export default defineScript({
 
 ## Merge one branch into another
 
-Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). Main is never a target: it only changes through proposeMerge.
+Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). "ours" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.
 
 Run it: `npm run example -- branch-merge-into`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-merge-into.ts`](../../packages/bim-script/examples/branch-merge-into.ts).
 
@@ -5606,11 +5696,20 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * conflict's words name the two branches, never Main, and say how to settle
  * it: resolve, then preview the merge again.
  *
+ * An element the source changed that is locked or pinned on the target comes
+ * back as a `locked_on_target` conflict with its `lock` (kind, reason, who
+ * locked it): the landing would be refused, so the preview says so first.
+ * Unlock it on the target (`building.unlock` on that branch), or settle it
+ * with `choose` "ours" on `conflictId`: `ours` on a whole element keeps the
+ * target's copy even when the element has no field conflict. The answer's
+ * `resolutions` says which ones applied and which ids matched nothing.
+ *
  * On Showcase (`npm run demo`), sheet G-708 walks through merging
- * "Plumbing (condensate interface)" into "Unified construction set", and
- * (step 7) "Levels rework (per building)" into it, which conflicts, and
- * (step 8) the unified set into the levels branch, whose conflict names the
- * levels branch as the side that removed the mezzanine.
+ * "Plumbing (condensate interface)" into "Unified construction set",
+ * (step 7) "Levels rework (per building)" into it, which conflicts,
+ * (step 8) "Facade rework (storefront)", whose storefront wall is pinned on
+ * the unified set, and (step 9) the unified set into the levels branch, whose
+ * conflict names the levels branch as the side that removed the mezzanine.
  *
  * Read-only start: npm run example -- branch-merge-into
  */
@@ -11744,6 +11843,78 @@ export default defineScript({
     ctx.report("Iso", { view: iso, fitted: pipes, leftOut: [east.segment(1), above.segment(1)] });
     ctx.note({ publicNote: "Coordination iso of the DCW branch, fitted to its pipes." });
     ctx.label("DCW branch iso");
+  },
+});
+```
+
+## Printed 3D views of floors, roofs and ceilings
+
+Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.
+
+Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/printed-3d-floors.ts`](../../packages/bim-script/examples/printed-3d-floors.ts).
+
+```ts
+/**
+ * A printed 3D view of a two-storey building: its floors, roof and ceiling
+ * print as solids. Their edges print, and they hide what is behind them, as
+ * the live 3D view shows them.
+ *
+ * The Level 2 floor overhangs the walls by 1 ft and has a stair hole; a gable
+ * roof overhangs 2 ft; Level 1 has a ceiling and two partitions, one under
+ * the floor and one under the stair hole. The script saves two 3D views and
+ * renders both: the building from the south-west, and Level 2 cut 4 ft above
+ * its floor, seen from above. In the cut, the floor and its stair hole print,
+ * the partition under the hole shows through it, and the partition under the
+ * floor and the ceiling are hidden.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- printed-3d-floors`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Keep the example clear of the Showcase campus. Move the building and
+// both camera frames together if using a different demonstration site.
+const originFt = { x: 1900, y: 1900 };
+const at = (x: number, y: number) => ({ x: ft(originFt.x + x), y: ft(originFt.y + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "ceiling", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    const roofLevel = building.level(ctx, { name: "Roof", elevation: ft(22) });
+    const outline = rect(0, 0, 32, 24);
+    building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), height: ft(10) });
+
+    // The Level 2 floor, 1 ft past the walls, with an 8 x 8 ft stair hole.
+    const floor = building.floor(ctx, { level: l2, points: rect(-1, -1, 33, 25), holes: [rect(21, 13, 29, 21)], thickness: inch(10), id: "floor-l2" });
+    // A gable roof overhanging 2 ft, its ridge running east-west.
+    const roof = building.roof(ctx, { level: roofLevel, points: rect(-2, -2, 34, 26), form: "gable", slopeDirectionDeg: 90, slopeRise: 0.25, thickness: inch(10), id: "roof" });
+    const ceiling = building.ceiling(ctx, { level: l1, outline: rect(1, 1, 15, 23), height: ft(9), id: "ceiling-l1" });
+    // Two 10 ft partitions on Level 1: one under the floor, one under the stair hole.
+    const underFloor = building.wall(ctx, { level: l1, from: at(17, 3), to: at(17, 11), thickness: inch(5), height: ft(10), id: "partition-under-floor" });
+    const underHole = building.wall(ctx, { level: l1, from: at(22, 17), to: at(28, 17), thickness: inch(5), height: ft(10), id: "partition-under-hole" });
+
+    const whole = documents.view3d(ctx, {
+      name: "Building from the south-west", lookFrom: "south_west", projection: "orthographic", id: "view-3d-sw",
+      cropBox: { center: { ...at(16, 12), z: ft(13) }, halfSize: { x: ft(19), y: ft(15), z: ft(14) } },
+    });
+    // Level 2 cut 4 ft above its floor (16 ft), from above.
+    const cut = documents.view3d(ctx, {
+      name: "Level 2 cut, from above", lookFrom: "top", projection: "orthographic", id: "view-3d-l2-cut",
+      cropBox: { center: { ...at(16, 12), z: ft(7.5) }, halfSize: { x: ft(19), y: ft(15), z: ft(8.5) } },
+    });
+    documents.renderView(ctx, whole, { label: "From the south-west", maxPx: 1400 });
+    documents.renderView(ctx, cut, { label: "Level 2 cut", maxPx: 1400 });
+
+    ctx.report("Printed 3D views", { whole, cut, floor, roof, ceiling, underFloor, underHole });
+    ctx.note({ publicNote: "Two printed 3D views of a two-storey building whose floor, roof and ceiling print as solids." });
+    ctx.label("Printed 3D floors, roof and ceiling");
   },
 });
 ```

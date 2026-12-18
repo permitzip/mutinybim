@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -603,6 +603,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
 
+  it("printed-3d-floors prints the floor, roof and ceiling as solids that hide what is behind them", async () => {
+    const { model, report } = await run("printed-3d-floors");
+    const ids = report?.[0]?.value as { whole: string; cut: string; floor: string; roof: string; ceiling: string };
+    const lines = (viewId: string, m: ModelState = model) => buildViewScene(m, viewId).scene.primitives.filter((p) => p.kind === "line" && !p.dash).length;
+    expect(lines(ids.whole)).toBeGreaterThan(30);
+    // Each frame must be empty before the example runs on Showcase. A
+    // camera at the project origin used to include the campus building.
+    const campus = freshShowcase();
+    for (const id of [ids.whole, ids.cut]) {
+      const camera = model.elements[id]!;
+      expect(lines(id, { ...campus, elements: { ...campus.elements, [id]: camera } })).toBe(0);
+    }
+    // Each of the floor, roof and ceiling changes what the views print: they draw, and they hide.
+    for (const id of [ids.floor, ids.roof, ids.ceiling]) {
+      const without = executeCommand(model, { type: "delete_elements", ids: [id], policy: "disconnect" });
+      if (!without.ok) throw new Error(without.error.message);
+      const after = without.model;
+      expect([lines(ids.whole, after), lines(ids.cut, after)]).not.toEqual([lines(ids.whole), lines(ids.cut)]);
+    }
+  }, 120_000);
+
   it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
     const { model, report } = await run("stair-arrival");
     const flush = { arrival: { status: "valid", arrivalMm: 3000 }, junctions: { total: 0 } };
@@ -1003,6 +1024,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The source riser was 250 mm longer before it was lowered; the copy's is 70 mm shorter than that.
     expect(z("sa-2c-riser-s1") - zStart("sa-2c-riser-s1")).toBeCloseTo(z("sa-1c-riser-s1") + 250 - zStart("sa-1c-riser-s1") - 70, 3);
     expect(r.label).toBe("Lowered unit 1C 250 mm (15 pieces, 5 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
+  }, 120_000);
+
+  it("change-level: roof equipment moved down to the lowered roof keeps its ids, cap slab, line set and riser", async () => {
+    const r = await run("change-level");
+    const els = r.model.elements;
+    const low = ofKind(r.model, "level").find((l) => field<string>(l, "name") === "Low Roof")!;
+    const l1 = ofKind(r.model, "level").find((l) => field<string>(l, "name") === "Level 1")!;
+    for (const id of ["relevel-ef-1", "relevel-hp-1", "relevel-ef-2"]) expect(field<string>(els[id], "levelId")).toBe(low.id);
+    // EF-1 stands on the new roof's cap slab; HP-1 keeps its stand, its rotation and the line set it feeds.
+    expect(field(els["relevel-ef-1"], "host")).toEqual({ kind: "slab", elementId: "relevel-cap-low" });
+    expect(els["relevel-hp-1"]).toMatchObject({ offsetMm: 711, rotationDeg: 90, mark: "HP-1", feeds: ["relevel-ls-1"] });
+    expect(els["relevel-ls-1"]).toMatchObject({ kind: "service_link", source: { elementId: "relevel-hp-1" }, members: [{ elementId: "relevel-ah-1" }] });
+    // EF-2's riser from the Level 1 grille is 4'-0" shorter at its top and still joined at both ends.
+    const riser = ofKind(r.model, "run_segment");
+    expect(riser.map((s) => s.id)).toEqual(["relevel-ex-s1"]);
+    expect(field<string>(riser[0], "levelId")).toBe(l1.id);
+    expect(field<{ z: number }>(riser[0], "start")!.z).toBeCloseTo(9 * 304.8, 3);
+    expect(field<{ z: number }>(riser[0], "end")!.z).toBeCloseTo(26 * 304.8, 3);
+    expect(field(els["relevel-ef-2"], "links")).toEqual({ inlet: { elementId: "relevel-ex-s1", port: "end" } });
+    expect(r.label).toBe("Moved EF-1, HP-1 and EF-2 down to Low Roof (EF-1 at 7925 mm, HP-1 at 8636 mm, EF-2 at 7925 mm); the line set and EF-2's riser stay joined");
   }, 120_000);
 
   it("air-terminals-and-wall-caps: built-in diffusers, register, filter grille, wall caps and intake hood; a drawn grille with terminal params; the ERV ducted and linked", async () => {

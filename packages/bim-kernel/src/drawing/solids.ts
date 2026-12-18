@@ -19,12 +19,15 @@ import type { RunPoint, RunSize } from "../routing/types";
 import type { BimElement, ModelState, Vec2 } from "../types";
 import { partGeometryReady, partMesh } from "../part-model/engine";
 import { meshEdges, type WorldMesh } from "./mesh-projection";
-import { isConvexRing } from "../placement/area-pieces";
+import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
 import { prismMesh } from "./prism-mesh";
 import { loadPointPosition } from "../load-points/model";
 import { hostSolidBlocks } from "../hosting/voids";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
+import { asCeiling } from "../ceilings/read";
+import { cleanRing2, mergeHolesIntoRing, signedArea2, triangulatePolygon2 } from "./cap-triangles";
+import { ceilingBody, slabBody, type LayerBody } from "./layer-bodies";
 
 /**
  * Elements as 3D solids for sections, 3D views and plan hiding. A solid is a
@@ -373,6 +376,108 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
   }
   if (pieces.length === 0 && !mesh) return null;
   return { owner, category: first.shape.category, role: first.shape.role, pieces, ...(mesh ? { mesh } : {}) };
+}
+
+// ── Floors and ceilings in 3D views ─────────────────────────────────────────
+
+/**
+ * The element as a 3D view draws it: its solid (`elementSolid`), and for a
+ * floor slab or a ceiling, which have none there, its body
+ * (`layer-bodies.ts`, the one the mesh export writes). Plans, sections, clash
+ * and routing read slabs and ceilings through their own tops and faces, so
+ * they keep `elementSolid`; a printed 3D view needs the body to draw the
+ * floor and to hide what is behind it.
+ */
+export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number): ElementSolid | null {
+  const solid = elementSolid(model, el, floorMm);
+  if (solid) return solid;
+  if (el.kind === "slab") {
+    const body = slabBody(el, floorMm);
+    return body ? layerSolid(el.id, body) : null;
+  }
+  const c = asCeiling(el);
+  if (!c) return null;
+  const level = model.elements[c.levelId];
+  const body = ceilingBody(c, level?.kind === "level" ? level.elevationMm : floorMm);
+  return body ? layerSolid(el.id, body) : null;
+}
+
+/**
+ * A floor or ceiling body as a solid. A convex outline with no holes is one
+ * piece, so a 3D crop box through it caps it as it caps a wall. Anything else
+ * (an L, a floor with a stair hole) is one closed mesh whose caps are the
+ * outline with its holes bridged in and ear-clipped, every corner shared with
+ * the sides: only its creases and silhouette draw, never the triangles'
+ * seams. If the triangles don't cover it exactly, it falls back to convex
+ * pieces (right, with their seams drawn).
+ */
+export function layerSolid(owner: string, body: LayerBody): ElementSolid | null {
+  const outline = cleanRing2(body.outline);
+  if (outline.length < 3 || !(body.z1 > body.z0)) return null;
+  const holes = body.holes.map((h) => cleanRing2(h)).filter((h) => h.length >= 3);
+  const base = { owner, category: "structure" as const, role: BUILDING_ROLE };
+  if (holes.length === 0 && isConvexRing(outline)) return { ...base, pieces: [prism(outline, body.z0, body.z1, body.tilt, body.tilt)] };
+  const mesh = layerMesh(outline, holes, body);
+  if (mesh) return { ...base, pieces: [], mesh: { ...mesh, closed: true, edges: meshEdges(mesh.positions, mesh.indices) } };
+  return { ...base, pieces: areaConvexPieces(outline, holes).map((piece) => prism(piece, body.z0, body.z1, body.tilt, body.tilt)) };
+}
+
+/** A layer body as a closed mesh (one vertex per corner and face height), or null when its caps can't be triangulated exactly. */
+function layerMesh(outlineRaw: readonly Vec2[], holesRaw: readonly (readonly Vec2[])[], body: LayerBody): { positions: Float64Array; indices: Uint32Array } | null {
+  const outline = signedArea2(outlineRaw) < 0 ? [...outlineRaw].reverse() : [...outlineRaw];
+  const holes = holesRaw.map((h) => (signedArea2(h) > 0 ? [...h].reverse() : [...h]));
+  const ring = holes.length > 0 ? mergeHolesIntoRing(outline, holes) : outline;
+  const tris = triangulatePolygon2(ring);
+  const ids = new Map<string, number>();
+  const corners: Vec2[] = [];
+  const idOf = (q: Vec2): number => {
+    const key = `${q.x},${q.y}`;
+    let i = ids.get(key);
+    if (i === undefined) {
+      i = corners.length;
+      ids.set(key, i);
+      corners.push(q);
+    }
+    return i;
+  };
+  const rings = [outline, ...holes].map((r) => r.map(idOf));
+  const caps: number[] = [];
+  let covered = 0;
+  for (let t = 0; t + 2 < tris.length; t += 3) {
+    const a = ring[tris[t] ?? 0] as Vec2;
+    const b = ring[tris[t + 1] ?? 0] as Vec2;
+    const c = ring[tris[t + 2] ?? 0] as Vec2;
+    const area = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2;
+    if (Math.abs(area) < 1e-9) continue;
+    covered += Math.abs(area);
+    caps.push(idOf(a), idOf(b), idOf(c));
+  }
+  // A hole the bridging skipped, or an outline the ear clipping gave up on (its fallback fan overlaps), leaves the caps short or over.
+  const net = signedArea2(outline) - holes.reduce((sum, h) => sum + Math.abs(signedArea2(h)), 0);
+  if (!(net > 0) || Math.abs(covered - net) > 1e-6 * Math.max(1, net)) return null;
+  const n = corners.length;
+  const positions = new Float64Array(n * 6);
+  corners.forEach((q, i) => {
+    positions.set([q.x, q.y, tiltedZ(body.z0, body.tilt, q)], i * 3);
+    positions.set([q.x, q.y, tiltedZ(body.z1, body.tilt, q)], (n + i) * 3);
+  });
+  const indices: number[] = [];
+  // Top counter-clockwise seen from above, the underside the other way round.
+  for (let t = 0; t + 2 < caps.length; t += 3) {
+    const a = caps[t] as number;
+    const b = caps[t + 1] as number;
+    const c = caps[t + 2] as number;
+    indices.push(n + a, n + b, n + c, a, c, b);
+  }
+  // Sides face out of the material: the outline runs counter-clockwise, each hole clockwise.
+  for (const r of rings) {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i] as number;
+      const b = r[(i + 1) % r.length] as number;
+      indices.push(a, b, n + b, a, n + b, n + a);
+    }
+  }
+  return { positions, indices: Uint32Array.from(indices) };
 }
 
 /**

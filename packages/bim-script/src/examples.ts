@@ -43,6 +43,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "change-height", title: "Lower a duct network with its riser stretching",
     builds: "Builds unit 1C's supply tree: an air handler with a riser up into a bullhead tee part, north and south trunks with a side tap each and four sidewall registers. routes.changeHeight lowers the trunks, elbows, taps, tee and registers 250 mm in one undo step while the riser, joined to the air handler that stays, shrinks at its top; building.copyToLevels copies the unit to Level 2 with linkTo and a per-target dzMm of -70 mm, so the copy sits lower and its riser stretches.",
     topics: ["change height", "changeHeight", "raise", "lower", "drop duct", "lower ductwork", "raise ductwork", "move up", "move down", "height offset", "elevation change", "dzMm", "bulkhead", "riser stretches", "plumb stretches", "move network", "duct network", "terminals", "registers", "bullhead tee", "taps", "copy to levels lower", "copyToLevels dzMm", "typical floor lower"] },
+  { name: "change-level", title: "Move roof equipment to a lowered roof",
+    builds: "Lowers the equipment on a roof by 4'-0\" to a new roof level with equipment.changeLevel: EF-1 goes from its cap slab onto the new roof's cap slab and still stands on it, HP-1 keeps its 2'-4\" stand and the refrigerant line set it is the source of to AH-1 indoors, and EF-2 takes the exhaust riser from a Level 1 ceiling grille with it (the riser shrinks 4'-0\" and stays joined). Each part keeps its id, type, mark, values, position and rotation, in one undo step; keep: \"elevation\" instead keeps where it is in the building.",
+    topics: ["change level", "changeLevel", "set_part_level", "move to another level", "move to level", "relevel", "re-level", "different level", "roof lowered", "lower the roof", "roof level changed", "new roof level", "move roof equipment", "rooftop equipment", "exhaust fan", "heat pump", "cap slab", "rehost slab", "onSlab", "keep elevation", "keep offset", "service link kept", "line set", "riser shrinks", "level revision"] },
   { name: "copy-to-typical-floors", title: "Copy a unit to typical floors",
     builds: "Copies unit 1B's supply trunk, its tapped branch, two diffusers and the bulkhead soffit from Level 1 to Levels 2 and 3 in one edit with building.copyToLevels: ids and marks follow the level token (sa-1b-* to sa-2b-*, 1B-SD-1 to 2B-SD-1), heights stay above each floor, links inside the unit are rewired to the copies and the trunk's start on the shared main comes back as an open end per floor.",
     topics: ["copy to levels", "copyToLevels", "copy_to_levels", "typical floor", "typical floors", "paste aligned", "paste aligned to selected levels", "copy ductwork", "copy to level", "repeat floor", "multi-story", "level token", "open ends", "soffit", "tap", "rewire links"] },
@@ -452,8 +455,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-merge-into",
     title: "Merge one branch into another",
-    builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). Main is never a target: it only changes through proposeMerge.",
-    topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch"],
+    builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). \"ours\" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.",
+    topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch", "locked on target", "pinned element", "keep target copy"],
   },
   {
     name: "merge-proposal-checks",
@@ -846,6 +849,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Pipe iso in the context of the building",
     builds: "Fits a saved 3D view to three cold-water pipes (`fitElements`), looks from the south-east and renders it: the camera aims at the fitted box, the picture clips to it, and linked architectural IFC draws as halftone context. Pipes in the next bay and on the floor above stay out. `regionMm` on a render is paper mm, not model mm.",
     topics: ["3d view", "iso", "isometric", "pipe iso", "coordination", "fit elements", "zoom to pipes", "linked IFC walls", "crop box", "render view", "linked model", "ifc", "context", "construction documents", "paper mm"],
+  },
+  {
+    name: "printed-3d-floors",
+    title: "Printed 3D views of floors, roofs and ceilings",
+    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.",
+    topics: ["3d view", "printed 3d view", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
   },
   {
     name: "parking-ramp",

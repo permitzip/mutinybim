@@ -960,14 +960,20 @@ export function partsHostedOn(model: ModelState, removed: ReadonlySet<string>): 
     .map((el) => el.id);
 }
 
+/** Candidate slab top at a point or under a part, for both picking and changing a host. */
+export function slabSupportTopMm(model: ModelState, slab: Slab, target: Vec2 | PartInstance): number | null {
+  const point = "position" in target ? target.position : target;
+  if (slab.outline.length < 3 || !pointInOutline(point, slab.outline)) return null;
+  const host: PartHost = { kind: "slab", elementId: slab.id };
+  return "position" in target ? hostSupport(model, target, host).topMm : hostTopMm(model, host, point);
+}
+
 /** Slabs under a point or the footprint of a placed part, highest first. */
 export function slabsUnder(model: ModelState, target: Vec2 | PartInstance): Array<{ readonly id: ElementId; readonly name: string; readonly topMm: number }> {
-  const point = "position" in target ? target.position : target;
   return elementsOfKind(model.elements, "slab")
-    .filter((s) => s.outline.length >= 3 && pointInOutline(point, s.outline))
     .flatMap((s) => {
       const host: PartHost = { kind: "slab", elementId: s.id };
-      const topMm = "position" in target ? hostSupport(model, target, host).topMm : hostTopMm(model, host, point);
+      const topMm = slabSupportTopMm(model, s, target);
       return topMm === null ? [] : [{ id: s.id, name: hostName(model, host), topMm }];
     })
     .sort((a, b) => b.topMm - a.topMm);

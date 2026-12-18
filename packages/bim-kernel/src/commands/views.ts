@@ -1408,8 +1408,8 @@ function paperOf(sheet: Sheet): Vec2 {
 }
 
 /** Paper size of a view (crop on) placed at `scale`: its crop box at that scale. */
-export function viewportSizeFor(view: ViewElement, scale: number): Vec2 {
-  return windowPaperSize(viewWindow(view, viewCrop(view)), scale);
+export function viewportSizeFor(view: ViewElement, scale: number, model: ModelState): Vec2 {
+  return windowPaperSize(viewWindow(view, viewCrop(view), model), scale);
 }
 
 /** Paper size of a placed view's frame: its window at the scale, bounded after turning when the plan is drawn to true north. */
@@ -1450,13 +1450,13 @@ function diagramScaleRefusal(model: ModelState, view: ViewElement, scale: number
 }
 
 /** A view's viewport frame on paper at `scale` (a schedule or live diagram ignores the scale: it prints at its own size). */
-export function viewportFrameSize(model: Pick<ModelState, "elements" | "connections">, view: ViewElement, scale: number): Vec2 {
+export function viewportFrameSize(model: ModelState, view: ViewElement, scale: number): Vec2 {
   return framePaperSize(model, view, viewWindowIn(model, view), scale);
 }
 
 /** The view's window in its drawing frame: its crop box, or all of its content with crop off. */
-export function viewWindowIn(model: Pick<ModelState, "elements" | "connections"> & { readonly settings?: Partial<ModelSettings> }, view: ViewElement): Rect {
-  return viewWindow(view, effectiveCrop(model, view, viewContentItems(model, view)));
+export function viewWindowIn(model: ModelState, view: ViewElement): Rect {
+  return viewWindow(view, effectiveCrop(model, view, viewContentItems(model, view)), model);
 }
 
 /** What a view draws as drawing items: its own, then (a live diagram) what the diagram draws from the model now. */
@@ -1990,7 +1990,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           command.props.scale !== undefined || (view.viewType === "profile" && command.props.profile !== undefined)
             ? props.scale
             : undefined;
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items), model), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next)), model), next, write, authored, command.keepViewportCenter === true, syncedScale);
         break;
       }
       case "set_view_crop": {
@@ -2051,7 +2051,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const cropped: ViewElement = { ...view, props, cropMin, cropMax };
         const next = wanted ? boxOnPlanCrop(cropped, authored) : cropped;
         write(next);
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, items)), next, write, authored, command.keepViewportCenter === true);
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items), model), viewWindow(next, effectiveCrop(model, next, items), model), next, write, authored, command.keepViewportCenter === true);
         break;
       }
       case "create_3d_view":
@@ -2069,7 +2069,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
               partition: () => documentPartition(undefined, undefined),
               follow: (before, after) => {
                 const items = docs().itemsByOwner.get(after.id) ?? [];
-                followCrop(reader, docs(), viewWindow(before, effectiveCrop(model, before, items)), viewWindow(after, effectiveCrop(model, after, items)), after, write, authored);
+                followCrop(reader, docs(), viewWindow(before, effectiveCrop(model, before, items), model), viewWindow(after, effectiveCrop(model, after, items), model), after, write, authored);
               },
             },
             command,
@@ -2264,21 +2264,21 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (viewRotationDeg(siteOf(model), view) !== 0) fail(`This plan is turned to ${view.props?.orientation === "working_angle" ? "the working angle" : "true north"}, so its frame's edges aren't square to the crop box. Change the crop box in the view; the frame follows.`, [vp.id]);
         const items = viewContentItems(model, view);
         const oldCrop = effectiveCrop(model, view, items);
-        const oldWindow = viewWindow(view, oldCrop);
+        const oldWindow = viewWindow(view, oldCrop, model);
         const center = roundVec(command.center ?? vp.center);
         const size = roundVec(command.size);
         checkViewport(sheet, { ...vp, center, size });
         const wc = rectCenter(oldWindow);
         const newCenter = { x: wc.x + (center.x - vp.center.x) * vp.scale, y: wc.y - (center.y - vp.center.y) * vp.scale };
         const half = { x: (size.x * vp.scale) / 2, y: (size.y * vp.scale) / 2 };
-        const c = cropForWindow(view, oldCrop, { min: { x: newCenter.x - half.x, y: newCenter.y - half.y }, max: { x: newCenter.x + half.x, y: newCenter.y + half.y } });
+        const c = cropForWindow(view, oldCrop, { min: { x: newCenter.x - half.x, y: newCenter.y - half.y }, max: { x: newCenter.x + half.x, y: newCenter.y + half.y } }, model);
         checkCrop(c, view.id);
         const props: ViewProps = view.props?.cropView === false ? { ...view.props, cropView: true } : (view.props ?? {});
         const next = boxOnPlanCrop({ ...view, props, cropMin: c.min, cropMax: c.max }, authored);
         write(next);
         authored.push({ elementId: view.id, field: F.crop, value: canonicalJson({ min: c.min, max: c.max }) });
         if (view.props?.cropView === false) authored.push({ elementId: view.id, field: F.prop("cropView"), value: "true" });
-        followCrop(reader, docs(), oldWindow, viewWindow(next, viewCrop(next)), next, write, authored);
+        followCrop(reader, docs(), oldWindow, viewWindow(next, viewCrop(next), model), next, write, authored);
         break;
       }
       case "set_viewport_scale": {
