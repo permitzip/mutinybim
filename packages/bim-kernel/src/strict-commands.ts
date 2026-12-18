@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fittingSlotWords } from "./routing/fitting-choice-words";
 
 type Strict<T> = T extends z.ZodObject<infer Shape, z.core.$ZodObjectConfig> ? z.ZodObject<Shape, z.core.$strict> : never;
 
@@ -130,7 +131,7 @@ export function describeCommandIssue(options: readonly z.ZodObject[], error: z.Z
   if (issue && family) {
     // A fitting named by its family's id alone: say the shape it takes, with that id in it.
     const slot = String(issue.path[issue.path.length - 1]);
-    return `${issue.path.join(".")}: a fitting choice is an object, not a bare family id. Write ${slot}: { family: ${JSON.stringify(family)} } (with params: { … } to set its parameters).`;
+    return `${issue.path.join(".")}: a fitting choice is an object, not a bare family id. Write ${fittingSlotWords({ slot, family })} (with params: { … } to set its parameters).`;
   }
   return issue ? `${issue.path.join(".") || "command"}: ${issue.message}` : "the command isn't well formed";
 }

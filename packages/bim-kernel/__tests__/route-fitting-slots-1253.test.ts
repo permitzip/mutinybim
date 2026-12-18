@@ -11,6 +11,7 @@
  * shorter family (and slot) that leaves room.
  */
 import { DEFAULT_SETTINGS, builtinPartType, commandIssueMessage, commandSchema, planCommit, straightPiece, type Command, type ModelState, type RunFitting, type RunSegment, type RunSize } from "../src";
+import { fittingSlotWords, routeFittingsWords } from "../src/routing/fitting-choice-words";
 import "@permitzip/bim-pack-plumbing";
 import "@permitzip/bim-pack-electrical";
 
@@ -139,4 +140,12 @@ describe("#1253 controls on the sibling paths", () => {
     expect(Object.values(done.elements).some((e) => e.kind === "run_fitting" && e.id.startsWith("emt") && e.family === "conduit.bend")).toBe(true);
     expect(refusal(m, run({ pipe_elbow_90: { family: "conduit.bend" } }))).toMatch(/^fittings\.pipe_elbow_90 isn't a slot a run that isn't pipe fills/);
   });
+});
+
+it("quotes extension keys consistently in single and grouped fitting suggestions", () => {
+  const choice = { slot: "alternate-turn", family: "example.turn", params: { "angle-deg": 45, mode: "short" } };
+  const slot = '"alternate-turn": { family: "example.turn", params: { "angle-deg": 45, mode: "short" } }';
+  expect(fittingSlotWords(choice)).toBe(slot);
+  expect(routeFittingsWords([choice])).toBe(`fittings: { ${slot} }`);
+  expect(fittingSlotWords({ slot: "__proto__", family: "example" })).toBe('["__proto__"]: { family: "example" }');
 });
