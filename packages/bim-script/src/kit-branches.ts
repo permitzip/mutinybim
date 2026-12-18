@@ -80,7 +80,7 @@ export interface BranchMergeIntoSpec {
    * locked or pinned on the target (`locked_on_target`). The preview reports each as applied, not applied or unmatched.
    */
   readonly resolutions?: readonly BranchRebaseResolution[];
-  /** Close the source after the merge lands (its history is kept). */
+  /** Close the source after the merge lands (its history is kept). Requires edit access to the source. */
   readonly closeSource?: boolean;
 }
 

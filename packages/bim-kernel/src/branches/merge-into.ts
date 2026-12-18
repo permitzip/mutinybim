@@ -286,6 +286,10 @@ function resolutionOutcomes(
     readonly keepSettings: boolean;
   },
 ): MergeResolutionOutcome[] {
+  // resolveMergeConflicts and threeWayMergeSettings prefer a whole-record choice,
+  // then the first match for each field. A superseded choice never settled a conflict.
+  const whole = new Set(resolutions.filter((r) => !r.field).map((r) => r.elementId));
+  const used = new Map<ElementId, Set<string | undefined>>();
   return resolutions.map((r) => {
     const id = r.elementId;
     const out = (outcome: MergeResolutionOutcome["outcome"], words: string): MergeResolutionOutcome => ({
@@ -295,14 +299,23 @@ function resolutionOutcomes(
       outcome,
       words,
     });
+    const applied = (words: string): MergeResolutionOutcome => {
+      const field = id === MODEL_SETTINGS_MERGE_ID ? r.field?.replace(/^settings\./, "") : r.field;
+      if (field && whole.has(id)) return out("not_applied", `The whole-record choice for ${id} takes precedence over ${field}.`);
+      const fields = used.get(id) ?? new Set<string | undefined>();
+      if (fields.has(field)) return out("not_applied", `An earlier choice already settled ${id}${field ? ` (${field})` : ""}.`);
+      fields.add(field);
+      used.set(id, fields);
+      return out("applied", words);
+    };
     if (id === MODEL_SETTINGS_MERGE_ID) {
       const s = seen.settingsInitial;
       if (s?.conflict) {
         const fields = s.conflict.fields ?? [];
         const named = r.field === undefined || fields.some((f) => f.path === r.field || `settings.${f.path}` === r.field);
-        return named ? out("applied", `Settled the model settings conflict with ${chosen(r)}.`) : out("not_applied", `The model settings conflict is on ${fields.map((f) => f.path).join(", ")}, not ${r.field}.`);
+        return named ? applied(`Settled the model settings conflict with ${chosen(r)}.`) : out("not_applied", `The model settings conflict is on ${fields.map((f) => f.path).join(", ")}, not ${r.field}.`);
       }
-      if (seen.keepSettings && r.choose === "ours" && r.field === undefined) return out("applied", "Kept the target's model settings: the source's settings changes are left out of this merge.");
+      if (seen.keepSettings && r.choose === "ours" && r.field === undefined) return applied("Kept the target's model settings: the source's settings changes are left out of this merge.");
       if (s?.nextSettings) return out("not_applied", `The model settings have no conflict, so ${chosen(r)} changes nothing; "ours" on the whole of them keeps the target's.`);
       return out("unmatched", "This merge doesn't change the model settings.");
     }
@@ -314,10 +327,10 @@ function resolutionOutcomes(
       }
       const left = seen.open.get(id);
       const stillOpen = left !== undefined && (r.field === undefined || left.fields === undefined || left.fields.some((f) => f.path === r.field));
-      return stillOpen ? out("not_applied", left.words) : out("applied", `Settled the conflict on ${id} with ${chosen(r)}.`);
+      return stillOpen ? out("not_applied", left.words) : applied(`Settled the conflict on ${id} with ${chosen(r)}.`);
     }
     if (seen.kept.has(id) && r.choose === "ours" && r.field === undefined) {
-      return out("applied", `Kept the target's copy of ${id}: its incoming change is left out of this merge.`);
+      return applied(`Kept the target's copy of ${id}: its incoming change is left out of this merge.`);
     }
     if (seen.changed.has(id)) {
       return out("not_applied", `${id} has no conflict, so ${chosen(r)} changes nothing and its change lands as merged. Resolve the whole element with "ours" to keep the target's copy.`);
@@ -360,14 +373,19 @@ export function mergeResolutionWords(outcomes: readonly MergeResolutionOutcome[]
  * to settle the rest. `target` and `source` are the branches' names.
  */
 export function mergeIntoConflictWords(conflicts: readonly MergeConflict[], target: string, source: string): string {
-  const locked = conflicts.filter((c) => c.kind === "locked_on_target").map((c) => c.elementId);
+  const locks = conflicts.filter((c) => c.kind === "locked_on_target");
+  const locked = locks.map((c) => c.elementId);
   const rest = conflicts.length - locked.length;
   const words: string[] = [];
   if (locked.length > 0) {
     const one = locked.length === 1;
+    // A group, category or editor element lock is independent of a record's pin.
+    const release = locks.some(({ lock }) => lock?.kind === "group" || lock?.kind === "category" || lock?.kind === "element")
+      ? `Follow each conflict's instructions to release the corresponding lock on "${target}"`
+      : `Unlock ${one ? "it" : "them"} on "${target}" first (building.unlock on that branch, or Unpin in the editor)`;
     words.push(
       `${locked.length} element${one ? "" : "s"} this merge would change ${one ? "is" : "are"} locked or pinned on "${target}" (${namedIds(locked)}), so landing ${one ? "it" : "them"} would be refused. ` +
-        `Unlock ${one ? "it" : "them"} on "${target}" first (building.unlock on that branch, or Unpin in the editor), or keep "${target}"'s copy with resolutions: [{ elementId, choose: "ours" }].`,
+        `${release}, or keep "${target}"'s copy with resolutions: [{ elementId, choose: "ours" }].`,
     );
   }
   if (rest > 0) words.push(`Resolve ${locked.length > 0 ? "the other conflicts" : "each conflict"} with resolutions (ours = "${target}", theirs = "${source}", or a custom value).`);

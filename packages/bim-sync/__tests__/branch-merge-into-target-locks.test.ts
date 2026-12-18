@@ -16,7 +16,9 @@
  */
 import type { BimElement, Command } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "../src";
+import { LINEAGE_RIGHTS_WORDS } from "../src/lineages";
 import { attach, avery, expectAnswer, settle, startHost, type Attached } from "./support/b8-branch-host";
+import { admit, BASE, editTerminal, riley, sam, startCopies } from "./support/w11-copies";
 
 const WALL = "wall-g-storefront";
 
@@ -85,6 +87,13 @@ describe("merge into a branch that pinned what the merge changes", () => {
 
   it("ours on the auto-merged wall keeps the target's copy; the rest lands; each resolution is reported", async () => {
     const { host, main, unified, facade } = await pinnedSet();
+    const kept = expectAnswer(
+      await main.client.request({ type: "branch_merge_into", source: facade.branchId, target: unified.branchId, preview: true, resolutions: [{ elementId: WALL, choose: "ours" }, { elementId: "lvl-canopy", choose: "ours" }] }),
+      "branch_merge_into_result",
+    );
+    expect(kept.status).toBe("up_to_date");
+    expect(kept.message).toContain("resolutions leave no changes");
+
     const resolutions = [{ elementId: WALL, choose: "ours" as const }, { elementId: "wall-not-in-this-merge", choose: "ours" as const }];
     const preview = expectAnswer(await main.client.request({ type: "branch_merge_into", source: facade.branchId, target: unified.branchId, preview: true, resolutions }), "branch_merge_into_result");
     expect(preview).toMatchObject({ status: "preview", conflicts: [], creates: ["lvl-canopy"], edits: [] });
@@ -112,5 +121,38 @@ describe("merge into a branch that pinned what the merge changes", () => {
     expect(merged.status).toBe("merged");
     expect(merged.resolutions).toBeUndefined();
     expect(thickness((await headOf(host, unified.modelId)).elements[WALL])).toBe(300);
+  });
+});
+
+describe("source permissions for a branch merge", () => {
+  it("requires edit on the source only when closing it, including after a grant is revoked", async () => {
+    const env = await startCopies();
+    const owner = await admit(env, avery, BASE);
+    const target = expectAnswer(await owner.client.request({ type: "branch_create", name: "Design" }), "branch_saved").branch;
+    const source = expectAnswer(await owner.client.request({ type: "branch_create", name: "Coordination" }), "branch_saved").branch;
+    expect(await editTerminal(await admit(env, avery, source.modelId), 425)).toEqual({ status: "committed" });
+    const request = { type: "branch_merge_into", source: source.branchId, target: target.branchId } as const;
+    const denied = { type: "request_refused", reason: LINEAGE_RIGHTS_WORDS.noEdit };
+    const reader = await admit(env, riley, BASE);
+    expect(await reader.client.request({ ...request, preview: true })).toMatchObject(denied);
+
+    env.copies.grant(BASE, target.branchId, sam.id, "edit");
+    env.copies.grant(BASE, source.branchId, sam.id, "edit");
+    const allowed = await admit(env, sam, target.modelId);
+    const preview = expectAnswer(await allowed.client.request({ ...request, preview: true, closeSource: true }), "branch_merge_into_result");
+    expect(preview.status).toBe("preview");
+    expect(preview.message).toContain('also close "Coordination"');
+    env.copies.revoke(BASE, source.branchId, sam.id, "edit");
+    const editor = await admit(env, sam, target.modelId);
+    expect(await editor.client.request({ type: "branch_close", branchId: source.branchId })).toMatchObject(denied);
+    expect(await editor.client.request({ ...request, preview: true, closeSource: true })).toMatchObject(denied);
+    const heads = { targetHead: preview.targetHead, sourceHead: preview.sourceHead };
+    expect(await editor.client.request({ ...request, expect: heads, closeSource: true })).toMatchObject(denied);
+    expect((await headOf(env.host, target.modelId)).revision).toBe(preview.targetHead);
+    expect((await env.host.registry.get(source.modelId))?.state).toBe("open");
+
+    expect(await editor.client.request({ ...request, preview: true })).toMatchObject({ status: "preview" });
+    expect(await editor.client.request({ ...request, expect: heads })).toMatchObject({ status: "merged" });
+    expect((await env.host.registry.get(source.modelId))?.state).toBe("open");
   });
 });

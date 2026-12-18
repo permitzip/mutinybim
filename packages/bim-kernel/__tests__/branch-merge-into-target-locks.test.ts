@@ -193,6 +193,7 @@ describe("organization locks on the target", () => {
     const plan = planBranchMergeInto(input);
     expect(plan.conflicts).toEqual([expect.objectContaining({ elementId: SD1, kind: "locked_on_target", lock: { kind: "group", name: "Existing to remain" } })]);
     expect(plan.conflicts[0]!.words).toContain('in the locked group "Existing to remain"');
+    expect(mergeIntoConflictWords(plan.conflicts, "Unified set", "Facade")).not.toContain("building.unlock");
     // The same element and words the landing gives.
     expect(refused.ok ? [] : refused.error.elementIds).toEqual(plan.conflicts.map((c) => c.elementId));
     expect(plan.conflicts[0]!.words).toContain(refused.ok ? "" : refused.error.message);

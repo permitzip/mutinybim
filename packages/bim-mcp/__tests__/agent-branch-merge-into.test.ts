@@ -165,6 +165,17 @@ describe("branch to branch through the core MCP tools (#1339)", () => {
     expect((preview.apply_with as { args: { changes: unknown } }).args.changes).toEqual({ creates: 1, edits: 0, deletes: 1 });
     expect((await models.head(`${model_id}~${aId}`))?.revision).toBe(aBefore?.revision);
 
+    // Closing a branch is a separate side effect. Show it both before and at approval.
+    const closing = await call("bim_run_script", { model_id, script: { source: script('branches.mergeInto(ctx, { target: "Unified set", closeSource: true });') } });
+    expect(closing.message).toContain('also close "Plumbing"');
+    approve = false;
+    try {
+      expect(await call("bim_apply_output", (closing.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved", nothing_changed: true });
+      expect(prompts.at(-1)).toContain("close the source branch");
+    } finally {
+      approve = true;
+    }
+
     // A decline lands nothing; approving lands one revision.
     const count = prompts.length;
     approve = false;
