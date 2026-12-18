@@ -109,6 +109,62 @@ function buildSampleOfficeModel(trueNorthDeg = 30): ModelState {
   return model;
 }
 
+describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
+  const berlin = { location: { label: "Berlin", latitudeDeg: 52.52, longitudeDeg: 13.405 } };
+  const asset = { climate: { weatherAssetRef: "tmyx:4C:seattle", climateZone: "4A" } };
+  const missingAsset = { climate: { weatherAssetRef: "unknown.epw", climateZone: "4C" } };
+  const denver = { "Default Site": { latitude: 39.7392, longitude: -104.9903 } };
+  const newYork = { "New York, NY": { latitude: 40.78, longitude: -73.88 } };
+  const seattle = { "Seattle, WA": { latitude: 47.45, longitude: -122.31 } };
+  const houston = { "Houston, TX": { latitude: 29.97, longitude: -95.35 } };
+  const chicago = { "Chicago, IL": { latitude: 41.98, longitude: -87.9 } };
+
+  it.each([
+    { name: "standard without a site", site: null, annual: false, location: denver, source: "default Site:Location" },
+    { name: "annual without a site", site: null, annual: true, location: newYork, source: "default" },
+    { name: "coordinates alone", site: berlin, annual: true, location: newYork, source: "default" },
+    { name: "explicit station", site: null, annual: { weatherRef: "4C" }, location: seattle, source: "annual.weatherRef" },
+    { name: "configured zone", site: { climate: { climateZone: "4A" } }, annual: true, location: newYork, source: "site climate" },
+    { name: "asset before zone", site: asset, annual: true, location: seattle, source: "site climate" },
+    { name: "explicit override", site: asset, annual: { weatherRef: "4A" }, location: newYork, source: "annual.weatherRef" },
+    { name: "unresolved site asset", site: missingAsset, annual: true, location: newYork, source: "default" },
+    { name: "zone without its own station", site: { climate: { climateZone: "5B" } }, annual: true, location: chicago, source: "site climate", substituted: "5B" },
+    { name: "asset name with a leading digit", site: { climate: { weatherAssetRef: "2024-berlin.epw" } }, annual: true, location: houston, source: "site climate", substituted: "2024-berlin.epw" },
+    { name: "explicit zone without its own station", site: null, annual: { weatherRef: "4B" }, location: newYork, source: "annual.weatherRef", substituted: "4B" },
+  ])("reports the emitted location for $name", async ({ site, annual, location, source, substituted }) => {
+    const model = buildSampleOfficeModel();
+    const elements = { ...model.elements };
+    const id = asElementId(SITE_ID);
+    if (site) elements[id] = { ...DEFAULT_SITE, id, version: 1, authoredRev: {}, ...site };
+    else delete elements[id];
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const r = thermal.compileEpJson(ctx, { annual, includeEpJson: true });
+        ctx.report("Weather", { valid: r.summary.valid, location: r.epJson?.["Site:Location"], warnings: r.warnings });
+      },
+    });
+    const out = await runScript(script, {
+      slice: sliceModel({ ...model, elements }, script.manifest.reads), values: {}, scriptHash: "weather-diagnostics",
+    });
+    expect(out).toMatchObject({ kind: "edits", steps: 0, report: [{ value: { valid: true, location } }] });
+    if (out.kind !== "edits") return;
+    const { warnings } = out.report?.[0]?.value as { warnings: string[] };
+    const warning = warnings.find((w) => w.includes("Site:Location"));
+    expect(warning).toContain(source);
+    if (annual) {
+      expect(warning).toMatch(/synthesized starter weather/i);
+      expect(warning).toContain(Object.keys(location)[0]);
+      expect(warnings.join(" ")).not.toMatch(/39\.7392|-104\.9903|Denver/);
+      if (source !== "default") expect(warning).not.toMatch(/default|fallback/i);
+      if (substituted) expect(warning).toContain(`"${substituted}" matches no built-in station exactly`);
+      else expect(warning).not.toMatch(/substituted/i);
+    } else {
+      expect(warning).toContain("39.7392, -104.9903");
+    }
+  });
+});
+
 describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
   it("thermal.compileEpJson compiles synchronously in-script with report-safe summary, assemblies, and true north", async () => {
     const model = buildSampleOfficeModel(30);

@@ -658,9 +658,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     );
   }
 
-  if (!site.location) {
-    warnings.push("Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).");
-  }
+  // Annual weather may replace the default location below. Keep this warning's place for hashed receipts.
+  const locationWarningAt = warnings.length;
   const lat = site.location?.latitudeDeg ?? 39.7392;
   const lon = site.location?.longitudeDeg ?? -104.9903;
   const tz = site.location?.timeZoneOffsetHours ?? Math.max(-12, Math.min(14, Math.round(lon / 15)));
@@ -1287,9 +1286,11 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   let epJson: Record<string, unknown>;
   let jsonText: string;
   let digest: string;
+  let annualLocationApplied = false;
   let annualRunPeriod: (AnnualRunPeriodResult["runPeriod"] & { readonly epwDigest?: string }) | undefined;
   if (opts.annual) {
     const appliedAnnual = applyAnnualRunPeriodToEpJson(docWithHvac, opts.annual);
+    annualLocationApplied = appliedAnnual.locationApplied;
     epJson = appliedAnnual.epJson;
     jsonText = appliedAnnual.jsonText;
     digest = appliedAnnual.epJsonDigest.startsWith("sha256:")
@@ -1303,6 +1304,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     epJson = canonicalizeEpJson(docWithHvac);
     jsonText = `${JSON.stringify(epJson, null, 2)}\n`;
     digest = payloadDigest(utf8Bytes(jsonText));
+  }
+  if (!site.location && !annualLocationApplied) {
+    warnings.splice(locationWarningAt, 0, `Site has no authored geographic location; using default Site:Location coordinates (${lat}, ${lon}).`);
   }
   const watchedElementIds = collectWatchedElementIds(
     model,
