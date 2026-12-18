@@ -808,6 +808,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["gap-p-3-1"]).toMatchObject({ height: Math.round(level2.elevationMm - 10 * 25.4), placement: { topLevelId: level2.id } });
   }, 120_000);
 
+  it.each(["pipe clearance", "nominal pipe diameter"])("%s finds the coordination check", (query) => {
+    expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
+  });
+
   it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
     const { report } = await run("clashes-near-ids");
     const [west, east] = report?.[0]?.value as string[];
