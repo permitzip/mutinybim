@@ -55,9 +55,11 @@ export function showcaseDuctRiserTakeoffRuns(): readonly Command[] {
 
 /** An upright inline part on the separate round riser in the northeast corner. */
 export function showcaseRiserDamper(model: ModelState): readonly Command[] {
+  const riser = model.elements["m203-ea-round-s1"];
+  if (riser?.kind !== "run_segment") throw new Error("Create the M-203 round riser before inserting VD-203.");
   const damper = roundDamperType("volume", 6 * IN, "exhaust_air", 1);
   const plan = insertPartOnRun(model, {
-    runId: "m203-ea-round-s1", atMm: 1000, partDefinitionId: damper.typeId, partType: damper.definition,
+    runId: riser.id, atMm: 1000, partDefinitionId: damper.typeId, partType: damper.definition,
     idPrefix: "m203-ea-vd", mark: "VD-203",
   });
   if ("refused" in plan) throw new Error(plan.refused);
