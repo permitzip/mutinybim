@@ -82,6 +82,20 @@ describe("r257 kit refusals in display units", () => {
     expect(await stoppedBy(DEFAULT_SETTINGS, riserDamper(457.2, 225.1))).toContain(`at least 1'-8 13/16"`);
   });
 
+  it("checks the suggested center against both clearances after rounding", async () => {
+    // At the limiting length, 304 mm from the end is only 224.6 mm from the start.
+    for (const station of [100, 400]) {
+      const metric = await stoppedBy(METRIC, riserDamper(528.6, station));
+      expect(metric).toContain("225 mm from its start to clear both ends");
+      const imperial = await stoppedBy(DEFAULT_SETTINGS, riserDamper(528.6, station));
+      expect(imperial).toMatch(/Center .* between the two end clearances using finer precision/);
+      expect(imperial).not.toMatch(/Move it at least|can.t fit anywhere/);
+    }
+    const script = defineScript({ kind: "layout", reads: READS, parameters: {}, run: riserDamper(528.6, 225) });
+    const output = await withFeatures(() => runScript(script, { slice: sliceModel(modelWithLevel(METRIC), script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:r257-exact" }));
+    expect(output.kind).toBe("edits");
+  });
+
   it("still suggests moving a damper when only one end is too close", async () => {
     expect(await stoppedBy(METRIC, riserDamper(1000, 900))).toMatch(/duct beside it.*Move it at least 304 mm from its end/);
   });
