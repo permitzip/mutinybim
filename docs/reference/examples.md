@@ -1548,6 +1548,89 @@ export default defineScript({
 });
 ```
 
+## A part on its side keeps its shape
+
+Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: "on_side", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.
+
+Run it: `npm run example -- part-on-its-side`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/part-on-its-side.ts`](../../packages/bim-script/examples/part-on-its-side.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A part stood on its side keeps its own shape.
+ *
+ * A part type whose solid is an outline pushed up (an extrusion: every prism
+ * brought in from an IFC file, and many catalogue parts) can be placed on its
+ * side (`mount: "on_side"`). Its outline becomes the cross-section, lying
+ * along the part's x. The 3D view, sections, clash, mesh export and IFC
+ * export all keep that shape, never the box around it. A prism lying level in
+ * an IFC file (a sleeper, a kerb, a timber) comes in the same way.
+ *
+ * This script saves an L-shaped precast unit (a 600 mm foot and a 600 mm
+ * upstand, each 150 mm thick, 2 m long), lays it on its side, and runs two
+ * 2 in. pipes along it:
+ *
+ * - OS-1 in the L's open corner: inside the unit's box, clear of the unit. No clash.
+ * - OS-2 through the unit's foot: a hard clash.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- part-on-its-side`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { mm, in: inch } = units;
+// Far from the Showcase campus and the other examples.
+const X0 = 912_000;
+const Y0 = 640_000;
+const TYPE = "example.precast-l-unit";
+// The outline as the type stands: x is its height once laid on its side, y across it.
+const L_OUTLINE: [number, number][] = [[0, -300], [150, -300], [150, 150], [600, 150], [600, 300], [0, 300]];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "on-side-level", name: "On-side example level", elevation: mm(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "An L-shaped precast unit",
+      types: [{
+        typeId: TYPE,
+        definition: {
+          familyName: "Precast L unit", typeName: "600 x 600 x 150, 2 m", category: "generic",
+          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          geometry: [{ kind: "extrusion", profile: L_OUTLINE, z: 0, height: 2000, material: "architecture.concrete_slab" }],
+          symbol: [{ kind: "polyline", points: L_OUTLINE, closed: true }],
+          tagFields: ["mark"],
+          source: { kind: "script", key: "part-on-its-side" },
+        },
+      }],
+    });
+    // On its side it lies along x from 2 m behind its point to its point; across y from -300 to 300; up z from 0 to 600.
+    // Its foot is z 0 to 150 across the whole width; its upstand y 150 to 300 all the way up. The open corner is the rest.
+    const unit = equipment.place(ctx, { level, type: TYPE, at: { x: mm(X0), y: mm(Y0) }, mount: "on_side", mark: "L-1" });
+
+    const pipe = (mark: string, y: number, z: number) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(2), "copper"), height: mm(z),
+        system: { id: `on-side-${mark}`, kind: "domestic_cold_water", name: mark },
+        points: [{ x: mm(X0 - 1800), y: mm(Y0 + y) }, { x: mm(X0 - 200), y: mm(Y0 + y) }],
+      }).segment(1);
+    const clear = pipe("OS-1", 0, 400);
+    const through = pipe("OS-2", 100, 75);
+
+    const hard = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).filter((f) => f.elementIds.includes(unit.id));
+    ctx.report("L unit on its side", {
+      "OS-1 in the open corner": hard(clear).length,
+      "OS-2 through the foot": hard(through).length,
+    });
+    ctx.note({ publicNote: "Lay an L-shaped part on its side and check pipes against its real shape, not its box." });
+    ctx.label("A part on its side: an L-shaped precast unit, a pipe in its open corner and one through its foot");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -9871,6 +9954,142 @@ export default defineScript({
       vents: sized.proposals.map((p) => ({ pipe: p.segmentId, kind: p.ventKind, dfu: p.dfu, developedFt: p.developedLengthFt, stacks: p.stacks, drawn: p.currentLabel, needed: p.proposedLabel, change: p.change, governs: p.governs })),
     });
     ctx.label(`Vent header: ${stackVents.length} stack vent pipes and ${header.length} header pipe(s); header sized on ${header[0]?.dfu ?? "?"} DFU from ${header[0]?.stacks?.length ?? 0} stacks.`);
+  },
+});
+```
+
+## Project materials and assemblies
+
+Five project materials saved in the model (render look plus conductivity, density, solar reflectance and emittance), a white stucco on CMU wall with continuous insulation and a cool roof built from them as project layer sets, a sample pavilion that uses both, R and U for each against declared targets, and the library save body for the stucco with its credit and licence.
+
+Run it: `npm run example -- project-materials-assemblies`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/project-materials-assemblies.ts`](../../packages/bim-script/examples/project-materials-assemblies.ts).
+
+```ts
+/**
+ * Project materials and assemblies: a model's own finishes and layered
+ * wall and roof types, made in the moment with no add-on and no code change.
+ *
+ * The script saves five project materials (render look plus thermal data),
+ * builds two project layer sets from them and from add-on materials:
+ *
+ * 1. a white stucco on CMU wall with continuous insulation outboard of the
+ *    block, checked against a declared continuous-insulation target;
+ * 2. a cool roof: a white single-ply membrane over polyiso on a concrete
+ *    deck, checked against declared solar reflectance and emittance targets.
+ *
+ * It draws a small sample pavilion (four walls and a flat roof) off to the
+ * side of whatever is in the model, assigns the two assemblies, and reports
+ * each assembly's R-value and U-factor from the materials' conductivity
+ * (ISO 6946 with air films). The walls render with the stucco and the roof
+ * with the membrane: the outer layer of the assembly is the surface.
+ *
+ * Last it builds the library save body for the stucco: what "Save to my
+ * library" in the Material panel sends, with the credit and licence and
+ * nothing about this project. A script never writes a library itself.
+ *
+ * The targets below are declared inputs for the example, not code values:
+ * take the figures from the energy code the project's jurisdiction adopted.
+ *
+ * Run it: `npm run example -- project-materials-assemblies`.
+ */
+import { building, defineScript, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm, in: inch } = units;
+
+/** Declared targets (illustrative): verify against the adopted energy code. */
+const TARGETS = { wallContinuousInsulationR: 5, roofSolarReflectance: 0.65, roofThermalEmittance: 0.75 } as const;
+const CREDIT = { author: "Example designer", license: "Apache-2.0" } as const;
+
+/** The pavilion sits west of x = -40 m so it never lands on an existing building. */
+const at = (x: number, y: number) => ({ x: m(-52 + x), y: m(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+
+    // 1. The project's own materials. Colours, roughness and a procedural pattern at a real tile size for the
+    //    renderer; conductivity (or R per inch, as data sheets print it), density and specific heat for energy.
+    const stucco = rendering.defineMaterial(ctx, {
+      id: "project.white_stucco", name: "White lime stucco, sand finish", category: "finish",
+      color: "#f1ede4", roughness: 0.92, pattern: "concrete", tile: m(1.2), relief: 0.6,
+      rPerInch: 0.2, densityKgPerM3: 1860, specificHeatJPerKgK: 840, solarReflectance: 0.78, thermalEmittance: 0.9,
+      provenance: CREDIT,
+    });
+    const barrier = rendering.defineMaterial(ctx, {
+      id: "project.fluid_air_barrier", name: "Fluid-applied air barrier", category: "membrane",
+      color: "#3d5a80", roughness: 0.6, thermalConductivityWPerMK: 0.2, densityKgPerM3: 1100, specificHeatJPerKgK: 1500,
+    });
+    const xps = rendering.defineMaterial(ctx, {
+      id: "project.xps_ci", name: "XPS continuous insulation board", category: "insulation",
+      color: "#9fc6e8", roughness: 0.8, pattern: "insulation", rPerInch: 5, densityKgPerM3: 30, specificHeatJPerKgK: 1500,
+    });
+    const membrane = rendering.defineMaterial(ctx, {
+      id: "project.cool_roof_membrane", name: "White single-ply cool roof membrane", category: "roofing",
+      color: "#f4f6f5", roughness: 0.55, thermalConductivityWPerMK: 0.16, densityKgPerM3: 1200, specificHeatJPerKgK: 1500,
+      solarReflectance: 0.82, thermalEmittance: 0.9, provenance: CREDIT,
+    });
+    const polyiso = rendering.defineMaterial(ctx, {
+      id: "project.polyiso_roof", name: "Polyiso roof insulation", category: "insulation",
+      color: "#e8d9a8", roughness: 0.85, pattern: "insulation", rPerInch: 5.7, densityKgPerM3: 32, specificHeatJPerKgK: 1470,
+    });
+
+    // 2. Two assemblies, exterior (or top) layer first. Layers may mix project and add-on materials.
+    const wallSet = rendering.defineLayerSet(ctx, {
+      id: "project.stucco_cmu_ci", name: "White stucco, 1.5 in. XPS ci, 8 in. CMU",
+      layers: [
+        { material: stucco, thickness: mm(22), function: "finish" },
+        { material: xps, thickness: inch(1.5), function: "insulation" },
+        { material: barrier, thickness: mm(1), function: "air_barrier" },
+        { material: "architecture.cmu_concrete", thickness: mm(194), function: "structure" },
+        { material: "architecture.gypsum_partition", thickness: mm(16), function: "finish" },
+      ],
+      provenance: CREDIT,
+    });
+    const roofSet = rendering.defineLayerSet(ctx, {
+      id: "project.cool_roof_polyiso", name: "Cool roof, 4 in. polyiso, concrete deck",
+      layers: [
+        { material: membrane, thickness: mm(1.5), function: "membrane" },
+        { material: polyiso, thickness: inch(4), function: "insulation" },
+        { material: "architecture.concrete_slab", thickness: mm(150), function: "structure" },
+      ],
+      provenance: CREDIT,
+    });
+
+    // 3. A sample pavilion with both assemblies on it.
+    const corners = [at(0, 0), at(12, 0), at(12, 8), at(0, 8)];
+    const walls = corners.map((from, i) => building.wall(ctx, { level, from, to: corners[(i + 1) % 4]!, height: m(3.6), thickness: mm(255) }));
+    const roof = building.roof(ctx, { level, form: "flat", points: corners, baseOffset: m(3.6), thickness: mm(250) });
+    rendering.setLayerSet(ctx, walls, wallSet);
+    rendering.setLayerSet(ctx, roof, roofSet);
+
+    // 4. R and U from the materials, and the declared targets.
+    const wall = building.assemblyThermal(ctx, wallSet);
+    const roofR = building.assemblyThermal(ctx, roofSet);
+    const ci = building.assemblyThermal(ctx, [{ materialId: xps, thickness: inch(1.5) }], { includeAirFilms: false });
+    const cool = rendering.material(ctx, membrane);
+    const checks = {
+      wallContinuousInsulation: { rImperial: ci.rImperial, target: TARGETS.wallContinuousInsulationR, meets: ci.rImperial >= TARGETS.wallContinuousInsulationR },
+      roofSolarReflectance: { value: cool?.solarReflectance, target: TARGETS.roofSolarReflectance, meets: (cool?.solarReflectance ?? 0) >= TARGETS.roofSolarReflectance },
+      roofThermalEmittance: { value: cool?.thermalEmittance, target: TARGETS.roofThermalEmittance, meets: (cool?.thermalEmittance ?? 0) >= TARGETS.roofThermalEmittance },
+    };
+    if (!Object.values(checks).every((c) => c.meets)) throw new Error(`An assembly misses its declared target: ${JSON.stringify(checks)}`);
+
+    ctx.report("Assemblies", {
+      wall: { id: wallSet, rImperial: wall.rImperial, uValueImperial: wall.uValueImperial, missing: wall.missingThermalMaterials },
+      roof: { id: roofSet, rImperial: roofR.rImperial, uValueImperial: roofR.uValueImperial, missing: roofR.missingThermalMaterials },
+      checks,
+      note: "Targets are declared inputs for this example; verify each against the adopted energy code.",
+    });
+    ctx.report("Project materials", rendering.materials(ctx, { query: "project." }).map((x) => ({ id: x.id, name: x.name, k: x.thermalConductivityWPerMK })));
+
+    // 5. What "Save to my library" sends for the stucco: the definition, credit and licence, never this project.
+    ctx.report("Library entry", rendering.libraryEntry(ctx, stucco));
+
+    ctx.label(`Project assemblies: stucco ci wall R-${wall.rImperial}, cool roof R-${roofR.rImperial}`);
+    ctx.note({ publicNote: "Saves five project materials and two project assemblies, and draws a sample pavilion that uses them." });
   },
 });
 ```
