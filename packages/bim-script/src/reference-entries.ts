@@ -4073,10 +4073,10 @@ export default defineScript({
   },
   {
     name: "mechanical.airBalance",
-    summary: "Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system.",
+    summary: "Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system. For one zone, pass scope: \"zone\" and zoneId. The raw calculation detail limits makeup heat to contributors in scope. See zone-air-balance.",
     signature: "airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult",
     example: route(`    equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    const bal = mechanical.airBalance(ctx, { scope: "model" });\n    ctx.report("Air balance", bal.building);`, '{ levels: true, calc: ["mech.pressurization"] }'),
-    topics: ["mechanical", "hvac", "air balance", "pressurization", "makeup air", "outdoor air", "exhaust", "fan esp", "static pressure"],
+    topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure"],
   },
   {
     name: "mechanical.placeDamper",

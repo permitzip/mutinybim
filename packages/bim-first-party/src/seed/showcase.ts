@@ -1736,7 +1736,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "lav-101", typeId: SHOWCASE_LAV_UNDERMOUNT.id, levelId: "L1", position: pt(11.0 * FT, Y_WET_NORTH_FACE), rotationDeg: 0, mark: "L-1", values: { room: "Restroom 102" } },
     { type: "place_part", partId: "lav-102", typeId: SHOWCASE_LAV_UNDERMOUNT.id, levelId: "L1", position: pt(14.6 * FT, Y_WET_NORTH_FACE), rotationDeg: 0, mark: "L-2", values: { room: "Restroom 102" } },
 
-    // Break Room 103 Elkay LR2522 stainless sink (aligned millimeter-for-millimeter into kitchen-l1 cutout!)
+    // P-101 schedules the inner bowl dimensions used by the sizing sheet. The counter cutout is larger.
     { type: "place_part", partId: "ks-101", typeId: SHOWCASE_SINK_KITCHENETTE.id, levelId: "L1", position: pt(X_CORE_EAST_FACE, 15.0 * FT), rotationDeg: 270, mark: "KS-1", values: { room: "Reception & Break 103" } },
 
     // Level 2 Restroom 202 stacked directly above L1 (aligned with vanity-l2 cutouts!)
@@ -4152,6 +4152,18 @@ function buildShowcase(modelId: string): ModelState {
         template: "ASHRAE 62.1 / IMC ventilation schedule",
         title: "OUTDOOR AIR & EXHAUST VENTILATION SCHEDULE",
         table: { kind: "ventilation", scope: { kind: "model" } },
+      },
+    },
+
+    {
+      type: "add_field_block",
+      itemId: "blk-m301-zone-air",
+      sheetId: "sheet-m301",
+      at: { x: 422, y: 350 },
+      block: {
+        template: "Pressurization for the RTU-1 Level 1 zone",
+        title: "ZONE AIR BALANCE • RTU-1 LEVEL 1",
+        table: { kind: "pressurization", scope: { kind: "zone", zoneId: "zone-thermal-rtu1" } },
       },
     },
 
