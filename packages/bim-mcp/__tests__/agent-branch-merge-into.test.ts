@@ -206,6 +206,41 @@ describe("branch to branch through the core MCP tools (#1339)", () => {
     expect((await models.head(`${model_id}~${aId}`))?.elements["lvl-c"]).toMatchObject({ name: "From mech" });
   }, 240_000);
 
+  it("previews an element pinned on the target as locked_on_target (no apply offered); ours keeps it and the rest lands", async () => {
+    const all = "{ all: true }";
+    const a = await apply(script('branches.create(ctx, { name: "Unified 4" });'));
+    const aId = (a.branch as { id: string }).id;
+    await apply(level("lvl-g4", "Ground 4", 0));
+    await apply(script('ctx.edit({ type: "create_element", kind: "wall", elementId: "wall-front-4", levelId: "lvl-g4", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, size: { thicknessMm: 150 } });', all));
+    await apply(script('branches.create(ctx, { name: "Facade 4", from: "Unified 4" });'));
+    await apply(script('ctx.edit({ type: "set_element_thickness", elementIds: ["wall-front-4"], thicknessMm: 300 });', all));
+    await apply(level("lvl-canopy-4", "Canopy 4", 4200));
+    // The unified set pins the wall after the facade branch started (building.lock: existing conditions, "Pinned by script").
+    const pin = script('building.lock(ctx, "wall-front-4");', all).replace("{ defineScript, branches }", "{ defineScript, branches, building }");
+    await apply(pin, { branch: aId });
+    const aBefore = await models.head(`${model_id}~${aId}`);
+
+    const locked = await call("bim_run_script", { model_id, script: { source: script('branches.mergeInto(ctx, { target: "Unified 4" });') } });
+    expect(locked).toMatchObject({
+      status: "has_issues",
+      merge_into: { status: "conflict", creates: ["lvl-canopy-4"], edits: [], conflicts: [expect.objectContaining({ elementId: "wall-front-4", kind: "locked_on_target", lock: expect.objectContaining({ kind: "existing", reason: "Pinned by script" }) })] },
+      message: expect.stringContaining("building.unlock"),
+    });
+    expect(locked.apply_with).toBeUndefined();
+
+    const kept = await call("bim_run_script", { model_id, script: { source: script('branches.mergeInto(ctx, { target: "Unified 4", resolutions: [{ elementId: "wall-front-4", choose: "ours" }, { elementId: "wall-elsewhere", choose: "ours" }] });') } });
+    expect(kept).toMatchObject({
+      status: "previewed",
+      merge_into: { status: "preview", conflicts: [], resolutions: [expect.objectContaining({ elementId: "wall-front-4", outcome: "applied" }), expect.objectContaining({ elementId: "wall-elsewhere", outcome: "unmatched" })] },
+      message: expect.stringContaining("1 matched nothing in this merge (wall-elsewhere)"),
+    });
+    expect(await call("bim_apply_output", (kept.apply_with as { args: Body }).args)).toMatchObject({ status: "saved", branch_result: "merged" });
+    const aAfter = await models.head(`${model_id}~${aId}`);
+    expect(aAfter?.revision).toBe((aBefore?.revision ?? 0) + 1);
+    expect(aAfter?.elements["lvl-canopy-4"]).toBeDefined();
+    expect(aAfter?.elements["wall-front-4"]).toMatchObject({ thickness: 150, locked: { state: "existing" } });
+  }, 240_000);
+
   it("refuses Main as a target in the kit, in a raw output, and leaves Main unchanged", async () => {
     const before = await models.head(model_id);
     const kit = await call("bim_run_script", { model_id, script: { source: script('branches.mergeInto(ctx, { target: "main" });') } });

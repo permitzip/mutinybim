@@ -1486,7 +1486,7 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
     list.length <= shown ? { [name]: list } : { [name]: list.slice(0, shown), [`${name}_count`]: list.length };
   const conflicts = r.conflicts.slice(0, MERGE_INTO_CONFLICTS_SHOWN);
   const truncated = r.creates.length > MERGE_INTO_IDS_SHOWN || r.edits.length > MERGE_INTO_IDS_SHOWN ||
-    r.deletes.length > MERGE_INTO_IDS_SHOWN || r.autoMergedIds.length > MERGE_INTO_IDS_SHOWN ||
+    r.deletes.length > MERGE_INTO_IDS_SHOWN || r.autoMergedIds.length > MERGE_INTO_IDS_SHOWN || (r.resolutions?.length ?? 0) > MERGE_INTO_IDS_SHOWN ||
     conflicts.length < r.conflicts.length || conflicts.some((c) => (c.dependentIds?.length ?? 0) > MERGE_INTO_IDS_SHOWN);
   return {
     merge_into: {
@@ -1504,6 +1504,8 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
         ? { ...c, dependentIds: c.dependentIds.slice(0, MERGE_INTO_IDS_SHOWN), dependentIdCount: c.dependentIds.length }
         : c),
       ...(r.conflicts.length > conflicts.length ? { conflicts_count: r.conflicts.length } : {}),
+      // What each supplied resolution did: applied, not_applied (words say why) or unmatched (no such id in this merge).
+      ...(r.resolutions && r.resolutions.length > 0 ? cut("resolutions", r.resolutions, MERGE_INTO_IDS_SHOWN) : {}),
       ...(truncated ? { ids_truncated: true, ids_hint: `Showing up to ${MERGE_INTO_IDS_SHOWN} ids per list and ${MERGE_INTO_CONFLICTS_SHOWN} conflicts. See <list>_count or dependentIdCount for totals. Read the rest with a script (branches.list, ctx.model) on the branch.` } : {}),
       ...(r.revision !== undefined ? { revision: r.revision } : {}),
       ...(r.sourceClosed ? { source_closed: true } : {}),

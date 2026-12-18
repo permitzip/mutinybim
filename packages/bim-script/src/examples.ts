@@ -443,8 +443,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-merge-into",
     title: "Merge one branch into another",
-    builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). Main is never a target: it only changes through proposeMerge.",
-    topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch"],
+    builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). \"ours\" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.",
+    topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch", "locked on target", "pinned element", "keep target copy"],
   },
   {
     name: "merge-proposal-checks",

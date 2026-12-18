@@ -5419,7 +5419,7 @@ export default defineScript({
 
 ## Merge one branch into another
 
-Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). Main is never a target: it only changes through proposeMerge.
+Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). "ours" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.
 
 Run it: `npm run example -- branch-merge-into`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-merge-into.ts`](../../packages/bim-script/examples/branch-merge-into.ts).
 
@@ -5449,9 +5449,19 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * the records that use it in `dependentIds`; nothing lands, and `ours` keeps
  * it. A merge never leaves walls or slabs on a level that is gone.
  *
+ * An element the source changed that is locked or pinned on the target comes
+ * back as a `locked_on_target` conflict with its `lock` (kind, reason, who
+ * locked it): the landing would be refused, so the preview says so first.
+ * Unlock it on the target (`building.unlock` on that branch), or settle it
+ * with `choose` "ours" on `conflictId`: `ours` on a whole element keeps the
+ * target's copy even when the element has no field conflict. The answer's
+ * `resolutions` says which ones applied and which ids matched nothing.
+ *
  * On Showcase (`npm run demo`), sheet G-708 walks through merging
- * "Plumbing (condensate interface)" into "Unified construction set", and
- * (step 7) "Levels rework (per building)" into it, which conflicts.
+ * "Plumbing (condensate interface)" into "Unified construction set",
+ * (step 7) "Levels rework (per building)" into it, which conflicts, and
+ * (step 8) "Facade rework (storefront)", whose storefront wall is pinned on
+ * the unified set.
  *
  * Read-only start: npm run example -- branch-merge-into
  */

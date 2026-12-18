@@ -3,6 +3,8 @@ import {
   ForkHistoryError,
   HISTORY_MAIN_LINEAGE_ID,
   MERGE_INTO_MAIN_REFUSED,
+  mergeIntoConflictWords,
+  mergeResolutionWords,
   asElementId,
   branchAcceptsEdits,
   branchClosedMessage,
@@ -508,15 +510,18 @@ export class BranchService {
       deletes: plan.deletes,
       autoMergedIds: plan.autoMergedIds,
       conflicts: plan.conflicts,
+      ...(plan.resolutions.length > 0 ? { resolutions: plan.resolutions } : {}),
     };
+    // What the supplied resolutions did: applied, not applied, or naming nothing in this merge.
+    const resolved = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
     if (plan.conflicts.length > 0) {
-      return { ...answer, status: "conflict", message: `Merging ${where} has ${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? "" : "s"}. Nothing was changed. Resolve each with resolutions (ours = "${target.name}", theirs = "${source.name}", or a custom value), then preview again.` };
+      return { ...answer, status: "conflict", message: `Merging ${where} has ${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? "" : "s"}. Nothing was changed. ${mergeIntoConflictWords(plan.conflicts, target.name, source.name)}${resolved}` };
     }
     if (!mergeIntoPlanHasWrites(plan)) {
-      return { ...answer, status: "up_to_date", message: `"${target.name}" already has everything from "${source.name}". Nothing to merge.` };
+      return { ...answer, status: "up_to_date", message: `"${target.name}" already has everything from "${source.name}". Nothing to merge.${resolved}` };
     }
     if (msg.preview) {
-      return { ...answer, status: "preview", message: `Merge ${where} would land one revision on "${target.name}": ${counts}. Nothing is saved until a person approves it.` };
+      return { ...answer, status: "preview", message: `Merge ${where} would land one revision on "${target.name}": ${counts}. Nothing is saved until a person approves it.${resolved}` };
     }
     if (msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead)) throw new BranchRefusal(MERGE_INTO_STALE);
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
@@ -536,7 +541,7 @@ export class BranchService {
       status: "merged",
       revision: landed.revision,
       ...(sourceClosed ? { sourceClosed } : {}),
-      message: `Merged ${where} as Rev ${landed.revision} (${counts}).${sourceClosed ? ` "${source.name}" is closed; its history is kept.` : ""}`,
+      message: `Merged ${where} as Rev ${landed.revision} (${counts}).${sourceClosed ? ` "${source.name}" is closed; its history is kept.` : ""}${resolved}`,
     };
   }
 

@@ -122,6 +122,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     targetDocuments: elementsOfKind(targetModel.elements, "view", "viewport", "drawing_item"),
     ...(input.resolutions && input.resolutions.length > 0 ? { resolutions: input.resolutions } : {}),
     settings: { base: baseSettings, target: targetModel.settings, source: sourceModel.settings },
+    // The landing runs on this head: its locks refuse what they hold, so the plan names them before anyone approves.
+    targetModel,
   });
   return { base, sourceHead, targetHead, plan };
 }
