@@ -4579,6 +4579,8 @@ function withLandedOn(result: ToolResult, ran: LandingLine | undefined): ToolRes
     return result;
   }
   if (body.status !== "saved" || "landed_on" in body) return result;
+  // A discussion has its own pull_id and version. Posting there edits neither model.
+  if (body.kind === "branch_action" && body.action === "pull_comment") return result;
   const modelId = ran.head.modelId;
   const branchId = parseBranchModelId(modelId)?.branchId;
   const ref = ran.branchRef && ran.branchRef.branchId === branchId ? ran.branchRef : null;

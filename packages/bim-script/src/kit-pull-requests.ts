@@ -19,7 +19,8 @@ function postComment(ctx: ScriptContext, body: string, options: Pick<ScriptPullC
   recordBranchAction(ctx, "pullRequests.comment", {
     action: "pull_comment", id: pull.id, version: pull.version, body: body.trim(),
     ...(purpose ? { purpose } : {}),
-    ...(anchor ? { anchor: { kind: anchor.kind, id: anchor.id, revision: anchor.revision } } : {}),
+    // Match the hosted discussion's revision ID before preview, hashing and approval.
+    ...(anchor ? { anchor: { kind: anchor.kind, id: anchor.kind === "revision" ? String(anchor.revision) : anchor.id, revision: anchor.revision } } : {}),
     ...(threadId !== undefined ? { threadId } : {}),
   });
 }
