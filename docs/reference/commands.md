@@ -286,6 +286,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## add_drawing_item
 
+- lengthLabel?: { kind: "length"; mm: number; prefix: string; suffix: string; units: "imperial"|"metric" }
 - itemId: string
 - ownerId: string
 - shape: "text"|"line"|"rect"|"cloud"|"dimension"|"tag"|"arc"|"circle"|"polyline"|"spline"|"region"|"component"|"repeat"|"batt"|"callout"|"figure"|"field_block"|"markup"
@@ -522,7 +523,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## create_ceiling
 
-- ceilings: { ceilingId: string; levelId: string; spaceId?: string; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; form?: "flat"|"sloped"|"cloud"|"soffit"|"open_to_structure"; heightMm: number; reference?: { x: number; y: number }; slope?: { directionDeg: number; pitch: number }; role?: string; classId?: string; typeId?: string; grid?: { spacingXMm: number; spacingYMm: number; origin?: {…}; rotationDeg?: number } }[]
+- ceilings: { ceilingId: string; levelId: string; spaceId?: string; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; form?: "flat"|"sloped"|"cloud"|"soffit"|"open_to_structure"; heightMm: number; thicknessMm?: number; reference?: { x: number; y: number }; slope?: { directionDeg: number; pitch: number }; role?: string; classId?: string; typeId?: string; grid?: { spacingXMm: number; spacingYMm: number; origin?: {…}; rotationDeg?: number } }[]
 
 ## create_element
 
@@ -881,6 +882,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - holes?: { x: number; y: number }[][] | null
 - form?: "flat"|"sloped"|"cloud"|"soffit"|"open_to_structure"
 - heightMm?: number
+- thicknessMm?: number | null
 - reference?: { x: number; y: number } | null
 - slope?: { directionDeg: number; pitch: number } | null
 - role?: string | null
@@ -1013,6 +1015,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## edit_underlay
 
+- replacement?: { expectedDigest: string; format: "dwg"|"dxf"|"pdf"; provider: string; ref: string; name: string; sourceFileDigest: string; page?: number }
 - underlayId: string
 - opacityPct?: number
 - locked?: boolean

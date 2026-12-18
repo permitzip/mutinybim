@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "cad-file-link", title: "Link and reload a model drawing",
+    builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
+    topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
@@ -105,6 +108,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "stack-schedule", title: "Stack schedule",
     builds: "A stack schedule on mep.pipe: system, level range, floors, DFU and WSFU, combined by system and level range, with a DFU total that counts each stack once (a stack drawn in 5 pieces reads its own DFU, not 5 times it). Floors and level ranges count building stories only, so the L1 Ceiling and Roof datums are not floors. Reads the whole model, as the stack fields need; a narrower reads is refused with the kinds to add.",
     topics: ["stack schedule", "riser schedule", "stack DFU", "DFU total", "total once per stack", "combined schedule", "itemize false", "stack.floors", "stack.level_range", "building story", "datum level", "scheduleRows", "reads all"] },
+  { name: "connector-square-route", title: "Pipe square to a turned unit",
+    builds: "Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.",
+    topics: ["connector position", "connector world position", "connectorAt", "connector direction", "connector facing", "connector heading", "base height", "part placement", "offset above level", "rotated part", "rotated equipment", "turned unit", "skewed building", "square to the unit", "condensate", "pipe angle", "22.5", "leg runs at", "off 0°", "working angle", "ahead"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
@@ -388,6 +394,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Phasing a renovation from demolition to new work",
     builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
     topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "site context", "parcel", "4D"],
+  },
+  {
+    name: "script-parameters",
+    title: "Script parameters: the form before a run",
+    builds: "Declares a text, a quantity and a choice parameter (each with a type and a label; choices as { value, label }), reads them as run(ctx, values), writes the Storybook note a strict-provenance model asks for and adds one level from the values.",
+    topics: ["parameters", "script parameters", "defineScript parameters", "parameter types", "values", "run(ctx, values)", "ctx.params", "ctx.parameters", "choice", "choices", "text parameter", "string parameter", "label", "form", "manifest", "bim_check_output"],
   },
   {
     name: "markup-notes",
@@ -699,6 +711,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["furniture", "casework", "height", "base offset", "upper cabinet", "table", "component", "ifc import"],
   },
   {
+    name: "ceiling-thickness",
+    title: "Ceiling thickness",
+    builds: "Draws an acoustic tile ceiling 52 mm thick and a gypsum ceiling at the usual thickness, then gives the gypsum ceiling its own 32 mm thickness with its underside kept in place.",
+    topics: ["ceiling", "ceiling thickness", "underside", "acoustic tile", "gypsum ceiling", "ifc import"],
+  },
+  {
     name: "opening-effective-sill",
     title: "Opening effective sill",
     builds: "Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.",
@@ -813,6 +831,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.",
     topics: ["structural", "precast", "prestressed", "pretensioned", "double tee", "12DT34", "inverted tee", "parking garage", "strand", "camber", "transfer stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "calc block", "struct.prestressed_member"],
+  },
+  {
+    name: "sightline-study",
+    title: "Line-of-sight study for rooftop equipment",
+    builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
+    topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
   },
   {
     name: "drawing-evidence",

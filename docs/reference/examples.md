@@ -4,6 +4,45 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Link and reload a model drawing
+
+Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
+
+Run it: `npm run example -- cad-file-link`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cad-file-link.ts`](../../packages/bim-script/examples/cad-file-link.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Synthetic file ids and digests for a self-contained example. In a real
+// job use the bytes returned by the authorized model-files client.
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { all: true },
+  run(ctx) {
+    ctx.note({ publicNote: "Link a sample CAD grid and reload its revised 4.8 m line in place to verify the drawing stays calibrated." });
+    const level = building.level(ctx, { name: "CAD coordination", elevation: units.mm(0) });
+    const vectors = (x: number) => ({
+      cadUnit: "mm" as const,
+      layers: [{ name: "Grid", visible: true }],
+      segments: [[0, 0, x, 0, 0]] as const,
+      bounds: { minX: 0, minY: 0, maxX: x, maxY: 0 },
+    });
+    const expectedDigest = "sha256:" + "a".repeat(64);
+    const id = documents.linkCad(ctx, {
+      modelFileId: "sample-v1", sourceFileDigest: expectedDigest, name: "Grid.dxf",
+      host: { kind: "level", level }, format: "dxf", vectors: vectors(4000),
+    });
+    documents.reloadCad(ctx, id, {
+      expectedDigest, modelFileId: "sample-v2", name: "Grid-revised.dxf",
+      sourceFileDigest: "sha256:" + "b".repeat(64), format: "dxf", vectors: vectors(4800),
+    });
+    ctx.report("Linked drawing", documents.underlays(ctx).find(u => u.id === id));
+  },
+});
+```
+
 ## Check the Showcase hinge door
 
 Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
@@ -2233,6 +2272,71 @@ export default defineScript({
       .filter((level) => !building.isBuildingStory(ctx, level.id))
       .map((level) => level.name));
     ctx.label("Stack DFU schedule: each stack once, building stories only");
+  },
+});
+```
+
+## Pipe square to a turned unit
+
+Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
+
+Run it: `npm run example -- connector-square-route`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/connector-square-route.ts`](../../packages/bim-script/examples/connector-square-route.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Pipe a unit set a few degrees off the building's axes, square to the unit.
+ *
+ * parts.connectorAt reads the condensate connector in model terms: where it
+ * is (plan x and y, z above the level and elevation above project zero),
+ * which way it faces, its size, and the unit's base height. Its ahead()
+ * gives route points out along that facing and to either side of it, so the
+ * drain leaves the connector straight and turns 90° square to the unit, with
+ * no hand-turned offsets. The kernel takes pipe legs square to what a run
+ * joins, as well as to east-west and the working angle. The synthetic unit
+ * sits on a stand, turned 6° by default.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {
+    turn_deg: { type: "number", label: "Unit turned by, degrees counter-clockwise", default: 6 },
+  },
+  run(ctx, { turn_deg }) {
+    const typeId = "example.cassette-unit";
+    if (ctx.model.find(typeId)) throw new Error("Choose a fresh type ID before running this example again.");
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const body = parts.part("Fan coil unit", { category: "mechanical_equipment", type: "Synthetic, condensate on the side" });
+    body.box({ length: units.in(36), width: units.in(24), height: units.in(14) });
+    body.connectorAt({
+      id: "condensate", label: "Condensate drain", domain: "pipe", systemKind: "condensate", shape: "round", diameter: units.in(0.75),
+      at: [units.in(18), units.in(-6), units.in(3)], facing: [1, 0, 0], flowDirection: "out", role: "source",
+    });
+    ctx.note({ publicNote: "Synthetic fan coil unit turned off the model's axes, with its condensate drain routed square to it." });
+    ctx.edit({ type: "save_part_types", label: "Synthetic fan coil unit", types: [{ typeId, definition: body.build() }] });
+    const unit = equipment.place(ctx, {
+      level, type: typeId, mark: "FCU-1", at: { x: units.ft(-40), y: units.ft(-40) },
+      height: units.ft(7), rotationDeg: turn_deg,
+    });
+
+    // The connector where the kernel has it: the unit's rotation and base height already applied.
+    const drain = parts.connectorAt(ctx, unit.id, "condensate");
+    ctx.report("Condensate connector", {
+      xFt: units.in_(drain.x, "ft"), yFt: units.in_(drain.y, "ft"), zAboveLevelFt: units.in_(drain.z, "ft"),
+      headingDeg: drain.headingDeg, direction: drain.direction, unitBaseFt: units.in_(drain.part.base, "ft"),
+    });
+
+    // Out 2 ft along its facing, 90° left for 4 ft, then on square to the unit for 6 ft: every leg on the unit's own frame.
+    routes.along(ctx, {
+      id: "cd-fcu-1", level, domain: "pipe", size: routes.pipe(units.in(0.75), "pvc"),
+      system: { id: "cd-example", kind: "condensate", name: "Condensate (example)" },
+      // The unit supplies condensate by gravity, without a lift pump.
+      pumped: false,
+      from: unit.connector("condensate"),
+      points: [drain.ahead(units.ft(2)), drain.ahead(units.ft(2), units.ft(4)), drain.ahead(units.ft(8), units.ft(4))],
+    });
   },
 });
 ```
@@ -4887,6 +4991,58 @@ export default defineScript({
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);
+  },
+});
+```
+
+## Script parameters: the form before a run
+
+Declares a text, a quantity and a choice parameter (each with a type and a label; choices as { value, label }), reads them as run(ctx, values), writes the Storybook note a strict-provenance model asks for and adds one level from the values.
+
+Run it: `npm run example -- script-parameters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/script-parameters.ts`](../../packages/bim-script/examples/script-parameters.ts).
+
+```ts
+/**
+ * Typed parameters: the form a person fills in before a run.
+ *
+ * Each parameter has a type (quantity, number, choice, boolean, text or
+ * part_type; text for words, never "string") and a label, the words the form
+ * shows. A choice lists objects with a value and a label. Their values arrive
+ * as run's second argument, `run(ctx, values)`; `ctx` has no `params` or
+ * `parameters`. bim_check_output checks all of this before a run, with the
+ * words the run would stop with, and on a model with strict provenance it
+ * asks for the Storybook note (`ctx.note`) an edit needs.
+ *
+ * Give other values with bim_run_script's `values`, for example
+ * `values: { name: "Mezzanine", elevation: 3.2, use: "floor" }`
+ * (a quantity in SI: metres for a length).
+ *
+ * Run it: npm run example -- script-parameters
+ */
+import { defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {
+    name: { type: "text", label: "Level name", maxLength: 40, default: "Parameter demo level" },
+    elevation: { type: "quantity", kind: "length", unit: "ft", label: "Elevation", default: units.ft(42), min: units.ft(-20), max: units.ft(400) },
+    use: {
+      type: "choice", label: "Use", default: "roof",
+      choices: [
+        { value: "floor", label: "Occupied floor" },
+        { value: "roof", label: "Roof (not a story)" },
+      ],
+    },
+  },
+  run(ctx, values) {
+    // values.elevation is a Measure; units.in_ gives it in the unit a command takes.
+    const elevationMm = Math.round(units.in_(values.elevation, "mm"));
+    const story = values.use === "floor";
+    ctx.label(`Add level ${values.name}`);
+    ctx.note({ publicNote: `Add ${values.name} at ${units.in_(values.elevation, "ft").toFixed(1)} ft from the parameter form (${story ? "a story" : "not a story"}).` });
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: values.name, elevationMm, buildingStory: story });
+    ctx.report("Values the run received", { name: values.name, elevationMm, use: values.use });
   },
 });
 ```
@@ -9939,6 +10095,36 @@ export default defineScript({
 });
 ```
 
+## Ceiling thickness
+
+Draws an acoustic tile ceiling 52 mm thick and a gypsum ceiling at the usual thickness, then gives the gypsum ceiling its own 32 mm thickness with its underside kept in place.
+
+Run it: `npm run example -- ceiling-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ceiling-thickness.ts`](../../packages/bim-script/examples/ceiling-thickness.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number, y: number) => ({ x: units.mm(250_000 + x), y: units.mm(260_000 + y) });
+    const room = (x: number) => [p(x, 0), p(x + 4000, 0), p(x + 4000, 3000), p(x, 3000)];
+    // A ceiling's height is its underside; its thickness grows up from there.
+    building.ceiling(ctx, { level, outline: room(0), height: units.mm(2700), thickness: units.mm(52), material: "architecture.act_ceiling" });
+    // No thickness: drawn 20 mm thick, as before.
+    const gypsum = building.ceiling(ctx, { level, outline: room(5000), height: units.mm(2700), material: "architecture.gypsum_partition" });
+    // Make the gypsum ceiling two layers of board; its underside stays at 2,700 mm.
+    building.setCeilingThickness(ctx, gypsum, units.mm(32));
+    ctx.note({ publicNote: "Draw an acoustic tile ceiling 52 mm thick, and give a gypsum ceiling its own 32 mm thickness with its underside kept in place." });
+    ctx.label("Ceilings at their own thickness");
+  },
+});
+```
+
 ## Opening effective sill
 
 Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.
@@ -11173,6 +11359,104 @@ export default defineScript({
     const { span_ft: _span, ...options } = inputs;
     documents.placeCalcBlock(ctx, sheet, "struct.prestressed_member", { x: units.mm(40), y: units.mm(40) }, { subjectId: tee, title: "DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)", options });
     ctx.label(value("checks_failed") === 0 ? `DT-1 passes with ${strands} strands` : `DT-1 fails ${value("checks_failed")} checks with ${strands} strands`);
+  },
+});
+```
+
+## Line-of-sight study for rooftop equipment
+
+A one-story building with a 3'-0" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.
+
+Run it: `npm run example -- sightline-study`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sightline-study.ts`](../../packages/bim-script/examples/sightline-study.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Line-of-sight study: is rooftop equipment hidden behind the parapet from
+ * where people stand?
+ *
+ * A county staff review asks for eye-level viewpoints around a property, each
+ * with a view and a sightline section, proving that rooftop units and
+ * exhaust discharges are screened. The script draws a small one-story
+ * building with a 3'-0" parapet, a rooftop unit set back 12 ft from the
+ * south parapet and an exhaust fan 3 ft from the north one. It tests both
+ * from three viewpoints at 5'-6" eye height (`sightlines.study`), saves an
+ * eye-level perspective view from each (`sightlines.viewpoints`), cuts a
+ * section along the critical sightline of two of them (`sightlines.section`)
+ * and puts the views, sections and a verdict table (`sightlines.table`) on
+ * one sheet.
+ *
+ * From the near sidewalk the unit is hidden: the line over the parapet's top
+ * passes above it. From across the street the top of the unit shows. From
+ * the alley the fan, close behind its parapet, shows too.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- sightline-study`.
+ */
+import { building, defineScript, documents, parts, equipment, sightlines, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(2000 + x), y: ft(2000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  // A sightline is blocked by anything between the eye and the target, so the study reads the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Line-of-sight study: rooftop unit and exhaust fan behind a 3'-0\" parapet");
+    ctx.note({ publicNote: "Test whether the rooftop unit and exhaust fan are hidden behind the parapet from three street viewpoints, with views, sections and a verdict table on one sheet." });
+
+    // A 60 ft x 40 ft one-story building, its flat roof at 14 ft, a 3'-0" parapet all round.
+    const ground = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const roof = building.level(ctx, { name: "Sightline study roof", elevation: ft(14), buildingStory: false });
+    building.walls(ctx, { level: ground, points: rect(0, 0, 60, 40), closed: true, thickness: units.in(8), height: ft(14) });
+    building.floor(ctx, { level: roof, points: rect(0, 0, 60, 40), thickness: units.in(10) });
+    building.walls(ctx, { level: roof, points: rect(0, 0, 60, 40), closed: true, thickness: units.in(8), height: ft(3) });
+
+    // The equipment: a 4 ft tall unit 12 ft back from the south parapet, and a 5 ft tall fan 3 ft from the north one.
+    const unitType = parts.part("Rooftop unit", { type: "Example 8 ft", category: "mechanical_equipment" });
+    unitType.box({ length: ft(8), width: ft(5), height: ft(4) });
+    const fanType = parts.part("Exhaust fan", { type: "Example upblast", category: "mechanical_equipment" });
+    fanType.box({ length: ft(2.5), width: ft(2.5), height: ft(5) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.sightline.unit", definition: unitType.build() }, { typeId: "example.sightline.fan", definition: fanType.build() }] });
+    const unit = equipment.place(ctx, { level: roof, type: "example.sightline.unit", at: at(30, 14.5), height: ft(0), mark: "ST-RTU-1" });
+    const fan = equipment.place(ctx, { level: roof, type: "example.sightline.fan", at: at(45, 35.75), height: ft(0), mark: "ST-EF-1" });
+
+    // Three viewpoints at 5'-6" above grade (the default eye height).
+    const study = sightlines.study(ctx, {
+      targets: { ids: [unit.id, fan.id] },
+      viewpoints: [
+        { name: "VP-1 South sidewalk", at: at(30, -25), level: ground },
+        { name: "VP-2 Across the street", at: at(30, -160), level: ground },
+        { name: "VP-3 North alley", at: at(45, 70), level: ground },
+      ],
+    });
+    const verdict = (vp: string, mark: string) => study.rows.find((r) => r.viewpoint.startsWith(vp) && r.target === mark)?.verdict;
+    if (verdict("VP-1", "ST-RTU-1") !== "hidden" || verdict("VP-2", "ST-RTU-1") === "hidden" || verdict("VP-3", "ST-EF-1") === "hidden") {
+      throw new Error(`Unexpected study: ${JSON.stringify(study.rows)}`);
+    }
+
+    // An eye-level view from each viewpoint, sections along two critical sightlines, and the verdict table.
+    const views = sightlines.viewpoints(ctx, { study, target: "ST-RTU-1" });
+    const near = sightlines.section(ctx, { result: study.viewpoints[0]!, target: "ST-RTU-1" });
+    const far = sightlines.section(ctx, { result: study.viewpoints[1]!, target: "ST-RTU-1" });
+    const table = sightlines.table(ctx, { study, name: "Sightline example results" });
+
+    // Sections down the left; the eye-level views at 1/16" = 1'-0" (a printed 3D view draws square to the camera); the table below them.
+    const sheet = documents.sheet(ctx, { number: "A-801", name: "Line-of-sight study" });
+    documents.place(ctx, sheet, near, { x: units.mm(200), y: units.mm(140) });
+    documents.place(ctx, sheet, far, { x: units.mm(200), y: units.mm(340) });
+    views.forEach((view, i) => documents.place(ctx, sheet, view, { x: units.mm(450 + i * 125), y: units.mm(140) }, 192));
+    documents.place(ctx, sheet, table, { x: units.mm(570), y: units.mm(340) });
+
+    ctx.report("Line-of-sight study", { summary: study.summary, rows: study.rows });
+    ctx.report("Critical sightlines to ST-RTU-1", study.viewpoints.map((r) => {
+      const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
+      return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
+    }));
   },
 });
 ```
