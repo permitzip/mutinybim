@@ -84,7 +84,7 @@ test("the 480Y/277 V starter has a matching three-phase diesel option and distin
 });
 
 /**
- * Generic residential terminals (small diffusers, sidewall registers, return
+ * Generic small air terminals (small diffusers, sidewall registers, return
  * filter grilles, wall caps and intake hoods) that have no sourced product
  * option yet. A product option needs a manufacturer's cut sheet; none is
  * invented here. Remove an id when its product lands: the test below fails

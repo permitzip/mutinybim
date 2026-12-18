@@ -10,18 +10,18 @@ const X0 = 460_000;
 const Y0 = 220_000;
 const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y0 + dy * FT));
 
-export const RESIDENTIAL_TERMINALS_GROUP = "group-m403-residential-terminals";
-export const RESIDENTIAL_TERMINALS_SHEET = "sheet-m403";
-export const RESIDENTIAL_TERMINALS_PLAN = "view-m403-residential-terminals";
-export const RESIDENTIAL_TERMINALS_SCHEDULE = "view-m403-air-devices";
+export const SMALL_AIR_TERMINALS_GROUP = "group-m403-small-air-terminals";
+export const SMALL_AIR_TERMINALS_SHEET = "sheet-m403";
+export const SMALL_AIR_TERMINALS_PLAN = "view-m403-small-air-terminals";
+export const SMALL_AIR_TERMINALS_SCHEDULE = "view-m403-air-devices";
 /** The facade (south) wall: the wall caps and the intake hood sit on its outside face (side -1). */
-export const RESIDENTIAL_TERMINALS_FACADE = "m403-wall-facade";
-export const RESIDENTIAL_TERMINALS_ERV = "m403-erv";
+export const SMALL_AIR_TERMINALS_FACADE = "m403-wall-facade";
+export const SMALL_AIR_TERMINALS_ERV = "m403-erv";
 /** The service link that says the ERV serves the bath grille, the bedroom diffuser, the wall cap and the intake hood. */
-export const RESIDENTIAL_TERMINALS_LINK = "m403-erv-serves";
-export const RESIDENTIAL_TERMINALS_SYSTEMS = { oa: "sys-m403-oa", ea: "sys-m403-ea", sa: "sys-m403-sa" } as const;
+export const SMALL_AIR_TERMINALS_LINK = "m403-erv-serves";
+export const SMALL_AIR_TERMINALS_SYSTEMS = { oa: "sys-m403-oa", ea: "sys-m403-ea", sa: "sys-m403-sa" } as const;
 /** The placed terminals by id, with their built-in (or showcase) type, mark and per-placement values. */
-export const RESIDENTIAL_TERMINALS = {
+export const SMALL_AIR_TERMINALS = {
   hood: { id: "m403-ih-1", type: "builtin:intake-hood-6@1", mark: "IH-1", values: { airflow: 100, room: "ERV outdoor air" } },
   cap: { id: "m403-wc-1", type: "builtin:wall-cap-6@1", mark: "WC-1", values: { airflow: 100, room: "ERV exhaust" } },
   dryer: { id: "m403-wc-2", type: "builtin:dryer-wall-cap-4@1", mark: "WC-2", values: { airflow: 150, room: "Laundry" } },
@@ -34,7 +34,7 @@ export const RESIDENTIAL_TERMINALS = {
 } as const;
 
 /** The ERV and every terminal: kept off the building's schematics, which otherwise draw unrouted terminals and the ERV's link. */
-export const RESIDENTIAL_TERMINALS_PART_IDS: readonly string[] = [RESIDENTIAL_TERMINALS_ERV, ...Object.values(RESIDENTIAL_TERMINALS).map((t) => t.id)];
+export const SMALL_AIR_TERMINALS_PART_IDS: readonly string[] = [SMALL_AIR_TERMINALS_ERV, ...Object.values(SMALL_AIR_TERMINALS).map((t) => t.id)];
 
 const ERV_TYPE = "showcase.m403.erv";
 /** The ERV's duct collars sit 9'-4" above the floor, over the 8'-0" ceiling: the caps and hood are set so their collars meet them. */
@@ -94,15 +94,15 @@ function erv(): PartTypeDefinition {
 
 /**
  * M-403: a one-bedroom apartment's air terminals from the built-in
- * residential library: 10x10 and 12x12 ceiling diffusers, a sidewall register,
+ * library: 10x10 and 12x12 ceiling diffusers, a sidewall register,
  * a 20x20 return filter grille, and on the facade's outside face a hooded wall
  * cap (damper and screen), a dryer wall cap (damper, no screen) and a screened
  * intake hood, ducted to an ERV the demo draws. The ERV serves the bath grille,
  * the bedroom diffuser, the cap and the hood through one service link. Mirrors
- * the residential-air-terminals example. Synthetic, far outside the campus and
+ * the air-terminals-and-wall-caps example. Synthetic, far outside the campus and
  * hidden in every other view.
  */
-export function showcaseResidentialTerminals(model: ModelState): readonly Command[] {
+export function showcaseSmallAirTerminals(model: ModelState): readonly Command[] {
   // Partitions stop at the 8'-0" ceiling; the ducts run over them at 9'-4".
   const wall = (elementId: string, from: [number, number], to: [number, number], thicknessIn: number, external: boolean): Command => ({
     type: "create_element",
@@ -113,7 +113,7 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
     size: { heightMm: Math.round((external ? 10 : 8) * FT), thicknessMm: Math.round(thicknessIn * IN) },
     ...(external ? { values: { "architecture.is_external": true } } : {}),
   });
-  const T = RESIDENTIAL_TERMINALS;
+  const T = SMALL_AIR_TERMINALS;
   const opening = (elementId: string, hostId: string, alongFt: number, widthIn: number, heightIn: number, centreMm: number, round: boolean): Command => ({
     type: "create_hosted",
     elementId,
@@ -131,9 +131,9 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
     ({ type: "place_part", partId: t.id, typeId: t.type, ...typeOf(t.type), levelId: "L1", position: at(x, y), offsetMm: CEILING_MM, mark: t.mark, values: { ...t.values } });
   const onWall = (t: (typeof T)[keyof typeof T], hostId: string, stationFt: number, heightMm: number): Command =>
     ({ type: "place_part", partId: t.id, typeId: t.type, ...typeOf(t.type), levelId: "L1", position: at(0, 0), offsetMm: Math.round(heightMm * 10) / 10, mark: t.mark, values: { ...t.values }, host: { kind: "wall_face", elementId: hostId, stationMm: Math.round(stationFt * FT * 10) / 10, side: -1 } });
-  const oa = { id: RESIDENTIAL_TERMINALS_SYSTEMS.oa, kind: "outside_air" as const, name: "ERV outdoor air (M-403 demo)" };
-  const ea = { id: RESIDENTIAL_TERMINALS_SYSTEMS.ea, kind: "exhaust_air" as const, name: "ERV exhaust (M-403 demo)" };
-  const sa = { id: RESIDENTIAL_TERMINALS_SYSTEMS.sa, kind: "supply_air" as const, name: "ERV supply (M-403 demo)" };
+  const oa = { id: SMALL_AIR_TERMINALS_SYSTEMS.oa, kind: "outside_air" as const, name: "ERV outdoor air (M-403 demo)" };
+  const ea = { id: SMALL_AIR_TERMINALS_SYSTEMS.ea, kind: "exhaust_air" as const, name: "ERV exhaust (M-403 demo)" };
+  const sa = { id: SMALL_AIR_TERMINALS_SYSTEMS.sa, kind: "supply_air" as const, name: "ERV supply (M-403 demo)" };
   const run = (idPrefix: string, system: typeof oa | typeof ea | typeof sa, points: readonly { x: number; y: number }[], from: { partId: string; connectorId: string }, to?: { partId: string; connectorId: string }): Command => ({
     type: "route_run",
     idPrefix,
@@ -156,7 +156,7 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
       ],
     },
     // The apartment: a 6" facade along the south, 32 ft x 24 ft, with the bath and laundry on the facade.
-    wall(RESIDENTIAL_TERMINALS_FACADE, [0, 0], [32, 0], 6, true),
+    wall(SMALL_AIR_TERMINALS_FACADE, [0, 0], [32, 0], 6, true),
     wall("m403-wall-east", [32, 0], [32, 24], 6, true),
     wall("m403-wall-north", [32, 24], [0, 24], 6, true),
     wall("m403-wall-west", [0, 24], [0, 0], 6, true),
@@ -165,15 +165,15 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
     wall("m403-wall-laundry", [25, 0], [25, 10], 4.5, false),
     // The openings the caps' and hood's sleeves and the register's boot pass through, each centred on its collar:
     // the walls are then penetrations, not hard clashes. A cap's collar is half its hood size above its height.
-    opening("m403-wo-1", RESIDENTIAL_TERMINALS_FACADE, 12, 6.5, 6.5, DUCT_HEIGHT_MM, true),
-    opening("m403-wo-2", RESIDENTIAL_TERMINALS_FACADE, 31, 6.5, 6.5, DUCT_HEIGHT_MM, true),
-    opening("m403-wo-3", RESIDENTIAL_TERMINALS_FACADE, 27, 4.5, 4.5, 2 * FT + 3.5 * IN, true),
+    opening("m403-wo-1", SMALL_AIR_TERMINALS_FACADE, 12, 6.5, 6.5, DUCT_HEIGHT_MM, true),
+    opening("m403-wo-2", SMALL_AIR_TERMINALS_FACADE, 31, 6.5, 6.5, DUCT_HEIGHT_MM, true),
+    opening("m403-wo-3", SMALL_AIR_TERMINALS_FACADE, 27, 4.5, 4.5, 2 * FT + 3.5 * IN, true),
     opening("m403-wo-4", "m403-wall-bedroom", 20, 10.5, 6.5, 7 * FT + 3.75 * IN, false),
-    { type: "place_part", partId: RESIDENTIAL_TERMINALS_ERV, typeId: ERV_TYPE, levelId: "L1", position: at(28.5, 6), offsetMm: DUCT_HEIGHT_MM - 152.4, mark: "ERV-1" },
+    { type: "place_part", partId: SMALL_AIR_TERMINALS_ERV, typeId: ERV_TYPE, levelId: "L1", position: at(28.5, 6), offsetMm: DUCT_HEIGHT_MM - 152.4, mark: "ERV-1" },
     // The facade: intake hood and exhaust cap 19 ft apart, and the dryer's cap; side -1 is the wall's outside face.
-    onWall(T.hood, RESIDENTIAL_TERMINALS_FACADE, 12, DUCT_HEIGHT_MM - 127),
-    onWall(T.cap, RESIDENTIAL_TERMINALS_FACADE, 31, DUCT_HEIGHT_MM - 114.3),
-    onWall(T.dryer, RESIDENTIAL_TERMINALS_FACADE, 27, 2 * FT),
+    onWall(T.hood, SMALL_AIR_TERMINALS_FACADE, 12, DUCT_HEIGHT_MM - 127),
+    onWall(T.cap, SMALL_AIR_TERMINALS_FACADE, 31, DUCT_HEIGHT_MM - 114.3),
+    onWall(T.dryer, SMALL_AIR_TERMINALS_FACADE, 27, 2 * FT),
     onCeiling(T.bath, 21.5, 8.5),
     onCeiling(T.bedroom, 27, 14),
     onCeiling(T.living1, 8, 8),
@@ -181,17 +181,17 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
     onWall(T.register, "m403-wall-bedroom", 20, 7 * FT),
     onCeiling(T.ret, 15, 20),
     // Outdoor air from the hood and exhaust out to the cap, straight off their collars; bath exhaust in; supply out to the bedroom.
-    run("m403-oa-hood", oa, [at(12, 6 - 4 / 12)], { partId: T.hood.id, connectorId: "outlet" }, { partId: RESIDENTIAL_TERMINALS_ERV, connectorId: "oa" }),
-    run("m403-ea-cap", ea, [at(31, 6 - 4 / 12)], { partId: RESIDENTIAL_TERMINALS_ERV, connectorId: "ea_out" }, { partId: T.cap.id, connectorId: "inlet" }),
-    run("m403-ea-bath", ea, [at(19, 6 + 4 / 12)], { partId: RESIDENTIAL_TERMINALS_ERV, connectorId: "ea_in" }),
-    run("m403-sa-bed", sa, [at(31, 6 + 4 / 12), at(31, 17), at(25, 17)], { partId: RESIDENTIAL_TERMINALS_ERV, connectorId: "sa" }),
+    run("m403-oa-hood", oa, [at(12, 6 - 4 / 12)], { partId: T.hood.id, connectorId: "outlet" }, { partId: SMALL_AIR_TERMINALS_ERV, connectorId: "oa" }),
+    run("m403-ea-cap", ea, [at(31, 6 - 4 / 12)], { partId: SMALL_AIR_TERMINALS_ERV, connectorId: "ea_out" }, { partId: T.cap.id, connectorId: "inlet" }),
+    run("m403-ea-bath", ea, [at(19, 6 + 4 / 12)], { partId: SMALL_AIR_TERMINALS_ERV, connectorId: "ea_in" }),
+    run("m403-sa-bed", sa, [at(31, 6 + 4 / 12), at(31, 17), at(25, 17)], { partId: SMALL_AIR_TERMINALS_ERV, connectorId: "sa" }),
     { type: "connect_into", from: [{ elementId: T.bath.id, port: "neck" }], into: "m403-ea-bath-s1", idPrefix: "m403-diff-bath" },
     { type: "connect_into", from: [{ elementId: T.bedroom.id, port: "neck" }], into: "m403-sa-bed-s3", idPrefix: "m403-diff-bed" },
     // The ERV serves the grille, the diffuser, the cap and the hood; the cap and hood through their duct collar, not their opening to outdoors.
     {
       type: "create_service_link",
-      linkId: RESIDENTIAL_TERMINALS_LINK,
-      sourceId: RESIDENTIAL_TERMINALS_ERV,
+      linkId: SMALL_AIR_TERMINALS_LINK,
+      sourceId: SMALL_AIR_TERMINALS_ERV,
       members: [{ elementId: T.bath.id }, { elementId: T.bedroom.id }, { elementId: T.cap.id, connector: "inlet" }, { elementId: T.hood.id, connector: "outlet" }],
       description: "ERV-1 balanced ventilation (M-403 demo)",
       adapter: "mechanical",
@@ -199,18 +199,18 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
   ];
 }
 
-/** The group, the plan and the air device schedule, the sheet and its note. Run after `showcaseResidentialTerminals`. */
-export function showcaseResidentialTerminalsSheet(model: ModelState): readonly Command[] {
-  const groupId = RESIDENTIAL_TERMINALS_GROUP;
+/** The group, the plan and the air device schedule, the sheet and its note. Run after `showcaseSmallAirTerminals`. */
+export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Command[] {
+  const groupId = SMALL_AIR_TERMINALS_GROUP;
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "wall" || el.kind === "opening") && /^m403-/.test(el.id))
     .map((el) => el.id);
   return [
-    { type: "create_group", groupId, name: "M-403 Residential air terminals", description: "An apartment's diffusers, register, return filter grille, wall caps and intake hood from the built-in library; shown only on M-403.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-403 Small air terminals", description: "An apartment's diffusers, register, return filter grille, wall caps and intake hood from the built-in library; shown only on M-403.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
-      viewId: RESIDENTIAL_TERMINALS_PLAN,
+      viewId: SMALL_AIR_TERMINALS_PLAN,
       name: "Apartment air terminals, wall caps and intake hood",
       viewType: "floor_plan",
       crop: { min: at(-3, -4), max: at(35, 27) },
@@ -218,7 +218,7 @@ export function showcaseResidentialTerminalsSheet(model: ModelState): readonly C
     },
     {
       type: "create_view",
-      viewId: RESIDENTIAL_TERMINALS_SCHEDULE,
+      viewId: SMALL_AIR_TERMINALS_SCHEDULE,
       name: "Air Device Schedule (M-403)",
       viewType: "schedule",
       props: {
@@ -232,33 +232,33 @@ export function showcaseResidentialTerminalsSheet(model: ModelState): readonly C
         },
       },
     },
-    { type: "create_sheet", sheetId: RESIDENTIAL_TERMINALS_SHEET, number: "M-403", name: "RESIDENTIAL AIR TERMINALS & WALL CAPS", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
-    { type: "place_viewport", viewportId: "vp-m403-plan", sheetId: RESIDENTIAL_TERMINALS_SHEET, viewId: RESIDENTIAL_TERMINALS_PLAN, center: { x: 560, y: 330 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-m403-air-devices", sheetId: RESIDENTIAL_TERMINALS_SHEET, viewId: RESIDENTIAL_TERMINALS_SCHEDULE, center: { x: 210, y: 440 } },
+    { type: "create_sheet", sheetId: SMALL_AIR_TERMINALS_SHEET, number: "M-403", name: "SMALL AIR TERMINALS & EXTERIOR WALL CAPS", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
+    { type: "place_viewport", viewportId: "vp-m403-plan", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_PLAN, center: { x: 560, y: 330 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-m403-air-devices", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_SCHEDULE, center: { x: 210, y: 440 } },
     {
       type: "create_text_note",
-      itemId: "note-m403-residential-terminals",
-      ownerId: RESIDENTIAL_TERMINALS_SHEET,
+      itemId: "note-m403-small-air-terminals",
+      ownerId: SMALL_AIR_TERMINALS_SHEET,
       at: { x: 45, y: 55 },
       width: 330,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: RESIDENTIAL AIR TERMINALS, WALL CAPS AND INTAKE HOOD", bold: true }] },
+        { runs: [{ text: "SHOWCASE: SMALL AIR TERMINALS, EXTERIOR WALL CAPS AND INTAKE HOOD", bold: true }] },
         { runs: [{ text: "Built-in library types: 10x10 (6\") and 12x12 (8\") ceiling diffusers, a 10x6 sidewall register on a boot, a 20x20 return filter grille (12\" neck), a hooded 6\" wall cap with a gravity backdraft damper and bird screen, a 4\" dryer wall cap with a damper and no screen, and a screened 6\" intake hood. Each has a duct neck carrying its airflow (CFM), a room, a plan symbol and mark / airflow tags." }] },
         { runs: [{ text: "The caps and hood sit on the facade's outside face; their sleeves run back through openings cut for them (WO-1 to WO-3) to the duct collar, so the clash check finds no hard clash with the wall. The hood is the source of the ERV's outdoor air duct, so the duct carries the ERV's 100 CFM. The ERV is linked as serving the bath grille, the bedroom diffuser, the cap and the hood." }] },
-        { runs: [{ text: "Script: equipment.place(ctx, { type: \"builtin:wall-cap-6@1\", onWall: { wall, along, side: -1 }, values: { airflow: 100 } }). A part drawn with parts.part takes airflow and room after part.terminalParams(). The residential-air-terminals example builds this. Airflows are starting values: check rates, separations and the dryer termination against the code that applies." }] },
+        { runs: [{ text: "Script: equipment.place(ctx, { type: \"builtin:wall-cap-6@1\", onWall: { wall, along, side: -1 }, values: { airflow: 100 } }). A part drawn with parts.part takes airflow and room after part.terminalParams(). The air-terminals-and-wall-caps example builds this. Airflows are starting values: check rates, separations and the dryer termination against the code that applies." }] },
       ],
     },
   ];
 }
 
-/** Mark and airflow tags on the plan, the same automatic placement as documents.autoTag. Run after `showcaseResidentialTerminalsSheet`. */
-export function showcaseResidentialTerminalsTags(model: ModelState): readonly Command[] {
-  const onlyElementIds = new Set<string>(Object.values(RESIDENTIAL_TERMINALS).map((t) => t.id));
-  const plan = planAutoTags(model, RESIDENTIAL_TERMINALS_PLAN, { categories: ["air_terminal"], idPrefix: "tag-m403", onlyElementIds, leader: "when_away" });
+/** Mark and airflow tags on the plan, the same automatic placement as documents.autoTag. Run after `showcaseSmallAirTerminalsSheet`. */
+export function showcaseSmallAirTerminalsTags(model: ModelState): readonly Command[] {
+  const onlyElementIds = new Set<string>(Object.values(SMALL_AIR_TERMINALS).map((t) => t.id));
+  const plan = planAutoTags(model, SMALL_AIR_TERMINALS_PLAN, { categories: ["air_terminal"], idPrefix: "tag-m403", onlyElementIds, leader: "when_away" });
   if (plan.items.length === 0) return [];
   return [{
     type: "batch_documents",
     label: "Tag M-403 air terminals",
-    commands: plan.items.map((item) => ({ type: "add_drawing_item", itemId: item.itemId, ownerId: RESIDENTIAL_TERMINALS_PLAN, shape: "tag", points: [item.at], tag: item.tag })),
+    commands: plan.items.map((item) => ({ type: "add_drawing_item", itemId: item.itemId, ownerId: SMALL_AIR_TERMINALS_PLAN, shape: "tag", points: [item.at], tag: item.tag })),
   }];
 }

@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Residential air terminals in the built-in library (small ceiling diffusers,
+ * Small air terminals in the built-in library (small ceiling diffusers,
  * sidewall registers, return filter grilles, hooded wall caps, a dryer cap and
  * intake hoods), `PartBuilder.terminalParams`, the refusal `equipment.place`
  * gives a value the type doesn't declare, and `mechanical.linkSystems` members
@@ -38,7 +38,7 @@ const CAPS = ["wall-cap-4", "wall-cap-6", "dryer-wall-cap-4", "intake-hood-6", "
 const ALL = [...CEILING, ...REGISTERS, ...CAPS].map((k) => `builtin:${k}@1`);
 
 function emptyModel(): ModelState {
-  const m: ModelState = { modelId: "residential-terminals", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const m: ModelState = { modelId: "small-air-terminals", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   return withUpgradePolicy(() => true, () => {
     const r = executeCommand(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
     if (!r.ok) throw new Error(r.error.message);
@@ -81,7 +81,7 @@ const byMark = (m: ModelState, mark: string) => {
 const ductFlows = (m: ModelState) =>
   Object.values(m.elements).filter((e): e is RunSegment => e.kind === "run_segment" && e.domain === "duct").map((s) => s.flow);
 
-describe("residential air terminals in the built-in library", () => {
+describe("small air terminals in the built-in library", () => {
   it.each(ALL)("%s is a versioned air terminal with the builtin terminals' params, connectors, symbol and tags", (id) => {
     expect(id).toMatch(/^builtin:[a-z0-9-]+@1$/);
     const def = builtinPartType(id)?.definition;

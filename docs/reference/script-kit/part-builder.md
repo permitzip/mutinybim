@@ -773,8 +773,10 @@ Topics: air terminal, terminal parameters, airflow parameter, room, cfm, grille,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential air terminals: a one-bedroom apartment's diffusers, registers,
- * return filter grille, and the wall caps and intake hood on its facade.
+ * Small air terminals and exterior wall caps, laid out here for a one-bedroom
+ * apartment: its diffusers, registers, return filter grille, and the wall caps
+ * and intake hood on its facade. The same parts serve offices, corridors and
+ * toilet rooms.
  *
  * The built-in library has small ceiling diffusers (`builtin:supply-diffuser-10@1`,
  * `-12@1`), sidewall registers (`builtin:sidewall-register-10x6@1`, `-14x6@1`),
@@ -804,7 +806,7 @@ Topics: air terminal, terminal parameters, airflow parameter, room, cfm, grille,
  * away from the exhaust caps: check the separation, the rates and the dryer
  * termination against the code that applies.
  *
- * Run it: `npm run example -- residential-air-terminals`.
+ * Run it: `npm run example -- air-terminals-and-wall-caps`.
  */
 import { building, checks, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
 
@@ -817,7 +819,7 @@ const DUCT_HEIGHT_MM = 2845;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in residential terminals." },
+  notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in small air terminals." },
   reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
   parameters: {},
   run(ctx) {

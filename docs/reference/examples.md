@@ -104,17 +104,19 @@ export default defineScript({
 });
 ```
 
-## Residential air terminals, wall caps and intake hood
+## Small air terminals, exterior wall caps and intake hood
 
 Lays out a one-bedroom apartment: 12x12 and 10x10 ceiling diffusers, a 10x6 sidewall register, a 20x20 return filter grille, and on the facade a 6" hooded wall cap with a damper and bird screen, a dryer cap and a screened intake hood, all built-in, each through a wall opening cut for its sleeve or boot (no hard clash); draws a bath grille with part.terminalParams() so it takes airflow and room; ducts an ERV to the hood, the cap, the bath and the bedroom; and links the ERV to what it serves with mechanical.linkSystems.
 
-Run it: `npm run example -- residential-air-terminals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-air-terminals.ts`](../../packages/bim-script/examples/residential-air-terminals.ts).
+Run it: `npm run example -- air-terminals-and-wall-caps`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/air-terminals-and-wall-caps.ts`](../../packages/bim-script/examples/air-terminals-and-wall-caps.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential air terminals: a one-bedroom apartment's diffusers, registers,
- * return filter grille, and the wall caps and intake hood on its facade.
+ * Small air terminals and exterior wall caps, laid out here for a one-bedroom
+ * apartment: its diffusers, registers, return filter grille, and the wall caps
+ * and intake hood on its facade. The same parts serve offices, corridors and
+ * toilet rooms.
  *
  * The built-in library has small ceiling diffusers (`builtin:supply-diffuser-10@1`,
  * `-12@1`), sidewall registers (`builtin:sidewall-register-10x6@1`, `-14x6@1`),
@@ -144,7 +146,7 @@ Run it: `npm run example -- residential-air-terminals`, or paste it to an assist
  * away from the exhaust caps: check the separation, the rates and the dryer
  * termination against the code that applies.
  *
- * Run it: `npm run example -- residential-air-terminals`.
+ * Run it: `npm run example -- air-terminals-and-wall-caps`.
  */
 import { building, checks, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
 
@@ -157,7 +159,7 @@ const DUCT_HEIGHT_MM = 2845;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in residential terminals." },
+  notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in small air terminals." },
   reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
   parameters: {},
   run(ctx) {

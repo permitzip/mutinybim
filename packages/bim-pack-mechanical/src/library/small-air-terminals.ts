@@ -3,10 +3,11 @@ import type { Dim, LibraryEntry, ParamDef, PartConnector, PartPrimitive, PartTyp
 import { MECHANICAL_MATERIAL as metal } from "../materials";
 
 /**
- * Residential and small-commercial air terminals for the starter library:
- * small square ceiling diffusers, sidewall registers, return filter grilles,
- * and the outdoor ends of a ventilation system, hooded wall caps and an
- * intake hood. Generic and made up: no maker's model or rating.
+ * Small air terminals for the starter library: small square ceiling
+ * diffusers, sidewall registers, return filter grilles, and the outdoor ends
+ * of a ventilation system, hooded wall caps and an intake hood, as used in
+ * apartments, offices, corridors and toilet rooms alike. Generic and made up:
+ * no maker's model or rating.
  *
  * Every one carries what the 24x24 ceiling terminals carry: a duct neck whose
  * flow is the part's `airflow`, the `airflow` (CFM) and `room` instance
@@ -281,7 +282,7 @@ function wallCap(version: string, c: Cap): LibraryEntry {
 
 const SLEEVE_NOTE = "Its height is the bottom of the hood; the sleeve runs 8\" back from the wall face (change it for a thicker wall).";
 
-export function residentialTerminals(version: string): LibraryEntry[] {
+export function smallAirTerminals(version: string): LibraryEntry[] {
   return [
     smallDiffuser(version, "builtin:supply-diffuser-10@1", 10, 6, 75),
     smallDiffuser(version, "builtin:supply-diffuser-12@1", 12, 8, 125),

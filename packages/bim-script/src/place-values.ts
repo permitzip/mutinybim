@@ -25,7 +25,7 @@ export function placeValueRefusal(def: PartTypeDefinition, typeId: string, value
       (name === "airflow"
         ? `Or keep this type and give the design airflow as values: { "mechanical.airflow": 120 }, or with mechanical.connectDiffusers({ from: [{ part, cfm: 120 }], into }). `
         : "") +
-      `The residential-air-terminals example does this.`
+      `The air-terminals-and-wall-caps example does this.`
     );
   }
   return `${head} Declare it on the part with part.instanceParam("${name}", { kind, label }) before part.build(), then save the type again.`;

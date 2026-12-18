@@ -136,7 +136,7 @@ describe("reference-did-you-mean", () => {
       const unavailable = await reference(scoped, false);
       expect(unavailable.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("Synthetic runner not installed") });
       expect(unavailable.addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
-      // The reply names every worked example (about 25 characters each): 7,000 until residential-air-terminals.
+      // The reply names every worked example (about 25 characters each): 7,000 until air-terminals-and-wall-caps.
       expect(JSON.stringify(unavailable).length).toBeLessThan(7_100);
       const disabled = await reference(scoped, "off");
       expect(disabled.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });

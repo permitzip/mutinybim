@@ -1290,7 +1290,7 @@ export default defineScript({
     name: "PartBuilder.terminalParams",
     summary: "Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text). Every duct connector without its own `flow` (and not open to outdoors by design) carries `airflow`, so a run connected to it carries the terminal's CFM, and tags show `mark` and `airflow` unless the part names its own `tagFields`. Without it, `equipment.place(..., values: { airflow })` on the saved part is refused, saying what the type takes and how to declare it.",
     signature: "terminalParams(opts?: { airflow?: number }): PartBuilder",
-    example: KIT_EXAMPLE_SOURCES["residential-air-terminals"] ?? "",
+    example: KIT_EXAMPLE_SOURCES["air-terminals-and-wall-caps"] ?? "",
     topics: ["air terminal", "terminal parameters", "airflow parameter", "room", "cfm", "grille", "register", "diffuser", "custom air terminal", "has no parameter airflow", "tag airflow", "instance parameter"],
   },
   {

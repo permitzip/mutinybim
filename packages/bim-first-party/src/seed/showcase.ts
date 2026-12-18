@@ -192,7 +192,7 @@ import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-fo
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
-import { RESIDENTIAL_TERMINALS_GROUP, RESIDENTIAL_TERMINALS_PART_IDS, RESIDENTIAL_TERMINALS_SYSTEMS, showcaseResidentialTerminals, showcaseResidentialTerminalsSheet, showcaseResidentialTerminalsTags } from "./showcase-residential-terminals";
+import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -253,9 +253,9 @@ const STANDALONE_AIR_SYSTEMS = [
   CHANGE_HEIGHT_SYSTEM,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
-  ...Object.values(RESIDENTIAL_TERMINALS_SYSTEMS),
+  ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
-  ...RESIDENTIAL_TERMINALS_PART_IDS,
+  ...SMALL_AIR_TERMINALS_PART_IDS,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -3680,7 +3680,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: CHANGE_HEIGHT_GROUP },
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
-            { path: "group_id", op: "not_equals", value: RESIDENTIAL_TERMINALS_GROUP },
+            { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
           ],
           itemize: false,
           groups: [],
@@ -7555,10 +7555,10 @@ function buildShowcase(modelId: string): ModelState {
   // M-211: ducts through wall openings made for them are penetrations, not hard clashes, even ending inside the wall.
   m = runCmds(m, showcaseWallOpeningRuns());
   m = runCmds(m, showcaseWallOpeningSheet(m));
-  // M-403: an apartment's air terminals, wall caps and intake hood from the built-in residential library, served by an ERV.
-  m = runCmds(m, showcaseResidentialTerminals(m));
-  m = runCmds(m, showcaseResidentialTerminalsSheet(m));
-  m = runCmds(m, showcaseResidentialTerminalsTags(m));
+  // M-403: an apartment's air terminals, wall caps and intake hood from the built-in small air terminals, served by an ERV.
+  m = runCmds(m, showcaseSmallAirTerminals(m));
+  m = runCmds(m, showcaseSmallAirTerminalsSheet(m));
+  m = runCmds(m, showcaseSmallAirTerminalsTags(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());

@@ -2,7 +2,7 @@ import type { BuiltinPartTypeRow, Dim, LibraryEntry, ParamDef, PartConnector, Pa
 import { mechanicalProducts } from "./products";
 import { ventilationFamilies } from "./ventilation-products";
 import { coolingFamilies } from "./cooling-products";
-import { residentialTerminals } from "./residential-terminals";
+import { smallAirTerminals } from "./small-air-terminals";
 
 /**
  * Starter mechanical types (ceiling air terminals, packaged rooftop units,
@@ -232,8 +232,8 @@ function buildMechanicalStarterTypes(version: string): { readonly offered: reado
     INLINE_FAN,
     INLINE_FAN_OA,
     VAV_V2,
-    // Small diffusers, sidewall registers, return filter grilles, wall caps and intake hoods (residential-terminals.ts).
-    ...residentialTerminals(version),
+    // Small diffusers, sidewall registers, return filter grilles, wall caps and intake hoods (small-air-terminals.ts).
+    ...smallAirTerminals(version),
   ];
   return {
     offered: [...generic, ...mechanicalProducts(generic), ...ventilationFamilies(version), ...coolingFamilies(version)],

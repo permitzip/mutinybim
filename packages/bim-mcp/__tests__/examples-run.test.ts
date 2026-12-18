@@ -958,8 +958,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Lowered unit 1C 250 mm (15 pieces, 5 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
   }, 120_000);
 
-  it("residential-air-terminals: built-in diffusers, register, filter grille, wall caps and intake hood; a drawn grille with terminal params; the ERV ducted and linked", async () => {
-    const r = await run("residential-air-terminals");
+  it("air-terminals-and-wall-caps: built-in diffusers, register, filter grille, wall caps and intake hood; a drawn grille with terminal params; the ERV ducted and linked", async () => {
+    const r = await run("air-terminals-and-wall-caps");
     const byMark = (mark: string) => ofKind(r.model, "part").find((p) => field<string>(p, "mark") === mark);
     const typeOf = (mark: string) => field<string>(byMark(mark), "typeId");
     expect(typeOf("SD-1")).toBe("builtin:supply-diffuser-12@1");
