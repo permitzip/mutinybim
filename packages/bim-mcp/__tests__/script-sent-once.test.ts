@@ -14,7 +14,7 @@
  * The runner here answers every run with one fixed output (the real runner is
  * proved by oss-local-end-to-end), so the cases read what the tools sent it.
  */
-import { compactNamespaceHints, compactReferenceHints, fitTutorialHints, compactTaskHints, withExampleTitles } from "../src/scripts/example-index";
+import { compactNamespaceHints, compactReferenceHints, compactTaskHints, withExampleTitles } from "../src/scripts/example-index";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -354,6 +354,22 @@ describe("script-sent-once", () => {
     expect(compactReferenceHints(index, ["frame"], () => undefined, size).tasks).toEqual(tasks);
   });
 
+  it("keeps growing example lists by using verified recipe tags without redirecting a shared task", () => {
+    const task = "recheck all revisions";
+    const name = "Recheck all revisions after changes";
+    const recipes = [
+      { task, name: "Previous recipe", topics: ["x"] },
+      { task, name, topics: ["x", "wrong", "recheck"] },
+    ];
+    const resolve = (topic: string) => topic === task || topic === "recheck" ? name : "Previous recipe";
+    const examples = Array.from({ length: 12 }, (_, i) => `new-example-${i}`);
+    const index = { examples, tasks: { [task]: name }, kit: ["branches (14): main"] };
+    const short = { ...index, tasks: { [task]: "recheck" } };
+    const limit = JSON.stringify(short).length + 1;
+    expect(compactReferenceHints(index, ["branches"], resolve, limit, recipes)).toEqual(short);
+    expect(index.tasks[task]).toBe(name);
+  });
+
   it("prefers redundant task hints and only compacts tasks resolving to the same recipe", () => {
     const tasks = {
       "floor area": "Floor and room area",
@@ -544,13 +560,4 @@ describe("script-sent-once", () => {
     expect(await none.call("bim_script_reference", {})).not.toHaveProperty("send_once");
     await none.close();
   });
-});
-
-it("a full catalog drops only enough tutorial hints and leaves the source intact", () => {
-  const index = { rules: { parts: "parts.part", levels: "ctx.model.levels()", units: "mm" }, examples: ["cad-file-link"] };
-  const exact = JSON.stringify(index).length;
-  expect(fitTutorialHints(index, exact + 1)).toEqual(index);
-  expect(fitTutorialHints(index, exact)).toEqual({ rules: { levels: "ctx.model.levels()", units: "mm" }, examples: index.examples });
-  expect(fitTutorialHints(index, 1).rules).toEqual({ units: "mm" });
-  expect(index.rules.parts).toBe("parts.part");
 });

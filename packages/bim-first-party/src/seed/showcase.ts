@@ -189,6 +189,7 @@ import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-
 import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
+import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -244,6 +245,8 @@ const STANDALONE_AIR_SYSTEMS = [
   TYPICAL_FLOOR_SYSTEM,
   REJOIN_SYSTEM,
   CHANGE_HEIGHT_SYSTEM,
+  SHORT_LEG_OA_SYSTEM,
+  SHORT_LEG_SA_SYSTEM,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -7532,6 +7535,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseChangeHeightRuns());
   m = runCmds(m, showcaseChangeHeight(m));
   m = runCmds(m, showcaseChangeHeightSheet(m));
+  // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
+  m = runCmds(m, showcaseShortLegRuns());
+  m = runCmds(m, showcaseShortLegSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
