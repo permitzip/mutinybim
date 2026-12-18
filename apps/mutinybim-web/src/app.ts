@@ -1027,6 +1027,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if ((method === "GET" || method === "HEAD") && id && !action) {
         const item = await uploads.find(model, id);
         if (!item) throw new Refusal(404, NO_FILE);
+        // Panel links expire when the reference is switched or unlinked. Ordinary Files downloads stay independent.
+        if ((url.searchParams.has("referenceId") || url.searchParams.has("versionId"))
+          && !await ifc?.isCurrentSource(model, item, url.searchParams)) throw new Refusal(404, NO_FILE);
         if (method === "GET" && url.searchParams.has("metadata")) {
           if (!await grant()) throw new Refusal(404, NO_FILE);
           return json(res, 200, { id, name: item.name, sizeBytes: item.size_bytes, category: item.category });
