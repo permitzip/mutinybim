@@ -38,7 +38,7 @@ import {
   pressurizationClassifyCount,
   pressurizationOf,
 } from "../src";
-import { sampleGrill, restaurantTargets, withTargets } from "../../bim-kernel/__tests__/m1-fixtures";
+import { KITCHEN_EXHAUST_FAN, PressurizationBuilding, sampleGrill, restaurantTargets, withTargets } from "../../bim-kernel/__tests__/m1-fixtures";
 import { installMechanicalRowsOnly } from "./mechanical-rows";
 
 installMechanicalRowsOnly();
@@ -175,6 +175,18 @@ describe("7303 pressurization from the model", () => {
 
 describe("table blocks: pressurization and ventilation on sheets", () => {
   const TABLE = { template: "Pressurization", title: "BUILDING PRESSURIZATION", table: { kind: "pressurization" as const, scope: { kind: "model" as const } } };
+
+  it("keeps an empty zone stable when the first fan serves another zone", () => {
+    const b = new PressurizationBuilding();
+    b.ok({ type: "create_zone", zoneId: "dining", name: "Dining", purpose: "thermal" });
+    b.ok({ type: "create_zone", zoneId: "kitchen", name: "Kitchen", purpose: "thermal" });
+    const zone = { ...TABLE, table: { ...TABLE.table, scope: { kind: "zone" as const, zoneId: asElementId("dining") } } };
+    const before = renderFieldBlock(b.head, zone);
+    expect(renderFieldBlock(b.head, TABLE).text).toContain("Nothing in the model");
+    b.place("fan", "fan-type", KITCHEN_EXHAUST_FAN, "KEF-1", { serves_zone: "kitchen", exhaust_cfm: 3000 });
+    expect(renderFieldBlock(b.head, TABLE).text).toContain("KEF-1");
+    expect(renderFieldBlock(b.head, zone)).toEqual(before);
+  });
 
   it("keeps the kitchen fan and makeup load citation off the dining room block and its issue hash", () => {
     const b = sampleGrill({ kefCfm: null });

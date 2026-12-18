@@ -43,7 +43,7 @@ export const pressurizationCalc = defineCalc({
     const elements = ctx.model.elements;
     const report = pressurizationOf(elements);
     const scope: PressurizationScope = args.scope === "level" ? { kind: "level", levelId: asElementId(args.level_id ?? "") } : args.scope === "zone" ? { kind: "zone", zoneId: asElementId(args.zone_id ?? "") } : { kind: "model" };
-    const { zones, showBuilding, rows, heat } = pressurizationScopeRows(elements, report, scope);
+    const { zones, showBuilding, rows, heat, empty } = pressurizationScopeRows(elements, report, scope);
     const targetCite = criteriaCite(ctx.criteria, "pressure targets: building slightly positive, kitchens negative to dining, toilet rooms negative");
     const b = report.building;
     const values: CalcValue[] = showBuilding
@@ -66,7 +66,7 @@ export const pressurizationCalc = defineCalc({
       ...heat.flatMap((h): CalcStep[] => (h.heat ? [{ label: `${h.mark} makeup air load`, detail: `${h.heat.arithmetic} ${h.heat.direction}${h.servingUnits.length === 1 ? `, carried by ${h.servingUnits[0]?.mark}` : ""}`, cite: [SENSIBLE_HEAT_CITE] }] : [])),
     ];
     const issues: CalcIssue[] = [
-      ...(report.empty ? [{ severity: "warning" as const, message: report.empty, cite: [] }] : []),
+      ...(empty ? [{ severity: "warning" as const, message: empty, cite: [] }] : []),
       ...rows.flatMap((c): CalcIssue[] => (c.value === null && c.missing ? [{ severity: "warning", message: c.missing, cite: [] }] : [])),
       ...zones.flatMap((z): CalcIssue[] => (z.meetsTarget === false && z.target ? [{ severity: "warning", message: `${z.name} is ${z.state} (${signedCfm(z.balance.status === "complete" ? to(z.balance.net, "cfm") : 0)} cfm); ${z.target.why}`, cite: [targetCite] }] : [])),
       ...zones.flatMap((z): CalcIssue[] => (z.exhaustShort && z.requiredExhaust ? [{ severity: "warning", message: `${z.name} draws less exhaust than its spaces require (${Math.round(to(z.requiredExhaust, "cfm"))} cfm).`, cite: [] }] : [])),

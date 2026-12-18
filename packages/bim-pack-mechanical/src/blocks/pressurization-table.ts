@@ -53,15 +53,15 @@ export function pressurizationBuildingText(b: PressurizationSet, u: AirUnits = U
 
 /** The table as printed lines (deterministic for the same elements). */
 export function pressurizationTableLines(elements: Elements, report: PressurizationReport, scope: PressurizationScope): string[] {
-  return tableLines(report, scope, pressurizationScopeRows(elements, report, scope));
+  return tableLines(report, pressurizationScopeRows(elements, report, scope));
 }
 
 type ScopeRows = ReturnType<typeof pressurizationScopeRows>;
 
-function tableLines(report: PressurizationReport, scope: PressurizationScope, { rows, heat, zones, showBuilding }: ScopeRows, u: AirUnits = US): string[] {
-  if (report.empty) return [report.empty];
+function tableLines(report: PressurizationReport, { rows, heat, zones, showBuilding, empty }: ScopeRows, u: AirUnits = US): string[] {
+  // Keep zone rows with required exhaust visible even when no equipment contributes.
+  if (empty && (showBuilding || zones.length === 0)) return [empty];
   const zoneNames = new Map(report.zones.map((z) => [z.zoneId, z.name] as const));
-  if (rows.length === 0 && zones.length === 0) return [scope.kind === "zone" ? "This zone has nothing that moves air in or out yet." : "No zones on this level move air in or out yet."];
   const lines = [`Item | Air | Zone | ${u.word} (+ in, − out)`];
   const shown = rows.slice(0, PRESSURIZATION_TABLE_MAX_ROWS);
   for (const c of shown) lines.push(contributorLine(c, zoneNames, u));
@@ -79,7 +79,7 @@ function tableLines(report: PressurizationReport, scope: PressurizationScope, { 
   return lines;
 }
 
-function dependencies(elements: Elements, scope: PressurizationScope, { zones, rows }: ScopeRows): ElementId[] {
+function dependencies(elements: Elements, scope: PressurizationScope, { zones, rows, heat }: ScopeRows): ElementId[] {
   const out = new Set<ElementId>();
   if (scope.kind === "level") out.add(scope.levelId);
   if (scope.kind === "zone") out.add(scope.zoneId);
@@ -88,10 +88,13 @@ function dependencies(elements: Elements, scope: PressurizationScope, { zones, r
     if (z.servedBy) out.add(z.servedBy.id);
   }
   for (const c of rows) {
+    // A shared unit names all the zones it serves, including in the split warning.
+    for (const id of c.zoneIds) out.add(id);
     out.add(c.partId);
     const part = elements[c.partId];
     if (part?.kind === "part") out.add(part.typeId);
   }
+  for (const h of heat) if (h.heat) for (const unit of h.servingUnits) out.add(unit.id);
   return [...out].sort();
 }
 
@@ -100,7 +103,7 @@ export function renderPressurizationTable(model: BlockTableModel, spec: Pressuri
   const report = pressurizationOf(model.elements);
   const selection = pressurizationScopeRows(model.elements, report, spec.scope);
   const unresolved = selection.rows.filter((c) => c.value === null).map((c) => c.label);
-  return { text: tableLines(report, spec.scope, selection, unitSystemOf(model) === "metric" ? METRIC : US).join("\n"), unresolved, dependsOn: dependencies(model.elements, spec.scope, selection) };
+  return { text: tableLines(report, selection, unitSystemOf(model) === "metric" ? METRIC : US).join("\n"), unresolved, dependsOn: dependencies(model.elements, spec.scope, selection) };
 }
 
 /** "RTU-2 carries 31,104 Btu/h of makeup air heating (MUA-1)": the line a unit's properties print, or null. */

@@ -523,9 +523,10 @@ export function pressurizationScopeZones(elements: Elements, report: Pressurizat
 /** Select the same air movers and load lines for a calculation and its sheet block. */
 export function pressurizationScopeRows(elements: Elements, report: PressurizationReport, scope: PressurizationScope) {
   const selection = pressurizationScopeZones(elements, report, scope);
-  if (selection.showBuilding) return { ...selection, rows: report.contributors, heat: report.heat };
+  if (selection.showBuilding) return { ...selection, rows: report.contributors, heat: report.heat, empty: report.empty };
   const zoneIds = new Set(selection.zones.map((z) => z.zoneId));
   const rows = report.contributors.filter((c) => c.zoneIds.some((id) => zoneIds.has(id)));
   const partIds = new Set(rows.map((c) => c.partId));
-  return { ...selection, rows, heat: report.heat.filter((h) => partIds.has(h.partId)) };
+  const empty = rows.length > 0 ? null : scope.kind === "zone" ? "This zone has nothing that moves air in or out yet." : "No zones on this level move air in or out yet.";
+  return { ...selection, rows, empty, heat: report.heat.filter((h) => partIds.has(h.partId)) };
 }

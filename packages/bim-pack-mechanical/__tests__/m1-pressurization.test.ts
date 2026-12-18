@@ -12,7 +12,7 @@ import type { Space } from "@permitzip/bim-kernel";
 import { spaceUseCatalog, spaceUsePressureTarget } from "@permitzip/bim-library";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { makeupAirHeatCalc, pressurizationCalc } from "../src";
-import { sampleGrill, withTargets } from "../../bim-kernel/__tests__/m1-fixtures";
+import { KITCHEN_EXHAUST_FAN, PressurizationBuilding, sampleGrill, withTargets } from "../../bim-kernel/__tests__/m1-fixtures";
 
 const catalog = spaceUseCatalog().catalog;
 const fromLibrary = (space: Space) => (space.use && space.use.libraryId === catalog.libraryId ? spaceUsePressureTarget(catalog, space.use.useId) : null);
@@ -41,6 +41,20 @@ describe("mech.makeup_air_heat", () => {
 });
 
 describe("mech.pressurization", () => {
+  it("does not report a model-wide empty warning for the selected empty zone", () => {
+    const b = new PressurizationBuilding();
+    b.ok({ type: "create_zone", zoneId: "dining", name: "Dining", purpose: "thermal" });
+    const messages = () => {
+      const result = builtinCalcRegistry().run({ calc: "mech.pressurization", inputs: { scope: "zone", zone_id: "dining" }, model: b.head });
+      if (!result.ok) throw new Error(result.reason);
+      return result.run.issues.map((i) => i.message);
+    };
+    const before = messages();
+    b.place("fan", "fan-type", KITCHEN_EXHAUST_FAN, "KEF-1", { exhaust_cfm: 3000 });
+    expect(messages()).toEqual(before);
+    expect(before).toEqual(["This zone has nothing that moves air in or out yet."]);
+  });
+
   it("limits makeup load detail to the contributors shown in the selected zone or level", () => {
     const b = sampleGrill();
     b.ok({ type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 4000 });
