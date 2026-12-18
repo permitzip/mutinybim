@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "cad-file-link", title: "Link and reload a model drawing",
+    builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
+    topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
@@ -105,6 +108,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "stack-schedule", title: "Stack schedule",
     builds: "A stack schedule on mep.pipe: system, level range, floors, DFU and WSFU, combined by system and level range, with a DFU total that counts each stack once (a stack drawn in 5 pieces reads its own DFU, not 5 times it). Floors and level ranges count building stories only, so the L1 Ceiling and Roof datums are not floors. Reads the whole model, as the stack fields need; a narrower reads is refused with the kinds to add.",
     topics: ["stack schedule", "riser schedule", "stack DFU", "DFU total", "total once per stack", "combined schedule", "itemize false", "stack.floors", "stack.level_range", "building story", "datum level", "scheduleRows", "reads all"] },
+  { name: "connector-square-route", title: "Pipe square to a turned unit",
+    builds: "Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.",
+    topics: ["connector position", "connector world position", "connectorAt", "connector direction", "connector facing", "connector heading", "base height", "part placement", "offset above level", "rotated part", "rotated equipment", "turned unit", "skewed building", "square to the unit", "condensate", "pipe angle", "22.5", "leg runs at", "off 0°", "working angle", "ahead"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },

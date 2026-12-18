@@ -4,6 +4,45 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Link and reload a model drawing
+
+Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
+
+Run it: `npm run example -- cad-file-link`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cad-file-link.ts`](../../packages/bim-script/examples/cad-file-link.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Synthetic file ids and digests for a self-contained example. In a real
+// job use the bytes returned by the authorized model-files client.
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { all: true },
+  run(ctx) {
+    ctx.note({ publicNote: "Link a sample CAD grid and reload its revised 4.8 m line in place to verify the drawing stays calibrated." });
+    const level = building.level(ctx, { name: "CAD coordination", elevation: units.mm(0) });
+    const vectors = (x: number) => ({
+      cadUnit: "mm" as const,
+      layers: [{ name: "Grid", visible: true }],
+      segments: [[0, 0, x, 0, 0]] as const,
+      bounds: { minX: 0, minY: 0, maxX: x, maxY: 0 },
+    });
+    const expectedDigest = "sha256:" + "a".repeat(64);
+    const id = documents.linkCad(ctx, {
+      modelFileId: "sample-v1", sourceFileDigest: expectedDigest, name: "Grid.dxf",
+      host: { kind: "level", level }, format: "dxf", vectors: vectors(4000),
+    });
+    documents.reloadCad(ctx, id, {
+      expectedDigest, modelFileId: "sample-v2", name: "Grid-revised.dxf",
+      sourceFileDigest: "sha256:" + "b".repeat(64), format: "dxf", vectors: vectors(4800),
+    });
+    ctx.report("Linked drawing", documents.underlays(ctx).find(u => u.id === id));
+  },
+});
+```
+
 ## Check the Showcase hinge door
 
 Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
@@ -2233,6 +2272,71 @@ export default defineScript({
       .filter((level) => !building.isBuildingStory(ctx, level.id))
       .map((level) => level.name));
     ctx.label("Stack DFU schedule: each stack once, building stories only");
+  },
+});
+```
+
+## Pipe square to a turned unit
+
+Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
+
+Run it: `npm run example -- connector-square-route`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/connector-square-route.ts`](../../packages/bim-script/examples/connector-square-route.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Pipe a unit set a few degrees off the building's axes, square to the unit.
+ *
+ * parts.connectorAt reads the condensate connector in model terms: where it
+ * is (plan x and y, z above the level and elevation above project zero),
+ * which way it faces, its size, and the unit's base height. Its ahead()
+ * gives route points out along that facing and to either side of it, so the
+ * drain leaves the connector straight and turns 90° square to the unit, with
+ * no hand-turned offsets. The kernel takes pipe legs square to what a run
+ * joins, as well as to east-west and the working angle. The synthetic unit
+ * sits on a stand, turned 6° by default.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {
+    turn_deg: { type: "number", label: "Unit turned by, degrees counter-clockwise", default: 6 },
+  },
+  run(ctx, { turn_deg }) {
+    const typeId = "example.cassette-unit";
+    if (ctx.model.find(typeId)) throw new Error("Choose a fresh type ID before running this example again.");
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const body = parts.part("Fan coil unit", { category: "mechanical_equipment", type: "Synthetic, condensate on the side" });
+    body.box({ length: units.in(36), width: units.in(24), height: units.in(14) });
+    body.connectorAt({
+      id: "condensate", label: "Condensate drain", domain: "pipe", systemKind: "condensate", shape: "round", diameter: units.in(0.75),
+      at: [units.in(18), units.in(-6), units.in(3)], facing: [1, 0, 0], flowDirection: "out", role: "source",
+    });
+    ctx.note({ publicNote: "Synthetic fan coil unit turned off the model's axes, with its condensate drain routed square to it." });
+    ctx.edit({ type: "save_part_types", label: "Synthetic fan coil unit", types: [{ typeId, definition: body.build() }] });
+    const unit = equipment.place(ctx, {
+      level, type: typeId, mark: "FCU-1", at: { x: units.ft(-40), y: units.ft(-40) },
+      height: units.ft(7), rotationDeg: turn_deg,
+    });
+
+    // The connector where the kernel has it: the unit's rotation and base height already applied.
+    const drain = parts.connectorAt(ctx, unit.id, "condensate");
+    ctx.report("Condensate connector", {
+      xFt: units.in_(drain.x, "ft"), yFt: units.in_(drain.y, "ft"), zAboveLevelFt: units.in_(drain.z, "ft"),
+      headingDeg: drain.headingDeg, direction: drain.direction, unitBaseFt: units.in_(drain.part.base, "ft"),
+    });
+
+    // Out 2 ft along its facing, 90° left for 4 ft, then on square to the unit for 6 ft: every leg on the unit's own frame.
+    routes.along(ctx, {
+      id: "cd-fcu-1", level, domain: "pipe", size: routes.pipe(units.in(0.75), "pvc"),
+      system: { id: "cd-example", kind: "condensate", name: "Condensate (example)" },
+      // The unit supplies condensate by gravity, without a lift pump.
+      pumped: false,
+      from: unit.connector("condensate"),
+      points: [drain.ahead(units.ft(2)), drain.ahead(units.ft(2), units.ft(4)), drain.ahead(units.ft(8), units.ft(4))],
+    });
   },
 });
 ```

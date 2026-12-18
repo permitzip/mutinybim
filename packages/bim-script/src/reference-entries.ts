@@ -2552,10 +2552,17 @@ export default defineScript({
   },
   {
     name: "documents.linkCad",
-    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. The digest does not store the file.",
+    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. For hosted drawings use mutiny files link or pass modelFileId plus digest and parsed vectors. Files are read by the host outside the script sandbox.",
     signature: "linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch.dwg",\n      format: "dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "in",\n      displayMode: "background",\n      colorMode: "halftone",\n      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Linked CAD", { id });`),
     topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "level", "reference plane", "section", "elevation", "background", "foreground"],
+  },
+  {
+    name: "documents.reloadCad",
+    summary: "Reload a linked CAD drawing from model files in place. Pass its current sourceFileDigest as expectedDigest, a new file id, new digest and parsed linework. Preserves scale, placement, layers and lock. Use mutiny files reload for headless file access.",
+    signature: "reloadCad(ctx: ScriptContext, underlayId: string, spec: ReloadCadSpec): void",
+    example: KIT_EXAMPLE_SOURCES["cad-file-link"] ?? "",
+    topics: ["reload cad", "refresh", "model files", "relink", "dwg", "dxf", "underlay", "cad-file-link"],
   },
   {
     name: "documents.editUnderlay",
@@ -3058,6 +3065,21 @@ export default defineScript({
     signature: "refreshBuiltins(ctx: ScriptContext, opts?: { typeIds?: readonly string[]; mode?: \"symbols\" | \"full\" }): readonly { typeId: string; familyName: string; typeName: string }[]",
     example: layout(`    const updated = parts.refreshBuiltins(ctx);\n    ctx.report("refreshed", updated.length);`),
     topics: ["refresh symbols", "upgrade part types", "built-in symbols", "annotative symbols", "stale symbols", "refreshBuiltins"],
+  },
+  {
+    name: "parts.connectorAt",
+    summary: "Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size`, `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level). It is the kernel's own connector read (the one `route_run` uses for a `from`/`to` on a part), so the part's rotation, mount and values are already applied: no hand-turning of the type's local offsets. `ahead(distance, left?)` returns a plan point out along the facing (and to its left; negative for right) for route points square to a turned part. Pipe legs may sit square to what the run joins as well as to east-west and the working angle, so a drain leaves a unit turned a few degrees and runs on square to it (example `connector-square-route`). Not `PartBuilder.connectorAt`, which adds a connector to a part type.",
+    signature: "connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead",
+    example: KIT_EXAMPLE_SOURCES["connector-square-route"]!,
+    topics: ["connector position", "connector world position", "connector location", "connector direction", "connector facing", "connector heading", "connector height", "connector elevation", "where is the connector", "rotated part connector", "turned unit", "square to the unit", "base height", "offset above level", "hook up pipe", "connect pipe to rotated equipment", "condensate", "ahead", "leg runs at", "skewed building"],
+    searchPhrases: ["connector world position", "where is a part's connector", "pipe a rotated unit", "connector position and direction"],
+  },
+  {
+    name: "parts.placement",
+    summary: "Reads where a placed part stands: `x`, `y` (insertion point in plan), `base` (its base height above its level: `equipment.place`'s `height`, stored as `offsetMm`), `levelId`, `levelElevation`, `baseElevation` above project zero, `rotationDeg` counter-clockwise from east, `typeId` and `mark`. A part not placed yet is refused with words. For a connector's own position and facing use `parts.connectorAt`.",
+    signature: "placement(ctx: ScriptContext, partId: string): PartPlacementRead",
+    example: layout(`    const unit = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(10), y: units.ft(10) }, height: units.in(18), rotationDeg: 30, mark: "RTU-1" });\n    const at = parts.placement(ctx, unit.id);\n    ctx.report("RTU-1 base above level, ft", units.in_(at.base, "ft"));\n    ctx.report("RTU-1 rotation", at.rotationDeg);`, `{ levels: true, kinds: ["part", "part_type"] }`),
+    topics: ["part placement", "base height", "offset above level", "height above level", "part elevation", "part position", "part rotation", "rotationDeg", "offsetMm", "where is the part"],
   },
   {
     name: "parts.setConnectorDisposition",

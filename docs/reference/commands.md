@@ -1014,6 +1014,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## edit_underlay
 
+- replacement?: { expectedDigest: string; format: "dwg"|"dxf"|"pdf"; provider: string; ref: string; name: string; sourceFileDigest: string; page?: number }
 - underlayId: string
 - opacityPct?: number
 - locked?: boolean
