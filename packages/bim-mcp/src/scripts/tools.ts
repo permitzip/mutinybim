@@ -75,7 +75,7 @@ import {
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
-import { MAX_TOUCHED_IDS, elicitationApproval, type ApprovalIo, type ApprovalProposal } from "../approvals";
+import { MAX_TOUCHED_IDS, approvalAsks, gateFor, type ApprovalIo, type ApprovalProposal } from "../approvals";
 import {
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
   NO_BRANCHES_MESSAGE,
@@ -2013,9 +2013,7 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * the page, so a "no" then is the person's decline.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness): Promise<ToolResult | null> {
-  const approvals = proposal.exportDetails?.length && helpers.approvals.mode === "auto"
-    ? elicitationApproval()
-    : helpers.approvals;
+  const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length) });
   const decision = await approvals.decide(extra, proposal, approvalIo(server));
   if (decision.approved) return null;
   if (fresh && decision.declined && !decision.reviewFeedback) {
@@ -2930,6 +2928,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const exportDestinationIssue = exportRequests.length ? helpers.exportDestinationIssue?.(exportTarget ?? args) : undefined;
         const plannedExports = !readOnly && exportRequests.length > 0 && got.output.kind !== "branch_action"
           ? scriptExportManifest(exportTarget ?? args, got.output.kind, run.slice.revision, exportRequests) : undefined;
+        // What this server does on apply (the gate the apply asks), beside `approval`, the result's risk tier.
+        const approvalAsked = { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: Boolean(plannedExports) }) };
         const plannedAnalyses = !readOnly && analysisRequests.length > 0
           ? {
               dry_run: true,
@@ -3172,6 +3172,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               writebackPreviewCount,
               approval: "ask_every_time",
               approval_reasons: approvalReasons,
+              ...approvalAsked,
               message: `Dry-run completed ${completed}/${analysisResults.length} external analysis request${analysisResults.length === 1 ? "" : "s"} with ${writebackPreviewCount} proposed writeback command${writebackPreviewCount === 1 ? "" : "s"}. Nothing in the model changed.`,
               apply_with: {
                 tool: SCRIPT_APPLY_TOOL,
@@ -3257,6 +3258,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...report,
             approval,
             ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),
+            ...approvalAsked,
             ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
             ...idPart(sid, !ok),
             nothing_changed: true,
@@ -3335,6 +3337,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(plannedExports ? ["Saving the requested files requires approval of this exact output."] : []),
               ...(hasAnalysisWriteback ? ["Running external analysis writeback requires approval of this exact output."] : []),
             ] } : {}),
+            ...approvalAsked,
             ...(!one ? { message: `It makes ${got.output.steps} steps; one result lands as one undo step of at most 500. Split the work into smaller runs.` } : {}),
             ...(exportDestinationIssue ? { message: exportDestinationIssue } : {}),
             ...(!actionSupported ? { message: "This host or model server cannot keep an exact action review. Nothing can be applied from this preview." } : {}),
@@ -3374,7 +3377,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           ...(warningCount > 0 && got.check.ok ? [`${warningCount} advisory connector warning${warningCount === 1 ? "" : "s"} (listed in checks); saving is still allowed.`] : []),
         ];
         const ok = got.check.ok && partExportIssue === null;
-        const body = { status: ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...(partExportIssue ? { message: partExportIssue } : {}), ...report, approval, ...idPart(sid, !ok), ms: run.result.ok ? run.result.ms : 0 };
+        const body = { status: ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...(partExportIssue ? { message: partExportIssue } : {}), ...report, approval, ...approvalAsked, ...idPart(sid, !ok), ms: run.result.ok ? run.result.ms : 0 };
         if (!ok) return withImages(body);
         const byId = await notePreviewQuietly(store, kept, ran);
         const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
