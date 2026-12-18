@@ -781,7 +781,7 @@ test("after a collaborator branches twice from a session on their first branch, 
   const branchScript = (name: string) => `import { defineScript, branches } from "@permitzip/bim-script";
     export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.create(ctx, { name: ${JSON.stringify(name)} }); } });`;
   const listScript = `import { defineScript, branches } from "@permitzip/bim-script";
-    export default defineScript({ kind: "report", reads: {}, parameters: {}, run(ctx) { ctx.report("list", branches.list(ctx)); } });`;
+    export default defineScript({ kind: "report", reads: {}, parameters: {}, run(ctx) { ctx.report("list", branches.list(ctx)); ctx.report("current", branches.current(ctx)); } });`;
   const sessions: AgentSession[] = [];
   try {
     const first = await call(editorAssistant, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: "main", script: { source: branchScript("Editor first") } });
@@ -810,7 +810,11 @@ test("after a collaborator branches twice from a session on their first branch, 
         const summary = await call(assistant, "bim_model_summary", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: target });
         expect(summary).toMatchObject({ modelId: `${modelId}~${secondId}`, current_branch: { id: secondId, name: "Editor second" } });
         const read = await call(assistant, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: target, script: { source: listScript } });
+        // A report from Main would also succeed. Check which copy the script actually ran on.
         expect(read).toMatchObject({ status: "reported" });
+        expect(read.report).toContainEqual(expect.objectContaining({
+          label: "current", value: expect.objectContaining({ id: secondId, name: "Editor second", parentId: firstId }),
+        }));
       }
       // Making it again is refused by naming the branch the list shows, never a hidden one.
       const again = await call(assistant, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: "main", script: { source: branchScript("Editor second") } });
@@ -831,8 +835,12 @@ test("after a collaborator branches twice from a session on their first branch, 
     // Someone the model isn't shared with sees neither branch.
     for (const target of [undefined, "Editor second", secondId]) {
       const summary = await call(outsiderAssistant, "bim_model_summary", { project_id: HOSTED_PROJECT_ID, model_id: modelId, ...(target ? { branch: target } : {}) });
+      expect(summary.modelId).toBeUndefined();
       expect(summary.branches).toBeUndefined();
-      expect(JSON.stringify(summary)).not.toContain("Editor");
+      for (const { id, name } of expected) {
+        expect(JSON.stringify(summary)).not.toContain(name);
+        expect(JSON.stringify(summary)).not.toContain(id);
+      }
     }
   } finally {
     for (const session of sessions) await session.close();
