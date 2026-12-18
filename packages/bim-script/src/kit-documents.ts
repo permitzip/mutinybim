@@ -4961,7 +4961,7 @@ export const documents = {
   /**
    * Changes a static table's rows in one undo step: `update` cells of rows picked by index or by cell values,
    * `remove` rows, `add` rows (at `at`), or replace every row with `rows`. Row targets are found in the rows as they
-   * stand before the edit. Every placed copy of the table on any sheet shows the new rows.
+   * stand before the edit. Where the table is placed, its sheet shows the new rows.
    */
   editStaticTable(ctx: ScriptContext, table: string, spec: EditStaticTableSpec): EditStaticTableResult {
     const planned = onWorking(ctx, "documents.editStaticTable", (model) => {

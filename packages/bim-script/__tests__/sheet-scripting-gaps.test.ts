@@ -116,7 +116,7 @@ describe("documents.editStaticTable", () => {
     { key: "value", label: "BASIS", widthMm: 70 },
   ];
 
-  it("updates cells by row match or index, removes and adds rows, in one edit that every placed copy shows", async () => {
+  it("updates cells by row match or index, removes and adds rows, in one edit", async () => {
     let rows: ScheduleRows | null = null;
     let result: unknown = null;
     expect(

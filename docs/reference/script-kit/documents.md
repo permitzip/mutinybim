@@ -2455,7 +2455,7 @@ export default defineScript({
 
 ## documents.editStaticTable
 
-Changes a static table's rows in one undo step: `update` cells of rows picked by 0-based index or by cell values (`{ item: "Energy Code" }`, exactly one row), `remove` rows, `add` rows (at `at`, default the end), or replace every row with `rows`. Targets are found in the rows as they stand before the edit; a key that isn't a column is refused with the table's columns. Every placed copy of the table shows the new rows.
+Changes a static table's rows in one undo step: `update` cells of rows picked by 0-based index or by cell values (`{ item: "Energy Code" }`, exactly one row), `remove` rows, `add` rows (at `at`, default the end), or replace every row with `rows`. Targets are found in the rows as they stand before the edit; a key that isn't a column is refused with the table's columns. Where the table is placed, its sheet shows the new rows.
 
 ```ts
 editStaticTable(ctx: ScriptContext, table: string, spec: { update?: readonly { row: number | Record<string, string | number | boolean | null>; values: Record<string, string | number | boolean | null> }[]; remove?: readonly (number | Record<string, string | number | boolean | null>)[]; add?: readonly Record<string, string | number | boolean | null>[]; at?: number; rows?: readonly Record<string, string | number | boolean | null>[] }): { viewId: string; rows: number; updated: number; removed: number; added: number }

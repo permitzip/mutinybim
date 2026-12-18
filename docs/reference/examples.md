@@ -3303,6 +3303,9 @@ export default defineScript({
       name: "Level 1 - Key Plan (Sheet Edits)",
       scale: 96,
       crop: { from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(60), y: units.ft(30) } },
+      // A key plan: walls and openings, no labels or MEP.
+      hide: ["tags", "dimensions", "opening_tags", "run_labels", "part_marks", "space_labels", "explicit_tags", "grids", "rooms",
+        "duct", "duct_fitting", "pipe", "air_terminal", "equipment", "insulation", "electrical_devices", "lighting_fixtures", "electrical_equipment"],
     });
     // The plan's centre, 250 mm from the left and 200 mm down from the top.
     const vp = documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(200) }, 96);

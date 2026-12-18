@@ -152,12 +152,12 @@ export function showcaseSheetScripting(): readonly Command[] {
       },
     },
     { type: "place_viewport", viewportId: "vp-g061-design-criteria", sheetId: SHEET, viewId: TABLE, center: { x: 280, y: 60 } },
-    // drafting.note(ctx, { view: sheet, at: { x: 230 mm, y: 150 mm }, ... }): the note box's top-left corner.
+    // drafting.note(ctx, { view: sheet, at: { x: 238 mm, y: 150 mm }, ... }): the note box's top-left corner.
     {
       type: "create_text_note",
       itemId: "note-g061-sheet-frame",
       ownerId: SHEET,
-      at: { x: 230, y: 150 },
+      at: { x: 238, y: 150 },
       width: 105,
       textSize: 2.4,
       paragraphs: [
@@ -165,7 +165,7 @@ export function showcaseSheetScripting(): readonly Command[] {
         { runs: [{ text: "Paper mm from the sheet's TOP-LEFT corner, x right, y DOWN." }] },
         { runs: [{ text: `Key plan placed at its centre (${placedAt.x}, ${placedAt.y}), then documents.moveViewport by (25, 45): now (${movedTo.x}, ${movedTo.y}), lower on the sheet.` }] },
         { runs: [{ text: "Design criteria rows edited with documents.editStaticTable." }] },
-        { runs: [{ text: "This note: drafting.note on the sheet, at its top-left corner (230, 150)." }] },
+        { runs: [{ text: "This note: drafting.note on the sheet, at its top-left corner (238, 150)." }] },
         { runs: [{ text: "Try the sheet-layout-edits example." }] },
       ],
     },
