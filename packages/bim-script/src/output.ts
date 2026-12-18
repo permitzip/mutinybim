@@ -489,7 +489,10 @@ export function chunkElementIds<T>(ids: readonly T[]): T[][] {
 
 /** One `set_element_values` per run of `chunkElementIds`, so a kit helper takes any number of ids; the output batches them under one approval. */
 export function editElementValues(ctx: { edit(command: Command): void }, elementIds: readonly string[], values: Readonly<Record<string, ParamValue | null>>): void {
-  for (const chunk of chunkElementIds(elementIds)) ctx.edit({ type: "set_element_values", elementIds: chunk, values: { ...values } } as Command);
+  // Send an empty selection through the normal kernel check too. Silently
+  // skipping it would let the script's other edits through on their own.
+  const chunks = elementIds.length === 0 ? [[]] : chunkElementIds(elementIds);
+  for (const chunk of chunks) ctx.edit({ type: "set_element_values", elementIds: chunk, values: { ...values } } as Command);
 }
 
 /**

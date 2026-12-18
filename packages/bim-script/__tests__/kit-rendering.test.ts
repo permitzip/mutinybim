@@ -869,6 +869,21 @@ describe("bim-script rendering kit", () => {
       expect(materialLayerSetRowProblems([{ id: "zz.wall", layers: [{ materialId: "zz.board", thicknessMm: 16, function: "fp.rated_board" }] }])).toEqual([]);
     });
 
+    it.each(["keynote", "setMaterial"])("rejects the entire script if %s has no targets after a valid edit", async (helper) => {
+      const script = defineScript({
+        kind: "layout", reads: { levels: true }, parameters: {},
+        run(ctx) {
+          building.level(ctx, { id: "L1", name: "Level 1", elevation: units.m(0) });
+          if (helper === "keynote") documents.keynote(ctx, [], "W1");
+          else building.setMaterial(ctx, [], "architecture.stucco_white");
+        },
+      });
+      const base = emptyModel("empty-targets");
+      await expect(runScript(script, { slice: sliceModel(base, script.manifest.reads, [], [...FEATURES]), values: {}, scriptHash: "sha256:empty-targets" }))
+        .rejects.toThrow(/Step 2 .*set_element_values.*elementIds/);
+      expect(base.elements).toEqual({});
+    });
+
     it("splits 1,200 ids into set_element_values of at most 500 for every material and layer set helper", async () => {
       const N = 1200;
       const script = defineScript({
