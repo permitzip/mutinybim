@@ -10493,7 +10493,7 @@ export default defineScript({
 });
 ```
 
-## Indirect waste outlet over a floor sink
+## Indirect waste and condensate above floor sinks
 
 Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.
 
@@ -10501,7 +10501,7 @@ Run it: `npm run example -- indirect-waste-review`, or paste it to an assistant 
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-// One open outlet, two possible floor sinks and an unverified selection.
+// Two open outlets, two possible floor sinks and an unverified selection.
 // The dimensions and limits are study inputs. Confirm actual openings, rim,
 // discharge direction, splash, flow and local requirements separately.
 import { building, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
@@ -10530,7 +10530,17 @@ export default defineScript({
     ctx.report("Centred", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: near }));
     ctx.report("Misses FS-2", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: far }));
     ctx.report("No receptor", plumbing.reviewIndirectWaste(ctx, end));
-    ctx.label("Review an open indirect waste outlet over two candidate receptors");
+    // This 1 in PVC size lacks a listed OD. Its downward drop still has a
+    // known elevation gap, but the edge clearance remains unverified.
+    const drain = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "pvc"),
+      system: { id: "study-cd", name: "Condensate", kind: "condensate" },
+      height: inch(36), points: [at(36), { ...at(36), height: inch(6) }],
+    });
+    ctx.report("Condensate", plumbing.reviewIndirectWaste(ctx, {
+      segment: drain.segment(1), end: "end", opening, receptor: far,
+    }));
+    ctx.label("Review indirect waste and condensate outlets over floor sinks");
   },
 });
 ```
@@ -11688,6 +11698,41 @@ export default defineScript({
     ctx.edit({ type: "save_part_types", label: "Create radial air unit", types: [{ typeId, definition }] });
     equipment.place(ctx, { level, type: typeId, at: { x: units.mm(1200), y: units.mm(1200) }, mark: "DEMO-1" });
     ctx.report("Connector frames and electrical inputs", definition.connectors);
+  },
+});
+```
+
+## Duct-mounted registers
+
+Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.
+
+Run it: `npm run example -- duct-registers`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-registers.ts`](../../packages/bim-script/examples/duct-registers.ts).
+
+```ts
+import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+// Generic boot and collar for coordination only. For a selected saddle, define its geometry
+// with parts.part(...).terminalParams() and put its one connector at the skin joint.
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part_type", "part", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare register connections on three exposed duct shapes with the same 80 CFM design flow." });
+    const level = building.level(ctx, { id: "register-level", name: "Register demo", elevation: units.ft(0) });
+    const sizes = [routes.round(units.in(16)), routes.rect(units.in(20), units.in(12)), routes.oval(units.in(24), units.in(12))];
+    sizes.forEach((size, i) => {
+      const y = units.ft(6 * i);
+      const main = routes.along(ctx, {
+        level, domain: "duct", size, system: { id: "register-air-" + i, kind: "supply_air" },
+        height: units.ft(10), points: [{ x: units.ft(2000), y }, { x: units.ft(2012), y }],
+      });
+      const register = mechanical.mountRegister(ctx, {
+        segment: main.segment(1), face: "left", at: units.ft(6),
+        typeId: "builtin:sidewall-register-10x6@1", mark: "DR-" + (i + 1), values: { airflow: 80 },
+      });
+      ctx.report("Register " + (i + 1), register);
+    });
   },
 });
 ```

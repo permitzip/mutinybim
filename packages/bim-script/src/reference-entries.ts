@@ -3996,9 +3996,9 @@ export default defineScript({
   },
   {
     name: "plumbing.reviewIndirectWaste",
-    summary: "Compare an open indirect waste pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
+    summary: "Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. An unlisted outside diameter leaves a vertical downward outlet unverified with only the elevation gap, no margin or limit check. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
-    topics: ["indirect waste", "discharge", "air gap", "receptor", "floor sink", "missed drain", "open outlet", "air break", "drain alignment"],
+    topics: ["indirect waste", "condensate", "condensate air gap", "discharge", "air gap", "receptor", "floor sink", "missed drain", "open outlet", "air break", "drain alignment"],
     example: KIT_EXAMPLE_SOURCES["indirect-waste-review"] ?? "",
   },
   {
@@ -4084,6 +4084,13 @@ export default defineScript({
     signature: "airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult",
     example: route(`    equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    const bal = mechanical.airBalance(ctx, { scope: "model" });\n    ctx.report("Air balance", bal.building);`, '{ levels: true, calc: ["mech.pressurization"] }'),
     topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure"],
+  },
+  {
+    name: "mechanical.mountRegister",
+    summary: "Mount a duct-mounted register, grille or diffuser directly on exposed round, rectangular or flat oval duct without a branch segment. Use a level rigid segment. Left and right look from start toward end. Supply an air terminal type with one connector at the actual skin joint and values such as airflow in CFM. Use one of at, fromEnd or fraction (default midpoint). The terminal provides its own boot or saddle geometry. Verify curvature, opening, insulation and trim clearances against the selection.",
+    signature: "mountRegister(ctx: ScriptContext, spec: MountRegisterSpec): MountedRegister",
+    example: KIT_EXAMPLE_SOURCES["duct-registers"] ?? "",
+    topics: ["mechanical", "hvac", "exposed ductwork", "direct duct attached register", "duct mounted diffuser", "sidewall register", "saddle", "no branch", "round duct", "rectangular duct", "flat oval duct", "grille", "air terminal"],
   },
   {
     name: "mechanical.placeDamper",
