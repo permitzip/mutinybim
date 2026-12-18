@@ -293,6 +293,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("inspect-decision records four Showcase clash decisions across three edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["review-bollard"]).toMatchObject({ position: { x: 181350 } });
+    expect(result.model.elements["review-guide"]).toMatchObject({ position: { x: 178380 } });
+    expect(result.model.elements["review-duct"]).toMatchObject({ offsetMm: 3490 });
+    expect(result.report).toMatchObject([{ label: "Receiving Hall", value: {
+      decisions: [
+        { sequence: 0, subjectId: "review-load", obstacleId: "review-bollard", verdict: "blocked" },
+        { sequence: 1, subjectId: "review-load", obstacleId: "review-guide", verdict: "blocked" },
+        { sequence: 2, subjectId: "review-load", obstacleId: "review-duct", verdict: "blocked" },
+        { sequence: 3, subjectId: "review-load", obstacleId: "review-duct", verdict: "clear" },
+      ],
+      paths: Array.from({ length: 4 }, () => expect.objectContaining({ fps: 30, loop: false, keyframes: expect.any(Array) })),
+      remaining: 0,
+    } }]);
+  }, 120_000);
+
   it("draco-coffee-table finds the compressed Showcase asset without editing the model", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["draco-coffee-table"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

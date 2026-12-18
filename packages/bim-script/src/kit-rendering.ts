@@ -24,6 +24,7 @@ import {
   assemblyMissingLayerWords,
   assemblyThermalSummary,
   boxOf,
+  cameraPoseHeightMm,
   canonicalJson,
   containsPoint,
   dayOfYearFromMonthDay,
@@ -2311,7 +2312,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       target: first.targetMm,
       up: Math.abs((first.targetMm.z - first.eyeMm.z) / dist) > 0.999 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
       fovDeg: first.fovDeg,
-      orthoHeightMm: Math.min(MAX_CAMERA_MM, Math.max(1000, Math.round(2 * dist * Math.tan(((first.fovDeg * Math.PI) / 180) / 2)))),
+      orthoHeightMm: Math.min(MAX_CAMERA_MM, Math.max(1000, Math.round(cameraPoseHeightMm(first)))),
     };
     const lookAtmosphere = viewAtmosphere ?? first.atmosphere;
 
