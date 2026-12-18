@@ -3262,6 +3262,20 @@ export interface RunReachability { readonly system: string | null; readonly seed
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
+/** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */
+export interface DecisionReview {
+  readonly decision: {
+    readonly sequence: number; readonly actor: string; readonly commandId: string;
+    readonly modelId: string; readonly revision: number; readonly revisionHash: string;
+    readonly checkId: "clash-hard"; readonly checkVersion: number;
+    readonly subjectId: string; readonly obstacleId: string;
+    readonly inputs: { readonly units: "mm"; readonly toleranceMm: number; readonly serviceOverlapEpsilonMm: number };
+    readonly verdict: "blocked" | "clear"; readonly basis: "clash-hard" | "separated solids";
+    readonly findingId: string | null; readonly message: string;
+    readonly focus: { readonly kind: "reconstructed"; readonly pointMm: { readonly x: number; readonly y: number; readonly z: number } };
+  };
+  readonly path: CameraPath;
+}
 export interface ClashCheckSpec {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue";
   readonly types?: readonly ClashType[];
@@ -5908,6 +5922,7 @@ export interface GeoBoundingBoxWgs84 {
   readonly south: number; readonly west: number; readonly north: number; readonly east: number;
 }
 export interface DemElevationGrid {
+  readonly demSource?: { readonly kind: "live" | "synthetic"; readonly provider: string; readonly resolutionM: number; readonly spacingM: number; readonly surface?: "DSM" | "DTM"; readonly notice?: string };
   readonly cols: number; readonly rows: number;
   readonly boundsWgs84: GeoBoundingBoxWgs84;
   readonly elevationsM: readonly number[];

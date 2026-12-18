@@ -1,6 +1,7 @@
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
 import { roundBore } from "@permitzip/bim-kernel";
+import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
   builtinFormTemplate,
@@ -175,6 +176,7 @@ import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
+import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
@@ -7757,6 +7759,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentHeaderSize(m));
   m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn));
   m = runCmds(m, showcaseAcoustics());
+  m = runCmds(m, showcaseReceivingHall(m));
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
   m = runCmds(m, [
@@ -7968,6 +7971,7 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_sheet", sheetId: "sheet-c001", number: "C-001", name: "SITE CONTEXT — AERIAL", discipline: "civil", group: "Civil", sortOrder: 48 },
     { type: "place_viewport", viewportId: "vp-civil-site-aerial", sheetId: "sheet-c001", viewId: "view-civil-site-aerial", center: { x: 400, y: 300 } },
+    ...showcaseSiteDem(),
   ]);
 
   // Wave 8 showcase sheet G-026: multi-column CSI spec sheet (#835.3), static custom table (#835.1),

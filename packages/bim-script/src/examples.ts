@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",
+    builds: "Reviews hard clashes against a fixed load envelope. Three edits clear the bollard, guide and duct. Each check records its revision, reconstructed focus and standard camera path.",
+    topics: ["inspect decision", "decision review", "camera path", "receiving hall", "clash witness"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -658,6 +661,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Cover sheet with a logo, a title block picture and solid fills",
     builds: "Makes an ANSI B cover sheet with a custom title block whose top panel carries a made-up studio mark as a picture (PNG kept in the model), places the mark on the sheet by its top-left corner 40 mm wide (height from its shape), draws a solid black band (grey 0) and a mid-grey swatch, and lists the title block fonts the host serves.",
     topics: ["image", "picture", "logo", "png", "jpeg", "cover sheet", "title block logo", "title block image", "documents.placeImage", "solid fill", "black fill", "grey", "drafting.region", "fonts", "documents.titleBlockFonts"],
+  },
+  {
+    name: "site-dem-grid",
+    title: "Catch a ridge missed by a coarser elevation grid",
+    builds: "Replays the synthetic 21 by 21 DEM on C-001, builds a proposed Civil TIN and compares centreline peaks at two spacings. Runs offline.",
+    topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
   },
   {
     name: "site-aerial-drape",
