@@ -198,7 +198,7 @@ Built in.
 | `open-run-end` | info | 1 | `default`, `issue` | none | An open duct or pipe end that has no modeled terminal |
 | `orphaned-fitting` | warning | 1 | `default`, `issue` | none | A fitting left with no live run or a dead branch takeoff on a trunk |
 | `system-without-terminals` | warning | 1 | `default`, `issue` | none | A duct system with equipment but no terminals (its CFM and pressure aren't meaningful) |
-| `zero-flow-terminal` | warning | 1 | `default`, `issue` | none | An air terminal with no airflow |
+| `zero-flow-terminal` | warning | 2 | `default`, `issue` | none | An air terminal with no airflow |
 | `open-validation-issue` | warning | 1 | `default`, `issue` | none | An open validation issue near the edit (it can block later saves that touch it) |
 | `unit-sanity` | warning | 1 | `default`, `issue` | none | A value outside any plausible range for its kind (often a unit mix-up) |
 | `part-draws-nothing` | error | 1 | `default`, `issue` | none | A part whose geometry doesn't resolve or draws nothing in 3D and print |
@@ -249,6 +249,7 @@ Built in.
 | `makeup-air-tempering-unknown` | info | 1 | `default`, `issue` | none | Makeup air whose tempering or design temperatures aren't stated |
 | `duct-rated-crossing` | warning | 1 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
+| `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |
