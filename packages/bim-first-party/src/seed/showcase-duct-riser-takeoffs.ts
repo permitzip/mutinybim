@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { roundDamperType } from "@permitzip/bim-library";
+import { insertPartOnRun, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -44,17 +45,30 @@ export function showcaseDuctRiserTakeoffRuns(): readonly Command[] {
   });
   return [
     { type: "route_run", idPrefix: RISER_TAKEOFF_RISER, levelId: "L1", domain: "duct", size: { shape: "rect", width: 8 * IN, height: 8 * IN }, elevationMm: Math.round(2 * FT), system, points: [pt(X0, Y0), { ...pt(X0, Y0), elevationMm: Math.round(11.5 * FT) }] },
+    { type: "route_run", idPrefix: "m203-ea-round", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 6 * IN }, elevationMm: 1500,
+      system, points: [pt(X0 + 4 * FT, Y0 + 4 * FT), { ...pt(X0 + 4 * FT, Y0 + 4 * FT), elevationMm: 3500 }] },
     off(RISER_TAKEOFF_UNIT_1, { shape: "rect", width: 6 * IN, height: 4 * IN }, pt(X0, Y0 + 6 * FT)),
     off(RISER_TAKEOFF_UNIT_2, { shape: "rect", width: 4 * IN, height: 4 * IN }, pt(X0, Y0 - 6 * FT)),
     off(RISER_TAKEOFF_CORRIDOR, { shape: "round", diameter: 4 * IN }, pt(X0 + 6 * FT, Y0)),
   ];
 }
 
+/** An upright inline part on the separate round riser in the northeast corner. */
+export function showcaseRiserDamper(model: ModelState): readonly Command[] {
+  const damper = roundDamperType("volume", 6 * IN, "exhaust_air", 1);
+  const plan = insertPartOnRun(model, {
+    runId: "m203-ea-round-s1", atMm: 1000, partDefinitionId: damper.typeId, partType: damper.definition,
+    idPrefix: "m203-ea-vd", mark: "VD-203",
+  });
+  if ("refused" in plan) throw new Error(plan.refused);
+  return plan;
+}
+
 /** The group, plan view, sheet and note. Run after `showcaseDuctRiserTakeoffRuns`. */
 export function showcaseDuctRiserTakeoffSheet(model: ModelState): readonly Command[] {
   const groupId = "group-m203-riser-takeoffs";
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^m203-ea-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "part") && /^m203-ea-/.test(el.id))
     .map((el) => el.id);
   return [
     { type: "create_group", groupId, name: "M-203 Riser Takeoffs", description: "A shaft exhaust riser with opposed unit branches at one height; shown only on M-203.", defaultVisibility: "hide" },
@@ -79,7 +93,7 @@ export function showcaseDuctRiserTakeoffSheet(model: ModelState): readonly Comma
         { runs: [{ text: "SHOWCASE: OPPOSED TAKEOFFS ON A SHAFT RISER (PLAN BELOW)", bold: true }] },
         { runs: [{ text: "The two bath exhaust branches leave opposite faces of the square shaft riser at the same height above the ceiling. Unit 1 connects on the north and Unit 2 on the south. On the east face the bellmouth entry is twice the diameter of the round corridor branch. See the plan for branch sizes." }] },
         { runs: [{ text: "The model's minimum branch spacing applies on the same face. Branches on adjacent faces can share a height if they clear the corner. Opposed side takeoffs on a level main trigger the duct-opposed-takeoffs warning." }] },
-        { runs: [{ text: "Script: routes.branch from the riser segment, as the duct-riser-opposed-branches example does." }] },
+        { runs: [{ text: "Try routes.branch in duct-riser-opposed-branches. The round riser at upper right carries VD-203. See mechanical.placeDamper in vertical-round-damper." }] },
       ],
     },
   ];

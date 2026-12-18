@@ -411,6 +411,36 @@ export default defineScript({
 });
 ```
 
+## Volume damper in a round supply drop
+
+Inserts an inline damper on a vertical round duct, with ports and body along the drop.
+
+Run it: `npm run example -- vertical-round-damper`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vertical-round-damper.ts`](../../packages/bim-script/examples/vertical-round-damper.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A vertical damper beside the shaft takeoffs, as on Showcase sheet M-203.
+import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a volume damper on a vertical supply drop." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const at = { x: units.mm(315000), y: units.mm(250000) };
+    const run = routes.along(ctx, {
+      id: "demo-drop", level, domain: "duct", size: routes.round(units.in(6)),
+      system: { id: "demo-drop-supply", name: "Supply drop", kind: "supply_air" },
+      height: units.mm(3500), points: [at, { ...at, height: units.mm(1500) }],
+    });
+    const damper = mechanical.placeDamper(ctx, { segment: run.segment(1), mark: "VD-DROP", kind: "volume", fraction: 0.5 });
+    ctx.report("Vertical damper", { part: damper.id, type: damper.typeId, stationMm: damper.atMm });
+  },
+});
+```
+
 ## Duct riser with opposed branches
 
 Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.
