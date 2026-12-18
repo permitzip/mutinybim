@@ -128,6 +128,7 @@ describe("MutinyThemeProvider", () => {
           data-dark-chrome={String(studio?.darkChrome)}
           data-allow-palette={String(studio?.allowPaletteSwitch)}
           data-header-accent={headerAccent}
+          data-header-panel={(studio?.headerVars as Record<string, string> | undefined)?.["--mutiny-panel"] ?? ""}
           data-icon-url={theme.brand.iconUrl ?? ""}
           data-accent={theme.colors.accent}
         />
@@ -160,11 +161,28 @@ describe("MutinyThemeProvider", () => {
     expect(rootOf(lightEmbedded.container)).not.toHaveClass("dark");
     lightEmbedded.unmount();
 
-    render(
-      <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny" colorScheme="light">
+    const direct = render(
+      <MutinyThemeProvider presentation="embedded" initialStudioPreset="mutiny" theme={{ colors: { accent: "#2563eb" } }}>
         <StudioProbe />
       </MutinyThemeProvider>,
     );
+    expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-icon-url", "");
+    expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-accent", "#2563eb");
+    direct.rerender(
+      <MutinyThemeProvider presentation="embedded" initialStudioPreset="mutiny" theme={{ brand: { iconUrl: "/host.svg" } }}>
+        <StudioProbe />
+      </MutinyThemeProvider>,
+    );
+    expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-icon-url", "/host.svg");
+    direct.unmount();
+
+    const standalone = render(
+      <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny" colorScheme="light" theme={{ colors: { panel: "#ffffff" } }}>
+        <StudioProbe />
+      </MutinyThemeProvider>,
+    );
+    expect(rootOf(standalone.container).style.getPropertyValue("--mutiny-panel")).toBe("#ffffff");
+    expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-header-panel", "#171B1C");
     expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-dark-chrome", "true");
     expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-allow-palette", "true");
     expect(screen.getByTestId("studio-probe")).toHaveAttribute("data-header-accent", "#D7E620");

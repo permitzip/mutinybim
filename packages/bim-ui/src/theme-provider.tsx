@@ -145,12 +145,12 @@ export function MutinyThemeProvider({
     if (presentation === "embedded") {
       return { preset, choose, darkChrome: false, allowPaletteSwitch: false, resolved: scheme.resolved };
     }
-    const header = mergeTheme(mergeTheme(studioTheme(preset, "dark"), adapted), overrides);
+    const header = studioTheme(preset, "dark");
     const headerVars = { ...themeToCssVars(header), ...hostVars?.(header) } as CSSProperties;
     return { preset, choose, headerVars, darkChrome: true, allowPaletteSwitch: true, resolved: scheme.resolved };
-  }, [preset, presentation, adapted, overrides, hostVars, scheme.resolved]);
+  }, [preset, presentation, hostVars, scheme.resolved]);
   const theme = useMemo(() => {
-    const base = preset && !(presentation === "embedded" && adapted)
+    const base = preset && presentation === "standalone"
       ? studioTheme(preset, scheme.resolved)
       : baseThemeFor(scheme.resolved);
     return mergeTheme(mergeTheme(base, adapted), overrides);
