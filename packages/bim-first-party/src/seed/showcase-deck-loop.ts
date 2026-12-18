@@ -137,7 +137,7 @@ export function showcaseDeckLoopSheet(model: ModelState): readonly Command[] {
     { type: "create_view", viewId: DECK_LOOP_AREA_VIEW, name: "A-1093 Deck Area", viewType: "schedule", props: { discipline: "architecture", scheduleV2: DECK_AREA_SCHEDULE } },
     { type: "create_view", viewId: DECK_LOOP_RAILINGS_VIEW, name: "A-1093 Deck Railings", viewType: "schedule", props: { discipline: "architecture", scheduleV2: DECK_RAILING_SCHEDULE } },
     {
-      type: "create_sheet", sheetId: DECK_LOOP_SHEET, number: "A-1093", name: "DECK RAILING LOOP AND NET SLAB AREA", discipline: "architecture",
+      type: "create_sheet", sheetId: DECK_LOOP_SHEET, number: "A-1093", name: "DECK RAILINGS & NET AREA", discipline: "architecture",
       group: "Architectural", sortOrder: 1093, titleBlock: "ansi_b_mutinybim",
     },
     { type: "place_viewport", viewportId: "vp-a1093-plan", sheetId: DECK_LOOP_SHEET, viewId: DECK_LOOP_VIEW, center: { x: 112, y: 180 }, scale: 64, title: "none" },
