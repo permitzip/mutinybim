@@ -70,6 +70,11 @@ import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { partTypeFor, retypeParts } from "./part-retype";
 
+import { executeSteps } from "./commands/batch";
+import { executeServiceLinkCommand } from "./connections/commands";
+import { copyWallFacePartCommandSchema, planWallFacePartCopy } from "./part-model/storey-wall-face-copy";
+import { elementClass } from "./categories/element";
+
 const idSchema = z.string().min(1).max(200);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const PARAM_NAME = /^[a-z][a-z0-9_]{0,47}$/;
@@ -129,6 +134,7 @@ export const partCommandSchemas = [
     newIds: z.array(idSchema).min(1).max(200),
     delta: vec2Schema,
   }),
+  copyWallFacePartCommandSchema,
   z.object({
     type: z.literal("delete_elements"),
     ids: z.array(idSchema).min(1).max(500),
@@ -621,6 +627,35 @@ function rotateElements(model: ModelState, command: Extract<PartCommand, { type:
     authored.push({ elementId: part.id, field: "position", value: position }, { elementId: part.id, field: "rotationDeg", value: rotationDeg });
   }
   return finish(reader, working, ids, authored, fieldIntents(authored));
+}
+
+function copyWallFacePart(model: ModelState, command: Extract<PartCommand, { type: "copy_wall_face_part_to_storey" }>): ExecuteResult {
+  if (model.modelId !== command.expected.modelId || model.revision !== command.expected.revision) {
+    return { ok: false, error: { code: "stale_base", message: "The saved model or revision changed. Review the mounted-part copy again.", elementIds: [] } };
+  }
+  const plan = planWallFacePartCopy(model, command.selection);
+  if (!plan.ok) return plan;
+  if (plan.reviewDigest !== command.reviewDigest) return { ok: false, error: { code: "conflict",
+    message: "The selected part, destination or copy ID no longer matches the reviewed remap.", elementIds: [] } };
+  const placed = placePart(model, plan.place);
+  if (!placed.ok) return placed;
+  const { copyId, sourcePartId, sharedTypeId, targetLevelId } = plan.basis.remap;
+  const created = placed.model.elements[copyId], source = model.elements[sourcePartId];
+  if (placed.changedIds.length !== 1 || placed.changedIds[0] !== copyId || placed.removedIds.length ||
+    placed.addedConnections.length || placed.removedConnections.length || created?.kind !== "part" || source?.kind !== "part" ||
+    created.typeId !== sharedTypeId || created.levelId !== targetLevelId || created.mark || Object.keys(created.values).length ||
+    created.groupId || created.phaseCreated || created.phaseDemolished || created.links || created.served || created.feeds ||
+    canonicalJson(created.host) !== canonicalJson(plan.place.host) || canonicalJson(created.position) !== canonicalJson(plan.basis.position) ||
+    created.rotationDeg !== plan.basis.rotationDeg || created.offsetMm !== plan.basis.offsetMm ||
+    elementClass(placed.model.elements, created) !== elementClass(model.elements, source)) {
+    refuse("unsupported_geometry", "The copy would not land as one isolated, exact mounted part. Nothing was copied.");
+  }
+  if (plan.branch) {
+    return executeSteps<typeof plan.place | typeof plan.branch>(model, [plan.place, plan.branch],
+      (current, step) => step.type === "place_part" ? placed : executeServiceLinkCommand(current, step),
+      "Copy one mounted device and its selected branch");
+  }
+  return placed;
 }
 
 /** A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links. */
@@ -1393,6 +1428,8 @@ export function executePartCommand(model: ModelState, command: PartCommand, cont
       return rotateElements(model, command);
     case "copy_elements":
       return copyElements(model, command);
+    case "copy_wall_face_part_to_storey":
+      return copyWallFacePart(model, command);
     case "delete_elements":
       return deleteElements(model, command);
     case "set_parameters":
