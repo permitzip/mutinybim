@@ -22,6 +22,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["slab", "part", "part_type"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Compare two synthetic fan footprints over equal shaft openings for placement review. Actual support requires separate verification." });
     const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
     // A cap at x0 (mm east), its opening centred 900 mm from its west and south edges.
     const cap = (x0: number, mark: string) =>

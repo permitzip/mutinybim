@@ -8,6 +8,7 @@ import { placeClearance, resolveClearances, resolvePositionEnvelopes, type Clear
 import type { Dim } from "./part-dim";
 import { mountPoint } from "./part-mount";
 import { pathLength, profileElevationAt } from "./placement/geometric-math";
+import { pointInOutline } from "./propose/perimeter";
 import { registerRevisionCarry } from "./revision-carry";
 import { elementsOfKind } from "./store";
 import type { BimElement, ElementId, ModelState, PartInstance, Slab, Vec2, Wall } from "./types";
@@ -625,7 +626,7 @@ export interface HostState {
   readonly curbMm: number;
   /** Part base minus (host top + curb); positive floats, negative buries. Null without a usable host. */
   readonly gapMm: number | null;
-  /** Set when the part's insertion point is over an opening in its host slab: how its footprint sits over it (`footprintOverOpening`). */
+  /** How the part's plan bounds overlap openings in its host slab (`footprintOverOpening`). */
   readonly opening?: FootprintOverOpening;
 }
 
@@ -702,7 +703,7 @@ function slabPlaneMm(model: ModelState, slab: Slab, point?: Vec2): number | null
 export interface HostSupport {
   /** The host's top under the part (model elevation, mm); null when the host is gone or the part is wholly over an opening in it. */
   readonly topMm: number | null;
-  /** Set when the part's insertion point is over an opening in its host slab: how its footprint sits over it. */
+  /** How the part's plan bounds overlap openings in its host slab. */
   readonly opening: FootprintOverOpening | null;
 }
 
@@ -717,13 +718,14 @@ export interface HostSupport {
  */
 export function hostSupport(model: ModelState, part: PartInstance, host: PartHost | undefined = part.host): HostSupport {
   if (!host) return { topMm: null, opening: null };
-  const top = hostTopMm(model, host, part.position);
-  if (top !== null || host.kind !== "slab") return { topMm: top, opening: null };
+  if (host.kind !== "slab") return { topMm: hostTopMm(model, host, part.position), opening: null };
   const slab = model.elements[host.elementId];
   if (slab?.kind !== "slab") return { topMm: null, opening: null };
-  const type = model.elements[part.typeId];
-  const opening = footprintOverOpening(slab, part.position, type?.kind === "part_type" ? partFootprint(type, part) : []);
-  if (opening === null) return { topMm: null, opening: null };
+  let opening: FootprintOverOpening | null = null;
+  if (slab.placement?.kind === "area" && slab.placement.holes?.length) {
+    const type = model.elements[part.typeId];
+    opening = footprintOverOpening(slab, part.position, type?.kind === "part_type" ? partFootprint(type, part) : []);
+  }
   return { topMm: opening === "clear" ? null : slabPlaneMm(model, slab, part.position), opening };
 }
 
@@ -958,24 +960,14 @@ export function partsHostedOn(model: ModelState, removed: ReadonlySet<string>): 
     .map((el) => el.id);
 }
 
-function insideOutline(p: { readonly x: number; readonly y: number }, poly: readonly { readonly x: number; readonly y: number }[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i];
-    const b = poly[j];
-    if (!a || !b) continue;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
-/** Our slabs whose outline holds a plan point, highest top first, with their tops: the decks a part there could stand on. */
-export function slabsUnder(model: ModelState, point: { readonly x: number; readonly y: number }): Array<{ readonly id: ElementId; readonly name: string; readonly topMm: number }> {
+/** Slabs under a point or the footprint of a placed part, highest first. */
+export function slabsUnder(model: ModelState, target: Vec2 | PartInstance): Array<{ readonly id: ElementId; readonly name: string; readonly topMm: number }> {
+  const point = "position" in target ? target.position : target;
   return elementsOfKind(model.elements, "slab")
-    .filter((s) => s.outline.length >= 3 && insideOutline(point, s.outline))
+    .filter((s) => s.outline.length >= 3 && pointInOutline(point, s.outline))
     .flatMap((s) => {
       const host: PartHost = { kind: "slab", elementId: s.id };
-      const topMm = hostTopMm(model, host, point);
+      const topMm = "position" in target ? hostSupport(model, target, host).topMm : hostTopMm(model, host, point);
       return topMm === null ? [] : [{ id: s.id, name: hostName(model, host), topMm }];
     })
     .sort((a, b) => b.topMm - a.topMm);

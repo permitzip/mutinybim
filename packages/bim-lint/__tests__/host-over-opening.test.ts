@@ -10,7 +10,7 @@
  * none of the slab under it is over an opening, said so; a deleted slab is
  * still gone.
  */
-import { asElementId, footprintOverOpening, hostState, partFloorMm, surfacesAt, type PartInstance, type PartTypeDefinition, type Slab } from "@permitzip/bim-kernel";
+import { asElementId, footprintOverOpening, hostState, partFloorMm, slabsUnder, surfacesAt, type PartInstance, type PartTypeDefinition, type Slab } from "@permitzip/bim-kernel";
 import { config, engineFor, Model, ROOF_ELEVATION } from "./fixtures";
 
 const SLAB = "cap-1";
@@ -118,6 +118,31 @@ describe("a part over an opening in its host slab", () => {
     expect(m.try({ type: "set_part_host", ids: ["ef-6"], host: { kind: "slab", elementId: SLAB } })).toBe(
       "EF-6 is over an opening in slab cap-1 on ROOF, with none of the slab under it; move it so its curb bears on the slab round the opening",
     );
+  });
+
+  it("offers the same slab in the picker and the host command, while a bare point is still in the hole", () => {
+    const m = capSlab();
+    placeFan(m, "wide", 1500, { x: 900, y: 900 });
+    placeFan(m, "narrow", 600, { x: 900, y: 900 });
+    expect(slabsUnder(m.head, part(m, "wide").position)).toEqual([]);
+    expect(slabsUnder(m.head, part(m, "wide")).map((s) => s.id)).toEqual([SLAB]);
+    expect(slabsUnder(m.head, part(m, "narrow"))).toEqual([]);
+  });
+
+  it("reports partial contact even when the insertion point misses the hole or a side just meets it", () => {
+    const m = capSlab();
+    placeFan(m, "off-center", 600, { x: 1600, y: 900 });
+    expect(hostState(m.head, part(m, "off-center")).opening).toBe("partly");
+    const slab = m.head.elements[SLAB] as Slab;
+    // Only the last 3 mm of a 600 mm square overlap the cap.
+    expect(footprintOverOpening(slab, { x: 1203, y: 900 }, square(1203, 900, 600))).toBe("partly");
+    // The opening touches the footprint on one edge; no contact on that edge.
+    expect(footprintOverOpening(slab, { x: 1050, y: 900 }, square(1050, 900, 1500))).toBe("partly");
+    // An overhanging footprint, and a second opening through one side.
+    expect(footprintOverOpening(slab, { x: 900, y: 900 }, square(900, 900, 2000))).toBe("partly");
+    if (slab.placement?.kind !== "area") throw new Error("Expected area");
+    const two = { ...slab, placement: { ...slab.placement, holes: [HOLE, square(1650, 900, 100)] } };
+    expect(footprintOverOpening(two, { x: 900, y: 900 }, square(900, 900, 1500))).toBe("partly");
   });
 
   it("the shared primitive reads the footprint against the openings, turned or not", () => {

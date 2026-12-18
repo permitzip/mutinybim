@@ -109,7 +109,7 @@ export function showcaseFanOverShaftSheet(): readonly Command[] {
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: ROOF EXHAUST FANS OVER SHAFT OPENINGS (ROOF PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "Each fan names its concrete cap slab as its host. Each cap is 3.6 m x 1.8 m with a 1.2 m square shaft opening. The coordination check's floating-equipment rule reads the fan's footprint against the opening, so a host slab with an opening is told apart from a host that is gone." }] },
+        { runs: [{ text: "Each fan names its concrete cap slab as its host. Each cap is 3.6 m x 1.8 m with a 1.2 m square shaft opening. The coordination check's floating-equipment rule reads the fan's footprint against the opening, so an opening is distinct from a missing slab. This compares plan bounds only. Verify actual curb dimensions, support and loads separately." }] },
         { runs: [{ text: "READ IT ON THE PLAN", bold: true }] },
         { runs: [{ text: "1. M214-1 sits on a 1.5 m curb whose edge bears on the cap round the opening: it stands on the cap, no finding." }] },
         { runs: [{ text: "2. M214-2 is 1.0 m square, all of it over its cap's 1.2 m opening: a WARNING, \"has nothing under it: it is over an opening in its host slab m214-cap-2 on Roof, with none of the slab under its footprint\"." }] },
