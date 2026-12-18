@@ -61,7 +61,7 @@ export default defineScript({
     // A wall as this script reads it: its line placement's top and base, its height and any body profile.
     type WallLine = { kind?: string; topLevelId?: string; topOffsetMm?: number; startOffsetMm?: number; topSurface?: unknown; baseSurface?: unknown };
     const read = (id: string) => {
-      const w = ctx.model.get(id);
+      const w = ctx.model.get(id) as unknown as Record<string, unknown>;
       return { line: (w.placement ?? {}) as WallLine, heightMm: Number(w.height), profile: (w.bodyProfile ?? []) as { topMm: number }[] };
     };
 
