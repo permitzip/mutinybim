@@ -3191,7 +3191,7 @@ export default defineScript({
     summary: "The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints. Includes SMACNA duct tees (`duct.tee.rect`, `duct.tee.rect_vanes`, `duct.tee.bullhead`), curved-throat pants wye (`duct.wye.pants`), taps, elbows, transitions, and offsets. For `duct.elbow.mitred_vanes` and `duct.tee.rect_vanes`, `params: { vanes: \"double\" }` adds a schematic straight back to each arc in fine plans and 3D. Single vanes stay open. See `duct-top-bottom-taps-and-tees`. Use an id with `swap_fitting`, `routes.branch({ fittings })`, or a system's design. A cap (`duct.cap.flat`) isn't placed on its own: `capEnd: true` on `routes.along`, `routes.branch` or `routes.drop` closes the route's last point with one.",
     signature: "fittingTypes(ctx: ScriptContext, filter?: { domain?: \"duct\" | \"pipe\"; service?: \"water\" | \"drainage\" | \"vent\" | \"gas\" }): readonly FittingFamily[]",
     example: layout(`    const tees = routes.fittingTypes(ctx, { domain: "duct" }).filter((f) => f.fittingTypes.includes("tee") || f.fittingTypes.includes("tap"));\n    ctx.label(\`Duct takeoffs: \${tees.map((f) => f.name).join(", ")}\`);\n${ROOF}`),
-    topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue", "SMACNA", "rectangular tee", "turning vanes", "double wall vanes", "mitred elbow", "bullhead tee", "pants wye", "twin-elbow"],
+    topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue", "SMACNA", "rectangular tee", "turning vanes", "double wall vanes", "duct fittings", "mitred elbow", "bullhead tee", "pants wye", "twin-elbow"],
   },
   {
     name: "routes.fittingSlots",

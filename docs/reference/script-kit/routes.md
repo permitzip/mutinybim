@@ -1806,7 +1806,7 @@ The fitting library routing places (the model's add-ons' families included): id,
 fittingTypes(ctx: ScriptContext, filter?: { domain?: "duct" | "pipe"; service?: "water" | "drainage" | "vent" | "gas" }): readonly FittingFamily[]
 ```
 
-Topics: fitting types, fitting library, elbows, takeoffs, pipe fittings, catalogue, SMACNA, rectangular tee, turning vanes, double wall vanes, mitred elbow, bullhead tee, pants wye, twin-elbow
+Topics: fitting types, fitting library, elbows, takeoffs, pipe fittings, catalogue, SMACNA, rectangular tee, turning vanes, double wall vanes, duct fittings, mitred elbow, bullhead tee, pants wye, twin-elbow
 
 <details><summary>Example script</summary>
 
