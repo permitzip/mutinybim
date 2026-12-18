@@ -169,6 +169,9 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
   return problems.length > 0 ? problems.join(" ") : null;
 }
 
+// These checks require a named top/base surface or end join. Geometric checks can run independently.
+const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-end-junction"];
+
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   hard: ["clash-hard"],
   self: ["clash-self"],
@@ -177,7 +180,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
-  junctions: ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-end-junction"],
+  junctions: WALL_ATTACHMENT_RULES,
   // "connector-open-end" is not a lint rule: one finding per open run end or free part connector, the
   // same ends checks.openEnds lists, so a connectors check never reports 0 while ends are open.
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch", "connector-open-end"],
@@ -661,7 +664,7 @@ function openEndFinding(model: ModelState, e: OpenEnd): Finding {
   };
 }
 
-/** A check type that found nothing because it had nothing it could check. */
+/** Part of a check that had nothing to evaluate. Other rules can still report findings. */
 export interface ClashNotChecked {
   readonly type: ClashType;
   readonly count: number;
@@ -670,8 +673,9 @@ export interface ClashNotChecked {
   readonly elementIds: readonly string[];
 }
 
-/** Walls the junction rules skip: no named top or base surface and no end attachment. */
+/** Unavailable attachment checks do not rule out independent geometric findings on the same walls. */
 function junctionsNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): ClashNotChecked | null {
+  if (!WALL_ATTACHMENT_RULES.some((rule) => (!options.onlyRules || options.onlyRules.includes(rule)) && !options.skipRules?.includes(rule))) return null;
   const ids = options.ids && options.ids.length > 0 ? new Set(options.ids) : options.scope === "touched" ? new Set(touchedIds) : null;
   let levelId: string | null = null;
   if (options.level) {
@@ -692,7 +696,7 @@ function junctionsNotChecked(model: ModelState, options: RawClashReportOptions, 
   return {
     type: "junctions",
     count: unchecked.length,
-    message: `not checked: ${unchecked.length} wall${unchecked.length === 1 ? " has" : "s have"} no named top/base attachment or end join, so no junction rule can check ${unchecked.length === 1 ? "it" : "them"}. Bind wall tops and bases with building.wall top/base { to, elementId }.`,
+    message: `not checked: ${unchecked.length} wall${unchecked.length === 1 ? " has" : "s have"} no named top/base attachment or end join. Only attachment checks require those references. Other junction findings still apply. Bind wall tops and bases with building.wall top/base { to, elementId }.`,
     elementIds: unchecked.slice(0, 20),
   };
 }

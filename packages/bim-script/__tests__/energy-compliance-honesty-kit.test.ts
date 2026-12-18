@@ -146,6 +146,7 @@ describe("coordination checks say when they could not check", () => {
     if (!placed.ok) throw new Error("place_part failed");
 
     let report: ClashReport | undefined;
+    let named: ClashReport | undefined;
     let ends: OpenEndsReport | undefined;
     let refusal = "";
     const script = defineScript({
@@ -163,6 +164,7 @@ describe("coordination checks say when they could not check", () => {
         });
         ends = checks.openEnds(ctx, { scope: "all" });
         report = checks.clashReport(ctx, { scope: "all", types: ["connectors"] });
+        named = checks.clashReport(ctx, { scope: "all", types: ["connectors"], onlyRules: ["connector-shape-size-mismatch"] });
         const runEnd = ends.runEnds[0]!;
         try {
           parts.setConnectorDisposition(ctx, `${runEnd.elementId}:${runEnd.port}`, runEnd.port, { status: "capped", reason: "test" });
@@ -179,6 +181,8 @@ describe("coordination checks say when they could not check", () => {
     // Old code: by_rule had no open-end entry and total was 0 while openEnds listed every one.
     expect(report!.by_rule["connector-open-end"]).toBe(openCount);
     expect(report!.total).toBeGreaterThanOrEqual(openCount);
+    expect(named!.by_rule["connector-open-end"]).toBeUndefined();
+    expect(named!.total).toBe(0);
 
     expect(refusal).toMatch(/is a duct\/pipe run end, not a placed part/);
     expect(refusal).toMatch(/routes\.capEnd/);
@@ -189,6 +193,11 @@ describe("coordination checks say when they could not check", () => {
     const report = await runReads(m, (ctx) => checks.clashReport(ctx, { scope: "all", types: ["junctions"] }));
     expect(report.total).toBe(0);
     expect(report.not_checked).toHaveLength(1);
+    expect(report.not_checked?.[0]?.message).toContain("Other junction findings still apply.");
+    const named = await runReads(m, (ctx) => checks.clashReport(ctx, { types: ["junctions"], onlyRules: ["wall-junction-target"] }));
+    expect(named.not_checked?.[0]?.count).toBe(2);
+    const unrelated = await runReads(m, (ctx) => checks.clashReport(ctx, { types: ["junctions", "hard"], onlyRules: ["clash-hard"] }));
+    expect(unrelated.not_checked).toBeUndefined();
     expect(report.not_checked?.[0]).toMatchObject({ type: "junctions", count: 2, elementIds: ["w-1", "w-2"] });
     expect(report.not_checked?.[0]?.message).toMatch(/^not checked: 2 walls have no named top\/base attachment/);
   });
