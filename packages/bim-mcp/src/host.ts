@@ -280,6 +280,8 @@ export interface ScriptToolHost {
   readonly branches?: BranchActions;
   /** A read-only host can still list and select branches but must not send lifecycle writes through a read session. */
   readonly branchWriteRefusal?: string;
+  /** A host whose review queue requires a person can direct them there before preview or approval. */
+  readonly branchProposalRefusal?: (branchName: string, parentName: string | undefined) => string;
   /**
    * Optional host-side provider of linked IFC/architectural surface sources for
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
