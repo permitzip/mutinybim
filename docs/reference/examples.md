@@ -1405,13 +1405,16 @@ Run it: `npm run example -- wc-closet-bend`, or paste it to an assistant connect
  * The system's default for a vertical drop turning level is a long sweep.
  * Two long sweeps need 1'-8 13/16" of that 16 in. leg, so the kernel refuses
  * the route, names the family whose take-out it used, and names a shorter
- * family that fits and its slot (`fittings.drain_turn_vh`).
+ * family that fits in the words a route takes (`fittings: { drain_turn_vh:
+ * { family: "dwv.quarter_bend_short_sweep" } }`).
  *
  * A closet bend under the outlet takes far less. `fittings: { drain_turn_vh:
  * { family: "dwv.closet_bend" } }` names it for the drop-to-level turn only.
  * The level-to-level turn keeps the long sweep, because a 3 in. short sweep
  * or 1/4 bend is not made for that turn. `pipe_elbow_90` would do the same:
  * on a drain it names one family for every 90° turn the family is made for.
+ * A family's id alone is shorthand for `{ family }` at its default
+ * parameters, as this script writes it.
  *
  * `routes.fittingSlots` lists the slots a run fills. A slot it doesn't fill
  * (`elbow_round` is a duct and conduit slot) is refused by name rather than
@@ -1458,7 +1461,8 @@ export default defineScript({
       from: routes.atConnector(wc.id, "waste"),
       points: [legStart, at(-150 + Math.round(5 * 304.8), -Math.round(16 * 25.4))],
       capEnd: true,
-      ...(closet_bend ? { fittings: { drain_turn_vh: { family: "dwv.closet_bend" } } } : {}),
+      // Shorthand for { drain_turn_vh: { family: "dwv.closet_bend" } }.
+      ...(closet_bend ? { fittings: { drain_turn_vh: "dwv.closet_bend" } } : {}),
     });
 
     const placed = ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith(run.prefix) && f.fittingType === "elbow").map((f) => ({ id: f.id, family: f.family, label: f.label }));
@@ -1471,7 +1475,7 @@ export default defineScript({
 
 ## Short duct leg on a smooth elbow
 
-Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings.elbow_round = { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
+Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
 
 Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/short-leg-elbows.ts`](../../packages/bim-script/examples/short-leg-elbows.ts).
 
@@ -1484,8 +1488,8 @@ Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant conne
  * Its system's round elbow is a 5-gore elbow at r/D 1.5: two of them need
  * 2'-6" of that leg, so the kernel refuses the route and names the gentlest
  * elbow that leaves room, with its slot and parameters: here
- * `fittings.elbow_round = { family: "duct.elbow.round_smooth", params: {
- * r_over_w: 1 } }`. A shorter leg steps down to r/D 0.75. Rectangular duct
+ * `fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: {
+ * r_over_w: 1 } } }`, the object a route takes. A shorter leg steps down to r/D 0.75. Rectangular duct
  * steps from the radius elbow at r/W 1 to 0.75, then to turning vanes.
  *
  * Every duct elbow's radius parameter is `r_over_w`; on round duct it is the

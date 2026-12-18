@@ -71,7 +71,7 @@ describe("#1253 a closet bend shortens the leg under a water closet", () => {
 
   it("a 16\" leg is refused with two long sweeps, naming the family and the shorter one that fits", () => {
     expect(refusal(m, closetLeg(16))).toBe(
-      `Leg 2 is 1'-4" long, but the two elbows there need 1'-8 13/16" (1/4 bend, long sweep). Move the point or pick a shorter fitting: fittings.drain_turn_vh = dwv.quarter_bend_short_sweep (1/4 bend, short sweep) leaves room.`,
+      `Leg 2 is 1'-4" long, but the two elbows there need 1'-8 13/16" (1/4 bend, long sweep). Move the point or pick a shorter fitting: fittings: { drain_turn_vh: { family: "dwv.quarter_bend_short_sweep" } } (1/4 bend, short sweep) leaves room.`,
     );
   });
 

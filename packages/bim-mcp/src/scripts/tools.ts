@@ -11,6 +11,7 @@ import {
   CLASH_DETAIL_LEVELS,
   CLASH_SCOPES,
   CLASH_TYPES,
+  clashOptionsIssue,
   RUNNER_CONTRACT,
   SLICE_FORMAT,
   ScriptOutputError,
@@ -1942,13 +1943,75 @@ export function approvalIo(server: McpServer): ApprovalIo {
   };
 }
 
-/** Lands only on the host gate's yes; the refusal when it says no. */
-async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}): Promise<ToolResult | null> {
+/** The model a gated change was previewed on (its state at that revision), and how to read where it stands now. */
+interface GateFreshness {
+  readonly revision: number;
+  readonly modelId: string;
+  readonly base: ModelState;
+  readonly head: () => Promise<ModelState>;
+}
+
+/** Reads the head of the model an apply targets, for `gate`'s staleness check. */
+function headOf(helpers: ScriptToolHost, extra: unknown, args: { readonly project_id: string; readonly model_id: string; readonly branch?: string | undefined }): GateFreshness["head"] {
+  const target = { project_id: args.project_id, model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) };
+  return () => helpers.withModel(extra, target, async (s) => s.model());
+}
+
+/**
+ * Whether a move past the preview leaves it approvable, as a host that keeps
+ * approvals waiting judges it (#1401): the same model, and none of the
+ * proposal's touched ids changed since. With no touched ids every move is
+ * stale. Returns the ids that changed, empty when the move is disjoint.
+ */
+function staleIdsSince(proposal: ApprovalProposal, fresh: GateFreshness, now: ModelState): readonly string[] | null {
+  if (now.modelId !== fresh.modelId || now.revision < fresh.revision || !proposal.touchedIds?.length) return null;
+  const changed = (a: unknown, b: unknown) => a !== b && canonicalJson(a ?? null) !== canonicalJson(b ?? null);
+  return proposal.touchedIds.filter((id) => changed(fresh.base.elements[id], now.elements[id]));
+}
+
+/**
+ * Lands only on the host gate's yes; the refusal when it says no. When the
+ * model moved past the preview while the person was asked, and the move
+ * leaves the preview unapprovable (another model, a change to what it
+ * touches, or no touched ids to tell), a "no" is that staleness, never a
+ * decline: a hosted approval page offers only Decline on such a proposal,
+ * and an answer to an outdated preview decides nothing. It says
+ * `stale_preview` with both revisions, so the agent previews again instead
+ * of telling the person they declined. A disjoint move stays approvable on
+ * the page, so a "no" then is the person's decline.
+ */
+async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness): Promise<ToolResult | null> {
   const approvals = proposal.exportDetails?.length && helpers.approvals.mode === "auto"
     ? elicitationApproval()
     : helpers.approvals;
   const decision = await approvals.decide(extra, proposal, approvalIo(server));
-  return decision.approved ? null : json({ status: decision.reviewFeedback ? "revision_requested" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
+  if (decision.approved) return null;
+  if (fresh && !decision.reviewFeedback) {
+    let now: ModelState | null = null;
+    try {
+      now = await fresh.head();
+    } catch (err) {
+      console.error("[mcp:bim_apply_output] reading the model after a refused approval failed", err);
+    }
+    const hit = now && (now.revision !== fresh.revision || now.modelId !== fresh.modelId) ? staleIdsSince(proposal, fresh, now) : [];
+    if (now && hit?.length !== 0) {
+      const moved = now.modelId !== fresh.modelId
+        ? `The target model changed while this waited for approval (previewed on Rev ${fresh.revision})`
+        : `The model moved from Rev ${fresh.revision} to Rev ${now.revision} while this waited for approval`;
+      return json({
+        status: "stale_preview",
+        code: "stale_base",
+        expected_revision: fresh.revision,
+        current_revision: now.revision,
+        message: `${moved}, so the preview the approval was for is out of date and nothing was applied. Run bim_run_script again and show the person the new preview.`,
+        next: STALE_BASE_GUIDANCE,
+        ...(hit?.length ? conflictFields(hit) : {}),
+        nothing_changed: true,
+        ...deniedBody,
+      });
+    }
+  }
+  return json({ status: decision.reviewFeedback ? "revision_requested" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
 }
 
 const NO_ANALYSIS_RUNNER_WORDS = "This host does not configure external simulation workers (`runAnalyses` is unavailable).";
@@ -2641,7 +2704,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("Clash report: true or {scope?, types?, min_severity?, detail?, level?, include_linked?, tolerance_in?, max_findings?}.");
+    .describe("Clash report: true or {scope?: touched|level|all, types?: [hard, self, soft, clearance, …], min_severity?: error|warning|info (\"hard\" is a type, not a severity), detail?, level?, include_linked?, tolerance_in?, max_findings?}.");
 
   server.registerTool(
     "bim_run_script",
@@ -2668,6 +2731,21 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const normTarget = args.model_id && !pin ? validateBranchModelArgs({ model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) }) : null;
         const effectiveModelId = normTarget ? normTarget.model_id : args.model_id;
         const effectiveBranch = normTarget ? normTarget.branch : args.branch;
+        let parsedClashes: RunClashesInput | undefined;
+        if (typeof args.clashes === "boolean") {
+          parsedClashes = args.clashes;
+        } else if (args.clashes !== undefined) {
+          // A value the check doesn't take is refused with the values it does take and the nearest one meant
+          // ("hard" is a clash type, not a severity), the same words checks.clashes gives inside a script.
+          const raw = args.clashes;
+          const words = clashOptionsIssue({ scope: raw.scope, minSeverity: raw.min_severity, types: raw.types, detail: raw.detail }, "tool");
+          if (words) return json({ status: "refused", message: `Invalid clashes option: ${words}`, ...(sid ? { script_id: sid } : {}), nothing_changed: true });
+          const parsed = clashesObjectSchema.safeParse(args.clashes);
+          if (!parsed.success) {
+            return json({ status: "refused", message: `Invalid clashes config: ${parsed.error.issues.map((i) => `${i.path.join(".") || "clashes"}: ${i.message}`).join("; ")}`, nothing_changed: true });
+          }
+          parsedClashes = parsed.data;
+        }
         const runSeed = pinnedOutputHash(resolved.script.seed, pin);
         const conv = helpers.scope(extra, args.project_id).conversationId;
         const stopped = STOPPED.get(conv) ?? new Map<string, Extract<ScriptRunResult, { ok: false }>>();
@@ -2684,16 +2762,6 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         // Main is also a concrete target. A bare id could follow a later checkout.
         const landedBranch = landedModelId !== effectiveModelId ? undefined
           : !pin && run.branchesAvailable && effectiveModelId && !parseBranchModelId(effectiveModelId) ? "main" : effectiveBranch;
-        let parsedClashes: RunClashesInput | undefined;
-        if (typeof args.clashes === "boolean") {
-          parsedClashes = args.clashes;
-        } else if (args.clashes !== undefined) {
-          const parsed = clashesObjectSchema.safeParse(args.clashes);
-          if (!parsed.success) {
-            return json({ status: "refused", message: `Invalid clashes config: ${parsed.error.issues.map((i) => `${i.path.join(".") || "clashes"}: ${i.message}`).join("; ")}`, nothing_changed: true });
-          }
-          parsedClashes = parsed.data;
-        }
         const clashOptions = resolveRunClashOptions(parsedClashes, args.level);
         const got = await checked(helpers, run, clashOptions, { extra, projectId: args.project_id });
         const allowPriv = run.slice.includePrivateNotes === true;
@@ -3244,7 +3312,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (args.output && args.action_receipt_id) return json({
           status: "refused", message: "Use the action receipt with the kept script preview, not outside output.", nothing_changed: true, ...unattempted,
         });
-        if (args.output) return await applyOutsideOutput(helpers, server, extra, validateBranchModelArgs(args), (proposal) => gate(helpers, server, extra, proposal), landedPreviews);
+        if (args.output) return await applyOutsideOutput(helpers, server, extra, validateBranchModelArgs(args), (proposal, fresh) => gate(helpers, server, extra, proposal, {}, fresh), landedPreviews);
         if (!args.script) return json({ status: "refused", message: "Give script (bim_run_script's apply_with.args) or, from an outside client, output with provenance.", nothing_changed: true });
         const blocked = await machineWords(helpers, extra);
         if (blocked) return json({ status: "refused", message: blocked, nothing_changed: true });
@@ -3583,7 +3651,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const baseProposal = editsProposal(exports.length ? { ...normArgs, model_id: run.head.modelId } : onLine(normArgs, run.head.modelId), got.output.label, got.change, {
             baseRevision: revision, previewHash, outputHash: args.output_hash,
           }, exports, undefined, pin, args.output_hash, analyses);
-          const declined = await gate(helpers, server, extra, baseProposal, unattempted);
+          const declined = await gate(helpers, server, extra, baseProposal, unattempted, { revision: run.head.revision, modelId: run.head.modelId, base: run.head, head: headOf(helpers, extra, onLine(normArgs, run.head.modelId)) });
           if (declined) return declined;
           const rawResults = await helpers.runAnalyses({
             extra,
@@ -3657,7 +3725,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(baseProposal.reasons ?? []), `Reviewed input receipt: ${receipt.id}.`,
             ...(receipt.proposed.files.length ? [`${receipt.proposed.files.length} file export requests are excluded and will not be written.`] : []),
           ],
-        } : baseProposal, unattempted);
+        } : baseProposal, unattempted, { revision: run.head.revision, modelId: run.head.modelId, base: run.head, head: headOf(helpers, extra, onLine(normArgs, run.head.modelId)) });
         if (declined) return declined;
         if (receipt) {
           const currentScript = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
@@ -4024,7 +4092,7 @@ type ApplyArgs = ModelArgs & { base_revision: number; output?: Record<string, un
  * hash, label, step and change counts must match the call (what the card
  * showed), it always asks the person, and it lands as one undo step.
  */
-async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer, extra: unknown, args: ApplyArgs, ask: (proposal: ApprovalProposal) => Promise<ToolResult | null>, landedPreviews?: LandedPreviewLedger): Promise<ToolResult> {
+async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer, extra: unknown, args: ApplyArgs, ask: (proposal: ApprovalProposal, fresh?: GateFreshness) => Promise<ToolResult | null>, landedPreviews?: LandedPreviewLedger): Promise<ToolResult> {
   if (!args.provenance) return json({ status: "refused", message: "An output from an outside client needs provenance (script_hash, kit_version, client).", nothing_changed: true });
   if (args.approval !== "ask_every_time") return json({ status: "refused", message: "An outside client's output asks the person every time; call again with approval: ask_every_time.", nothing_changed: true });
   const scope = helpers.scope(extra, args.project_id);
@@ -4134,7 +4202,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   const exportDestinationIssue = exports.length ? helpers.exportDestinationIssue?.(exportSourceArgs(args, verdict.head.modelId)) : undefined;
   if (exportDestinationIssue) return json({ status: "refused", message: exportDestinationIssue, nothing_changed: true });
   const plan = helpers.reviewScriptPlan?.(verdict.head, verdict.change.after, verdict.change.changedIds);
-  const declined = await ask({ ...editsProposal(exports.length ? { ...args, model_id: verdict.head.modelId } : onLine(args, verdict.head.modelId), output.label, verdict.change, { baseRevision: activeRevision, previewHash, outputHash: args.output_hash }, exports, plan, undefined, undefined, analyses), tier: "ask_every_time" });
+  const declined = await ask({ ...editsProposal(exports.length ? { ...args, model_id: verdict.head.modelId } : onLine(args, verdict.head.modelId), output.label, verdict.change, { baseRevision: activeRevision, previewHash, outputHash: args.output_hash }, exports, plan, undefined, undefined, analyses), tier: "ask_every_time" }, { revision: activeRevision, modelId: verdict.head.modelId, base: verdict.head, head: headOf(helpers, extra, onLine(args, verdict.head.modelId)) });
   if (declined) return declined;
   const editArgs = { ...args, base_revision: args.base_revision };
   const attemptOutsideEdit = async (headForAttempt: typeof activeHead, revForAttempt: number) => {

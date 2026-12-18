@@ -65,9 +65,10 @@ commands, one undo step) or **part types**. The core tools are:
    To choose the checks, pass `clashes: { scope:
    "touched" | "level" | "all", types: ["hard", "self", "soft", "clearance",
    "dedicated_space", "ceiling", "placement", "connectors", "junctions"],
-   min_severity: "error" | "warning", detail: "summary" | "compact" | "full",
+   min_severity: "error" | "warning" | "info", detail: "summary" | "compact" | "full",
    tolerance_in, soft_clearance_in, structure_clearance_in, max_findings }`
-   for immediate clash feedback on the previewed edits without saving. Inside
+   for immediate clash feedback on the previewed edits without saving.
+   `"hard"` is a type, not a severity; "changed" is `scope: "touched"`. Inside
    a script, `checks.clashes(ctx, spec)` and `checks.clashReport(ctx, spec)`
    support the same filters. Tell the person in plain words what the
    preview does: how many things it creates, changes and deletes, the label,

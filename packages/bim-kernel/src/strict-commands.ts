@@ -126,5 +126,20 @@ export function describeCommandIssue(options: readonly z.ZodObject[], error: z.Z
     return `${what} doesn't take ${keys}${where}, so nothing was sent rather than dropping ${them}.${accepted ? ` It takes: ${accepted.map(unitOf).join(", ")}.` : ""}`;
   }
   const issue = error.issues[0];
+  const family = issue ? bareFittingFamily(issue, input) : null;
+  if (issue && family) {
+    // A fitting named by its family's id alone: say the shape it takes, with that id in it.
+    const slot = String(issue.path[issue.path.length - 1]);
+    return `${issue.path.join(".")}: a fitting choice is an object, not a bare family id. Write ${slot}: { family: ${JSON.stringify(family)} } (with params: { … } to set its parameters).`;
+  }
   return issue ? `${issue.path.join(".") || "command"}: ${issue.message}` : "the command isn't well formed";
+}
+
+/** The family id sent as a bare string where a `fittings` / `fittingDefaults` slot takes `{ family, params? }`, else null. */
+function bareFittingFamily(issue: z.core.$ZodIssue, input: unknown): string | null {
+  if (issue.code !== "invalid_type" || issue.expected !== "object") return null;
+  const parent = issue.path[issue.path.length - 2];
+  if (parent !== "fittings" && parent !== "fittingDefaults") return null;
+  const value = at(input, issue.path);
+  return typeof value === "string" ? value : null;
 }
