@@ -21,6 +21,7 @@ import {
   withPackParameters,
   buildClassIndex,
   ceilingRole,
+  ceilingThicknessMm,
   ceilingSlope,
   columnVerticalSpan,
   wallBaseAtMm,
@@ -38,6 +39,7 @@ import {
   hostedPoints,
   localBounds,
   mountPoint,
+  mountedGeometry,
   mountedPositions,
   organizationOf,
   parameterOfParamDef,
@@ -198,9 +200,6 @@ function isProductKind(kind: string): boolean {
   const row = kindRowOf(kind);
   return row !== undefined && kindNatureOf(row) === "physical";
 }
-
-/** A ceiling's board, drawn up from its height: the thickness the 3D view draws (the kernel states none). */
-const CEILING_BOARD_MM = 20;
 
 /** A run's section as a swept profile: a rectangle for rect and oval duct, a circle for round duct, pipe and conduit. */
 function sectionOf(s: RunSize): Section {
@@ -895,6 +894,11 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   // Properties attach after the object exists; collected here and written per object.
   const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag, entity?: string) => {
     const element = els[key];
+    // An imported element's credit travels with its geometry, even when a
+    // consumer has no knowledge of the originating add-on or source format.
+    if (element && "sourceNotice" in element && typeof element.sourceNotice === "string" && element.sourceNotice.trim()) {
+      bag.set("MutinyBIM_Source", { kind: "text", name: "Notice", value: element.sourceNotice });
+    }
     // Parts and load points have their own value schemas and exporters.
     if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values, undefined, entity);
     // An explicit host side overrides handing and swing. It has no registered IFC
@@ -1198,7 +1202,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // A separation line bounds rooms and is never built.
     const cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
     const levelId = levelOf(el);
-    const frame = frameOf(placementLevelOf(el));
+    const placementLevelId = placementLevelOf(el);
+    const frame = frameOf(placementLevelId);
     const bag = new PropertyBag();
     let product: Product;
     let spaceHint: string | null = null;
@@ -1235,9 +1240,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
               // One upright prism or cylinder, placed as drawn, is written as itself; anything else as its box.
               const [only] = solids;
               if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "extrusion") body = geo.prism(only.profile, only.z, only.height);
+              else if (!type.definition.model && el.mount === "on_side" && solids.length === 1 && only?.kind === "extrusion") {
+                // Stood on its side, it lies along the part's x: written as that prism, so it comes back the same.
+                const [lying] = mountedGeometry([only], el.mount);
+                if (lying?.kind === "lying_extrusion") body = geo.lyingPrism(lying.section.map((q) => ({ x: q.y, y: q.z })), lying.x, lying.length);
+              }
               else if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "cylinder" && only.axis === "z") body = geo.cylinder({ x: only.center[0], y: only.center[1], z: only.center[2] - only.height / 2 }, only.radius, only.height);
+              else if (!type.definition.model) {
+                // Straight up, parts.pieceAlong returns an ordinary extrusion. A set of posts still has gaps.
+                const source = type.definition.source.kind;
+                const separate = solids.length > 1 && (source === "ifc" || (source === "script" && solids.every((s) => s.kind === "extrusion")));
+                if (separate || type.definition.geometry.some((g) => g.kind === "oriented_extrusion"))
+                  body = geo.solids(mountedGeometry(solids, el.mount));
+              }
               if (!body) {
-                const box = localBounds(solids);
+                // Its box as it stands: on its side or turned over, not as drawn.
+                const box = localBounds(mountedGeometry(solids, el.mount));
                 body = geo.box({ x: box.min[0], y: box.min[1], z: box.min[2] }, { x: box.max[0], y: box.max[1], z: box.max[2] });
               }
             }
@@ -1430,10 +1448,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         shapelessInsulation.add(el.id);
       }
     } else if (el.kind === "ceiling") {
-      // The board the 3D view draws: its outline, less its holes, from its height up. In its room when it has one.
+      // The board the 3D view draws: its outline, less its holes, from its underside up, as thick as it is. In its room when it has one.
       const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }));
       if (ceilingSlope(el)) warn(`${el.id}: a sloped ceiling is written flat at its stated height, so its body is only right where that height is measured`);
-      product = writeElement(el, cls, ceilingRole(el).label, null, placement, geo.prism(el.outline, el.heightMm, CEILING_BOARD_MM, Array.isArray(el.holes) ? el.holes : []));
+      product = writeElement(el, cls, ceilingRole(el).label, null, placement, geo.prism(el.outline, el.heightMm, ceilingThicknessMm(el), Array.isArray(el.holes) ? el.holes : []));
       hostSpace = el.spaceId && spaceRefs.has(el.spaceId) ? el.spaceId : null;
     } else if (el.kind === "column") {
       const baseLevel = levelId ? els[levelId] : undefined;
@@ -1518,17 +1536,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const rotation = numberField(el, "rotationDeg") ?? 0;
       const offsetZ = el.kind === "component" && el.placement?.kind === "point" ? el.placement.offsetMm : 0;
       // A kind whose row states a body (a roof, a stair): placed in its storey's frame, where that body is measured.
-      const solidFace = kindRowOf(el.kind)?.solid;
-      const placement = solidFace ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
+      const row = kindRowOf(el.kind);
+      const solidFace = row?.solid;
+      const line = row?.shape?.polyline3d;
+      const placement = solidFace || line ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
       let body: StepRef | null = null;
-      if (solidFace) {
-        // The same blocks the 3D view and sections draw, from above project zero to above its storey.
-        const storey = levelId ? els[levelId] : undefined;
-        const floorMm = storey?.kind === "level" ? storey.elevationMm : 0;
+      if (solidFace || line) {
+        // A skipped storey still contributes its elevation to the placement frame.
+        // Convert world geometry into that same frame even when containment falls back to the building.
+        const floorMm = placementLevelId ? levelElevations.get(placementLevelId) ?? 0 : 0;
         const down = (q: Vec3): Vec3 => ({ x: q.x, y: q.y, z: q.z - floorMm });
         try {
-          const shape = solidFace(el, { elements: els, floorMm, whole: true });
-          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
+          const shape = solidFace?.(el, { elements: els, floorMm, whole: true });
+          if (!solidFace && line) {
+            const path = line(el, els);
+            if (path) body = geo.polyline3d(context, path.map(down));
+          } else if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
           else if (shape?.form === "mesh") {
             const vertexCount = Math.floor(shape.positionsMm.length / 3);
             const shifted = new Float64Array(vertexCount * 3);
@@ -1542,7 +1565,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }
-        if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
+        if (!body && line && !solidFace) warn(`${el.id}: no valid 3D path was available, so the record was written without a body. Check the path points and their elevations.`);
+        else if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
       } else if (el.kind === "component" && el.category === "footing" && el.size.x > 0 && el.size.y > 0) {
         // Use the same class body as sections and takeoff. Only the pad class
         // supplies a default depth. A fabricated depth becomes real concrete on re-import.

@@ -12,10 +12,17 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { BranchRef } from "@permitzip/bim-kernel";
+import type { MergeApprovalSource } from "@permitzip/bim-sync";
 import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { CORE_TOOL_BUDGET, LOCAL_SCHEMAS, createBimToolServer, sliceBranchContext, toSliceBranchInfo } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
+
+/** The server reviews merges (`branches:merge`), with no responsibilities: a proposal has somewhere to go. */
+const MERGE_REVIEWS: MergeApprovalSource = {
+  responsibilitiesFor: async () => ({ responsibilities: [], approvals: [], leads: [], rules: {} }),
+  proposalFor: async () => null,
+};
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 
@@ -80,7 +87,7 @@ describe("branches.list(ctx) proposal status through the core MCP tools", () => 
 
   beforeAll(async () => {
     installFirstPartyAddOns();
-    models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    models = startInMemoryModelServer({ branches: true, seededModelsOnly: true, merges: MERGE_REVIEWS });
     await models.seed(starterModel(model_id));
     const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "ask" });
     const server = createBimToolServer({
@@ -127,6 +134,7 @@ describe("branches.list(ctx) proposal status through the core MCP tools", () => 
     const westId = (west.branch as { id: string }).id;
     const east = await apply(script('branches.create(ctx, { name: "East hall", from: "main" });'));
     const eastId = (east.branch as { id: string }).id;
+    await apply(script('branches.checkout(ctx, { target: "East hall" });'));
 
     // A standalone server knows only the proposals made through it: before one, it claims none either way.
     const before = await list({ branch: westId });
@@ -152,7 +160,7 @@ describe("branches.list(ctx) proposal status through the core MCP tools", () => 
       pendingMerge: [{ id: westId, proposal: { id: proposalId } }],
       open: expect.arrayContaining([expect.objectContaining({ id: eastId, merge: "not known here" })]),
     } }] });
-    // This session is on the branch it started last (East hall); its list still carries West's proposal.
+    // This session is on the branch it checked out (East hall); its list still carries West's proposal.
     const onEast = await list();
     expect(onEast.current).toMatchObject({ id: eastId, state: "open" });
     expect(onEast.current).not.toHaveProperty("proposal");

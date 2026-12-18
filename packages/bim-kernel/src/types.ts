@@ -90,6 +90,8 @@ export interface Partition {
 export type NetworkService = "air" | "water" | "sprinkler" | "power" | (string & {});
 
 export interface ModelElementBase {
+  /** Attribution and usage notice supplied by the source of an imported element. */
+  readonly sourceNotice?: string;
   readonly id: ElementId;
   readonly version: number;
   readonly authoredRev: AuthoredRevisions;
@@ -145,7 +147,7 @@ export interface LockState {
 }
 
 /** What a layer does in its assembly. Open: a pack adds its own (`fp.rated_board`). */
-export const KNOWN_MATERIAL_LAYER_FUNCTIONS = ["structure", "substrate", "insulation", "membrane", "air_gap", "finish"] as const;
+export const KNOWN_MATERIAL_LAYER_FUNCTIONS = ["structure", "substrate", "insulation", "membrane", "air_gap", "finish", "air_barrier", "vapor_retarder"] as const;
 export type MaterialLayerFunction = (typeof KNOWN_MATERIAL_LAYER_FUNCTIONS)[number] | (string & {});
 
 export interface MaterialLayer {

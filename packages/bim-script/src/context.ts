@@ -715,8 +715,15 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const plain = plainData(words, value);
       if (reportsCut) return;
       const entry = { label: words, value: plain };
-      const bytes = jsonBytes(entry) + 1;
-      if (reports.length >= MAX_SCRIPT_REPORTS - 1 || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES - jsonBytes(REPORTS_CUT) - 1) {
+      const bytes = jsonBytes(entry) + (reports.length ? 1 : 0);
+      if (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES) {
+        // Reserve space for a notice only once a report actually overflows.
+        // Keep a complete prefix, counting commas only between entries.
+        const noticeBytes = jsonBytes(REPORTS_CUT);
+        while (reports.length && (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + 1 + noticeBytes > MAX_SCRIPT_REPORT_BYTES)) {
+          const removed = reports.pop();
+          reportBytes -= jsonBytes(removed) + (reports.length ? 1 : 0);
+        }
         reports.push(REPORTS_CUT);
         reportsCut = true;
         return;
@@ -1098,9 +1105,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
     throw withReports(
-      new ScriptRunError(
-        'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).',
-      ),
+      new ScriptRunError(STRICT_PROVENANCE_NOTE_WORDS),
       reports,
     );
   }
@@ -1246,8 +1251,15 @@ function isRefusal(value: unknown): value is { readonly refused: string } {
   return typeof value === "object" && value !== null && "refused" in value && typeof value.refused === "string";
 }
 
+/**
+ * Why a run that edits a strict-provenance model with no Storybook note stops. The run and the
+ * check before it (`scriptPreflight`, behind bim_check_output) say these same words.
+ */
+export const STRICT_PROVENANCE_NOTE_WORDS =
+  'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).';
+
 /** Commands that only mutate graph/provenance metadata and do not require an additional Storybook note. */
-const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
+export const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
   "record_determination",
   "supersede_determination",
   "set_requirement_state",

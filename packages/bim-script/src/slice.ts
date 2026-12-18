@@ -3,6 +3,7 @@ import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
+  isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
   elementLevel,
@@ -19,6 +20,7 @@ import {
   serviceLinksByRun,
   slabCutKinds,
   snapToLinkedWallFace,
+  summarizeLinkedModels,
   surfaceBoundPlacement,
   withoutInternalNotesOnWire,
   withoutPrivateNote,
@@ -27,6 +29,7 @@ import {
   type Changeset,
   type Connection,
   type Level,
+  type LinkedModelSummary,
   type LinkedOpening,
   type LinkedOpeningKind,
   type LinkedSpace,
@@ -416,7 +419,9 @@ export function sliceModel(
     const el = model.elements[id];
     if (!isLiveElement(el)) continue;
     modelElementCount++;
-    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids)) elements[id] = el;
+    // The model's own materials and layer sets always come along (a few records), so a script that names
+    // `project.…` in a layer, a face or a part body resolves it whatever its reads name.
+    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) elements[id] = el;
   }
   // Auto-hydrate referenced `part` instances, `part_type` definitions, and `service_link`s whenever
   // parts or run elements are in the slice, so kernel edits (`resize_stretch`, `set_pipe_sizes`,
@@ -643,7 +648,10 @@ export function sliceModel(
     if (phase?.kind === "organization" && !phase.deleted && phase.entry.type === "phase") elements[id] = phase;
   };
   const addPhases = (el: BimElement) => {
-    if (whole || (el.phaseCreated === undefined && el.phaseDemolished === undefined)) return;
+    if (whole) return;
+    // The schedule names a design phase independently of a member's own life.
+    if (el.kind === "construction_stage" && el.stage.phaseId !== undefined) addPhase(el.stage.phaseId);
+    if (el.phaseCreated === undefined && el.phaseDemolished === undefined) return;
     if (el.phaseCreated !== undefined) addPhase(el.phaseCreated);
     if (el.phaseDemolished !== undefined) addPhase(el.phaseDemolished);
     addPhase(DEFAULT_PHASE_ID);
@@ -761,19 +769,7 @@ export interface LinkedModelElement extends LinkedSurfaceElement {
   readonly linkedModelLabel: string;
 }
 
-/** Compact summary of one linked IFC/architectural reference model available on this slice. */
-export interface LinkedModelSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly format: "ifc" | "linked";
-  readonly source: "host" | "model_reference";
-  readonly revision?: string;
-  readonly elementCount: number;
-  readonly wallCount: number;
-  readonly openingCount: number;
-  readonly spaceCount: number;
-  readonly levelCount: number;
-}
+export type { LinkedModelSummary } from "@permitzip/bim-kernel";
 
 export interface LinkedWallsFilter {
   readonly cutZMm?: number;
@@ -877,101 +873,6 @@ function resolveLinkedStoreyUpperMm(
     }
   }
   return next;
-}
-
-function summarizeLinkedModels(
-  sources: readonly LinkedSurfaceSource[],
-  elements: Readonly<Record<string, BimElement>>,
-): LinkedModelSummary[] {
-  const levelsByRef = new Map<string, Set<string>>();
-  const modelRefs = new Map<string, { name: string; format: "ifc" | "linked"; revision?: string; elementCount: number; wallCount: number; openingCount: number; spaceCount: number; levelCount: number }>();
-  for (const el of Object.values(elements)) {
-    if (!el) continue;
-    if (el.kind === "level") {
-      if (el.source?.referenceId) {
-        const ref = el.source.referenceId;
-        let set = levelsByRef.get(ref);
-        if (!set) { set = new Set(); levelsByRef.set(ref, set); }
-        set.add(el.source.storeyId || el.id);
-        if (!modelRefs.has(ref)) modelRefs.set(ref, { name: ref, format: "ifc", elementCount: 0, wallCount: 0, openingCount: 0, spaceCount: 0, levelCount: 0 });
-      }
-      if (el.linkedStoreys) {
-        for (const [linkId, storeyName] of Object.entries(el.linkedStoreys)) {
-          let set = levelsByRef.get(linkId);
-          if (!set) { set = new Set(); levelsByRef.set(linkId, set); }
-          set.add(storeyName);
-          if (!modelRefs.has(linkId)) modelRefs.set(linkId, { name: linkId, format: "ifc", elementCount: 0, wallCount: 0, openingCount: 0, spaceCount: 0, levelCount: 0 });
-        }
-      }
-    } else if (el.kind === "view" && el.props?.references) {
-      for (const refId of Object.keys(el.props.references)) {
-        if (!modelRefs.has(refId)) modelRefs.set(refId, { name: refId, format: "ifc", elementCount: 0, wallCount: 0, openingCount: 0, spaceCount: 0, levelCount: 0 });
-      }
-    } else if ((el.kind as string) === "reference_model" || (el.kind as string) === "linked_model") {
-      const rec = el as unknown as Record<string, unknown>;
-      const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : el.id;
-      const fmt = typeof rec.format === "string" && rec.format.toLowerCase() === "ifc" ? "ifc" : "linked";
-      const rev = typeof rec.revision === "string" ? rec.revision : typeof rec.revision === "number" ? String(rec.revision) : undefined;
-      modelRefs.set(el.id, {
-        name,
-        format: fmt,
-        ...(rev ? { revision: rev } : {}),
-        elementCount: typeof rec.elementCount === "number" ? rec.elementCount : 0,
-        wallCount: typeof rec.wallCount === "number" ? rec.wallCount : 0,
-        openingCount: typeof rec.openingCount === "number" ? rec.openingCount : 0,
-        spaceCount: typeof rec.spaceCount === "number" ? rec.spaceCount : 0,
-        levelCount: typeof rec.levelCount === "number" ? rec.levelCount : 0,
-      });
-    }
-  }
-  const out: LinkedModelSummary[] = [];
-  const seen = new Set<string>();
-  for (const s of sources) {
-    seen.add(s.modelId);
-    let wallCount = 0;
-    let openingCount = 0;
-    let spaceCount = 0;
-    let storeyCount = 0;
-    let hasIfcClass = false;
-    for (const el of s.elements) {
-      const cls = el.ifcClass.toUpperCase();
-      const kind = el.kind.toLowerCase();
-      if (cls.startsWith("IFC")) hasIfcClass = true;
-      if (kind === "wall" || kind === "curtain_wall" || cls === "IFCWALL" || cls === "IFCWALLSTANDARDCASE" || cls === "IFCCURTAINWALL") wallCount++;
-      else if (kind === "door" || kind === "window" || kind === "opening" || cls === "IFCDOOR" || cls === "IFCWINDOW" || cls === "IFCOPENINGELEMENT") openingCount++;
-      else if (kind === "space" || cls === "IFCSPACE") spaceCount++;
-      else if (kind === "level" || kind === "storey" || cls === "IFCBUILDINGSTOREY") storeyCount++;
-    }
-    const levelCount = Math.max(storeyCount, levelsByRef.get(s.modelId)?.size ?? 0);
-    out.push({
-      id: s.modelId,
-      name: s.label || s.modelId,
-      format: hasIfcClass || s.elements.length === 0 ? "ifc" : "linked",
-      source: "host",
-      ...(s.revision ? { revision: s.revision } : {}),
-      elementCount: s.elements.length,
-      wallCount,
-      openingCount,
-      spaceCount,
-      levelCount,
-    });
-  }
-  for (const [id, info] of modelRefs) {
-    if (seen.has(id)) continue;
-    out.push({
-      id,
-      name: info.name,
-      format: info.format,
-      source: "model_reference",
-      ...(info.revision ? { revision: info.revision } : {}),
-      elementCount: info.elementCount,
-      wallCount: info.wallCount,
-      openingCount: info.openingCount,
-      spaceCount: info.spaceCount,
-      levelCount: Math.max(info.levelCount, levelsByRef.get(id)?.size ?? 0),
-    });
-  }
-  return out;
 }
 
 /**
