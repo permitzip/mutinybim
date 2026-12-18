@@ -17,6 +17,7 @@
  *   no clash; one bigger than the opening: clash-hard, too small.
  */
 import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, withUpgradePolicy, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
+import { hullConvex, p3, pointsInBand } from "../src/geometry/convex";
 import { openVoidCrossing } from "../src/rules/packs/coordination";
 import { config, engineFor, FT, IN, Model } from "./fixtures";
 
@@ -46,6 +47,8 @@ interface Duct {
 }
 
 interface Plenum {
+  readonly across?: number;
+  readonly skewDeg?: number;
   readonly along?: number;
   readonly id: string;
   /** Width along the wall, depth across it, height; mm. */
@@ -94,7 +97,7 @@ function unit(ducts: readonly Duct[], openings = true, opts: { readonly turnDeg?
         points: d.reversed ? [...ends].reverse() : ends });
     }
     for (const [i, p] of (opts.plenums ?? []).entries()) {
-      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size, p.hood), levelId: "lvl-2", position: on(p.along ?? LOUVER_AT, 1 * IN), rotationDeg: opts.turnDeg ?? 0, offsetMm: CENTRE, mark: `PL-${i + 1}` });
+      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size, p.hood), levelId: "lvl-2", position: on(p.along ?? LOUVER_AT, p.across ?? IN), rotationDeg: (opts.turnDeg ?? 0) + (p.skewDeg ?? 0), offsetMm: CENTRE, mark: `PL-${i + 1}` });
     }
     return m.head;
   });
@@ -217,6 +220,41 @@ describe("a run through a wall opening made for it", () => {
     const hard = sunk.filter((f) => f.rule === "clash-hard" && f.elementIds.includes("w"));
     expect(hard).toHaveLength(1);
     expect(hard[0]!.message).toMatch(/opening L-1 is too small for it/);
+  });
+
+  it("measures a skewed sleeve at both faces, not at its free ends", () => {
+    // Half of the opening is 6.5 in. At the further face, the 6 in.
+    // sleeve reaches 3 / cos(30°) + 5 tan(30°) = 6.35 in. from centre.
+    // A 7 in. sleeve reaches 6.93 in., crossing the jamb.
+    for (const skewDeg of [-30, 30]) {
+      const check = (width: number) => findings(unit([], true, { turnDeg: 21, plenums: [
+        { id: "plenum", skewDeg, size: [width * IN, 30 * IN, 8 * IN] },
+      ] }), "plenum").filter((f) => f.elementIds.includes("w")).map((f) => f.rule);
+      expect(check(6)).toEqual([]);
+      expect(check(7)).toEqual(["clash-hard"]);
+    }
+  });
+
+  it("keeps the end inside the wall when the sleeve only partly enters it", () => {
+    // The axis meets the wall centreline on the opening centre. At the
+    // outside face the corner reaches 3 / cos(30°) + 4 tan(30°) = 5.77 in.
+    const check = (shift: number) => findings(unit([], true, { plenums: [
+      { id: "plenum", across: 9 * IN, along: LOUVER_AT - 9 * IN / Math.sqrt(3) - shift, skewDeg: 30, size: [6 * IN, 20 * IN, 8 * IN] },
+    ] }), "plenum").filter((f) => f.elementIds.includes("w")).map((f) => f.rule);
+    expect(check(0)).toEqual([]);
+    expect(check(IN)).toEqual(["clash-hard"]);
+  });
+
+  it("cuts the true edges of an indexed mesh even when no vertex lies inside the wall", () => {
+    // A flared tetrahedron. The near and far faces cut its sloping edge
+    // 30% and 70% of the way from (-100, -100) to (100, 100).
+    const mesh = hullConvex([p3(-100, -100, 0), p3(100, 100, 0), p3(-100, -100, 100), p3(-80, -100, 0)],
+      [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+    const section = pointsInBand(mesh, (p) => p.y, 40, 0.5);
+    expect(Math.min(...section.map((p) => p.x))).toBeCloseTo(-40);
+    expect(Math.max(...section.map((p) => p.x))).toBeCloseTo(46);
+    expect(Math.max(...section.map((p) => p.z))).toBeCloseTo(70);
+    expect(pointsInBand(mesh, (p) => p.y + 140, 40, 0.5)).toEqual([]);
   });
 
   it("a wall plenum bigger than its louver opening is still a hard clash, and says the opening is too small", () => {
