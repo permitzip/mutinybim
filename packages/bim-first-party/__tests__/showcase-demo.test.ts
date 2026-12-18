@@ -29,6 +29,7 @@ import { TYPICAL_FLOOR_DIFFUSERS } from "../src/seed/showcase-typical-floors";
 import { REJOIN_DIFFUSER } from "../src/seed/showcase-typical-floor-rejoin";
 import { CHANGE_HEIGHT_REGISTERS } from "../src/seed/showcase-change-height";
 import { PART_LEVEL_GRILLES } from "../src/seed/showcase-part-level";
+import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-terminals";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
@@ -620,8 +621,8 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers and M-215 grilles are standalone examples outside the campus.
-    const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...PART_LEVEL_GRILLES]);
+    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers, M-215 grilles and M-403 terminals are standalone examples outside the campus.
+    const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...SMALL_AIR_TERMINALS_PART_IDS, ...PART_LEVEL_GRILLES]);
     const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
     expect(l1AirTerminals.length).toBe(7);
@@ -845,8 +846,10 @@ describe("createShowcaseDemoModel", () => {
       "A-106",
       "A-107",
       "A-1076",
+      "A-1077",
       "A-1080",
       "A-1090",
+      "A-1096",
       "A-151",
       "A-201",
       "A-301",
@@ -865,6 +868,7 @@ describe("createShowcaseDemoModel", () => {
       "E-101",
       "E-102",
       "E-104",
+      "E-106",
       "E-152",
       "E-201",
       "E-202",
@@ -879,6 +883,7 @@ describe("createShowcaseDemoModel", () => {
       "G-028",
       "G-057",
       "G-058",
+      "G-075",
       "G-439",
       "G-700",
       "G-704",
@@ -907,12 +912,15 @@ describe("createShowcaseDemoModel", () => {
       "M-208",
       "M-209",
       "M-212",
+      "M-213",
+      "M-214",
       "M-215",
       "M-301",
       "M-302",
       "M-303",
       "M-401",
       "M-402",
+      "M-403",
       "M-501",
       "P-001",
       "P-101",
@@ -944,6 +952,7 @@ describe("createShowcaseDemoModel", () => {
       "S-504",
       "S-505",
       "S-601",
+      "S-603",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -997,12 +1006,37 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "M-214") {
+        const drawing = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(drawing).toContain("ROOF EXHAUST FANS OVER SHAFT OPENINGS");
+        for (const mark of ["M214-1", "M214-2"]) expect(drawing).toContain(mark);
+      } else if (sh.number === "M-213") {
+        // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A SCHEMATIC PRINTS AT ITS OWN SIZE");
+      } else if (sh.number === "A-1077") {
+        // Partitions drawn 10 in under Level 2 under an 8 in slab: the left one as drawn (a 2 in slot), the middle
+        // one raised to 8 in under Level 2 and the right one run to the structure above (building.setWallTop).
+        const slab = model.elements["showcase-heads-slab-l2"];
+        const level2 = model.elements["L2"];
+        if (slab?.kind !== "slab" || level2?.kind !== "level") throw new Error("A-1077 needs its slab and Level 2");
+        const underside = level2.elevationMm - slab.thickness;
+        const height = (id: string) => { const w = model.elements[id]; return w?.kind === "wall" ? w.height : NaN; };
+        expect(underside - height("showcase-heads-as-drawn")).toBe(51);
+        expect(height("showcase-heads-to-level")).toBe(underside);
+        expect(height("showcase-heads-to-slab")).toBe(underside);
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RAISE EXISTING PARTITIONS TO THE SLAB ABOVE");
       } else if (sh.number === "A-1090") {
         // Two sightline sections, two eye-level views and the verdict table of the line-of-sight study.
         expect(scene.primitives.length).toBeGreaterThan(100);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === "A-1096") {
+        // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("3D VIEWS REACH WHAT IS SET BELOW THE LEVEL");
       } else if (sh.number === "P-109") {
         // One plan of two short walls, two doors and the demo pipes and sinks, with its note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1030,6 +1064,12 @@ describe("createShowcaseDemoModel", () => {
         // One small elevation of two wings' roof equipment and a three-column schedule, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MOVE ROOF EQUIPMENT TO A LOWERED ROOF");
+      } else if (sh.number === "G-075") {
+        // A cover sheet of two pictures, a black band, three shade swatches and its notes: no views, so few primitives.
+        expect(scene.primitives.length).toBeGreaterThan(20);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("PICTURES AND SOLID FILLS ON A SHEET");
+        expect(text.match(/<image\b/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1379,8 +1419,9 @@ describe("createShowcaseDemoModel", () => {
     // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
     // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load.
     const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS]);
+    // S-603's tees bear on two walls, which the load path doesn't follow yet (#1214).
     const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
-      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b"];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
     expect([...lp.problems].sort()).toEqual(S601_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);

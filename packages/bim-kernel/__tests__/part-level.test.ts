@@ -14,6 +14,7 @@ import {
   executeCommand,
   hostState,
   planCommit,
+  slabsUnder,
   validateModel,
   withUpgradePolicy,
   type Changeset,
@@ -196,6 +197,36 @@ describe("set_part_level: a part moves to another level and keeps what it is", (
     expect(fan).toMatchObject({ levelId: "low-roof", offsetMm: CURB_MM, curbMm: CURB_MM, host: { kind: "slab", elementId: "cap-new" } });
     expect(hostState(m.head, fan)).toMatchObject({ status: "seated", topMm: LOW_ROOF_MM });
     expect(said[0]).toContain("standing on slab cap-new on Low Roof");
+  });
+
+  it("uses the same slab footprint as the host picker when moving across an opening", () => {
+    const m = building();
+    const x = 10 * FT;
+    const opening = (half: number): Slab => ({
+      ...CAP_NEW,
+      placement: { kind: "area", levelId: "low-roof" as Slab["id"], outline: CAP_NEW.outline, holes: [square(x, 0, half).reverse()], offsetMm: 0, vertical: "top" },
+    });
+    m.ok({ type: "place_part", partId: "ef-1", typeId: "test.fan", partType: FAN, levelId: "roof", position: { x, y: 0 }, mark: "EF-1" });
+    const move: Command = { type: "set_part_level", ids: ["ef-1"], levelId: "low-roof", host: { kind: "slab", elementId: CAP_NEW.id } };
+    const offered = () => slabsUnder(m.head, m.part("ef-1")).some((s) => s.id === CAP_NEW.id);
+    // The part is 600 mm square. An 800 mm opening leaves no material under it.
+    m.head = { ...m.head, elements: { ...m.head.elements, [CAP_NEW.id]: opening(400) } };
+    expect(offered()).toBe(false);
+    expect(m.refused(move)).toContain("wholly over an opening");
+    expect(m.part("ef-1").levelId).toBe("roof");
+    // A 400 mm opening leaves a 100 mm strip below each side.
+    m.head = { ...m.head, elements: { ...m.head.elements, [CAP_NEW.id]: opening(200) } };
+    expect(offered()).toBe(true);
+    m.ok(move);
+    expect(hostState(m.head, m.part("ef-1"))).toMatchObject({ status: "seated", opening: "spans" });
+  });
+
+  it("does not report a newly assigned host as supporting a part left above it", () => {
+    const m = building();
+    m.ok({ type: "place_part", partId: "ef-1", typeId: "test.fan", partType: FAN, levelId: "roof", position: { x: 10 * FT, y: 0 }, offsetMm: 700, mark: "EF-1" });
+    expect(m.refused({ type: "set_part_level", ids: ["ef-1"], levelId: "low-roof", host: { kind: "slab", elementId: CAP_NEW.id } })).toContain("would not stand on slab cap-new");
+    expect(m.part("ef-1").levelId).toBe("roof");
+    expect(m.part("ef-1").host).toBeUndefined();
   });
 
   it("refuses to leave a seated fan buried in its old cap slab, and says what to do", () => {
