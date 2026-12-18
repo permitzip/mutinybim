@@ -79,6 +79,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "footing-concrete-volume", title: "Footing concrete volume",
     builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
     topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
+  { name: "part-on-its-side", title: "A part on its side keeps its shape",
+    builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
+    topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
@@ -825,6 +828,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Precast bearing and member clashes",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
+  },
+  {
+    name: "fan-over-shaft-opening",
+    title: "Roof exhaust fans over shaft openings",
+    builds: "Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).",
+    topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
   },
   {
     name: "clashes-near-ids",

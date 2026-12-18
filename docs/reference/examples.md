@@ -1548,6 +1548,89 @@ export default defineScript({
 });
 ```
 
+## A part on its side keeps its shape
+
+Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: "on_side", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.
+
+Run it: `npm run example -- part-on-its-side`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/part-on-its-side.ts`](../../packages/bim-script/examples/part-on-its-side.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A part stood on its side keeps its own shape.
+ *
+ * A part type whose solid is an outline pushed up (an extrusion: every prism
+ * brought in from an IFC file, and many catalogue parts) can be placed on its
+ * side (`mount: "on_side"`). Its outline becomes the cross-section, lying
+ * along the part's x. The 3D view, sections, clash, mesh export and IFC
+ * export all keep that shape, never the box around it. A prism lying level in
+ * an IFC file (a sleeper, a kerb, a timber) comes in the same way.
+ *
+ * This script saves an L-shaped precast unit (a 600 mm foot and a 600 mm
+ * upstand, each 150 mm thick, 2 m long), lays it on its side, and runs two
+ * 2 in. pipes along it:
+ *
+ * - OS-1 in the L's open corner: inside the unit's box, clear of the unit. No clash.
+ * - OS-2 through the unit's foot: a hard clash.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- part-on-its-side`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { mm, in: inch } = units;
+// Far from the Showcase campus and the other examples.
+const X0 = 912_000;
+const Y0 = 640_000;
+const TYPE = "example.precast-l-unit";
+// The outline as the type stands: x is its height once laid on its side, y across it.
+const L_OUTLINE: [number, number][] = [[0, -300], [150, -300], [150, 150], [600, 150], [600, 300], [0, 300]];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "on-side-level", name: "On-side example level", elevation: mm(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "An L-shaped precast unit",
+      types: [{
+        typeId: TYPE,
+        definition: {
+          familyName: "Precast L unit", typeName: "600 x 600 x 150, 2 m", category: "generic",
+          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          geometry: [{ kind: "extrusion", profile: L_OUTLINE, z: 0, height: 2000, material: "architecture.concrete_slab" }],
+          symbol: [{ kind: "polyline", points: L_OUTLINE, closed: true }],
+          tagFields: ["mark"],
+          source: { kind: "script", key: "part-on-its-side" },
+        },
+      }],
+    });
+    // On its side it lies along x from 2 m behind its point to its point; across y from -300 to 300; up z from 0 to 600.
+    // Its foot is z 0 to 150 across the whole width; its upstand y 150 to 300 all the way up. The open corner is the rest.
+    const unit = equipment.place(ctx, { level, type: TYPE, at: { x: mm(X0), y: mm(Y0) }, mount: "on_side", mark: "L-1" });
+
+    const pipe = (mark: string, y: number, z: number) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(2), "copper"), height: mm(z),
+        system: { id: `on-side-${mark}`, kind: "domestic_cold_water", name: mark },
+        points: [{ x: mm(X0 - 1800), y: mm(Y0 + y) }, { x: mm(X0 - 200), y: mm(Y0 + y) }],
+      }).segment(1);
+    const clear = pipe("OS-1", 0, 400);
+    const through = pipe("OS-2", 100, 75);
+
+    const hard = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).filter((f) => f.elementIds.includes(unit.id));
+    ctx.report("L unit on its side", {
+      "OS-1 in the open corner": hard(clear).length,
+      "OS-2 through the foot": hard(through).length,
+    });
+    ctx.note({ publicNote: "Lay an L-shaped part on its side and check pipes against its real shape, not its box." });
+    ctx.label("A part on its side: an L-shaped precast unit, a pipe in its open corner and one through its foot");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -11472,6 +11555,66 @@ export default defineScript({
     ctx.report("The rules and their settings", checks.rules(ctx, { ids: ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"] })
       .map((r) => ({ id: r.id, severity: r.severity, parameters: r.parameters.map((p) => `${p.name} = ${String(p.value)}${p.unit ? ` ${p.unit}` : ""}`), ...(r.limits ? { limits: r.limits } : {}) })));
     ctx.label("Check precast bearing and member clashes");
+  },
+});
+```
+
+## Roof exhaust fans over shaft openings
+
+Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).
+
+Run it: `npm run example -- fan-over-shaft-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fan-over-shaft-opening.ts`](../../packages/bim-script/examples/fan-over-shaft-opening.ts).
+
+```ts
+/**
+ * Roof exhaust fans over shaft openings: two 3.6 m x 1.8 m concrete cap
+ * slabs, each with a 1.2 m square shaft opening, and a fan standing on each
+ * cap (`equipment.place` with `onSlab`) centred over its opening. The
+ * placement check reads each fan's footprint against the opening: EF-1's
+ * 1.5 m curb bears on the slab round the opening, so it stands on the cap
+ * and has no finding. EF-2 is 1.0 m square, all of it over the 1.2 m
+ * opening: a warning that it is over an opening in its host slab, never
+ * that the host is gone (that is said only when the slab is deleted).
+ *
+ * Run locally with `npm run example -- fan-over-shaft-opening`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Plan in mm, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: mm(700_000 + x), y: mm(y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two synthetic fan footprints over equal shaft openings for placement review. Actual support requires separate verification." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    // A cap at x0 (mm east), its opening centred 900 mm from its west and south edges.
+    const cap = (x0: number, mark: string) =>
+      building.floor(ctx, { level, points: rect(x0, 0, x0 + 3600, 1800), holes: [rect(x0 + 300, 300, x0 + 1500, 1500)], thickness: mm(200), mark });
+    const capA = cap(0, "SHAFT CAP 1");
+    const capB = cap(5000, "SHAFT CAP 2");
+
+    // Two curb-mounted fans, square boxes: a 1.5 m curb, and a 1.0 m one that fits inside the opening.
+    const types = [1500, 1000].map((side) => {
+      const fan = parts.part("Roof exhaust fan", { type: `Curb-mounted, ${side} mm`, category: "mechanical_equipment" });
+      fan.box({ length: mm(side), width: mm(side), height: mm(700) });
+      return { typeId: `example.exhaust-fan.${side}`, definition: fan.build() };
+    });
+    ctx.edit({ type: "save_part_types", label: "Roof exhaust fans", types });
+
+    const ef1 = equipment.place(ctx, { level, type: "example.exhaust-fan.1500", at: at(900, 900), mark: "EF-1", onSlab: capA });
+    const ef2 = equipment.place(ctx, { level, type: "example.exhaust-fan.1000", at: at(5900, 900), mark: "EF-2", onSlab: capB });
+
+    // The placement rules (floating-equipment, outside-building, buried-equipment) on the two fans.
+    const found = checks.clashes(ctx, { ids: [ef1.id, ef2.id], involving: true, types: ["placement"] });
+    ctx.report("Placement findings", found.map((f) => ({ rule: f.rule, severity: f.severity, message: f.message })));
+    // EF-1 stands on its cap: its floor is the cap's top.
+    ctx.report("EF-1 stands on", building.surfacesAt(ctx, { element: ef1.id }).floor);
+    ctx.label("Roof exhaust fans over shaft openings in their cap slabs");
   },
 });
 ```
