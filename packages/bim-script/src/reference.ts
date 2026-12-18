@@ -5922,6 +5922,7 @@ export interface GeoBoundingBoxWgs84 {
   readonly south: number; readonly west: number; readonly north: number; readonly east: number;
 }
 export interface DemElevationGrid {
+  readonly demSource?: { readonly kind: "live" | "synthetic"; readonly provider: string; readonly resolutionM: number; readonly spacingM: number; readonly surface?: "DSM" | "DTM"; readonly notice?: string };
   readonly cols: number; readonly rows: number;
   readonly boundsWgs84: GeoBoundingBoxWgs84;
   readonly elevationsM: readonly number[];

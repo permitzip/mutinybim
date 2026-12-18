@@ -4684,9 +4684,10 @@ export default defineScript({
   },
   {
     name: "rendering.importSiteDemGrid",
-    summary: "Converts a WGS84 gridded DEM elevation raster into a native `civil.grading_surface` TIN anchored to `site.location`.",
+    summary: "Import a WGS84 DEM as a Civil grading surface. A complete demSource grid keeps every point, source resolution and sample spacing. Open-Elevation stays at 7 by 7. The opt-in Copernicus GLO-30 DSM targets 30 m with 7 to 61 samples per axis. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.",
     signature: "importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }",
-    example: layout(`    const demGrid = { cols: 2, rows: 2, boundsWgs84: { south: 37.5404, west: -77.4364, north: 37.541, east: -77.4356 }, elevationsM: [0, 0.5, 0.2, 0.8] };\n    const res = rendering.importSiteDemGrid(ctx, demGrid, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, name: "Existing Ground (DEM)", role: "existing" });\n    ctx.report("DEM TIN points", res.pointCount);`, "{}"),
+    example: KIT_EXAMPLE_SOURCES["site-dem-grid"]!,
+    searchPhrases: ["site elevation grid", "live DEM", "terrain grid spacing", "import terrain", "open elevation", "sample existing ground", "DEM resolution", "ridge profile", "SRTM terrain"],
     topics: ["rendering", "site", "context", "dem", "terrain", "elevation", "tin", "grading"],
   },
   {
