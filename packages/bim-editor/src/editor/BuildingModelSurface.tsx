@@ -89,6 +89,7 @@ const ResponsibilitiesDialog = dynamic(() => import('./responsibilities/Responsi
 const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDialog').then((m) => m.ChangeOrdersDialog), { ssr: false })
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
+import { ConstructionPlaybackBar, firstPlannedDate } from './construction/ConstructionPlaybackBar'
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
@@ -200,18 +201,18 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
 import type { ViewDisplay } from './views-sheets/ViewPropertiesPanel'
 import { newViewDisplay, useViewDisplayPrefsFrom } from './views-sheets/use-view-display-prefs'
 import { useViewCameraMemoryFrom } from './views-sheets/use-view-camera-memory'
-import { CameraPlacement, cameraMemoryKey, framingSignature } from './views-sheets/view-camera-memory'
+import { CameraPlacement, cameraMemoryKey, framingSignature, startsGameWalk } from './views-sheets/view-camera-memory'
 import { FREE_3D_KEY } from '../contracts/building-model/view-camera-prefs'
 import { VIEW_TYPE_LABEL, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
 import { DocumentTabBar } from './views-sheets/DocumentTabBar'
-import { closeOpenTab, documentTabText, restoredTabSession, retainOpenTabs, sameTabList, tabStillThere, withOpenedTab } from './views-sheets/document-tabs'
+import { closeOpenTab, documentTabText, openItemKey, restoredTabSession, retainOpenTabs, sameTabList, tabStillThere, withOpenedTab } from './views-sheets/document-tabs'
 import { useSheetImagesFrom } from '@permitzip/bim-editor/editor/views-sheets/use-sheet-images'
 import { addOns, loadAddOns } from '../contracts/building-model/add-ons'
 
@@ -315,6 +316,8 @@ interface Props {
   onClosePublishedReview?: () => void
   onPublishedReviewDetails?: () => void
   publishedReviewDetailsLabel?: string
+  /** Compare the merge preview against the parent through authorized history reads. */
+  compareMergeItems?: boolean
   /** Display the connected branch in host controls. Clear it on disconnect or navigation. */
   onBranchChange?: (branch: Pick<BranchRef, 'branchId' | 'name'> | null) => void
 }
@@ -372,7 +375,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -549,6 +552,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [openedFromTreeDone, setOpenedFromTreeDone] = useState<string | null>(null)
   /** The free 3D model's phase, filter and group visibility (this tab only; saved views keep their own). Defaults to Show complete so multi-phase models open solid rather than halftoned. */
   const [freeDisplay, setFreeDisplay] = useState<DisplayContext>({ phaseFilterId: 'pf-complete' })
+  /** 4D playback: the planned day the live model shows (Manage, then Play 4D schedule); null when playback is closed. */
+  const [playback, setPlayback] = useState<{ scope: string; date: string; followPhase: boolean } | null>(null)
   // Start with the same visible geometry the first view will show, even on reconnect.
   const freeDisplayRef = useRef(freeDisplay)
   freeDisplayRef.current = freeDisplay
@@ -977,9 +982,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useEffect(() => {
     // The hub and part workspace also cover the project renderer completely.
     const is2d = showDrawing || scheduleGridOpen || open.kind === 'hub'
-    viewer?.setPaused(is2d || partPage)
     const session = sessionRef.current
     if (!session) return
+    session.setCanvasCovered(is2d || partPage)
     session.set2dDrawingActive(is2d)
     if (!is2d) {
       if (awaitingInitialViewRestore) return
@@ -1153,6 +1158,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useLayoutEffect(() => {
     if (viewer && showDrawing && shownCamera.current?.viewer === viewer) topDownPlan.current.coveredByDrawing(viewer, shownCamera.current.key)
   }, [viewer, showDrawing])
+  // Save the probes with the camera so renaming the view never changes its body.
+  const walkProfile = !showDrawing && openView?.viewType === 'three_d' ? openView.props?.walkProfile : undefined
+  useEffect(() => {
+    if (!viewer || !walkProfile) return
+    viewer.setGameWalkProfile({ eyeHeightM: walkProfile.eyeHeightMm / 1000, bands: walkProfile.bandsMm, maxStepMm: walkProfile.maxStepMm })
+    return () => viewer.setGameWalkProfile()
+  }, [viewer, walkProfile])
   // The camera follows what is open; drawings are drawn by the sheet engine instead.
   useEffect(() => {
     setPreviewCanvas(null)
@@ -1221,7 +1233,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const camera = cameraFor(view.id) ?? viewCamera3d(current, view)
         if (camera) await viewer.setCamera3d(camera)
         else await viewer.framePlanRect(view.cropMin, view.cropMax)
-        if (!cancelled && /walkthrough/i.test(view.name)) {
+        if (!cancelled && startsGameWalk(view)) {
           viewer.setGameWalk?.(true)
         }
       }
@@ -1402,7 +1414,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [model])
 
   // The live model draws by the open view's phase, phase filter and groups (or the free model's own choices).
-  const displayContext = useMemo<DisplayContext>(() => (openView ? displayContextOf(openView) : freeDisplay), [openView, freeDisplay])
+  // 4D playback narrows the live model only, on top of the view's own choices; drawings never read it.
+  const playbackScope = (key: string) => JSON.stringify([projectId, pageBranch, key])
+  // A saved view's version changes when its visibility or projection changes.
+  const scope = playbackScope(showDrawing ? 'drawing' : openItemKey(open))
+  const frame = playback?.scope === scope ? playback : null
+  useEffect(() => {
+    if (playback && !frame) setPlayback(null)
+  }, [playback, frame])
+  const displayContext = useMemo<DisplayContext>(() => {
+    const base = openView ? displayContextOf(openView) : freeDisplay
+    return frame ? { ...base, plannedDate: frame.date, followPlannedPhase: frame.followPhase } : base
+  }, [openView, freeDisplay, frame])
   useEffect(() => {
     sessionRef.current?.setDisplayContext(displayContext)
   }, [viewer, displayContext])
@@ -2699,7 +2722,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       size: routeSizeOrReason,
       system: existing ? { id: existing.id, kind } : { id: newSystemId, kind, name: routeChoices.systemName.trim() || proposedSystemName(kind, systems) },
       riseStyle: routeChoices.riseStyle,
-      fittings: routeFittings(routeChoices, pipeTypes),
+      fittings: routeFittings(routeChoices, pipeTypes, kind),
       ...(routeChoices.tapFace && routeChoices.tapFace !== 'side' ? { tapFace: routeChoices.tapFace } : {}),
       ...(insulation !== undefined ? { insulation } : {}),
       ...routeSlope(routeChoices, kind),
@@ -4033,6 +4056,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openPhases: () => openItem({ kind: 'hub', section: 'schedule' }),
       openFilters: () => setOrganizationDialog('filters'),
       openConstructionStages: () => openItem({ kind: 'hub', section: 'schedule' }),
+      openConstructionPlayback: () => {
+        const model = currentModel()
+        const live3d = !showDrawing && ((open.kind === 'model' && open.mode === '3d') || openView?.viewType === 'three_d')
+        if (!live3d) openItem({ kind: 'model', mode: '3d' })
+        const date = (model ? firstPlannedDate(model) : null) ?? new Date().toISOString().slice(0, 10)
+        setPlayback(frame ?? { scope: live3d ? scope : playbackScope('model:3d'), date, followPhase: false })
+      },
       openPricing: () => openItem({ kind: 'hub', section: 'pricing' }),
       openAddons: () => setOrganizationDialog('addons'),
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
@@ -4565,11 +4595,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   hasSelectedLayerHost={hasLayerHost}
                   disabledReason={!canEdit ? (blockedReason ?? 'Read-only view') : null}
                   onApplyMaterial={(material) => {
-                    if (!canEdit || selectedIds.length === 0) return
+                    if (!canEdit || selectedIds.length === 0 || !model) return
                     const label = `Apply material ${material.name}`
-                    const err = submitWithUndo({ type: 'set_element_values', elementIds: [...selectedIds], values: { 'material.id': material.id } }, label)
+                    // A library material is copied into the model first (a project material naming the library item),
+                    // so every client, the renderer and the energy model read the same definition.
+                    const plan = applyLibraryMaterialCommand(model.elements, material, selectedIds, { label })
+                    if (!plan) {
+                      toast.error(`${material.name} can't be used: it has no name or colour.`)
+                      return
+                    }
+                    const err = submitWithUndo(plan.command, label)
                     if (err) toast.error(err)
-                    else toast.success(`Applied ${material.name}.`)
+                    else toast.success(plan.copied ? `Applied ${material.name} (saved in this model as ${plan.materialId}).` : `Applied ${material.name}.`)
                   }}
                   onApplyLayerSet={(layerSet) => {
                     if (!canEdit || selectedIds.length === 0) return
@@ -4866,6 +4903,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             />
                 )
               }
+            </ModelFromStore>
+          )}
+          {frame && !showDrawing && (
+            <ModelFromStore store={modelStore}>
+              {(shown) => shown && <ConstructionPlaybackBar model={shown} date={frame.date} followPhase={frame.followPhase} rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
+                onDate={(date) => setPlayback({ ...frame, date })} onFollowPhase={(followPhase) => setPlayback({ ...frame, followPhase })} onClose={() => setPlayback(null)} />}
             </ModelFromStore>
           )}
           {pickingNorth && !showDrawing && (
@@ -5760,6 +5803,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     submit={(command, label) => submitWithUndo(command, label)}
                     onSelect={(ids) => void sessionRef.current?.selectGroup('box', ids, null)}
                     onClose={() => setCoordinationOpen(false)}
+                    onReviewMerge={connectedBranch && !mergeBlocked ? () => {
+                      setCoordinationOpen(false)
+                      setHistoryDialog('propose_merge')
+                    } : undefined}
                     questions={{
                       model: shown,
                       projectName,
@@ -6172,6 +6219,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             projectId={projectId}
             branchId={onBranch.branchId}
             targetName={mergeTarget.name}
+            targetId={compareMergeItems ? mergeTarget.id : undefined}
+            branchChannel={compareMergeItems && connectedBranch && !mergeBlocked ? syncChannel : null}
             blockedReason={mergeBlocked}
             requestPreview={requestMergePreview}
             requestApply={requestMergeApply}
