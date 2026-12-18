@@ -1962,10 +1962,35 @@ export default defineScript({
   },
   {
     name: "documents.titleBlockDefinition",
-    summary: "Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.",
+    summary: "Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`. A graphic panel takes `images` (a logo: a PNG/JPEG `data:` URI of at most 64,000 characters, at most 4 a panel, top-left `x`/`y` in mm from the panel's top-left, y down, and a `width` and/or `height`; the other follows the picture's shape), printed in its own colours under the panel's linework and cut to the panel (example `sheet-cover-logo`). `fonts` take only faces the host serves (`documents.titleBlockFonts`).",
     signature: "titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinitionRef",
     example: layout(`    const tb = documents.titleBlockDefinition({ orientation: "bottom", stripHeight: units.mm(55), slots: [{ kind: "graphic", texts: [{ field: "sheet_number", x: 10, y: 34, capMm: 10 }] }] });\n    documents.sheet(ctx, { number: "A-101", name: "Plan", titleBlockRow: tb });`),
-    topics: ["title block", "graphic title block", "bottom title block", "sheet border"],
+    topics: ["title block", "graphic title block", "bottom title block", "sheet border", "title block logo", "title block image", "logo in title block", "panel picture"],
+  },
+  {
+    name: "documents.placeImage",
+    summary: "Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses). Give `width` and/or `height`: one given, the other follows the picture's shape; both, it fits inside that box from its top-left (`keepAspect: false` stretches it). `uri` is a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URI of at most 200,000 characters (about 145 KB); SVG is refused (a PDF embeds PNG and JPEG only: export the logo as a PNG at about 300 dpi). The picture prints in its own colours (greyed on a black-only print) under the sheet's linework; the rest of the sheet stays black on white. Returns `{ id, widthMm, heightMm, widthPx, heightPx, dpi }` (example `sheet-cover-logo`).",
+    signature: "placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage",
+    example: KIT_EXAMPLE_SOURCES["sheet-cover-logo"]!,
+    topics: ["image", "picture", "logo", "raster", "png", "jpeg", "photo", "cover sheet", "place image", "insert image", "sheet image", "picture on a sheet", "logo on a sheet", "company logo", "firm logo", "bitmap", "data uri"],
+  },
+  {
+    name: "documents.pictureInfo",
+    summary: "A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters). Use it to size a logo before `documents.placeImage`.",
+    signature: "pictureInfo(ctx: ScriptContext, uri: string): PictureInfo",
+    example: layout(`    const info = documents.pictureInfo(ctx, "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+    ctx.report("Picture", info);`, "{ ids: [] }"),
+    topics: ["image", "picture", "logo", "pixel size", "png", "jpeg", "dpi"],
+  },
+  {
+    name: "documents.titleBlockFonts",
+    summary: "The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License). A title block prints only a face the host serves; fonts can't be uploaded, and any other `file` fails when the sheet prints.",
+    signature: "titleBlockFonts(ctx: ScriptContext): readonly TitleBlockFontFace[]",
+    example: layout(`    const fonts = documents.titleBlockFonts(ctx);
+    const jost = fonts.filter((f) => f.family === "Jost");
+    const tb = documents.titleBlockDefinition({ fonts: { display: jost[0]!, displayBold: jost[1]!, body: fonts[0]! }, slots: [{ kind: "graphic", heightMm: 30, texts: [{ text: "SAMPLE STUDIO", x: 4, y: 12, capMm: 4, font: "displayBold" }] }, { kind: "revisions" }] });
+    documents.sheet(ctx, { number: "G-001", name: "Cover", titleBlockRow: tb });`),
+    topics: ["font", "fonts", "typeface", "title block font", "custom font", "font upload", "jost", "questrial", "liberation sans"],
   },
   {
     name: "documents.sheet",
@@ -2130,10 +2155,17 @@ export default defineScript({
   },
   {
     name: "documents.place",
-    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.",
+    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id. A live diagram (schematic, one-line, riser) or schedule prints at its own size and takes no scale: a diagram given one is refused with the size it prints at. Read that size first with `documents.printedSize`.",
     signature: "place(ctx: ScriptContext, sheetId: string, viewId: string, at: SheetPoint, scale?: number, title?: ViewportTitle | { offset?: { x: Measure; y: Measure }; ruleLength?: Measure; northArrowOffset?: { x: Measure; y: Measure }; title?: ViewportTitle }): string",
     example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Mechanical" });\n    documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });`),
     topics: ["viewport", "place", "sheet", "layout", "view title", "north arrow", "no title", "sheet coordinates", "paper coordinates", "top-left", "origin"],
+  },
+  {
+    name: "documents.printedSize",
+    summary: "The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own). A live diagram (HVAC or hydronic schematic, one-line, riser) or a schedule isn't drawn to a scale: it prints at its own size and reports `scale: null`, so read this to fit it to a sheet (or to see that it won't, and narrow what it draws with hints such as `systemScope`). When the view is on a sheet, `placed.box` is its printed frame, the box `inspectSheetLayout` and Print Proof check (example `schematic-sheet-fit`).",
+    signature: "printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize",
+    example: layout(`    const view = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "AHU-1 schematic", systemScope: "AHU-1" });\n    const size = documents.printedSize(ctx, view.viewId);\n    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schematics" });\n    documents.place(ctx, sheet, view.viewId, { x: units.mm(30 + size.widthMm / 2), y: units.mm(30 + size.heightMm / 2) });\n    ctx.report("prints at", documents.printedSize(ctx, view.viewId));`, "{ all: true }"),
+    topics: ["printed size", "viewport size", "diagram size", "schematic size", "fit to sheet", "fit diagram", "not to scale", "diagram scale", "schematic scale", "viewport extents", "paper size of a view"],
   },
   {
     name: "documents.setViewportTitle",
@@ -3724,10 +3756,10 @@ export default defineScript({
   },
   {
     name: "drafting.region",
-    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`.",
-    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
+    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline.",
+    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Roof Deck", scale: 16 });\n    drafting.region(ctx, { view: detail, rect: { at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(6) }, hatch: "metal_deck", tone: "halftone" });`),
-    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck"],
+    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck", "solid fill", "black fill", "solid black", "grey fill", "shade", "poche"],
   },
   {
     name: "drafting.component",
