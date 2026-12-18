@@ -864,6 +864,11 @@ export class SyncClient implements SyncAdapter {
     return model;
   }
 
+  /** Highest revision the authority has confirmed as durable on this connection. */
+  savedThrough(): number {
+    return this.durableRevision;
+  }
+
   confirmedRevision(): number {
     return this.confirmed?.revision ?? -1;
   }

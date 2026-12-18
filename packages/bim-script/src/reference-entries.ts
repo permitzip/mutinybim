@@ -733,7 +733,7 @@ export default defineScript({
     summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
-    topics: ["edit", "command", "change the model", "any command"],
+    topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
   },
   {
     name: "ctx.label",
@@ -4530,6 +4530,19 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Verify a saved edit",
+    task: "verification",
+    summary: "Check what bim_apply_output saved using an independent read of the same model and revision.",
+    steps: [
+      "Check and preview the verify-saved-edit example on Showcase. Expect two new records, a draft note on G-025 and its Storybook entry.",
+      "After approval, use apply_with.args unchanged. Compare verification.evidence.read_revision and saved_revision. A verification_note means the save could not be verified.",
+      "Review different_values, missing or additional IDs and introduced findings. If anything differs, inspect the saved model before reporting success.",
+    ],
+    uses: ["ctx.edit", "ctx.report", "documents.sheet"],
+    topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
+    example: KIT_EXAMPLE_SOURCES["verify-saved-edit"]!,
+  },
   {
     name: "Part definition",
     task: "parts",

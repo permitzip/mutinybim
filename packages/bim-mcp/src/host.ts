@@ -100,6 +100,9 @@ export type BuiltCommand =
   /** `code` / `elementIds`: the kernel rule the refusal comes from, when there is one. */
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly elementIds?: readonly string[] };
 
+/** A single-file host can reopen its saved file independently of the editing session. */
+export type SavedFileReader = () => Promise<ModelState>;
+
 // db-shape: MCP tool arguments (which model to open), not a database row
 export type ModelArgs = {
   project_id: string;
@@ -132,7 +135,7 @@ export interface ModelAccess {
     editArgs: unknown,
     build: (model: ModelState, key: string) => BuiltCommand,
     /** Optional follow-up only after the authority confirms the save. */
-    afterSave?: (saved: Extract<AgentEditResult, { status: "saved" }>) => Promise<Record<string, unknown>>,
+    afterSave?: (saved: Extract<AgentEditResult, { status: "saved" }>, readFile?: SavedFileReader) => Promise<Record<string, unknown>>,
   ): Promise<ToolResult>;
 }
 
