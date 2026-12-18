@@ -859,6 +859,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "room-split",
+    title: "Review an open room boundary",
+    builds: "Checks two saved spaces on Showcase A-101. The wall with a door explains the split, so no question is raised.",
+    fixture: "showcase",
+    topics: ["shared room boundary", "intentional split", "open plan spaces", "space divider"],
+  },
+  {
     name: "wall-top-structure-gap",
     title: "Walls whose top stops short of the slab or roof over them",
     builds: "Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.",

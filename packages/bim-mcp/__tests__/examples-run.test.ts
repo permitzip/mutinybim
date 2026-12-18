@@ -14,6 +14,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
@@ -280,6 +281,32 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
+  }, 120_000);
+
+  it("room-split reviews a door on A-101 and an open pair through the same core tools", async () => {
+    const source = KIT_EXAMPLE_SOURCES["room-split"]!;
+    const review = async (start: ModelState) => {
+      const result = await runScriptThroughCoreTools(start, source, { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+      expect(result.ok).toBe(true);
+      expect(result.preview).toMatchObject({ status: "reported", nothing_changed: true });
+      expect(result.preview?.apply_with).toBeUndefined();
+      return result.preview?.report;
+    };
+    expect(await review(freshShowcase())).toMatchObject([{ value: { status: "checked", findings: [] } }]);
+
+    const rect = (x: number, w: number) => [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 3000 }, { x, y: 3000 }];
+    const pair = twoLevels("open-pair");
+    pair.ok({
+      type: "create_element", kind: "slab", elementId: "slab-l1-main", levelId: "L1",
+      placement: { kind: "area", outline: rect(0, 6000) }, size: { thicknessMm: 200 },
+    });
+    pair.ok({ type: "create_space", spaces: [
+      { spaceId: "sp-103", number: "103", name: "West", levelId: "L1", outline: rect(0, 3000) },
+      { spaceId: "sp-104", number: "104", name: "East", levelId: "L1", outline: rect(3000, 3000) },
+    ] });
+    expect(await review(pair.head)).toMatchObject([{ value: { status: "checked", findings: [
+      { severity: "info", subjects: ["sp-103", "sp-104"], words: expect.stringContaining("Is the split intentional?") },
+    ] } }]);
   }, 120_000);
 
   it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
