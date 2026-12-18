@@ -4407,10 +4407,10 @@ export default defineScript({
   },
   {
     name: "rendering.materials",
-    summary: "Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern or search filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set.",
+    summary: "Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern or search filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set. Filter by water to inspect ripples and placement settings (example water-features).",
     signature: "materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]",
     example: layout(`    const mats = rendering.materials(ctx, { pattern: "wood" });\n    ctx.report("Wood PBR materials", { count: mats.length, ids: mats.map((m) => m.id) });`, "{}"),
-    topics: ["rendering", "pbr", "materials", "textures", "realistic", "clearcoat", "sheen"],
+    topics: ["rendering", "pbr", "materials", "textures", "realistic", "clearcoat", "sheen", "water", "water material"],
   },
   {
     name: "rendering.material",
@@ -4431,7 +4431,7 @@ export default defineScript({
     summary: "Validates a registered material id and assigns `values[\"material.id\"]` on one or more elements.",
     signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void",
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setMaterial(ctx, w, "architecture.plaster_warm");`, "{ levels: true }"),
-    topics: ["rendering", "material", "assign", "finish", "pbr"],
+    topics: ["rendering", "material", "assign", "finish", "pbr", "water", "pool water"],
   },
   {
     name: "rendering.setLayerSet",
@@ -4653,6 +4653,20 @@ const authoredRecipes = defineRecipes([
     uses: ["ctx.edit", "ctx.report", "documents.sheet"],
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
     example: KIT_EXAMPLE_SOURCES["verify-saved-edit"]!,
+  },
+  {
+    name: "Pool, fountain or pond (water as a material)",
+    task: "realistic rendering",
+    summary: "A body of water is a basin floor with a slab of water over it whose top is the water line. A water material on that slab (civil.water_pool, civil.water_pond, civil.water_fountain, civil.water_retention) is see-through in realistic views (IOR 1.33, tinted with depth), a flat colour in shaded ones, and draws the water symbol in plan.",
+    steps: [
+      "Basin: building.floor for the basin floor with baseOffset below the level (a pool 5 ft down; tile it), and building.walls round it with base: { offset } and a height up to the deck's underside. Cut the deck with holes: [basin outline]. A pond needs no walls: a thick ground slab (the lawn) with the pond cut out of it is the bank.",
+      "Water: building.floor over the same outline with baseOffset = the water line (6 in. below a pool deck) and thickness = the depth to the floor; then rendering.setMaterial(ctx, waterSlab, \"civil.water_pool\") (validated) or pass material directly.",
+      "rendering.materials(ctx, { pattern: \"water\" }) lists the water materials; for a liquid body use supportsPlacement: false. Use ripples (still, gentle or agitated) for texture and surfaceHatch \"water\" for the plan symbol. A top finish alone leaves the supporting slab intact.",
+      "Plans: give the view a viewBottom below the basin floor to see it. Realistic: rendering.realisticView. A rectangular pool may add rendering.setMaterialPlanarReflection; not an irregular pond (the reflection covers its bounding rectangle).",
+    ],
+    uses: ["building.floor", "building.walls", "rendering.materials", "rendering.setMaterial", "rendering.realisticView", "documents.planView"],
+    topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "detention pond", "water line", "amenity deck", "refraction", "water hatch"],
+    example: KIT_EXAMPLE_SOURCES["water-features"]!,
   },
   {
     name: "Part definition",
