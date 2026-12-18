@@ -151,8 +151,9 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
 
 /**
  * A part's body inside a wall opening that nothing fills: a packaged unit's
- * wall plenum in a louver opening, a hollow sleeve in a core-drilled bore.
- * Its complete solid, projected on the wall face, must fit one open profile
+ * wall plenum in a louver opening, a hollow sleeve in a core-drilled bore,
+ * a wall cap's sleeve. Its solid within the wall's thickness (pieces wholly
+ * outside either face are left out), projected on the wall face, must fit one open profile
  * (give or take `OPENING_FIT_MM`); the opening runs through the whole wall,
  * so such a part never meets the wall's material. Half-plane tests are
  * conservative for concave profiles and never treat a window or door as an
@@ -163,7 +164,21 @@ export function partInOpening(model: ModelState, pieces: readonly Convex[], wall
   const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
   const len = Math.hypot(dx, dy);
   if (!len) return null;
-  const projection = pieces.flatMap((piece) => piece.points.map((p) => {
+  // A piece wholly beyond either face (a wall cap's hood, a register's face
+  // plate, a louver's flange) can't meet the wall's material: only what
+  // stands in the wall's thickness has to fit the opening.
+  const half = wall.thickness / 2 - OPENING_FIT_MM;
+  const across = (p: P3) => ((p.x - wall.start.x) * -dy + (p.y - wall.start.y) * dx) / len;
+  const inWall = pieces.filter((piece) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const p of piece.points) {
+      const d = across(p);
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+    }
+    return hi > -half && lo < half;
+  });
+  const projection = inWall.flatMap((piece) => piece.points.map((p) => {
     const x = p.x - wall.start.x, y = p.y - wall.start.y;
     return { x: (x * dx + y * dy) / len, y: p.z };
   }));

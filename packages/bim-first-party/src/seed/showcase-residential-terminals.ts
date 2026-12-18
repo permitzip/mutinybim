@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { AIR_DEVICE_SCHEDULE } from "@permitzip/bim-pack-mechanical";
-import { builtinPartType, planAutoTags, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, builtinPartType, planAutoTags, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -103,16 +103,29 @@ function erv(): PartTypeDefinition {
  * hidden in every other view.
  */
 export function showcaseResidentialTerminals(model: ModelState): readonly Command[] {
+  // Partitions stop at the 8'-0" ceiling; the ducts run over them at 9'-4".
   const wall = (elementId: string, from: [number, number], to: [number, number], thicknessIn: number, external: boolean): Command => ({
     type: "create_element",
     elementId,
     kind: "wall",
     levelId: "L1",
     placement: { kind: "line", start: at(...from), end: at(...to) },
-    size: { heightMm: Math.round(10 * FT), thicknessMm: Math.round(thicknessIn * IN) },
+    size: { heightMm: Math.round((external ? 10 : 8) * FT), thicknessMm: Math.round(thicknessIn * IN) },
     ...(external ? { values: { "architecture.is_external": true } } : {}),
   });
   const T = RESIDENTIAL_TERMINALS;
+  const opening = (elementId: string, hostId: string, alongFt: number, widthIn: number, heightIn: number, centreMm: number, round: boolean): Command => ({
+    type: "create_hosted",
+    elementId,
+    kind: "opening",
+    openingType: "opening",
+    mark: elementId.replace("m403-", "").toUpperCase(),
+    hostId,
+    s: Math.round(alongFt * FT * 10) / 10,
+    side: 1,
+    size: { widthMm: widthIn * IN, heightMm: heightIn * IN },
+    values: { [OPENING_SILL_KEY]: Math.round((centreMm - (heightIn * IN) / 2) * 10) / 10, ...(round ? { [OPENING_SHAPE_KEY]: "round" } : {}) },
+  });
   const typeOf = (type: string) => (type.startsWith("builtin:") && !model.elements[type] ? { partType: builtin(type) } : {});
   const onCeiling = (t: (typeof T)[keyof typeof T], x: number, y: number): Command =>
     ({ type: "place_part", partId: t.id, typeId: t.type, ...typeOf(t.type), levelId: "L1", position: at(x, y), offsetMm: CEILING_MM, mark: t.mark, values: { ...t.values } });
@@ -150,12 +163,18 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
     wall("m403-wall-bedroom", [18, 0], [18, 24], 4.5, false),
     wall("m403-wall-bath", [18, 10], [32, 10], 4.5, false),
     wall("m403-wall-laundry", [25, 0], [25, 10], 4.5, false),
+    // The openings the caps' and hood's sleeves and the register's boot pass through, each centred on its collar:
+    // the walls are then penetrations, not hard clashes. A cap's collar is half its hood size above its height.
+    opening("m403-wo-1", RESIDENTIAL_TERMINALS_FACADE, 12, 6.5, 6.5, DUCT_HEIGHT_MM, true),
+    opening("m403-wo-2", RESIDENTIAL_TERMINALS_FACADE, 31, 6.5, 6.5, DUCT_HEIGHT_MM, true),
+    opening("m403-wo-3", RESIDENTIAL_TERMINALS_FACADE, 27, 4.5, 4.5, 2 * FT + 3.5 * IN, true),
+    opening("m403-wo-4", "m403-wall-bedroom", 20, 10.5, 6.5, 7 * FT + 3.75 * IN, false),
     { type: "place_part", partId: RESIDENTIAL_TERMINALS_ERV, typeId: ERV_TYPE, levelId: "L1", position: at(28.5, 6), offsetMm: DUCT_HEIGHT_MM - 152.4, mark: "ERV-1" },
     // The facade: intake hood and exhaust cap 19 ft apart, and the dryer's cap; side -1 is the wall's outside face.
     onWall(T.hood, RESIDENTIAL_TERMINALS_FACADE, 12, DUCT_HEIGHT_MM - 127),
     onWall(T.cap, RESIDENTIAL_TERMINALS_FACADE, 31, DUCT_HEIGHT_MM - 114.3),
     onWall(T.dryer, RESIDENTIAL_TERMINALS_FACADE, 27, 2 * FT),
-    onCeiling(T.bath, 21.5, 3),
+    onCeiling(T.bath, 21.5, 8.5),
     onCeiling(T.bedroom, 27, 14),
     onCeiling(T.living1, 8, 8),
     onCeiling(T.living2, 8, 16),
@@ -184,7 +203,7 @@ export function showcaseResidentialTerminals(model: ModelState): readonly Comman
 export function showcaseResidentialTerminalsSheet(model: ModelState): readonly Command[] {
   const groupId = RESIDENTIAL_TERMINALS_GROUP;
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "wall") && /^m403-/.test(el.id))
+    .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "wall" || el.kind === "opening") && /^m403-/.test(el.id))
     .map((el) => el.id);
   return [
     { type: "create_group", groupId, name: "M-403 Residential air terminals", description: "An apartment's diffusers, register, return filter grille, wall caps and intake hood from the built-in library; shown only on M-403.", defaultVisibility: "hide" },
@@ -225,7 +244,7 @@ export function showcaseResidentialTerminalsSheet(model: ModelState): readonly C
       paragraphs: [
         { runs: [{ text: "SHOWCASE: RESIDENTIAL AIR TERMINALS, WALL CAPS AND INTAKE HOOD", bold: true }] },
         { runs: [{ text: "Built-in library types: 10x10 (6\") and 12x12 (8\") ceiling diffusers, a 10x6 sidewall register on a boot, a 20x20 return filter grille (12\" neck), a hooded 6\" wall cap with a gravity backdraft damper and bird screen, a 4\" dryer wall cap with a damper and no screen, and a screened 6\" intake hood. Each has a duct neck carrying its airflow (CFM), a room, a plan symbol and mark / airflow tags." }] },
-        { runs: [{ text: "The caps and hood sit on the facade's outside face; their sleeves run back through the wall to the duct collar. The hood is the source of the ERV's outdoor air duct, so the duct carries the ERV's 100 CFM. The ERV is linked as serving the bath grille, the bedroom diffuser, the cap and the hood." }] },
+        { runs: [{ text: "The caps and hood sit on the facade's outside face; their sleeves run back through openings cut for them (WO-1 to WO-3) to the duct collar, so the clash check finds no hard clash with the wall. The hood is the source of the ERV's outdoor air duct, so the duct carries the ERV's 100 CFM. The ERV is linked as serving the bath grille, the bedroom diffuser, the cap and the hood." }] },
         { runs: [{ text: "Script: equipment.place(ctx, { type: \"builtin:wall-cap-6@1\", onWall: { wall, along, side: -1 }, values: { airflow: 100 } }). A part drawn with parts.part takes airflow and room after part.terminalParams(). The residential-air-terminals example builds this. Airflows are starting values: check rates, separations and the dryer termination against the code that applies." }] },
       ],
     },

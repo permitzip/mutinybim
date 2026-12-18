@@ -7,6 +7,7 @@
  * outside face), ducted to an ERV that one service link says serves them.
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { buildSheetSceneFor, sceneToSvg, validateModel, type BimElement, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
 import {
   RESIDENTIAL_TERMINALS,
@@ -56,6 +57,14 @@ describe("Showcase M-403: residential air terminals, wall caps and intake hood",
     expect(link).toMatchObject({ kind: "service_link", source: { elementId: RESIDENTIAL_TERMINALS_ERV } });
     expect(get<PartInstance>(RESIDENTIAL_TERMINALS.cap.id).served).toEqual({ inlet: RESIDENTIAL_TERMINALS_LINK });
     expect(get<PartInstance>(RESIDENTIAL_TERMINALS.hood.id).served).toEqual({ outlet: RESIDENTIAL_TERMINALS_LINK });
+  });
+
+  it("each cap, hood and the register passes its wall through the opening cut for it: no hard clash", () => {
+    const engine = new LintEngine();
+    engine.build(m);
+    const found = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.elementIds.some((id) => id.startsWith("m403-")));
+    expect(found.filter((f) => f.rule === "clash-hard").map((f) => f.message)).toEqual([]);
+    for (const id of ["m403-wo-1", "m403-wo-2", "m403-wo-3", "m403-wo-4"]) expect(m.elements[id]).toMatchObject({ kind: "opening" });
   });
 
   it("adds no error to the model", () => {

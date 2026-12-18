@@ -982,6 +982,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The ERV serves the grille, the diffuser, the cap's collar and the hood's collar.
     const link = r.model.elements["erv-1-serves"];
     expect(field<{ connector: string }[]>(link, "members")?.map((m) => m.connector)).toEqual(["neck", "neck", "inlet", "outlet"]);
+    // Each cap, hood and register passes its wall through the opening cut for it, and the ducts clear the partitions and each other.
+    expect(ofKind(r.model, "opening")).toHaveLength(4);
+    expect(r.report?.find((x) => x.label === "clashes")?.value).toEqual([]);
   }, 120_000);
 
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {

@@ -786,7 +786,9 @@ Topics: air terminal, terminal parameters, airflow parameter, room, cfm, grille,
  * `airflow` (CFM), a `room`, a plan symbol and mark / airflow tags. Wall
  * terminals mount on a wall face: a cap or hood on the outside face of the
  * facade (`onWall: { wall, side }`), its sleeve back through the wall to the
- * duct collar inside.
+ * duct collar inside. Cut the wall opening its sleeve (or a register's boot)
+ * passes through with `building.wallOpening`: the clash check then leaves the
+ * wall alone, and without it each is a hard clash with its wall.
  *
  * The bath grille is drawn here with `parts.part`. `grille.terminalParams()`
  * gives it the same `airflow` and `room` the built-in terminals have, so
@@ -804,7 +806,7 @@ Topics: air terminal, terminal parameters, airflow parameter, room, cfm, grille,
  *
  * Run it: `npm run example -- residential-air-terminals`.
  */
-import { building, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -816,18 +818,19 @@ const DUCT_HEIGHT_MM = 2845;
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in residential terminals." },
-  reads: { levels: true, kinds: ["wall", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // 1. The apartment: a 6 in. facade along the south, 32 ft x 24 ft, with the bath and laundry on the facade.
-    const wall = (from: [number, number], to: [number, number], thickness = 4.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: ft(10) });
-    const facade = wall([0, 0], [32, 0], 6);
-    wall([32, 0], [32, 24], 6);
-    wall([32, 24], [0, 24], 6);
-    wall([0, 24], [0, 0], 6);
+    // Partitions stop at the 8'-0" ceiling; the ducts run over them at 9'-4".
+    const wall = (from: [number, number], to: [number, number], thickness = 4.5, height = 8) =>
+      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: ft(height) });
+    const facade = wall([0, 0], [32, 0], 6, 10);
+    wall([32, 0], [32, 24], 6, 10);
+    wall([32, 24], [0, 24], 6, 10);
+    wall([0, 24], [0, 0], 6, 10);
     const bedroomWall = wall([18, 0], [18, 24]);
     wall([18, 10], [32, 10]);
     wall([25, 0], [25, 10]);
@@ -864,12 +867,21 @@ export default defineScript({
 
     // 5. Room terminals, with their design airflow and room.
     const ceiling = ft(8);
-    const bath = equipment.place(ctx, { level, type: "example.bath-exhaust-grille-8x8", at: at(21.5, 3), height: ceiling, mark: "EG-1", values: { airflow: 50, room: "Bath" } });
+    const bath = equipment.place(ctx, { level, type: "example.bath-exhaust-grille-8x8", at: at(21.5, 8.5), height: ceiling, mark: "EG-1", values: { airflow: 50, room: "Bath" } });
     const bedroom = equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(27, 14), height: ceiling, mark: "SD-3", values: { airflow: 50, room: "Bedroom" } });
     const living = [8, 16].map((y, i) =>
       equipment.place(ctx, { level, type: "builtin:supply-diffuser-12@1", at: at(8, y), height: ceiling, mark: `SD-${i + 1}`, values: { airflow: 150, room: "Living" } }),
     );
     const register = equipment.place(ctx, { level, type: "builtin:sidewall-register-10x6@1", onWall: { wall: bedroomWall, along: ft(20), side: -1 }, height: ft(7), mark: "SR-1", values: { airflow: 75, room: "Bedroom" } });
+
+    // The wall openings their sleeves and boot pass through, each centred on its collar, a little bigger than the sleeve.
+    // A cap's or hood's collar is half its hood size above its height; the register's boot is 3 3/4" above its height.
+    // With them the walls are penetrations to sleeve and seal, not hard clashes. `sill` is above the wall's base.
+    const capCentre = DUCT_HEIGHT_MM;
+    building.wallOpening(ctx, { wall: facade, along: ft(12), diameter: inch(6.5), sill: units.mm(capCentre - 3.25 * 25.4), mark: "WO-1" });
+    building.wallOpening(ctx, { wall: facade, along: ft(31), diameter: inch(6.5), sill: units.mm(capCentre - 3.25 * 25.4), mark: "WO-2" });
+    building.wallOpening(ctx, { wall: facade, along: ft(27), diameter: inch(4.5), sill: units.mm(2 * 304.8 + 3.5 * 25.4 - 2.25 * 25.4), mark: "WO-3" });
+    building.wallOpening(ctx, { wall: bedroomWall, along: ft(20), width: inch(10.5), height: inch(6.5), sill: units.mm(7 * 304.8 + 3.75 * 25.4 - 3.25 * 25.4), mark: "WO-4" });
     const ret = equipment.place(ctx, { level, type: "builtin:return-filter-grille-20@1", at: at(15, 20), height: ceiling, mark: "RG-1", values: { airflow: 450, room: "Hall" } });
 
     // 6. Ducts: outdoor air from the hood and exhaust out to the cap, straight off their collars; bath exhaust in; supply out to the bedroom.
@@ -887,6 +899,10 @@ export default defineScript({
     // 7. The ERV serves the grille, the diffuser, the cap and the hood. The cap and hood are linked through their duct collar, not their opening to outdoors.
     const link = mechanical.linkSystems(ctx, { id: "erv-1-serves", sourceId: ervPart, members: [bath, bedroom, cap, hood], description: "ERV-1 balanced ventilation" });
 
+    // No hard clash: the caps, hood and register pass their walls through the openings, and the ducts run over the partitions.
+    const ducts = ctx.model.ofKind("run_segment").filter((seg) => /^(oa-hood|ea-cap|ea-bath|sa-bed)-/.test(seg.id)).map((seg) => seg.id);
+    const clashes = checks.clashes(ctx, { ids: [hood.id, cap.id, dryer.id, register.id, bath.id, bedroom.id, ...ducts], involving: true, onlyRules: ["clash-hard", "penetration"] });
+    ctx.report("clashes", clashes.map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message })));
     ctx.report("terminals", {
       placed: [hood, cap, dryer, bath, bedroom, ...living, register, ret].length,
       linked: link.members,

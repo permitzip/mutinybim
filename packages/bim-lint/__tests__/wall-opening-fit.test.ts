@@ -50,12 +50,22 @@ interface Plenum {
   readonly id: string;
   /** Width along the wall, depth across it, height; mm. */
   readonly size: readonly [number, number, number];
+  /** A wall cap's hood outside the wall: width, height (mm) and how far into the wall its back stands (mm, 0 = on the face). */
+  readonly hood?: { readonly width: number; readonly height: number; readonly into: number };
 }
 
-const plenumType = (size: Plenum["size"]): PartTypeDefinition => ({
+/** The plenum's centre is 1 in. outside the wall line, so the outside face (4 in.) is 3 in. out from it. */
+const FACE_FROM_CENTRE = 3 * IN;
+
+const plenumType = (size: Plenum["size"], hood?: Plenum["hood"]): PartTypeDefinition => ({
   familyName: "Packaged unit wall plenum", typeName: `${Math.round(size[0] / IN)}x${Math.round(size[2] / IN)}`, category: "generic",
   typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"],
-  geometry: [{ kind: "box", center: [0, 0, 0], size: [size[0], size[1], size[2]] }], symbol: [{ kind: "rect", center: [0, 0], size: [size[0], size[1]] }],
+  geometry: [
+    { kind: "box", center: [0, 0, 0], size: [size[0], size[1], size[2]] },
+    // A 4 in. deep hood standing out from the wall's outside face.
+    ...(hood ? [{ kind: "box" as const, center: [0, FACE_FROM_CENTRE - hood.into + 2 * IN, 0] as [number, number, number], size: [hood.width, 4 * IN, hood.height] as [number, number, number] }] : []),
+  ],
+  symbol: [{ kind: "rect", center: [0, 0], size: [size[0], size[1]] }],
   source: { kind: "builtin", libraryVersion: "test" },
 });
 
@@ -84,7 +94,7 @@ function unit(ducts: readonly Duct[], openings = true, opts: { readonly turnDeg?
         points: d.reversed ? [...ends].reverse() : ends });
     }
     for (const [i, p] of (opts.plenums ?? []).entries()) {
-      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size), levelId: "lvl-2", position: on(p.along ?? LOUVER_AT, 1 * IN), rotationDeg: opts.turnDeg ?? 0, offsetMm: CENTRE, mark: `PL-${i + 1}` });
+      m.ok({ type: "place_part", partId: p.id, typeId: `plenum-${i}`, partType: plenumType(p.size, p.hood), levelId: "lvl-2", position: on(p.along ?? LOUVER_AT, 1 * IN), rotationDeg: opts.turnDeg ?? 0, offsetMm: CENTRE, mark: `PL-${i + 1}` });
     }
     return m.head;
   });
@@ -194,6 +204,19 @@ describe("a run through a wall opening made for it", () => {
       const solid = findings(unit([], false, { turnDeg, plenums: [{ id: "plenum", size: [12 * IN, 10 * IN, 8 * IN] }] }), "plenum");
       expect(solid.filter((f) => f.rule === "clash-hard" && f.elementIds.includes("w"))).toHaveLength(1);
     }
+  });
+
+  it("a wall cap's sleeve in its opening is not a clash; its hood outside the wall face is not measured against the opening", () => {
+    // A 12 x 8 in. sleeve through the 13 x 9 in. louver opening, under an 18 x 14 in. hood on the outside face.
+    for (const turnDeg of [0, 0.41]) {
+      const capped = findings(unit([], true, { turnDeg, plenums: [{ id: "plenum", size: [12 * IN, 10 * IN, 8 * IN], hood: { width: 18 * IN, height: 14 * IN, into: 0 } }] }), "plenum");
+      expect(capped.filter((f) => f.elementIds.includes("w"))).toEqual([]);
+    }
+    // Control: a hood whose back stands 1 in. into the wall must fit the opening too, and doesn't.
+    const sunk = findings(unit([], true, { plenums: [{ id: "plenum", size: [12 * IN, 10 * IN, 8 * IN], hood: { width: 18 * IN, height: 14 * IN, into: 1 * IN } }] }), "plenum");
+    const hard = sunk.filter((f) => f.rule === "clash-hard" && f.elementIds.includes("w"));
+    expect(hard).toHaveLength(1);
+    expect(hard[0]!.message).toMatch(/opening L-1 is too small for it/);
   });
 
   it("a wall plenum bigger than its louver opening is still a hard clash, and says the opening is too small", () => {
