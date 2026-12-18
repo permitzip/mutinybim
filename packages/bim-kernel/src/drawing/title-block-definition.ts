@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Vec2 } from "../types";
-import { TITLE_BLOCK_IMAGE_MAX_URI_CHARS, TITLE_BLOCK_PANEL_IMAGES_MAX, readInlinePicture } from "./inline-picture";
+import { TITLE_BLOCK_IMAGE_MAX_URI_CHARS, TITLE_BLOCK_SLOT_IMAGES_MAX, readInlinePicture } from "./inline-picture";
 
 /**
  * A title block as a library row (`title_block`, round 15): the paper, the
@@ -215,7 +215,7 @@ export const titleBlockSlotSchema = z.discriminatedUnion("kind", [
       polygons: z.array(titleBlockGraphicPolygonSchema).max(100).optional(),
       texts: z.array(titleBlockGraphicTextSchema).max(200).optional(),
       /** Pictures (PNG or JPEG kept in the model), drawn under the slot's linework. */
-      images: z.array(titleBlockGraphicImageSchema).max(TITLE_BLOCK_PANEL_IMAGES_MAX).optional(),
+      images: z.array(titleBlockGraphicImageSchema).max(TITLE_BLOCK_SLOT_IMAGES_MAX).optional(),
     })
     .strict(),
 ]);
@@ -351,7 +351,7 @@ export function titleBlockDrawingArea(def: TitleBlockDefinition): { readonly min
   return { min: { x: def.marginsMm.left, y: def.marginsMm.top }, max: { x: strip.left, y: strip.bottom } };
 }
 
-/** Whether a title block keeps pictures in the model (a graphic panel's `images`, gated behind `SHEET_INLINE_IMAGES_FEATURE`). */
+/** Whether a title block keeps pictures in the model (a graphic slot's `images`, gated behind `SHEET_INLINE_IMAGES_FEATURE`). */
 export function titleBlockNeedsInlineImages(def: TitleBlockDefinition | undefined | null): boolean {
   return !!def && def.slots.some((slot) => slot.kind === "graphic" && (slot.images?.length ?? 0) > 0);
 }

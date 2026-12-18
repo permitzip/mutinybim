@@ -119,10 +119,17 @@ describe("documents.placeImage", () => {
     await expect(run(base(), (ctx) => void documents.placeImage(ctx, "G-001", { uri: LOGO, at: { x: mm(10), y: mm(10) } }))).rejects.toThrow(/give the printed width or height/);
     await expect(run(base(), (ctx) => void documents.placeImage(ctx, "G-001", { uri: LOGO, at: { x: mm(10), y: mm(10) }, width: mm(40) }), [])).rejects.toThrow(/Pictures kept in the model .* can't be saved yet/);
   });
+
+  it("says a picture is too small in the model's own units", async () => {
+    const tiny = (ctx: Parameters<typeof documents.placeImage>[0]) => void documents.placeImage(ctx, "G-001", { uri: LOGO, at: { x: mm(10), y: mm(10) }, width: mm(0.5) });
+    await expect(run(base(), tiny)).rejects.toThrow('documents.placeImage: the width must be at least 0.039"; it is 0.02".');
+    const metric: ModelState = { ...base(), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" } };
+    await expect(run(metric, tiny)).rejects.toThrow("documents.placeImage: the width must be at least 1 mm; it is 0.5 mm.");
+  });
 });
 
-describe("title block graphic panel images", () => {
-  it("sizes each picture from the kit and prints it in the panel", async () => {
+describe("title block graphic slot images", () => {
+  it("sizes each picture from the kit and prints it in the slot", async () => {
     const def = documents.titleBlockDefinition({
       paperName: "ANSI B",
       paper: { width: units.in(17), height: units.in(11) },

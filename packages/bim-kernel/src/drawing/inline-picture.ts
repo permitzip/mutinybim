@@ -1,6 +1,6 @@
 /**
  * Pictures a sheet carries inside the model: a logo on a cover sheet, a
- * picture in a title block panel. They are `data:` URIs (base64 PNG or JPEG),
+ * picture in a title block graphic slot. They are `data:` URIs (base64 PNG or JPEG),
  * so a script, the isolated runner and every peer read the same bytes and a
  * print needs no workspace file and no network. A PDF embeds PNG and JPEG as
  * they are, so those are the only formats; an SVG would need a sanitiser and a
@@ -12,17 +12,17 @@
  * figure points at by its file id instead.
  */
 
-/** Peers that store and draw pictures kept in the model (`data:` URIs on sheet figures and title block graphic panels). */
+/** Peers that store and draw pictures kept in the model (`data:` URIs on sheet figures and title block graphic slots). */
 export const SHEET_INLINE_IMAGES_FEATURE = "documents:sheet_inline_images";
 
 /** Max length of a picture's `data:` URI on a sheet figure (about 145 KB of PNG or JPEG bytes). */
 export const SHEET_IMAGE_MAX_URI_CHARS = 200_000;
 
-/** Max length of a picture's `data:` URI in a title block graphic panel (about 47 KB): the title block is copied onto every sheet that uses it. */
+/** Max length of a picture's `data:` URI in a title block graphic slot (about 47 KB): the title block is copied onto every sheet that uses it. */
 export const TITLE_BLOCK_IMAGE_MAX_URI_CHARS = 64_000;
 
-/** Pictures one title block graphic panel holds. */
-export const TITLE_BLOCK_PANEL_IMAGES_MAX = 4;
+/** Pictures one title block graphic slot holds. */
+export const TITLE_BLOCK_SLOT_IMAGES_MAX = 4;
 
 export type InlinePictureMime = "image/png" | "image/jpeg";
 

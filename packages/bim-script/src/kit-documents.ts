@@ -80,6 +80,7 @@ import {
   oneLineCropCommand,
   organizationOf,
   paperLengthText,
+  fineLengthText,
   pickAt,
   planAutoTags,
   planAutoTopDescription,
@@ -116,6 +117,7 @@ import {
   titleBlockRowSchema,
   unifiedStorybook,
   unitSystemOf,
+  type UnitSystem,
   recordValidityOf,
   viewCamera3d,
   viewCropBox3d,
@@ -1126,10 +1128,11 @@ function pictureFrameMm(
   height: number | undefined,
   keepAspect: boolean,
   what: string,
+  units?: UnitSystem,
 ): { readonly width: number; readonly height: number } {
   const round = (v: number) => Math.round(v * 100) / 100;
   for (const [v, name] of [[width, "width"], [height, "height"]] as const) {
-    if (v !== undefined && !(v >= 1)) throw new ScriptRunError(`${what}: the ${name} must be at least 1 mm; it is ${v} mm.`);
+    if (v !== undefined && !(v >= 1)) throw new ScriptRunError(`${what}: the ${name} must be at least ${fineLengthText(1, units)}; it is ${Number.isFinite(v) ? fineLengthText(v, units) : String(v)}.`);
   }
   const aspect = picture.heightPx / picture.widthPx;
   if (width === undefined && height === undefined) throw new ScriptRunError(`${what}: give the printed width or height (e.g. width: units.mm(40)); the other follows the picture's shape.`);
@@ -3355,6 +3358,7 @@ export const documents = {
       spec.height !== undefined ? mm(spec.height, "Picture height") : undefined,
       spec.keepAspect ?? true,
       "documents.placeImage",
+      onWorking(ctx, "documents.placeImage", (model) => unitSystemOf(model)),
     );
     const at = { x: mm(spec.at.x, "Picture x"), y: mm(spec.at.y, "Picture y") };
     const name = (spec.name ?? "Picture").trim().slice(0, 200) || "Picture";

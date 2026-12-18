@@ -531,7 +531,7 @@ export interface DrawnTitleBlock {
   readonly slots: ReadonlyArray<DrawnTitleBlockSlotFrame>;
   /** Values wrapped or shrunk to fit their slot, or that do not fit even at the minimum (`title-block-fit.ts`). */
   readonly fits: readonly TitleBlockFitRecord[];
-  /** Graphic panels' pictures on paper, each cut to its slot (they print under the linework). */
+  /** Graphic slots' pictures on paper, each cut to its slot (they print under the linework). */
   readonly images: readonly SheetImage[];
 }
 
@@ -806,7 +806,7 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
   return { primitives: prims, fonts: titleBlockSceneFonts(def), ...(codeSlot ? { codeSlot } : {}), slots: frames, fits, images };
 }
 
-/** A graphic panel's pictures on paper: placed from the slot's top-left, cut to the slot so one drawn too big never covers the next slot. */
+/** A graphic slot's pictures on paper: placed from the slot's top-left, cut to the slot so one drawn too big never covers the next slot. */
 function graphicSlotImages(out: SheetImage[], slot: TitleBlockGraphicSlot, slotIndex: number, frame: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }): void {
   (slot.images ?? []).forEach((image, k) => {
     const at = { x: frame.left + image.x, y: frame.top + image.y };
