@@ -813,7 +813,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const [west, east] = report?.[0]?.value as string[];
     const near = report?.[1]?.value as { rule: string; elements: string[] }[];
     expect(near).toHaveLength(1);
-    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
+    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]), message: expect.stringContaining("nominal pipe diameter") });
     expect(near[0]?.elements).not.toContain(east);
     expect(report?.slice(2)).toEqual([
       { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 }, ids: { match: "near", given: 2 } }) },

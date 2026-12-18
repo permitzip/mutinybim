@@ -64,6 +64,7 @@ describe("Showcase M-210: pipe square to a turned unit", () => {
     const scene = buildSheetSceneFor(m, CONNECTOR_FRAME_SHEET, { projectName: "Showcase" });
     const svg = sceneToSvg(scene);
     expect(svg).toContain("PIPE SQUARE TO A TURNED UNIT");
+    expect(svg).toMatch(/nominal\s+pipe\s+diameter/);
     expect(svg.length).toBeGreaterThan(2000);
   });
 });
