@@ -940,6 +940,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
+    name: "timber-post-and-beam-stages",
+    title: "Staged timber frame: posts on posts and posts on beams",
+    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
+    topics: ["timber", "wood frame", "timber frame", "post and beam", "post on beam", "post standing on a beam", "column on beam", "transfer beam", "what a post stands on", "no footing below", "unsupported column", "upper floor post", "two-storey", "construction stages", "4D", "schedule.addStage", "load path", "struct.column_on_beam", "struct.footing_unsupported", "struct.bearing_length", "structure", "S-507"],
+  },
+  {
     name: "fan-over-shaft-opening",
     title: "Roof exhaust fans over shaft openings",
     builds: "Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).",

@@ -114,14 +114,16 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(2);
   });
 
-  it("lands all 72 campus beams, two S-503 tie beams and four S-601 envelopes on their original axes", () => {
+  it("lands all 72 campus beams, two S-503 tie beams, four S-601 envelopes and four S-507 timber beams on their original axes", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
     // S-501's seven, S-202's four and S-603's two precast members go out as their real outline, a mesh, and come back linked: #1217.
     // S-503's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
     const level = beams(model).filter((b) => b.classId !== "struct.beam_precast");
     const bay = level.filter((b) => b.id.startsWith("pc-"));
     expect(bay.map((b) => b.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
-    expect(level).toHaveLength(78);
+    // S-507's timber frame: a plain rectangular beam along each side (#1513).
+    expect(level.map((b) => b.id).filter((id) => id.startsWith("s507-")).sort()).toEqual(["s507-beam-1", "s507-beam-2", "s507-beam-3", "s507-beam-4"]);
+    expect(level).toHaveLength(82);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");

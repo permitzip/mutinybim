@@ -211,7 +211,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Field providers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 5 |
+| Lint rules | 6 |
 | Materials | 6 |
 | Measure rules | 5 |
 | Network adapters | 1 |

@@ -433,6 +433,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "component").map((c) => field<string>(c, "classId")).sort()).toEqual(["struct.footing", "struct.footing", "struct.footing_pad"]);
   }, 120_000);
 
+  it.each([false, true])("timber-post-and-beam-stages counts four upper posts on posts and one on a beam (on the Showcase: %s)", async (onShowcase) => {
+    const result = onShowcase
+      ? await runExample(KIT_EXAMPLE_SOURCES["timber-post-and-beam-stages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() })
+      : await run("timber-post-and-beam-stages");
+    expect(result.report).toEqual([
+      // The Showcase holds more kinds than the script reads, and the kit says so.
+      ...(onShowcase ? [{ label: "Clash check scope", value: expect.stringContaining("omitted elements") }] : []),
+      {
+        label: "What each upper post stands on",
+        value: {
+          stages: [{ stage: "Timber footings", members: 4 }, { stage: "Timber ground posts", members: 4 }, { stage: "Timber floor beams", members: 4 }, { stage: "Timber upper posts", members: 5 }],
+          posts: [...["U-1", "U-2", "U-3", "U-4"].map((post) => ({ post, standsOn: "a post" })), { post: "U-5", standsOn: "beam B-S" }],
+          onPosts: 4,
+          onBeams: 1,
+          onNothing: 0,
+          findings: ["warning: U-5 stands on B-S, but the load path does not yet carry its load into that beam"],
+        },
+      },
+      // Four beams, two ends each, half a 105 mm post: short by the precast rule the example warns about.
+      { label: "Beam seats, by a precast concrete rule (not timber)", value: { findings: 8, messages: expect.arrayContaining([expect.stringContaining('B-S bears 2.063" on P-1')]) } },
+    ]);
+  }, 180_000);
+
   it("footing-concrete-volume runs on the Showcase, beside S-505's own footing takeoff", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["footing-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report).toEqual([{
