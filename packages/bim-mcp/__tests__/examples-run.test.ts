@@ -148,6 +148,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
+    const { model } = await run("hosted-finish");
+    const source = KIT_EXAMPLE_SOURCES["hosted-finish"] ?? "";
+    const review = await runScriptThroughCoreTools(model, source, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { prepare: false },
+    });
+    const report = review.preview?.report as { value: { status: string; receipt: { digest: string } } }[];
+    expect(report[0]?.value.status).toBe("reviewed");
+    const confirmed = await runScriptThroughCoreTools(model, source, {
+      repoRoot: REPO_ROOT, apply: true, values: { prepare: false, confirm: report[0]!.value.receipt.digest },
+    });
+    expect(confirmed.ok).toBe(true);
+    const { scene, frame } = buildViewScene(confirmed.model, "o38-cut");
+    const cuts = scene.primitives.flatMap((p) => p.kind === "line" && p.a.y === p.b.y ? [[
+      Math.round((p.b.x - p.a.x) * frame.scale), Math.round(frame.modelCenter.y + (frame.center.y - p.a.y) * frame.scale),
+    ]] : []);
+    expect(cuts).toContainEqual([3000, 38800]);
+    expect(cuts).toContainEqual([10000, 39750]);
+  }, 120_000);
+
   it("insulation-fit measures the same Showcase gap against two expectations without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["insulation-fit"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

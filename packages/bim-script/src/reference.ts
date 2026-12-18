@@ -1557,6 +1557,24 @@ export function searchReference(query: string, requestedLimit?: number): readonl
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
 const KIT_PRELUDE = `export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
+export interface HostedFinishSpec {
+  readonly expectedRevision: number; readonly id: string; readonly spaceId: string; readonly overheadSlabId: string;
+  readonly typeId: string; readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly height: Measure; readonly minimumHeightAboveDatum: Measure; readonly minimumGapBelowSlab: Measure;
+  readonly assumption: "finish_only_support_not_designed"; readonly confirm?: string;
+}
+export interface HostedFinishReceipt {
+  readonly format: "mutiny.hosted-finish-review/v1"; readonly modelId: string; readonly revision: number;
+  readonly ceilingId: string; readonly spaceId: string; readonly levelId: string; readonly overheadSlabId: string;
+  readonly upperLevelId: string; readonly typeId: string; readonly outlineMm: readonly { x: number; y: number }[];
+  readonly planArea: Measure; readonly height: Measure; readonly undersideElevation: Measure; readonly gapToUnderside: Measure;
+  readonly minimumHeightAboveDatum: Measure; readonly minimumGapBelowSlab: Measure;
+  readonly assumption: "finish_only_support_not_designed"; readonly digest: string;
+}
+export type HostedFinishResult =
+  | { readonly status: "withheld"; readonly reason: string }
+  | { readonly status: "reviewed" | "proposed"; readonly receipt: HostedFinishReceipt };
+
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
 export interface ReviewedTitleProfile {
