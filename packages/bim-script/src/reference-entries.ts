@@ -2561,7 +2561,7 @@ export default defineScript({
     name: "documents.reloadCad",
     summary: "Reload a linked CAD drawing from model files in place. Pass its current sourceFileDigest as expectedDigest, a new file id, new digest and parsed linework. Preserves scale, placement, layers and lock. Use mutiny files reload for headless file access.",
     signature: "reloadCad(ctx: ScriptContext, underlayId: string, spec: ReloadCadSpec): void",
-    example: layout(`    const link = documents.underlays(ctx).find(u => u.modelFileId);\n    if (link) ctx.report("Reload inputs", { id: link.id, expectedDigest: link.sourceFileDigest });`),
+    example: KIT_EXAMPLE_SOURCES["cad-file-link"] ?? "",
     topics: ["reload cad", "refresh", "model files", "relink", "dwg", "dxf", "underlay", "cad-file-link"],
   },
   {
