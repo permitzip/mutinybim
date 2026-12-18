@@ -600,6 +600,37 @@ conversions update the shared reference. A model can have 50 references and
 50 versions per reference. All branches see the same references. Unlinking
 clears converted views while retaining the uploaded sources.
 
+With managed IFC references, a signed-in assistant can use the built-in
+Web script on `/mcp`. Get examples with
+`bim_script_reference({topic:"ifc-placement"})`. Use a native model on Main.
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.ifc-placement", version: "1" },
+};
+await bim_check_output(target);
+const { references } = await bim_run_script(target);
+const link = references.find(r => r.referenceId === chosenReferenceId);
+const preview = await bim_run_script({
+  ...target,
+  values: {
+    referenceId: link.referenceId,
+    expectedVersionId: link.currentVersionId,
+    expectedReferenceRevision: link.referenceRevision,
+    ...link.adjustment, z: link.adjustment.z + 0.15,
+  },
+});
+```
+
+The example raises a selected link by 150 mm. Inputs are absolute XYZ
+translations in metres after rotation in degrees around the file's +Z axis.
+Show the person `preview.before` and `preview.after`. Only editors can request
+the change. Send `preview.apply_with.args` unchanged to `bim_apply_output` for
+approval. Refresh the model to check the result. Placement is shared across
+copies and persists through **Update file** on the same link. Check alignment
+again if the replacement has a different origin. To revert, preview the old
+values against the current link revision and request approval again.
+
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
 Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within
