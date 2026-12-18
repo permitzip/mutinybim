@@ -773,10 +773,10 @@ const greaseInput = z
 
 export const greaseInterceptorCalc = defineCalc({
   id: "plumbing.grease_interceptor",
-  version: "1.1.0",
+  version: "1.1.1",
   domain: "plumbing",
   title: "Grease interceptor flow and retention",
-  summary: "Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from the fixtures piped to it. Never names a product.",
+  summary: "Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product.",
   codeFamily: "ipc",
   needsModel: false,
   input: greaseInput,

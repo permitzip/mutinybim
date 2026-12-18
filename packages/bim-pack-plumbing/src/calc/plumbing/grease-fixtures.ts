@@ -1,4 +1,5 @@
 import { loadAnchorOf, loadPointQuantities, paramValue, resolveConnectors, systemKindsServedBy, type BimElement, type ElementId, type LoadPointElement, type ModelState } from "@permitzip/bim-kernel";
+import { GREASE_SHEET_PARAMS } from "../../plumbing/grease-params";
 import { greaseInterceptorLoads } from "../../plumbing/grease";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -23,6 +24,12 @@ export interface PipedGreaseFixtures {
 }
 
 const MM_PER_IN = 25.4;
+const sheetField: Readonly<Record<string, string>> = {
+  "compartment length": GREASE_SHEET_PARAMS.bowlLength,
+  "compartment width": GREASE_SHEET_PARAMS.bowlWidth,
+  "compartment depth": GREASE_SHEET_PARAMS.bowlDepth,
+  compartments: GREASE_SHEET_PARAMS.bowlCount,
+};
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, " ");
 
@@ -56,7 +63,12 @@ function bowlReader(elements: Elements, lp: LoadPointElement): (name: string) =>
     if (onConnector) return onConnector[1];
     if (part?.kind !== "part" || type?.kind !== "part_type") return undefined;
     const def = type.definition;
-    const param = [...def.instanceParams, ...def.typeParams].find((p) => norm(p.name) === name || norm(p.label) === name);
+    // Keep explicit compartment parameters ahead of the live sheet's numeric
+    // bowl fields. Never use the overall footprint as a proxy for bowl size.
+    const params = [...def.instanceParams, ...def.typeParams];
+    const param = params.find((p) => norm(p.name) === name || norm(p.label) === name)
+      ?? params.find((p) => p.name === sheetField[name] && p.kind === "number"
+        && (p.unit === undefined || p.unit === "none" || p.unit === (name === "compartments" ? "count" : "in")));
     if (!param) return undefined;
     const v = paramValue(def, part.values, param.name);
     if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return undefined;

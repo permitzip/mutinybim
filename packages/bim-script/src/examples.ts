@@ -718,6 +718,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "domestic water", "dhwr", "recirculation", "rpz", "backflow", "pressure loss", "flow test", "water heater", "insulation", "riser"],
   },
   {
+    name: "grease-bowl-sizing",
+    title: "Size a grease interceptor from sink bowls",
+    builds: "Uses plumbing.grease_interceptor and the live sheet’s numeric bowl parameters on a synthetic three-compartment sink. One drain load names its interceptor before routing. Check the two-minute drain flow in gpm.",
+    topics: ["grease trap sizing", "grease interceptor sizing", "three compartment sink", "bowl dimensions", "sink drain flow", "drain down time", "bowl count", "interceptor_id", "bowl_length_in", "PDI G101"],
+  },
+  {
     name: "commercial-kitchen-dwv-grease",
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",

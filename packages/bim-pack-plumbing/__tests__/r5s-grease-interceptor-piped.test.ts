@@ -12,6 +12,7 @@
  * drain is drawn to its inlet.
  */
 import { builtinPartType, resolveConnectors, withUpgradePolicy, PARTS_CONNECTOR_VALUES_FEATURE, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { placeCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { greaseFixturesPipedTo } from "../src/calc/plumbing/grease-fixtures";
 import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
@@ -132,7 +133,7 @@ describe("bowl dimensions from the fixture's drain connector values (parts:conne
     connectors: [{ id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", position: [0, 0, 0], direction: [0, 0, -1], shape: "round", diameter: 50.8, values: { "plumb.compartment_length": 28, "plumb.compartment_width": 20, "plumb.compartment_depth": 14, "plumb.compartments": 3 } }],
     source: { kind: "builtin", libraryVersion: "test" },
   };
-  const place: Command = { type: "place_part", partId: "sk3-p", typeId: "type-sk3", partType: SINK, levelId: "lvl-1", position: { x: -20 * FT, y: 0 }, mark: "SK3-P" };
+  const place: Extract<Command, { type: "place_part" }> = { type: "place_part", partId: "sk3-p", typeId: "type-sk3", partType: SINK, levelId: "lvl-1", position: { x: -20 * FT, y: 0 }, mark: "SK3-P" };
 
   it("a sink whose connector carries its bowls sizes GI-1 with no load values: 76.36 gpm", () => {
     const { b } = kitchen();
@@ -140,6 +141,43 @@ describe("bowl dimensions from the fixture's drain connector values (parts:conne
     b.ok({ type: "create_load", loads: [{ id: "lp-sk3", mark: "SK3-P", anchor: { kind: "part", partId: "sk3-p", connector: "w" }, values: { dfu: 3 }, servedBy: "gi-1" }] });
     expect(greaseFixturesPipedTo(b.head, "gi-1")?.fixtures).toEqual([{ label: "SK3-P", quantity: 1, length_in: 28, width_in: 20, depth_in: 14, compartments: 3 }]);
     expect(size(b.head, 1).detail).toMatchObject({ requiredGpm: expect.closeTo(76.36, 2) });
+  });
+
+  function sinkWithSheetFields(lengthUnit = "none", custom: typeof BOWL = [], depthIn = 14) {
+    const { b } = kitchen();
+    const values = { bowl_length_in: 28, bowl_width_in: 20, bowl_depth_in: depthIn, bowl_count: 3 };
+    const type: PartTypeDefinition = {
+      ...SINK, connectors: SINK.connectors.map(c => ({ ...c, values: undefined })),
+      typeParams: Object.keys(values).map(name => ({ name, label: name, kind: "number", unit: name === "bowl_length_in" ? lengthUnit : "none" })),
+      typeValues: values,
+    };
+    b.ok({ ...place, partType: type });
+    b.ok({ type: "create_load", loads: [{ id: "lp-sk3", mark: "SK3-P", anchor: { kind: "part", partId: "sk3-p", connector: "w" }, values: { dfu: 3, custom }, servedBy: "gi-1" }] });
+    return b.head;
+  }
+
+  it("reads the same bowl parameters as the live sheet when a sink has one load for all bowls", () => {
+    const model = sinkWithSheetFields();
+    const sheet = placeCalcSheet(model, "grease_interceptor", { subjectId: "sk3-p" as never }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.evaluation.values.volume).toBe(23520);
+    expect(sheet.evaluation.values.gpm_2).toBeCloseTo(38.18, 2);
+    expect(size(model, 2).detail).toMatchObject({ requiredGpm: expect.closeTo(sheet.evaluation.values.gpm_2 as number, 6) });
+  });
+
+  it("keeps explicit compartment values ahead of sheet inputs", () => {
+    const model = sinkWithSheetFields("none", [{ name: "Compartments", unit: "", value: 1 }]);
+    expect(size(model, 2).detail).toMatchObject({ requiredGpm: expect.closeTo(28 * 20 * 14 * 0.75 / 231 / 2, 6) });
+  });
+
+  it("keeps an incomplete bowl out of the total and reports its mark", () => {
+    const model = sinkWithSheetFields("none", [], 0);
+    expect(greaseFixturesPipedTo(model, "gi-1")).toMatchObject({ fixtures: [], missing: ["SK3-P"] });
+    expect(size(model, 2).values).toEqual([]);
+  });
+
+  it("does not read a conflicting unit as inches", () => {
+    expect(greaseFixturesPipedTo(sinkWithSheetFields("gpm"), "gi-1")?.missing).toEqual(["SK3-P"]);
   });
 
   it("connector values are written only to a peer that stores them", () => {
