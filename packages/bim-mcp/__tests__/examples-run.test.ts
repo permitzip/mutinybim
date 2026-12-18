@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -101,6 +101,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(changed.preview).toMatchObject({ status: "stopped", nothing_changed: true });
     expect(changed.preview?.message).toContain("Review the changed page");
     expect(changed.preview?.apply_with).toBeUndefined();
+  }, 120_000);
+
+  it("does not reuse a vertical PDF section as a floor plan on its original level", async () => {
+    const section = withUpgradePolicy(() => true, () => executeCommand(starterModel("section"), {
+      type: "place_underlay", underlayId: "section-page", levelId: "level-1",
+      source: { format: "pdf", provider: "example.synthetic", ref: "a101", page: 1, name: "Section", sourceDigest: "sha256:" + "1".repeat(64) },
+      placement: {
+        kind: "plane", origin: { x: 0, y: 0, z: 0 },
+        uAxis: { x: 1, y: 0, z: 0 }, vAxis: { x: 0, y: 0, z: 1 },
+      },
+    }));
+    if (!section.ok) throw new Error(section.error.message);
+    const recipe = referenceTopic("Imports")!.example;
+    const plan = await runExample(recipe, { repoRoot: REPO_ROOT, start: section.model });
+    expect(ofKind(plan.model, "drawing_underlay")).toHaveLength(2);
+    const reopened = await runExample(recipe, { repoRoot: REPO_ROOT, start: plan.model });
+    expect(reopened.steps).toBe(0);
+    expect(reopened.report).toMatchObject([{ value: [{ hostLevelId: "level-1", calibrated: true }] }]);
   }, 120_000);
 
   it.each([

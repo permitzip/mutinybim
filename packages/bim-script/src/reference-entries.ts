@@ -2692,7 +2692,7 @@ export default defineScript({
   },
   {
     name: "documents.underlays",
-    summary: 'Read kinds: ["drawing_underlay"] to list saved CAD, PDF and image underlays with their host, orientation, calibration status, layers and display settings. Where recorded, externalDrawingCount lists declarations in the primary CAD file. It does not mean the referenced files were opened.',
+    summary: 'Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.',
     signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
     example: layout(`    const list = documents.underlays(ctx);
     ctx.report("Linked underlays", list);`, '{ levels: true, kinds: ["drawing_underlay", "reference_plane", "view"] }'),
@@ -5104,10 +5104,10 @@ const authoredRecipes = defineRecipes([
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const source = { format: "pdf", provider: "example.synthetic", ref: "a101", page: 1, name: "Synthetic plan", sourceDigest: "sha256:" + "1".repeat(64) } as const;
     const linked = documents.underlays(ctx).filter(row => {
+      if (row.hostLevelId !== levelId || row.format !== source.format || row.page !== source.page) return false;
       const drawing = ctx.model.get(row.id);
       const saved = drawing.source as { provider: string; ref: string; sourceDigest?: string };
-      if (drawing.levelId !== levelId || row.format !== source.format || row.page !== source.page ||
-          saved.provider !== source.provider || saved.ref !== source.ref) return false;
+      if (saved.provider !== source.provider || saved.ref !== source.ref) return false;
       if (saved.sourceDigest !== source.sourceDigest) throw new Error("Review the changed page before tracing.");
       return true;
     });
