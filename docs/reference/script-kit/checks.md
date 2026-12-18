@@ -489,7 +489,7 @@ clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]
 
 Topics: clash, clash check, hard clash, soft clash, part clash, modeled parts, projecting trim, touching parts, linked ifc, linked clash, ifc clash, overlap, service overlap, coordination, lint, interference, clearance, dedicated space, wall junction, roof attachment, vertical roof clearance, wall base, wall top, slab underside, slab attachment, wall head gap, wall short of slab, wall-top-structure-gap, attach wall top, onlyRules, named rules, run one rule, large model, script time limit, structure, structural clash, member clash, clashes near ids, clashes near new work, only these elements, linked false positive, linked hull, linked panel copy, reference copy, wall sweep, linked outline wraps, involving, findings involving ids, clashes of one element, door clearance, door_clearance, ruleParams, rule parameters, double tee, tee section, precast tee, trough, between stems, jet fan
 
-Search phrases: wall stops short of slab, gap between wall top and ceiling slab, walls don't meet the floor above, wall top short of the structure above
+Search phrases: pipe clearance, nominal pipe diameter, wall stops short of slab, gap between wall top and ceiling slab, walls don't meet the floor above, wall top short of the structure above
 
 <details><summary>Example script</summary>
 
