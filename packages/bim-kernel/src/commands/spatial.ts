@@ -7,7 +7,7 @@ import { draftElements } from "../store";
 import { instanceValueIssues, partTypeIssues, type PartTypeDefinition } from "../parts";
 import { PARTS_POSITION_VALUES_FEATURE, clearanceOverrideIssues, clearanceOverrideSchema, clearanceZoneSchema, type ClearanceOverride } from "../part-model/clearance";
 import { peerReads } from "../elements/feature";
-import { MAX_CURB_MM, hostName, hostTopMm, partHostSchema, linkedWallFrame, wallFaceFrame } from "../spatial";
+import { MAX_CURB_MM, hostName, hostSupport, partHostSchema, linkedWallFrame, wallFaceFrame } from "../spatial";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { RunPropagator, carryConnectedRuns } from "../routing/propagate";
 import { partLabelOf } from "../routing/validate";
@@ -128,7 +128,9 @@ function setPartHost(model: ModelState, command: Extract<SpatialCommand, { type:
         position = frame.position;
         rotationDeg = frame.rotationDeg;
       } else {
-        const top = hostTopMm(model, host, part.position);
+        // Over an opening in a slab, the part's footprint decides: a curb bearing on the slab round it stands on the slab.
+        const { topMm: top, opening } = hostSupport(model, part, host);
+        if (opening === "clear") refuse("invalid_value", `${partName(part)} is over an opening in ${hostName(model, host)}, with none of the slab under it; move it so its curb bears on the slab round the opening`, [part.id]);
         if (top === null) refuse("element_not_found", `${hostName(model, host)} isn't there to stand on`, [part.id]);
         const level = requireKind(reader.get(part.levelId), "level");
         offsetMm = round(top + (curbMm ?? 0) - level.elevationMm);
