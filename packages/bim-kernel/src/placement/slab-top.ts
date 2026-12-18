@@ -1,5 +1,7 @@
+import { clipPolygonToConvex } from "../drawing/polygon-clip";
 import { tiltedZ, type Tilt } from "../geometry";
 import { pointInOutline } from "../propose/perimeter";
+import { signedPolygonArea } from "./area-pieces";
 import type { Slab, Vec2 } from "../types";
 
 /**
@@ -65,6 +67,46 @@ export function slabTop(slab: Slab): SlabTop {
 export function inSlabOpening(slab: Slab, point: Vec2): boolean {
   const p = slab.placement;
   return p?.kind === "area" && !!p.holes?.some((hole) => pointInOutline(point, hole));
+}
+
+/**
+ * How a plan footprint sits over a slab opening its insertion point is in:
+ * `spans` when the opening lies within the footprint and its edge bears on
+ * the slab round it (a fan or unit curb set over a shaft, a roof hatch),
+ * `partly` when some of the footprint bears and the opening runs out past
+ * it, `clear` when none of the slab is under the footprint.
+ */
+export type FootprintOverOpening = "spans" | "partly" | "clear";
+
+/** Less than this share of the footprint on solid slab is not bearing (a curb edge drawn on the opening's edge). */
+const MIN_BEARING_SHARE = 0.01;
+
+/**
+ * How `footprint` (a convex plan outline, as `partFootprint` gives) sits
+ * over the openings of `slab`, read when `point` is in one of them; null
+ * when it is not. The bearing is the footprint's area over the slab's
+ * outline less its area over the holes (holes lie inside the outline and
+ * apart, as a slab's do). A footprint with no area is the point alone:
+ * `clear`.
+ */
+export function footprintOverOpening(slab: Slab, point: Vec2, footprint: readonly Vec2[]): FootprintOverOpening | null {
+  const p = slab.placement;
+  if (p?.kind !== "area" || !p.holes?.length) return null;
+  const under = p.holes.filter((hole) => pointInOutline(point, hole));
+  if (under.length === 0) return null;
+  const signed = footprint.length >= 3 ? signedPolygonArea(footprint) : 0;
+  const area = Math.abs(signed);
+  if (area < 1) return "clear";
+  const clip = signed > 0 ? footprint : [...footprint].reverse();
+  const over = (ring: readonly Vec2[]): number => {
+    const piece = clipPolygonToConvex(ring, clip);
+    return piece.length >= 3 ? Math.abs(signedPolygonArea(piece)) : 0;
+  };
+  const bearing = over(p.outline.length >= 3 ? p.outline : slab.outline) - p.holes.reduce((sum, hole) => sum + over(hole), 0);
+  if (bearing <= area * MIN_BEARING_SHARE) return "clear";
+  // The opening is within the footprint when the footprint covers all of it.
+  const within = under.every((hole) => over(hole) >= Math.abs(signedPolygonArea(hole)) * (1 - 1e-6) - 1);
+  return within ? "spans" : "partly";
 }
 
 /** The slab's top at a plan point, mm above its level. The plane carries on past the outline. */

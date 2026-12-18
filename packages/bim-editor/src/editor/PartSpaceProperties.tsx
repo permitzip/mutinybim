@@ -52,8 +52,8 @@ interface Props {
   onCommand: (command: Command) => string | null
 }
 
-const STATUS_BADGE = { seated: 'secondary', floating: 'destructive', buried: 'destructive', missing: 'destructive', none: 'outline' } as const
-const STATUS_WORDS = { seated: 'On its host', floating: 'Floating', buried: 'Sunk in', missing: 'Host gone', none: 'No host' } as const
+const STATUS_BADGE = { seated: 'secondary', floating: 'destructive', buried: 'destructive', missing: 'destructive', over_opening: 'destructive', none: 'outline' } as const
+const STATUS_WORDS = { seated: 'On its host', floating: 'Floating', buried: 'Sunk in', missing: 'Host gone', over_opening: 'Over an opening', none: 'No host' } as const
 const NO_EDIT = "Live editing isn't connected, so changes can't be saved"
 
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places
@@ -88,7 +88,9 @@ export function PartSpaceProperties({ projectId, backgrounds, model, part, type,
     }
     const c = curbMm()
     if (c === undefined) return
-    if (part.host && host.status !== 'missing') send({ type: 'set_part_host', ids: [part.id], host: part.host, curbMm: c })
+    // A host that is gone, or one the part is wholly over an opening in, is replaced by the slab picked below.
+    const replace = host.status === 'missing' || host.status === 'over_opening'
+    if (part.host && !replace) send({ type: 'set_part_host', ids: [part.id], host: part.host, curbMm: c })
     else if (deck) send({ type: 'set_part_host', ids: [part.id], host: { kind: 'slab', elementId: deck }, curbMm: c })
   }
   const sitDisabled = !canEdit ? NO_EDIT : wallHost && !updated ? (wall ? 'No finish face remains at this station. Choose a new mounting point.' : 'The linked wall is unavailable') : !part.host && !deck ? 'None of our slabs is under it; place it again by pointing at the roof or floor in 3D' : null
@@ -105,7 +107,7 @@ export function PartSpaceProperties({ projectId, backgrounds, model, part, type,
             {STATUS_WORDS[host.status]}
           </Badge>
         </div>
-        {(!part.host || host.status === 'missing') && decks.length > 0 && (
+        {(!part.host || host.status === 'missing' || host.status === 'over_opening') && decks.length > 0 && (
           <Field>
             <FieldLabel htmlFor="bm-part-deck">Our slab under it</FieldLabel>
             <Select value={deck || undefined} onValueChange={setDeck} disabled={!canEdit}>
