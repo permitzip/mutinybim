@@ -7,7 +7,7 @@ import { ScriptBuildError, recordBranchAction, workingSlice } from "./working";
 /**
  * Script-first hosted branching kit: inspect the active hosted branch, list
  * hosted branches on the model, create a new branch (from Main or from another
- * branch), switch the thread's active branch, pull the parent's changes into
+ * branch), switch the connection's current branch, pull the parent's changes into
  * the active branch, merge one branch into another branch (never into Main),
  * propose merging the current branch into its parent (each branch's open proposal
  * and the automated checks the host ran on it ride on `list` and `current`),
@@ -74,9 +74,13 @@ export interface BranchMergeIntoSpec {
   /** The branch that receives it (id or exact name). Never `"main"`: use `branches.proposeMerge`. */
   readonly target: string;
   readonly summary?: string;
-  /** Conflict resolutions (`ours` = target, `theirs` = source, `custom` = `value`). */
+  /**
+   * Conflict resolutions (`ours` = target, `theirs` = source, `custom` = `value`). `ours` on the whole element also
+   * keeps the target's copy of an element without a conflict (an auto-merged or plain incoming change), for example one
+   * locked or pinned on the target (`locked_on_target`). The preview reports each as applied, not applied or unmatched.
+   */
   readonly resolutions?: readonly BranchRebaseResolution[];
-  /** Close the source after the merge lands (its history is kept). */
+  /** Close the source after the merge lands (its history is kept). Requires edit access to the source. */
   readonly closeSource?: boolean;
 }
 
@@ -222,7 +226,10 @@ export const branches = {
     ctx.edit({ type: "discard_branch_changes", ids: [...new Set(clean)], ...(reason ? { reason } : {}) });
   },
 
-  /** Requests creating a new hosted branch (from Main, the current branch, or `from` another branch) and switching this thread onto it. */
+  /**
+   * Requests creating a new hosted branch (from Main, the current branch, or `from` another branch). It never moves
+   * the connection's current branch; work on it by passing `branch` to the tools, or with `checkout`.
+   */
   create(ctx: ScriptContext, spec: BranchCreateSpec): void {
     const name = validateBranchText(spec?.name, "Branch name", 80);
     const from = spec.from !== undefined ? validateBranchText(spec.from, "from", 80) : undefined;
@@ -239,7 +246,10 @@ export const branches = {
     });
   },
 
-  /** Requests switching this thread onto an existing open branch (by id or exact name), or `"main"` to return to Main. */
+  /**
+   * Requests switching this connection onto an existing open branch (by id or exact name), or `"main"` to return to
+   * Main. Calls that name no branch then read there; an apply lands only on the line its preview ran on.
+   */
   checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): void {
     const target = validateBranchText(spec?.target, "Checkout target", 80);
     recordBranchAction(ctx, "branches.checkout", { action: "checkout", target });
@@ -279,9 +289,11 @@ export const branches = {
 
   /**
    * Requests merging one hosted branch into another (#1339): `source` (default: the current branch) into `target`.
-   * Never into Main (refused: use `branches.proposeMerge`). The preview lists creates, edits, deletes and conflicts;
-   * a person approves every merge, which lands as one revision on the target. Resolve conflicts with `resolutions`
-   * (`ours` = target, `theirs` = source, `custom` = `value`).
+   * Never into Main (refused: use `branches.proposeMerge`). The preview lists creates, edits, deletes and conflicts,
+   * including every element the merge would change that is locked or pinned on the target (`locked_on_target`, with
+   * the lock's kind, reason and who locked it), since landing it would be refused. A person approves every merge,
+   * which lands as one revision on the target. Resolve conflicts with `resolutions` (`ours` = target, `theirs` =
+   * source, `custom` = `value`); `ours` on a whole element also keeps the target's copy of one without a conflict.
    */
   mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void {
     const target = validateBranchText(spec?.target, "Merge target", 80);

@@ -39,6 +39,11 @@ export const DEFAULT_INTERIOR_FLOOR_R_SI = 0.65;
 
 /** EnergyPlus IDD minimum valid specific heat for `Material`, J/(kg·K). */
 const MIN_SPECIFIC_HEAT_J_PER_KG_K = 100;
+/**
+ * EnergyPlus 26.1.0 IDD, Material N5 (Thermal Absorptance) allows (0, 0.99999].
+ * https://github.com/NatLabRockies/EnergyPlus/blob/v26.1.0/idd/Energy%2B.idd.in#L4949-L4953
+ */
+const MAX_THERMAL_ABSORPTANCE = 0.99999;
 /** Minimum residual thermal resistance to emit a separate `Material:NoMass` insulation layer, m²·K/W. */
 const MIN_RESIDUAL_INSULATION_R_SI = 0.02;
 
@@ -176,7 +181,9 @@ const absorptance = (reflectance: number | undefined, fallback: number): number 
 function surfaceAbsorptances(mat: MaterialDef): { readonly solarAbs: number; readonly visibleAbs: number; readonly thermalAbs: number } {
   const visibleAbs = absorptance(mat.reflectance, 0.7);
   const solarAbs = mat.solarReflectance !== undefined ? absorptance(mat.solarReflectance, 0.7) : visibleAbs;
-  const thermalAbs = mat.thermalEmittance !== undefined ? roundN(Math.max(0.05, Math.min(0.99999, mat.thermalEmittance)), 3) : 0.9;
+  // Keep the rated precision. Rounding can turn a valid emittance into 0 or 1.
+  const emittance = mat.thermalEmittance ?? 0.9;
+  const thermalAbs = emittance > 0 ? Math.min(emittance, MAX_THERMAL_ABSORPTANCE) : 0.05;
   return { solarAbs, visibleAbs, thermalAbs };
 }
 

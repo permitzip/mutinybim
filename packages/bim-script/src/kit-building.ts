@@ -1,5 +1,5 @@
-import { asRoof, INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { asRoof, encodeRailingPath, INSULATION_THICKNESS, RAFTER_INSULATION_KIND, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
+import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -59,6 +59,7 @@ import {
   phaseStatusAt,
   parseThermalTextValue,
   planLevelSync,
+  positionOnNewLevel,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -143,6 +144,10 @@ export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyRes
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
+import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
+export type { SpaceImpact } from "./space-impact";
+export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDeleteReference, SpaceDeleteRelationship } from "./space-delete-preview";
+import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
 import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
 import { placeValueRefusal } from "./place-values";
@@ -182,6 +187,26 @@ export interface FloorOpeningSpec {
   readonly depth?: Measure;
 }
 const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+
+/**
+ * A slab's (or ceiling's, room's, any area element's) plan area, read with its
+ * holes. A slab keeps its holes in `placement.holes`, not beside `outline`, so
+ * summing `outline` alone counts every stairwell and shaft as floor.
+ */
+export interface PlanAreaRead {
+  readonly elementId: string;
+  readonly kind: string;
+  /** Outline corners in plan, mm. */
+  readonly outline: readonly { readonly x: number; readonly y: number }[];
+  /** Each hole's corners in plan, mm (stairwells, shafts, floor openings). Empty when it has none. */
+  readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  /** The outline's area, holes and all. */
+  readonly grossArea: Measure;
+  /** The area the holes take out. */
+  readonly holesArea: Measure;
+  /** Gross less holes: the same number as the element's `qto.area` in schedules and Properties. */
+  readonly netArea: Measure;
+}
 
 export interface PlanPoint {
   readonly x: Measure;
@@ -1067,6 +1092,28 @@ const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   values: true, onSlab: true, onWall: true, mount: true, zone: true, id: true,
 });
 
+/** `equipment.changeLevel`: the parts, the level they go to, what stays the same, and the slab they stand on there. */
+export interface ChangeLevelSpec {
+  /** The placed parts: ids, or what `equipment.place` returned. */
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** The level they go to: its id, or the name of exactly one level the script read. */
+  readonly level: string;
+  /** "offset" (default): the same height above the new level. "elevation": the same elevation in the building. */
+  readonly keep?: "offset" | "elevation";
+  /** The slab each stands on at the new level (null: none). Left out: its host is kept and checked. */
+  readonly onSlab?: string | null;
+}
+
+/** Where `equipment.changeLevel` put each part, read before the edit. */
+export interface ChangedLevel {
+  readonly levelId: string;
+  readonly keep: "offset" | "elevation";
+  /** Each part: the level it came from, its height above the new level and its elevation there, mm. */
+  readonly parts: readonly { readonly id: string; readonly fromLevelId: string; readonly offsetMm: number; readonly elevationMm: number }[];
+}
+
+const CHANGE_LEVEL_OPTIONS = knownOptionKeys<ChangeLevelSpec>({ parts: true, level: true, keep: true, onSlab: true });
+
 function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T) {
   const slice = sliceOf(ctx);
   if (slabId !== null && slice && !sliceHoldsAll(slice, "slab") && !ctx.model.find(slabId)) {
@@ -1160,6 +1207,10 @@ function assemblyThermal(
 }
 
 export const building = {
+  /** Read the exact native delete outcome and known direct relationships without deleting anything. */
+  previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview {
+    return previewSpaceDelete(ctx, spaceId, expected);
+  },
   /** Measure only explicitly selected saved native levels; no current script edits. */
   levelAreaCoverage(ctx: ScriptContext, input: SavedLevelCoverageSpec): SavedLevelCoverage {
     return onWorking(ctx, "building.levelAreaCoverage", (model) => {
@@ -1490,6 +1541,29 @@ export const building = {
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
   },
+  /**
+   * Read only. An area element's outline, its holes and its gross, hole and net
+   * plan areas (area measures; `units.in_(a.netArea, "ft2")`). Use it to total
+   * floor area: a slab's holes are in `placement.holes`, not beside `outline`.
+   */
+  planArea(ctx: ScriptContext, elementId: string): PlanAreaRead {
+    const el = ctx.model.get(elementId);
+    const rings = measuredPlanRings(el);
+    if (!rings) throw new Error(`${elementId} is a ${String(el.kind)} with no plan outline or invalid holes. building.planArea reads slabs, ceilings, rooms and other elements drawn as an area`);
+    const m2 = (mm2: number): Measure => measure("area", mm2 / 1e6, "m2");
+    const gross = Math.abs(polygonAreaAndCentroid(rings.outline).areaMm2);
+    const net = rings.netAreaMm2;
+    const copy = (ring: readonly { readonly x: number; readonly y: number }[]) => ring.map((p) => ({ x: p.x, y: p.y }));
+    return {
+      elementId,
+      kind: String(el.kind),
+      outline: copy(rings.outline),
+      holes: rings.holes.map(copy),
+      grossArea: m2(gross),
+      holesArea: m2(Math.max(0, gross - net)),
+      netArea: m2(net),
+    };
+  },
   /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
@@ -1691,7 +1765,11 @@ export const building = {
     if (kind !== "architecture.stair") throw new Error(`${stairId} is not a native stair.`);
     ctx.edit({ type: "set_element_values", elementIds: [stairId], values: arrivalSlabValue(ctx, slabId) });
   },
-  /** A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. */
+  /**
+   * A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or
+   * continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. `closed: true` (or a last
+   * point equal to the first) runs it on round to its first point as one continuous loop, a post at every corner.
+   */
   railing(
     ctx: ScriptContext,
     spec: {
@@ -1699,6 +1777,7 @@ export const building = {
       readonly from?: PlanPoint;
       readonly to?: PlanPoint;
       readonly points?: readonly PlanPoint[];
+      readonly closed?: boolean;
       readonly height?: Measure;
       readonly style?: "glass" | "picket" | "cable" | "horizontal_bar" | "solid";
       readonly postSpacing?: Measure;
@@ -1709,9 +1788,11 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const poly = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    const given = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    if (spec.closed === true && !given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
+    const poly = given ? railingPathForDrawing(given, spec.closed) : null;
     const start = poly ? poly[0]! : spec.from ? planMm(spec.from, "Railing start") : null;
-    const end = poly ? poly[poly.length - 1]! : spec.to ? planMm(spec.to, "Railing end") : null;
+    const end = poly ? railingPlacementEnd(poly) : spec.to ? planMm(spec.to, "Railing end") : null;
     if (!start || !end) {
       throw new Error("building.railing requires either { from, to } or { points } with at least 2 points");
     }
@@ -1726,7 +1807,7 @@ export const building = {
       ...(balusterSpacingMm !== undefined ? { "architecture.baluster_spacing_mm": balusterSpacingMm } : {}),
       ...(spec.handrail !== undefined ? { "architecture.rail_handrail": spec.handrail } : {}),
       ...(baseOffsetMm !== undefined ? { "architecture.base_offset_mm": baseOffsetMm } : {}),
-      ...(poly && poly.length > 2 ? { "architecture.railing_path": poly.map((p) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`).join(";") } : {}),
+      ...(poly && poly.length > 2 ? { "architecture.railing_path": encodeRailingPath(poly) } : {}),
       ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
     };
     const command: CreateElement = {
@@ -2415,6 +2496,11 @@ export const building = {
     ctx.edit({ type: "create_space", spaces: [space] });
     return spaceId;
   },
+  /** Review what rejoining a saved native split would do, without editing it. */
+  previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview {
+    return previewSpaceRejoin(ctx, spec);
+  },
+
   /** Review or stage a bounded redraw of explicitly selected drawn spaces. */
   redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview {
     const planned = onWorking(ctx, "building.redrawSpaceRegion", (model) => {
@@ -3256,7 +3342,12 @@ export interface PlaceSpec {
   readonly mark?: string;
   readonly mount?: PlacePart["mount"];
   readonly values?: NonNullable<PlacePart["values"]>;
-  /** Stands on a slab or roof (its id): the part's base follows the slab's top. */
+  /**
+   * Stands on a slab or roof (its id): the part's base follows the slab's top.
+   * Over an opening in the slab its footprint decides: a curb whose edge bears
+   * on the slab round the opening (a fan over a shaft) stands on it; one with
+   * none of the slab under it is flagged as over an opening.
+   */
   readonly onSlab?: string;
   /**
    * Mounts flush on a wall finish face (`{ wall, along?, side?, toward?, offset? }`
@@ -3409,6 +3500,52 @@ export const equipment = {
     if (ids.length === 0) throw new ScriptRunError("equipment.changeType needs at least one part.");
     const command: SetPartType = { type: "set_part_type", partIds: ids, ...partTypeRef(ctx, spec.type, "equipment.changeType") };
     ctx.edit(command);
+  },
+
+  /**
+   * Moves placed parts to another level (`set_part_level`). Each keeps its id,
+   * type, mark, values, plan position, rotation, its service links and the
+   * runs joined to it. `keep: "offset"` (default) keeps its height above the
+   * level, so it goes up or down with the level change, and a plumb riser
+   * joined to it stretches or shrinks to follow; `keep: "elevation"` keeps
+   * where it is in the building and works out its height above the new level.
+   * `onSlab` names the slab it stands on at the new level (null: none);
+   * left out, its host is kept, and a part that stood on its slab is refused
+   * if it wouldn't still stand on it. A level run or fitting joined to it that
+   * would have to move with it (and stay on the old level) is refused, naming
+   * the connector and the run. One edit, one undo step.
+   */
+  changeLevel(ctx: ScriptContext, spec: ChangeLevelSpec): ChangedLevel {
+    assertKnownOptions(spec, CHANGE_LEVEL_OPTIONS, "equipment.changeLevel");
+    const list = typeof spec.parts === "string" || !Array.isArray(spec.parts) ? [spec.parts as string | PlacedPart] : (spec.parts as readonly (string | PlacedPart)[]);
+    const ids = list.map((p) => (typeof p === "string" ? p : p.id));
+    if (ids.length === 0) throw new ScriptRunError("equipment.changeLevel needs at least one part.");
+    if (spec.keep !== undefined && spec.keep !== "offset" && spec.keep !== "elevation") {
+      throw new ScriptRunError(`equipment.changeLevel keep is "offset" (its height above the level, the default) or "elevation" (where it is in the building), not "${String(spec.keep)}".`);
+    }
+    const levelId = levelOf(ctx, spec.level);
+    const keep = spec.keep ?? "offset";
+    // Where each one ends up, read before the edit (a recorder with no model behind it reports none).
+    const parts = onWorkingIfAny(ctx, (m) => {
+      const to = m.elements[levelId];
+      if (to?.kind !== "level") return [];
+      return ids.flatMap((id) => {
+        const el = m.elements[id];
+        if (el?.kind !== "part") throw new ScriptRunError(`equipment.changeLevel: "${id}" ${el ? `is a ${el.kind.replace(/_/g, " ")}, not a placed part` : `wasn't found. Read the parts to move (reads.kinds: ["part"]) or check the id`}.`);
+        const from = m.elements[el.levelId];
+        if (from?.kind !== "level") throw new ScriptRunError(`equipment.changeLevel: read the source level of "${id}" with reads.levels: true.`);
+        const { offsetMm, elevationMm } = positionOnNewLevel(from, to, el.offsetMm, keep);
+        return [{ id, fromLevelId: el.levelId as string, offsetMm, elevationMm }];
+      });
+    }) ?? [];
+    ctx.edit({
+      type: "set_part_level",
+      ids,
+      levelId,
+      ...(spec.keep !== undefined ? { keep: spec.keep } : {}),
+      ...(spec.onSlab !== undefined ? { host: spec.onSlab === null ? null : { kind: "slab" as const, elementId: spec.onSlab } } : {}),
+    });
+    return { levelId, keep, parts };
   },
 
   /**

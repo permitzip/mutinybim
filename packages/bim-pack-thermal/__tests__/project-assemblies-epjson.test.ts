@@ -36,7 +36,7 @@ describe("project assemblies in the EnergyPlus compile", () => {
   });
   model = run(model, {
     type: "save_catalog_entry",
-    entry: { type: "material", id: "project.xps_test", name: "XPS (test)", color: "#b9d7ef", thermalConductivityWPerMK: 0.0288, densityKgPerM3: 30, specificHeatJPerKgK: 1500 },
+    entry: { type: "material", id: "project.xps_test", name: "XPS (test)", color: "#b9d7ef", thermalConductivityWPerMK: 0.0288, densityKgPerM3: 30, specificHeatJPerKgK: 1500, thermalEmittance: 1 },
   });
   model = run(model, {
     type: "save_catalog_entry",
@@ -63,14 +63,26 @@ describe("project assemblies in the EnergyPlus compile", () => {
     const stucco = materials.find(([name]) => name.includes("project.stucco_test"))?.[1];
     const xps = materials.find(([name]) => name.includes("project.xps_test"))?.[1];
     expect(stucco).toMatchObject({ conductivity: 0.72, density: 1860, specific_heat: 840, solar_absorptance: 0.2, thermal_absorptance: 0.88, visible_absorptance: 0.25 });
-    expect(xps).toMatchObject({ conductivity: 0.0288, density: 30, specific_heat: 1500 });
+    // A project material accepts 1, but the compiled EnergyPlus Material N5 must stay below it.
+    expect(xps).toMatchObject({ conductivity: 0.0288, density: 30, specific_heat: 1500, thermal_absorptance: 0.99999, solar_absorptance: 0.7, visible_absorptance: 0.7 });
     // The same model without the layer set compiles no such construction.
     const plain = withModelStatePacks(base, () => compileModelToEpJson(base));
     expect((plain.epJson as Record<string, Record<string, unknown>>).Construction?.["Const_LayerSet_project.ci_wall_test"]).toBeUndefined();
   });
 
-  it("a material with no solar or emittance data keeps the earlier absorptances", () => {
-    const props = extractMassBearingMaterialProps({ id: "x", name: "x", color: "#808080", thermalConductivityWPerMK: 1, densityKgPerM3: 2000, specificHeatJPerKgK: 900 });
-    expect(props).toMatchObject({ solarAbsorptance: 0.7, visibleAbsorptance: 0.7, thermalAbsorptance: 0.9 });
+  it.each([
+    [undefined, 0.9],
+    [0, 0.05],
+    [0.02, 0.02],
+    [0.87654, 0.87654],
+    [0.9995, 0.9995],
+    [0.99999, 0.99999],
+    [1, 0.99999],
+  ] as const)("maps emittance %s to EnergyPlus thermal absorptance %s without changing solar or visible defaults", (thermalEmittance, expected) => {
+    const props = extractMassBearingMaterialProps({
+      id: "x", name: "x", color: "#808080", thermalConductivityWPerMK: 1, densityKgPerM3: 2000, specificHeatJPerKgK: 900,
+      ...(thermalEmittance !== undefined ? { thermalEmittance } : {}),
+    });
+    expect(props).toMatchObject({ solarAbsorptance: 0.7, visibleAbsorptance: 0.7, thermalAbsorptance: expected });
   });
 });

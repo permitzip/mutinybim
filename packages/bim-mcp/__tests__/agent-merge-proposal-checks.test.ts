@@ -104,6 +104,7 @@ describe("merge proposal checks (script path)", () => {
     // An old clash on Main, far from the branch's change: not the branch's to answer for.
     expect(await runAndApply("checks", script(`${duct("old-sa", "supply_air", [300, 10], [340, 10])} ${duct("old-ra", "return_air", [320, 0], [320, 30])} ctx.label("Old clash");`, "{ levels: true }"), { levels: true })).toMatchObject({ status: "saved" });
     expect(await runAndApply("checks", script('branches.create(ctx, { name: "Duct reroute" }); ctx.label("Start");'))).toMatchObject({ branch_result: "started" });
+    expect(await runAndApply("checks", script('branches.checkout(ctx, { target: "Duct reroute" }); ctx.label("Work there");'))).toMatchObject({ branch_result: "checked_out" });
     expect(await proposals("checks")).toEqual([]);
 
     // The branch's change: a return duct across a supply duct.
@@ -166,8 +167,10 @@ describe("merge proposal checks (script path)", () => {
   it("asks to record a nested proposal against its named parent and leaves both targets untouched", async () => {
     const parent = await runAndApply("other", script('branches.create(ctx, { name: "Coordination" });'));
     const parentModel = "other~" + (parent.branch as Body).id;
+    expect(await runAndApply("other", script('branches.checkout(ctx, { target: "Coordination" });'))).toMatchObject({ branch_result: "checked_out" });
     const child = await runAndApply("other", script('branches.create(ctx, { name: "Supply" });'));
     expect(child.branch_result).toBe("started");
+    expect(await runAndApply("other", script('branches.checkout(ctx, { target: "Supply" });'))).toMatchObject({ branch_result: "checked_out" });
     const edit = script('ctx.edit({ type: "create_level", levelId: "roof", name: "Roof", elevationMm: 9000 });', "{ levels: true }");
     expect(await runAndApply("other", edit, { levels: true })).toMatchObject({ status: "saved" });
     const before = await models.head(parentModel);

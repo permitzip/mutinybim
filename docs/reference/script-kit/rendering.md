@@ -41,13 +41,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## rendering.materials
 
-Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern or search filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set.
+Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern or search filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set. Filter by water to inspect ripples and placement settings (example water-features).
 
 ```ts
 materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]
 ```
 
-Topics: rendering, pbr, materials, textures, realistic, clearcoat, sheen
+Topics: rendering, pbr, materials, textures, realistic, clearcoat, sheen, water, water material
 
 <details><summary>Example script</summary>
 
@@ -127,7 +127,7 @@ Validates a registered material id and assigns `values["material.id"]` on one or
 setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void
 ```
 
-Topics: rendering, material, assign, finish, pbr
+Topics: rendering, material, assign, finish, pbr, water, pool water
 
 <details><summary>Example script</summary>
 
