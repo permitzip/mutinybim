@@ -1,6 +1,6 @@
 import { jsonBytes } from "./output";
 
-/** Above this many functions in a namespace response, omit full example/signature blobs until narrowed by `search` or `topic`. */
+/** Maximum number of functions with full examples and signatures on one page. */
 export const COMPACT_NAMESPACE_THRESHOLD = 12;
 
 /** Match the exact-topic input bound when offering a continuation by name. */
@@ -86,7 +86,7 @@ export function namespacePage(
   const details = `Pass { namespace: "${header.namespace}", search: "<keyword>" } or { topic: "<name>" } for full signatures and worked examples.`;
   const more = "Repeat with offset = next_offset. Missing offset? Refresh tools.";
 
-  function collect(compact: boolean): KitNamespaceQueryResult | null {
+  function collect(compact: boolean, start = offset): KitNamespaceQueryResult | null {
     const fns: (KitNamespaceFunctionCompact | KitNamespaceFunctionFull)[] = [];
     const tasks: (KitNamespaceRecipeCompact | KitNamespaceRecipeFull)[] = [];
     const page = { ...header, compact, functions: fns, ...(recipes.length ? { recipes: tasks } : {}) };
@@ -95,7 +95,7 @@ export function namespacePage(
     // and comma once. No repeated serialization of the growing response.
     let remaining = limit - jsonBytes({ ...page, ...continuation });
     if (remaining <= 0) return null;
-    for (let i = offset; i < count; i++) {
+    for (let i = start; i < count; i++) {
       const entry = i < functions.length ? functions[i]! : recipes[i - functions.length]!;
       const { name } = entry;
       const summary = compact ? preview(entry.summary) : entry.summary;
@@ -104,8 +104,9 @@ export function namespacePage(
         : { name, summary, ...(compact ? {} : { signature: entry.signature, example: entry.example }) };
       const length = "task" in row ? tasks.length : fns.length;
       const cost = jsonBytes(row) + (length ? 1 : 0);
-      if (cost >= remaining) {
-        if (i === offset || (!compact && header.matched === undefined)) return null;
+      const fullPage = !compact && i < functions.length && fns.length === COMPACT_NAMESPACE_THRESHOLD;
+      if (fullPage || cost >= remaining) {
+        if (i === start || (!compact && header.matched === undefined)) return null;
         const partial = { ...page, ...continuation, next_offset: i };
         // A client with a cached schema may only have topic. Use spare bytes
         // for exact names, never displacing a row or exposing a partial index.
@@ -127,8 +128,13 @@ export function namespacePage(
     return { ...page, ...(compact ? { read_more: details } : {}) };
   }
 
-  const full = functions.length <= COMPACT_NAMESPACE_THRESHOLD ? collect(false) : null;
-  const result = full ?? collect(true);
+  // Decide from the whole ranking, never the remaining tail. When a filtered
+  // catalog fits one compact page, keep examples across detailed pages.
+  // Broader searches still page through summaries from start to finish.
+  const small = functions.length <= COMPACT_NAMESPACE_THRESHOLD;
+  const catalog = !small && header.matched !== undefined ? collect(true, 0) : null;
+  const full = small || (catalog && catalog.next_offset === undefined) ? collect(false) : null;
+  const result = full ?? (offset === 0 && catalog ? catalog : collect(true));
   if (!result) throw new RangeError("Namespace entry exceeds the page budget.");
   return result;
 }

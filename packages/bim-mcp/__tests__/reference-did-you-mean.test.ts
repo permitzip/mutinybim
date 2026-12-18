@@ -136,12 +136,11 @@ describe("reference-did-you-mean", () => {
       const unavailable = await reference(scoped, false);
       expect(unavailable.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("Synthetic runner not installed") });
       expect(unavailable.addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
-      // The reply names every worked example (about 25 characters each): 7,000 until air-terminals-and-wall-caps.
-      expect(JSON.stringify(unavailable).length).toBeLessThan(7_100);
+      expect(JSON.stringify(unavailable).length).toBeLessThan(7_000);
       const disabled = await reference(scoped, "off");
       expect(disabled.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });
       expect(disabled.addon_reads).toEqual(unavailable.addon_reads);
-      expect(JSON.stringify(disabled).length).toBeLessThan(7_100);
+      expect(JSON.stringify(disabled).length).toBeLessThan(7_000);
       const recipes = Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name]));
       const standard = await reference({});
       for (const reply of [enabled, unavailable, disabled, standard, await reference({}, false), await reference({}, "off")]) {
@@ -199,6 +198,29 @@ describe("reference-did-you-mean", () => {
       // Every read here scores the same for this search, so the tie-break alone sets their order.
       const searched = ((await reference({ target_add_ons: ["mixed"], search: "mixed.*" })).hits as { kind: string; name: string }[]).filter((h) => h.kind === "read").map((h) => h.name);
       expect(searched).toEqual(order);
+    });
+  });
+
+  // An add-on with many reads stands in for a catalog whose example names have outgrown the index.
+  it("counts the examples it can't list once the names alone outgrow the index, and each still reads by name", async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `crowd.read_${i}`);
+    const crowd = definePack({ id: "crowd", name: "Crowded reads", version: "0.1.0", kernel: "^1.14.0" }, [
+      contribute(PACK_READ_POINT, ids.map((id) => ({ id, label: `A synthetic read with a long label, ${id}`, run: () => null }))),
+    ]);
+    await withHostList([crowd], async () => {
+      const index = await reference({ target_add_ons: ["crowd"] });
+      expect(JSON.stringify(index).length).toBeLessThan(7_000);
+      expect((index.addon_reads as { name: string }[]).map((r) => r.name)).toEqual(ids);
+      const names = KIT_EXAMPLES.map(({ name }) => name);
+      const listed = (index.examples as string[]).map((row) => row.split(": ", 1)[0]);
+      expect(listed).toEqual(names.slice(0, listed.length));
+      const rest = names.slice(listed.length);
+      expect(rest.length).toBeGreaterThan(0);
+      expect(index.examples_more).toBe(`${rest.length} more; {example:"<name>"} reads any, and an unknown name lists all`);
+      for (const name of rest) {
+        expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
+      }
+      expect(await reference({ example: "?" })).toMatchObject({ found: false, examples: names });
     });
   });
 

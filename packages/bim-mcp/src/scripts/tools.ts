@@ -1,4 +1,4 @@
-import { compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
+import { compactExampleNames, compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -1639,7 +1639,7 @@ function valuesOf(v: Record<string, string | number | boolean> | undefined): Rec
 /** The script machine is missing: said before the agent writes a script, and again by any tool that would run one. */
 async function machineWords(helpers: ScriptToolHelpers, extra: unknown): Promise<string | null> {
   const ready = await helpers.runner(extra).availability();
-  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Do the work with the other MutinyBIM tools instead of writing a script.`;
+  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Use the other MutinyBIM tools instead.`;
 }
 
 /** Plain TypeScript syntax errors with their line (type stripping parses the source; nothing runs). */
@@ -1932,7 +1932,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
     parts: "parts.part+ctx.parts.define->equipment.place",
     reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
@@ -2487,11 +2487,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine), recipes),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
-            return compactReferenceHints({
+            return compactExampleNames(compactReferenceHints({
               ...index,
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes);
+            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes));
           }));
         };
         if (!args.target_add_ons) return answer();
