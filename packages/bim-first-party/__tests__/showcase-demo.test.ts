@@ -1070,7 +1070,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "M-215") {
         // One small elevation of two wings' roof equipment and a three-column schedule, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MOVE ROOF EQUIPMENT TO A LOWERED ROOF");
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOF EQUIPMENT | A ORIGINAL (LEFT) AND B LOWERED (RIGHT)");
       } else if (sh.number === "G-075") {
         // A cover sheet of two pictures, a black band, three shade swatches and its notes: no views, so few primitives.
         expect(scene.primitives.length).toBeGreaterThan(20);
