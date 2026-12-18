@@ -436,7 +436,7 @@ export function layerSolid(owner: string, body: LayerBody): ElementSolid | null 
   const base = { owner, category: "structure" as const, role: BUILDING_ROLE };
   if (holes.length === 0 && isConvexRing(outline)) return { ...base, pieces: [prism(outline, body.z0, body.z1, body.tilt, body.tilt)] };
   const mesh = layerMesh(outline, holes, body);
-  if (mesh) return { ...base, pieces: [], mesh: { ...mesh, edges: meshEdges(mesh.positions, mesh.indices) } };
+  if (mesh) return { ...base, pieces: [], mesh: { ...mesh, closed: true, edges: meshEdges(mesh.positions, mesh.indices) } };
   return { ...base, pieces: areaConvexPieces(outline, holes).map((piece) => prism(piece, body.z0, body.z1, body.tilt, body.tilt)) };
 }
 

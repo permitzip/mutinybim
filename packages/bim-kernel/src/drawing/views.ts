@@ -102,7 +102,7 @@ import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
-import { slabSlopeGradient, slabTop } from "../placement/slab-top";
+import { slabSlopeGradient, slabTop, slabTopRange } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
@@ -2732,11 +2732,24 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
   if (view.props?.level) return levelElements(model, view);
   const floors = new Map<string, number>();
   for (const l of modelLevels(model)) floors.set(l.name, l.elevationMm);
-  return partitionMembers(model, (p) => {
+  const members = partitionMembers(model, (p) => {
     if (p.zone === DOCUMENT_ZONE) return false;
     const floor = floors.get(p.level);
     return floor === undefined || (floor <= topMm && floor + STOREY_REACH_MM >= bottomMm);
   });
+  // A level just above the crop can still have a floor reaching into it.
+  // Consult only the slab index for excluded partitions, not entire storeys.
+  if ([...floors.values()].some((z) => z > topMm)) {
+    for (const slab of elementsOfKind(model.elements, "slab")) {
+      if (!slab.partition || slab.partition.zone === DOCUMENT_ZONE) continue;
+      const floor = floors.get(slab.partition.level);
+      if (floor === undefined || floor <= topMm) continue;
+      const z = elementFloorMm(model, slab);
+      const range = slabTopRange(slab);
+      if (z + range.lowMm - slab.thickness <= topMm && z + range.highMm >= bottomMm) members.push(slab);
+    }
+  }
+  return members;
 }
 
 /**

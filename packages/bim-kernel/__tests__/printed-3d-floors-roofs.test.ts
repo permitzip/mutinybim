@@ -17,6 +17,7 @@ import { buildViewScene, cameraWindow, DEFAULT_SETTINGS, isKind, modelToPaper, v
 import { elementSolid, viewSolid3d } from "../src/drawing/solids";
 import { cellFor, FaceIndex, splitHidden, type Face } from "../src/drawing/projection";
 import { cameraFrame, type CropBox3d, type View3dCamera } from "../src/view3d";
+import { extractExportScene } from "../src/export/mesh-scene";
 import { Log } from "./a13a-fixtures";
 
 type Line = Extract<Primitive, { kind: "line" }>;
@@ -148,6 +149,23 @@ describe("printed 3D views draw floors, roofs and ceilings", () => {
     expect(coverage(open.lines, open.paper({ x: 2000, y: 1400, z: 1000 }), open.paper({ x: 5000, y: 1400, z: 1000 }))).toBeGreaterThan(0.95);
   });
 
+  test("the export and camera put a placed slab at its level, including its thickness", () => {
+    const m = twoStoreyBox("printed-3d-level");
+    const node = extractExportScene(m.head, { kind: "elements", ids: ["floor-2" as never] }, { centerAtOrigin: false }).nodes.find((n) => n.id === "floor-2");
+    expect(node).toBeDefined();
+    const zs = Array.from(node!.positions).filter((_, i) => i % 3 === 2);
+    expect([Math.min(...zs), Math.max(...zs)]).toEqual([WALL_H - 200, WALL_H]);
+  });
+
+  test("a box ending inside a holed floor hides the partition under its cut face only", () => {
+    const m = twoStoreyBox("printed-3d-through-floor");
+    const cut = box({ x: -2000, y: -2000, z: -1000 }, { x: 12_000, y: 10_000, z: WALL_H - 100 });
+    m.ok({ type: "create_3d_view", viewId: "v-slice", name: "Halfway through the floor", camera: fromAbove({ x: 5000, y: 4000, z: 2000 }), cropBox: cut });
+    const { lines, paper } = printed(m.head, "v-slice");
+    expect(coverage(lines, paper({ x: 2000, y: 2900, z: 3000 }), paper({ x: 5000, y: 2900, z: 3000 }))).toBeLessThan(0.05);
+    expect(coverage(lines, paper({ x: 6500, y: 5900, z: 3000 }), paper({ x: 7500, y: 5900, z: 3000 }))).toBeGreaterThan(0.95);
+  });
+
   test("an L-shaped floor with a hole prints only its outline and the hole's, with no triangle seams", () => {
     const m = emptyModel("printed-3d-l", [["L1", "Level 1", 0]]);
     const ell = [{ x: 0, y: 0 }, { x: 8000, y: 0 }, { x: 8000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 7000 }, { x: 0, y: 7000 }];
@@ -225,6 +243,21 @@ describe("hidden lines under a seam", () => {
     const vs = pts.map((q) => q.v);
     return { owner, piece: -2, poly: pts, a: 0, b: 0, c: near, minU: Math.min(...us), minV: Math.min(...vs), maxU: Math.max(...us), maxV: Math.max(...vs), light: 1, meanNear: near };
   };
+
+  test("a shallow face ending beside a real opening leaves that opening visible in either direction", () => {
+    const index = new FaceIndex(cellFor(0, 0, 10_000, 1000));
+    // At v=500 the first face ends at u=4000. Its 0.5 mm inset ends about
+    // 250 mm earlier, so testing only the gap midpoint mistakes it for a seam.
+    index.add(flat("a", [[0, 0], [4100, 0], [4100, 499.8], [0, 508]], 100));
+    index.add(flat("b", [[4200, 0], [10_000, 0], [10_000, 1000], [4200, 1000]], 100));
+    for (const u of [1000, 9000]) {
+      const gap = splitHidden({ u, v: 500, near: 0 }, { u: 10_000 - u, v: 500, near: 0 }, index).visible;
+      expect(gap).toHaveLength(1);
+      const ends = gap[0]!.map((q) => q.u);
+      expect(Math.min(...ends)).toBeLessThanOrEqual(4000);
+      expect(Math.max(...ends)).toBeGreaterThanOrEqual(4200);
+    }
+  });
 
   test("a line under two faces that share an edge stays hidden where it crosses the edge at a shallow angle", () => {
     // Two triangles of one floor meet along the diagonal (0, 0)-(10 000, 1000), 10 m long and 1 m across.

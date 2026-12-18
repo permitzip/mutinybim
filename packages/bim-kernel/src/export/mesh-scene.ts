@@ -13,6 +13,7 @@ import { mountedPositions } from "../part-mount";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
 import { cleanRing2, mergeHolesIntoRing, signedArea2, triangulatePolygon2 } from "../drawing/cap-triangles";
+import { elementFloorMm } from "../view3d";
 import { ceilingBody, slabBody } from "../drawing/layer-bodies";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
@@ -835,7 +836,7 @@ function appendElementGeometry(
     }
     case "slab": {
       // The same body printed 3D views draw (`layer-bodies.ts`).
-      const body = slabBody(el, floorMm);
+      const body = slabBody(el, elementFloorMm(model, el));
       if (body) appendPrism(builder, body.outline, body.holes, body.z0, body.z1, body.tilt, body.tilt);
       return "handled";
     }
