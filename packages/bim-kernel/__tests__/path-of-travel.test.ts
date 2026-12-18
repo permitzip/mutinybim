@@ -6,6 +6,7 @@ import {
   doorwayObstructions,
   executeCommand,
   findPathsOfTravel,
+  lengthText,
   openingThroat,
   planObstaclesInBand,
   pointOutlineDistance,
@@ -225,6 +226,33 @@ describe("findPathsOfTravel", () => {
     if (tight.status !== "reached") return;
     expect(tight.startMovedMm).toBeGreaterThan(0);
     expect(tight.route[0]!.x).toBeLessThan(2000);
+  });
+
+  it("keeps both endpoints inside the exact search rectangle, including partial cells and its maximum edge", () => {
+    const to = (x: number) => ({ id: String(x), at: { x, y: 500 } });
+    const spec = {
+      origins: [to(0), to(1051)], targets: [to(1051), to(1050)], widthMm: 200, obstacles: [],
+      area: { min: { x: 0, y: 0 }, max: { x: 1050, y: 1000 } }, cellMm: 400,
+    };
+    const result = findPathsOfTravel(spec);
+    expect(result.targetsBlocked).toEqual(["1051"]);
+    expect(result.routes[0]).toMatchObject({ status: "reached", target: "1050" });
+    expect(result.routes[1]).toMatchObject({ status: "not_checked", reason: "outside_search_area" });
+    expect(findPathsOfTravel({ ...spec, cellMm: 50 }).routes[0]).toMatchObject({ status: "reached", target: "1050" });
+  });
+
+  it("bounds the cell count even for long thin areas and prints refusals in the requested units", () => {
+    const spec = {
+      origins: [{ id: "west", at: { x: 0, y: 0 } }], targets: [], widthMm: 200, obstacles: [],
+      area: { min: { x: 0, y: 0 }, max: { x: 10000, y: 1 } }, cellMm: 1, maxCells: 10,
+    };
+    for (const unitSystem of ["imperial", "metric"] as const) {
+      const result = findPathsOfTravel({ ...spec, unitSystem });
+      expect(result.cells).toBeLessThanOrEqual(10);
+      expect(result.routes[0]).toMatchObject({ status: "not_found", message: expect.stringContaining(lengthText(result.cellMm, unitSystem)) });
+    }
+    expect(() => findPathsOfTravel({ ...spec, sampleMm: 0 })).toThrow();
+    expect(() => findPathsOfTravel({ ...spec, maxCells: 0 })).toThrow();
   });
 
   it("reports an origin outside an explicit search area, and refuses an empty area and a zero width", () => {

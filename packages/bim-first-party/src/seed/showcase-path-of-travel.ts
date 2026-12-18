@@ -6,6 +6,7 @@ import {
   planObstaclesInBand,
   spaceOutlines,
   standingPoint,
+  unitSystemOf,
   type Command,
   type ModelState,
   type PathOfTravel,
@@ -53,6 +54,7 @@ export function showcasePathsOfTravel(model: ModelState): {
   };
   const doors = read.openings.filter((o) => (EXITS as readonly string[]).includes(o.id));
   const res = findPathsOfTravel({
+    unitSystem: unitSystemOf(model),
     obstacles: read.obstacles,
     origins,
     targets: doors.map((o) => ({ id: o.mark || o.id, at: o.center, snapMm: 0 })),

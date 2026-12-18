@@ -3,10 +3,12 @@ import {
   convexHull2D,
   doorwayObstructions,
   findPathsOfTravel,
+  lengthText,
   openingThroat,
   planObstaclesInBand,
   spaceOutlines,
   standingPoint,
+  unitSystemOf,
   type BimElement,
   type ModelState,
   type PathOfTravel as KernelRoute,
@@ -254,7 +256,9 @@ export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOf
     if (area && !(area.max.x > area.min.x && area.max.y > area.min.y)) throw new ScriptRunError("area max must be above and to the right of area min.");
     const limitMm = spec.limit !== undefined ? lengthMm(spec.limit, "limit") : undefined;
 
+    const unitSystem = unitSystemOf(model);
     const res = findPathsOfTravel({
+      unitSystem,
       obstacles: [...read.obstacles, ...keepOut],
       origins,
       targets,
@@ -276,7 +280,7 @@ export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOf
       const within = limitMm !== undefined ? r.lengthMm <= limitMm : undefined;
       return {
         from: r.origin, status: "reached", clear: nothingUnread,
-        message: nothingUnread ? `Reached ${r.target}: ${(r.lengthMm / 1000).toFixed(1)} m.` : `Reached ${r.target}, but ${read.unread.length} element(s) on the level were not read; see unread.`,
+        message: nothingUnread ? `Reached ${r.target}: ${lengthText(r.lengthMm, unitSystem)}.` : `Reached ${r.target}, but ${read.unread.length} element(s) on the level were not read; see unread.`,
         to: r.target,
         length: len(r.lengthMm),
         ...(within !== undefined ? { withinLimit: within } : {}),

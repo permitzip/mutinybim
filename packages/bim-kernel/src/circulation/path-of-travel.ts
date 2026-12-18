@@ -24,6 +24,7 @@
  * measured square to it every `sampleMm` outside throats (a doorway's own width
  * governs there), with the two outlines that bound it.
  */
+import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Vec2 } from "../types";
 import type { PlanObstacle, PlanOpening } from "./plan-obstacles";
 
@@ -76,6 +77,8 @@ export interface PathOfTravelInput {
   readonly sampleMm?: number;
   /** Most grid cells the search may use. Default 3 000 000. */
   readonly maxCells?: number;
+  /** Units for human-readable explanations only. Geometry remains in model millimetres. */
+  readonly unitSystem?: UnitSystem;
 }
 
 export interface PathOfTravelNarrowest {
@@ -252,6 +255,9 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   if (!(Number.isFinite(r) && r > 0)) throw new Error("A path of travel needs a width above zero.");
   const snap = input.snapMm ?? 600, sample = input.sampleMm ?? 100, maxCells = input.maxCells ?? 3_000_000;
   const margin = input.marginMm ?? 10_000;
+  if (!Number.isSafeInteger(maxCells) || maxCells < 1) throw new Error("The grid needs a positive whole number of cells.");
+  if (!Number.isFinite(sample) || sample <= 0) throw new Error("Width readings need a positive spacing.");
+  if (input.cellMm !== undefined && (!Number.isFinite(input.cellMm) || input.cellMm <= 0)) throw new Error("The grid step must be above zero.");
   const pts = [...input.origins, ...input.targets].map((p) => p.at);
   if (!pts.length) return { cellMm: input.cellMm ?? 50, cells: 0, routes: [], targetsBlocked: [] };
   const area0 = input.area;
@@ -269,22 +275,33 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
     x1 = Math.min(x1, Math.max(...items.map((i) => i.x1), ...pts.map((p) => p.x)));
     y1 = Math.min(y1, Math.max(...items.map((i) => i.y1), ...pts.map((p) => p.y)));
   }
+  const dx = x1 - x0, dy = y1 - y0;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || dx < 0 || dy < 0) throw new Error("The search needs a finite rectangle.");
+  // Round each axis separately. Area alone underestimates the cost of a long, thin corridor.
   let cell = Math.max(1, input.cellMm ?? 50);
-  const area = Math.max(1, (x1 - x0) * (y1 - y0));
-  if (area / (cell * cell) > maxCells) cell = Math.ceil(Math.sqrt(area / maxCells));
-  const nx = Math.max(1, Math.ceil((x1 - x0) / cell)), ny = Math.max(1, Math.ceil((y1 - y0) / cell)), N = nx * ny;
+  let nx = Math.max(1, Math.ceil(dx / cell)), ny = Math.max(1, Math.ceil(dy / cell));
+  while (nx * ny > maxCells) {
+    cell = Math.ceil(Math.max(cell * Math.sqrt(nx * ny / maxCells), dx / maxCells, dy / maxCells));
+    nx = Math.max(1, Math.ceil(dx / cell));
+    ny = Math.max(1, Math.ceil(dy / cell));
+  }
+  const N = nx * ny;
   const index = new Buckets(items, Math.max(1000, 20 * cell));
 
   // Clearance per cell, exact to the outline, read only out to `far`: beyond it a cell is roomy.
   const far = r + 300;
   const clear = new Float32Array(N);
-  const center = (c: number): Vec2 => ({ x: x0 + ((c % nx) + 0.5) * cell, y: y0 + (Math.floor(c / nx) + 0.5) * cell });
+  // The final row and column may be partial. Never sample or route past the search box.
+  const point = (i: number, j: number): Vec2 => ({
+    x: Math.min(x1, x0 + (i + 0.5) * cell), y: Math.min(y1, y0 + (j + 0.5) * cell),
+  });
+  const center = (c: number): Vec2 => point(c % nx, Math.floor(c / nx));
   const bx = Math.max(1, Math.round(1000 / cell));
   for (let bj = 0; bj < ny; bj += bx) for (let bi = 0; bi < nx; bi += bx) {
     const ci1 = Math.min(nx, bi + bx), cj1 = Math.min(ny, bj + bx);
     const near = index.near(x0 + bi * cell, y0 + bj * cell, x0 + ci1 * cell, y0 + cj1 * cell, far);
     for (let j = bj; j < cj1; j++) for (let i = bi; i < ci1; i++) {
-      const p = { x: x0 + (i + 0.5) * cell, y: y0 + (j + 0.5) * cell };
+      const p = point(i, j);
       let m = far;
       for (const it of near) {
         if (p.x < it.x0 - m || p.x > it.x1 + m || p.y < it.y0 - m || p.y > it.y1 + m) continue;
@@ -309,8 +326,10 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   const needAt = (p: Vec2) => throats.reduce((m, t) => (inside(p, t.outline) ? Math.min(m, t.widthMm / 2) : m), r);
   const fits = (c: number) => clear[c]! >= need[c]!;
   const cellAt = (p: Vec2) => {
-    const i = Math.floor((p.x - x0) / cell), j = Math.floor((p.y - y0) / cell);
-    return i < 0 || j < 0 || i >= nx || j >= ny ? -1 : j * nx + i;
+    if (!(p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)) return -1;
+    const i = Math.min(nx - 1, Math.floor((p.x - x0) / cell));
+    const j = Math.min(ny - 1, Math.floor((p.y - y0) / cell));
+    return j * nx + i;
   };
   // A straight line that meets no outline: a start or target only moves to a spot it can see.
   const sees = (a: Vec2, b: Vec2) => index.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), 0)
@@ -407,9 +426,11 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const ii = i + di, jj = j + dj;
       if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
       const n = jj * nx + ii;
-      if (!fits(n) || !stepFits(c, n, Math.hypot(di, dj) * cell)) continue;
+      const step = di && dj ? Math.SQRT2 * cell : cell;
+      // Edge costs are at least one grid step. Avoid exact geometry reads for settled neighbours.
+      if (d + step >= dist[n]! || !fits(n) || !stepFits(c, n, step)) continue;
       const slack = clear[n]! - r, w = 1 + 0.25 * Math.max(0, (300 - slack) / 300);
-      const nd = d + Math.hypot(di, dj) * cell * w;
+      const nd = d + step * w;
       if (nd < dist[n]!) { dist[n] = nd; next[n] = c; owner[n] = owner[c]!; heap.push(nd, n); }
     }
   }
@@ -446,8 +467,8 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
     const within = index.near(o.at.x, o.at.y, o.at.x, o.at.y, 0).find((it) => pointOutlineDistance(o.at, it.o.outline) === 0);
     if (within) return { origin: o.id, status: "no_route", reason: "origin_inside", message: `The origin is inside ${within.o.id}.`, inside: within.o.id };
     const s = snapTo(o.at, o.snapMm ?? snap);
-    if (s < 0) return { origin: o.id, status: "not_found", reason: "no_room_at_origin", message: `At a ${cell} mm grid step, no place within ${o.snapMm ?? snap} mm of the origin, in sight of it, fits the body.` };
-    if (dist[s] === Infinity) return { origin: o.id, status: "not_found", reason: "search_exhausted", message: `At a ${cell} mm grid step, no route to a target was found for this width.` };
+    if (s < 0) return { origin: o.id, status: "not_found", reason: "no_room_at_origin", message: `At a ${lengthText(cell, input.unitSystem)} grid step, no place within ${lengthText(o.snapMm ?? snap, input.unitSystem)} of the origin, in sight of it, fits the body.` };
+    if (dist[s] === Infinity) return { origin: o.id, status: "not_found", reason: "search_exhausted", message: `At a ${lengthText(cell, input.unitSystem)} grid step, no route to a target was found for this width.` };
     const cells: number[] = [];
     for (let c = s; c !== -1; c = next[c]!) cells.push(c);
     const target = input.targets[owner[s]!]!;
@@ -472,7 +493,7 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const c = check(a, b);
       if (c.margin < -1e-9) {
         return { origin: o.id, status: "not_checked", reason: "exact_check_refused",
-          message: `A grid step passes ${c.d.toFixed(1)} mm from ${c.id ?? "an outline"}, closer than the body allows there.`, at: a };
+          message: `A grid step passes ${fineLengthText(c.d, input.unitSystem)} from ${c.id ?? "an outline"}, closer than the body allows there.`, at: a };
       }
       for (const t of c.through) if (through[through.length - 1] !== t) through.push(t);
       minClear = Math.min(minClear, c.nearest);
