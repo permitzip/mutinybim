@@ -53,8 +53,7 @@ describe("mech.pressurization", () => {
     expect(dining.steps.map((s) => s.label)).toEqual(["RTU-1", "Zone 1 Dining"]);
     expect(dining.detail).toMatchObject({ building: null, heat: [] });
     expect(run({ scope: "level", level_id: "L2" }).detail).toMatchObject({ contributors: [], heat: [] });
-    for (const inputs of [{ scope: "zone", zone_id: "z-kitchen" }, { scope: "level", level_id: "L1" }, { scope: "model" }] as const) {
-      const result = run(inputs);
+    for (const result of [run({ scope: "zone", zone_id: "z-kitchen" }), run({ scope: "level", level_id: "L1" }), run({ scope: "model" })]) {
       expect(result.detail).toMatchObject({ heat: [{ partId: "mua1", heat: { cfm: 2400 } }] });
       expect(result.steps.map((s) => s.label)).toContain("MUA-1 makeup air load");
     }
