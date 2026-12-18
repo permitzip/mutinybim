@@ -832,6 +832,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "room-split",
+    title: "Review an open room boundary",
+    builds: "Checks two saved spaces on Showcase A-101. The wall with a door explains the split, so no question is raised.",
+    fixture: "showcase",
+    topics: ["shared room boundary", "intentional split", "open plan spaces", "space divider"],
+  },
+  {
     name: "floor-finish-coverage",
     title: "Check floor finish coverage",
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",

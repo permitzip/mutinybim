@@ -6,6 +6,7 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`checks.openSpaceBoundaries`](#checksopenspaceboundaries): Ask whether two adjacent rooms or spaces share an intentional split.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
@@ -25,6 +26,42 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
+
+## checks.openSpaceBoundaries
+
+Ask whether two adjacent rooms or spaces share an intentional split. Use reads.all before edits. Name a flat floor slab at the level datum and 2 to 8 native room IDs or independently outlined occupied space IDs on that level. In the final phase, look for a continuous shared edge at least 600 mm wide with floor extending 300 mm into each side. Check native solids up to 2 m above the floor. Exclude walls including doors, separation lines, explicit edge overrides, stair openings, voids and nearby obstructions. Returns one info question per pair with its widest crossing and midpoint. This review filter does not establish accessibility. Incomplete or unsupported evidence returns not_verified. Makes no edits.
+
+```ts
+openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult
+```
+
+Topics: open walkable boundary, shared room boundary, intentional split, rooms without a wall, open plan spaces, adjacent rooms, space divider, room split, space separator, stair void
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- room-split --showcase
+ * On Showcase A-101 a wall with a door divides spaces 103 and 104.
+ * Expect no question. Two unmarked adjoining 3 m squares on a continuous
+ * slab would give one informational question with a 3 m crossing.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Review the split", checks.openSpaceBoundaries(ctx, {
+      slabId: "slab-l1-main", spaceIds: ["sp-103", "sp-104"],
+    }));
+  },
+});
+```
+
+</details>
 
 ## checks.floorFinishCoverage
 

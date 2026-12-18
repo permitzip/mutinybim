@@ -217,19 +217,20 @@ function withHoles(solid: CodeSolid, el: BimElement | undefined, holes: Map<stri
 }
 
 /** Stairs and railings: the add-on solids the lint index holds no body for. */
-function addOnSolids(elements: Elements): PlanGrid {
+function addOnSolids(elements: Elements, onSkipped?: (el: BimElement) => void): PlanGrid {
   const grid = new PlanGrid();
   for (const el of recordsOfKinds(elements, [STAIR_KIND, RAILING_KIND])) {
     const kind = String(el.kind);
     const solid = kind === STAIR_KIND ? stairSolid(elements, el) : kind === RAILING_KIND ? railingSolid(elements, el) : null;
     if (solid) grid.add(solid);
+    else onSkipped?.(el);
   }
   return grid;
 }
 
-function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSolid[]): CodeScene {
+function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSolid[], onSkipped?: (el: BimElement) => void): CodeScene {
   const levels = levelsOf(model.elements);
-  const extras = addOnSolids(model.elements);
+  const extras = addOnSolids(model.elements, onSkipped);
   return {
     model,
     levels,
@@ -238,8 +239,8 @@ function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSoli
   };
 }
 
-/** The whole model as a scene, for a script's read. */
-export function modelScene(model: ModelState): CodeScene {
+/** A script checking for an absence of solids can inspect bodies skipped by the index. */
+export function modelScene(model: ModelState, onSkipped?: (el: BimElement) => void): CodeScene {
   const elements = model.elements;
   const holes = wallHoles(elements);
   const levelZ = new Map<string, number>();
@@ -252,12 +253,15 @@ export function modelScene(model: ModelState): CodeScene {
     } catch {
       shape = null;
     }
-    if (!shape) continue;
+    if (!shape) {
+      onSkipped?.(el);
+      continue;
+    }
     const pieces = shape.pieces;
     let cached: readonly Convex[] | null = null;
     grid.add(withHoles({ id: el.id, kind: el.kind, box: shape.box, pieces: () => (cached ??= safePieces(pieces)) }, el, holes));
   }
-  return sceneOf(model, (box) => grid.query(box));
+  return sceneOf(model, (box) => grid.query(box), onSkipped);
 }
 
 /** A lint run's scene: the engine's own index for kernel bodies and linked obstacles. */
