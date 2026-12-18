@@ -466,9 +466,28 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(secBatch).toBeDefined();
     expect(secBatch!.segmentCount).toBeGreaterThan(10);
 
-    // Check every wall, including the remote sill, A-1080 garage, P-109 doors and S-601 precast bay outside the campus DWG.
+    // M-403 is a separate apartment at (460 m, 220 m). Verify its seven
+    // walls really are beyond the plan before expecting them to miss it.
+    const apartment = [
+      "m403-wall-facade", "m403-wall-east", "m403-wall-north", "m403-wall-west",
+      "m403-wall-bedroom", "m403-wall-bath", "m403-wall-laundry",
+    ];
+    const plan = showcase.elements["cad-arch-plan-l1"];
+    if (plan?.kind !== "drawing_underlay") throw new Error("Missing Showcase plan link");
+    const world = underlayWorldGeometry(showcase.elements, plan);
+    if (!world?.bounds3d) throw new Error("Missing Showcase plan geometry");
+    expect(planBatch!.segmentCount).toBe(world.segments.length);
+    const searchRadiusMm = 500;
+    for (const id of apartment) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing M-403 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x)).toBeGreaterThan(world.bounds3d.max.x + searchRadiusMm);
+    }
+
+    // Check every wall, including those outside the campus DWG.
     // The 24 in north curb is the only upper deck wall whose probe is within 4 m of the plan.
     const offCampus = [
+      ...apartment,
       "showcase-sill-wall",
       "pc-existing-wall", // EW-1 in the separate S-601 bay, about 400 m north and east of the campus.
       "m211-ext-wall", // The M-211 opening study sits outside the campus DWG at (460 m, 250 m).
@@ -492,7 +511,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const align = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
       elementIds: wallIds,
       toleranceMm: 30,
-      searchRadiusMm: 500,
+      searchRadiusMm,
     });
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - offCampus.length);
