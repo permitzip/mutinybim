@@ -95,7 +95,7 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
   ];
   // Keep the door mark clear of the two disconnect symbols at this opening.
   const door = model.elements["d-102"];
-  if (door?.kind === "opening" && !door.deleted) {
+  if (door?.kind === "opening") {
     cmds.push({
       type: "add_drawing_item", itemId: "tag-a1099-d102", ownerId: PATH_OF_TRAVEL_PLAN, shape: "tag",
       points: [{ x: door.position.x - 900, y: door.position.y }],
