@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { planRings, polygonAreaAndCentroid, type Command, type ModelState, type ScheduleDefinitionV2, type Vec2 } from "@permitzip/bim-kernel";
-import { RAILING_KIND, asRailing, encodeRailingPath, railingSpec } from "@permitzip/bim-pack-architecture";
+import { type Command, type ScheduleDefinitionV2, type Vec2 } from "@permitzip/bim-kernel";
+import { RAILING_KIND, encodeRailingPath } from "@permitzip/bim-pack-architecture";
 
 /**
  * A-1093: a raised deck read two ways a script gets wrong.
@@ -67,7 +67,7 @@ export const DECK_AREA_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "mark", kind: "field", path: "mark", heading: "MARK" },
     { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA (LESS HOLES)", unit: "ft2" },
   ],
-  filters: [{ path: "mark", op: "contains", value: "A1093" }],
+  filters: [{ path: "group_id", op: "equals", value: DECK_LOOP_GROUP }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: false,
@@ -85,7 +85,7 @@ export const DECK_RAILING_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "length", kind: "field", path: "length", heading: "LENGTH" },
     { id: "railing_posts", kind: "field", path: "railing_posts", heading: "POSTS" },
   ],
-  filters: [{ path: "mark", op: "contains", value: "A1093" }],
+  filters: [{ path: "group_id", op: "equals", value: DECK_LOOP_GROUP }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: false,
@@ -111,23 +111,8 @@ export function showcaseDeckLoop(): readonly Command[] {
   ];
 }
 
-const sf = (mm2: number): string => Math.round(mm2 / (FT * FT)).toLocaleString("en-US");
-const lf = (mm: number): string => `${Math.round(mm / FT)} LF`;
-
-/** The plan, the two schedules, the sheet and its note, worked out from the model. Run after `showcaseDeckLoop`. */
-export function showcaseDeckLoopSheet(model: ModelState): readonly Command[] {
-  const deck = model.elements[DECK_LOOP_IDS.deck];
-  const rings = deck ? planRings(deck) : null;
-  const gross = rings ? Math.abs(polygonAreaAndCentroid(rings.outline).areaMm2) : 0;
-  const net = rings ? Math.abs(polygonAreaAndCentroid(rings.outline, rings.holes).areaMm2) : 0;
-  const spec = (id: string) => {
-    const r = model.elements[id] ? asRailing(model.elements[id]!) : null;
-    return r ? railingSpec(r, model.elements) : null;
-  };
-  const fence = spec(DECK_LOOP_IDS.fence);
-  const well = spec(DECK_LOOP_IDS.wellGuard);
-  const railLine = (label: string, s: ReturnType<typeof spec>) =>
-    s ? `${label}: ONE ${s.closed ? "CLOSED" : "OPEN"} ${s.style.toUpperCase()} RAILING, ${lf(s.lengthMm)} ROUND ${s.path.length - (s.closed ? 1 : 0)} CORNERS, ${s.postCount} POSTS (ONE AT EACH CORNER).` : `${label}: MISSING.`;
+/** The live schedules own all measurements so changes and display units reach the sheet. */
+export function showcaseDeckLoopSheet(): readonly Command[] {
   return [
     {
       type: "create_view", viewId: DECK_LOOP_VIEW, name: "Raised deck, light well and railing loops", viewType: "floor_plan",
@@ -149,12 +134,11 @@ export function showcaseDeckLoopSheet(model: ModelState): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: NET SLAB AREA AND CLOSED RAILING LOOPS", bold: true }] },
         { runs: [{ text: "NET AREA", bold: true }] },
-        { runs: [{ text: `DECK OUTLINE ${sf(gross)} SF, LESS THE LIGHT WELL ${sf(gross - net)} SF: NET ${sf(net)} SF, THE AREA (LESS HOLES) IN THE SCHEDULE.` }] },
-        { runs: [{ text: "A slab keeps its holes in placement.holes, not beside outline. Summing outline alone counts the well as deck. A script reads both with building.planArea(ctx, \"a1093-deck\"): grossArea, holesArea and netArea." }] },
+        { runs: [{ text: "The deck area schedule subtracts the light well from the outer footprint. The guard surrounds the opening, which stays clear through the deck." }] },
+        { runs: [{ text: "In BIMScript, building.planArea reads the outline and openings together and reports gross, opening and net area." }] },
         { runs: [{ text: "CLOSED RAILINGS", bold: true }] },
-        { runs: [{ text: railLine("GR-1 ROUND THE DECK", fence) }] },
-        { runs: [{ text: railLine("GR-2 ROUND THE LIGHT WELL", well) }] },
-        { runs: [{ text: "A script draws each with building.railing(ctx, { points, closed: true }), or by repeating the first point last. Synthetic demonstration, not for construction." }] },
+        { runs: [{ text: "GR-1 follows the outside edge with pickets. GR-2 uses glass around the light well. The railing schedule includes the closing side and counts the first corner post once." }] },
+        { runs: [{ text: "In BIMScript, use building.railing with closed: true or repeat the first point to close the path. Demonstration only. Do not use for construction." }] },
       ],
     },
   ];
