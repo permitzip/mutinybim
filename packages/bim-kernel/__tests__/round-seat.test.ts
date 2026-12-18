@@ -4,7 +4,7 @@ import { asElementId, DEFAULT_SETTINGS, planCommit, fittingBody, fittingMesh, ri
 
 const inch = 25.4;
 const round = (diameter: number): RunSize => ({ shape: "round", diameter: diameter * inch });
-function fixture(size: RunSize, neck = 7, family = "duct.tap.conical", topOffset?: number) {
+function fixture(size: RunSize, neck = 7, family = "duct.tap.conical", topOffset?: number, elevationMm = 0) {
   const system = { id: "sys", name: "Air", kind: "exhaust_air" as const };
   let m: ModelState = { modelId: "fit", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const add = (command: Command) => {
@@ -12,7 +12,7 @@ function fixture(size: RunSize, neck = 7, family = "duct.tap.conical", topOffset
     if (!d.ok) throw Error(d.error.message);
     m = d.model;
   };
-  add({ type: "create_level", levelId: "L1", name: "One", elevationMm: 0 });
+  add({ type: "create_level", levelId: "L1", name: "One", elevationMm });
   const run = { type: "route_run", levelId: "L1", domain: "duct", elevationMm: 3000, system } as const;
   add({ ...run, idPrefix: "main", size, points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }] });
   if (topOffset !== undefined) {
@@ -56,6 +56,17 @@ it("retains planar outlines for oversize mouths and noncircular hosts", () => {
     const { rim } = seat(fixture(size));
     for (let i = 0; i < 32; i++) expect(ringPoint(rim, i * Math.PI / 16).y).toBeCloseTo(rim.center.y);
   }
+});
+
+it.each([3000, -3000])("preserves the side seat when the floor elevation is %s mm", (elevationMm) => {
+  const m = fixture(round(12), 6, "duct.tap.conical", undefined, elevationMm);
+  const { f } = seat(m);
+  const scene = extractExportScene(m, { kind: "elements", ids: [asElementId(f.id)] }, { detail: "fine", centerAtOrigin: false });
+  const p = scene.nodes[0]!.positions;
+  let nearest = Infinity;
+  for (let i = 1; i < p.length; i += 3) nearest = Math.min(nearest, p[i]!);
+  // For an 8 in rim on a 12 in main the near edge is sqrt(6² - 4²) inches from the axis.
+  expect(nearest).toBeCloseTo(Math.sqrt(20) * inch, 3);
 });
 
 it.each(["coarse", "fine"] as const)("exports the seated skirt without collapsed crown triangles at %s detail", (detail) => {

@@ -913,7 +913,12 @@ function appendElementGeometry(
       if (el.family !== undefined) {
         const body = fittingBody(model.elements, el);
         for (const tube of body.tubes) {
-          const rings = tube.rings.map((r) => ({ ...r, center: lift(r.center, z) }));
+          // Keep the sampled edge and the cylinder it meets in the same world frame.
+          const rings = tube.rings.map((r) => ({
+            ...r,
+            center: lift(r.center, z),
+            ...(r.saddle && { saddle: { ...r.saddle, origin: lift(r.saddle.origin, z) } }),
+          }));
           for (let i = 0; i + 1 < rings.length; i++) {
             const r0 = rings[i];
             const r1 = rings[i + 1];

@@ -564,7 +564,7 @@ function teeVanePlates(
  * skirt to the cylinder. A straight collar needs only the curved edge.
  * Never clamp a rim which overhangs the host into an apparently valid fit. */
 function seatedRim(host: RunSegment, rim: Ring, normal: RunPoint, flared: boolean): Ring[] {
-  if (host.domain !== "duct" || host.size.shape !== "round" || rim.shape !== "round") return [rim];
+  if (host.size.shape !== "round" || rim.shape !== "round") return [rim];
   const axis = segmentAxis(host);
   if (Math.abs(dot3(axis, normal)) > 1e-7) return [rim];
   const across = unit3(cross3(axis, normal));
