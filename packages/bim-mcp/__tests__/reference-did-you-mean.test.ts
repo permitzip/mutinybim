@@ -65,6 +65,26 @@ describe("reference-did-you-mean", () => {
     }
   }
 
+  // Scoped reads and runner errors share the index budget with the catalog.
+  // Only accept a partial list if the full list would actually exceed it.
+  async function checkExampleAccess(index: Body): Promise<number> {
+    const names = KIT_EXAMPLES.map(({ name }) => name);
+    const listed = (index.examples as string[]).map(row => row.split(": ", 1)[0]);
+    expect(listed).toEqual(names.slice(0, listed.length));
+    const rest = names.slice(listed.length);
+    if (!rest.length) {
+      expect(index.examples_more).toBeUndefined();
+      return 0;
+    }
+    expect(JSON.stringify({ ...index, examples: names, examples_more: undefined }).length).toBeGreaterThanOrEqual(7_000);
+    expect(index.examples_more).toBe(`${rest.length} more; {example:"<name>"} reads any, and an unknown name lists all`);
+    for (const name of rest) {
+      expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
+    }
+    expect(await reference({ example: "?" })).toMatchObject({ found: false, examples: names });
+    return rest.length;
+  }
+
   it("discovers the footing takeoff under documents and lists the structural dependency", async () => {
     const result = await reference({ stage: "document", search: "footing concrete volume", target_add_ons: ["mechanical"] });
     expect(result.recipes).toContainEqual(expect.objectContaining({
@@ -152,7 +172,7 @@ describe("reference-did-you-mean", () => {
       expect(guide.rules).toMatchObject({ levels: "ctx.model.levels()", units: expect.stringContaining("ctx.edit:mm") });
       for (const reply of [enabled, unavailable, disabled, standard, await reference({}, false), await reference({}, "off")]) {
         expect(JSON.stringify(reply).length).toBeLessThan(7_000);
-        expect((reply.examples as string[]).map((row) => row.split(": ", 1)[0])).toEqual(KIT_EXAMPLES.map(({ name }) => name));
+        await checkExampleAccess(reply);
         const rules = reply.rules as Record<string, string>;
         expect(rules.provenance).toContain("strictProvenance");
         if (rules.topic) expect(rules.topic).toBe(guide.name);
@@ -308,16 +328,7 @@ describe("reference-did-you-mean", () => {
       const index = await reference({ target_add_ons: ["crowd"] });
       expect(JSON.stringify(index).length).toBeLessThan(7_000);
       expect((index.addon_reads as { name: string }[]).map((r) => r.name)).toEqual(ids);
-      const names = KIT_EXAMPLES.map(({ name }) => name);
-      const listed = (index.examples as string[]).map((row) => row.split(": ", 1)[0]);
-      expect(listed).toEqual(names.slice(0, listed.length));
-      const rest = names.slice(listed.length);
-      expect(rest.length).toBeGreaterThan(0);
-      expect(index.examples_more).toBe(`${rest.length} more; {example:"<name>"} reads any, and an unknown name lists all`);
-      for (const name of rest) {
-        expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
-      }
-      expect(await reference({ example: "?" })).toMatchObject({ found: false, examples: names });
+      expect(await checkExampleAccess(index)).toBeGreaterThan(0);
     });
   });
 

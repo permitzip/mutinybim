@@ -1,5 +1,6 @@
 import { add, perp, scale, sub, unit } from "../geometry";
 import { partToWorld } from "../parts";
+import { isFaceConnection } from "../routing/topology";
 import { flexPlanLines } from "../routing/flex";
 import { FaceIndex, cellFor, planProjector, projectSolid, splitHidden } from "./projection";
 import { elementSolid } from "./solids";
@@ -927,7 +928,13 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     const mid = scale(add(a, b), 0.5);
     const offset = scale(n, (!singleLine ? w / 2 : 0) + 6 * scaleMmPerPaperMm);
     const baseAt = add(mid, offset);
-    const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes, sub(mid, offset), opts.clipBounds) : baseAt;
+    // Only cross the run for a mounted symbol. Other runs may have line codes
+    // on the opposite side that are outside the part label index.
+    const mounted = opts?.takenBoxes && seg.branches.some(id => {
+      const fitting = model.elements[id];
+      return fitting?.kind === "run_fitting" && isFaceConnection(model.elements, fitting);
+    });
+    const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes, mounted ? sub(mid, offset) : undefined, opts.clipBounds) : baseAt;
     label(at, txt, tagSz, "middle", { mask: true });
   }
 }
