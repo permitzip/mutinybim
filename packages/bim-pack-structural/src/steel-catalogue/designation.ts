@@ -19,10 +19,19 @@ export function isSteelFamily(s: string): s is SteelFamily {
 /** "1-3/8" → 1.375; "3/8" → 0.375; "2.5" → 2.5; null when the text is none of these. */
 export function parseInches(text: string): number | null {
   const mixed = /^(\d+)-(\d+)\/(\d+)$/.exec(text);
-  if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  if (mixed) {
+    const denominator = Number(mixed[3]);
+    const value = Number(mixed[1]) + Number(mixed[2]) / denominator;
+    return denominator > 0 && Number.isFinite(value) ? value : null;
+  }
   const frac = /^(\d+)\/(\d+)$/.exec(text);
-  if (frac) return Number(frac[1]) / Number(frac[2]);
-  return /^\d+(\.\d+)?$/.test(text) ? Number(text) : null;
+  if (frac) {
+    const denominator = Number(frac[2]);
+    const value = Number(frac[1]) / denominator;
+    return denominator > 0 && Number.isFinite(value) ? value : null;
+  }
+  const value = /^\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
+  return Number.isFinite(value) ? value : null;
 }
 
 export type DoubleAngleConfiguration = "equal_legs" | "long_legs_back_to_back" | "short_legs_back_to_back";
@@ -41,6 +50,61 @@ export interface DoubleAngleDesignation {
 
 const LEN = String.raw`(\d+(?:\.\d+)?(?:-\d+\/\d+)?|\d+\/\d+)`;
 const DOUBLE_ANGLE = new RegExp(`^2L${LEN}X${LEN}X${LEN}(?:X${LEN})?(LLBB|SLBB)?$`);
+const SINGLE_ANGLE = new RegExp(`^L${LEN}X${LEN}X${LEN}$`);
+
+export interface AngleDesignation {
+  readonly family: "L" | "2L";
+  /** The designation writes the longer leg first; equal legs are allowed. */
+  readonly leg1: number;
+  readonly leg2: number;
+  readonly thickness: number;
+  /** An omitted 2L spacing denotes touching angles (zero). */
+  readonly spacing: number;
+  readonly spacingStated: boolean;
+  readonly orientation: "LLBB" | "SLBB" | null;
+  readonly tokens: {
+    readonly leg1: string;
+    readonly leg2: string;
+    readonly thickness: string;
+    readonly spacing?: string;
+  };
+}
+
+/** Parses an inch or millimetre L/2L label; the caller supplies the unit system. */
+export function parseAngleDesignation(designation: string): AngleDesignation | null {
+  const normalized = normalizeDesignation(designation);
+  const isDouble = normalized.startsWith("2L");
+  const match = (isDouble ? DOUBLE_ANGLE : SINGLE_ANGLE).exec(normalized);
+  if (!match) return null;
+  const [, leg1Text, leg2Text, thicknessText, spacingText, suffix] = match;
+  const leg1 = parseInches(leg1Text ?? "");
+  const leg2 = parseInches(leg2Text ?? "");
+  const thickness = parseInches(thicknessText ?? "");
+  const spacing = spacingText === undefined ? 0 : parseInches(spacingText);
+  if (
+    leg1 === null || leg2 === null || thickness === null || spacing === null ||
+    leg1 <= 0 || leg2 <= 0 || thickness <= 0 || spacing < 0 || leg1 < leg2
+  ) return null;
+
+  const equalLegs = leg1 === leg2;
+  if ((!isDouble && suffix !== undefined) || (isDouble && equalLegs && suffix) || (isDouble && !equalLegs && !suffix)) return null;
+
+  return {
+    family: isDouble ? "2L" : "L",
+    leg1,
+    leg2,
+    thickness,
+    spacing,
+    spacingStated: spacingText !== undefined,
+    orientation: suffix === "LLBB" || suffix === "SLBB" ? suffix : null,
+    tokens: {
+      leg1: leg1Text ?? "",
+      leg2: leg2Text ?? "",
+      thickness: thicknessText ?? "",
+      ...(spacingText === undefined ? {} : { spacing: spacingText }),
+    },
+  };
+}
 
 /**
  * Reads a double-angle designation ("2L4X4X1/4X3/8", "2L8X6X1X3/4LLBB").
@@ -49,24 +113,15 @@ const DOUBLE_ANGLE = new RegExp(`^2L${LEN}X${LEN}X${LEN}(?:X${LEN})?(LLBB|SLBB)?
  * text is not a well-formed double-angle designation.
  */
 export function parseDoubleAngle(designation: string): DoubleAngleDesignation | null {
-  const m = DOUBLE_ANGLE.exec(normalizeDesignation(designation));
-  if (!m) return null;
-  const [, a, b, t, gap, suffix] = m;
-  const leg1 = parseInches(a ?? "");
-  const leg2 = parseInches(b ?? "");
-  const thick = parseInches(t ?? "");
-  const spacing = gap === undefined ? 0 : parseInches(gap);
-  if (leg1 === null || leg2 === null || thick === null || spacing === null) return null;
-  const equal = leg1 === leg2;
-  if (equal && suffix) return null;
-  if (!equal && !suffix) return null;
+  const parsed = parseAngleDesignation(designation);
+  if (!parsed || parsed.family !== "2L") return null;
   return {
-    leg1In: leg1,
-    leg2In: leg2,
-    thicknessIn: thick,
-    spacingIn: spacing,
-    spacingStated: gap !== undefined,
-    configuration: equal ? "equal_legs" : suffix === "LLBB" ? "long_legs_back_to_back" : "short_legs_back_to_back",
+    leg1In: parsed.leg1,
+    leg2In: parsed.leg2,
+    thicknessIn: parsed.thickness,
+    spacingIn: parsed.spacing,
+    spacingStated: parsed.spacingStated,
+    configuration: parsed.leg1 === parsed.leg2 ? "equal_legs" : parsed.orientation === "LLBB" ? "long_legs_back_to_back" : "short_legs_back_to_back",
   };
 }
 

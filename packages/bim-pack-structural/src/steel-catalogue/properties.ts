@@ -1,4 +1,4 @@
-import type { Kind } from "@permitzip/bim-units";
+import type { Kind, UnitCode, UnitFor } from "@permitzip/bim-units";
 
 /**
  * The property vocabulary of the steel shapes catalogue.
@@ -22,29 +22,39 @@ export type SteelPropertyKind =
   | "ratio"
   | "dimensionless";
 
-export interface SteelPropertyDef {
+export interface SteelPropertyDef<
+  Key extends string = string,
+  PropertyKind extends SteelPropertyKind = SteelPropertyKind,
+  PropertyUnit extends UnitFor<PropertyKind> = UnitFor<PropertyKind>,
+> {
   /** Key on a record's `properties`. */
-  readonly key: string;
+  readonly key: Key;
   /** The column header in the source workbook. */
   readonly header: string;
-  readonly kind: SteelPropertyKind;
+  readonly kind: PropertyKind;
   /** Unit the source's customary block is written in. */
-  readonly unit: string;
+  readonly unit: PropertyUnit;
   /** Unit the source's metric block is written in, with its multiplier to that unit (`ΔΙx` is "×10⁶ mm⁴"). */
-  readonly metric: { readonly unit: string; readonly scale: number } | null;
+  readonly metric: { readonly unit: UnitCode; readonly scale: number } | null;
   readonly description: string;
 }
 
-const def = (key: string, header: string, kind: SteelPropertyKind, unit: string, metric: SteelPropertyDef["metric"], description: string): SteelPropertyDef =>
-  Object.freeze({ key, header, kind, unit, metric, description });
+const def = <Key extends string, PropertyKind extends SteelPropertyKind, PropertyUnit extends UnitFor<PropertyKind>>(
+  key: Key,
+  header: string,
+  kind: PropertyKind,
+  unit: PropertyUnit,
+  metric: { readonly unit: UnitCode; readonly scale: number } | null,
+  description: string,
+): SteelPropertyDef<Key, PropertyKind, PropertyUnit> => Object.freeze({ key, header, kind, unit, metric, description });
 
-const L = (key: string, header: string, description: string) => def(key, header, "length", "in", { unit: "mm", scale: 1 }, description);
-const I = (key: string, header: string, description: string) => def(key, header, "second_moment_of_area", "in4", { unit: "mm4", scale: 1e6 }, description);
-const S = (key: string, header: string, description: string) => def(key, header, "section_modulus", "in3", { unit: "mm3", scale: 1e3 }, description);
-const R = (key: string, header: string, description: string) => def(key, header, "ratio", "1", { unit: "1", scale: 1 }, description);
+const L = <Key extends string>(key: Key, header: string, description: string) => def(key, header, "length", "in", { unit: "mm", scale: 1 }, description);
+const I = <Key extends string>(key: Key, header: string, description: string) => def(key, header, "second_moment_of_area", "in4", { unit: "mm4", scale: 1e6 }, description);
+const S = <Key extends string>(key: Key, header: string, description: string) => def(key, header, "section_modulus", "in3", { unit: "mm3", scale: 1e3 }, description);
+const R = <Key extends string>(key: Key, header: string, description: string) => def(key, header, "ratio", "1", { unit: "1", scale: 1 }, description);
 
 /** Every property, in the order the source lists its columns. */
-export const STEEL_PROPERTY_DEFS: readonly SteelPropertyDef[] = Object.freeze([
+const steelPropertyDefinitions = [
   def("W", "W", "line_load", "plf", null, "Nominal weight per unit length (the metric block lists mass per length, kg/m)."),
   def("A", "A", "area", "in2", { unit: "mm2", scale: 1 }, "Cross-sectional area."),
   L("d", "d", "Overall depth; for angles the shorter leg; for double angles the outstanding legs of long-leg-back-to-back, or the back-to-back legs of short-leg-back-to-back."),
@@ -125,15 +135,21 @@ export const STEEL_PROPERTY_DEFS: readonly SteelPropertyDef[] = Object.freeze([
   L("T", "T", "Distance between the web toes of the fillets."),
   L("WGi", "WGi", "Workable gage of the inner flange fastener holes."),
   L("WGo", "WGo", "Bolt spacing between inner and outer flange fastener holes."),
-]);
+ ] as const satisfies readonly SteelPropertyDef[];
 
-export type SteelPropertyKey = string;
+export const STEEL_PROPERTY_DEFS = Object.freeze(steelPropertyDefinitions);
 
-export const STEEL_PROPERTY_BY_KEY: ReadonlyMap<string, SteelPropertyDef> = new Map(STEEL_PROPERTY_DEFS.map((p) => [p.key, p]));
-export const STEEL_PROPERTY_BY_HEADER: ReadonlyMap<string, SteelPropertyDef> = new Map(STEEL_PROPERTY_DEFS.map((p) => [p.header, p]));
+export type SteelPropertyDefinition = (typeof STEEL_PROPERTY_DEFS)[number];
+export type SteelPropertyKey = SteelPropertyDefinition["key"];
+export type SteelPropertyDefinitionFor<Key extends SteelPropertyKey> = Extract<SteelPropertyDefinition, { readonly key: Key }>;
+export type SteelPropertyKindFor<Key extends SteelPropertyKey> = SteelPropertyDefinitionFor<Key>["kind"];
+export type SteelPropertyUnitFor<Key extends SteelPropertyKey> = SteelPropertyDefinitionFor<Key>["unit"];
+
+export const STEEL_PROPERTY_BY_KEY: ReadonlyMap<string, SteelPropertyDefinition> = new Map(STEEL_PROPERTY_DEFS.map((p) => [p.key, p]));
+export const STEEL_PROPERTY_BY_HEADER: ReadonlyMap<string, SteelPropertyDefinition> = new Map(STEEL_PROPERTY_DEFS.map((p) => [p.header, p]));
 
 /** The quantity kind a property is written in. Every `SteelPropertyKind` is a `@permitzip/bim-units` kind. */
-export const propertyKindOf = (key: string): Kind | null => (STEEL_PROPERTY_BY_KEY.get(key)?.kind as Kind | undefined) ?? null;
+export const propertyKindOf = (key: string): Kind | null => STEEL_PROPERTY_BY_KEY.get(key)?.kind ?? null;
 
 /** The shape families in the source, in its order. */
 export const STEEL_FAMILIES = ["W", "M", "S", "HP", "C", "MC", "L", "2L", "WT", "MT", "ST", "HSS", "PIPE"] as const;

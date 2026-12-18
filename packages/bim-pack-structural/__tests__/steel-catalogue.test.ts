@@ -7,7 +7,7 @@
  * (`fixtures/synthetic-steel-shapes.ts`); a run against a real workbook is a
  * local step (`tools/steel-shapes`).
  */
-import { to } from "@permitzip/bim-units";
+import { to, type InUnit, type Quantity } from "@permitzip/bim-units";
 import {
   HSS_FORM_SPECS,
   STEEL_FAMILIES,
@@ -114,8 +114,42 @@ describe("import: refusals (nothing skipped silently)", () => {
     expect(errors(run(t)).map((p) => p.code)).toContain("designation_duplicate");
   });
   it("refuses a malformed double-angle designation and a bad orientation suffix", () => {
-    const bad = SYNTH_SHAPES.find((s) => s.manual === "2L99X77X1/2LLBB") as SynthShape;
-    expect(errors(run(synthTable([{ ...bad, manual: "2L99X77X1/2", edi: "2L99X77X.500", metricManual: "2L2500X1900X13", metricEdi: "2L2500X1900X13" }]))).map((p) => p.code)).toContain("double_angle_designation");
+    const bad = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4LLBB") as SynthShape;
+    expect(errors(run(synthTable([{ ...bad, manual: "2L4X3X1/4", edi: "2L4X3X.250", metricManual: "2L102X76X6.4", metricEdi: "2L102X76X6.4" }]))).map((p) => p.code)).toContain("double_angle_designation");
+  });
+  it("refuses customary and metric angle labels with different orientations", () => {
+    const llbb = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4LLBB") as SynthShape;
+    const out = run(synthTable([{ ...llbb, metricManual: "2L102X76X6.4SLBB", metricEdi: "2L102X76X6.4SLBB" }]));
+    expect(errors(out).some((p) => p.code === "angle_orientation" && p.message.includes("SLBB"))).toBe(true);
+  });
+  it.each([
+    ["leg", "2L105X76X6.4LLBB"],
+    ["thickness", "2L102X76X8LLBB"],
+  ])("refuses customary and metric angle labels with different %s", (_name, metricManual) => {
+    const llbb = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4LLBB") as SynthShape;
+    const out = run(synthTable([{ ...llbb, metricManual, metricEdi: metricManual }]));
+    expect(errors(out).map((p) => p.code)).toContain("angle_designation_mismatch");
+  });
+  it("refuses customary and metric angle labels with different back-to-back spacing", () => {
+    const spaced = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4X3/8LLBB") as SynthShape;
+    const out = run(synthTable([{ ...spaced, metricManual: "2L102X76X6.4X12.7LLBB", metricEdi: "2L102X76X6.4X12.7LLBB" }]));
+    expect(errors(out).some((p) => p.code === "angle_designation_mismatch" && p.message.includes("spacing"))).toBe(true);
+  });
+  it.each([
+    ["d", "3.25"],
+    ["b", "4.25"],
+    ["t", "0.31"],
+  ])("refuses a customary tabulated angle %s that conflicts with its designation", (key, value) => {
+    const angle = SYNTH_SHAPES.find((s) => s.manual === "L4X3X1/4") as SynthShape;
+    const out = run(withRow(angle, (cells) => { cells[col(key)] = value; }));
+    expect(errors(out).some((p) => p.code === "angle_tabulated_dimension" && p.message.includes(` ${key} dimension`))).toBe(true);
+    expect(out.file).toBeNull();
+  });
+  it("accepts rounded customary/metric angle designations and their family-specific tabulated dimensions", () => {
+    const out = run();
+    expect(errors(out)).toEqual([]);
+    expect(out.problems).toEqual([]);
+    expect(out.summary.doubleAngleConfigurations).toEqual({ equal_legs: 2, long_legs_back_to_back: 2, short_legs_back_to_back: 1 });
   });
   it("refuses an HSS that is neither round nor rectangular", () => {
     const hss = SYNTH_SHAPES.find((s) => s.manual === "HSS99X55X1/4") as SynthShape;
@@ -164,6 +198,30 @@ describe("import: US and metric are one shape", () => {
 });
 
 describe("property typing", () => {
+  it("keeps a property's quantity kind and requested unit in the TypeScript API", () => {
+    const cat = catalogue();
+    const areaValue = cat.value("W99X1", "A");
+    if (!areaValue) throw new Error("Synthetic area was not imported.");
+
+    const area: Quantity<"area"> = areaValue.quantity;
+    expect(to(area, "in2")).toBeCloseTo(Number(areaValue.raw), 6);
+
+    const squareFeet: InUnit<"ft2"> = cat.valueIn("W99X1", "A", "ft2")!;
+    expect(squareFeet).toBeCloseTo(Number(areaValue.raw) / 144, 8);
+
+    if (false) {
+      // These are compile-time regressions. The false branch keeps the intentionally invalid calls out of runtime.
+      // @ts-expect-error Area must never be assignable to a moment.
+      const moment: Quantity<"moment"> = areaValue.quantity;
+      // @ts-expect-error A square-inch result must retain its requested unit brand.
+      const mislabeled: InUnit<"ft2"> = cat.valueIn("W99X1", "A", "in2")!;
+      // @ts-expect-error An area conversion cannot request a moment unit.
+      cat.valueIn("W99X1", "A", "kip.ft");
+      void moment;
+      void mislabeled;
+    }
+  });
+
   it("gives every property a unit kind that bim-units knows", () => {
     for (const d of STEEL_PROPERTY_DEFS) expect(propertyKindOf(d.key)).toBe(d.kind);
   });
@@ -231,15 +289,15 @@ describe("double angles", () => {
   });
   it("keeps two configurations of the same angles as two shapes", () => {
     const cat = catalogue();
-    const l = cat.find("2L99X77X1/2LLBB");
-    const s = cat.find("2L99X77X1/2SLBB");
+    const l = cat.find("2L4X3X1/4LLBB");
+    const s = cat.find("2L4X3X1/4SLBB");
     expect(l.ok && s.ok).toBe(true);
     if (l.ok && s.ok) {
       expect(l.shape.id).not.toBe(s.shape.id);
       expect(l.shape.doubleAngle?.configuration).toBe("long_legs_back_to_back");
       expect(s.shape.doubleAngle?.configuration).toBe("short_legs_back_to_back");
     }
-    const spaced = cat.find("2L99X99X1/2X3/8");
+    const spaced = cat.find("2L4X4X1/4X3/8");
     expect(spaced.ok && spaced.shape.doubleAngle?.spacingIn).toBe(0.375);
   });
   it("counts configurations in the import summary", () => {

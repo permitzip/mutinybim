@@ -1,7 +1,17 @@
-import { convert, qty, type Quantity } from "@permitzip/bim-units";
+import { qty, to, type InUnit, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import { parseDoubleAngle, hssFormOf, normalizeDesignation, type DoubleAngleDesignation } from "./designation";
 import { steelCatalogueFileSchema, type SteelCatalogueFile, type SteelCatalogueShape, type SteelCatalogueSource } from "./file";
-import { STEEL_PROPERTY_BY_KEY, STEEL_FAMILY_SPECS, HSS_FORM_SPECS, type HssForm, type SteelFamily, type SteelPropertyDef } from "./properties";
+import {
+  STEEL_PROPERTY_BY_KEY,
+  STEEL_FAMILY_SPECS,
+  HSS_FORM_SPECS,
+  type HssForm,
+  type SteelFamily,
+  type SteelPropertyDefinitionFor,
+  type SteelPropertyKey,
+  type SteelPropertyKindFor,
+  type SteelPropertyUnitFor,
+} from "./properties";
 
 /**
  * The steel shapes catalogue: typed property records for every shape family,
@@ -13,17 +23,19 @@ import { STEEL_PROPERTY_BY_KEY, STEEL_FAMILY_SPECS, HSS_FORM_SPECS, type HssForm
  * yield stress from a designation.
  */
 
-/** A tabulated value, typed, with the source text it came from. */
-export interface SteelValue {
-  readonly key: string;
+/** A tabulated value, typed to its property kind and customary unit. */
+export type SteelValue<Key extends SteelPropertyKey = SteelPropertyKey> = Key extends SteelPropertyKey
+  ? {
+      readonly key: Key;
   /** The typed quantity (coherent SI inside, written in `unit` on the way out). */
-  readonly quantity: Quantity<never>;
+      readonly quantity: Quantity<SteelPropertyKindFor<Key>>;
   /** The source's own text, in the source's customary unit. */
-  readonly raw: string;
-  readonly unit: string;
-  readonly verified: boolean;
-  readonly source: string;
-}
+      readonly raw: string;
+      readonly unit: SteelPropertyUnitFor<Key>;
+      readonly verified: boolean;
+      readonly source: string;
+    }
+  : never;
 
 export interface SteelShape {
   readonly family: SteelFamily;
@@ -143,24 +155,24 @@ export class SteelCatalogue {
   }
 
   /** A typed value, or null when the shape does not carry the property. */
-  value(shape: SteelShape | string, key: string): SteelValue | null {
+  value<Key extends SteelPropertyKey>(shape: SteelShape | string, key: Key): SteelValue<Key> | null {
     const entry = this.shapesById.get(typeof shape === "string" ? shape : shape.id);
-    const def = STEEL_PROPERTY_BY_KEY.get(key);
+    const def = STEEL_PROPERTY_BY_KEY.get(key) as SteelPropertyDefinitionFor<Key> | undefined;
     const raw = entry?.record.values[key];
     if (!entry || !def || raw === undefined) return null;
     return this.toValue(def, raw);
   }
 
-  private toValue(def: SteelPropertyDef, raw: string): SteelValue {
+  private toValue<Key extends SteelPropertyKey>(def: SteelPropertyDefinitionFor<Key>, raw: string): SteelValue<Key> {
     const verified = this.verification.state === "attested";
     return Object.freeze({
       key: def.key,
-      quantity: qty(def.kind as never, Number(raw), def.unit as never) as Quantity<never>,
+      quantity: qty(def.kind, Number(raw), def.unit),
       raw,
       unit: def.unit,
       verified,
       source: `${this.source.publication} ${this.source.release}${verified ? "" : " (not yet checked against the printed reference)"}`,
-    });
+    }) as SteelValue<Key>;
   }
 
   /**
@@ -183,7 +195,7 @@ export class SteelCatalogue {
         refusals.push({ key, reason: "unknown_property", message: `"${key}" is not a steel section property.` });
         continue;
       }
-      const v = this.value(shape, key);
+      const v = this.value(shape, key as SteelPropertyKey);
       if (!v) {
         const applies = this.familyUses(shape, key);
         refusals.push(
@@ -225,9 +237,12 @@ export class SteelCatalogue {
   }
 
   /** A value written in another unit of its kind ("Ix" in "cm4"). */
-  valueIn(shape: SteelShape | string, key: string, unit: string): number | null {
+  valueIn<
+    Key extends SteelPropertyKey,
+    Unit extends UnitFor<SteelPropertyKindFor<Key>>,
+  >(shape: SteelShape | string, key: Key, unit: Unit): InUnit<Unit> | null {
     const v = this.value(shape, key);
-    return v ? convert(Number(v.raw), v.unit as never, unit as never) : null;
+    return v ? (to(v.quantity, unit) as InUnit<Unit>) : null;
   }
 }
 

@@ -1,5 +1,5 @@
 import { convert } from "@permitzip/bim-units";
-import { hssFormOf, isSteelFamily, normalizeDesignation, parseDoubleAngle } from "./designation";
+import { hssFormOf, isSteelFamily, normalizeDesignation, parseAngleDesignation, parseDoubleAngle } from "./designation";
 import {
   STEEL_FAMILIES,
   STEEL_FAMILY_SPECS,
@@ -108,6 +108,51 @@ function thirdDigitUnits(a: number, b: number): number {
   if (big === 0) return 0;
   const unit = 10 ** (Math.floor(Math.log10(big)) - 2);
   return Math.abs(a - b) / unit;
+}
+
+/** Half a unit in the last printed decimal place. Fractional angle labels are exact rationals. */
+function halfPrintedUnit(text: string): number {
+  if (/^\d+(?:-\d+)?\/\d+$/.test(text)) return 0;
+  const match = /^[-+]?(?:\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match) return 0;
+  const decimalPlaces = (match[1]?.length ?? 0) - Number(match[2] ?? 0);
+  return 0.5 * 10 ** -decimalPlaces;
+}
+
+function dimensionsOfAngle(angle: NonNullable<ReturnType<typeof parseAngleDesignation>>, metric: boolean): Record<"d" | "b" | "t", { value: number; tolerance: number }> {
+  // Customary angle designations name exact fractional/inch dimensions. The
+  // metric workbook labels are rounded conversions, so their final digit is
+  // allowed to vary by half a printed unit.
+  const precision = (token: string | undefined) => metric && token !== undefined ? halfPrintedUnit(token) : 0;
+  const leg1Tolerance = precision(angle.tokens.leg1);
+  const leg2Tolerance = precision(angle.tokens.leg2);
+  const thicknessTolerance = precision(angle.tokens.thickness);
+  const spacingTolerance = precision(angle.tokens.spacing);
+  if (angle.family === "L") {
+    return {
+      d: { value: angle.leg2, tolerance: leg2Tolerance },
+      b: { value: angle.leg1, tolerance: leg1Tolerance },
+      t: { value: angle.thickness, tolerance: thicknessTolerance },
+    };
+  }
+  if (angle.orientation === "SLBB") {
+    return {
+      d: { value: 2 * angle.leg2 + angle.spacing, tolerance: 2 * leg2Tolerance + spacingTolerance },
+      b: { value: angle.leg1, tolerance: leg1Tolerance },
+      t: { value: angle.thickness, tolerance: thicknessTolerance },
+    };
+  }
+  // Equal-leg pairs use the common leg as the outstanding depth; LLBB pairs
+  // use the shorter outstanding leg. Both have two long legs across b.
+  return {
+    d: { value: angle.leg2, tolerance: leg2Tolerance },
+    b: { value: 2 * angle.leg1 + angle.spacing, tolerance: 2 * leg1Tolerance + spacingTolerance },
+    t: { value: angle.thickness, tolerance: thicknessTolerance },
+  };
+}
+
+function withinPrintedRounding(a: number, toleranceA: number, b: number, toleranceB: number): boolean {
+  return Math.abs(a - b) <= toleranceA + toleranceB + Math.max(Math.abs(a), Math.abs(b), 1) * Number.EPSILON * 8;
 }
 
 class Stat {
@@ -226,6 +271,8 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
     }
     const values: Record<string, string> = {};
     const metricValues: Record<string, string> = {};
+    const customaryCells: Record<string, string> = {};
+    const metricCells: Record<string, string> = {};
     const usNum: Record<string, number> = {};
     usHeaders.forEach((h, i) => {
       const def = STEEL_PROPERTY_BY_HEADER.get(h);
@@ -251,6 +298,8 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
       numCells++;
       values[def.key] = cleanNumberText(us);
       metricValues[def.key] = cleanNumberText(me);
+      customaryCells[def.key] = us;
+      metricCells[def.key] = me;
       usNum[def.key] = Number(values[def.key]);
     });
 
@@ -274,22 +323,53 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
     for (const k of required) if (!(k in values)) err("property_missing", `${type} shapes carry "${STEEL_PROPERTY_BY_KEY.get(k)?.header ?? k}" and this row does not.`, row, label);
     for (const k of Object.keys(values)) if (!allowed.has(k)) err("property_unexpected", `${type} shapes do not use "${STEEL_PROPERTY_BY_KEY.get(k)?.header ?? k}" and this row carries it.`, row, label);
 
-    if (type === "2L") {
-      const da = parseDoubleAngle(manual);
-      const mda = parseDoubleAngle(metricManual.replace(/X(?=\d)/g, "X"));
-      if (!da) err("double_angle_designation", `"${manual}" is not a double-angle designation (legs, thickness, optional spacing, orientation).`, row, label);
-      else {
-        daConfigs[da.configuration] = (daConfigs[da.configuration] ?? 0) + 1;
-        const suffix = /(LLBB|SLBB)$/.exec(normalizeDesignation(metricManual))?.[1];
-        const customarySuffix = /(LLBB|SLBB)$/.exec(normalizeDesignation(manual))?.[1];
-        if (suffix !== customarySuffix) err("double_angle_designation", `The metric label "${metricManual}" and "${manual}" disagree on back-to-back orientation.`, row, label);
-        void mda;
-      }
-    }
     if (type === "L" || type === "2L") {
-      // legs and thickness in the designation against d, b, t
-      const m = /^2?L(\S+?)X(\S+?)X(\S+?)(?:X\S+)?(?:LLBB|SLBB)?$/.exec(normalizeDesignation(manual));
-      void m;
+      const customaryAngle = parseAngleDesignation(manual);
+      const metricAngle = parseAngleDesignation(metricManual);
+      const expectedFamily = type;
+      if (!customaryAngle || customaryAngle.family !== expectedFamily) {
+        const code = type === "2L" ? "double_angle_designation" : "angle_designation";
+        err(code, `Customary designation "${manual}" is not a valid ${type} designation with ordered legs and thickness${type === "2L" ? ", optional spacing, and the required LLBB/SLBB orientation for unequal legs" : ""}.`, row, label);
+      }
+      if (!metricAngle || metricAngle.family !== expectedFamily) {
+        err("angle_metric_designation", `Metric designation "${metricManual}" is not a valid ${type} designation with compatible dimensions.`, row, label);
+      }
+      if (customaryAngle?.family === expectedFamily && metricAngle?.family === expectedFamily) {
+        if (type === "2L") {
+          const da = parseDoubleAngle(manual);
+          if (da) daConfigs[da.configuration] = (daConfigs[da.configuration] ?? 0) + 1;
+          if (customaryAngle.orientation !== metricAngle.orientation) {
+            err("angle_orientation", `The customary designation is ${customaryAngle.orientation ?? "equal-leg/no orientation"} but the metric designation is ${metricAngle.orientation ?? "equal-leg/no orientation"}.`, row, label);
+          }
+        }
+
+        const compareDesignationDimensions = (name: "leg 1" | "leg 2" | "thickness" | "spacing", customaryValue: number, metricValue: number, metricToken: string | undefined) => {
+          const customaryTolerance = 0;
+          const metricToleranceInches = metricToken === undefined ? 0 : halfPrintedUnit(metricToken) / 25.4;
+          if (!withinPrintedRounding(customaryValue, customaryTolerance, metricValue / 25.4, metricToleranceInches)) {
+            err("angle_designation_mismatch", `Customary and metric angle designations disagree on ${name}: ${customaryValue} in versus ${metricValue} mm.`, row, label);
+          }
+        };
+        compareDesignationDimensions("leg 1", customaryAngle.leg1, metricAngle.leg1, metricAngle.tokens.leg1);
+        compareDesignationDimensions("leg 2", customaryAngle.leg2, metricAngle.leg2, metricAngle.tokens.leg2);
+        compareDesignationDimensions("thickness", customaryAngle.thickness, metricAngle.thickness, metricAngle.tokens.thickness);
+        compareDesignationDimensions("spacing", customaryAngle.spacing, metricAngle.spacing, metricAngle.tokens.spacing);
+
+        const checkTabulatedDimensions = (angle: NonNullable<typeof customaryAngle>, cells: Record<string, string>, isMetric: boolean, unitName: "customary" | "metric") => {
+          const expected = dimensionsOfAngle(angle, isMetric);
+          for (const key of ["d", "b", "t"] as const) {
+            const cell = cells[key];
+            if (cell === undefined || !NUMBER.test(cell)) continue;
+            const dimension = expected[key];
+            const value = Number(cell);
+            if (!withinPrintedRounding(dimension.value, dimension.tolerance, value, halfPrintedUnit(cell))) {
+              err("angle_tabulated_dimension", `The ${unitName} ${key} dimension is ${cell}; the ${angle.orientation ?? "equal/single-angle"} designation implies ${dimension.value.toPrecision(6)} ${isMetric ? "mm" : "in"} after rounding.`, row, label);
+            }
+          }
+        };
+        checkTabulatedDimensions(customaryAngle, customaryCells, false, "customary");
+        checkTabulatedDimensions(metricAngle, metricCells, true, "metric");
+      }
     }
 
     // Customary against metric, property by property.
