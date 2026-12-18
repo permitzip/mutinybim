@@ -970,6 +970,35 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Lowered unit 1C 250 mm (15 pieces, 5 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
   }, 120_000);
 
+  it("air-terminals-and-wall-caps: built-in diffusers, register, filter grille, wall caps and intake hood; a drawn grille with terminal params; the ERV ducted and linked", async () => {
+    const r = await run("air-terminals-and-wall-caps");
+    const byMark = (mark: string) => ofKind(r.model, "part").find((p) => field<string>(p, "mark") === mark);
+    const typeOf = (mark: string) => field<string>(byMark(mark), "typeId");
+    expect(typeOf("SD-1")).toBe("builtin:supply-diffuser-12@1");
+    expect(typeOf("SD-3")).toBe("builtin:supply-diffuser-10@1");
+    expect(typeOf("SR-1")).toBe("builtin:sidewall-register-10x6@1");
+    expect(typeOf("RG-1")).toBe("builtin:return-filter-grille-20@1");
+    expect(typeOf("WC-1")).toBe("builtin:wall-cap-6@1");
+    expect(typeOf("WC-2")).toBe("builtin:dryer-wall-cap-4@1");
+    expect(typeOf("IH-1")).toBe("builtin:intake-hood-6@1");
+    expect(field<Record<string, unknown>>(byMark("EG-1"), "values")).toEqual({ airflow: 50, room: "Bath" });
+    // The caps and hood hang on the facade's outside face; the hood is 19 ft from the ERV's exhaust cap.
+    for (const mark of ["WC-1", "WC-2", "IH-1"]) expect(field<{ kind: string; side: number }>(byMark(mark), "host")).toMatchObject({ kind: "wall_face", side: -1 });
+    const x = (mark: string) => field<{ x: number }>(byMark(mark), "position")!.x;
+    expect(Math.abs(x("WC-1") - x("IH-1"))).toBeCloseTo(19 * 304.8, 0);
+    // Every leg carries its terminal's airflow: 100 CFM outdoor air and exhaust, 50 CFM bath exhaust and bedroom supply.
+    const flows = (system: string) => ofKind(r.model, "run_segment").filter((s) => field<string>(s, "systemId") === system).map((s) => field<number>(s, "flow"));
+    expect(new Set(flows("oa-erv"))).toEqual(new Set([100]));
+    expect(new Set(flows("sa-erv"))).toEqual(new Set([50]));
+    expect(Math.max(...(flows("ea-erv") as number[]))).toBe(100);
+    // The ERV serves the grille, the diffuser, the cap's collar and the hood's collar.
+    const link = r.model.elements["erv-1-serves"];
+    expect(field<{ connector: string }[]>(link, "members")?.map((m) => m.connector)).toEqual(["neck", "neck", "inlet", "outlet"]);
+    // Each cap, hood and register passes its wall through the opening cut for it, and the ducts clear the partitions and each other.
+    expect(ofKind(r.model, "opening")).toHaveLength(4);
+    expect(r.report?.find((x) => x.label === "clashes")?.value).toEqual([]);
+  }, 120_000);
+
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {
     const { model: m, label } = await run("electrical-room");
     const panel = ofKind(m, "part").find((p) => field<string>(p, "mark") === "LP-1");

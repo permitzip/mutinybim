@@ -226,6 +226,18 @@ New levels at elevations, or one above the highest level the model has.
 
 Uses: `ctx.model`, `building.level`
 
+## Winter heating duty
+
+Task: winter heating duty
+
+Check sensible heat loss and heat pump electrical demand at the same operating point.
+
+1. Read a synthetic room's exposed wall area.
+2. Run mech.space_heating_load with balanced ERV bypass and leakage.
+3. Send the gross heating watts to mech.heat_pump_electrical with operating COP and separate fan power.
+
+Uses: `building.walls`, `building.room`, `ctx.calc`, `ctx.report`
+
 ## Duct routing
 
 Task: duct routing
