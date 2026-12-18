@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { MaterialDef, MaterialPattern, MaterialTextureMaps } from "@permitzip/bim-kernel";
 import { getDeviceBudgets } from "./device-profile";
 import { proceduralMaterialMaps } from "./procedural-textures";
+import { buildWaterMaterial, clearWaterTextureCache } from "./water-surface";
 
 /**
  * Physically based 4-map procedural texture synthesis (albedo, tangent-space
@@ -40,6 +41,8 @@ export interface BuildPbrMaterialOptions {
   readonly opacity?: number;
   readonly matDef?: MaterialDef | null;
   readonly materialId?: string;
+  /** Vertical extent in scene metres for a volume with optical attenuation. */
+  readonly depthM?: number;
   readonly physical: boolean;
   readonly doubleSide?: boolean;
   readonly polygonOffset?: { readonly factor: number; readonly units: number };
@@ -1111,6 +1114,7 @@ export function clearPbrTextureCache(): void {
     entry.release();
   }
   PBR_CACHE.clear();
+  clearWaterTextureCache();
 
   for (const entry of EXTERNAL_CACHE.values()) {
     entry.listeners.clear();
@@ -1123,7 +1127,7 @@ export function clearPbrTextureCache(): void {
  * Synthesize an LRU-cached 4-map procedural PBR texture set (`map`, `normalMap`,
  * `roughnessMap`, `aoMap`) for any architectural material pattern.
  *
- * Returns `null` for `"solid"` / `"glass"` / `undefined`, or in headless Node
+ * Returns `null` for `"solid"` / `"glass"` / `"water"` / `undefined`, or in headless Node
  * environments where `document` is absent.
  */
 export function proceduralPbrMaps(
@@ -1131,7 +1135,7 @@ export function proceduralPbrMaps(
   colorHex: string,
   materialId?: string,
 ): PbrTextureSet | null {
-  if (!pattern || pattern === "solid" || pattern === "glass") return null;
+  if (!pattern || pattern === "solid" || pattern === "glass" || pattern === "water") return null;
   if (typeof document === "undefined") return null;
 
   const constrained = getDeviceBudgets().tier === "constrained";
@@ -1395,6 +1399,19 @@ function tiledCopy(texture: THREE.Texture, tile: ProceduralTileTransform): THREE
  */
 export function buildPbrMaterial(options: BuildPbrMaterialOptions): THREE.MeshStandardMaterial {
   const matDef = options.matDef ?? null;
+  // Water owns its look: refractive with ripples in realistic, a flat colour in every other style.
+  if (matDef?.pattern === "water") {
+    return buildWaterMaterial({
+      color: options.color,
+      roughness: options.roughness,
+      ...(options.opacity !== undefined ? { opacity: options.opacity } : {}),
+      matDef,
+      ...(options.depthM !== undefined ? { depthM: options.depthM } : {}),
+      physical: options.physical,
+      ...(options.polygonOffset ? { polygonOffset: options.polygonOffset } : {}),
+      toNormalCanvas: heightFieldToNormalCanvas,
+    });
+  }
   const hasPhysicalProps =
     matDef !== null &&
     (matDef.clearcoat !== undefined ||
