@@ -63,12 +63,20 @@ it("includes the flare and the transverse offset on a top takeoff", () => {
   expect(lint(fixture(host, 8, "duct.tap.conical", inch))).toEqual([]);
 });
 
-it("clears a cached rim error on host enlargement and restores it on shrink", () => {
-  let model = fixture(round(10), 9);
+it.each([
+  ["duct.tap.conical", 9, 11],
+  ["duct.tap.bellmouth", 8, 12],
+] as const)("clears a cached %s rim error on host enlargement and restores it on shrink", (family, neck, rim) => {
+  let model = fixture(round(10), neck, family);
+  const tap = model.elements["tap-f1"];
+  if (tap?.kind !== "run_fitting") throw Error("missing test fitting");
+  const fit = takeoffRimFit(model.elements, tap);
+  expect(fit?.rimMm).toBeCloseTo(rim * inch);
+  expect(fit?.marginMm).toBeCloseTo((10 - rim) * inch / 2);
   const engine = new LintEngine(activeLintRules().filter(r => r.id === "duct-tap-overhang"));
   engine.build(model);
   expect(lint(model)).toHaveLength(1);
-  for (const diameter of [11, 10]) {
+  for (const diameter of [rim, 10]) {
     const before = model;
     const command: Command = { type: "resize_stretch", idPrefix: "resize-" + diameter, segmentIds: ["main-s1"], size: round(diameter) };
     const result = withUpgradePolicy(() => true, () => planCommit(before, [], {
@@ -79,9 +87,9 @@ it("clears a cached rim error on host enlargement and restores it on shrink", ()
     const changedIds = result.changeset.elements.map(e => e.id);
     const delta = lintEdit(engine, { before, after: model, changedIds, options: { config: DEFAULT_LINT_CONFIG }, budgetMs: 10_000 });
     expect(delta.status).toBe("ok");
-    if (diameter === 11) expect(delta.resolved).toEqual(["duct-tap-overhang:main-s1|tap-f1"]);
+    if (diameter === rim) expect(delta.resolved).toEqual(["duct-tap-overhang:main-s1|tap-f1"]);
     else expect(delta.new).toContainEqual(expect.objectContaining({ rule: "duct-tap-overhang", ids: ["main-s1", "tap-f1"] }));
-    expect(lint(model)).toHaveLength(diameter === 11 ? 0 : 1);
+    expect(lint(model)).toHaveLength(diameter === rim ? 0 : 1);
   }
 });
 
