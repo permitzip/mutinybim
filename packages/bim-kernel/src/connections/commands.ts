@@ -8,6 +8,7 @@ import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from 
 import { peerReads } from "../elements/feature";
 import { LINKS_DESIGN_FEATURE } from "../services/types";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
+import { resolveConnectors } from "../parts";
 import type { MemberCandidate, TradeAdapter } from "./adapter";
 import { linkServing, occupiedPositions, serviceFingerprint, serviceLinkName, sourceTradeOf, connectionPartName } from "./model";
 import { CONDUCTOR_MATERIALS, SERVICE_TRADES, isKnownServiceTrade, linkAdapterId, type ServiceEnd, type ServiceLink, type ServiceRole, type ServiceTrade } from "./types";
@@ -146,6 +147,13 @@ function nameOf(elements: Readonly<Record<string, BimElement>>, part: PartInstan
   return connectionPartName(elements, part);
 }
 
+/** A part's connectors and what each carries, for a refusal: "a (kind), b (kind)" or "it has no connectors". */
+function connectorsText(elements: Readonly<Record<string, BimElement>>, part: PartInstance): string {
+  const type = elements[part.typeId];
+  const list = type?.kind === "part_type" ? resolveConnectors(type.definition, part.values).map((c) => `${c.id} (${c.systemKind})`) : [];
+  return list.length > 0 ? `its connectors are ${list.slice(0, 12).join(", ")}${list.length > 12 ? ", …" : ""}` : "it has no connectors";
+}
+
 function requirePart(reader: TrackedReader, id: string, what: string): PartInstance {
   const el = reader.get(asElementId(id));
   if (el.kind !== "part") refuse("wrong_kind", `${what} must be a placed part; ${id} is a ${el.kind.replace(/_/g, " ")}`, [el.id]);
@@ -180,9 +188,9 @@ function resolveMembers(reader: TrackedReader, adapter: TradeAdapter, members: R
     const options = adapter.connectors(elements, part);
     const connector = m.connector ?? (options.length === 1 ? options[0] : undefined);
     if (connector === undefined) {
-      refuse("invalid_value", options.length === 0 ? `${nameOf(elements, part)} has no ${adapter.trade} connector to serve` : `${nameOf(elements, part)} has ${options.length} ${adapter.trade} connectors (${options.join(", ")}); say which one`, [part.id]);
+      refuse("invalid_value", options.length === 0 ? `${nameOf(elements, part)} has no ${adapter.trade} connector to serve (${connectorsText(elements, part)}); give its type one, or leave it off this link` : `${nameOf(elements, part)} has ${options.length} ${adapter.trade} connectors (${options.join(", ")}); say which one`, [part.id]);
     }
-    if (!options.includes(connector)) refuse("invalid_value", `${nameOf(elements, part)} has no ${adapter.trade} connector ${connector}`, [part.id]);
+    if (!options.includes(connector)) refuse("invalid_value", `${nameOf(elements, part)} has no ${adapter.trade} connector ${connector} (${options.length > 0 ? `its ${adapter.trade} connectors are ${options.join(", ")}` : connectorsText(elements, part)})`, [part.id]);
     const key = `${part.id}#${connector}`;
     if (seen.has(key)) refuse("invalid_value", `${nameOf(elements, part)} is listed twice`, [part.id]);
     seen.add(key);
