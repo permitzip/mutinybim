@@ -3310,6 +3310,34 @@ export default defineScript({
 });
 ```
 
+## Verify a saved script edit
+
+Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.
+
+Run it: `npm run example -- verify-saved-edit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/verify-saved-edit.ts`](../../packages/bim-script/examples/verify-saved-edit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Apply on a disposable model. Check verification.evidence against the saved revision. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const itemId = "note-saved-edit-exercise";
+    const ownerId = ctx.model.ofKind("sheet").find(sheet => sheet.id === "sheet-g025-title")?.id
+      ?? documents.sheet(ctx, { number: "QA-125", name: "Saved edit exercise", discipline: "general" });
+    ctx.note({ publicNote: "Place a draft note so reviewers can compare the approved edit with the independently reopened sheet." });
+    ctx.label("Add one draft note for independent readback");
+    ctx.edit({ type: "create_text_note", itemId, ownerId, at: { x: 28, y: 189 }, width: 290,
+      paragraphs: [{ runs: [{ text: "Draft note for the saved edit exercise." }] }] });
+    ctx.report("Expected note", { itemId, ownerId });
+  },
+});
+```
+
 ## Fit long title block values and proof the sheet
 
 Two structural sheets on the built-in 36x24 title block. The long project name and sheet title of the first wrap to two lines inside their slots; Print Proof finds nothing. The second has a client line too long even at 1.8 mm text and a plan running under the title block: Print Proof reports one title_block_overflow and one viewport_overhang.
@@ -4900,6 +4928,58 @@ export default defineScript({
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);
+  },
+});
+```
+
+## Script parameters: the form before a run
+
+Declares a text, a quantity and a choice parameter (each with a type and a label; choices as { value, label }), reads them as run(ctx, values), writes the Storybook note a strict-provenance model asks for and adds one level from the values.
+
+Run it: `npm run example -- script-parameters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/script-parameters.ts`](../../packages/bim-script/examples/script-parameters.ts).
+
+```ts
+/**
+ * Typed parameters: the form a person fills in before a run.
+ *
+ * Each parameter has a type (quantity, number, choice, boolean, text or
+ * part_type; text for words, never "string") and a label, the words the form
+ * shows. A choice lists objects with a value and a label. Their values arrive
+ * as run's second argument, `run(ctx, values)`; `ctx` has no `params` or
+ * `parameters`. bim_check_output checks all of this before a run, with the
+ * words the run would stop with, and on a model with strict provenance it
+ * asks for the Storybook note (`ctx.note`) an edit needs.
+ *
+ * Give other values with bim_run_script's `values`, for example
+ * `values: { name: "Mezzanine", elevation: 3.2, use: "floor" }`
+ * (a quantity in SI: metres for a length).
+ *
+ * Run it: npm run example -- script-parameters
+ */
+import { defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {
+    name: { type: "text", label: "Level name", maxLength: 40, default: "Parameter demo level" },
+    elevation: { type: "quantity", kind: "length", unit: "ft", label: "Elevation", default: units.ft(42), min: units.ft(-20), max: units.ft(400) },
+    use: {
+      type: "choice", label: "Use", default: "roof",
+      choices: [
+        { value: "floor", label: "Occupied floor" },
+        { value: "roof", label: "Roof (not a story)" },
+      ],
+    },
+  },
+  run(ctx, values) {
+    // values.elevation is a Measure; units.in_ gives it in the unit a command takes.
+    const elevationMm = Math.round(units.in_(values.elevation, "mm"));
+    const story = values.use === "floor";
+    ctx.label(`Add level ${values.name}`);
+    ctx.note({ publicNote: `Add ${values.name} at ${units.in_(values.elevation, "ft").toFixed(1)} ft from the parameter form (${story ? "a story" : "not a story"}).` });
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: values.name, elevationMm, buildingStory: story });
+    ctx.report("Values the run received", { name: values.name, elevationMm, use: values.use });
   },
 });
 ```

@@ -575,10 +575,10 @@ export default defineScript({
   },
   {
     name: "defineScript",
-    summary: "A script: its kind (part, layout or route), what it reads (defaults to {}), its typed parameters (defaults to {}), optional default provenance `notes` (`publicNote`, `privateNote`) and its run. The default export of every script.",
+    summary: "A script: its kind (part, layout or route), what it reads (defaults to {}), its typed parameters (defaults to {}), optional default provenance `notes` (`publicNote`, `privateNote`) and its run. The default export of every script. Parameters: each has a `type` (quantity, number, choice, boolean, text or part_type; `text` for words, there is no `string`) and a `label`; a choice's `choices` are objects `{ value, label }`, not plain strings. Parameter values arrive as run's second argument, `run(ctx, values)`, read as `values.<name>`; `ctx.params` and `ctx.parameters` are undefined. bim_check_output checks the declared parameters with the run's own words before a run (example: script-parameters).",
     signature: "function defineScript<P extends Record<string, ParameterDecl> = Record<string, never>>(spec: { kind: \"part\" | \"layout\" | \"route\"; reads?: ScriptReads; parameters?: P; presets?: { id: string; label: string; values: Record<string, string | number | boolean> }[]; notes?: { publicNote?: string; privateNote?: string }; run(ctx: ScriptContext, values: ValuesOf<P>): void | Promise<void> }): ScriptDefinition",
-    example: layout(`    ctx.label("One new level");\n    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });`),
-    topics: ["script", "start", "parameters", "reads", "how to write"],
+    example: `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {\n    name: { type: "text", label: "Level name", default: "Roof" },\n    use: { type: "choice", label: "Use", default: "roof", choices: [{ value: "roof", label: "Roof" }, { value: "floor", label: "Floor" }] },\n  },\n  // Values arrive here, as run's second argument; ctx has no params.\n  run(ctx, values) {\n    ctx.label(\`One new level: \${values.name}\`);\n    ctx.note({ publicNote: \`Add the \${values.use} level \${values.name}.\` });\n    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: values.name, elevationMm: 9000, buildingStory: values.use === "floor" });\n  },\n});\n`,
+    topics: ["script", "start", "parameters", "reads", "how to write", "values", "run(ctx, values)", "ctx.params", "ctx.parameters", "parameter types", "choices", "label"],
   },
   {
     name: "scriptRefusalOf",
@@ -733,7 +733,7 @@ export default defineScript({
     summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
-    topics: ["edit", "command", "change the model", "any command"],
+    topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
   },
   {
     name: "ctx.label",
@@ -4555,6 +4555,19 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Verify a saved edit",
+    task: "verification",
+    summary: "Check what bim_apply_output saved using an independent read of the same model and revision.",
+    steps: [
+      "Check and preview the verify-saved-edit example on Showcase. Expect two new records, a draft note on G-025 and its Storybook entry.",
+      "After approval, use apply_with.args unchanged. Compare verification.evidence.read_revision and saved_revision. A verification_note means the save could not be verified.",
+      "Review different_values, missing or additional IDs and introduced findings. If anything differs, inspect the saved model before reporting success.",
+    ],
+    uses: ["ctx.edit", "ctx.report", "documents.sheet"],
+    topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
+    example: KIT_EXAMPLE_SOURCES["verify-saved-edit"]!,
+  },
   {
     name: "Part definition",
     task: "parts",

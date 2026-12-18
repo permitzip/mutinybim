@@ -33,8 +33,8 @@ export type KindPickShape =
 /** Plan symbol for one record, or null when it draws no symbol (its shape is drawn instead). */
 export type KindSymbolFace = (el: BimElement, elements: Elements) => KindSymbol | null;
 
-/** The text a tag prints for one record by default ("S-1 400"), or null when it has none. */
-export type KindTagTextFace = (el: BimElement, elements: Elements) => string | null;
+/** The default tag text for this record, or null. Older callers can omit the model's display units. */
+export type KindTagTextFace = (el: BimElement, elements: Elements, unitSystem?: UnitSystem) => string | null;
 
 /** Where a click picks one record, or null when it can't be picked in plan. */
 export type KindPickShapeFace = (el: BimElement, elements: Elements) => KindPickShape | null;

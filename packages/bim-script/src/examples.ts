@@ -199,6 +199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
+    name: "verify-saved-edit",
+    title: "Verify a saved script edit",
+    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.",
+    topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
+  },
+  {
     name: "title-block-fit",
     title: "Fit long title block values and proof the sheet",
     builds: "Two structural sheets on the built-in 36x24 title block. The long project name and sheet title of the first wrap to two lines inside their slots; Print Proof finds nothing. The second has a client line too long even at 1.8 mm text and a plan running under the title block: Print Proof reports one title_block_overflow and one viewport_overhang.",
@@ -388,6 +394,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Phasing a renovation from demolition to new work",
     builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
     topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "site context", "parcel", "4D"],
+  },
+  {
+    name: "script-parameters",
+    title: "Script parameters: the form before a run",
+    builds: "Declares a text, a quantity and a choice parameter (each with a type and a label; choices as { value, label }), reads them as run(ctx, values), writes the Storybook note a strict-provenance model asks for and adds one level from the values.",
+    topics: ["parameters", "script parameters", "defineScript parameters", "parameter types", "values", "run(ctx, values)", "ctx.params", "ctx.parameters", "choice", "choices", "text parameter", "string parameter", "label", "form", "manifest", "bim_check_output"],
   },
   {
     name: "markup-notes",
