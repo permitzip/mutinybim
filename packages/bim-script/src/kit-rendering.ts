@@ -21,6 +21,7 @@ import {
   allMaterials,
   allVisualAssets,
   asElementId,
+  assemblyMissingLayerWords,
   assemblyThermalSummary,
   boxOf,
   canonicalJson,
@@ -162,6 +163,8 @@ export interface RenderingMaterialInfo {
   readonly metalness?: number;
   readonly opacity?: number;
   readonly pattern?: MaterialPattern;
+  readonly ripples?: MaterialDef["ripples"];
+  readonly supportsPlacement?: boolean;
   readonly reflectance?: number;
   readonly visibleTransmittance?: number;
   readonly clearcoat?: number;
@@ -208,6 +211,14 @@ export interface ProjectMaterialSpec {
   readonly opacity?: number;
   /** Procedural surface pattern the viewer draws (`"stucco"`, `"stone"`, `"tile"`, `"wood"`, …): see `MATERIAL_PATTERNS`. */
   readonly pattern?: MaterialPattern;
+  /** Procedural ripple texture for water surfaces. */
+  readonly ripples?: MaterialDef["ripples"];
+  /** Set false when the body is a liquid or other non-supporting volume. */
+  readonly supportsPlacement?: boolean;
+  /** Index of refraction, 1 to 2.5. */
+  readonly ior?: number;
+  /** Fraction of incident light transmitted, 0 to 1. */
+  readonly transmission?: number;
   /** Real-world size of one repeat of the pattern: one length (square) or `{ width, height }`. */
   readonly tile?: Measure | { readonly width: Measure; readonly height?: Measure };
   /** Turn of the pattern on the surface, degrees (-360 to 360). */
@@ -425,8 +436,14 @@ export interface RenderingLayerSetInfo {
   readonly id: string;
   readonly name: string;
   readonly totalThicknessMm: number;
-  readonly rImperial: number;
-  readonly uValueImperial: number;
+  /** Air-film-to-air-film R-value, hr·ft²·°F/Btu. Null when a layer has no thermal conductivity (see `missingThermal`). */
+  readonly rImperial: number | null;
+  /** U-factor, Btu/(hr·ft²·°F). Null when a layer has no thermal conductivity (see `missingThermal`). */
+  readonly uValueImperial: number | null;
+  /** True when every layer's material has a thermal conductivity, so R and U are computed from all of them. */
+  readonly thermalComplete: boolean;
+  /** Each layer that stops the R-value, in words ("layer 3 architecture.concrete has no thermal conductivity"). */
+  readonly missingThermal: readonly string[];
   readonly exteriorMaterialId?: string;
   readonly interiorMaterialId?: string;
   readonly layers: readonly MaterialLayer[];
@@ -855,6 +872,10 @@ const PROJECT_MATERIAL_SPEC_OPTIONS = knownOptionKeys<ProjectMaterialSpec>({
   metalness: true,
   opacity: true,
   pattern: true,
+  ripples: true,
+  supportsPlacement: true,
+  ior: true,
+  transmission: true,
   tile: true,
   tileRotationDeg: true,
   relief: true,
@@ -1042,6 +1063,8 @@ function toMaterialInfo(m: MaterialDef): RenderingMaterialInfo {
     ...(m.metalness !== undefined ? { metalness: m.metalness } : {}),
     ...(m.opacity !== undefined ? { opacity: m.opacity } : {}),
     ...(m.pattern !== undefined ? { pattern: m.pattern } : {}),
+    ...(m.ripples !== undefined ? { ripples: m.ripples } : {}),
+    ...(m.supportsPlacement !== undefined ? { supportsPlacement: m.supportsPlacement } : {}),
     ...(m.reflectance !== undefined ? { reflectance: m.reflectance } : {}),
     ...(m.visibleTransmittance !== undefined ? { visibleTransmittance: m.visibleTransmittance } : {}),
     ...(m.clearcoat !== undefined ? { clearcoat: m.clearcoat } : {}),
@@ -1159,6 +1182,10 @@ function projectMaterialEntry(spec: ProjectMaterialSpec): Record<string, unknown
     ...(spec.metalness !== undefined ? { metalness: spec.metalness } : {}),
     ...(spec.opacity !== undefined ? { opacity: spec.opacity } : {}),
     ...(spec.pattern !== undefined ? { pattern: spec.pattern } : {}),
+    ...(spec.ripples !== undefined ? { ripples: spec.ripples } : {}),
+    ...(spec.supportsPlacement !== undefined ? { supportsPlacement: spec.supportsPlacement } : {}),
+    ...(spec.ior !== undefined ? { ior: spec.ior } : {}),
+    ...(spec.transmission !== undefined ? { transmission: spec.transmission } : {}),
     ...(textures ? { textures } : {}),
     ...(spec.planCutFill !== undefined ? { planCutFill: spec.planCutFill } : {}),
     ...(spec.planCutHatch !== undefined ? { planCutHatch: spec.planCutHatch } : {}),
@@ -1471,8 +1498,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       id: set.id,
       name: set.name ?? set.id,
       totalThicknessMm: Math.round(layerSetThicknessMm(set) * 100) / 100,
-      rImperial: Math.round(thermal.rImperial * 100) / 100,
-      uValueImperial: Math.round(thermal.uValueImperial * 1000) / 1000,
+      rImperial: thermal.rImperial === null ? null : Math.round(thermal.rImperial * 100) / 100,
+      uValueImperial: thermal.uValueImperial === null ? null : Math.round(thermal.uValueImperial * 1000) / 1000,
+      thermalComplete: thermal.complete,
+      missingThermal: thermal.missingLayers.map(assemblyMissingLayerWords),
       ...(outer ? { exteriorMaterialId: outer } : {}),
       ...(inner ? { interiorMaterialId: inner } : {}),
       layers: set.layers,

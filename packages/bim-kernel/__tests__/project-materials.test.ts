@@ -191,6 +191,20 @@ describe("library materials in a model", () => {
     });
   });
 
+  it("preserves optical data and support exclusions through project and library copies", () => {
+    const m = withMaterials();
+    const props = { pattern: "water", surfaceHatch: "water", ripples: "agitated", supportsPlacement: false, ior: 1.33, transmission: 0.75 };
+    const plan = inModel(m, () => applyLibraryMaterialCommand(m.head.elements, { ...HOSTED, pattern: "water", metadata: props }, ["w-1"]));
+    m.ok(plan!.command as unknown as { type: string });
+    inModel(m, () => {
+      const def = materialIn(m.head.elements, "project.mat_6f1c")!;
+      expect(def).toMatchObject(props);
+      const body = libraryMaterialBody(def, { scope: "personal" });
+      expect(projectMaterialEntryFromLibrary({ ...body, id: "new-id" })?.entry).toMatchObject(props);
+      expect(projectMaterialEntryFromLibrary(body.material)?.entry).toMatchObject(props);
+    });
+  });
+
   it("a row that isn't a material is not copied", () => {
     expect(projectMaterialEntryFromLibrary({ id: "x", name: "No colour" })).toBeNull();
     expect(projectMaterialEntryFromLibrary(null)).toBeNull();
