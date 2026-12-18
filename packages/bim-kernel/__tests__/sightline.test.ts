@@ -203,7 +203,7 @@ describe("sightline drawings", () => {
     expect(section!.start.y).toBeCloseTo(-36 * FT, 0);
     expect(section!.end.y).toBeGreaterThan(box(m).max.y);
     const dim = after.elements["sec-vp1-clearance"];
-    expect(dim).toMatchObject({ kind: "drawing_item", shape: "dimension", ownerId: "sec-vp1" });
+    expect(dim).toMatchObject({ kind: "drawing_item", shape: "dimension", ownerId: "sec-vp1", dim: { style: { units: "ft_in", roundTo: 1 / 16 } } });
     // u = 6 ft back + the plan distance to the unit's near edge; v = the unit's top and the grazing line there.
     const pts = dim!.kind === "drawing_item" ? dim!.points : [];
     expect(pts[0]!.x).toBeCloseTo(6 * FT + unit.critical.distanceMm, 0);
@@ -216,6 +216,20 @@ describe("sightline drawings", () => {
     expect(line[0]!.y).toBeCloseTo(SIGHTLINE_EYE_HEIGHT_MM, 3);
     expect(line[1]!.x).toBeCloseTo(pts[0]!.x, 3);
     expect(line[1]!.y).toBeCloseTo(unit.critical.target.z, 3);
+  });
+
+  it("refuses a mismatched length caption and preserves a later text edit in either display system", () => {
+    const commands = sightlineSectionCommands(report, unit, { viewId: "manual", name: "User caption" });
+    const eye = commands.find((c) => c.type === "add_drawing_item" && c.itemId === "manual-eye-label");
+    if (eye?.type !== "add_drawing_item") throw new Error("Missing eye label");
+    const bare = runCmds(m, [commands[0]!]);
+    expect(executeCommand(bare, { ...eye, text: "Incorrect" }).ok).toBe(false);
+    const edited = runCmds(bare, [eye, { type: "update_drawing_item", itemId: eye.itemId, text: "Custom" }]);
+    for (const unitSystem of ["imperial", "metric"] as const) {
+      const scene = buildViewScene({ ...edited, settings: { ...edited.settings, unitSystem } }, "manual").scene;
+      const block = scene.textBlocks?.find((b) => b.itemId === eye.itemId);
+      expect(block?.layout.lines[0]?.pieces.map((p) => p.text).join("")).toBe("Custom");
+    }
   });
 
   it("prints every note of the section: each fits the section's crop, near and far", () => {
@@ -237,7 +251,7 @@ describe("sightline drawings", () => {
     expect(Math.abs(unit.critical.grazing!.z - PARAPET_TOP)).toBeLessThan(0.5);
     const table = sightlineTableCommand("tbl-g", "Line of sight", [{ viewpoint: "VP-1", target: "U-1", result: unit, groundMm: 0 }]);
     const rows = (table as { props?: { scheduleV2?: { source?: { rows?: Array<Record<string, string>> } } } }).props?.scheduleV2?.source?.rows;
-    expect(rows?.[0]?.screen).toBe("Wall, 15'-0\"");
+    expect(rows?.[0]?.screen).toMatchObject({ kind: "length", prefix: "Wall, ", mm: PARAPET_TOP });
   });
 
   it("names a perspective eye-level 3D view and a verdict table that both land as commands", () => {

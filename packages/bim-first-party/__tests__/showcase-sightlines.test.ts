@@ -7,7 +7,7 @@
  * is computed from the model by the kernel's sightline test, so it reads the
  * same as `sightlines.study` would from a script.
  */
-import { buildSheetSceneFor, sceneToSvg, sheetProof, sightlineVisibility, SIGHTLINE_EYE_HEIGHT_MM, storedViewportOverhangs } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof, sightlineVisibility, SIGHTLINE_EYE_HEIGHT_MM, storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
 const FT = 304.8;
@@ -35,12 +35,26 @@ describe("Showcase A-1090: line-of-sight study", () => {
     expect(sheetProof(model, sheetId).findings).toEqual([]);
     expect(model.elements["view-a1090-vp1-eye"]).toMatchObject({ kind: "view", viewType: "three_d", props: { projection: "perspective" } });
     const rows = (model.elements["view-a1090-sightline-table"] as { props?: { scheduleV2?: { source?: { rows?: Array<Record<string, string>> } } } }).props?.scheduleV2?.source?.rows ?? [];
-    expect(rows.find((r) => r.viewpoint === "VP-1 Sidewalk" && r.target === "RTU-1")).toMatchObject({ verdict: "HIDDEN", screen: "Wall, 15'-0\"" });
+    expect(rows.find((r) => r.viewpoint === "VP-1 Sidewalk" && r.target === "RTU-1")).toMatchObject({ verdict: "HIDDEN", screen: { kind: "length", mm: 4572, prefix: "Wall, " } });
     expect(rows.find((r) => r.viewpoint === "VP-2 Across street" && r.target === "RTU-1")).toMatchObject({ verdict: "PARTLY VISIBLE" });
     const svg = sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     // Every section note prints: none falls outside its crop.
     const notes = Object.values(model.elements).filter((e) => e.kind === "drawing_item" && e.shape === "text" && /^view-a1090-vp\d-section$/.test(e.ownerId)).map((e) => e.id);
     expect(notes).toHaveLength(6);
     for (const id of notes) expect(svg).toContain(`data-note-id="${id}"`);
+  });
+
+  it("switches the table and all six section captions together without regenerating the study", () => {
+    const changed = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    expect(sheetProof(changed.model, sheetId).findings).toEqual([]);
+    const svg = sceneToSvg(buildSheetSceneFor(changed.model, sheetId, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("Wall, 4 572 mm");
+    expect(svg).toContain("screened 928 mm");
+    expect(svg).toContain("exposed 199 mm");
+    expect(svg).toContain("EYE 1 676 mm ABOVE GRADE");
+    expect(svg).toContain("TOP OF WALL 4 572 mm ABOVE GRADE");
+    expect(svg).toContain("TOP 199 mm ABOVE THE SIGHTLINE");
+    expect(svg).not.toContain("15'-0");
   });
 });

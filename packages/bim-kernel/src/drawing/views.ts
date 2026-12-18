@@ -2902,7 +2902,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
               }
             : (corners: readonly Vec2[]) => corners.every(inBox);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(item, p.toPaper, fits);
+      const drawn = noteDrawing(item, p.toPaper, fits, unitSystemOf(model));
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
@@ -3995,7 +3995,7 @@ function drawSheetItems(
     const dash = item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined;
     switch (item.shape) {
       case "text": {
-        const drawn = noteDrawing(item, (q) => q);
+        const drawn = noteDrawing(item, (q) => q, undefined, unitSystemOf(model));
         if (!drawn) break;
         blocks.push(drawn.block);
         for (const pr of drawn.primitives) prims.push(pr);

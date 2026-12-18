@@ -1,3 +1,4 @@
+import { lengthLabelText, type LengthLabel } from "./length-label";
 import { layoutResolved, resolveNote } from "./annotation/text-note";
 import type { Command } from "./commands";
 import { lengthText, type UnitSystem } from "./display-units";
@@ -809,10 +810,12 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
   // Notes print only when their whole box sits inside the section's crop: measure
   // each one, keep it inside, and widen the crop when a note is wider than it.
   const pad = scale;
-  const text = (key: string, want: Vec2, words: string, align: "left" | "right") => {
-    const body = words.slice(0, 500);
+  const text = (key: string, want: Vec2, words: string | LengthLabel, align: "left" | "right") => {
+    const body = typeof words === "string" ? words.slice(0, 500) : lengthLabelText(words);
     const box = noteBoxMm(body, SECTION_TEXT_MM);
-    const w = box.width * scale;
+    // Size once for either display system. Switching units must not crop the note.
+    const alternate = typeof words === "string" ? box : noteBoxMm(lengthLabelText(words, units === "metric" ? "imperial" : "metric"), SECTION_TEXT_MM);
+    const w = Math.max(box.width, alternate.width) * scale;
     const lift = box.lift * scale;
     const h = box.height * scale;
     if (crop.max.x - crop.min.x < w + 2 * pad) crop.max.x = round1(crop.min.x + w + 2 * pad);
@@ -820,7 +823,7 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
     let y = want.y;
     if (y + lift > crop.max.y - pad) y = crop.max.y - pad - lift;
     if (y + lift - h < crop.min.y + pad) y = crop.min.y + pad + h - lift;
-    items.push({ type: "add_drawing_item", itemId: `${id}-${key}`, ownerId: owner, shape: "text", points: [{ x: round1(x), y: round1(y) }], text: body, textSize: SECTION_TEXT_MM });
+    items.push({ type: "add_drawing_item", itemId: `${id}-${key}`, ownerId: owner, shape: "text", points: [{ x: round1(x), y: round1(y) }], text: body, ...(typeof words === "string" ? {} : { lengthLabel: words }), textSize: SECTION_TEXT_MM });
   };
   const eyeU = u(0);
   const targetU = u(reach);
@@ -830,7 +833,7 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
   const d = 0.75 * scale;
   items.push({ type: "add_drawing_item", itemId: `${id}-eye`, ownerId: owner, shape: "polyline", closed: true, points: [{ x: eyeU, y: eye.z + d }, { x: eyeU + d, y: eye.z }, { x: eyeU, y: eye.z - d }, { x: eyeU - d, y: eye.z }], lineStyle: { weight: "medium", pattern: "solid" } });
   // On the side of the eye the sightline leaves free: under it when the line climbs, over it when it falls.
-  text("eye-label", { x: eyeU + 1.5 * scale, y: c.target.z >= eye.z ? eye.z - 3.5 * scale : eye.z + 2 * scale }, `${spec.label ? `${spec.label} ` : ""}EYE ${lengthText(eye.z - ground, units)} ABOVE GRADE`, "left");
+  text("eye-label", { x: eyeU + 1.5 * scale, y: c.target.z >= eye.z ? eye.z - 3.5 * scale : eye.z + 2 * scale }, { kind: "length", mm: eye.z - ground, prefix: `${spec.label ? `${spec.label} ` : ""}EYE `, suffix: " ABOVE GRADE", units }, "left");
   // The sightline to the target's near top.
   line("sightline", { x: eyeU, y: eye.z }, { x: targetU, y: c.target.z }, "medium", "dashed");
   if (c.grazing && c.lineAtTargetMm !== null && c.grazingDistanceMm !== null && c.clearanceMm !== null) {
@@ -840,7 +843,7 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
     line("grazing", { x: eyeU, y: eye.z }, { x: u(carried), y: round1(eye.z + slope * carried) }, "thin", "center");
     const screen = (c.occluderLabel ?? "screen").toUpperCase();
     // Ends just short of the screen, on the eye's side, and 45 mm of paper short of the target, clear of the dimension's words.
-    text("grazing-label", { x: Math.min(u(c.grazingDistanceMm) - scale, targetU - 45 * scale), y: c.grazing.z + 1.5 * scale }, `TOP OF ${screen} ${lengthText(c.grazing.z - ground, units)} ABOVE GRADE`, "right");
+    text("grazing-label", { x: Math.min(u(c.grazingDistanceMm) - scale, targetU - 45 * scale), y: c.grazing.z + 1.5 * scale }, { kind: "length", mm: c.grazing.z - ground, prefix: `TOP OF ${screen} `, suffix: " ABOVE GRADE", units }, "right");
     if (Math.abs(c.clearanceMm) >= 1) {
       items.push({
         type: "add_drawing_item",
@@ -848,13 +851,17 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
         ownerId: owner,
         shape: "dimension",
         points: [{ x: targetU, y: c.target.z }, { x: targetU, y: c.lineAtTargetMm }],
-        dim: { kind: "linear", direction: "vertical", offsetMm: 8, prefix: c.clearanceMm >= 0 ? "SCREENED " : "EXPOSED " },
+        dim: { kind: "linear", direction: "vertical", offsetMm: 8, style: { units: "ft_in", roundTo: 1 / 16 }, prefix: c.clearanceMm >= 0 ? "SCREENED " : "EXPOSED " },
       });
     }
   }
   const verdict = sightlineVerdictText(target.verdict);
   const who = spec.targetLabel ?? target.id;
-  text("verdict", { x: crop.min.x, y: crop.max.y }, `${who}: ${verdict}, ${target.visibleSamples} OF ${target.samples} SAMPLES SEEN\n${sightlineClearanceText(c, units).toUpperCase()}`, "left");
+  const outcome = `${who}: ${verdict}, ${target.visibleSamples} OF ${target.samples} SAMPLES SEEN\n`;
+  const caption: string | LengthLabel = c.clearanceMm === null
+    ? outcome + sightlineClearanceText(c, units).toUpperCase()
+    : { kind: "length", mm: Math.abs(c.clearanceMm), prefix: outcome + "TOP ", suffix: c.clearanceMm >= 0 ? " BELOW THE SIGHTLINE" : " ABOVE THE SIGHTLINE", units };
+  text("verdict", { x: crop.min.x, y: crop.max.y }, caption, "left");
   return [
     {
       type: "create_view",
@@ -894,10 +901,10 @@ export interface SightlineTableRow {
   readonly groundMm?: number;
 }
 
-function screenCell(r: SightlineTableRow, units: UnitSystem): string {
+function screenCell(r: SightlineTableRow, units: UnitSystem): string | LengthLabel {
   const c = r.result.critical;
   if (c.occluderLabel === null) return "none";
-  return c.grazing && r.groundMm !== undefined ? `${c.occluderLabel}, ${lengthText(c.grazing.z - r.groundMm, units)}` : c.occluderLabel;
+  return c.grazing && r.groundMm !== undefined ? { kind: "length", mm: c.grazing.z - r.groundMm, prefix: `${c.occluderLabel}, `, suffix: "", units } : c.occluderLabel;
 }
 
 /** A static table of viewpoints and their verdicts, ready to place on a sheet. */
@@ -918,7 +925,7 @@ export function sightlineTableCommand(viewId: string, name: string, rows: readon
     screen: screenCell(r, units),
     clearance: r.result.critical.clearanceMm === null
       ? (r.result.critical.occluderId === null ? "nothing between" : "enclosed")
-      : `${r.result.critical.clearanceMm >= 0 ? "screened" : "exposed"} ${lengthText(Math.abs(r.result.critical.clearanceMm), units)}`,
+      : { kind: "length" as const, mm: Math.abs(r.result.critical.clearanceMm), prefix: r.result.critical.clearanceMm >= 0 ? "screened " : "exposed ", suffix: "", units },
   }));
   return {
     type: "create_view",

@@ -5,6 +5,7 @@ import {
   sightlineTableCommand,
   sightlineViewCommands,
   sightlineVisibility,
+  unitSystemOf,
   type Command,
   type ModelState,
   type SightlineReport,
@@ -38,6 +39,7 @@ const VIEWPOINTS = [
 ] as const;
 
 export function showcaseSightlines(model: ModelState): Command[] {
+  const units = unitSystemOf(model);
   const targets = TARGETS.filter((t) => model.elements[t.id]);
   if (!targets.some((t) => t.id === "rtu-1")) return [];
   const reports: Array<{ name: string; key: string; sectionScale: number; report: SightlineReport }> = VIEWPOINTS.map((vp) => ({
@@ -53,16 +55,16 @@ export function showcaseSightlines(model: ModelState): Command[] {
     const unit = report.targets.find((t) => t.id === "rtu-1");
     if (!unit) continue;
     cmds.push(...sightlineViewCommands(report, unit, { viewId: `view-a1090-${key}-eye`, name: `${name} eye level` }));
-    cmds.push(...sightlineSectionCommands(report, unit, { viewId: `view-a1090-${key}-section`, name: `${name} sightline to RTU-1`, scale: sectionScale, label: name.split(" ")[0], targetLabel: "RTU-1", discipline: "architecture" }));
+    cmds.push(...sightlineSectionCommands(report, unit, { viewId: `view-a1090-${key}-section`, name: `${name} sightline to RTU-1`, scale: sectionScale, label: name.split(" ")[0], targetLabel: "RTU-1", units, discipline: "architecture" }));
     for (const t of report.targets) rows.push({ viewpoint: name, target: label(t.id), result: t, groundMm: report.groundMm });
   }
-  cmds.push(sightlineTableCommand(TABLE, "Line-of-sight study", rows, "imperial", "architecture"));
+  cmds.push(sightlineTableCommand(TABLE, "Line-of-sight study", rows, units, "architecture"));
   cmds.push(
     { type: "create_sheet", sheetId: SHEET, number: "A-1090", name: "LINE-OF-SIGHT STUDY", discipline: "architecture", group: "Architectural", sortOrder: 1090, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-a1090-sightlines", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
-        { runs: [{ text: "ROOFTOP EQUIPMENT SCREENING: EYE 5'-6\" ABOVE GRADE ON THE STREET SOUTH OF THE BUILDING", bold: true }] },
+        { runs: [{ text: "ROOFTOP EQUIPMENT SCREENING: STREET SOUTH OF THE BUILDING. SEE SECTIONS FOR EYE HEIGHT ABOVE GRADE.", bold: true }] },
         { runs: [{ text: "Read the section and table for each sightline. Printed 3D views show orthographic context. Open the saved views for eye-level perspective. The study samples target boxes in the completed phase. Recheck after edits." }] },
       ],
     },
