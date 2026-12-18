@@ -22,6 +22,9 @@ export interface GlazedWallFenestration {
   readonly uSi: number;
   readonly shgc: number;
   readonly visibleTransmittance: number;
+  /** Values rejected by SimpleGlazingSystem. Callers disclose any substitution. */
+  readonly invalidShgc?: number;
+  readonly invalidVt?: number;
   /** "authored" when the wall or its type gives a U-value (or R-value), else "default". */
   readonly uSource: "authored" | "default";
   /** Where the SHGC came from: the wall or type, its glazing material, or the default. */
@@ -75,7 +78,8 @@ export function glazedWallFenestration(model: Pick<ModelState, "elements">, surf
     for (const key of SHGC_KEYS) {
       if (shgc !== undefined || !rec || rec[key] === undefined) continue;
       const parsed = parseThermalTextValue(rec[key], "shgc").parsedNumericSi;
-      if (parsed !== undefined && parsed > 0 && parsed <= 1) shgc = parsed;
+      if (parsed !== undefined) shgc = parsed;
+      else if (typeof rec[key] === "number") shgc = rec[key];
     }
   }
   let shgcSource: GlazedWallFenestration["shgcSource"] = shgc !== undefined ? "authored" : "default";
@@ -84,7 +88,18 @@ export function glazedWallFenestration(model: Pick<ModelState, "elements">, surf
     shgc = fromMaterial.shgc;
     shgcSource = "material";
   }
-  const finalShgc = shgc ?? GLAZED_WALL_DEFAULT_SHGC;
-  const vt = fromMaterial.vt ?? Math.min(0.85, Math.max(0.2, finalShgc * 1.45));
-  return { uSi, shgc: finalShgc, visibleTransmittance: Math.round(vt * 1000) / 1000, uSource, shgcSource };
+  // EnergyPlus SimpleGlazingSystem excludes both endpoints, even though
+  // the model can store a material rating of zero or one.
+  const invalidShgc = shgc !== undefined && !(shgc > 0 && shgc < 1) ? shgc : undefined;
+  const invalidVt = fromMaterial.vt !== undefined && !(fromMaterial.vt > 0 && fromMaterial.vt < 1) ? fromMaterial.vt : undefined;
+  const finalShgc = invalidShgc === undefined && shgc !== undefined ? shgc : GLAZED_WALL_DEFAULT_SHGC;
+  const vt = invalidVt === undefined && fromMaterial.vt !== undefined
+    ? fromMaterial.vt
+    : Math.min(0.85, Math.max(0.2, finalShgc * 1.45));
+  return {
+    uSi, shgc: finalShgc, visibleTransmittance: vt, uSource,
+    shgcSource: invalidShgc === undefined ? shgcSource : "default",
+    ...(invalidShgc !== undefined ? { invalidShgc } : {}),
+    ...(invalidVt !== undefined ? { invalidVt } : {}),
+  };
 }

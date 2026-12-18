@@ -204,6 +204,27 @@ describe("layer sets drive EnergyPlus constructions", () => {
     expect(row?.uValueSi).toBeCloseTo(expectedU, 2);
   });
 
+  it("retains distinct submillimetre layers and their heat capacity in the emitted construction", () => {
+    const thicknesses = [0.5, 0.51, 0.025];
+    const set: MaterialLayerSet = {
+      id: "test.thin",
+      layers: thicknesses.map((thicknessMm) => ({ materialId: "architecture.concrete", thicknessMm })),
+    };
+    const type = makeType("type-thin", ["wall"], { "material.layer_set": set.id });
+    const model = makeRoom({ southType: "type-thin", types: [type], site: { climateZone: "1A" } });
+    const compiled = compileModelToEpJson(model, { materialLayerSets: new Map([[set.id, set]]) });
+    const wall = [...compiled.surfaceThermalAssemblies.values()].find((a) => a.layerSetId === set.id)!;
+    const doc = compiled.epJson as Record<string, Record<string, Record<string, unknown>>>;
+    const construction = doc.Construction![wall.constructionName]!;
+    const materials = ["outside_layer", "layer_2", "layer_3"].map((field) => doc.Material![String(construction[field])]!);
+    expect(materials.map((m) => m.thickness)).toEqual(thicknesses.map((mm) => mm / 1000));
+    expect(wall.massThicknessMm).toBeCloseTo(1.035, 6);
+    const heat = materials.reduce((sum, m) => sum + Number(m.thickness) * Number(m.density) * Number(m.specific_heat), 0);
+    expect(Math.abs(heat - wall.heatCapacityJPerM2K)).toBeLessThan(0.16);
+    expect(wall.totalRSiM2KPerW).toBeCloseTo(layeredR(set) + R_AIR_FILMS_SI, 4);
+    expect(validateEpJsonDocument(compiled.epJson).errors).toEqual([]);
+  });
+
   it.each([
     { count: 9, targetU: 0.25, reduced: false },
     { count: 10, targetU: 0.25, reduced: true },
@@ -383,6 +404,19 @@ describe("glass walls are fenestration", () => {
       expect(row?.usedComparisonTolerance ?? false).toBe(needsTolerance);
       expect(row?.shgc).toBeCloseTo(sourcePrecision ? shgc : 0.23, 6);
     }
+  });
+
+  it.each([0, 1])("withholds the glazing verdict when SHGC %s requires an export fallback", (shgc) => {
+    const type = makeType("type-glass", ["wall"], {
+      "material.id": "architecture.curtain_wall_glass",
+      "architecture.thermal_transmittance": 2.27,
+      "architecture.shgc": shgc,
+    });
+    const model = makeRoom({ southType: "type-glass", types: [type], site: { climateZone: "1A" } });
+    const report = extractThermalEnvelopeAndAssumptions(model, { codeBasis: "iecc_2021", occupancy: "group_r" });
+    expect(report.assemblies.find((row) => row.category === "Window / Glazing"))
+      .toMatchObject({ compliance: "N/A", codeLimit: "Not checked (invalid glazing)" });
+    expect(report.warnings.join(" ")).toMatch(/SHGC.*simulation only/);
   });
 
   it("a curtain-wall glass wall compiles a window and counts toward WWR", () => {

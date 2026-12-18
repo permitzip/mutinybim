@@ -99,6 +99,7 @@ export interface ResolvedThermalMassLayer {
   readonly heatCapacityJPerM2K: number;
   /** Exact epJSON object body for `Material` or `Material:NoMass`. */
   readonly epObject: Record<string, unknown>;
+  readonly resistanceLimited?: true;
 }
 
 export interface ResolvedSurfaceThermalAssembly {
@@ -126,6 +127,8 @@ export interface ResolvedSurfaceThermalAssembly {
   readonly layerSetMissing?: readonly AssemblyMissingLayer[];
   /** Why the declared layer set could not be used, in words. */
   readonly layerSetIssue?: string;
+  /** Conductivity-only material below the EnergyPlus resistance minimum. */
+  readonly resistanceLimited?: true;
   /** Inclusive, one-based range replaced by an equivalent resistance in a reduced construction. */
   readonly reducedLayers?: { readonly first: number; readonly last: number };
   /** An authored R/U value determined the result instead of the declared layer set. */
@@ -365,8 +368,8 @@ export function defaultMaterialRSiForCategory(category: AnalyticalSurface["categ
 }
 
 function formatThicknessTag(thicknessMm: number): string {
-  const rounded = roundN(thicknessMm, 1);
-  return String(rounded).replace(".", "_");
+  // An epJSON name is a lookup key. Adjacent foil gauges must not share it.
+  return String(thicknessMm).replace(".", "_");
 }
 
 function buildEpMaterialLayer(
@@ -382,7 +385,7 @@ function buildEpMaterialLayer(
     readonly roughness: EnergyPlusRoughness;
   },
 ): ResolvedThermalMassLayer {
-  const thicknessM = roundN(Math.max(0.001, thicknessMm / 1000), 4);
+  const thicknessM = thicknessMm / 1000;
   const epMaterialName = sanitizeEpName(`${matId}_t${formatThicknessTag(thicknessMm)}`);
   const rSi = thicknessM / props.conductivityWPerMK;
   const heatCapacity = thicknessM * props.densityKgPerM3 * props.specificHeatJPerKgK;
@@ -407,12 +410,17 @@ function buildEpMaterialLayer(
   };
 }
 
+// EnergyPlus 26.1 IDD: Material.Thickness > 0 m. The 0.001 minimum
+// is a resistance in m²·K/W for Material:NoMass, never a layer thickness.
+const MIN_NO_MASS_R_SI = 0.001;
+
 function buildEpNoMassLayer(epMaterialName: string, thermalResistanceSi: number): ResolvedThermalMassLayer {
-  const rClamped = roundN(Math.max(0.001, thermalResistanceSi), 4);
+  const rClamped = Math.max(MIN_NO_MASS_R_SI, thermalResistanceSi);
   return {
     kind: "no_mass",
     epMaterialName,
     rSiM2KPerW: rClamped,
+    ...(thermalResistanceSi < MIN_NO_MASS_R_SI ? { resistanceLimited: true as const } : {}),
     heatCapacityJPerM2K: 0,
     epObject: {
       roughness: "MediumRough",
@@ -518,7 +526,7 @@ export function resolveSurfaceThermalAssembly(
   const thicknessMm = massProps ? resolveSurfaceThicknessMm(model, surface, opts?.layerSets) : null;
 
   if (massProps && thicknessMm !== null && thicknessMm > 0) {
-    const thicknessM = roundN(Math.max(0.001, thicknessMm / 1000), 4);
+    const thicknessM = thicknessMm / 1000;
     const bareRSi = thicknessM / massProps.conductivityWPerMK;
 
     // 2A. No explicit R/U target, or target R matches bare structural mass within tolerance
@@ -533,7 +541,7 @@ export function resolveSurfaceThermalAssembly(
         totalRSiM2KPerW: roundN(totalR, 4),
         uValueWPerM2K: roundN(1 / totalR, 4),
         heatCapacityJPerM2K: massLayer.heatCapacityJPerM2K,
-        massThicknessMm: roundN(thicknessMm, 1),
+        massThicknessMm: roundN(thicknessMm, 6),
         primaryMaterialId: massProps.material.id,
         warnings,
       };
@@ -556,14 +564,14 @@ export function resolveSurfaceThermalAssembly(
         totalRSiM2KPerW: roundN(totalR, 4),
         uValueWPerM2K: roundN(1 / totalR, 4),
         heatCapacityJPerM2K: massLayer.heatCapacityJPerM2K,
-        massThicknessMm: roundN(thicknessMm, 1),
+        massThicknessMm: roundN(thicknessMm, 6),
         primaryMaterialId: massProps.material.id,
         warnings,
       };
     }
 
     // 2C. Target R is lower than bare geometric thickness R -> scale effective mass thickness to preserve exact U & catalog k/rho/cp
-    const effectiveThicknessMm = Math.max(1, targetMaterialRSi * massProps.conductivityWPerMK * 1000);
+    const effectiveThicknessMm = targetMaterialRSi * massProps.conductivityWPerMK * 1000;
     const massLayer = buildEpMaterialLayer(massProps.material.id, effectiveThicknessMm, massProps);
     const totalR = massLayer.rSiM2KPerW + R_AIR_FILMS_SI;
     const displayUnits = unitSystemOf(model as Partial<ModelState>);
@@ -578,7 +586,7 @@ export function resolveSurfaceThermalAssembly(
       totalRSiM2KPerW: roundN(totalR, 4),
       uValueWPerM2K: roundN(1 / totalR, 4),
       heatCapacityJPerM2K: massLayer.heatCapacityJPerM2K,
-      massThicknessMm: roundN(effectiveThicknessMm, 1),
+      massThicknessMm: roundN(effectiveThicknessMm, 6),
       primaryMaterialId: massProps.material.id,
       warnings,
     };
@@ -685,7 +693,8 @@ function layeredAssembly(
     totalRSiM2KPerW: roundN(totalR, 4),
     uValueWPerM2K: roundN(1 / totalR, 4),
     heatCapacityJPerM2K: roundN(heatCap, 1),
-    massThicknessMm: roundN(massThicknessMm, 1),
+    massThicknessMm: roundN(massThicknessMm, 6),
+    ...(layers.some((layer) => layer.resistanceLimited) ? { resistanceLimited: true as const } : {}),
     ...(primaryMaterialId ? { primaryMaterialId } : {}),
     warnings,
     layerSetId,
@@ -720,9 +729,14 @@ export function resolveLayerSetLayers(set: MaterialLayerSet, elements?: ModelSta
       layers.push(buildEpMaterialLayer(layer.materialId, layer.thicknessMm, props));
       return;
     }
-    const thicknessM = roundN(Math.max(0.001, layer.thicknessMm / 1000), 4);
+    const thicknessM = layer.thicknessMm / 1000;
     const name = sanitizeEpName(`NoMass_${layer.materialId}_t${formatThicknessTag(layer.thicknessMm)}`);
-    layers.push({ ...buildEpNoMassLayer(name, thicknessM / k), materialId: layer.materialId, thicknessM });
+    const noMass = buildEpNoMassLayer(name, thicknessM / k);
+    layers.push({ ...noMass, materialId: layer.materialId, thicknessM });
+    if (noMass.resistanceLimited) {
+      warnings.push(`Thermal: layer ${i + 1} of ${set.id} lacks mass data. Its resistance is below the EnergyPlus Material:NoMass minimum of ${MIN_NO_MASS_R_SI} m²·K/W. The export uses that minimum. Provide density and specific heat before checking compliance.`);
+      return;
+    }
     warnings.push(`Thermal: ${layer.materialId} has a conductivity but no density or specific heat; layer ${i + 1} of layer set ${set.id} is modelled without mass (R = thickness / k).`);
   });
   return { layers, missing, warnings };

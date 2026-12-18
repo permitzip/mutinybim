@@ -712,7 +712,7 @@ function resolveSubSurfaceThermalMetrics(
   const shgcParsed = parseThermalTextValue(rawShgc, "shgc");
 
   const hasAuthoredU = uParsed.parsedNumericSi !== undefined && uParsed.parsedNumericSi > 0;
-  const hasAuthoredShgc = shgcParsed.parsedNumericSi !== undefined && shgcParsed.parsedNumericSi > 0 && shgcParsed.parsedNumericSi <= 1;
+  const hasAuthoredShgc = shgcParsed.parsedNumericSi !== undefined && shgcParsed.parsedNumericSi > 0 && shgcParsed.parsedNumericSi < 1;
 
   if (sub.openingType === "door") {
     const uSi = hasAuthoredU ? uParsed.parsedNumericSi! : DEFAULT_DOOR_U_SI;
@@ -728,7 +728,7 @@ function resolveSubSurfaceThermalMetrics(
 
   const uSi = hasAuthoredU ? uParsed.parsedNumericSi! : DEFAULT_WINDOW_U_SI;
   const shgc = hasAuthoredShgc ? shgcParsed.parsedNumericSi! : DEFAULT_WINDOW_SHGC;
-  const visibleTransmittance = roundN(Math.min(0.85, Math.max(0.2, shgc * 1.45)), 3);
+  const visibleTransmittance = Math.min(0.85, Math.max(0.2, shgc * 1.45));
   return {
     uSi,
     rSi: 1 / uSi,
@@ -953,6 +953,7 @@ export function extractThermalEnvelopeAndAssumptions(
 
   const assemblyMap = new Map<string, AssemblyAcc>();
   const reducedConstructions = new Set<string>();
+  const limitedConstructions = new Set<string>();
   const orientAcc = new Map<
     CardinalOrientation,
     { grossM2: number; glazingM2: number; doorM2: number; netOpaqueM2: number; sumNx: number; sumNy: number }
@@ -1096,6 +1097,7 @@ export function extractThermalEnvelopeAndAssumptions(
       const ori = resolvedOri.planOrientation;
       const epConst = compiled.surfaceConstructionNames.get(s.id) ?? "Const_ExteriorWall_Default";
       const resolvedAssembly = compiled.surfaceThermalAssemblies.get(s.id);
+      if (resolvedAssembly?.resistanceLimited) limitedConstructions.add(resolvedAssembly.constructionName);
       if (resolvedAssembly?.reducedLayers) reducedConstructions.add(resolvedAssembly.constructionName);
       const metrics = resolveSurfaceThermalMetrics(s, epConst, resolvedAssembly);
       const assemblyName = resolveAssemblyLabel(model, s.sourceElementId, cat);
@@ -1303,8 +1305,11 @@ export function extractThermalEnvelopeAndAssumptions(
       };
       // A reduced construction cannot establish the original assembly's mass class.
       const reduced = reducedConstructions.has(acc.epConstructionName);
-      const check = reduced
-        ? { limitLabel: "Not checked (reduced layers)", compliance: "N/A" as const }
+      const limited = limitedConstructions.has(acc.epConstructionName);
+      const invalidGlazing = compiled.invalidGlazingConstructions?.has(acc.epConstructionName);
+      const hold = reduced ? "reduced layers" : limited ? "minimum resistance" : invalidGlazing ? "invalid glazing" : undefined;
+      const check = hold
+        ? { limitLabel: `Not checked (${hold})`, compliance: "N/A" as const }
         : evaluateCodeCompliance(acc.category, uIp, shgc, acc.thermalSource, codeLimits, acc.isGlazedDoor, classes);
       // Compare raw values before rounding the display. A tolerance used by
       // the software does not establish an allowance in the adopted code.
@@ -1346,7 +1351,7 @@ export function extractThermalEnvelopeAndAssumptions(
         thermalSource: acc.thermalSource,
         thermalMassMode: acc.thermalMassMode,
         heatCapacityJPerM2K,
-        ashrae901Limit: reduced ? check.limitLabel : ashrae.limitLabel,
+        ashrae901Limit: hold ? check.limitLabel : ashrae.limitLabel,
         codeBasis: codeLimits.codeBasis,
         codeLimit: check.limitLabel,
         ...(check.codeClass ? { codeClass: check.codeClass } : {}),

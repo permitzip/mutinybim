@@ -181,6 +181,8 @@ export interface EpJsonCompileResult {
   readonly surfaceThermalAssemblies: ReadonlyMap<string, ResolvedSurfaceThermalAssembly>;
   /** Exact EnergyPlus `Construction` name emitted for each analytical sub-surface id. */
   readonly subSurfaceConstructionNames: ReadonlyMap<string, string>;
+  /** Constructions with invalid glazing inputs replaced for simulation. Not evidence for a code check. */
+  readonly invalidGlazingConstructions: ReadonlySet<string>;
   /** Resolved EnergyPlus `Building.solar_distribution` mode. */
   readonly solarDistribution: "FullExterior" | "FullInteriorAndExterior";
   /** Authoritative `Building.north_axis` (deg) emitted from `SiteElement.trueNorthDeg`. */
@@ -389,6 +391,7 @@ interface MaterialRegistry {
   readonly constructions: Record<string, Record<string, unknown>>;
   readonly warnings: string[];
   readonly warnedLegacyKeys: Set<string>;
+  readonly invalidGlazingConstructions: Set<string>;
 }
 
 function createMaterialRegistry(warnings: string[]): MaterialRegistry {
@@ -470,6 +473,7 @@ function createMaterialRegistry(warnings: string[]): MaterialRegistry {
     constructions,
     warnings,
     warnedLegacyKeys: new Set<string>(),
+    invalidGlazingConstructions: new Set<string>(),
   };
 }
 
@@ -574,44 +578,53 @@ function resolveSubSurfaceConstruction(
     return "Const_Door_Default";
   }
 
-  const uSi = uParsed.parsedNumericSi !== undefined && uParsed.parsedNumericSi > 0 ? roundN(uParsed.parsedNumericSi, 3) : DEFAULT_WINDOW_U_SI;
-  const shgc = shgcParsed.parsedNumericSi !== undefined && shgcParsed.parsedNumericSi > 0 && shgcParsed.parsedNumericSi <= 1 ? roundN(shgcParsed.parsedNumericSi, 3) : DEFAULT_WINDOW_SHGC;
+  return simpleGlazingConstruction(reg, sub.elementId, {
+    uSi: uParsed.parsedNumericSi ?? DEFAULT_WINDOW_U_SI,
+    shgc: shgcParsed.parsedNumericSi ?? DEFAULT_WINDOW_SHGC,
+    ...(shgcParsed.source === "unparseable_text" ? { invalidShgc: shgcParsed.originalText ?? "unknown" } : {}),
+  });
+}
 
-  if (uSi === DEFAULT_WINDOW_U_SI && shgc === DEFAULT_WINDOW_SHGC) {
+/** Keep the solver input and construction identity at source precision. EnergyPlus 26.1
+ * WindowMaterial:SimpleGlazingSystem requires both solar and visible fractions strictly inside (0, 1). */
+function simpleGlazingConstruction(
+  reg: MaterialRegistry,
+  source: string,
+  input: {
+    readonly uSi: number;
+    readonly shgc: number;
+    readonly visibleTransmittance?: number;
+    readonly invalidShgc?: number | string;
+    readonly invalidVt?: number;
+  },
+): string {
+  const { uSi } = input;
+  const invalidShgc = input.invalidShgc ?? (input.shgc > 0 && input.shgc < 1 ? undefined : input.shgc);
+  const shgc = invalidShgc === undefined ? input.shgc : DEFAULT_WINDOW_SHGC;
+  const inferredVt = Math.min(0.85, Math.max(0.2, shgc * 1.45));
+  const vt = input.visibleTransmittance ?? inferredVt;
+  const invalidVt = input.invalidVt ?? (vt > 0 && vt < 1 ? undefined : vt);
+  const visible = invalidVt === undefined ? vt : inferredVt;
+  const fallback = invalidShgc !== undefined || invalidVt !== undefined;
+  if (invalidShgc !== undefined) {
+    reg.warnings.push(`Glazing ${source}: SHGC ${invalidShgc} must be greater than 0 and less than 1. EnergyPlus uses ${shgc} for simulation only.`);
+  }
+  if (invalidVt !== undefined) {
+    reg.warnings.push(`Glazing ${source}: visible transmittance ${invalidVt} must be greater than 0 and less than 1. EnergyPlus uses ${visible} for simulation only.`);
+  }
+  if (!fallback && input.visibleTransmittance === undefined && uSi === DEFAULT_WINDOW_U_SI && shgc === DEFAULT_WINDOW_SHGC) {
     return "Const_Window_Default";
   }
 
-  const tag = `U${String(uSi).replace(".", "_")}_S${String(shgc).replace(".", "_")}`;
+  // Never share a fallback with a verified input. Equal U and SHGC may still have different optical properties.
+  const tag = `U${uSi}_S${shgc}${visible === inferredVt ? "" : `_V${visible}`}${fallback ? "_Fallback" : ""}`.replace(/\./g, "_");
   const matName = `Glazing_${tag}`;
   const constName = `Const_Window_${tag}`;
   if (!reg.simpleGlazing[matName]) {
-    reg.simpleGlazing[matName] = {
-      u_factor: uSi,
-      solar_heat_gain_coefficient: shgc,
-      visible_transmittance: roundN(Math.min(0.85, Math.max(0.2, shgc * 1.45)), 3),
-    };
-  }
-  if (!reg.constructions[constName]) {
+    reg.simpleGlazing[matName] = { u_factor: uSi, solar_heat_gain_coefficient: shgc, visible_transmittance: visible };
     reg.constructions[constName] = { outside_layer: matName };
   }
-  return constName;
-}
-
-/** Simple-glazing construction for a wall that is glass (`AnalyticalSurface.glazedWall`). */
-function glazedWallWindowConstruction(reg: MaterialRegistry, fen: GlazedWallFenestration): string {
-  const uSi = roundN(fen.uSi, 3);
-  const shgc = roundN(fen.shgc, 3);
-  const tag = `U${String(uSi).replace(".", "_")}_S${String(shgc).replace(".", "_")}`;
-  const matName = `Glazing_${tag}`;
-  const constName = `Const_Window_${tag}`;
-  if (!reg.simpleGlazing[matName]) {
-    reg.simpleGlazing[matName] = {
-      u_factor: uSi,
-      solar_heat_gain_coefficient: shgc,
-      visible_transmittance: roundN(fen.visibleTransmittance, 3),
-    };
-  }
-  if (!reg.constructions[constName]) reg.constructions[constName] = { outside_layer: matName };
+  if (fallback) reg.invalidGlazingConstructions.add(constName);
   return constName;
 }
 
@@ -801,7 +814,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         // EnergyPlus cannot take a window, the wall carries the glazing's U without solar gain.
         const fen = glazedWallFenestration(model, s);
         if (s.verticesMm.length <= 4 && s.subSurfaces.length === 0) {
-          glazedWindow = { constructionName: glazedWallWindowConstruction(matReg, fen) };
+          glazedWindow = { constructionName: simpleGlazingConstruction(matReg, s.sourceElementId ?? s.id, fen) };
         } else {
           constructionName = glazedWallOpaqueConstruction(matReg, fen);
           warnings.push(
@@ -1414,6 +1427,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     surfaceConstructionNames,
     surfaceThermalAssemblies,
     subSurfaceConstructionNames,
+    invalidGlazingConstructions: matReg.invalidGlazingConstructions,
     solarDistribution,
     buildingNorthAxisDeg,
     ...(hvacCompiled ? { hvacTopology: hvacCompiled.summary } : {}),
