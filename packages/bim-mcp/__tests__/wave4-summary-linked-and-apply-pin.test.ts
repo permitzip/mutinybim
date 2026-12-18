@@ -81,7 +81,9 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
         status: "completed",
         writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Analyzed-${dryRun ? 1 : ++analysisRuns}` }],
       }],
-      linkedSurfaces: async () => ({ sources: SAMPLE_LINKED_SOURCES, note: null }),
+      linkedSurfaces: async (_extra, _project, modelId) => ({
+        sources: modelId === "demo" ? SAMPLE_LINKED_SOURCES : [], note: "Viewer bounds only.",
+      }),
     });
     disposeHost = () => host.dispose();
     const server = createBimToolServer({ host: {
@@ -109,6 +111,7 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
     expect(listed.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
 
     const summary = await call("bim_model_summary", { model_id: "demo" });
+    expect(summary.linked_note).toBe("Viewer bounds only.");
     expect(summary.linked_models).toEqual([
       {
         id: "ifc-arch-01",

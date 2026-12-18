@@ -222,11 +222,13 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
               : undefined;
           const servedFrom = servedFromLinks(model);
           let linkedSources: readonly LinkedSurfaceSource[] = [];
+          let linkedNote: string | null = null;
           const loadLinked = host.linkedSurfaces ?? host.reads?.linkedSurfaces;
           if (loadLinked) {
             try {
-              const fetched = await loadLinked(extra, args.project_id);
+              const fetched = await loadLinked(extra, args.project_id, model.modelId);
               linkedSources = fetched.sources;
+              linkedNote = fetched.note;
             } catch {
               // Listing linked models is advisory on summary; never fail summary if unavailable.
             }
@@ -235,6 +237,7 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
           return text({
             ...summarizeModel(model, args.level || args.zone ? "visible-slice" : "whole-model"),
             ...(servedFrom.count > 0 ? { serviceLinks: servedFrom } : {}),
+            ...(linkedNote ? { linked_note: linkedNote } : {}),
             ...(linkedModels.length > 0 ? { linked_models: linkedModels } : {}),
             ...branchBlock,
             ...(provenance ? { provenance } : {}),
