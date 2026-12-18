@@ -1639,7 +1639,7 @@ function valuesOf(v: Record<string, string | number | boolean> | undefined): Rec
 /** The script machine is missing: said before the agent writes a script, and again by any tool that would run one. */
 async function machineWords(helpers: ScriptToolHelpers, extra: unknown): Promise<string | null> {
   const ready = await helpers.runner(extra).availability();
-  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Do the work with the other MutinyBIM tools instead of writing a script.`;
+  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Use the other MutinyBIM tools instead.`;
 }
 
 /** Plain TypeScript syntax errors with their line (type stripping parses the source; nothing runs). */
@@ -1932,7 +1932,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
     parts: "parts.part+ctx.parts.define->equipment.place",
     reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
