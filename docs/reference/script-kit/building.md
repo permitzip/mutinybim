@@ -1342,7 +1342,9 @@ Unpin / unlock previously locked elements (building, structure, parts, or MEP ru
 unlock(ctx: ScriptContext, elementIds: string | readonly string[]): void
 ```
 
-Topics: unlock, unpin, selection, architecture
+Topics: unlock, unpin, selection, architecture, pinned, locked
+
+Search phrases: unlock a pinned wall, unpin an element, unlock a locked element, unlock before merging
 
 <details><summary>Example script</summary>
 

@@ -59,6 +59,7 @@ import {
   phaseStatusAt,
   parseThermalTextValue,
   planLevelSync,
+  positionOnNewLevel,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -1066,6 +1067,28 @@ const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
   values: true, onSlab: true, onWall: true, mount: true, zone: true, id: true,
 });
+
+/** `equipment.changeLevel`: the parts, the level they go to, what stays the same, and the slab they stand on there. */
+export interface ChangeLevelSpec {
+  /** The placed parts: ids, or what `equipment.place` returned. */
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** The level they go to: its id, or the name of exactly one level the script read. */
+  readonly level: string;
+  /** "offset" (default): the same height above the new level. "elevation": the same elevation in the building. */
+  readonly keep?: "offset" | "elevation";
+  /** The slab each stands on at the new level (null: none). Left out: its host is kept and checked. */
+  readonly onSlab?: string | null;
+}
+
+/** Where `equipment.changeLevel` put each part, read before the edit. */
+export interface ChangedLevel {
+  readonly levelId: string;
+  readonly keep: "offset" | "elevation";
+  /** Each part: the level it came from, its height above the new level and its elevation there, mm. */
+  readonly parts: readonly { readonly id: string; readonly fromLevelId: string; readonly offsetMm: number; readonly elevationMm: number }[];
+}
+
+const CHANGE_LEVEL_OPTIONS = knownOptionKeys<ChangeLevelSpec>({ parts: true, level: true, keep: true, onSlab: true });
 
 function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T) {
   const slice = sliceOf(ctx);
@@ -3414,6 +3437,52 @@ export const equipment = {
     if (ids.length === 0) throw new ScriptRunError("equipment.changeType needs at least one part.");
     const command: SetPartType = { type: "set_part_type", partIds: ids, ...partTypeRef(ctx, spec.type, "equipment.changeType") };
     ctx.edit(command);
+  },
+
+  /**
+   * Moves placed parts to another level (`set_part_level`). Each keeps its id,
+   * type, mark, values, plan position, rotation, its service links and the
+   * runs joined to it. `keep: "offset"` (default) keeps its height above the
+   * level, so it goes up or down with the level change, and a plumb riser
+   * joined to it stretches or shrinks to follow; `keep: "elevation"` keeps
+   * where it is in the building and works out its height above the new level.
+   * `onSlab` names the slab it stands on at the new level (null: none);
+   * left out, its host is kept, and a part that stood on its slab is refused
+   * if it wouldn't still stand on it. A level run or fitting joined to it that
+   * would have to move with it (and stay on the old level) is refused, naming
+   * the connector and the run. One edit, one undo step.
+   */
+  changeLevel(ctx: ScriptContext, spec: ChangeLevelSpec): ChangedLevel {
+    assertKnownOptions(spec, CHANGE_LEVEL_OPTIONS, "equipment.changeLevel");
+    const list = typeof spec.parts === "string" || !Array.isArray(spec.parts) ? [spec.parts as string | PlacedPart] : (spec.parts as readonly (string | PlacedPart)[]);
+    const ids = list.map((p) => (typeof p === "string" ? p : p.id));
+    if (ids.length === 0) throw new ScriptRunError("equipment.changeLevel needs at least one part.");
+    if (spec.keep !== undefined && spec.keep !== "offset" && spec.keep !== "elevation") {
+      throw new ScriptRunError(`equipment.changeLevel keep is "offset" (its height above the level, the default) or "elevation" (where it is in the building), not "${String(spec.keep)}".`);
+    }
+    const levelId = levelOf(ctx, spec.level);
+    const keep = spec.keep ?? "offset";
+    // Where each one ends up, read before the edit (a recorder with no model behind it reports none).
+    const parts = onWorkingIfAny(ctx, (m) => {
+      const to = m.elements[levelId];
+      if (to?.kind !== "level") return [];
+      return ids.flatMap((id) => {
+        const el = m.elements[id];
+        if (el?.kind !== "part") throw new ScriptRunError(`equipment.changeLevel: "${id}" ${el ? `is a ${el.kind.replace(/_/g, " ")}, not a placed part` : `wasn't found. Read the parts to move (reads.kinds: ["part"]) or check the id`}.`);
+        const from = m.elements[el.levelId];
+        if (from?.kind !== "level") throw new ScriptRunError(`equipment.changeLevel: read the source level of "${id}" with reads.levels: true.`);
+        const { offsetMm, elevationMm } = positionOnNewLevel(from, to, el.offsetMm, keep);
+        return [{ id, fromLevelId: el.levelId as string, offsetMm, elevationMm }];
+      });
+    }) ?? [];
+    ctx.edit({
+      type: "set_part_level",
+      ids,
+      levelId,
+      ...(spec.keep !== undefined ? { keep: spec.keep } : {}),
+      ...(spec.onSlab !== undefined ? { host: spec.onSlab === null ? null : { kind: "slab" as const, elementId: spec.onSlab } } : {}),
+    });
+    return { levelId, keep, parts };
   },
 
   /**
