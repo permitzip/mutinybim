@@ -82,9 +82,11 @@ export function showcaseSheetImagesSheet(): readonly Command[] {
       type: "create_sheet",
       sheetId: SHEET_IMAGES_SHEET,
       number: "G-075",
-      name: "COVER SHEET - LOGO, PICTURES AND SOLID FILLS",
+      // Short enough for one line of the 68 mm SHEET TITLE at its own 3 mm size.
+      name: "COVER: PICTURES AND FILLS",
       titleBlockRow: showcaseSheetImagesTitleBlock(),
-      fields: { project_name: "SHOWCASE PAVILION", drawn_by: "MB", checked_by: "QC", issue_purpose: "FOR REVIEW" },
+      // One line in the studio block's 68 mm project slot at its 5 mm size; the cover's own title, SHOWCASE PAVILION, prints below.
+      fields: { project_name: "SHOWCASE", drawn_by: "MB", checked_by: "QC", issue_purpose: "FOR REVIEW" },
       discipline: "general",
       group: "General",
       sortOrder: 75,
