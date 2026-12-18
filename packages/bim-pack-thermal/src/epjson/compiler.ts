@@ -655,6 +655,19 @@ interface PendingSurface {
   readonly glazedWindow?: { readonly constructionName: string };
 }
 
+/** EnergyPlus 26.1 SurfaceGeometry.cc compares reciprocal net areas in both
+ * directions. With unit zone multipliers, the smaller face sets the 2% limit. */
+function interzoneAreaMismatch(a: AnalyticalSurface, b: AnalyticalSurface): boolean {
+  const limit = Math.min(a.netAreaM2, b.netAreaM2) * 1.02;
+  // The kernel deducts the sum of opening areas from the gross face. After
+  // subtraction, rounding error scales with the operands, not the remainder.
+  // Allow one machine epsilon per term, without a physical area tolerance.
+  const roundoff = Number.EPSILON * (
+    limit + a.grossAreaM2 * a.subSurfaces.length + b.grossAreaM2 * b.subSurfaces.length
+  );
+  return Math.max(a.netAreaM2, b.netAreaM2) - limit > roundoff;
+}
+
 function collectWatchedElementIds(
   model: ModelState,
   spaces: readonly SpaceAnalyticalBoundaries[],
@@ -1015,15 +1028,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const opposing = dot3(ps.surface.normal, cand.surface.normal) < -0.85;
       const d = dist3(ps.centroid, cand.centroid);
       if (sameSource || (opposing && d < 600)) {
-        // EnergyPlus 26.1 SurfaceGeometry.cc checks interzone area in both
-        // directions. Our zone multipliers are one. Use the smaller area
-        // as the reference so a partial overlap cannot consume a valid mate.
-        const a = ps.surface.netAreaM2;
-        const b = cand.surface.netAreaM2;
-        // Keep the 2% boundary inclusive when conversion to m² and the
-        // multiplication round in opposite directions (6.6 and 6.732 m²).
-        const limit = Math.min(a, b) * 1.02;
-        if (Math.max(a, b) - limit > Number.EPSILON * limit) {
+        if (interzoneAreaMismatch(ps.surface, cand.surface)) {
           if (!areaConflicts.has(ps.name)) areaConflicts.set(ps.name, cand);
           continue;
         }
@@ -1058,13 +1063,21 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const subNameBySurfaceAndElement = new Map<string, string>();
   const pendingSubNames = new Map<string, Map<string, string>>();
 
+  let warnedAboutArea = false;
   for (const ps of pendingSurfaces) {
     const { surface } = ps;
     const conflict = areaConflicts.get(ps.name);
     if (conflict && !pairedPartner.has(ps.name)) {
-      warnings.push(
-        `Interzone areas differ by more than 2% for ${ps.name} (${roundN(surface.netAreaM2, 4)} m²) and ${conflict.name} (${roundN(conflict.surface.netAreaM2, 4)} m²). Split or align the boundaries before using the loads.`,
-      );
+      // One message per pair. Put the sizing consequence first so a capped
+      // BIMScript report still shows it ahead of routine model warnings.
+      if (areaConflicts.get(conflict.name)?.name === ps.name) areaConflicts.delete(conflict.name);
+      const areas = `Interzone areas differ by more than 2% for ${ps.name} (${roundN(surface.netAreaM2, 4)} m²) and ${conflict.name} (${roundN(conflict.surface.netAreaM2, 4)} m²).`;
+      if (!warnedAboutArea) {
+        warnings.unshift(`${areas} Loads are incomplete. Unmatched faces are adiabatic, so the model omits heat transfer even across the overlap and skips their doors and windows. Split or align the boundaries before sizing equipment.`);
+        warnedAboutArea = true;
+      } else {
+        warnings.push(areas);
+      }
     }
     let outsideBoundaryCondition: string;
     let sunExposure: "SunExposed" | "NoSun" = "NoSun";
