@@ -59,7 +59,7 @@ function config(p: number): WebConfig {
   return { port: p, host: "127.0.0.1", origin: `http://127.0.0.1:${p}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false };
 }
 
-async function start(approvalWaitMs = 1_500): Promise<void> {
+async function start(approvalWaitMs = 1_500, applyAnswerMs?: number): Promise<void> {
   if (!port) {
     const probe = createApp(config(0), { editor: false, scripts });
     await new Promise<void>((resolve) => probe.server.listen(0, "127.0.0.1", resolve));
@@ -68,7 +68,7 @@ async function start(approvalWaitMs = 1_500): Promise<void> {
     port = address.port;
     await probe.close();
   }
-  app = createApp(config(port), { editor: false, approvalWaitMs, scripts });
+  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
 }
@@ -1068,6 +1068,54 @@ test("a layout script: preview changes nothing, apply waits for the person on th
   expect(asked).toEqual([]);
   expect(await levels()).toBe(2);
   await viewer.close();
+}, 120_000);
+
+test("an apply waiting for approval answers pending with the approvals link in time, then lands once approved and reads back saved", async () => {
+  await app?.close();
+  // The approvals page would keep the call far longer than an assistant waits: the tool answers pending first.
+  await start(60_000, 400);
+  const sam = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(sam, "Sample Warehouse");
+  const before = (await app!.models.head(modelId))!;
+  // The assistant shows an approval box but the person never answers there: it must not hold back the link.
+  const client = await connect(await signInAssistant(sam), () => new Promise<"accept">(() => {}));
+  const script = { source: LEVEL_SCRIPT("level-later", "Level later", 4000), reads: { levels: true } };
+  const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script });
+  const args = (preview.apply_with as { args: Body }).args;
+
+  // Every answer comes in time: pending while the script is checked again, then pending on the person's approval.
+  const send = async () => {
+    const started = Date.now();
+    const answer = await call(client, "bim_apply_output", args);
+    expect(Date.now() - started).toBeLessThan(20_000);
+    return answer;
+  };
+  let pending = await send();
+  const applyId = pending.apply_id;
+  for (let i = 0; i < 50 && pending.waiting_for === "checking"; i++) pending = await send();
+  expect(pending).toMatchObject({ status: "pending", waiting_for: "approval", apply_id: applyId });
+  const id = String(pending.approval_url).match(new RegExp(`^${base}/approvals/([0-9a-f-]{36})$`))?.[1];
+  expect(id).toBeDefined();
+  expect(await app!.models.head(modelId)).toEqual(before);
+  // Sent again before anyone approved: the same request, still pending, and still nothing saved.
+  expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "pending", apply_id: pending.apply_id, approval_url: pending.approval_url });
+  expect(await app!.models.head(modelId)).toEqual(before);
+
+  await post(`/approvals/${id}`, { decision: "approve" }, sam);
+  let read: Body = {};
+  for (let i = 0; i < 50; i++) {
+    read = await call(client, "bim_apply_output", args);
+    if (read.status !== "pending") break;
+  }
+  expect(read).toMatchObject({ status: "saved", revision: before.revision + 1, apply_id: pending.apply_id });
+  expect((await app!.models.head(modelId))?.elements["level-later"]).toMatchObject({ kind: "level", name: "Level later" });
+  // Read again: the one save, never a second.
+  expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "saved", revision: before.revision + 1 });
+  expect((await app!.models.head(modelId))?.revision).toBe(before.revision + 1);
+  const page = await (await fetch(`${base}/approvals/${id}`, { headers: { cookie: sam } })).text();
+  expect(page).toContain("Approved and applied by your assistant.");
+  expect(page).not.toContain("applying it now");
+  await client.close();
 }, 120_000);
 
 test("a deferred approval belongs to one exact selection preview and is marked applied only on its successful retry", async () => {

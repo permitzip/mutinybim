@@ -291,6 +291,18 @@ export interface ScriptToolHost {
    */
   linkedSurfaces?(extra: unknown, projectId: string, modelId?: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
   now?(): Date;
+  /**
+   * How long `bim_apply_output` works before it answers `pending` (default
+   * `APPLY_ANSWER_MS`, under the 60 s an MCP client waits for a tool call).
+   * The apply carries on; the same call again reads its result.
+   */
+  readonly applyAnswerMs?: number;
+  /**
+   * An apply that answered `pending` ended later (saved, refused, not
+   * approved): its result, with the extra of the call that started it, so a
+   * host settles what it tracks for that call (an approval page's outcome).
+   */
+  applyEnded?(extra: unknown, result: ToolResult): void | Promise<void>;
 }
 
 /** A host's requirements graph (code studies and the like), bound while a read asks "why is this here?". */

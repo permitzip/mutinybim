@@ -112,6 +112,7 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { applyApprovalHooks, createApplyLedger, setApplyPhase } from "./apply-ledger";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -2120,8 +2121,12 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness): Promise<ToolResult | null> {
   const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length) });
-  const decision = await approvals.decide(extra, proposal, approvalIo(server));
-  if (decision.approved) return null;
+  setApplyPhase("approval");
+  const decision = await approvals.decide(extra, proposal, { ...approvalIo(server), ...applyApprovalHooks() });
+  if (decision.approved) {
+    setApplyPhase("saving");
+    return null;
+  }
   if (fresh && decision.declined && !decision.reviewFeedback) {
     const { base, target } = fresh;
     try {
@@ -2662,6 +2667,31 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   // Keep default proposal storage local to this host, never at module scope.
   const helpers = { ...routed, branches: routed.branches ?? sessionBranchActions() };
   const landedPreviews = createLandedPreviewLedger();
+  const applies = createApplyLedger({
+    ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
+    ...(helpers.applyEnded ? { ended: helpers.applyEnded } : {}),
+  });
+  /** One apply per conversation, caller and exact apply_with.args: answers in time (pending if need be) and never lands twice. */
+  async function applyOnce(args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
+    let callerId: string;
+    let conversationId: string;
+    try {
+      callerId = (await helpers.library(extra)).callerId;
+      conversationId = helpers.scope(extra, args.project_id).conversationId;
+    } catch {
+      // The apply itself says why it cannot go on.
+      return work();
+    }
+    const key = createHash("sha256").update(canonicalJson({ kind: "apply", conversationId, callerId, args })).digest("hex");
+    return applies.answer({
+      key,
+      callerId,
+      extra,
+      modelId: args.model_id,
+      work,
+      stillAllowed: () => helpers.withModel(extra, validateBranchModelArgs(args), async () => true),
+    });
+  }
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
   const programmable = programmableDiscovery();
@@ -3587,7 +3617,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args unchanged. The server reruns the script to verify the preview, saves edits as one undo step and exports from the saved revision. " +
         "Success returns the revision and a verification comparing a fresh readback of the saved model with the preview. " +
-        "On revision_requested, revise and preview again. Outside clients must pass output and provenance and set approval to ask_every_time.",
+        "On revision_requested, revise and preview again. On pending (slow model server or approval not given yet), send the same args again to read the result; it never lands twice. " +
+        "Outside clients must pass output and provenance and set approval to ask_every_time.",
       inputSchema: {
         ...target,
         ...BRANCH_ARG,
@@ -3607,7 +3638,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         approval: z.enum(["session_allowed", "ask_every_time"]),
       },
     },
-    async (args, extra) => {
+    async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
       let ranOn: LandingLine | undefined;
       return withLandedOn(await (async (): Promise<ToolResult> => {
@@ -4199,7 +4230,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         finishWriteback?.();
       }
       })(), ranOn);
-    },
+    }),
   );
 
   server.registerTool(
