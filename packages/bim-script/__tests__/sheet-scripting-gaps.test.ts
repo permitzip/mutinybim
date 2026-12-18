@@ -140,6 +140,24 @@ describe("documents.editStaticTable", () => {
     ]);
   });
 
+  it("counts each original row once when two selectors name it, with removal taking precedence", async () => {
+    let result: unknown;
+    expect(
+      await run((ctx) => {
+        const tbl = documents.staticTable(ctx, { name: "ROOMS", columns, rows: [{ item: "Office" }, { item: "Draft" }] });
+        result = documents.editStaticTable(ctx, tbl, {
+          update: [
+            { row: 0, values: { item: "Office 101" } },
+            { row: { item: "Office" }, values: { value: "A" } },
+            { row: 1, values: { value: "temporary" } },
+          ],
+          remove: [1, { item: "Draft" }],
+        });
+      }),
+    ).toBe("edits");
+    expect(result).toEqual({ viewId: expect.any(String), rows: 1, updated: 1, removed: 1, added: 0 });
+  });
+
   it("keeps a stored cell a script doesn't write, such as a length label, when it edits other cells", async () => {
     const label = { kind: "length", mm: 1828.8, prefix: "", suffix: " CLR", units: "imperial" };
     let kept: unknown = null;

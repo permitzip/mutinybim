@@ -5221,6 +5221,8 @@ export const documents = {
       if (spec.rows !== undefined && (patches.length > 0 || removals.length > 0 || additions.length > 0)) throw new ScriptRunError("Give either rows (every row) or update/remove/add, not both.");
       if (spec.rows === undefined && patches.length === 0 && removals.length === 0 && additions.length === 0) throw new ScriptRunError("Nothing to change: give update, remove, add or rows.");
       let rows: StaticScheduleRow[];
+      let removed = source.rows.length;
+      const updated = new Set<number>();
       if (spec.rows !== undefined) {
         rows = spec.rows.map((r, i) => staticCells(view.name, keys, r, `rows[${i}]`));
       } else {
@@ -5228,17 +5230,20 @@ export const documents = {
         const next: StaticScheduleRow[] = before.map((r) => ({ ...r }));
         patches.forEach((p, i) => {
           const at = staticRowIndex(view.name, before, p.row, `update[${i}]`);
+          updated.add(at);
           next[at] = { ...next[at], ...staticCells(view.name, keys, p.values, `update[${i}]`) };
         });
         const gone = new Set(removals.map((r, i) => staticRowIndex(view.name, before, r, `remove[${i}]`)));
+        // Two selectors can identify the same original row. Count it once, as removed if it is gone.
+        removed = gone.size;
+        for (const i of gone) updated.delete(i);
         rows = next.filter((_, i) => !gone.has(i));
         const added = additions.map((r, i) => staticCells(view.name, keys, r, `add[${i}]`));
         const at = spec.at ?? rows.length;
         if (!Number.isInteger(at) || at < 0 || at > rows.length) throw new ScriptRunError(`at: rows can go at 0 to ${rows.length}, not ${at}.`);
         rows.splice(at, 0, ...added);
       }
-      const updated = spec.rows === undefined ? patches.length : 0;
-      return { viewId: view.id, definition: { ...def, source: { ...source, rows } }, result: { viewId: view.id, rows: rows.length, updated, removed: spec.rows === undefined ? removals.length : source.rows.length, added: spec.rows === undefined ? additions.length : rows.length } };
+      return { viewId: view.id, definition: { ...def, source: { ...source, rows } }, result: { viewId: view.id, rows: rows.length, updated: updated.size, removed, added: spec.rows === undefined ? additions.length : rows.length } };
     });
     ctx.edit({ type: "set_view_properties", viewId: planned.viewId, props: { scheduleV2: planned.definition } });
     return planned.result;
