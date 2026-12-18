@@ -830,6 +830,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
+    name: "fan-over-shaft-opening",
+    title: "Roof exhaust fans over shaft openings",
+    builds: "Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).",
+    topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
+  },
+  {
     name: "clashes-near-ids",
     title: "Check clashes near new pipes",
     builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",

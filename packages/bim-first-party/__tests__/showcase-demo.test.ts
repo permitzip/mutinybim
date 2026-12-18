@@ -915,6 +915,7 @@ describe("createShowcaseDemoModel", () => {
       "M-209",
       "M-212",
       "M-213",
+      "M-214",
       "M-301",
       "M-302",
       "M-303",
@@ -1006,6 +1007,10 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "M-214") {
+        const drawing = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(drawing).toContain("ROOF EXHAUST FANS OVER SHAFT OPENINGS");
+        for (const mark of ["M214-1", "M214-2"]) expect(drawing).toContain(mark);
       } else if (sh.number === "M-213") {
         // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);

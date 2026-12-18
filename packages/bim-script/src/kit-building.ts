@@ -3256,7 +3256,12 @@ export interface PlaceSpec {
   readonly mark?: string;
   readonly mount?: PlacePart["mount"];
   readonly values?: NonNullable<PlacePart["values"]>;
-  /** Stands on a slab or roof (its id): the part's base follows the slab's top. */
+  /**
+   * Stands on a slab or roof (its id): the part's base follows the slab's top.
+   * Over an opening in the slab its footprint decides: a curb whose edge bears
+   * on the slab round the opening (a fan over a shaft) stands on it; one with
+   * none of the slab under it is flagged as over an opening.
+   */
   readonly onSlab?: string;
   /**
    * Mounts flush on a wall finish face (`{ wall, along?, side?, toward?, offset? }`
