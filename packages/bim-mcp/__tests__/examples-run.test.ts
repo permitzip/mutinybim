@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample, runScriptThroughCoreTools, type ExampleRun } from "../src/examples";
@@ -433,6 +433,18 @@ describe("examples: every showcase script runs through the core tools", () => {
       }),
     }));
     expect(report?.map(({ label, value }) => label === "Wall top under the gable" ? "profile" : (value as ClashReport).total)).toEqual([1, 0, "profile", 0]);
+  }, 120_000);
+
+  it("civil-spot-elevations builds a TIN from three spots and prints them on C-111", async () => {
+    const { model, report } = await run("civil-spot-elevations");
+    expect(report).toEqual([{ label: "Spot TIN", value: { tin: "gs-spot-demo", spots: ["spot-demo-tc", "spot-demo-fg", "spot-demo-me"], centroidElevationMm: 30653 } }]);
+    const spots = Object.values(model.elements).filter((el) => String(el.kind) === "civil.spot_elevation");
+    expect(spots.map((el) => (el as unknown as { label: string; basis: string }).label).sort()).toEqual(["FG", "ME", "TC"]);
+    const sheet = Object.values(model.elements).find((el) => el.kind === "sheet" && el.number === "C-111");
+    if (!sheet) throw new Error("Expected the spot elevation sheet C-111");
+    const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Spot example" })).replace(/\u00a0/g, " ");
+    for (const label of ["TC 100.50'", "FG 101.30'", "ME 99.90'"]) expect(svg).toContain(">" + label + "<");
+    expect(svg.toLowerCase()).toContain("project zero");
   }, 120_000);
 
   it("terrain-wall-contact distinguishes a lateral gap from a low point in the grade", async () => {

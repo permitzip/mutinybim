@@ -64,6 +64,7 @@ import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
+  BUILD_GRADING_SURFACE,
   CIVIL_CLASS,
   CIVIL_MATERIAL,
   CIVIL_PARAM,
@@ -72,6 +73,7 @@ import {
   CIVIL_SITE_EVIDENCE_PINS_READ,
   CIVIL_STORM_SERVICE,
   CREATE_FEATURE_LINE,
+  CREATE_SPOT_ELEVATION,
   CREATE_TERRAIN_WALL_CONTACT,
   GRADING_SURFACE_SCHEDULE,
   IMPORT_LANDXML_SURFACES,
@@ -175,6 +177,7 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
+import { showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseSightlines } from "./showcase-sightlines";
@@ -5188,6 +5191,28 @@ function buildShowcase(modelId: string): ModelState {
     } as unknown as Command,
   ]);
 
+  // Civil spot elevations (idea 83): a design top of curb on the north curb, a design finished grade on the
+  // south apron, and a surveyed meet-existing shot at the west edge. Each sits on its own TIN's grade and prints
+  // in project elevations on C-101 and in NAVD88 on C-106; `civil.build_grading_surface` takes them as TIN vertices.
+  const existingGradeMm = (xFt: number, yFt: number): number => {
+    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: existingTin.id as never });
+    if (!hit) throw new Error(`showcase: no existing grade at ${xFt}, ${yFt} ft`);
+    return Math.round(hit.elevationMm);
+  };
+  m = runCmds(m, [
+    { type: CREATE_SPOT_ELEVATION, id: "spot-c101-tc", role: "top_of_curb", basis: "design", levelId: "L1", xMm: Math.round(30 * FT), yMm: northCurbY, elevationMm: proposedGradeMm(30, 44, -0.5) },
+    { type: CREATE_SPOT_ELEVATION, id: "spot-c101-fg", role: "grade", basis: "design", levelId: "L1", xMm: Math.round(12 * FT), yMm: Math.round(-36 * FT), elevationMm: proposedGradeMm(12, -36, -1.5) },
+    { type: CREATE_SPOT_ELEVATION, id: "spot-c101-me", role: "meet", basis: "survey", levelId: "L1", xMm: Math.round(-37 * FT), yMm: Math.round(97 * FT), elevationMm: existingGradeMm(-37, 97) },
+    // Two design grades beside the ME shot, and a small west-lawn tie-in TIN built from those three named spots alone
+    // (`spotElevationIds`, no feature lines). It prints on C-101 and is listed in its grading surface schedule.
+    { type: CREATE_SPOT_ELEVATION, id: "spot-c101-fg-w1", role: "grade", basis: "design", levelId: "L1", xMm: Math.round(-37 * FT), yMm: Math.round(77 * FT), elevationMm: proposedGradeMm(-37, 77, -1.5) },
+    { type: CREATE_SPOT_ELEVATION, id: "spot-c101-fg-w2", role: "grade", basis: "design", levelId: "L1", xMm: Math.round(-31 * FT), yMm: Math.round(87 * FT), elevationMm: proposedGradeMm(-31, 87, -1.4) },
+    {
+      type: BUILD_GRADING_SURFACE, id: "gs-west-lawn-spots", name: "West Lawn Tie-In (Spots)", role: "proposed", levelId: "L1",
+      featureLineIds: [], spotElevationIds: ["spot-c101-me", "spot-c101-fg-w1", "spot-c101-fg-w2"],
+    },
+  ] as unknown as Command[]);
+
   const earthwork = cutFillBetween(existingTin, proposedTin);
   const earthworkBal = computeEarthworkBalance(existingTin, proposedTin, {
     topsoilDepthMm: Math.round(6 * IN),
@@ -5698,6 +5723,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995). SEE PLAN FOR PROJECT ZERO. C-106 SHOWS DATUM ELEVATIONS." }] },
         { runs: [{ text: siteReviewWords }] },
         { runs: [{ text: "NORTH LAWN WALL: Check ground contact and finish grade along the middle 8 ft of its south face." }] },
+        { runs: [{ text: "The west lawn tie-in TIN is built from a survey shot (ME) and two design grades (FG). TC is design curb height. C-101 uses project elevations. C-106 uses the site datum." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
       ],
     },
@@ -6936,7 +6962,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [{
     type: "create_text_note", itemId: "note-g025-script-reads", ownerId: "sheet-g025-title", at: { x: 28, y: 120 }, width: 290, textSize: 3.9,
     paragraphs: [
-      { runs: [{ text: "SHOWCASE EXERCISE: CHECK A REPEATED SCRIPT", bold: true }] },
+      { runs: [{ text: "CHECK A SAVED SCRIPT EDIT", bold: true }] },
+      { runs: [{ text: "Preview verify-saved-edit on a disposable copy. It adds one draft note below and a Storybook entry. After approval, compare the response’s saved and read revisions, inspect any differences and reopen this sheet to check the note." }] },
       { runs: [{ text: "If code tries to create an ID already in the model, the check leaves the model unchanged. Read that ID before deciding whether to reuse, edit or replace it." }] },
     ],
   }]);
@@ -7507,6 +7534,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseOpeningSills());
   m = runCmds(m, showcasePrecastBearing());
+  // S-603: jet fans in double tee troughs, clash-tested by the tees' section.
+  m = runCmds(m, showcaseDoubleTeeTroughs());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   // G-908: a schematic development pro forma worked from a two-building massing (cost.proForma).

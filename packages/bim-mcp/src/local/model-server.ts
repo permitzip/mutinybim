@@ -11,6 +11,8 @@ import { InMemoryBranchHost, InMemoryCommitStore, Sequencer, SyncHub, builtinWeb
 export interface LocalModelServer {
   /** The sync address sessions connect to. */
   readonly url: string;
+  /** Single-file hosts reopen the persisted representation for post-apply checks. */
+  readonly readSavedFile?: () => Promise<ModelState>;
   readonly socketFactory: AgentSocketFactory;
   readonly token?: string;
   /** Model ids this server is known to hold (in memory: the ones created so far). */
@@ -46,6 +48,7 @@ export interface InMemoryModelServerOptions extends Pick<HubOptions, "protocol">
    * (`branches:merge`). Absent: merges aren't reviewed here, and a merge proposal is refused.
    */
   readonly merges?: MergeApprovalSource;
+  readonly readSavedFile?: () => Promise<ModelState>;
   /** Saves a decided head before the model or the committed answer becomes visible. */
   readonly onCommit?: (model: ModelState) => void | Promise<void>;
 }
@@ -113,6 +116,7 @@ export function startInMemoryModelServer(options: InMemoryModelServerOptions = {
   };
   return {
     url: IN_MEMORY_URL,
+    ...(options.readSavedFile ? { readSavedFile: options.readSavedFile } : {}),
     socketFactory,
     models: () => [...hosted.keys()],
     ...(options.seededModelsOnly ? { assertModel } : {}),
