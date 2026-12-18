@@ -2,7 +2,7 @@
 
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, asRevision, canonicalJson } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, SITE_ID, asElementId, asRevision, canonicalJson } from "@permitzip/bim-kernel";
 import { compileModelToEpJson, validateEpJsonDocument } from "../src";
 
 beforeAll(() => {
@@ -25,6 +25,16 @@ describe("@permitzip/bim-pack-thermal epJSON 26.1 compiler (#306)", () => {
     const imported = compileModelToEpJson(model, { annual: { epwText } });
     expect(imported.epJson["Site:Location"]).toMatchObject({ "Test City, AA": { latitude: 42, longitude: -72 } });
     expect(imported.warnings.join(" ")).not.toMatch(/39\.7392|-104\.9903|starter|synthesi/i);
+  });
+
+  it("keeps the default location warning in its place, after the non-convex notice", () => {
+    const model = createShowcaseDemoModel("showcase-warning-order");
+    const elements = { ...model.elements };
+    delete elements[asElementId(SITE_ID)];
+    const { warnings } = compileModelToEpJson({ ...model, elements });
+    // Hashed design-day receipts include these warnings in order.
+    expect(warnings[0]).toContain("Non-convex space(s)");
+    expect(warnings[1]).toContain("39.7392, -104.9903");
   });
 
   it("compiles Showcase deterministically (byte-for-byte identical) and passes structural epJSON validation", () => {

@@ -116,6 +116,8 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
   const denver = { "Default Site": { latitude: 39.7392, longitude: -104.9903 } };
   const newYork = { "New York, NY": { latitude: 40.78, longitude: -73.88 } };
   const seattle = { "Seattle, WA": { latitude: 47.45, longitude: -122.31 } };
+  const houston = { "Houston, TX": { latitude: 29.97, longitude: -95.35 } };
+  const chicago = { "Chicago, IL": { latitude: 41.98, longitude: -87.9 } };
 
   it.each([
     { name: "standard without a site", site: null, annual: false, location: denver, source: "default Site:Location" },
@@ -126,7 +128,10 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
     { name: "asset before zone", site: asset, annual: true, location: seattle, source: "site climate" },
     { name: "explicit override", site: asset, annual: { weatherRef: "4A" }, location: newYork, source: "annual.weatherRef" },
     { name: "unresolved site asset", site: missingAsset, annual: true, location: newYork, source: "default" },
-  ])("reports the emitted location for $name", async ({ site, annual, location, source }) => {
+    { name: "zone without its own station", site: { climate: { climateZone: "5B" } }, annual: true, location: chicago, source: "site climate", substituted: "5B" },
+    { name: "asset name with a leading digit", site: { climate: { weatherAssetRef: "2024-berlin.epw" } }, annual: true, location: houston, source: "site climate", substituted: "2024-berlin.epw" },
+    { name: "explicit zone without its own station", site: null, annual: { weatherRef: "4B" }, location: newYork, source: "annual.weatherRef", substituted: "4B" },
+  ])("reports the emitted location for $name", async ({ site, annual, location, source, substituted }) => {
     const model = buildSampleOfficeModel();
     const elements = { ...model.elements };
     const id = asElementId(SITE_ID);
@@ -152,6 +157,8 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
       expect(warning).toContain(Object.keys(location)[0]);
       expect(warnings.join(" ")).not.toMatch(/39\.7392|-104\.9903|Denver/);
       if (source !== "default") expect(warning).not.toMatch(/default|fallback/i);
+      if (substituted) expect(warning).toContain(`"${substituted}" matches no built-in station exactly`);
+      else expect(warning).not.toMatch(/substituted/i);
     } else {
       expect(warning).toContain("39.7392, -104.9903");
     }

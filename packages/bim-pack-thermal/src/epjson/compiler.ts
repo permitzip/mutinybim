@@ -658,6 +658,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     );
   }
 
+  // Annual weather may replace the default location below. Keep this warning's place for hashed receipts.
+  const locationWarningAt = warnings.length;
   const lat = site.location?.latitudeDeg ?? 39.7392;
   const lon = site.location?.longitudeDeg ?? -104.9903;
   const tz = site.location?.timeZoneOffsetHours ?? Math.max(-12, Math.min(14, Math.round(lon / 15)));
@@ -1304,7 +1306,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     digest = payloadDigest(utf8Bytes(jsonText));
   }
   if (!site.location && !annualLocationApplied) {
-    warnings.unshift(`Site has no authored geographic location; using default Site:Location coordinates (${lat}, ${lon}).`);
+    warnings.splice(locationWarningAt, 0, `Site has no authored geographic location; using default Site:Location coordinates (${lat}, ${lon}).`);
   }
   const watchedElementIds = collectWatchedElementIds(
     model,

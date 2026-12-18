@@ -17,6 +17,7 @@ import {
   compareScenarios,
   compileModelToEpJson,
   findBuiltInWeatherStation,
+  resolveBuiltInWeatherStation,
   synthesizeClimateZoneEpw,
   validateEpJsonDocument,
   verifyEquipmentCutSheet,
@@ -316,13 +317,13 @@ function resolveAnnualCompileOptions(
   const site = siteOf(model);
 
   const ref = spec.weatherRef !== undefined ? spec.weatherRef : site.climate?.weatherAssetRef ?? site.climate?.climateZone;
-  const selected = ref !== undefined ? findBuiltInWeatherStation(ref) : null;
+  const selected = ref !== undefined ? resolveBuiltInWeatherStation(ref) : null;
   if (spec.weatherRef !== undefined && !selected) {
     throw new ScriptRunError(
       `thermal.compileEpJson: unknown built-in weather station or climate zone "${spec.weatherRef}". Call thermal.listWeatherStations() for available starter stations.`,
     );
   }
-  const station = selected ?? findBuiltInWeatherStation("4A");
+  const station = selected?.station ?? findBuiltInWeatherStation("4A");
   if (!station) {
     throw new ScriptRunError("thermal.compileEpJson: failed to resolve a built-in starter weather station.");
   }
@@ -340,9 +341,13 @@ function resolveAnnualCompileOptions(
     ...(endMonth !== undefined ? { endMonth } : {}),
     ...(endDay !== undefined ? { endDay } : {}),
   };
-  const selection = selected
-    ? `Selected by ${spec.weatherRef !== undefined ? "annual.weatherRef" : "the site climate settings"}.`
-    : "No site weather matched a built-in station. Set annual.weatherRef to override the default.";
+  const explicit = spec.weatherRef !== undefined;
+  // A ref that only shares a zone number, such as an imported file named "2024-site.epw", is not a selection.
+  const selection = !selected
+    ? "No site weather matched a built-in station. Set annual.weatherRef to override the default."
+    : selected.exact
+      ? `Selected by ${explicit ? "annual.weatherRef" : "the site climate settings"}.`
+      : `${explicit ? "annual.weatherRef" : "The site climate setting"} "${ref}" matches no built-in station exactly. This station was substituted by climate zone number.`;
   return {
     options,
     warning: `Annual export sets Site:Location to ${station.city}, ${station.region} (${station.climateZone}) and uses synthesized starter weather. ${selection}`,
