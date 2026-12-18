@@ -293,6 +293,38 @@ export default defineScript({
 });
 ```
 
+## Round duct saddle on a spiral main
+
+Seats a conical tap and a straight collar on a round duct. Inspect the curved rim in 3D.
+
+Run it: `npm run example -- round-duct-saddle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/round-duct-saddle.ts`](../../packages/bim-script/examples/round-duct-saddle.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** View the host edge of two taps on a round duct. No sheet metal allowances. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic round takeoff comparison for checking the saddle profile in 3D." });
+    const { ft, in: inch } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(x + 1320), y: ft(y + 820) });
+    const run = { level, domain: "duct", height: ft(10), system: { id: "saddle-air", kind: "exhaust_air", name: "Round takeoffs" } } as const;
+    const main = routes.along(ctx, { ...run, id: "saddle-main", size: routes.round(inch(12)), points: [at(0, 0), at(20, 0)] });
+    for (const [id, x, family] of [["saddle-flare", 5, "duct.tap.conical"], ["saddle-collar", 15, "duct.tap.straight"]] as const) {
+      routes.branch(ctx, { ...run, id, trunk: main.segment(1), size: routes.round(inch(6)),
+        fittings: { branch_round: { family } }, points: [at(x, 0), at(x, 6)] });
+    }
+    ctx.report("Hosted taps", routes.hostedOn(ctx, main.segment(1)));
+    ctx.label("Compare round takeoff seats on a 12 in main");
+  },
+});
+```
+
 ## Duct top/bottom face taps and SMACNA tees
 
 Routes a rectangular supply trunk with a bottom-face drop branch turning horizontally, SMACNA vaned tee, bullhead tee, curved pants wye, and a branch off a rectangular vertical riser.
@@ -407,6 +439,40 @@ export default defineScript({
       bullheadBranch: bullheadBranch.prefix,
       riserBranch: riserBranch.prefix,
     });
+  },
+});
+```
+
+## Check a duct tap for overhang
+
+Find a conical tap rim wider than its host, change the fitting and check again.
+
+Run it: `npm run example -- duct-tap-fit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-tap-fit.ts`](../../packages/bim-script/examples/duct-tap-fit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check the host end of a takeoff before and after a family change. */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic rim fit check. Confirm the selected fitting and pressure loss separately." });
+    const { ft, in: inch } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(x + 1300), y: ft(y + 800) });
+    const run = { level, domain: "duct", height: ft(10), system: { id: "fit-air", kind: "exhaust_air", name: "Rim check" } } as const;
+    const main = routes.along(ctx, { ...run, id: "fit-main", size: routes.round(inch(8)), points: [at(0, 0), at(20, 0)] });
+    routes.branch(ctx, { ...run, id: "fit-side", trunk: main.segment(1), size: routes.round(inch(7)),
+      fittings: { branch_round: { family: "duct.tap.conical" } }, points: [at(10, 0), at(10, 6)] });
+    const inspect = () => checks.clashReport(ctx, { onlyRules: ["duct-tap-overhang"], scope: "touched", detail: "compact", maxFindings: 5 });
+    // A 9 in rim on an 8 in main projects 1/2 in beyond each side.
+    ctx.report("Conical", inspect());
+    ctx.edit({ type: "swap_fitting", fittingId: "fit-side-f1", family: "duct.tap.straight" });
+    ctx.report("Straight", inspect());
+    ctx.label("Compare conical and straight tap rims on the same 8 in main");
   },
 });
 ```
