@@ -587,10 +587,9 @@ function intersectionArea(subject: readonly Vec2[], clip: readonly Vec2[]): numb
 
 /**
  * Trade sizes that stay imperial names in metric markets: a size with its
- * material code (4" PVC, 3/4" EMT, 2" CU), a water meter's size (5/8" meter,
- * AWWA's name for its bore, not a length), nominal lumber (2x4).
+ * material code (4" PVC, 3/4" EMT, 2" CU), nominal lumber (2x4).
  */
-const NOMINAL = /\d(?:[\d\s/.-]*\d)?\s*["″]\s*(?:Ø\s*)?(?:PVC|EMT|RMC|ENT|FMC|LFMC|CPVC|PEX|HDPE|DIP|DI|CI|CU|COPPER|STEEL|GALV|SCH\.?\s*\d+|NPS|METERS?|C)\b|\b[1-9]x(?:[2-9]|1[02])\b/i;
+const NOMINAL = /\d(?:[\d\s/.-]*\d)?\s*["″]\s*(?:Ø\s*)?(?:PVC|EMT|RMC|ENT|FMC|LFMC|CPVC|PEX|HDPE|DIP|DI|CI|CU|COPPER|STEEL|GALV|SCH\.?\s*\d+|NPS|C)\b|\b[1-9]x(?:[2-9]|1[02])\b/i;
 
 /** The imperial text is a trade size's name, not a length. */
 export function isNominalSize(text: string): boolean {

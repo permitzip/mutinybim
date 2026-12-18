@@ -4110,7 +4110,7 @@ export interface ServiceAmenitySpec {
   readonly kind: ServiceAmenityKind; readonly label?: string; readonly area?: Measure | number; readonly persons?: number; readonly count?: number;
   readonly wsfu?: number; readonly fixtures?: Readonly<Record<string, number>>; readonly templateKey?: string; readonly sewerGpd?: number; readonly waterGpd?: number;
 }
-/** The utility's or jurisdiction's sewer rates; source is cited on every row. */
+/** The utility's or jurisdiction's sewer rates; source is cited where supplied rates are used. */
 export interface ServiceSewerRatesSpec {
   readonly source: string; readonly gpdPerPerson?: number; readonly personsPerBedroom?: number; readonly gpdPerBedroom?: number; readonly studioBedrooms?: number;
   readonly uses?: Partial<Record<ServiceAmenityKind, { readonly gpd: number; readonly per: SewerRateBasis; readonly clause?: string }>>;

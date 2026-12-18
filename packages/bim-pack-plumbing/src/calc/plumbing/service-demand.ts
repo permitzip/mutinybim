@@ -1,5 +1,6 @@
-import { connectionTypeOf, elementsOfKind, PIPE_DESIGN_DEFAULTS, PIPE_MATERIALS, PIPE_SPEC_IDS, pipeSpec, resolveLoadTemplate, spaceAreaM2, starterConnectionType, type BimElement, type ConnectionTypeEntry, type ModelState, type Space } from "@permitzip/bim-kernel";
-import { defineCalc, HARMON_PEAKING_CITE, harmonPeakingFactor, methodCite, nominalLabel, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
+import { convert } from "@permitzip/bim-units";
+import { connectionTypeOf, elementsOfKind, nominalSizeText, PIPE_DESIGN_DEFAULTS, PIPE_MATERIALS, PIPE_SPEC_IDS, pipeSpec, resolveLoadTemplate, spaceAreaM2, starterConnectionType, type BimElement, type ConnectionTypeEntry, type ModelState, type Space } from "@permitzip/bim-kernel";
+import { defineCalc, HARMON_PEAKING_CITE, HARMON_PEAKING_MIN, HARMON_PEAKING_MAX, harmonPeakingFactor, methodCite, nominalLabel, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
 import { z } from "zod";
 import { ASHRAE_CURVES, BUILDING_TYPES, readCurve, type DemandCurve } from "../packs/hunter/curves";
 import { PLUMBING_STARTER_CONNECTION_TYPES } from "../../library/plumbing";
@@ -118,7 +119,7 @@ const AWWA_C700_CITE: Citation = {
 
 const GIVEN: Citation = methodCite("Given", "input value");
 const MIN_PER_DAY = 1440;
-const FT2_PER_M2 = 10.763910416709722;
+const FT2_PER_M2 = convert(1, "m2", "ft2");
 
 // ------------------------------------------------------------------ input
 
@@ -153,7 +154,7 @@ const useRateSchema = z.object({ gpd: z.number().min(0).max(100_000), per: z.enu
 
 const sewerRatesSchema = z
   .object({
-    source: z.string().trim().min(1).max(200).describe("Whose rates these are, cited on every row: \"City utility design standards, Table 3\"."),
+    source: z.string().trim().min(1).max(200).describe("Source for the supplied rates, cited where used: \"City utility design standards, Table 3\"."),
     gpd_per_person: z.number().positive().max(1_000).optional(),
     persons_per_bedroom: z.number().positive().max(10).optional(),
     gpd_per_bedroom: z.number().positive().max(5_000).optional().describe("Overrides persons × gpd per person."),
@@ -341,18 +342,33 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
   const issues: CalcIssue[] = [];
   const steps: CalcStep[] = [];
 
-  // Rates: the default table, or the utility's with its own citation.
+  // Keep the citation with the input it describes. A pool rate alone says
+  // nothing about occupancy, dwelling flow or the equivalent population.
   const given = input.sewer_rates;
-  const ratesCite: Citation = given ? { source: "design_criteria", code: given.source, edition: null, clause: "sewer design flow rates", detail: "utility or jurisdiction rates given for this project", text: `${given.source} (sewer design flow rates)` } : VA_SEWER_RATES.cite;
-  const gpdPerPerson = given?.gpd_per_person ?? VA_SEWER_RATES.gpdPerPerson;
-  const personsPerBedroom = given?.persons_per_bedroom ?? VA_SEWER_RATES.personsPerBedroom;
-  const gpdPerBedroom = given?.gpd_per_bedroom ?? gpdPerPerson * personsPerBedroom;
+  const defaults = VA_SEWER_RATES.cite;
+  const utility: Citation | undefined = given && {
+    source: "design_criteria", code: given.source, edition: null, clause: "sewer design flow rates",
+    detail: "utility or jurisdiction rates given for this project", text: `${given.source} (sewer design flow rates)`,
+  };
+  const rate = (value: number | undefined, fallback: number) =>
+    value !== undefined && utility ? { value, cite: utility } : { value: fallback, cite: defaults };
+  const person = rate(given?.gpd_per_person, VA_SEWER_RATES.gpdPerPerson);
+  const occupancy = rate(given?.persons_per_bedroom, VA_SEWER_RATES.personsPerBedroom);
+  const flatRate = given?.gpd_per_bedroom;
+  const gpdPerBedroom = flatRate ?? person.value * occupancy.value;
+  const bedroomCites = flatRate !== undefined && utility ? [utility] : [...new Set([person.cite, occupancy.cite])];
   const studioBedrooms = given?.studio_bedrooms ?? VA_SEWER_RATES.studioBedrooms;
-  const useRates: Partial<Record<ServiceAmenityKind, SewerUseRate>> = { ...(given ? {} : VA_SEWER_RATES.uses) };
-  for (const [kind, r] of Object.entries(given?.uses ?? {}) as Array<[ServiceAmenityKind, z.output<typeof useRateSchema> | undefined]>) {
-    if (r) useRates[kind] = { gpd: r.gpd, per: r.per, clause: r.clause ?? `${given?.source ?? "given"}: ${kind}` };
-  }
-  steps.push({ label: "Sewer rates", detail: given ? `${given.source}: ${round(gpdPerBedroom, 1)} gpd per bedroom` : `${VA_SEWER_RATES.title}: ${gpdPerPerson} gpd per person × ${personsPerBedroom} persons per bedroom = ${gpdPerBedroom} gpd per bedroom. ${VA_SEWER_RATES.note}`, cite: [ratesCite] });
+  const studioCite = given?.studio_bedrooms !== undefined && utility ? utility : methodCite("Studio assumption", VA_SEWER_RATES.note);
+  const title = (c: Citation) => c === defaults ? VA_SEWER_RATES.title : c.code;
+  const factorSource = (c: Citation) => bedroomCites.length > 1 ? ` (${title(c)})` : "";
+  const bedroomBasis = flatRate !== undefined ? `${flatRate} gpd per bedroom` :
+    `${person.value} gpd per person${factorSource(person.cite)} × ${occupancy.value} persons per bedroom${factorSource(occupancy.cite)} = ${round(gpdPerBedroom, 2)} gpd per bedroom`;
+  const sources = new Map<string, Citation>();
+  const citeRates = (refs: Citation[]) => {
+    for (const ref of refs) sources.set(ref.text, ref);
+    return [...new Set(refs.map(c => c.text))];
+  };
+  let usedBedroomRate = false;
 
   // Unit mix: given, or read from the model's spaces.
   const readSpaces = input.read_model_spaces ?? input.unit_mix === undefined;
@@ -413,8 +429,10 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
     if (w.each === null && w.problems.length === 0) issues.push({ severity: "error", message: `Unit type ${type}: no water fixture units. Give unit_types["${type}"].wsfu or fixtures, or add a load template UNIT-${keyName} to the project (the code's private-use fixture unit table, IPC Table E103.3(2), is not in the code library).`, cite: [] });
     let sewerEach: number;
     let sewerBasis: string;
+    let cites: string[] = [];
     if (t.sewer_gpd !== undefined) {
       sewerEach = t.sewer_gpd;
+      cites = citeRates([GIVEN]);
       sewerBasis = `${t.sewer_gpd} gpd per unit (given)`;
     } else if (sewerBedrooms === null) {
       sewerEach = 0;
@@ -422,6 +440,12 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
       issues.push({ severity: "error", message: `Unit type ${type}: its bedrooms aren't in its name; give unit_types["${type}"].bedrooms or sewer_gpd.`, cite: [] });
     } else {
       sewerEach = sewerBedrooms * gpdPerBedroom;
+      cites = citeRates(bedrooms === 0 ? [...bedroomCites, studioCite] : bedroomCites);
+      if (!usedBedroomRate) {
+        const prefix = bedroomCites.length === 1 ? `${title(bedroomCites[0]!)}: ` : "";
+        steps.push({ label: "Sewer rates", detail: prefix + bedroomBasis, cite: bedroomCites });
+        usedBedroomRate = true;
+      }
       sewerBasis = `${sewerBedrooms} bedroom${sewerBedrooms === 1 ? "" : "s"} a unit${bedrooms === 0 ? " (studio)" : ""} × ${round(gpdPerBedroom, 1)} gpd per bedroom`;
     }
     if (w.source.startsWith("fixtures")) fixtureCites.add("fixtures");
@@ -438,7 +462,7 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
       sewerGpd: sewerEach * m.count,
       sewerBasis,
       waterGpd: sewerEach * m.count * input.water_to_sewer_ratio,
-      cites: [ratesCite.text],
+      cites,
     });
   }
 
@@ -458,19 +482,25 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
     const count = a.count ?? 1;
     let sewer = 0;
     let basis = "no sewer flow";
-    const rate = useRates[a.kind];
+    const supplied = given?.uses?.[a.kind];
+    const rate = supplied ?? VA_SEWER_RATES.uses[a.kind];
+    const reference = supplied && utility ? utility : defaults;
+    const useCite = supplied?.clause ? { ...reference, clause: supplied.clause, text: `${reference.text}, ${supplied.clause}` } : reference;
+    let cites: string[] = [];
     if (a.sewer_gpd !== undefined) {
       sewer = a.sewer_gpd;
+      cites = citeRates([GIVEN]);
       basis = `${a.sewer_gpd} gpd (given)`;
     } else if (rate) {
+      cites = citeRates([useCite]);
       const qty = rate.per === "swimmer" || rate.per === "person" ? a.persons : rate.per === "per_1000_ft2" ? (a.area_ft2 !== undefined ? a.area_ft2 / 1000 : undefined) : count;
-      if (qty === undefined) issues.push({ severity: "warning", message: `${label}: the rate is ${rate.gpd} gpd per ${rate.per === "per_1000_ft2" ? "1,000 sq. ft." : rate.per}; give ${rate.per === "per_1000_ft2" ? "area_ft2" : rate.per === "each" ? "count" : "persons"} or sewer_gpd. Counted as no flow.`, cite: [ratesCite] });
+      if (qty === undefined) issues.push({ severity: "warning", message: `${label}: the rate is ${rate.gpd} gpd per ${rate.per === "per_1000_ft2" ? "1,000 sq. ft." : rate.per}; give ${rate.per === "per_1000_ft2" ? "area_ft2" : rate.per === "each" ? "count" : "persons"} or sewer_gpd. Counted as no flow.`, cite: [useCite] });
       else {
         sewer = qty * rate.gpd;
-        basis = rate.per === "per_1000_ft2" ? `${round(a.area_ft2 ?? 0, 0).toLocaleString("en-US")} sq. ft. of floor area × ${rate.gpd} gpd per 1,000 sq. ft.` : `${qty} ${rate.per === "swimmer" ? "swimmers" : rate.per === "person" ? "persons" : "each"} × ${rate.gpd} gpd`;
+        basis = rate.per === "per_1000_ft2" ? `${round(convert(a.area_ft2 ?? 0, "ft2", "m2"), 2)} m². ${round(qty, 4)} × ${rate.gpd} gpd per thousand square feet` : `${qty} ${rate.per === "swimmer" ? "swimmers" : rate.per === "person" ? "persons" : "each"} × ${rate.gpd} gpd`;
       }
     } else {
-      issues.push({ severity: "warning", message: `${label}: ${given ? given.source : VA_SEWER_RATES.title} has no ${a.kind} rate, so it adds no sewer flow (taken as the residents' own use, already counted by bedroom). Give sewer_gpd or a rate if the utility counts it.`, cite: [ratesCite] });
+      issues.push({ severity: "warning", message: `${label}: ${VA_SEWER_RATES.title} has no ${a.kind} rate, so it adds no sewer flow (taken as the residents' own use, already counted by bedroom). Give sewer_gpd or a rate if the utility counts it.`, cite: [defaults] });
       basis = "no table rate (residents' use)";
     }
     rows.push({
@@ -486,7 +516,7 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
       sewerGpd: sewer,
       sewerBasis: basis,
       waterGpd: sewer * input.water_to_sewer_ratio + (a.water_gpd ?? 0),
-      cites: [ratesCite.text],
+      cites,
     });
   }
 
@@ -512,17 +542,20 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
   const schedule: readonly MeterRating[] = input.meter_schedule ? input.meter_schedule.map((m) => ({ size: m.size, sizeIn: m.size_in, maxGpm: m.max_gpm })) : AWWA_C700_METERS;
   const meterCite: Citation = input.meter_schedule ? { source: "design_criteria", code: input.meter_schedule_source ?? "Utility meter schedule", edition: null, clause: "meter maximum flow", text: `${input.meter_schedule_source ?? "Utility meter schedule"} (as given)` } : AWWA_C700_CITE;
   const sorted = [...schedule].sort((a, b) => a.maxGpm - b.maxGpm);
-  const meter = peakGpm > 0 ? (sorted.find((m) => m.maxGpm >= peakGpm - 1e-9) ?? null) : null;
-  if (peakGpm > 0 && !meter) issues.push({ severity: "error", message: `${round(peakGpm, 1)} gpm is over the largest meter in the schedule (${sorted[sorted.length - 1]?.size ?? "none"}, ${sorted[sorted.length - 1]?.maxGpm ?? 0} gpm). Give the utility's compound or turbine meter schedule (meter_schedule).`, cite: [meterCite] });
+  const canSize = peakGpm > 0 && !beyond && rows.every(r => r.wsfuEach !== null);
+  const meter = canSize ? (sorted.find((m) => m.maxGpm >= peakGpm - 1e-9) ?? null) : null;
+  if (canSize && !meter) issues.push({ severity: "error", message: `${round(peakGpm, 1)} gpm is over the largest meter in the schedule (${sorted[sorted.length - 1]?.size ?? "none"}, ${sorted[sorted.length - 1]?.maxGpm ?? 0} gpm). Give the utility's compound or turbine meter schedule (meter_schedule).`, cite: [meterCite] });
   if (meter) steps.push({ label: "Meter", detail: `${round(peakGpm, 1)} gpm peak: ${meter.size} meter (up to ${meter.maxGpm} gpm)`, cite: [meterCite] });
 
   // Service line: smallest pipe within the velocity limit, never smaller than the meter.
-  const spec = pipeSpec(input.service_material, input.service_spec ?? (input.service_material === "copper" ? "type_k" : undefined));
+  const serviceSpec = input.service_spec ?? (input.service_material === "copper" ? "type_k" : undefined);
+  const spec = pipeSpec(input.service_material, serviceSpec);
   const vmax = input.max_velocity_fps ?? PIPE_DESIGN_DEFAULTS.maxVelocityFps;
-  const velCite = methodCite("Velocity limit", `${vmax} ft/s cold water`, input.max_velocity_fps ? "as given" : "PermitZIP design default (verify for permit work)");
+  const speed = (fps: number) => `${round(convert(fps, "ft/s", "m/s"), 3)} m/s`;
+  const velCite = methodCite("Cold water velocity limit", speed(vmax), input.max_velocity_fps ? "as given" : "design default, verify before use");
   let service: ServiceDemandReport["water"]["service"] = null;
   if (!spec || !spec.services.includes("water")) issues.push({ severity: "error", message: `${input.service_material} is not a water pipe product in the pipe catalog.`, cite: [] });
-  else if (peakGpm > 0) {
+  else if (meter) {
     const sizes = [...spec.sizes].sort((a, b) => a.nominalIn - b.nominalIn);
     const fpsOf = (idMm: number) => peakGpm / 448.831 / ((Math.PI * (idMm / 25.4 / 12) ** 2) / 4);
     const byVelocity = sizes.find((s) => fpsOf(s.idMm) <= vmax + 1e-9);
@@ -537,45 +570,63 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
   }
 
   // Sewer peak.
-  const population = gpdPerPerson > 0 ? sewerAvg / gpdPerPerson : 0;
+  const population = sewerAvg / person.value;
   const harmon = harmonPeakingFactor(population);
   const peakFactor = input.peak_factor ?? harmon.clamped;
   const peakCite = input.peak_factor !== undefined ? methodCite("Peak factor", `${input.peak_factor}`, "the utility's, as given") : HARMON_PEAKING_CITE;
   const peakGpd = sewerAvg * peakFactor;
-  steps.push({ label: "Sewer peak", detail: `${round(sewerAvg, 0)} gpd average, ${round(population, 0)} persons equivalent (${gpdPerPerson} gpd each): peak factor ${round(peakFactor, 2)}${input.peak_factor === undefined ? ` (Harmon ${round(harmon.raw, 2)})` : " (given)"}, ${round(peakGpd, 0)} gpd = ${round(peakGpd / MIN_PER_DAY, 1)} gpm`, cite: [peakCite] });
+  const peakRefs = input.peak_factor === undefined ? [peakCite, person.cite] : [peakCite];
+  steps.push({ label: "Sewer peak", detail: `${round(sewerAvg, 0)} gpd average, ${round(population, 0)} persons equivalent (${person.value} gpd each, ${title(person.cite)}): peak factor ${round(peakFactor, 2)}${input.peak_factor === undefined ? ` (Harmon ${round(harmon.raw, 2)})` : " (given)"}, ${round(peakGpd, 0)} gpd = ${round(peakGpd / MIN_PER_DAY, 1)} gpm`, cite: peakRefs });
 
   const dwellingUnits = rows.filter((r) => r.kind === "dwelling").reduce((s, r) => s + r.count, 0);
   const bedrooms = rows.filter((r) => r.kind === "dwelling").reduce((s, r) => s + r.count * (r.bedrooms ?? 0), 0);
   const curveLabel = "reason" in curve ? "none" : curve.label;
   const curveCite = "reason" in curve ? [] : [curve.cite];
   const fixtureCite = fixtureCites.size > 0 ? [methodCite("Fixture units", "per connection type", "the project's connection types, else the starter types (verify for permit work)")] : [];
-  const citations = [ratesCite, ...curveCite, meterCite, velCite, peakCite, waterCite, ...fixtureCite].map((c) => c.text);
-  const notes = [SERVICE_DEMAND_PRELIMINARY_NOTE, SERVICE_DEMAND_UTILITY_NOTE, ...(given ? [] : [VA_SEWER_RATES.note])];
+  const rateCites = [...sources.values()];
+  const citations = [...new Set([...rateCites, ...curveCite, meterCite, velCite, ...peakRefs, waterCite, ...fixtureCite].map(c => c.text))];
+  // The same key appears in the row and the printed source list even when
+  // a long utility name would not fit the row.
+  const rateKeys = new Map(rateCites.map((c, i) => [c.text, `[R${i + 1}]`]));
+  const keysFor = (refs: readonly string[]) => refs.map(s => rateKeys.get(s)).join(" ");
+  const notes = [SERVICE_DEMAND_PRELIMINARY_NOTE, SERVICE_DEMAND_UTILITY_NOTE];
+  if (citations.includes(defaults.text)) notes.push("Virginia Table 5.1 covers subsurface soil absorption. Confirm the utility accepts this design basis.");
+  if (input.peak_factor === undefined) notes.push(`Equivalent population uses ${person.value} gpd per person (${title(person.cite)}). The study limits the Harmon factor to ${HARMON_PEAKING_MIN}–${HARMON_PEAKING_MAX}.`);
+  if (usedBedroomRate) notes.push(`Dwelling rate ${keysFor(bedroomCites.map(c => c.text))} ${bedroomBasis}`);
+  if (beyond) notes.push("Demand exceeds the curve. The endpoint is a lower bound. Meter and service sizing withheld.");
+  if (rows.some(r => r.wsfuEach === null)) notes.push("Missing fixture units. Peak water demand is incomplete. Meter and service sizing withheld.");
 
   const fmt = (n: number, d = 0) => round(n, d).toLocaleString("en-US");
+  // Static snapshots cannot reformat after a model unit switch. Retain the
+  // published US flow basis alongside SI equivalents and catalogue sizes.
+  const litres = (gpm: number) => `${fmt(convert(gpm, "gpm", "L/s"), 3)} L/s`;
+  const serviceLabel = service && nominalSizeText({
+    shape: "pipe", nominalMm: convert(service.nominalIn, "in", "mm"), material: input.service_material,
+    ...(serviceSpec ? { spec: serviceSpec } : {}),
+  }, "metric");
   const tableRows: Array<Record<string, string>> = [
     ...rows.map((r) => ({
       item: r.label,
-      qty: r.kind === "dwelling" ? `${fmt(r.count)} units` : r.count === 1 ? "1" : fmt(r.count),
+      qty: r.kind === "dwelling" ? `${fmt(r.count)} unit${r.count === 1 ? "" : "s"}` : r.count === 1 ? "1" : fmt(r.count),
       source: r.source,
       wsfu: r.wsfuEach === null ? "—" : fmt(r.wsfu, 1),
       sewer: fmt(r.sewerGpd),
-      basis: r.sewerBasis,
+      basis: [keysFor(r.cites), r.sewerBasis].filter(Boolean).join(" "),
     })),
-    { item: "Total", qty: `${fmt(dwellingUnits)} units, ${fmt(bedrooms)} BR`, source: "", wsfu: fmt(totalWsfu, 1), sewer: fmt(sewerAvg), basis: "" },
-    { item: "Peak water demand", qty: `${fmt(peakGpm, 1)} gpm`, source: curveLabel, wsfu: "", sewer: "", basis: "" },
-    { item: "Average-day water", qty: `${fmt(waterAvg)} gpd`, source: `${input.water_to_sewer_ratio} × sewer flow`, wsfu: "", sewer: "", basis: "" },
+    { item: "Total", qty: `${fmt(dwellingUnits)} unit${dwellingUnits === 1 ? "" : "s"}, ${fmt(bedrooms)} BR`, source: "", wsfu: fmt(totalWsfu, 1), sewer: fmt(sewerAvg), basis: "" },
+    { item: "Peak water demand", qty: `${beyond ? "≥ " : ""}${fmt(peakGpm, 1)} gpm`, source: curveLabel, wsfu: "", sewer: "", basis: `${beyond ? "≥ " : ""}${litres(peakGpm)}` },
+    { item: "Average-day water", qty: `${fmt(waterAvg)} gpd`, source: `${input.water_to_sewer_ratio} × sewer flow`, wsfu: "", sewer: "", basis: litres(waterAvg / MIN_PER_DAY) },
     // Meter and service sizes are trade sizes; the service row names its material with the size.
-    { item: "Water meter", qty: meter ? `${meter.size} meter (${meter.maxGpm} gpm max)` : "—", source: meter ? (input.meter_schedule ? "given schedule" : "AWWA C700") : "", wsfu: "", sewer: "", basis: "" },
+    { item: "Water meter", qty: meter ? `${meter.maxGpm} gpm max` : "—", source: meter ? (input.meter_schedule ? "given schedule" : "AWWA C700") : "", wsfu: "", sewer: "", basis: meter ? `Nominal meter size (inches) ${meter.sizeIn}. Maximum flow ${litres(meter.maxGpm)}` : "" },
     {
       item: "Water service",
-      qty: service ? `${service.size} ${service.material}` : "—",
+      qty: service ? service.material : "—",
       source: service ? `${service.governs} governs` : "",
       wsfu: "",
       sewer: "",
-      basis: service ? `Velocity at peak demand ${service.velocityFps} ft/s, within the ${service.maxVelocityFps} ft/s design limit` : "",
+      basis: service ? `${serviceLabel}. Nominal size (inches) ${service.nominalIn}. Peak velocity ${speed(service.velocityFps)}. Limit ${speed(service.maxVelocityFps)}` : "",
     },
-    { item: "Peak sewer flow", qty: `${fmt(peakGpd)} gpd (${fmt(peakGpd / MIN_PER_DAY, 1)} gpm)`, source: `peak factor ${round(peakFactor, 2)}`, wsfu: "", sewer: "", basis: input.peak_factor === undefined ? "Harmon" : "given" },
+    { item: "Peak sewer flow", qty: `${fmt(peakGpd)} gpd (${fmt(peakGpd / MIN_PER_DAY, 1)} gpm)`, source: `peak factor ${round(peakFactor, 2)}`, wsfu: "", sewer: "", basis: `${input.peak_factor === undefined ? "Harmon" : "given"}. ${litres(peakGpd / MIN_PER_DAY)}` },
   ];
 
   const detail: ServiceDemandReport = {
@@ -600,7 +651,7 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
       peakFactorMethod: input.peak_factor === undefined ? "Harmon (Ten States Standards §11.243)" : "given",
       peakGpd: round(peakGpd, 0),
       peakGpm: round(peakGpd / MIN_PER_DAY, 1),
-      rates: ratesCite.text,
+      rates: [...sources.keys()].join(" | "),
     },
     citations,
     notes,
@@ -614,20 +665,20 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
         { key: "basis", label: "Sewer basis" },
       ],
       rows: tableRows,
-      footerNotes: [...notes, ...citations.map((c) => `Basis: ${c}`)],
+      footerNotes: [...notes, ...citations.map(c => `Basis: ${c}${rateKeys.has(c) ? " " + rateKeys.get(c) : ""}`)],
     },
   };
 
   const values: CalcValue[] = [
     { key: "total_wsfu", label: "Water supply fixture units", value: detail.water.totalWsfu, unit: "wsfu", cite: [...fixtureCite, GIVEN] },
     { key: "peak_gpm", label: "Peak water demand", value: detail.water.peakGpm, unit: "gpm", cite: curveCite },
-    { key: "water_avg_gpd", label: "Average-day water", value: detail.water.averageDayGpd, unit: "gpd", cite: [waterCite, ratesCite] },
+    { key: "water_avg_gpd", label: "Average-day water", value: detail.water.averageDayGpd, unit: "gpd", cite: [waterCite, ...rateCites] },
     { key: "meter_size", label: "Recommended meter", value: meter?.size ?? null, unit: null, cite: [meterCite] },
     { key: "service_size", label: "Service line", value: service?.size ?? null, unit: null, cite: [velCite, meterCite] },
-    { key: "sewer_avg_gpd", label: "Average daily sewer flow", value: detail.sewer.averageGpd, unit: "gpd", cite: [ratesCite] },
-    { key: "sewer_peak_factor", label: "Sewer peak factor", value: detail.sewer.peakFactor, unit: "ratio", cite: [peakCite] },
-    { key: "sewer_peak_gpd", label: "Peak sewer flow", value: detail.sewer.peakGpd, unit: "gpd", cite: [peakCite, ratesCite] },
-    { key: "sewer_peak_gpm", label: "Peak sewer flow", value: detail.sewer.peakGpm, unit: "gpm", cite: [peakCite, ratesCite] },
+    { key: "sewer_avg_gpd", label: "Average daily sewer flow", value: detail.sewer.averageGpd, unit: "gpd", cite: rateCites },
+    { key: "sewer_peak_factor", label: "Sewer peak factor", value: detail.sewer.peakFactor, unit: "ratio", cite: peakRefs },
+    { key: "sewer_peak_gpd", label: "Peak sewer flow", value: detail.sewer.peakGpd, unit: "gpd", cite: [...new Set([...peakRefs, ...rateCites])] },
+    { key: "sewer_peak_gpm", label: "Peak sewer flow", value: detail.sewer.peakGpm, unit: "gpm", cite: [...new Set([...peakRefs, ...rateCites])] },
     { key: "dwelling_units", label: "Dwelling units", value: dwellingUnits, unit: "ea", cite: [GIVEN] },
     { key: "bedrooms", label: "Bedrooms", value: bedrooms, unit: "ea", cite: [GIVEN] },
   ];

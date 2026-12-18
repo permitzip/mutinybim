@@ -99,6 +99,49 @@ describe("plumbing.service_demand, a small multifamily unit mix", () => {
 });
 
 describe("a jurisdiction overrides the rates", () => {
+  const single = { unit_mix: { "1BR": 1 }, unit_types: { "1BR": { wsfu: 5.2 } } };
+
+  it("keeps the dwelling source separate from a utility amenity rate in the trace and print", () => {
+    const calc = run({
+      ...single,
+      amenities: [{ kind: "pool", persons: 4, wsfu: 2.5 }],
+      sewer_rates: { source: "City Water", uses: { pool: { gpd: 12, per: "swimmer", clause: "Pool tariff 4" } } },
+    });
+    const d = report(calc);
+    const step = calc.steps.find(s => s.label === "Sewer rates");
+    expect(step?.detail).toContain("75 gpd per person × 2 persons per bedroom = 150 gpd per bedroom");
+    expect(step?.detail).not.toContain("City Water");
+    expect(step?.cite.map(c => c.text)).toEqual(d.rows[0]?.cites);
+    expect(d.rows[0]).toMatchObject({ sewerGpd: 150, cites: [expect.stringMatching(/^12VAC5-610-670/)] });
+    expect(d.rows[1]).toMatchObject({ sewerGpd: 48, cites: [expect.stringMatching(/City Water.*Pool tariff 4/)] });
+    expect(d.table.rows[0]?.basis).toContain("[R1]");
+    expect(d.table.rows[1]?.basis).toContain("[R2]");
+    expect(d.table.footerNotes).toEqual(expect.arrayContaining([expect.stringMatching(/12VAC5-610-670.*\[R1\]/), expect.stringMatching(/City Water.*Pool tariff 4.*\[R2\]/)]));
+  });
+
+  it("cites the utility alone for fully specified bedroom inputs", () => {
+    const calc = run({ ...single, sewer_rates: { source: "City Water", gpd_per_person: 80, persons_per_bedroom: 2.5 } });
+    const d = report(calc);
+    expect(d.rows[0]).toMatchObject({ sewerGpd: 200, cites: ["City Water (sewer design flow rates)"] });
+    expect(calc.steps.find(s => s.label === "Sewer rates")?.detail).toContain("City Water: 80 gpd per person × 2.5 persons per bedroom = 200 gpd per bedroom");
+    expect(d.table.footerNotes.join(" ")).not.toContain("12VAC5-610-670");
+  });
+
+  it("names both factors when only the occupancy is overridden and respects a given flat flow", () => {
+    const calc = run({ ...single, sewer_rates: { source: "City Water", persons_per_bedroom: 3 } });
+    expect(report(calc).rows[0]).toMatchObject({ sewerGpd: 225, cites: [expect.stringContaining("12VAC5-610-670"), expect.stringContaining("City Water")] });
+    expect(report(calc).table.footerNotes.join(" ")).toMatch(/75 gpd per person .*12VAC5-610-670.*3 persons per bedroom .*City Water/);
+    const flat = run({ ...single, unit_types: { "1BR": { wsfu: 5.2, sewer_gpd: 160 } }, sewer_rates: { source: "City Water", gpd_per_bedroom: 250 } });
+    expect(report(flat).rows[0]).toMatchObject({ sewerGpd: 160, cites: [expect.stringContaining("Given")] });
+    expect(flat.steps.some(s => s.label === "Sewer rates")).toBe(false);
+  });
+
+  it("withholds both service recommendations when some fixture units are missing", () => {
+    const calc = run({ ...single, unit_mix: { "1BR": 1, "2BR": 1 } });
+    expect(report(calc).water).toMatchObject({ meter: null, service: null });
+    expect(report(calc).table.footerNotes.join(" ")).toContain("Missing fixture units");
+  });
+
   it("takes the utility's sewer rates, peak factor and meter schedule, and cites them", () => {
     const r = run({
       ...SMALL_MULTIFAMILY,
@@ -130,6 +173,8 @@ describe("a jurisdiction overrides the rates", () => {
     expect(value(r, "sewer_peak_gpd")).toBe(1_000_000);
     // 8,400 WSFU is far past Curve C's last point (400): the peak is held and the run says so.
     expect(report(r).water.beyondCurve).toBe(true);
+    expect(report(r).water).toMatchObject({ meter: null, service: null });
+    expect(report(r).table.footerNotes.join(" ")).toContain("Demand exceeds the curve");
     expect(r.issues.some((i) => i.severity === "warning" && /past the last point of Curve C: apartment houses \(400 WSFU\)/.test(i.message))).toBe(true);
   });
 

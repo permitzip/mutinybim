@@ -43,7 +43,7 @@ export interface ServiceAmenitySpec {
   readonly waterGpd?: number;
 }
 
-/** A jurisdiction's or utility's sewer rates; `source` is cited on every row. */
+/** A jurisdiction's or utility's sewer rates; `source` is cited for the supplied rates. Unspecified rates keep their own source. */
 export interface ServiceSewerRatesSpec {
   readonly source: string;
   readonly gpdPerPerson?: number;

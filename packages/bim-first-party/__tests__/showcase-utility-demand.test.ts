@@ -16,7 +16,7 @@
  *   40 swimmers × 10 = 400; retail 2.4 × 300 = 720. 11,320 gpd. Population
  *   11,320 / 75 = 150.9; Harmon gives 4.3, bounded to 4.0: 45,280 gpd peak.
  */
-import { storedViewportOverhangs } from "@permitzip/bim-kernel";
+import { executeCommand, sheetProof, storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { showcaseUtilityDemand, UTILITY_DEMAND_SHEET, UTILITY_DEMAND_TABLE, UTILITY_DEMAND_VIEWPORT } from "../src/seed/showcase-utility-demand";
 
@@ -57,5 +57,12 @@ describe("Showcase P-113: utility demand summary", () => {
     expect(table).toContain("AWWA C700");
     expect(table).toContain("Ten States Standards §11.243");
     expect(table).toContain("Peak sewer flow");
+    expect(table).toContain("DN50");
+    expect(table).toContain("L/s");
+    expect(table).toContain("m²");
+    expect(table).not.toContain("7492");
+    const metric = executeCommand(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    if (!metric.ok) throw new Error(metric.error.message);
+    expect(sheetProof(metric.model, UTILITY_DEMAND_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   });
 });
