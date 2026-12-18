@@ -10,7 +10,7 @@ import { mountPoint } from "./part-mount";
 import { pathLength, profileElevationAt } from "./placement/geometric-math";
 import { registerRevisionCarry } from "./revision-carry";
 import { elementsOfKind } from "./store";
-import type { BimElement, ElementId, ModelState, PartInstance, Vec2, Wall } from "./types";
+import type { BimElement, ElementId, ModelState, PartInstance, Slab, Vec2, Wall } from "./types";
 
 /**
  * Where equipment sits and the space it needs, read from the model: the
@@ -923,6 +923,11 @@ function insideOutline(p: { readonly x: number; readonly y: number }, poly: read
     if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+/** Whether a part at this plan point can stand on the slab: inside its outline and not in one of its openings. */
+export function slabHoldsPoint(slab: Slab, point: { readonly x: number; readonly y: number }): boolean {
+  return slab.outline.length >= 3 && insideOutline(point, slab.outline) && !inSlabOpening(slab, point);
 }
 
 /** Our slabs whose outline holds a plan point, highest top first, with their tops: the decks a part there could stand on. */
