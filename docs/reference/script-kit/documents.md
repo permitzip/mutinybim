@@ -18,6 +18,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.
+- [`documents.placeImage`](#documentsplaceimage): Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses).
+- [`documents.pictureInfo`](#documentspictureinfo): A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters).
+- [`documents.titleBlockFonts`](#documentstitleblockfonts): The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License).
 - [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`).
 - [`documents.setSheet`](#documentssetsheet): Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`).
@@ -42,6 +45,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setCrop`](#documentssetcrop): Sets a view's rectangular crop box (`from`/`to`) or custom closed polygonal `cropPolygon` (L-shape / P-line, or `null` to reset back to a rectangle), toggles cropView/showCropBox, or adjusts section/elevation far clip depth, level datum extensions (`levelLeftExtMm`/`levelRightExtMm`), and section mark `headExt`/`tailExt`/`splitGap`.
 - [`documents.duplicateView`](#documentsduplicateview): A copy of a view (another discipline's plan of the same level); returns the new id.
 - [`documents.place`](#documentsplace): Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.
+- [`documents.printedSize`](#documentsprintedsize): The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own).
 - [`documents.setViewportTitle`](#documentssetviewporttitle): Moves a placed viewport's title on its sheet (`offset`), changes the underline length (`ruleLength`, or `null` to reset), or chooses the title (`title`). `with_line` is the usual title (number, name, scale, and the line). `no_scale` drops the scale, `no_line` drops the line, `number_only` keeps the detail number and the line, and `none` prints no title.
 - [`documents.setViewportNorthArrow`](#documentssetviewportnortharrow): Shows, hides, or repositions a placed viewport's north arrow on its sheet (`offset`, or `null` to reset to the default corner).
 - [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter, sort, group, totals; on form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
@@ -699,13 +703,13 @@ export default defineScript({
 
 ## documents.titleBlockDefinition
 
-Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.
+Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`. A graphic panel takes `images` (a logo: a PNG/JPEG `data:` URI of at most 64,000 characters, at most 4 a panel, top-left `x`/`y` in mm from the panel's top-left, y down, and a `width` and/or `height`; the other follows the picture's shape), printed in its own colours under the panel's linework and cut to the panel (example `sheet-cover-logo`). `fonts` take only faces the host serves (`documents.titleBlockFonts`).
 
 ```ts
 titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinitionRef
 ```
 
-Topics: title block, graphic title block, bottom title block, sheet border
+Topics: title block, graphic title block, bottom title block, sheet border, title block logo, title block image, logo in title block, panel picture
 
 <details><summary>Example script</summary>
 
@@ -718,6 +722,196 @@ export default defineScript({
   run(ctx) {
     const tb = documents.titleBlockDefinition({ orientation: "bottom", stripHeight: units.mm(55), slots: [{ kind: "graphic", texts: [{ field: "sheet_number", x: 10, y: 34, capMm: 10 }] }] });
     documents.sheet(ctx, { number: "A-101", name: "Plan", titleBlockRow: tb });
+  },
+});
+```
+
+</details>
+
+## documents.placeImage
+
+Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses). Give `width` and/or `height`: one given, the other follows the picture's shape; both, it fits inside that box from its top-left (`keepAspect: false` stretches it). `uri` is a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URI of at most 200,000 characters (about 145 KB); SVG is refused (a PDF embeds PNG and JPEG only: export the logo as a PNG at about 300 dpi). The picture prints in its own colours (greyed on a black-only print) under the sheet's linework; the rest of the sheet stays black on white. Returns `{ id, widthMm, heightMm, widthPx, heightPx, dpi }` (example `sheet-cover-logo`).
+
+```ts
+placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage
+```
+
+Topics: image, picture, logo, raster, png, jpeg, photo, cover sheet, place image, insert image, sheet image, picture on a sheet, logo on a sheet, company logo, firm logo, bitmap, data uri
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- sheet-cover-logo`. */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+// A made-up studio mark (stacked hexagons), 240 x 240 px PNG. A picture kept in the
+// model is a data URI: PNG or JPEG (SVG can't print in a PDF; export it as a PNG at
+// about 300 dpi for its printed size). Keep a sheet picture under 200 000 characters
+// and a title block picture under 64 000 (the title block is copied onto every sheet).
+const STUDIO_MARK =
+  "data:image/png;base64," +
+  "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";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    // A custom ANSI B title block whose top panel carries the mark as a picture.
+    // Picture x / y are mm from the panel's top-left (y down); give width and/or height.
+    const fonts = documents.titleBlockFonts(ctx);
+    const titleBlock = documents.titleBlockDefinition({
+      paperName: "ANSI B",
+      paper: { width: units.in(17), height: units.in(11) },
+      margins: { top: mm(10), right: mm(10), bottom: mm(10), left: mm(12.7) },
+      stripWidth: mm(76),
+      fonts: { display: fonts[1]!, displayBold: fonts[1]!, body: fonts[0]! },
+      slots: [
+        {
+          kind: "graphic",
+          height: mm(34),
+          label: "Studio panel",
+          images: [{ uri: STUDIO_MARK, x: mm(4), y: mm(5), height: mm(24), name: "Studio mark" }],
+          texts: [
+            { text: "SAMPLE", x: 32, y: 14, capMm: 4, font: "displayBold" },
+            { text: "DESIGN STUDIO", x: 32, y: 20, capMm: 2.2 },
+          ],
+        },
+        { kind: "project", heightMm: 30 },
+        { kind: "revisions" },
+        { kind: "sheet_data", heightMm: 30 },
+        { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 },
+      ],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-001", name: "Cover Sheet", titleBlockRow: titleBlock, discipline: "general" });
+
+    // A solid black band across the head of the sheet (grey 0; a solid fill is 0.8, light grey, by default).
+    drafting.region(ctx, { view: sheet, rect: { at: { x: mm(22), y: mm(20) }, width: mm(314), height: mm(14) }, hatch: "solid", grey: 0, boundary: false });
+
+    // The logo on the sheet: its top-left corner in paper mm from the sheet's top-left
+    // (y down), 40 mm wide; its height follows the picture's shape.
+    const logo = documents.placeImage(ctx, sheet, { uri: STUDIO_MARK, at: { x: mm(30), y: mm(48) }, width: mm(40), name: "Studio mark" });
+    ctx.report("Logo", logo);
+
+    // A mid-grey swatch beside it, and a note under both.
+    drafting.region(ctx, { view: sheet, rect: { at: { x: mm(90), y: mm(48) }, width: mm(40), height: mm(40) }, hatch: "solid", grey: 0.5 });
+    drafting.note(ctx, { view: sheet, at: { x: mm(30), y: mm(100) }, width: mm(200), text: "COVER SHEET: LOGO, TITLE BLOCK PICTURE AND SOLID FILLS" });
+
+    ctx.report("Title block fonts", fonts.map((f) => `${f.family} ${f.weight}`));
+    ctx.note({ publicNote: "Made cover sheet G-001 with a logo picture, a title block panel picture and a solid black band." });
+    ctx.label("Cover sheet with a logo, a title block picture and solid fills");
+  },
+});
+```
+
+</details>
+
+## documents.pictureInfo
+
+A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters). Use it to size a logo before `documents.placeImage`.
+
+```ts
+pictureInfo(ctx: ScriptContext, uri: string): PictureInfo
+```
+
+Topics: image, picture, logo, pixel size, png, jpeg, dpi
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const info = documents.pictureInfo(ctx, "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+    ctx.report("Picture", info);
+  },
+});
+```
+
+</details>
+
+## documents.titleBlockFonts
+
+The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License). A title block prints only a face the host serves; fonts can't be uploaded, and any other `file` fails when the sheet prints.
+
+```ts
+titleBlockFonts(ctx: ScriptContext): readonly TitleBlockFontFace[]
+```
+
+Topics: font, fonts, typeface, title block font, custom font, font upload, jost, questrial, liberation sans
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const fonts = documents.titleBlockFonts(ctx);
+    const jost = fonts.filter((f) => f.family === "Jost");
+    const tb = documents.titleBlockDefinition({ fonts: { display: jost[0]!, displayBold: jost[1]!, body: fonts[0]! }, slots: [{ kind: "graphic", heightMm: 30, texts: [{ text: "SAMPLE STUDIO", x: 4, y: 12, capMm: 4, font: "displayBold" }] }, { kind: "revisions" }] });
+    documents.sheet(ctx, { number: "G-001", name: "Cover", titleBlockRow: tb });
   },
 });
 ```
@@ -1390,7 +1584,7 @@ export default defineScript({
 
 ## documents.place
 
-Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.
+Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id. A live diagram (schematic, one-line, riser) or schedule prints at its own size and takes no scale: a diagram given one is refused with the size it prints at. Read that size first with `documents.printedSize`.
 
 ```ts
 place(ctx: ScriptContext, sheetId: string, viewId: string, at: SheetPoint, scale?: number, title?: ViewportTitle | { offset?: { x: Measure; y: Measure }; ruleLength?: Measure; northArrowOffset?: { x: Measure; y: Measure }; title?: ViewportTitle }): string
@@ -1410,6 +1604,36 @@ export default defineScript({
     const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });
     const v = documents.planView(ctx, { level: "L1", name: "L1 Mechanical" });
     documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });
+  },
+});
+```
+
+</details>
+
+## documents.printedSize
+
+The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own). A live diagram (HVAC or hydronic schematic, one-line, riser) or a schedule isn't drawn to a scale: it prints at its own size and reports `scale: null`, so read this to fit it to a sheet (or to see that it won't, and narrow what it draws with hints such as `systemScope`). When the view is on a sheet, `placed.box` is its printed frame, the box `inspectSheetLayout` and Print Proof check (example `schematic-sheet-fit`).
+
+```ts
+printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize
+```
+
+Topics: printed size, viewport size, diagram size, schematic size, fit to sheet, fit diagram, not to scale, diagram scale, schematic scale, viewport extents, paper size of a view
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const view = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "AHU-1 schematic", systemScope: "AHU-1" });
+    const size = documents.printedSize(ctx, view.viewId);
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schematics" });
+    documents.place(ctx, sheet, view.viewId, { x: units.mm(30 + size.widthMm / 2), y: units.mm(30 + size.heightMm / 2) });
+    ctx.report("prints at", documents.printedSize(ctx, view.viewId));
   },
 });
 ```
