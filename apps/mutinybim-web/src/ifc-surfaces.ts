@@ -10,7 +10,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { LinkedSurfaceElement, LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { linkedIfcKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { ManagedFiles } from "./managed-files";
 
@@ -36,7 +36,12 @@ export function fragmentReader(files: Pick<ManagedFiles, "open">): Read {
           ["--max-old-space-size=1024", "--import", "tsx", worker, input, ...[x, y, z, rotationDeg].map(String)], {
             timeout: 30000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
           });
-        return JSON.parse(stdout) as Index;
+        // Keep the fragment worker independent of the full model runtime.
+        const raw = JSON.parse(stdout) as { elements: Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box">[]; skipped: number };
+        return {
+          skipped: raw.skipped,
+          elements: raw.elements.map(el => ({ ...el, name: el.ifcClass, kind: linkedIfcKind(el.ifcClass) })),
+        };
       } finally { await rm(folder, { recursive: true, force: true }); }
     } finally { active--; }
   };

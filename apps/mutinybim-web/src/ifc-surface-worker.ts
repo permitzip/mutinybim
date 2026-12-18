@@ -6,13 +6,6 @@ import { SingleThreadedFragmentsModel } from "@thatopen/fragments";
 import { Box3, Vector3 } from "three";
 import type { LinkedSurfaceElement } from "@permitzip/bim-kernel";
 
-const kinds = new Map([
-  ["IFCWALL", "wall"], ["IFCWALLSTANDARDCASE", "wall"], ["IFCCURTAINWALL", "wall"],
-  ["IFCDOOR", "door"], ["IFCWINDOW", "window"], ["IFCOPENINGELEMENT", "opening"],
-  ["IFCSLAB", "slab"], ["IFCROOF", "roof"], ["IFCSPACE", "space"], ["IFCCOLUMN", "column"],
-  ["IFCBEAM", "beam"], ["IFCCOVERING", "covering"], ["IFCSTAIR", "stair"], ["IFCFURNITURE", "furniture"],
-]);
-
 const [input, dx, dy, dz, degrees] = process.argv.slice(2);
 if (!input) throw new Error("Expected a hosted reference.");
 const angle = Number(degrees) * Math.PI / 180;
@@ -27,7 +20,7 @@ try {
   const ids = model.getItemsWithGeometry();
   if (ids.length > 50000) throw new Error("Reference exceeds the geometry budget.");
   const guids = model.getGuidsByLocalIds(ids);
-  const elements: LinkedSurfaceElement[] = [];
+  const elements: Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box">[] = [];
   const point = new Vector3();
   const [cx = 0, cy = 0, cz = 0] = model.getCoordinates();
   for (const [i, id] of ids.entries()) {
@@ -48,7 +41,7 @@ try {
     const { min, max } = bounds;
     const box = [min.x, min.y, min.z, max.x, max.y, max.z] as const;
     if (!bounds.isEmpty() && box.every(Number.isFinite)) {
-      elements.push({ globalId, name: ifcClass, ifcClass, kind: kinds.get(ifcClass) ?? "other", box });
+      elements.push({ globalId, ifcClass, box });
     }
   }
   process.stdout.write(JSON.stringify({ elements, skipped: ids.length - elements.length }));
