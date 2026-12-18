@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, routingIssues, runOpenEnds, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { declaredConnectorDemand, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, quantityText, routingIssues, runOpenEnds, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -166,7 +166,7 @@ export const systemRules: readonly RuleDef[] = [
         return;
       }
       const name = ctx.name(el.id);
-      ctx.emit({ rule: "zero-flow-terminal", severity: "warning", elementIds: [el.id], at: atOf(ctx, el), message: clip(`${name} has 0 CFM`), fix: { tool: "bim_set_terminal_airflow", hint: `give ${name} its design airflow` } });
+      ctx.emit({ rule: "zero-flow-terminal", severity: "warning", elementIds: [el.id], at: atOf(ctx, el), message: clip(`${name} has ${quantityText(ctx.model, "flow_air", 0, "cfm")}`), fix: { tool: "bim_set_terminal_airflow", hint: `give ${name} its design airflow` } });
     },
   },
   {

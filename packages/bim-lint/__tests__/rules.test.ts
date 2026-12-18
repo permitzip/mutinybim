@@ -350,6 +350,8 @@ describe("systems", () => {
       withUpgradePolicy(() => true, () => m.ok({ type: "set_element_values", elementIds: [partId], values: { "mechanical.airflow": airflow } }));
     }
     expect(fired(m.head, "zero-flow-terminal", []).sort()).toEqual(["T-1 has 0 CFM", "T-2 has 0 CFM"]);
+    m.ok({ type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    expect(fired(m.head, "zero-flow-terminal", []).sort()).toEqual(["T-1 has 0 L/s", "T-2 has 0 L/s"]);
   });
 
   it("part-draws-nothing: a part type whose only feature has no size draws nothing in 3D (#20); the built-in RTU draws", () => {
