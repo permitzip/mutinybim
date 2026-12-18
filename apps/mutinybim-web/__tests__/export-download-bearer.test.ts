@@ -149,10 +149,24 @@ test("a Main export's download takes the exporting token and refuses other peopl
   expect((await fetch(file.download_url, { headers: { cookie: stranger } })).status).toBe(404);
   expect((await bearer(file.download_url, await token(owner, `cli:read:${otherModel}`))).status).toBe(404);
   expect((await bearer(file.download_url, await token(owner, `cli:files:${otherModel}`))).status).toBe(404);
+  // CLI exports require a named target, even for a person with general model read access.
+  expect((await bearer(file.download_url, await token(owner, "cli:read"))).status).toBe(404);
+  // Model read access through the assistant cannot release printed or issued sets.
+  const row = await app!.db.files.byId(new URL(file.download_url).pathname.split("/").at(-1)!);
+  if (!row) throw new Error("Expected an export row");
+  for (const kind of ["printed_set", "issued_set"]) {
+    jest.spyOn(app!.db.files, "byId").mockResolvedValueOnce({ ...row, kind });
+    expect((await bearer(file.download_url, ownerToken, owner)).status).toBe(404);
+  }
+  expect((await bearer(file.download_url + "/manifest", ownerToken, owner)).status).toBe(404);
   // A proxy's Basic sign-in is not a bearer: the browser's cookie still decides.
   await expectBytes(await fetch(file.download_url, { headers: { authorization: "Basic dXNlcjpwYXNz", cookie: owner } }), file.sha256);
   expect((await fetch(file.download_url, { headers: { authorization: "Basic dXNlcjpwYXNz", cookie: stranger } })).status).toBe(404);
   // A bad bearer is never rescued by the owner's own cookie.
+  // HTTP trims an empty credential down to just the scheme.
+  const empty = await bearer(file.download_url, "", owner);
+  expect(empty.status).toBe(401);
+  expect(empty.headers.get("www-authenticate")).toContain("invalid_token");
   const unknown = await bearer(file.download_url, `mba_${randomBytes(24).toString("base64url")}`, owner);
   expect(unknown.status).toBe(401);
   expect(unknown.headers.get("www-authenticate")).toContain("invalid_token");

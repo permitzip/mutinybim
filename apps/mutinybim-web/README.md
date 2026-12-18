@@ -554,7 +554,9 @@ gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
 assistant can hand it to the person.
 
-An assistant or the CLI can fetch the same address itself. It sends the
+For 3D and IFC exports, an assistant or the CLI can fetch the download address.
+Printed sets, issued sets and their manifests still require a browser session.
+A CLI grant must name a model or copy. To fetch the export, the client sends the
 `Authorization: Bearer` header it sends to the tool server, and each export
 row says so in `download_auth`. The token gets no more than its tools would:
 a `models` grant reaches the models its person can open, and a CLI grant only

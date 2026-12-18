@@ -580,22 +580,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
    */
   interface FileReader {
     readonly person: UserRow;
+    readonly exportsOnly: boolean;
     readonly reaches: (modelId: string, copyRole?: string) => boolean;
     readonly current: () => Promise<boolean>;
   }
   async function fileReader(req: IncomingMessage, user: UserRow | null): Promise<FileReader | "refused" | null> {
     // Only a bearer token is an assistant's. A browser behind a proxy's Basic sign-in still uses its cookie.
     const bearer = req.headers.authorization;
-    if (bearer === undefined || !/^bearer\s/i.test(bearer)) {
-      return user ? { person: user, reaches: () => true, current: async () => (await sessionUser(req))?.id === user.id } : null;
+    if (bearer === undefined || !/^bearer(?:\s|$)/i.test(bearer)) {
+      return user ? { person: user, exportsOnly: false, reaches: () => true, current: async () => (await sessionUser(req))?.id === user.id } : null;
     }
     // Scoped stores verify the browser session only; they take no bearer here, as uploads take none.
     const signed = options.withVerifiedSession ? null : await verifyAccessToken(bearer, assistantAuth);
     if (!signed) return "refused";
     const { cli } = signed;
     return {
-      person: signed.user,
-      reaches: (modelId, copyRole) => !cli?.target || (cli.target === modelId &&
+      person: signed.user, exportsOnly: true,
+      reaches: (modelId, copyRole) => !cli || (cli.target === modelId &&
         (cli.kind !== "branch" || copyRole === "proposal" || copyRole === "private_option")),
       current: async () => {
         const now = await verifyAccessToken(bearer, assistantAuth);
@@ -651,6 +652,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
     if (!fileRoute?.[1]) return false;
     const file = await db.files.byId(fileRoute[1]);
+    // A model export grant does not include printed sets, issued sets or their manifests.
+    if (reader.exportsOnly && file?.kind !== "export_3d" && file?.kind !== "export_ifc") throw new Refusal(404, NO_FILE);
     const found = file && reader.reaches(file.model_id) ? await db.accessTo(person.id, file.model_id) : null;
     if (!file || !found) throw new Refusal(404, NO_FILE);
     const manifest = Boolean(fileRoute[2]);
