@@ -848,6 +848,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
   },
   {
+    name: "passage-widths",
+    title: "Compare a passage section with a door opening",
+    builds: "Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.",
+    topics: ["passage", "bottleneck", "corridor width", "modeled width", "door opening", "plan section", "limiting width", "passage widths"],
+  },
+  {
     name: "furniture-heights",
     title: "Furniture and casework heights",
     builds: "Places a table, a base cabinet and an upper cabinet 1,400 mm up with their own heights, a desk at the usual height, then raises the table to counter height.",
