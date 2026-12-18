@@ -1,3 +1,4 @@
+import { compareSourcePair } from "./source-pair";
 import { steelCatalogueFileSchema, steelPropertyVerificationEvidenceSchema, type SteelCatalogueFile, type SteelPropertyVerificationEvidence } from "./file";
 import { SteelCatalogue } from "./catalogue";
 import { STEEL_PROPERTY_BY_KEY, type SteelPropertyKey } from "./properties";
@@ -26,6 +27,9 @@ export function recordSteelPropertyVerification(
   }
   const property = STEEL_PROPERTY_BY_KEY.get(key);
   if (!property) throw new Error(`Unknown steel section property "${key}".`);
+  if (!compareSourcePair(property, sourceValue, metricValue).agrees) {
+    throw new Error(`${shape.manual}: ${key} customary and metric values disagree. Check the source values and multiplier before recording evidence.`);
+  }
   const evidence = steelPropertyVerificationEvidenceSchema.parse(evidenceInput);
   return steelCatalogueFileSchema.parse({
     ...file,

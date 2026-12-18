@@ -1547,7 +1547,7 @@ export default defineScript({
 
 Runs struct.simple_beam with an explicit struct.steel_sections lookup-table payload and property-specific verification evidence, then reports the elastic deflection with its section-property source. The evidence and fabricated W shape are only a success-path fixture, not AISC data or for engineering use.
 
-Run it: `npm run example -- steel-section-deflection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-section-deflection.ts`](../../packages/bim-script/examples/steel-section-deflection.ts).
+Run it: `npm run example -- beam-steel-deflection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-steel-deflection.ts`](../../packages/bim-script/examples/beam-steel-deflection.ts).
 
 ```ts
 // This fabricated W-shape row demonstrates the explicit lookup_table input
@@ -1579,7 +1579,7 @@ const catalogue = {
   ],
   rows: [
     ["catalogue", null, null, null, null, null, null, "Synthetic sample", "example-only", "fabricated row", null, "Invented values; not AISC data.", "property-level", null, null, null, null],
-    ["shape", "W", "W-DEMO", "W-DEMO", "W-DEMO-M", "W-DEMO-M", "F", null, null, null, null, null, null, null, "100", "0.416", JSON.stringify({
+    ["shape", "W", "W-DEMO", "W-DEMO", "W-DEMO-M", "W-DEMO-M", "F", null, null, null, null, null, null, null, "100", "41.6", JSON.stringify({
       state: "verified",
       designation: "W-DEMO",
       family: "W",
@@ -1591,7 +1591,7 @@ const catalogue = {
       sourcePublication: "Synthetic sample",
       sourceRelease: "example-only",
       sourceValue: "100",
-      metricValue: "0.416",
+      metricValue: "41.6",
       evidence: {
         method: "other",
         reference: "Synthetic example fixture",

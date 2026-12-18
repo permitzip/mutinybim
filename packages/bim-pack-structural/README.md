@@ -153,7 +153,7 @@ table and an explicit `moment_inertia_in4`, the calc refuses the ambiguous
 inputs. `steelCatalogueFromSources` chooses an explicit inline table first,
 then uses the kernel's project-over-firm rule; an invalid inline table is not
 replaced by a library table. Scripts can receive a selected table as explicit
-input, and the runnable `steel-section-deflection` example demonstrates that
+input, and the runnable `beam-steel-deflection` example demonstrates that
 boundary with clearly fabricated, non-design data.
 
 The shared ScriptContext does not currently expose the firm/project library to
@@ -193,7 +193,8 @@ const { Zx } = req.values; // { quantity (typed), raw ("38.4" as the source writ
   recorded evidence. The importer's cross-checks are consistency checks
   between two blocks of one source, not a comparison with the printed Manual.
   Warnings remain on the import report; source values are not corrected or
-  verified automatically.
+  verified automatically. Disagreement outside the importer’s rounding limits
+  prevents verification, including when a table carries matching evidence text.
 - `T_F` is the source's special-note flag, kept as given (`specialNote`): for
   `W` and `WT` it marks a flange thicker than 2 in., for `M` and `MT` a sloped
   flange. It is `null` for families that do not carry it.

@@ -165,22 +165,22 @@ describe("the catalogue", () => {
       "struct.wall_footing",
     ]);
     for (const c of list) {
-      // The version is fingerprinted into every runKey. Simple beam shipped (as a Preview add-on) as "1";
-      // renaming it "1.0.0" would rekey every run anyone recorded, so that one calc keeps its version.
-      // v2.0.0 introduced the section-table input. v2.1.0 made authorization property-specific; v2.2.0 binds evidence to the shape, property and source identity.
-      if (c.id === "struct.simple_beam") expect(c.version).toBe("2.2.0");
+      // The version is fingerprinted into every runKey. The simple-beam
+      // catalogue path now cross-checks the two reviewed unit blocks.
+      if (c.id === "struct.simple_beam") expect(c.version).toBe("2.3.0");
       else expect(c.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(c.inputSchema).toEqual(expect.objectContaining({ type: "object" }));
     }
   });
 
-  it("simple beam bumps its run key when section-property verification becomes property-specific", () => {
+  it("simple beam rekeys results when verification starts cross-checking both unit blocks", () => {
     const info = registry.get("struct.simple_beam")?.info;
     const r = registry.run({ calc: "struct.simple_beam", inputs: info?.example });
     if (!r.ok) throw new Error(r.reason);
     const key = (version: string) => fingerprint({ calc: "struct.simple_beam", version, code: null, criteria: [r.run.criteria.id, r.run.criteria.version, PERMITZIP_DESIGN_CRITERIA.electrical], inputs: r.run.inputs, model: null });
-    expect(r.run.calc.version).toBe("2.2.0");
-    expect(r.run.runKey).toBe(key("2.2.0"));
+    expect(r.run.calc.version).toBe("2.3.0");
+    expect(r.run.runKey).toBe(key("2.3.0"));
+    expect(r.run.runKey).not.toBe(key("2.2.0"));
     expect(r.run.runKey).not.toBe(key("2.1.0"));
     expect(r.run.runKey).not.toBe(key("2.0.0"));
     expect(r.run.runKey).not.toBe(key("1"));

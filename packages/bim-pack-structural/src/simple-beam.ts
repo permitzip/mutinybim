@@ -19,7 +19,7 @@ import { z } from "zod";
  */
 
 export const SIMPLE_BEAM_CALC_ID = "struct.simple_beam";
-export const SIMPLE_BEAM_CALC_VERSION = "2.2.0";
+export const SIMPLE_BEAM_CALC_VERSION = "2.3.0";
 
 export interface PointLoad {
   readonly load: Quantity<"force">;

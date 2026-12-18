@@ -58,7 +58,7 @@ export function runSimpleBeam(i: z.output<typeof simpleBeamCalcInputSchema>): Ou
         edition: i.steel_section.catalogue.citation.edition ?? null,
         clause: `${request.shape.id} ${ix.key}`,
         detail: `${i.steel_section.catalogue.name} (${i.steel_section.catalogue.slot}); ${ix.raw} ${ix.unit} customary / ${metricSource}; property evidence: ${evidence.method}, ${evidence.checkedBy}, ${evidence.checkedAt}, ${evidence.reference}, ${evidence.location}${evidence.note ? `; ${evidence.note}` : ""}`,
-        text: `${citeText}: ${request.shape.id} ${ix.raw} ${ix.unit} (verified section property)`,
+        text: `${citeText}: ${request.shape.id} ${ix.raw} ${ix.unit} (review evidence supplied)`,
       };
       sectionStep = {
         label: "Section property",
@@ -97,6 +97,11 @@ export function runSimpleBeam(i: z.output<typeof simpleBeamCalcInputSchema>): Ou
     { label: "Largest moment", detail: "Checked at both ends, at each point load and where the shear crosses zero", cite },
   ];
   const issues: Output["issues"][number][] = [{ severity: "info", message: "One service-level load case (dead + live + equipment, unfactored). Load combinations are not applied.", cite: [] }];
+  if (sectionCitation) issues.push({
+    severity: "info",
+    message: "The catalogue supplies review evidence for Ix. Reviewer identity is unconfirmed. Check the selected section and bending axis for this load case.",
+    cite: [sectionCitation],
+  });
   if (result.utilisation !== null && result.utilisation > 1) issues.push({ severity: "error", message: `The largest moment is ${(result.utilisation * 100).toFixed(0)}% of the allowable`, cite });
   if (result.maxDeflection !== undefined && result.maxDeflectionAt !== undefined) {
     const dCite = [SIMPLE_BEAM_DEFLECTION_METHOD, ...(sectionCitation ? [sectionCitation] : [])];

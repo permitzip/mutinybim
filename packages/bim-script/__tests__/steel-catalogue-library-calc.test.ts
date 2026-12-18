@@ -19,7 +19,7 @@ import { nodeLibraryFileSystem } from "@permitzip/bim-library/node";
 import { bimFormulaEngine, bimUnitsCatalog } from "@permitzip/bim-library/bim-formula";
 import { importSteelShapes } from "../../bim-pack-structural/src/steel-catalogue/import";
 import { synthTable } from "../../bim-pack-structural/__tests__/fixtures/synthetic-steel-shapes";
-import steelExample from "../examples/steel-section-deflection";
+import steelExample from "../examples/beam-steel-deflection";
 import { defineScript, runScript, sliceModel } from "../src";
 
 const SOURCE = {
@@ -51,7 +51,7 @@ const projectFixture = {
     metricEdi: "W-PROJECT-DEMO-M",
     specialNote: "F" as const,
     values: { Ix: "200" },
-    metricValues: { Ix: "0.832" },
+    metricValues: { Ix: "83.2" },
     propertyVerification: {},
     legacyPropertyVerification: {},
   }],
@@ -160,7 +160,7 @@ describe("steel catalogue library and script integration", () => {
     });
     expect(output.kind).toBe("edits");
     if (output.kind !== "edits") throw new Error("Expected a report-only script result.");
-    expect(output.report?.[0]?.value).toMatchObject({ section: "W-DEMO", IxIn4: 100, maxDeflectionIn: expect.any(Number) });
+    expect(output.report?.[0]?.value).toMatchObject({ section: "W-DEMO", IxIn4: 100, maxDeflectionIn: 0.621 });
     expect(output.label).toContain("fabricated data only");
   });
 

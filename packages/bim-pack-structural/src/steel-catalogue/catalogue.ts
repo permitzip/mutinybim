@@ -1,3 +1,4 @@
+import { compareSourcePair } from "./source-pair";
 import { qty, to, type InUnit, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import { parseDoubleAngle, hssFormOf, normalizeDesignation, type DoubleAngleDesignation } from "./designation";
 import { steelCatalogueFileSchema, type SteelCatalogueFile, type SteelCatalogueShape, type SteelCatalogueSource, type SteelPropertyVerification } from "./file";
@@ -176,7 +177,8 @@ export class SteelCatalogue {
       && verification.sourcePublication === this.source.publication
       && verification.sourceRelease === this.source.release
       && verification.sourceValue === raw
-      && verification.metricValue === entry.record.metricValues[key];
+      && verification.metricValue === entry.record.metricValues[key]
+      && compareSourcePair(def, raw, verification.metricValue).agrees;
     return this.toValue(def, raw, verification, verified);
   }
 
@@ -230,7 +232,7 @@ export class SteelCatalogue {
       if (options.verified && !v.verified) {
         const hasStaleEvidence = this.shapesById.get(shape.id)?.record.propertyVerification[key] !== undefined;
         refusals.push(hasStaleEvidence
-          ? { key, reason: "stale_verification", message: `${def.header} of ${shape.id} has recorded verification evidence, but its shape, property, source or source values no longer match the reviewed identity; review it again.` }
+          ? { key, reason: "stale_verification", message: `${def.header} of ${shape.id} has recorded verification evidence, but its shape, property, source or source values no longer match the reviewed identity, or the customary and metric values disagree. Check both columns and the source before reviewing again.` }
           : { key, reason: "unverified", message: `${def.header} of ${shape.id} has no property-specific verification evidence.` });
         continue;
       }

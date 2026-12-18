@@ -27,7 +27,7 @@ const catalogue = {
   ],
   rows: [
     ["catalogue", null, null, null, null, null, null, "Synthetic sample", "example-only", "fabricated row", null, "Invented values; not AISC data.", "property-level", null, null, null, null],
-    ["shape", "W", "W-DEMO", "W-DEMO", "W-DEMO-M", "W-DEMO-M", "F", null, null, null, null, null, null, null, "100", "0.416", JSON.stringify({
+    ["shape", "W", "W-DEMO", "W-DEMO", "W-DEMO-M", "W-DEMO-M", "F", null, null, null, null, null, null, null, "100", "41.6", JSON.stringify({
       state: "verified",
       designation: "W-DEMO",
       family: "W",
@@ -39,7 +39,7 @@ const catalogue = {
       sourcePublication: "Synthetic sample",
       sourceRelease: "example-only",
       sourceValue: "100",
-      metricValue: "0.416",
+      metricValue: "41.6",
       evidence: {
         method: "other",
         reference: "Synthetic example fixture",

@@ -1,4 +1,4 @@
-import { convert } from "@permitzip/bim-units";
+import { compareSourcePair } from "./source-pair";
 import { hssFormOf, isSteelFamily, normalizeDesignation, parseAngleDesignation, parseDoubleAngle } from "./designation";
 import {
   STEEL_FAMILIES,
@@ -91,21 +91,12 @@ export interface ImportResult {
 
 const NOT_APPLICABLE = "–";
 const NUMBER = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
-const STANDARD_GRAVITY = 9.80665;
 
 /** Rounds away floating-point noise in a spreadsheet's number text ("0.34499999999999997" → "0.345") without changing what a person would read. */
 export function cleanNumberText(text: string): string {
   const n = Number(text);
   if (!Number.isFinite(n)) return text;
   return String(Number(n.toPrecision(12)));
-}
-
-/** Units of the third significant digit between two values; 0 when equal. */
-function thirdDigitUnits(a: number, b: number): number {
-  const big = Math.max(Math.abs(a), Math.abs(b));
-  if (big === 0) return 0;
-  const unit = 10 ** (Math.floor(Math.log10(big)) - 2);
-  return Math.abs(a - b) / unit;
 }
 
 /** Half a unit in the last printed decimal place. Fractional angle labels are exact rationals. */
@@ -172,9 +163,6 @@ class Stat {
     return { compared: this.compared, outsideRounding: this.outside, maxUnits: Math.round(this.max * 100) / 100 };
   }
 }
-
-/** Both blocks are printed to three significant digits, so two units of the third digit is rounding on each side. */
-const ROUNDING_UNITS = 2.01;
 
 export function importSteelShapes(table: ShapesTable, options: ImportOptions): ImportResult {
   const problems: ImportProblem[] = [];
@@ -393,19 +381,11 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
       const def = STEEL_PROPERTY_BY_KEY.get(key);
       const mv = metricValues[key];
       if (!def || mv === undefined) continue;
-      const mNum = Number(mv);
-      if (def.metric === null) {
-        // weight per length: pounds per foot against kilograms per metre
-        const conv = convert(Number(v), "plf", "N/m") / STANDARD_GRAVITY;
-        // The metric block's mass per length is the nominal mass of the metric designation (a whole number for most shapes), so allow its rounding: 3.5 %.
-        const pct = (Math.abs(conv - mNum) / Math.max(conv, mNum)) * 100;
-        if (metricStat.add(pct, 3.5)) warn("metric_differs", `"${def.header}" ${v} lb/ft is ${conv.toPrecision(4)} kg/m; the metric block says ${mv}.`, row, label);
-        continue;
-      }
-      const customaryInMetric = def.unit === def.metric.unit ? Number(v) : convert(Number(v), def.unit as never, def.metric.unit as never);
-      const metricScaled = mNum * def.metric.scale;
-      if (metricStat.add(thirdDigitUnits(customaryInMetric, metricScaled), ROUNDING_UNITS)) {
-        warn("metric_differs", `"${def.header}" ${v} ${def.unit} is ${customaryInMetric.toPrecision(4)} ${def.metric.unit}; the metric block says ${mv} × ${def.metric.scale} ${def.metric.unit}.`, row, label);
+      const { expected, difference, limit } = compareSourcePair(def, v, mv);
+      if (metricStat.add(difference, limit)) {
+        const unit = def.metric?.unit ?? "kg/m";
+        const printed = def.metric ? `${mv} × ${def.metric.scale}` : mv;
+        warn("metric_differs", `"${def.header}" ${v} ${def.metric ? def.unit : "lb/ft"} is ${expected.toPrecision(4)} ${unit}; the metric block says ${printed} ${unit}.`, row, label);
       }
     }
 

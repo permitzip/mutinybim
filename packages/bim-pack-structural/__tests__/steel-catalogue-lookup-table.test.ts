@@ -124,11 +124,32 @@ describe("structural steel lookup-table adapter", () => {
       .toMatchObject({ ok: false, refusals: [{ reason: "unverified" }] });
   });
 
+  it("keeps mismatched metric data for audit but refuses to verify or calculate with it", () => {
+    const row = verifiedFile.shapes.find((shape) => shape.manual === "W99X1")!;
+    const evidence = row.propertyVerification.Ix!;
+    // 100 in⁴ converts to 41.623 × 10⁶ mm⁴. Matching evidence text alone cannot fix a 100-fold scale error.
+    const bad = {
+      ...row,
+      values: { ...row.values, Ix: "100" },
+      metricValues: { ...row.metricValues, Ix: "0.416" },
+      propertyVerification: { Ix: { ...evidence, sourceValue: "100", metricValue: "0.416" } },
+    };
+    const file = { ...verifiedFile, shapes: [bad] };
+    expect(() => recordSteelPropertyVerification(file, bad.manual, "Ix", evidence.evidence)).toThrow(/metric/i);
+    const table = steelCatalogueToLookupTable(file);
+    const catalogue = steelCatalogueFromLookupTable(table);
+    expect(catalogue.metricRaw(bad.manual, "Ix")?.raw).toBe("0.416");
+    expect(catalogue.value(bad.manual, "Ix")?.verified).toBe(false);
+    const run = calc({ span_ft: 20, uniform_plf: 500, elastic_modulus_ksi: 29000, steel_section: { designation: bad.manual, catalogue: table } });
+    expect(run.values).toEqual([]);
+    expect(run.issues[0]?.message).toMatch(/metric/i);
+  });
+
   it("uses project over firm and explicit inline over both; invalid inline data does not fall back", () => {
     const changedIx = (value: number) => ({
       ...unverifiedFile,
       shapes: unverifiedFile.shapes.map((shape) => shape.type === "W"
-        ? { ...shape, values: { ...shape.values, Ix: String(value) }, metricValues: { ...shape.metricValues, Ix: String(value * 0.00416) } }
+        ? { ...shape, values: { ...shape.values, Ix: String(value) }, metricValues: { ...shape.metricValues, Ix: (value * 25.4 ** 4 / 1e6).toPrecision(3) } }
         : shape),
     });
     const firm = steelCatalogueToLookupTable(changedIx(500), { id: "firm:steel-sections" });
@@ -165,11 +186,13 @@ describe("structural steel lookup-table adapter", () => {
     const direct = calc({ span_ft: 20, uniform_plf: 500, elastic_modulus_ksi: 29000, moment_inertia_in4: ix });
     expect(fromCatalogue.values.find((value) => value.key === "max_deflection")?.value).toBe(direct.values.find((value) => value.key === "max_deflection")?.value);
     expect(fromCatalogue.values.find((value) => value.key === "max_deflection")?.cite).toEqual(expect.arrayContaining([expect.objectContaining({ code: SOURCE.publication, clause: `${shape.manual} Ix` })]));
+    expect(fromCatalogue.issues).toContainEqual(expect.objectContaining({ severity: "info", message: expect.stringMatching(/reviewer identity/i) }));
+    expect(direct.issues.some((issue) => /reviewer identity/i.test(issue.message))).toBe(false);
     expect(fromCatalogue.steps).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Section property", detail: expect.stringContaining("Synthetic test reviewer") })]));
     const restored = steelCatalogueFromLookupTable(table);
     expect(restored.require(shape.manual, ["Ix"], { verified: true }).ok).toBe(true);
     expect(restored.require(shape.manual, ["A"], { verified: true })).toMatchObject({ ok: false, refusals: [{ reason: "unverified" }] });
-    expect(SIMPLE_BEAM_CALC.info.version).toBe("2.2.0");
+    expect(SIMPLE_BEAM_CALC.info.version).toBe("2.3.0");
   });
 
   it("invalidates property evidence when either source string changes", () => {
