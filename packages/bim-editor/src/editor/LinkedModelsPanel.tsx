@@ -634,6 +634,11 @@ export function LinkedModelsPanel({ projectId, linkOpen, onLinkOpenChange, onVie
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuLabel className="text-xs">{ref.label}</DropdownMenuLabel>
+                    {current && isUsable(current) && typeof ref.sourceIfcDownloadPath === 'string' && /^\/[a-z0-9_-]/i.test(ref.sourceIfcDownloadPath) && (
+                      <DropdownMenuItem asChild>
+                        <a href={ref.sourceIfcDownloadPath} target="_blank" rel="noopener noreferrer">Download source IFC (version {current.number})</a>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger disabled={readyVersions.length < 2 || !canEdit}>
                         {readyVersions.length < 2 ? 'Only one version so far' : 'Show version'}

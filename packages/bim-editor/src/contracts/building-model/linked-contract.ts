@@ -196,6 +196,8 @@ export interface LinkedReferenceView {
   /** The project's own connected Revit model (listed first), not one of its links or an upload. */
   readonly isProjectModel: boolean;
   readonly currentVersionId: string | null;
+  /** Same-origin route for hosts that allow downloading the current IFC. Contains no signed credentials. */
+  readonly sourceIfcDownloadPath?: string;
   /** Newest first. */
   readonly versions: readonly LinkedVersionView[];
   readonly adjustment: PlacementAdjustment;
