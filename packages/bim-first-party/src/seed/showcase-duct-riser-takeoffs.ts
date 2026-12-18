@@ -77,8 +77,8 @@ export function showcaseDuctRiserTakeoffSheet(model: ModelState): readonly Comma
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: OPPOSED TAKEOFFS ON A SHAFT RISER (PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "An 8\"x8\" unit exhaust riser in a shaft. Unit 1's 6\"x4\" bath exhaust leaves its north face and unit 2's 4\"x4\" leaves its south face, both at 10'-0\", in the plenum above the ceiling. The east bellmouth narrows from an 8\" opening at the riser to a 4\" round corridor branch at the same height." }] },
-        { runs: [{ text: "The branch spacing (1'-11 5/8\") applies between takeoffs on the same face. Takeoffs on opposite faces never touch; takeoffs on neighbouring faces may share a height when their bodies clear the corner. On a level main, opposed side takeoffs are accepted with a duct-opposed-takeoffs warning." }] },
+        { runs: [{ text: "The two bath exhaust branches leave opposite faces of the square shaft riser at the same height above the ceiling. Unit 1 connects on the north and Unit 2 on the south. On the east face the bellmouth entry is twice the diameter of the round corridor branch. See the plan for branch sizes." }] },
+        { runs: [{ text: "The model's minimum branch spacing applies on the same face. Branches on adjacent faces can share a height if they clear the corner. Opposed side takeoffs on a level main trigger the duct-opposed-takeoffs warning." }] },
         { runs: [{ text: "Script: routes.branch from the riser segment, as the duct-riser-opposed-branches example does." }] },
       ],
     },
