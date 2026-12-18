@@ -515,6 +515,37 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
   }, 120_000);
 
+  it("water-features puts each water material on a slab whose top is the water line, over its basin floor", async () => {
+    const { model, report } = await run("water-features");
+    const slabs = ofKind(model, "slab");
+    const byMark = (mark: string) => slabs.find((s) => field<Record<string, unknown>>(s, "values")?.mark === mark);
+    const top = (s: BimElement | undefined) => field<{ offsetMm: number }>(s, "placement")?.offsetMm;
+    const material = (s: BimElement | undefined) => field<Record<string, unknown>>(s, "values")?.["material.id"];
+    expect(material(byMark("POOL WATER"))).toBe("civil.water_pool");
+    expect(material(byMark("FOUNTAIN WATER"))).toBe("civil.water_fountain");
+    expect(material(byMark("POND WATER"))).toBe("civil.water_pond");
+    for (const mark of ["POOL WATER", "FOUNTAIN WATER", "POND WATER"]) expect(byMark(mark)).toMatchObject({ classId: "civil.water_body" });
+    expect(byMark("POOL DECK")).toMatchObject({ classId: "civil.site_surface" });
+    expect(byMark("POOL FLOOR")).toMatchObject({ classId: "civil.basin_base" });
+    // Generic site objects with explicit ObjectType labels, never IfcSlab floors.
+    const { text } = exportIfc({ model, project: { id: "water", name: "Water", number: "01" }, timeStamp: "2026-01-01T00:00:00Z" });
+    const file = readStep(text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file).IFCSLAB ?? 0).toBe(0);
+    const objects = [...file.entities.values()].filter((e) => e.type === "IFCGEOGRAPHICELEMENT");
+    expect(objects).toHaveLength(8);
+    expect(objects.filter((e) => e.args[4]?.kind === "string" && e.args[4].value === "WATER_BODY")).toHaveLength(3);
+    // Pool: water line 6 in. under the deck, 4'-6" of water down to the tiled floor 5'-0" down.
+    expect(top(byMark("POOL WATER"))).toBeCloseTo(-152.4, 1);
+    expect(field<number>(byMark("POOL WATER"), "thickness")).toBeCloseTo(1371.6, 1);
+    expect(top(byMark("POOL FLOOR"))).toBeCloseTo(-1524, 1);
+    const materials = report?.find((r) => r.label === "Water materials")?.value as { id: string; supportsPlacement: boolean; ripples: string }[];
+    expect(materials.every((m) => m.supportsPlacement === false)).toBe(true);
+    expect(materials.find((m) => m.id === "civil.water_fountain")?.ripples).toBe("agitated");
+    expect(materials.map((m) => m.id).sort())
+      .toEqual(["civil.water_fountain", "civil.water_pond", "civil.water_pool", "civil.water_retention"]);
+  }, 120_000);
+
   it("terrain-wall-contact asks for the omitted wall openings in a partial model read", async () => {
     const source = KIT_EXAMPLE_SOURCES["terrain-wall-contact"]!.replace('"wall", "opening"', '"wall"');
     const { report } = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase("terrain-wall-partial") });
@@ -947,6 +978,30 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
     expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 3\.701" slot even at 0\.071" text/);
     expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);
+  }, 120_000);
+
+  it("sheet-layout-edits: a viewport moved down the sheet (top-left frame), a static table's rows edited, a sheet note, and the custom title block reported", async () => {
+    const r = await run("sheet-layout-edits");
+    expect(r.label).toBe("Lay out a sheet, move its plan, edit its table and note the frame");
+    const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "G-062");
+    expect(sheet).toBeDefined();
+    const vps = ofKind(r.model, "viewport").filter((v) => field<string>(v, "sheetId") === sheet?.id);
+    const plan = vps.find((v) => field<string>(v, "viewId") === ofKind(r.model, "view").find((x) => field<string>(x, "name") === "Level 1 - Key Plan (Sheet Edits)")?.id);
+    // Placed at (250, 200) and moved by (+40, +60): y grew, so it sits LOWER on the sheet.
+    expect(field<{ x: number; y: number }>(plan, "center")).toEqual({ x: 290, y: 260 });
+    const table = ofKind(r.model, "view").find((x) => field<string>(x, "name") === "DESIGN CRITERIA (SHEET EDITS)");
+    const rows = field<{ scheduleV2: { source: { rows: Record<string, string>[] } } }>(table, "props")?.scheduleV2.source.rows;
+    expect(rows).toEqual([
+      { item: "Climate Zone", value: "4A" },
+      { item: "Occupancy", value: "B (business)" },
+      { item: "Energy Code", value: "IECC 2021" },
+    ]);
+    const notes = ofKind(r.model, "drawing_item").filter((d) => field<string>(d, "ownerId") === sheet?.id && field<string>(d, "shape") === "text");
+    expect(notes).toHaveLength(1);
+    const value = r.report?.find((x) => x.label.startsWith("G-062:"))?.value as { sheet: { titleBlock: string; titleBlockSource: string; viewports: number } };
+    expect(value.sheet.titleBlockSource).toBe("library");
+    expect(value.sheet.titleBlock).not.toBe("arch_d_mutinybim");
+    expect(value.sheet.viewports).toBe(2);
   }, 120_000);
 
   it("duct-riser-opposed-branches: unit exhaust branches leave a shaft riser north and south at one height; an opposed pair on a level main is a warning (#1247)", async () => {

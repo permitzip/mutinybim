@@ -134,7 +134,12 @@ const MIN_VIEWPORT_PAPER_MM = 10;
 
 const id = z.string().min(1).max(200);
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
-const name = z.string().trim().min(1).max(120);
+/** Longest view name (plans, sections, schedules and static tables, drafting views), characters after trimming. */
+export const VIEW_NAME_MAX_CHARS = 120;
+/** Longest sheet name and sheet number, characters after trimming. */
+export const SHEET_NAME_MAX_CHARS = 200;
+export const SHEET_NUMBER_MAX_CHARS = 40;
+const name = z.string().trim().min(1).max(VIEW_NAME_MAX_CHARS);
 const scale = z.number().positive().max(100000);
 
 const sectionSchema = z.object({
@@ -643,8 +648,8 @@ export const viewCommandSchemas = [
   z.object({
     type: z.literal("create_sheet"),
     sheetId: id,
-    number: z.string().trim().min(1).max(40),
-    name: z.string().trim().min(1).max(200),
+    number: z.string().trim().min(1).max(SHEET_NUMBER_MAX_CHARS),
+    name: z.string().trim().min(1).max(SHEET_NAME_MAX_CHARS),
     titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(),
     /** A library title block (a firm's), copied onto the sheet: it sets the paper and draws the strip. */
     titleBlockRow: titleBlockRowSchema.optional(),
@@ -657,8 +662,8 @@ export const viewCommandSchemas = [
   z.object({
     type: z.literal("set_sheet_properties"),
     sheetId: id,
-    number: z.string().trim().min(1).max(40).optional(),
-    name: z.string().trim().min(1).max(200).optional(),
+    number: z.string().trim().min(1).max(SHEET_NUMBER_MAX_CHARS).optional(),
+    name: z.string().trim().min(1).max(SHEET_NAME_MAX_CHARS).optional(),
     titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(),
     /** A library title block copied onto the sheet; null goes back to the built-in `titleBlock`. */
     titleBlockRow: titleBlockRowSchema.nullable().optional(),

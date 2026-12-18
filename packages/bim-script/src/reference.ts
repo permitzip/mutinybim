@@ -2812,7 +2812,11 @@ export interface SheetSummary {
   readonly discipline: string | null;
   readonly group: string | null;
   readonly sortOrder: number | null;
+  /** The title block the sheet prints with: a library or custom title block's name, else the built-in id. */
   readonly titleBlock: string | null;
+  readonly titleBlockSource: "library" | "built_in";
+  readonly titleBlockRow: { readonly id: string; readonly revision: number } | null;
+  readonly paperMm: { readonly x: number; readonly y: number };
   readonly fields: Readonly<Record<string, string>>;
   readonly viewportCount: number;
 }
@@ -5534,7 +5538,7 @@ export interface CreateMechanicalSchematicViewResult {
   readonly name: string;
   readonly kind: MechanicalSchematicViewKind;
 }
-export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage";
+export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {
   readonly albedo?: string; readonly normal?: string; readonly roughness?: string; readonly ao?: string;
   readonly metalness?: string; readonly repeatM?: readonly [number, number];
@@ -5543,6 +5547,7 @@ export interface RenderingMaterialInfo {
   readonly id: string; readonly name: string; readonly category?: string; readonly color: string;
   readonly roughness: number; readonly metalness: number; readonly opacity?: number;
   readonly pattern?: RenderingMaterialPattern; readonly tileSizeMm?: number;
+  readonly ripples?: "still" | "gentle" | "agitated"; readonly supportsPlacement?: boolean;
   readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly ior?: number;
   readonly transmission?: number; readonly sheen?: number; readonly sheenColor?: string;
   readonly emissive?: string; readonly emissiveIntensity?: number; readonly textures?: RenderingMaterialTextureMaps;
@@ -5563,6 +5568,8 @@ export interface RenderingProjectMaterialSpec {
   /** "#rrggbb" */
   readonly color: string; readonly roughness?: number; readonly metalness?: number; readonly opacity?: number;
   readonly pattern?: RenderingMaterialPattern;
+  readonly ripples?: "still" | "gentle" | "agitated"; readonly supportsPlacement?: boolean;
+  readonly ior?: number; readonly transmission?: number;
   /** One repeat of the pattern: one length (square) or { width, height }. */
   readonly tile?: Measure | { readonly width: Measure; readonly height?: Measure };
   readonly tileRotationDeg?: number; readonly relief?: number;

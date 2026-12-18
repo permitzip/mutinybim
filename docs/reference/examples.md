@@ -3910,6 +3910,97 @@ export default defineScript({
 });
 ```
 
+## Move a viewport, edit a table's rows and note the sheet frame
+
+One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.
+
+Run it: `npm run example -- sheet-layout-edits`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-layout-edits.ts`](../../packages/bim-script/examples/sheet-layout-edits.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lay out a sheet, then change it the way a reviewer asks: move a viewport, edit a table's rows, add a note.
+ *
+ * The sheet frame: every position on a sheet is paper millimetres from the sheet's TOP-LEFT corner, x to
+ * the right and y DOWN. `documents.place` and `documents.moveViewport` take a viewport's centre; a note's
+ * `at` is its top-left corner. On a 36x24 (ARCH D, 914.4 x 609.6 mm) sheet, y = 150 is near the top.
+ *
+ * The sheet uses a custom title block strip along its bottom edge, and `documents.inspectSheet` reports
+ * that title block (its name, `titleBlockSource: "library"`, its paper), not the built-in one every sheet
+ * still stores beside it. Name limits: a view or table name takes up to 120 characters, a sheet name up to
+ * 200, a sheet number up to 40; a static table column is 8 to 200 mm wide.
+ */
+import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Lay out a sheet, move its plan, edit its table and note the frame");
+    ctx.note({ publicNote: "One sheet with a custom title block strip: a key plan moved after placing, a design criteria table with edited rows, and a note on the sheet frame." });
+
+    const strip = documents.titleBlockDefinition({
+      orientation: "bottom",
+      stripHeight: units.mm(55),
+      slots: [{ kind: "graphic", texts: [{ field: "sheet_number", x: 10, y: 34, capMm: 10 }] }],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-062", name: "SHEET SCRIPTING - LAYOUT EDITS", discipline: "general", titleBlockRow: strip });
+
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Level 1 - Key Plan (Sheet Edits)",
+      scale: 96,
+      crop: { from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(60), y: units.ft(30) } },
+      // A key plan: walls and openings, no labels or MEP.
+      hide: ["tags", "dimensions", "opening_tags", "run_labels", "part_marks", "space_labels", "explicit_tags", "grids", "rooms",
+        "duct", "duct_fitting", "pipe", "air_terminal", "equipment", "insulation", "electrical_devices", "lighting_fixtures", "electrical_equipment"],
+    });
+    // The plan's centre, 250 mm from the left and 200 mm down from the top.
+    const vp = documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(200) }, 96);
+    // The reviewer wants it lower and to the right: a positive y moves it DOWN the sheet.
+    const moved = documents.moveViewport(ctx, vp, { by: { x: units.mm(40), y: units.mm(60) } });
+
+    const table = documents.staticTable(ctx, {
+      name: "DESIGN CRITERIA (SHEET EDITS)",
+      columns: [
+        { key: "item", label: "PARAMETER", widthMm: 50 },
+        { key: "value", label: "BASIS", widthMm: 70 },
+      ],
+      rows: [
+        { item: "Climate Zone", value: "4A" },
+        { item: "Energy Code", value: "IECC 2018" },
+        { item: "Draft row", value: "remove" },
+      ],
+    });
+    documents.place(ctx, sheet, table, { x: units.mm(640), y: units.mm(130) });
+    // Change the rows in place: by a cell match, by index, and add one after the first row.
+    const rows = documents.editStaticTable(ctx, table, {
+      update: [{ row: { item: "Energy Code" }, values: { value: "IECC 2021" } }],
+      remove: [2],
+      add: [{ item: "Occupancy", value: "B (business)" }],
+      at: 1,
+    });
+
+    // A sheet note: `view` is the sheet, `at` its top-left corner.
+    drafting.note(ctx, {
+      view: sheet,
+      at: { x: units.mm(560), y: units.mm(260) },
+      width: units.mm(160),
+      text: "SHEET FRAME: PAPER MM FROM THE TOP-LEFT CORNER, X RIGHT, Y DOWN.\nVIEWPORT POINTS ARE CENTRES; NOTE POINTS ARE TOP-LEFT CORNERS.",
+    });
+
+    const info = documents.inspectSheet(ctx, sheet);
+    ctx.report(`${info.number}: ${info.titleBlock} (${info.titleBlockSource}), viewport centre ${moved.x}, ${moved.y} mm, ${rows.rows} table rows`, {
+      sheet: { number: info.number, titleBlock: info.titleBlock, titleBlockSource: info.titleBlockSource, paperMm: info.paperMm, viewports: info.viewportCount },
+      viewportCentreMm: moved,
+      table: rows,
+    });
+  },
+});
+```
+
 ## Source-reviewed publication metadata
 
 Keeps five synthetic project facts separate, excludes masked and registry-only values from paper, and optionally stages one fresh unissued draft with native title block fields.
@@ -8087,6 +8178,94 @@ export default defineScript({
 
     ctx.note({ publicNote: "Draped a public-domain NAIP aerial on the site terrain, and printed it as a halftone underlay with its credit on sheet C-001." });
     ctx.label("Drape a georeferenced aerial on the site and print it under the site plan");
+  },
+});
+```
+
+## Pool, fountain and pond with water materials
+
+A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.
+
+Run it: `npm run example -- water-features`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/water-features.ts`](../../packages/bim-script/examples/water-features.ts).
+
+```ts
+/**
+ * Water features: a pool, a raised fountain basin and a pond, with water as a
+ * material.
+ *
+ * Every body of water is built the same way: a basin floor, and over it a
+ * slab of water whose TOP IS THE WATER LINE (its `baseOffset`) and whose
+ * thickness is the depth down to the floor. The class civil.water_body
+ * measures its volume separately from building floors. A water material on that
+ * slab controls its appearance:
+ * - realistic 3D views see through it (index of refraction 1.33) to the
+ *   basin floor, tinted with depth, and reflect the sky off it;
+ * - shaded views draw it a flat water colour;
+ * - plans draw the water symbol inside it, sections cut it from the water
+ *   line down.
+ *
+ * Water materials (`rendering.materials(ctx, { pattern: "water" })`):
+ *   civil.water_pool       clear, treated: the tile floor shows through
+ *   civil.water_pond       natural, still, darker and more reflective
+ *   civil.water_fountain   agitated surface
+ *   civil.water_retention  turbid stormwater
+ *
+ * A rectangular pool may also take `rendering.setMaterialPlanarReflection`
+ * for a mirror reflection; leave it off an irregular pond (the reflection is
+ * drawn over the pond's bounding rectangle).
+ *
+ * Run it: `npm run example -- water-features`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const water = rendering.materials(ctx, { pattern: "water" });
+
+    // Pool: a 24 x 12 ft hole in a concrete deck, its tiled floor 5'-0" down, tiled basin walls round it.
+    const pool = [at(6, 8), at(30, 8), at(30, 20), at(6, 20)];
+    building.floor(ctx, { level, classId: "civil.site_surface", points: [at(0, 0), at(36, 0), at(36, 28), at(0, 28)], holes: [pool], thickness: inch(6), material: "civil.concrete_sidewalk", mark: "POOL DECK" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: pool, baseOffset: ft(-5), thickness: inch(8), material: "architecture.ceramic_tile", mark: "POOL FLOOR" });
+    building.walls(ctx, {
+      level, closed: true, thickness: inch(8), material: "architecture.ceramic_tile",
+      // Centred 4 in. outside the edge, so the inner face is the pool's edge; from the floor up to the deck's underside.
+      points: [at(5 + 8 / 12, 7 + 8 / 12), at(30 + 4 / 12, 7 + 8 / 12), at(30 + 4 / 12, 20 + 4 / 12), at(5 + 8 / 12, 20 + 4 / 12)],
+      base: { offset: ft(-5) }, height: inch(54),
+    });
+    // The water: top 6 in. below the deck (the water line), 4'-6" deep to the floor.
+    const poolWater = building.floor(ctx, { level, classId: "civil.water_body", points: pool, baseOffset: inch(-6), thickness: inch(54), mark: "POOL WATER" });
+    rendering.setMaterial(ctx, poolWater, "civil.water_pool");
+
+    // Fountain: a raised round basin 8 ft across, its rim 18 in. up, the water 2 in. under the rim.
+    const ring = (r: number) => Array.from({ length: 16 }, (_, i) => at(44 + r * Math.cos((i / 16) * 2 * Math.PI), 14 + r * Math.sin((i / 16) * 2 * Math.PI)));
+    building.floor(ctx, { level, classId: "civil.basin_base", points: ring(4), thickness: inch(6), material: "civil.concrete_sidewalk", mark: "FOUNTAIN FLOOR" });
+    building.walls(ctx, { level, points: ring(4 + 4 / 12), closed: true, thickness: inch(8), height: inch(18), material: "civil.cmu_masonry" });
+    const fountainWater = building.floor(ctx, { level, classId: "civil.water_body", points: ring(4), baseOffset: inch(16), thickness: inch(16), mark: "FOUNTAIN WATER" });
+    rendering.setMaterial(ctx, fountainWater, "civil.water_fountain");
+
+    // Pond: a gravel bottom under still water, 4 in. below the lawn; the lawn's edge is the bank.
+    const pond = [at(54, 8), at(62, 6), at(68, 10), at(67, 18), at(60, 22), at(53, 19), at(51, 13)];
+    building.floor(ctx, { level, classId: "civil.site_surface", points: [at(50, 0), at(72, 0), at(72, 28), at(50, 28)], holes: [pond], thickness: ft(3.5), material: "civil.turf_lawn", mark: "LAWN" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: pond, baseOffset: inch(-40), thickness: inch(6), material: "civil.crushed_stone", mark: "POND BOTTOM" });
+    const pondWater = building.floor(ctx, { level, classId: "civil.water_body", points: pond, baseOffset: inch(-4), thickness: ft(3), mark: "POND WATER" });
+    rendering.setMaterial(ctx, pondWater, "civil.water_pond");
+
+    // A plan deep enough to see the pool floor, and a realistic view over the deck.
+    documents.planView(ctx, { level, name: "Water features plan", scale: 96, viewBottom: ft(-6) });
+    rendering.realisticView(ctx, { name: "Water features — realistic", eye: [ft(10), ft(-24), ft(22)], target: [ft(40), ft(14), ft(-2)], fovDeg: 50, lightingPreset: "afternoon" });
+
+    ctx.report("Water materials", water.map((m) => ({ id: m.id, name: m.name, ior: m.ior, transmission: m.transmission, ripples: m.ripples, supportsPlacement: m.supportsPlacement })));
+    ctx.report("Water slabs", { pool: poolWater, fountain: fountainWater, pond: pondWater });
+    ctx.note({ publicNote: "A pool, a fountain basin and a pond, each a basin floor under a water slab at its water line." });
+    ctx.label("Water features: pool, fountain and pond with water materials");
   },
 });
 ```
