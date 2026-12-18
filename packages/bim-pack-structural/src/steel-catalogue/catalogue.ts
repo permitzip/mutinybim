@@ -1,6 +1,6 @@
 import { qty, to, type InUnit, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import { parseDoubleAngle, hssFormOf, normalizeDesignation, type DoubleAngleDesignation } from "./designation";
-import { steelCatalogueFileSchema, type SteelCatalogueFile, type SteelCatalogueShape, type SteelCatalogueSource } from "./file";
+import { steelCatalogueFileSchema, type SteelCatalogueFile, type SteelCatalogueShape, type SteelCatalogueSource, type SteelPropertyVerification } from "./file";
 import {
   STEEL_PROPERTY_BY_KEY,
   STEEL_FAMILY_SPECS,
@@ -33,6 +33,8 @@ export type SteelValue<Key extends SteelPropertyKey = SteelPropertyKey> = Key ex
       readonly raw: string;
       readonly unit: SteelPropertyUnitFor<Key>;
       readonly verified: boolean;
+      /** Property-level evidence bound to sourceValue and metricValue; null when none is recorded. */
+      readonly verification: SteelPropertyVerification | null;
       readonly source: string;
     }
   : never;
@@ -52,7 +54,7 @@ export interface SteelShape {
   readonly propertyKeys: readonly string[];
 }
 
-export type PropertyRefusalReason = "unknown_property" | "not_applicable" | "not_tabulated" | "unverified";
+export type PropertyRefusalReason = "unknown_property" | "not_applicable" | "not_tabulated" | "unverified" | "stale_verification";
 
 export interface PropertyRefusal {
   readonly key: string;
@@ -76,7 +78,8 @@ const FAMILY_NAME: Readonly<Record<SteelFamily, string>> = {
 
 export class SteelCatalogue {
   readonly source: SteelCatalogueSource;
-  readonly verification: SteelCatalogueFile["verification"];
+  /** A migrated v1 file-wide note, retained for history but never used to authorize a value. */
+  readonly legacyVerificationNote?: string;
   private readonly shapesById = new Map<string, { shape: SteelShape; record: SteelCatalogueShape }>();
   private readonly aliases = new Map<string, Set<string>>();
   private readonly manualLabels = new Map<string, string>();
@@ -84,7 +87,7 @@ export class SteelCatalogue {
   constructor(file: SteelCatalogueFile) {
     const parsed = steelCatalogueFileSchema.parse(file);
     this.source = parsed.source;
-    this.verification = parsed.verification;
+    this.legacyVerificationNote = parsed.legacyVerificationNote;
     for (const record of parsed.shapes) {
       const family = record.type as SteelFamily;
       const id = record.manual;
@@ -160,18 +163,37 @@ export class SteelCatalogue {
     const def = STEEL_PROPERTY_BY_KEY.get(key) as SteelPropertyDefinitionFor<Key> | undefined;
     const raw = entry?.record.values[key];
     if (!entry || !def || raw === undefined) return null;
-    return this.toValue(def, raw);
+    const verification = entry.record.propertyVerification[key] ?? null;
+    const metric = def.metric;
+    const verified = verification !== null
+      && verification.designation === entry.record.manual
+      && verification.family === entry.record.type
+      && verification.propertyKey === key
+      && verification.unit === def.unit
+      && verification.kind === def.kind
+      && verification.metricUnit === (metric?.unit ?? "kg/m")
+      && verification.metricScale === (metric?.scale ?? 1)
+      && verification.sourcePublication === this.source.publication
+      && verification.sourceRelease === this.source.release
+      && verification.sourceValue === raw
+      && verification.metricValue === entry.record.metricValues[key];
+    return this.toValue(def, raw, verification, verified);
   }
 
-  private toValue<Key extends SteelPropertyKey>(def: SteelPropertyDefinitionFor<Key>, raw: string): SteelValue<Key> {
-    const verified = this.verification.state === "attested";
+  private toValue<Key extends SteelPropertyKey>(
+    def: SteelPropertyDefinitionFor<Key>,
+    raw: string,
+    verification: SteelPropertyVerification | null,
+    verified: boolean,
+  ): SteelValue<Key> {
     return Object.freeze({
       key: def.key,
       quantity: qty(def.kind, Number(raw), def.unit),
       raw,
       unit: def.unit,
       verified,
-      source: `${this.source.publication} ${this.source.release}${verified ? "" : " (not yet checked against the printed reference)"}`,
+      verification,
+      source: `${this.source.publication} ${this.source.release}${verified ? "" : verification ? " (recorded property evidence does not match the current source values)" : " (no property-specific verification evidence recorded)"}`,
     }) as SteelValue<Key>;
   }
 
@@ -206,7 +228,10 @@ export class SteelCatalogue {
         continue;
       }
       if (options.verified && !v.verified) {
-        refusals.push({ key, reason: "unverified", message: `${def.header} of ${shape.id} has not been verified against the printed reference.` });
+        const hasStaleEvidence = this.shapesById.get(shape.id)?.record.propertyVerification[key] !== undefined;
+        refusals.push(hasStaleEvidence
+          ? { key, reason: "stale_verification", message: `${def.header} of ${shape.id} has recorded verification evidence, but its shape, property, source or source values no longer match the reviewed identity; review it again.` }
+          : { key, reason: "unverified", message: `${def.header} of ${shape.id} has no property-specific verification evidence.` });
         continue;
       }
       values[key] = v;

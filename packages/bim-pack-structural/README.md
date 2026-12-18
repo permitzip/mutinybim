@@ -32,7 +32,8 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   ratios when explicit E and catalogue strong-axis Ix are available.
 - **A lint rule** (`struct.footing_unsupported`) and **a calc**
   (`struct.simple_beam`: reactions, largest moment, utilisation and, given
-  E and I, the largest elastic deflection and where it is).
+  E and I or E with a verified catalogue `Ix`, the largest elastic deflection
+  and where it is).
 - **A prestressed member calc** (`struct.prestressed_member`, #1224): a
   simply supported pretensioned member (double tee, inverted tee, rectangular
   or L beam) with or without a composite topping, to ACI 318-19: strand
@@ -83,8 +84,83 @@ reconciliation, unique designations, the HSS forms, double-angle
 configurations, how many metric cells agree with the converted customary cells
 to the printed precision, and tabulated identities (`Ix = A·rx²`,
 `ho = d − tf`, `rts²`). It writes `.steel-catalogue/aisc-shapes.json`
-(git-ignored). Pass `--attest "<note>"` only after someone has checked the
-values against the printed tables; an import is otherwise `unverified`.
+(git-ignored). Every imported property starts unverified; the CLI has no
+catalogue-wide attestation option.
+
+**Publishing into the existing library.** The importer can publish the
+converted table into an existing `.mutinylib.json` scope through
+`FileLibraryProvider`:
+
+```bash
+node --import tsx tools/steel-shapes/import-aisc-shapes.ts path/to/Aisc-shapes-database-v16.0.xlsx \
+  --library path/to/firm.mutinylib.json --scope firm:acme
+```
+
+Use `--scope project:<id>` for a project library file. The target file must
+already be a valid library bundle; the importer does not create a second store.
+It publishes one `lookup_table` with slot `struct.steel_sections`, typed
+customary and metric property columns, per-property verification evidence,
+and the source citation. The standard `lookupTable` resolver selects a project
+table over the firm's. A project table replaces the catalogue for that slot as
+a whole. The importer reports each warning and never marks workbook data
+verified.
+
+**Recording a property review.** An engineer can record evidence for one
+shape-property using the Structural add-on API:
+
+```ts
+const reviewed = recordSteelPropertyVerification(catalogueFile, "W16X26", "Ix", {
+  method: "printed_reference",
+  reference: "AISC Steel Construction Manual, 16th Edition",
+  location: "Table and page checked by the reviewer",
+  checkedBy: "Reviewer name",
+  checkedAt: "2026-01-01T00:00:00.000Z",
+  note: "Compared the printed customary and metric property values.",
+});
+```
+
+This records an explicit assertion; the file format does not authenticate the
+reviewer or establish professional licensure. The source value strings remain
+unchanged, and the evidence is bound to both customary and metric strings. If
+the designation, family, property key, unit/kind, source publication/release,
+or either value changes later, the evidence becomes stale and the property is
+refused until it is reviewed again. The current evidence records all of those
+identity fields. Legacy v1 catalogue-wide attestations and v2 property records
+without identity are retained as non-authorizing history; each property must
+be explicitly reviewed again.
+
+**Using a library table in a calculation or script.** A host that already has
+the firm/project `EditorFirmLibraryPort` can list the existing `lookup_table`
+items, select `struct.steel_sections`, and pass the selected table to the
+calculation. The `ctx.calc` input accepts the same explicit payload:
+
+```ts
+ctx.calc({
+  calc: "struct.simple_beam",
+  inputs: {
+    span_ft: 20,
+    uniform_plf: 500,
+    elastic_modulus_ksi: 29000,
+    steel_section: { designation: "W16X26", catalogue: selectedTable },
+  },
+});
+```
+
+The calc validates the slot, table rows, property column units, and provenance,
+then requires a verified `Ix`; E remains explicit. A missing, malformed or
+unverified section property is a refusal. If a caller supplies both a selected
+table and an explicit `moment_inertia_in4`, the calc refuses the ambiguous
+inputs. `steelCatalogueFromSources` chooses an explicit inline table first,
+then uses the kernel's project-over-firm rule; an invalid inline table is not
+replaced by a library table. Scripts can receive a selected table as explicit
+input, and the runnable `steel-section-deflection` example demonstrates that
+boundary with clearly fabricated, non-design data.
+
+The shared ScriptContext does not currently expose the firm/project library to
+every `ctx.calc` call, and model-driven Inspector/field-provider reads do not
+carry a library policy context. Automatic library resolution in those shared
+paths remains the architecture question tracked by upstream #1009 and Kenny's
+PR #171 comment. This change leaves those shared contracts unchanged.
 
 **Using it.**
 
@@ -113,10 +189,11 @@ const { Zx } = req.values; // { quantity (typed), raw ("38.4" as the source writ
 - **Double angles** keep their back-to-back spacing and orientation
   (`parseDoubleAngle`): equal legs, long legs back to back (`LLBB`), short legs
   back to back (`SLBB`), each spacing a shape of its own.
-- **Validation status.** Imported values are unverified until attested. The
-  importer's cross-checks are consistency checks between two blocks of one
-  source, not a comparison with the printed Manual. Known source differences
-  are listed in the import summary rather than corrected.
+- **Validation status.** Each property is unverified until it has its own
+  recorded evidence. The importer's cross-checks are consistency checks
+  between two blocks of one source, not a comparison with the printed Manual.
+  Warnings remain on the import report; source values are not corrected or
+  verified automatically.
 - `T_F` is the source's special-note flag, kept as given (`specialNote`): for
   `W` and `WT` it marks a flange thicker than 2 in., for `M` and `MT` a sloped
   flange. It is `null` for families that do not carry it.

@@ -57,7 +57,7 @@ const R = <Key extends string>(key: Key, header: string, description: string) =>
 const steelPropertyDefinitions = [
   def("W", "W", "line_load", "plf", null, "Nominal weight per unit length (the metric block lists mass per length, kg/m)."),
   def("A", "A", "area", "in2", { unit: "mm2", scale: 1 }, "Cross-sectional area."),
-  L("d", "d", "Overall depth; for angles the shorter leg; for double angles the outstanding legs of long-leg-back-to-back, or the back-to-back legs of short-leg-back-to-back."),
+  L("d", "d", "Overall depth; the AISC angle-table dimension is the shorter leg for single angles, the long leg for LLBB double angles, and the short leg for SLBB double angles."),
   L("ddet", "ddet", "Detailing value of the depth."),
   L("Ht", "Ht", "Overall depth of square HSS, or the longer wall of rectangular HSS."),
   L("h", "h", "Flat-wall depth of square HSS, or the longer flat wall of rectangular HSS."),
@@ -65,7 +65,7 @@ const steelPropertyDefinitions = [
   L("bf", "bf", "Flange width."),
   L("bfdet", "bfdet", "Detailing value of the flange width."),
   L("B", "B", "Overall width of square HSS, or the shorter wall of rectangular HSS."),
-  L("b", "b", "Flat-wall width of square or rectangular HSS; the longer angle leg; back-to-back width of long-leg double angles."),
+  L("b", "b", "Flat-wall width of square or rectangular HSS; the AISC angle-table dimension is the longer leg for single angles and SLBB double angles, and the short leg for LLBB double angles."),
   L("ID", "ID", "Inside diameter of pipe."),
   L("tw", "tw", "Web thickness."),
   L("twdet", "twdet", "Detailing value of the web thickness."),

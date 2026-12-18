@@ -44,8 +44,6 @@ export interface ShapesTable {
 
 export interface ImportOptions {
   readonly source: SteelCatalogueSource;
-  /** A person's note confirming the values against the printed reference. Without it the file is `unverified`. */
-  readonly attest?: string;
 }
 
 export interface ImportProblem {
@@ -119,35 +117,37 @@ function halfPrintedUnit(text: string): number {
   return 0.5 * 10 ** -decimalPlaces;
 }
 
-function dimensionsOfAngle(angle: NonNullable<ReturnType<typeof parseAngleDesignation>>, metric: boolean): Record<"d" | "b" | "t", { value: number; tolerance: number }> {
-  // Customary angle designations name exact fractional/inch dimensions. The
-  // metric workbook labels are rounded conversions, so their final digit is
-  // allowed to vary by half a printed unit.
-  const precision = (token: string | undefined) => metric && token !== undefined ? halfPrintedUnit(token) : 0;
-  const leg1Tolerance = precision(angle.tokens.leg1);
-  const leg2Tolerance = precision(angle.tokens.leg2);
-  const thicknessTolerance = precision(angle.tokens.thickness);
-  const spacingTolerance = precision(angle.tokens.spacing);
+function dimensionsOfAngle(angle: NonNullable<ReturnType<typeof parseAngleDesignation>>): Record<"d" | "b" | "t", { value: number; token: string }> {
+  // The AISC table's d and b columns are the section's leg dimensions. They
+  // do not describe the total width across a double angle: spacing is not
+  // added and either leg is not doubled. For unequal double angles, the
+  // designation suffix determines which leg is d and which is b.
   if (angle.family === "L") {
     return {
-      d: { value: angle.leg2, tolerance: leg2Tolerance },
-      b: { value: angle.leg1, tolerance: leg1Tolerance },
-      t: { value: angle.thickness, tolerance: thicknessTolerance },
+      d: { value: angle.leg2, token: angle.tokens.leg2 },
+      b: { value: angle.leg1, token: angle.tokens.leg1 },
+      t: { value: angle.thickness, token: angle.tokens.thickness },
+    };
+  }
+  if (angle.orientation === "LLBB") {
+    return {
+      d: { value: angle.leg1, token: angle.tokens.leg1 },
+      b: { value: angle.leg2, token: angle.tokens.leg2 },
+      t: { value: angle.thickness, token: angle.tokens.thickness },
     };
   }
   if (angle.orientation === "SLBB") {
     return {
-      d: { value: 2 * angle.leg2 + angle.spacing, tolerance: 2 * leg2Tolerance + spacingTolerance },
-      b: { value: angle.leg1, tolerance: leg1Tolerance },
-      t: { value: angle.thickness, tolerance: thicknessTolerance },
+      d: { value: angle.leg2, token: angle.tokens.leg2 },
+      b: { value: angle.leg1, token: angle.tokens.leg1 },
+      t: { value: angle.thickness, token: angle.tokens.thickness },
     };
   }
-  // Equal-leg pairs use the common leg as the outstanding depth; LLBB pairs
-  // use the shorter outstanding leg. Both have two long legs across b.
+  // Equal-leg double angles have no orientation suffix.
   return {
-    d: { value: angle.leg2, tolerance: leg2Tolerance },
-    b: { value: 2 * angle.leg1 + angle.spacing, tolerance: 2 * leg1Tolerance + spacingTolerance },
-    t: { value: angle.thickness, tolerance: thicknessTolerance },
+    d: { value: angle.leg1, token: angle.tokens.leg1 },
+    b: { value: angle.leg1, token: angle.tokens.leg1 },
+    t: { value: angle.thickness, token: angle.tokens.thickness },
   };
 }
 
@@ -346,7 +346,11 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
         const compareDesignationDimensions = (name: "leg 1" | "leg 2" | "thickness" | "spacing", customaryValue: number, metricValue: number, metricToken: string | undefined) => {
           const customaryTolerance = 0;
           const metricToleranceInches = metricToken === undefined ? 0 : halfPrintedUnit(metricToken) / 25.4;
-          if (!withinPrintedRounding(customaryValue, customaryTolerance, metricValue / 25.4, metricToleranceInches)) {
+          // AISC v16 publishes 9 mm as the metric nominal spacing paired with
+          // 3/8 in in its double-angle designations. Keep this alias narrow;
+          // it does not permit a general 0.55 mm designation mismatch.
+          const nominalThreeEighthSpacing = name === "spacing" && customaryValue === 3 / 8 && metricValue === 9;
+          if (!nominalThreeEighthSpacing && !withinPrintedRounding(customaryValue, customaryTolerance, metricValue / 25.4, metricToleranceInches)) {
             err("angle_designation_mismatch", `Customary and metric angle designations disagree on ${name}: ${customaryValue} in versus ${metricValue} mm.`, row, label);
           }
         };
@@ -356,13 +360,25 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
         compareDesignationDimensions("spacing", customaryAngle.spacing, metricAngle.spacing, metricAngle.tokens.spacing);
 
         const checkTabulatedDimensions = (angle: NonNullable<typeof customaryAngle>, cells: Record<string, string>, isMetric: boolean, unitName: "customary" | "metric") => {
-          const expected = dimensionsOfAngle(angle, isMetric);
+          const expected = dimensionsOfAngle(angle);
           for (const key of ["d", "b", "t"] as const) {
-            const cell = cells[key];
-            if (cell === undefined || !NUMBER.test(cell)) continue;
+            const rawCell = cells[key];
+            if (rawCell === undefined || !NUMBER.test(rawCell)) continue;
+            // Workbook XML may serialize a displayed decimal as binary noise
+            // (for example 1.1299999999999999). Validate using the same
+            // precision-normalized text retained in the catalogue.
+            const cell = cleanNumberText(rawCell);
             const dimension = expected[key];
             const value = Number(cell);
-            if (!withinPrintedRounding(dimension.value, dimension.tolerance, value, halfPrintedUnit(cell))) {
+            // Thickness in the metric table is the conversion of the printed
+            // customary thickness, while the metric designation is nominal.
+            // Comparing those two numbers directly rejects valid rows such as
+            // 1-1/8 in -> 28.6 mm (table values 1.13 in -> 28.7 mm). The
+            // customary thickness is checked against its printed precision;
+            // the existing customary/metric reconciliation checks the block.
+            if (key === "t" && isMetric) continue;
+            const designationTolerance = isMetric ? halfPrintedUnit(dimension.token) : 0;
+            if (!withinPrintedRounding(dimension.value, designationTolerance, value, halfPrintedUnit(cell))) {
               err("angle_tabulated_dimension", `The ${unitName} ${key} dimension is ${cell}; the ${angle.orientation ?? "equal/single-angle"} designation implies ${dimension.value.toPrecision(6)} ${isMetric ? "mm" : "in"} after rounding.`, row, label);
             }
           }
@@ -412,7 +428,7 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
       s.add(manual);
     }
     void form;
-    shapes.push({ type, manual, edi, metricManual, metricEdi, specialNote, values, metricValues });
+    shapes.push({ type, manual, edi, metricManual, metricEdi, specialNote, values, metricValues, propertyVerification: {}, legacyPropertyVerification: {} });
   });
 
   if (shapes.length === 0 && !problems.some((p) => p.severity === "error")) err("no_rows", "The table has no shape rows.");
@@ -444,7 +460,6 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
     format: STEEL_CATALOGUE_FORMAT,
     version: STEEL_CATALOGUE_FORMAT_VERSION,
     source: options.source,
-    verification: options.attest ? { state: "attested", note: options.attest } : { state: "unverified" },
     shapes,
   };
   return { file, summary, problems };

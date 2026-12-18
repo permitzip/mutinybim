@@ -14,8 +14,10 @@ import {
   STEEL_FAMILY_SPECS,
   STEEL_PROPERTY_DEFS,
   SteelCatalogue,
+  steelCatalogueFileSchema,
   importSteelShapes,
   loadSteelCatalogue,
+  recordSteelPropertyVerification,
   normalizeDesignation,
   parseDoubleAngle,
   propertyKindOf,
@@ -29,7 +31,7 @@ import {
 import { SYNTH_HEADERS, SYNTH_SHAPES, synthRow, synthTable, type SynthShape } from "./fixtures/synthetic-steel-shapes";
 
 const SOURCE = { publication: "Synthetic shapes", release: "v0.0", consistentWith: "no printed reference" };
-const run = (table: ShapesTable = synthTable(), attest?: string): ImportResult => importSteelShapes(table, { source: SOURCE, attest });
+const run = (table: ShapesTable = synthTable()): ImportResult => importSteelShapes(table, { source: SOURCE });
 const catalogue = (): SteelCatalogue => {
   const r = run();
   if (!r.file) throw new Error(JSON.stringify(r.problems.slice(0, 5)));
@@ -150,6 +152,50 @@ describe("import: refusals (nothing skipped silently)", () => {
     expect(errors(out)).toEqual([]);
     expect(out.problems).toEqual([]);
     expect(out.summary.doubleAngleConfigurations).toEqual({ equal_legs: 2, long_legs_back_to_back: 2, short_legs_back_to_back: 1 });
+  });
+  it.each([
+    ["equal legs", "2L4X4X1/4", "d", "4", "b", "4"],
+    ["LLBB", "2L4X3X1/4LLBB", "d", "4", "b", "3"],
+    ["SLBB", "2L4X3X1/4SLBB", "d", "3", "b", "4"],
+    ["spaced LLBB", "2L4X3X1/4X3/8LLBB", "d", "4", "b", "3"],
+  ])("matches AISC d/b conventions for %s without adding spacing or doubling legs", (_label, designation, dKey, d, bKey, b) => {
+    const shape = SYNTH_SHAPES.find((s) => s.manual === designation) as SynthShape;
+    const out = run(synthTable([shape]));
+    expect(out.problems).toEqual([]);
+    expect(out.file?.shapes[0]?.values).toMatchObject({ [dKey]: d, [bKey]: b });
+  });
+  it("accepts the AISC metric nominal 9 mm designation for 3/8 in spacing", () => {
+    const shape = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4X3/8LLBB") as SynthShape;
+    expect(shape.metricManual).toContain("X9LLBB");
+    const out = run(synthTable([shape]));
+    expect(out.problems).toEqual([]);
+    expect(out.file?.shapes[0]?.values).toMatchObject({ d: "4", b: "3" });
+  });
+  it("accepts printed single-angle thickness and checks the metric block against that printed value", () => {
+    const base = SYNTH_SHAPES.find((s) => s.manual === "L4X4X1/4") as SynthShape;
+    const shape: SynthShape = {
+      ...base,
+      manual: "L6X6X1-1/8",
+      edi: "L6X6X1.125",
+      metricManual: "L152X152X28.6",
+      metricEdi: "L152X152X28.6",
+      values: { d: 6, b: 6, t: 1.13 },
+    };
+    const out = run(synthTable([shape]));
+    expect(out.problems).toEqual([]);
+    expect(out.file?.shapes[0]?.values.t).toBe("1.13");
+    expect(out.file?.shapes[0]?.metricValues.t).toBe("28.7");
+  });
+  it.each([
+    ["LLBB", "2L4X3X1/4LLBB", { d: 3, b: 4 }],
+    ["SLBB", "2L4X3X1/4SLBB", { d: 4, b: 3 }],
+  ])("rejects d/b values inconsistent with %s orientation", (_orientation, designation, dimensions) => {
+    const base = SYNTH_SHAPES.find((s) => s.manual === designation) as SynthShape;
+    const out = run(synthTable([{ ...base, values: { ...base.values, ...dimensions } }]));
+    expect(errors(out).filter((p) => p.code === "angle_tabulated_dimension").map((p) => p.message)).toEqual(
+      expect.arrayContaining([expect.stringContaining("d dimension"), expect.stringContaining("b dimension")]),
+    );
+    expect(out.file).toBeNull();
   });
   it("refuses an HSS that is neither round nor rectangular", () => {
     const hss = SYNTH_SHAPES.find((s) => s.manual === "HSS99X55X1/4") as SynthShape;
@@ -355,19 +401,90 @@ describe("gated property requests", () => {
     const req = cat.require("W1X1", ["d"]);
     expect(req).toMatchObject({ ok: false, shape: null });
   });
-  it("refuses unverified values when the check asks for verified ones, and passes after attestation", () => {
+  it("requires property-specific evidence and does not let one property authorize another", () => {
     const unverified = cat.require("W99X1", ["d"], { verified: true });
     expect(unverified.ok).toBe(false);
     if (!unverified.ok) expect(unverified.refusals[0]?.reason).toBe("unverified");
     expect(cat.require("W99X1", ["d"]).ok).toBe(true);
-    const attested = loadSteelCatalogue(run(synthTable(), "checked by a named person against the printed tables").file!);
-    expect(attested.verification.state).toBe("attested");
-    const ok = attested.require("W99X1", ["d"], { verified: true });
+    const sourceFile = run().file!;
+    const reviewedFile = recordSteelPropertyVerification(sourceFile, "W99X1", "d", {
+      method: "printed_reference",
+      reference: "Synthetic reference, test only",
+      location: "W99X1 row, d column",
+      checkedBy: "Synthetic test reviewer",
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      note: "Invented values; not engineering data.",
+    });
+    const reviewed = loadSteelCatalogue(reviewedFile);
+    const ok = reviewed.require("W99X1", ["d"], { verified: true });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.values.d?.verified).toBe(true);
+    expect(reviewed.require("W99X1", ["A"], { verified: true })).toMatchObject({ ok: false, refusals: [{ reason: "unverified" }] });
+    expect(reviewed.value("W99X1", "A")?.verified).toBe(false);
+    expect(reviewed.value("W99X1", "d")?.raw).toBe(sourceFile.shapes.find((shape) => shape.manual === "W99X1")?.values.d);
   });
-  it("never marks an import verified by itself", () => {
-    expect(run().file?.verification).toEqual({ state: "unverified" });
+  it("migrates legacy catalogue-wide attestations as notes without authorizing properties", () => {
+    const current = run().file!;
+    const legacy = {
+      format: current.format,
+      version: 1,
+      source: current.source,
+      verification: { state: "attested", note: "Legacy whole-catalogue note" },
+      shapes: current.shapes.map((shape) => {
+        const legacyShape = { ...shape } as Record<string, unknown>;
+        delete legacyShape.propertyVerification;
+        return legacyShape;
+      }),
+    };
+    const migrated = loadSteelCatalogue(legacy);
+    expect(migrated.legacyVerificationNote).toBe("Legacy whole-catalogue note");
+    expect(migrated.value("W99X1", "d")?.verified).toBe(false);
+    expect(migrated.require("W99X1", ["d"], { verified: true })).toMatchObject({ ok: false, refusals: [{ reason: "unverified" }] });
+  });
+  it("keeps unbound v2 property evidence as legacy history until it is reviewed again", () => {
+    const current = run().file!;
+    const sourceRow = current.shapes.find((shape) => shape.manual === "W99X1")!;
+    const oldEvidence = {
+      state: "verified",
+      sourceValue: sourceRow.values.d,
+      metricValue: sourceRow.metricValues.d,
+      evidence: {
+        method: "printed_reference",
+        reference: "Old synthetic reference",
+        location: "W99X1 row, d column",
+        checkedBy: "Old synthetic reviewer",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+      },
+    };
+    const legacy = {
+      format: current.format,
+      version: 2,
+      source: current.source,
+      shapes: current.shapes.map((shape) => {
+        const oldShape = { ...shape } as Record<string, unknown>;
+        delete oldShape.propertyVerification;
+        delete oldShape.legacyPropertyVerification;
+        return { ...oldShape, propertyVerification: shape.manual === "W99X1" ? { d: oldEvidence } : {} };
+      }),
+    };
+    const migratedFile = steelCatalogueFileSchema.parse(legacy);
+    const migrated = loadSteelCatalogue(legacy);
+    expect(migratedFile.version).toBe(3);
+    expect(migratedFile.shapes.find((shape) => shape.manual === "W99X1")?.propertyVerification).toEqual({});
+    expect(migratedFile.shapes.find((shape) => shape.manual === "W99X1")?.legacyPropertyVerification.d).toEqual(oldEvidence);
+    expect(migrated.require("W99X1", ["d"], { verified: true })).toMatchObject({ ok: false, refusals: [{ reason: "unverified" }] });
+
+    const reviewedAgain = loadSteelCatalogue(recordSteelPropertyVerification(migratedFile, "W99X1", "d", {
+      method: "printed_reference",
+      reference: "New synthetic reference",
+      location: "W99X1 row, d column",
+      checkedBy: "Current synthetic reviewer",
+      checkedAt: "2026-02-01T00:00:00.000Z",
+    }));
+    expect(reviewedAgain.require("W99X1", ["d"], { verified: true }).ok).toBe(true);
+  });
+  it("never marks an imported property verified by itself", () => {
+    expect(loadSteelCatalogue(run().file!).value("W99X1", "d")?.verified).toBe(false);
   });
   it("carries the source's special-note flag and leaves it null where the family has none", () => {
     expect(cat.byId("W99X2")?.specialNote).toBe(true);
