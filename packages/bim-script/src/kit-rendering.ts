@@ -21,6 +21,7 @@ import {
   allMaterials,
   allVisualAssets,
   asElementId,
+  assemblyMissingLayerWords,
   assemblyThermalSummary,
   boxOf,
   canonicalJson,
@@ -96,6 +97,7 @@ import {
   type StillRenderSpec,
   type StillResolutionPreset,
   type View3dCamera,
+  type WalkProfile,
   type ViewAtmosphere,
   type ViewLightingPreset,
   type VisualAssetBoundsMm,
@@ -354,6 +356,8 @@ export interface RealisticViewSpec {
 
 /** Eye-level walkthrough camera preset centered inside a room or space. */
 export interface WalkthroughPresetSpec {
+  /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
+  readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   /** Optional explicit view id; generated deterministically via `ctx.id("view3d")` when omitted. */
   readonly id?: string;
   /** Target room or space element id. */
@@ -435,8 +439,14 @@ export interface RenderingLayerSetInfo {
   readonly id: string;
   readonly name: string;
   readonly totalThicknessMm: number;
-  readonly rImperial: number;
-  readonly uValueImperial: number;
+  /** Air-film-to-air-film R-value, hr·ft²·°F/Btu. Null when a layer has no thermal conductivity (see `missingThermal`). */
+  readonly rImperial: number | null;
+  /** U-factor, Btu/(hr·ft²·°F). Null when a layer has no thermal conductivity (see `missingThermal`). */
+  readonly uValueImperial: number | null;
+  /** True when every layer's material has a thermal conductivity, so R and U are computed from all of them. */
+  readonly thermalComplete: boolean;
+  /** Each layer that stops the R-value, in words ("layer 3 architecture.concrete has no thermal conductivity"). */
+  readonly missingThermal: readonly string[];
   readonly exteriorMaterialId?: string;
   readonly interiorMaterialId?: string;
   readonly layers: readonly MaterialLayer[];
@@ -942,7 +952,13 @@ const REALISTIC_VIEW_OPTIONS = knownOptionKeys<RealisticViewSpec>({
   discipline: true,
 });
 
+const WALK_PROFILE_OPTIONS = knownOptionKeys<NonNullable<WalkthroughPresetSpec["walkProfile"]>>({
+  bands: true,
+  maxStep: true,
+});
+
 const WALKTHROUGH_PRESET_OPTIONS = knownOptionKeys<WalkthroughPresetSpec>({
+  walkProfile: true,
   id: true,
   roomId: true,
   roomName: true,
@@ -1491,8 +1507,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       id: set.id,
       name: set.name ?? set.id,
       totalThicknessMm: Math.round(layerSetThicknessMm(set) * 100) / 100,
-      rImperial: Math.round(thermal.rImperial * 100) / 100,
-      uValueImperial: Math.round(thermal.uValueImperial * 1000) / 1000,
+      rImperial: thermal.rImperial === null ? null : Math.round(thermal.rImperial * 100) / 100,
+      uValueImperial: thermal.uValueImperial === null ? null : Math.round(thermal.uValueImperial * 1000) / 1000,
+      thermalComplete: thermal.complete,
+      missingThermal: thermal.missingLayers.map(assemblyMissingLayerWords),
       ...(outer ? { exteriorMaterialId: outer } : {}),
       ...(inner ? { interiorMaterialId: inner } : {}),
       layers: set.layers,
@@ -1764,6 +1782,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   }
 
   function realisticView(spec: RealisticViewSpec): string {
+    return savePerspective(spec);
+  }
+
+  function savePerspective(spec: RealisticViewSpec, walkProfile?: WalkProfile): string {
     assertKnownOptions(spec, REALISTIC_VIEW_OPTIONS, "rendering.realisticView");
     const cleanName = typeof spec.name === "string" ? spec.name.trim() : "";
     if (!cleanName) {
@@ -1810,6 +1832,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       type: "set_3d_view_camera",
       viewId,
       camera,
+      ...(walkProfile ? { walkProfile } : {}),
       projection: "perspective",
     });
 
@@ -1859,7 +1882,17 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const targetYMm = plan.center.y + Math.sin(rad) * plan.lookDistMm;
     const viewName = spec.name?.trim() || `Walkthrough - ${plan.label}`;
 
-    return realisticView({
+    const body = spec.walkProfile;
+    if (body !== undefined && (!body || !Array.isArray(body.bands) || body.bands.length > 16)) {
+      throw new ScriptRunError("rendering.walkthroughPreset: provide 1 to 16 walkProfile bands.");
+    }
+    if (body) assertKnownOptions(body, WALK_PROFILE_OPTIONS, "rendering.walkthroughPreset walkProfile");
+    const profile = body && {
+      eyeHeightMm,
+      bandsMm: body.bands.map(h => mm(h, "rendering.walkthroughPreset probe")),
+      maxStepMm: mm(body.maxStep, "rendering.walkthroughPreset maxStep"),
+    };
+    return savePerspective({
       ...(spec.id !== undefined ? { id: spec.id } : {}),
       name: viewName,
       eye: [measure("length", plan.center.x, "mm"), measure("length", plan.center.y, "mm"), measure("length", eyeZMm, "mm")],
@@ -1872,7 +1905,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(spec.atmosphere !== undefined ? { atmosphere: spec.atmosphere } : {}),
       ...(plan.levelName !== undefined ? { level: plan.levelName } : {}),
       ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
-    });
+    }, profile);
   }
 
   function exportGlbSummary(opts: ExportGlbSummaryOptions & { readonly includeBase64: false }): GlbExportSummaryWithoutBase64;
