@@ -60,6 +60,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Transformer secondary grounding on a live one-line": { stage: "document", packs: ["electrical"] },
   "One-line diagram": { stage: "document", packs: ["electrical"] },
   "Size ducts from airflow": { stage: "check", packs: ["mechanical"] },
+  "Winter heating duty": { stage: "check", packs: ["mechanical"] },
   "Clash check": { stage: "check" },
   "Levels from a linked model": { stage: "setup" },
   "Catalogues": { stage: "setup" },
@@ -80,6 +81,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
   "Precast concrete framing and its concrete volume": { stage: "model", packs: ["struct"] },
   "Beam concrete volume": { stage: "document", packs: ["struct"] },
+  "Line-of-sight study": { stage: "check" },
 } satisfies Record<AuthoredRecipeName, RecipePlanning>;
 
 /** Typechecking requires an entry for every title. The catalogue test also checks uniqueness. */
