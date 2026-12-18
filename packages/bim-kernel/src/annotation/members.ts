@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { activeCategoryRegistry } from "../categories/registry";
 import type { BimElement } from "../types";
 
@@ -34,4 +35,3 @@ export function memberCategoryOf(el: BimElement): MemberTagCategory | null {
       return null;
   }
 }
-
