@@ -45,6 +45,86 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   (`CALC_SHEET_POINT`) that reads the span from a beam subject and, unless
   given, the live load from the gravity load path. Needs licensed review.
 
+## Steel shapes catalogue
+
+Typed section properties for every shape family of the AISC Shapes Database
+(v16.0, which its readme states is consistent with the AISC Steel Construction
+Manual, 16th Edition, 1st printing): `W`, `M`, `S`, `HP`, `C`, `MC`, `L`,
+`2L`, `WT`, `MT`, `ST`, `HSS` (rectangular, square and round) and `PIPE`,
+2299 shapes in all. It lives in `src/steel-catalogue/` and holds section
+properties only: yield and tensile strength, modulus of elasticity and code
+criteria are other records, and nothing here assigns one from a designation.
+
+**Support by family** (catalogue means the property record and lookup; the
+other columns are what already existed and were not changed):
+
+| Family | Catalogue | Modeled geometry | IFC profile | Strength check |
+| --- | --- | --- | --- | --- |
+| W | yes | the eight bundled rows only (`sectionById`) | as before | none yet |
+| M, S, HP, C, MC, L, 2L, WT, MT, ST, HSS, PIPE | yes | none | none | none |
+
+A catalogue shape does not resolve through `sectionById` or
+`memberSectionById`, so no model, drawing, schedule, load path or IFC result
+changes because the catalogue exists. Drawing a new family is its own change.
+
+**Getting the catalogue.** The package ships the schema, the importer and the
+lookup; the shape data is imported on your computer from the AISC workbook:
+
+```bash
+node --import tsx tools/steel-shapes/import-aisc-shapes.ts path/to/Aisc-shapes-database-v16.0.xlsx \
+  --report .steel-catalogue/summary.json
+```
+
+The import checks the header against the property glossary, refuses (and
+writes nothing) on any blank cell, unknown family, missing or unexpected
+property for a family, duplicate designation, or customary/metric cell that is
+a dash in one block and a number in the other, and prints a summary: row
+reconciliation, unique designations, the HSS forms, double-angle
+configurations, how many metric cells agree with the converted customary cells
+to the printed precision, and tabulated identities (`Ix = A·rx²`,
+`ho = d − tf`, `rts²`). It writes `.steel-catalogue/aisc-shapes.json`
+(git-ignored). Pass `--attest "<note>"` only after someone has checked the
+values against the printed tables; an import is otherwise `unverified`.
+
+**Using it.**
+
+```ts
+import { loadSteelCatalogue } from "@permitzip/bim-pack-structural";
+
+const catalogue = loadSteelCatalogue(JSON.parse(readFileSync(".steel-catalogue/aisc-shapes.json", "utf8")));
+const req = catalogue.require("W16X26", ["d", "tf", "Zx", "Cw"], { verified: true });
+if (!req.ok) return incomplete(req.message); // names each property and why: unknown, not_applicable, not_tabulated, unverified
+const { Zx } = req.values; // { quantity (typed), raw ("38.4" as the source writes it), unit: "in3", verified, source }
+```
+
+- A **designation** is found by the manual label (`HSS10X8X1/4`), the EDI name
+  (`HSS10X8X.250`) or either metric name, ignoring case, spacing and `×`. A
+  manual label always finds its own shape. Any other name two shapes answer to
+  (the source has two pipe names that do) is refused with both candidates.
+- **One shape, two unit blocks.** The source's metric columns describe the same
+  shape; they are kept as text beside the customary value and compared, never
+  imported as a second shape. Values are stored as the source writes them
+  (three significant digits) and typed through `@permitzip/bim-units`; the
+  warping constant has its own kind, `warping_constant` (`mm6`, `cm6`, `in6`).
+- **Not applicable is not zero.** The source's dash means a property does not
+  apply to the shape; it is not stored, and asking for it refuses by name. Only
+  the properties a family uses are required (`STEEL_FAMILY_SPECS`; an HSS adds
+  `HSS_FORM_SPECS` for its form).
+- **Double angles** keep their back-to-back spacing and orientation
+  (`parseDoubleAngle`): equal legs, long legs back to back (`LLBB`), short legs
+  back to back (`SLBB`), each spacing a shape of its own.
+- **Validation status.** Imported values are unverified until attested. The
+  importer's cross-checks are consistency checks between two blocks of one
+  source, not a comparison with the printed Manual. Known source differences
+  are listed in the import summary rather than corrected.
+- `T_F` is the source's special-note flag, kept as given (`specialNote`): for
+  `W` and `WT` it marks a flange thicker than 2 in., for `M` and `MT` a sloped
+  flange. It is `null` for families that do not carry it.
+
+A strength check asks for the properties it needs through `require`, turns a
+refusal into an incomplete result (never a pass), and brings its own material
+and criteria records.
+
 ## Limits
 
 - One service-level load case. No load factors or combinations (scenarios,

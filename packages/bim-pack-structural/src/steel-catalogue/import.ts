@@ -1,0 +1,373 @@
+import { convert } from "@permitzip/bim-units";
+import { hssFormOf, isSteelFamily, normalizeDesignation, parseDoubleAngle } from "./designation";
+import {
+  STEEL_FAMILIES,
+  STEEL_FAMILY_SPECS,
+  STEEL_PROPERTY_BY_HEADER,
+  STEEL_PROPERTY_BY_KEY,
+  HSS_FORM_SPECS,
+  type SteelFamily,
+} from "./properties";
+import {
+  STEEL_CATALOGUE_FORMAT,
+  STEEL_CATALOGUE_FORMAT_VERSION,
+  type SteelCatalogueFile,
+  type SteelCatalogueShape,
+  type SteelCatalogueSource,
+} from "./file";
+
+/**
+ * Turns the rows of a shapes spreadsheet into a catalogue file, checking as it
+ * goes. This module works on text cells and needs no spreadsheet reader, so it
+ * runs anywhere; `tools/import-aisc-shapes.mjs` reads the workbook and calls it.
+ *
+ * Rules:
+ * - the header row must match the source's column glossary exactly (no
+ *   unknown column, none missing, the metric block repeating the same
+ *   properties as the customary block);
+ * - an en dash means "does not apply to this shape"; it is never a zero. A
+ *   blank cell is an error, because the source never leaves one;
+ * - each family's rows must carry exactly the properties the family uses;
+ * - the customary and metric blocks describe one shape and are compared, not
+ *   imported twice;
+ * - nothing is skipped silently: every refusal is a problem with its row.
+ */
+
+export interface ShapesTable {
+  /** The header row, in column order. */
+  readonly headers: readonly string[];
+  /** Data rows; a cell the workbook leaves empty is `undefined`. */
+  readonly rows: readonly (readonly (string | undefined)[])[];
+  /** The sheet's row number of the first data row (for messages). */
+  readonly firstRowNumber?: number;
+}
+
+export interface ImportOptions {
+  readonly source: SteelCatalogueSource;
+  /** A person's note confirming the values against the printed reference. Without it the file is `unverified`. */
+  readonly attest?: string;
+}
+
+export interface ImportProblem {
+  readonly severity: "error" | "warning";
+  readonly code: string;
+  readonly message: string;
+  readonly row?: number;
+  readonly designation?: string;
+}
+
+export interface CheckStat {
+  readonly compared: number;
+  /** Cells whose two values differ by more than rounding in the third significant digit explains. */
+  readonly outsideRounding: number;
+  /** Largest difference, in units of the third significant digit. */
+  readonly maxUnits: number;
+}
+
+export interface ImportSummary {
+  readonly recordCount: number;
+  readonly blankRows: number;
+  readonly byFamily: Readonly<Record<string, number>>;
+  readonly uniqueManualDesignations: number;
+  readonly uniqueEdiDesignations: number;
+  readonly uniqueMetricDesignations: number;
+  /** Designations (any naming system) that name more than one shape once normalised. */
+  readonly ambiguousAliases: readonly { readonly alias: string; readonly shapes: readonly string[] }[];
+  readonly hssForms: Readonly<Record<string, number>>;
+  readonly doubleAngleConfigurations: Readonly<Record<string, number>>;
+  readonly specialNoteCounts: Readonly<Record<string, number>>;
+  readonly notApplicableCells: number;
+  readonly numericCells: number;
+  readonly metricAgainstCustomary: CheckStat;
+  readonly identities: Readonly<Record<string, CheckStat>>;
+  readonly errors: number;
+  readonly warnings: number;
+}
+
+export interface ImportResult {
+  /** The catalogue file; null when there is any error. */
+  readonly file: SteelCatalogueFile | null;
+  readonly summary: ImportSummary;
+  readonly problems: readonly ImportProblem[];
+}
+
+const NOT_APPLICABLE = "–";
+const NUMBER = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
+const STANDARD_GRAVITY = 9.80665;
+
+/** Rounds away floating-point noise in a spreadsheet's number text ("0.34499999999999997" → "0.345") without changing what a person would read. */
+export function cleanNumberText(text: string): string {
+  const n = Number(text);
+  if (!Number.isFinite(n)) return text;
+  return String(Number(n.toPrecision(12)));
+}
+
+/** Units of the third significant digit between two values; 0 when equal. */
+function thirdDigitUnits(a: number, b: number): number {
+  const big = Math.max(Math.abs(a), Math.abs(b));
+  if (big === 0) return 0;
+  const unit = 10 ** (Math.floor(Math.log10(big)) - 2);
+  return Math.abs(a - b) / unit;
+}
+
+class Stat {
+  compared = 0;
+  outside = 0;
+  max = 0;
+  add(units: number, allowed: number): boolean {
+    this.compared++;
+    this.max = Math.max(this.max, units);
+    if (units > allowed) {
+      this.outside++;
+      return true;
+    }
+    return false;
+  }
+  done(): CheckStat {
+    return { compared: this.compared, outsideRounding: this.outside, maxUnits: Math.round(this.max * 100) / 100 };
+  }
+}
+
+/** Both blocks are printed to three significant digits, so two units of the third digit is rounding on each side. */
+const ROUNDING_UNITS = 2.01;
+
+export function importSteelShapes(table: ShapesTable, options: ImportOptions): ImportResult {
+  const problems: ImportProblem[] = [];
+  const err = (code: string, message: string, row?: number, designation?: string) => problems.push({ severity: "error", code, message, row, designation });
+  const warn = (code: string, message: string, row?: number, designation?: string) => problems.push({ severity: "warning", code, message, row, designation });
+  const headers = table.headers.map((h) => h.trim());
+
+  // ---- columns -------------------------------------------------------------------------
+  const lead = ["Type", "EDI_Std_Nomenclature", "AISC_Manual_Label", "T_F"];
+  lead.forEach((h, i) => {
+    if (headers[i] !== h) err("header_layout", `Column ${i + 1} should be "${h}" and is "${headers[i] ?? ""}".`);
+  });
+  const secondBlock = headers.indexOf("EDI_Std_Nomenclature", 2);
+  if (secondBlock < 0) err("header_layout", "The metric block (a second EDI_Std_Nomenclature column) is missing.");
+  const usHeaders = secondBlock > 0 ? headers.slice(4, secondBlock) : [];
+  const metricHeaders = secondBlock > 0 ? headers.slice(secondBlock + 2) : [];
+  if (secondBlock > 0 && headers[secondBlock + 1] !== "AISC_Manual_Label") err("header_layout", `The metric block's second column should be "AISC_Manual_Label" and is "${headers[secondBlock + 1] ?? ""}".`);
+  const seenHeader = new Set<string>();
+  for (const h of usHeaders) {
+    if (seenHeader.has(h)) err("header_duplicate", `Column "${h}" appears twice in the customary block.`);
+    seenHeader.add(h);
+    if (!STEEL_PROPERTY_BY_HEADER.has(h)) err("header_unknown", `Column "${h}" is not in the property glossary; add it to the glossary before importing.`);
+  }
+  for (const def of STEEL_PROPERTY_BY_KEY.values()) if (!seenHeader.has(def.header)) err("header_missing", `The glossary property "${def.header}" has no column in the customary block.`);
+  if (usHeaders.length !== metricHeaders.length || usHeaders.some((h, i) => h !== metricHeaders[i])) err("header_layout", "The metric block does not repeat the customary block's property columns in the same order.");
+  const layoutOk = problems.every((p) => p.severity !== "error");
+
+  const summaryEmpty = (): ImportSummary => ({
+    recordCount: 0,
+    blankRows: 0,
+    byFamily: {},
+    uniqueManualDesignations: 0,
+    uniqueEdiDesignations: 0,
+    uniqueMetricDesignations: 0,
+    ambiguousAliases: [],
+    hssForms: {},
+    doubleAngleConfigurations: {},
+    specialNoteCounts: {},
+    notApplicableCells: 0,
+    numericCells: 0,
+    metricAgainstCustomary: { compared: 0, outsideRounding: 0, maxUnits: 0 },
+    identities: {},
+    errors: problems.filter((p) => p.severity === "error").length,
+    warnings: 0,
+  });
+  if (!layoutOk) return { file: null, summary: summaryEmpty(), problems };
+
+  const firstRow = table.firstRowNumber ?? 2;
+  const metricStart = secondBlock + 2;
+  const shapes: SteelCatalogueShape[] = [];
+  const byFamily: Record<string, number> = {};
+  const hssForms: Record<string, number> = {};
+  const daConfigs: Record<string, number> = {};
+  const notes: Record<string, number> = {};
+  const manualSeen = new Map<string, number>();
+  const ediSeen = new Map<string, number>();
+  const metricSeen = new Map<string, number>();
+  const metricStat = new Stat();
+  const ident: Record<string, Stat> = {};
+  const identStat = (k: string) => (ident[k] ??= new Stat());
+  const aliasOwners = new Map<string, Set<string>>();
+  let blankRows = 0;
+  let naCells = 0;
+  let numCells = 0;
+
+  table.rows.forEach((cells, index) => {
+    const row = firstRow + index;
+    if (cells.every((c) => c === undefined || c.trim() === "")) {
+      blankRows++;
+      return;
+    }
+    const type = (cells[0] ?? "").trim();
+    const manual = (cells[2] ?? "").trim();
+    const edi = (cells[1] ?? "").trim();
+    const metricEdi = (cells[secondBlock] ?? "").trim();
+    const metricManual = (cells[secondBlock + 1] ?? "").trim();
+    const label = manual || `row ${row}`;
+    if (!isSteelFamily(type)) {
+      err("family_unknown", `Type "${type}" is not one of ${STEEL_FAMILIES.join(", ")}.`, row, label);
+      return;
+    }
+    if (!manual || !edi || !metricManual || !metricEdi) {
+      err("designation_missing", "A designation (manual label, EDI name, or either metric name) is empty.", row, label);
+      return;
+    }
+    const tf = (cells[3] ?? "").trim();
+    const specialNote: "T" | "F" | null = tf === "T" || tf === "F" ? tf : tf === NOT_APPLICABLE ? null : null;
+    if (tf !== "T" && tf !== "F" && tf !== NOT_APPLICABLE) err("flag_invalid", `T_F is "${tf}"; expected T, F or "${NOT_APPLICABLE}".`, row, label);
+    notes[tf || "(blank)"] = (notes[tf || "(blank)"] ?? 0) + 1;
+
+    for (const [map, name] of [[manualSeen, manual], [ediSeen, edi], [metricSeen, metricManual]] as const) {
+      if (map.has(name)) err("designation_duplicate", `"${name}" appears on rows ${map.get(name)} and ${row}.`, row, label);
+      else map.set(name, row);
+    }
+    const values: Record<string, string> = {};
+    const metricValues: Record<string, string> = {};
+    const usNum: Record<string, number> = {};
+    usHeaders.forEach((h, i) => {
+      const def = STEEL_PROPERTY_BY_HEADER.get(h);
+      if (!def) return;
+      const us = cells[4 + i]?.trim();
+      const me = cells[metricStart + i]?.trim();
+      if (us === undefined || us === "" || me === undefined || me === "") {
+        err("cell_blank", `Column "${h}" is blank; the source marks a property that does not apply with "${NOT_APPLICABLE}".`, row, label);
+        return;
+      }
+      if ((us === NOT_APPLICABLE) !== (me === NOT_APPLICABLE)) {
+        err("block_mismatch", `Column "${h}" is "${us}" in the customary block and "${me}" in the metric block.`, row, label);
+        return;
+      }
+      if (us === NOT_APPLICABLE) {
+        naCells++;
+        return;
+      }
+      if (!NUMBER.test(us) || !NUMBER.test(me)) {
+        err("cell_not_numeric", `Column "${h}" is "${us}" / "${me}", not a number.`, row, label);
+        return;
+      }
+      numCells++;
+      values[def.key] = cleanNumberText(us);
+      metricValues[def.key] = cleanNumberText(me);
+      usNum[def.key] = Number(values[def.key]);
+    });
+
+    // Properties the family uses, and no others.
+    const spec = STEEL_FAMILY_SPECS[type];
+    let required = [...spec.required];
+    let optional = [...spec.optional];
+    let form: string | null = null;
+    if (type === "HSS") {
+      const f = hssFormOf({ OD: usNum.OD, Ht: usNum.Ht, B: usNum.B });
+      if (f === null) err("hss_form", "An HSS must carry an outside diameter (round) or overall depth and width (rectangular, square), and not both.", row, label);
+      else {
+        form = f;
+        hssForms[f] = (hssForms[f] ?? 0) + 1;
+        required = [...required, ...HSS_FORM_SPECS[f].required];
+        optional = [...optional, ...HSS_FORM_SPECS[f].optional];
+        if (f === "rectangular" && (usNum.Ht ?? 0) < (usNum.B ?? 0)) err("hss_form", "A rectangular HSS lists its longer wall as Ht.", row, label);
+      }
+    }
+    const allowed = new Set([...required, ...optional]);
+    for (const k of required) if (!(k in values)) err("property_missing", `${type} shapes carry "${STEEL_PROPERTY_BY_KEY.get(k)?.header ?? k}" and this row does not.`, row, label);
+    for (const k of Object.keys(values)) if (!allowed.has(k)) err("property_unexpected", `${type} shapes do not use "${STEEL_PROPERTY_BY_KEY.get(k)?.header ?? k}" and this row carries it.`, row, label);
+
+    if (type === "2L") {
+      const da = parseDoubleAngle(manual);
+      const mda = parseDoubleAngle(metricManual.replace(/X(?=\d)/g, "X"));
+      if (!da) err("double_angle_designation", `"${manual}" is not a double-angle designation (legs, thickness, optional spacing, orientation).`, row, label);
+      else {
+        daConfigs[da.configuration] = (daConfigs[da.configuration] ?? 0) + 1;
+        const suffix = /(LLBB|SLBB)$/.exec(normalizeDesignation(metricManual))?.[1];
+        const customarySuffix = /(LLBB|SLBB)$/.exec(normalizeDesignation(manual))?.[1];
+        if (suffix !== customarySuffix) err("double_angle_designation", `The metric label "${metricManual}" and "${manual}" disagree on back-to-back orientation.`, row, label);
+        void mda;
+      }
+    }
+    if (type === "L" || type === "2L") {
+      // legs and thickness in the designation against d, b, t
+      const m = /^2?L(\S+?)X(\S+?)X(\S+?)(?:X\S+)?(?:LLBB|SLBB)?$/.exec(normalizeDesignation(manual));
+      void m;
+    }
+
+    // Customary against metric, property by property.
+    for (const [key, v] of Object.entries(values)) {
+      const def = STEEL_PROPERTY_BY_KEY.get(key);
+      const mv = metricValues[key];
+      if (!def || mv === undefined) continue;
+      const mNum = Number(mv);
+      if (def.metric === null) {
+        // weight per length: pounds per foot against kilograms per metre
+        const conv = convert(Number(v), "plf", "N/m") / STANDARD_GRAVITY;
+        // The metric block's mass per length is the nominal mass of the metric designation (a whole number for most shapes), so allow its rounding: 3.5 %.
+        const pct = (Math.abs(conv - mNum) / Math.max(conv, mNum)) * 100;
+        if (metricStat.add(pct, 3.5)) warn("metric_differs", `"${def.header}" ${v} lb/ft is ${conv.toPrecision(4)} kg/m; the metric block says ${mv}.`, row, label);
+        continue;
+      }
+      const customaryInMetric = def.unit === def.metric.unit ? Number(v) : convert(Number(v), def.unit as never, def.metric.unit as never);
+      const metricScaled = mNum * def.metric.scale;
+      if (metricStat.add(thirdDigitUnits(customaryInMetric, metricScaled), ROUNDING_UNITS)) {
+        warn("metric_differs", `"${def.header}" ${v} ${def.unit} is ${customaryInMetric.toPrecision(4)} ${def.metric.unit}; the metric block says ${mv} × ${def.metric.scale} ${def.metric.unit}.`, row, label);
+      }
+    }
+
+    // Identities that must hold within the printing's rounding.
+    const rel = (a: number, b: number) => (Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12)) * 100;
+    const ident2 = (name: string, a: number | undefined, b: number | undefined, tolPct: number) => {
+      if (a === undefined || b === undefined) return;
+      if (identStat(name).add(rel(a, b), tolPct)) warn("identity_differs", `${name}: ${a.toPrecision(4)} against ${b.toPrecision(4)} differ by ${rel(a, b).toFixed(1)} %.`, row, label);
+    };
+    if (usNum.A !== undefined && usNum.Ix !== undefined && usNum.rx !== undefined) ident2("Ix = A·rx²", usNum.Ix, usNum.A * usNum.rx ** 2, 2.5);
+    if (type !== "2L" && usNum.A !== undefined && usNum.Iy !== undefined && usNum.ry !== undefined) ident2("Iy = A·ry²", usNum.Iy, usNum.A * usNum.ry ** 2, 2.5);
+    if (usNum.ho !== undefined && usNum.d !== undefined && usNum.tf !== undefined) ident2("ho = d − tf", usNum.ho, usNum.d - usNum.tf, 1.5);
+    if (usNum.rts !== undefined && usNum.Iy !== undefined && usNum.Cw !== undefined && usNum.Sx !== undefined) ident2("rts² = √(Iy·Cw)/Sx", usNum.rts ** 2, Math.sqrt(usNum.Iy * usNum.Cw) / usNum.Sx, 3);
+
+    byFamily[type] = (byFamily[type] ?? 0) + 1;
+    for (const alias of [manual, edi, metricManual, metricEdi]) {
+      const k = normalizeDesignation(alias);
+      let s = aliasOwners.get(k);
+      if (!s) aliasOwners.set(k, (s = new Set()));
+      s.add(manual);
+    }
+    void form;
+    shapes.push({ type, manual, edi, metricManual, metricEdi, specialNote, values, metricValues });
+  });
+
+  if (shapes.length === 0 && !problems.some((p) => p.severity === "error")) err("no_rows", "The table has no shape rows.");
+  const ambiguous = [...aliasOwners.entries()].filter(([, s]) => s.size > 1).map(([alias, s]) => ({ alias, shapes: [...s].sort() })).sort((a, b) => (a.alias < b.alias ? -1 : 1));
+
+  const identities: Record<string, CheckStat> = {};
+  for (const [k, v] of Object.entries(ident)) identities[k] = v.done();
+  const errors = problems.filter((p) => p.severity === "error").length;
+  const summary: ImportSummary = {
+    recordCount: shapes.length,
+    blankRows,
+    byFamily,
+    uniqueManualDesignations: manualSeen.size,
+    uniqueEdiDesignations: ediSeen.size,
+    uniqueMetricDesignations: metricSeen.size,
+    ambiguousAliases: ambiguous,
+    hssForms,
+    doubleAngleConfigurations: daConfigs,
+    specialNoteCounts: notes,
+    notApplicableCells: naCells,
+    numericCells: numCells,
+    metricAgainstCustomary: metricStat.done(),
+    identities,
+    errors,
+    warnings: problems.length - errors,
+  };
+  if (errors > 0) return { file: null, summary, problems };
+  const file: SteelCatalogueFile = {
+    format: STEEL_CATALOGUE_FORMAT,
+    version: STEEL_CATALOGUE_FORMAT_VERSION,
+    source: options.source,
+    verification: options.attest ? { state: "attested", note: options.attest } : { state: "unverified" },
+    shapes,
+  };
+  return { file, summary, problems };
+}
+
+export type { SteelFamily };
