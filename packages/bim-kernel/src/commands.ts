@@ -138,6 +138,7 @@ const editStepOptions = strictCommands([
 ]);
 
 export const MAX_EDIT_BATCH_STEPS = 500;
+export { MAX_ELEMENT_IDS_PER_EDIT } from "./elements/commands";
 
 /** A pack command as the dispatcher carries it: its `type` and the fields its own schema checked. */
 export interface PackCommand {
