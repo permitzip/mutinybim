@@ -11,6 +11,9 @@
  */
 import { asElementId, withUpgradePolicy, type BimElement, type ModelState, type PartTypeDefinition, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
+import { measure } from "@permitzip/bim-units";
+import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
+import { reviewIndirectWaste } from "../src/drainage/discharge-review";
 import { drainageRules } from "../src/lint/drainage";
 import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
 
@@ -84,5 +87,59 @@ describe("indirect waste air gap (IPC 802.2)", () => {
   it("the ice machine's own discharge is where the line starts, not a missing air gap; and the rule is in the engine's list", () => {
     expect(findings(withLine(kitchen(), undefined)).some((f) => f.elementIds.includes("im-1"))).toBe(false);
     expect(activeLintRules().map((r) => r.id)).toContain("indirect-waste-no-air-gap");
+  });
+});
+
+describe("selected discharge projection", () => {
+  const mm = (n: number) => measure("length", n, "mm");
+  const spec = { segment: "iw-s1", end: "end", receptor: "fs-1",
+    opening: { width: mm(500), depth: mm(200), rimOffset: mm(600) },
+    minimumGap: mm(75), maximumGap: mm(150) };
+  const review = (model: ModelState, patch: object = {}) => reviewIndirectWaste(model, { ...spec, ...patch }, WHOLE_MODEL_READ_SCOPE);
+  // A 1 in PVC pipe drops to 700 mm above Level 1. The floor sink rim is
+  // 600 mm above its insertion point. Move the pipe independently of the sink.
+  function drop(x = 0, z = 700, turn = 0, floor = "lvl-1"): ModelState {
+    const m = withLine(kitchen(), undefined);
+    const line = m.elements["iw-s1"], fs = m.elements["fs-1"];
+    if (line?.kind !== "run_segment" || fs?.kind !== "part") throw new Error("Missing kitchen fixture");
+    const at = { x: 6 * FT + x, y: 0 };
+    return { ...m, elements: { ...m.elements,
+      [line.id]: { ...line, links: {}, start: { ...at, z: 1200 }, end: { ...at, z } },
+      [fs.id]: { ...fs, rotationDeg: turn, levelId: asElementId(floor) },
+    } };
+  }
+
+  it("separates an offset outlet from a missing selection and never suppresses a solid joint", () => {
+    const m = drop(300);
+    expect(findings(m)).toEqual([]);
+    expect(review(m)).toMatchObject({ status: "review", reasons: ["outside_opening"], offsetX: { kind: "length", value: expect.closeTo(0.3, 9) } });
+    expect(review(m, { receptor: "missing" })).toMatchObject({ status: "unverified" });
+    expect(review(m, { receptor: undefined })).toMatchObject({ status: "unverified" });
+    expect(review(m, { opening: undefined })).toMatchObject({ status: "unverified" });
+    const joined = withLine(kitchen(), { elementId: asElementId("fs-1"), port: "iw" });
+    expect(review(joined)).toMatchObject({ refused: expect.stringContaining("open end") });
+    expect(findings(joined)).toHaveLength(1);
+  });
+
+  it("uses the outer edge, local axes, relative rim and absolute elevations", () => {
+    expect(review(drop(90))).toMatchObject({ status: "measured", gap: mm(100), reasons: [] });
+    // Local depth now runs along world X. Centre is inside by 10 mm but OD extends beyond.
+    expect(review(drop(90, 700, 90))).toMatchObject({ status: "review", reasons: ["outside_opening"] });
+    expect(review(drop(0, 700, 0, "lvl-b"))).toMatchObject({ reasons: ["above_maximum"] });
+    expect(review(drop(0, 600))).toMatchObject({ reasons: ["at_or_below_rim", "below_minimum"] });
+    expect(review(drop(0, 675))).toMatchObject({ status: "measured" });
+    expect(review(drop(0, 750))).toMatchObject({ status: "measured" });
+    expect(review(drop(0, 751))).toMatchObject({ reasons: ["above_maximum"] });
+    expect(review(withLine(kitchen(), undefined))).toMatchObject({ reasons: expect.arrayContaining(["verify_direction"]) });
+  });
+
+  it("refuses incomplete open-end evidence and ambiguous dimensions", () => {
+    const m = drop();
+    expect(reviewIndirectWaste(m, spec, { holdsAll: () => false })).toMatchObject({ refused: expect.stringContaining("load_point") });
+    expect(review(m, { minimumGap: 2 })).toHaveProperty("refused");
+    expect(review(m, { maximumGap: mm(5) })).toHaveProperty("refused");
+    expect(review(m, { minimumGap: measure("area", 2, "m2") })).toHaveProperty("refused");
+    expect(review(m, { opening: { ...spec.opening, width: mm(0) } })).toHaveProperty("refused");
+    expect(review(m, { segment: "fs-1" })).toHaveProperty("refused");
   });
 });

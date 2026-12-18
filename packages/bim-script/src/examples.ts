@@ -733,6 +733,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "domestic water", "dhwr", "recirculation", "rpz", "backflow", "pressure loss", "flow test", "water heater", "insulation", "riser"],
   },
   {
+    name: "indirect-waste-review",
+    title: "Indirect waste outlet over a floor sink",
+    builds: "Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.",
+    topics: ["plumbing", "indirect waste", "air gap", "receptor", "floor sink", "discharge"],
+  },
+  {
     name: "commercial-kitchen-dwv-grease",
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",

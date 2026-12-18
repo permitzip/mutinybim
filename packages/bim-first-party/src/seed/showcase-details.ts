@@ -17,6 +17,9 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 
+import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
+import { measure, measureIn } from "@permitzip/bim-units";
+
 const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({
   x: Math.round(xIn * IN * 1000) / 1000,
@@ -576,8 +579,15 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
   // Bottom relief valve + air-gap funnel piped to floor drain
   rpz.rect(-1, 28, 6, 5, "medium");
   rpz.chain([pt(-1, 26), pt(5, 26), pt(3, 22), pt(1, 22), pt(-1, 26)], "medium");
-  rpz.line(pt(2, 22), pt(2, 2), "medium");
-  rpz.rect(-1, -1.5, 6, 1.5, "wide"); // floor drain grate
+  const outlet = pt(2, 2), rim = pt(2, 0), grate = pt(6, 1.5);
+  rpz.line(pt(2, 22), outlet, "medium");
+  rpz.rect((rim.x - grate.x / 2) / IN, (rim.y - grate.y) / IN, grate.x / IN, grate.y / IN, "wide");
+  // The drafted line is a centreline. Only the vertical gap is dimensioned.
+  const section = dischargeProjection({
+    offset: measure("length", outlet.x - rim.x, "mm"), span: measure("length", grate.x, "mm"),
+    outletRadius: measure("length", 0, "mm"), outletBottom: measure("length", outlet.y, "mm"), rim: measure("length", rim.y, "mm"),
+  });
+  const projectedGap = measureIn(section.gap, "in");
 
   // CAD dimensions
   rpz.dimension(pt(-18, 0), pt(-18, 36), -0.9, " AFF (12\"-60\")");
@@ -590,7 +600,7 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
   ]);
   rpz.calloutStack("right", 32, 48, 3.0, [
     { text: "RPZ BACKFLOW PREVENTER (RPZ-1)\nASSE 1013 W/ 4 TEST COCKS\nMIN 24\" CLEAR TEST ACCESS (IPC 608)", to: pt(8, 41) },
-    { text: "FACTORY AIR-GAP FUNNEL &\nFULL-SIZE INDIRECT RELIEF DRAIN\nTO FLOOR DRAIN (NO DIRECT CONN.)", to: pt(4, 24) },
+    { text: `FACTORY AIR-GAP FUNNEL &\nFULL-SIZE INDIRECT RELIEF DRAIN\n${projectedGap}" ABOVE GRATE • VERIFY GAP`, to: pt(4, 24) },
     { text: "PIPE SUPPORT STAND TO FLOOR\nANCHOR WITH STAINLESS STUDS", to: pt(22, 20) },
   ]);
 

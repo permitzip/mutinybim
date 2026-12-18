@@ -5029,6 +5029,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   // Append CAD-standard Mechanical & Plumbing Drafting Details sheets (M-501 & P-501 + live P-001 Plumbing Legend)
+  // P-501 details include the projected indirect discharge gap at RPZ-1.
   m = appendShowcaseDetails(m);
 
   // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
