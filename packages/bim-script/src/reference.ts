@@ -2504,6 +2504,7 @@ export interface Level extends BimElement { readonly kind: "level"; readonly nam
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; undo?: number | true }
 /** The library owns stored parameter shapes. Only quantity bounds also accept authoring measures. */
 type StoredScriptParameter = ${jsonSchemaToTs(jsonSchemaOf(scriptParameterSchema))};
+/** A declared parameter: a type (quantity, number, choice, boolean, text, part_type; text for words, never "string") and a label; choices are { value, label } objects. Values arrive as run(ctx, values): values.<name>; ctx has no params or parameters. */
 export type ParameterDecl =
   | (Omit<Extract<StoredScriptParameter, { type: "quantity" }>, "default" | "min" | "max"> & { default?: Measure | number; min?: Measure | number; max?: Measure | number })
   | Exclude<StoredScriptParameter, { type: "quantity" }>;
