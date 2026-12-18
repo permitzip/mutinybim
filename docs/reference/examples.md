@@ -1594,13 +1594,16 @@ Run it: `npm run example -- wc-closet-bend`, or paste it to an assistant connect
  * The system's default for a vertical drop turning level is a long sweep.
  * Two long sweeps need 1'-8 13/16" of that 16 in. leg, so the kernel refuses
  * the route, names the family whose take-out it used, and names a shorter
- * family that fits and its slot (`fittings.drain_turn_vh`).
+ * family that fits in the words a route takes (`fittings: { drain_turn_vh:
+ * { family: "dwv.quarter_bend_short_sweep" } }`).
  *
  * A closet bend under the outlet takes far less. `fittings: { drain_turn_vh:
  * { family: "dwv.closet_bend" } }` names it for the drop-to-level turn only.
  * The level-to-level turn keeps the long sweep, because a 3 in. short sweep
  * or 1/4 bend is not made for that turn. `pipe_elbow_90` would do the same:
  * on a drain it names one family for every 90° turn the family is made for.
+ * A family's id alone is shorthand for `{ family }` at its default
+ * parameters, as this script writes it.
  *
  * `routes.fittingSlots` lists the slots a run fills. A slot it doesn't fill
  * (`elbow_round` is a duct and conduit slot) is refused by name rather than
@@ -1647,7 +1650,8 @@ export default defineScript({
       from: routes.atConnector(wc.id, "waste"),
       points: [legStart, at(-150 + Math.round(5 * 304.8), -Math.round(16 * 25.4))],
       capEnd: true,
-      ...(closet_bend ? { fittings: { drain_turn_vh: { family: "dwv.closet_bend" } } } : {}),
+      // Shorthand for { drain_turn_vh: { family: "dwv.closet_bend" } }.
+      ...(closet_bend ? { fittings: { drain_turn_vh: "dwv.closet_bend" } } : {}),
     });
 
     const placed = ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith(run.prefix) && f.fittingType === "elbow").map((f) => ({ id: f.id, family: f.family, label: f.label }));
@@ -1660,7 +1664,7 @@ export default defineScript({
 
 ## Short duct leg on a smooth elbow
 
-Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings.elbow_round = { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
+Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
 
 Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/short-leg-elbows.ts`](../../packages/bim-script/examples/short-leg-elbows.ts).
 
@@ -1673,8 +1677,8 @@ Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant conne
  * Its system's round elbow is a 5-gore elbow at r/D 1.5: two of them need
  * 2'-6" of that leg, so the kernel refuses the route and names the gentlest
  * elbow that leaves room, with its slot and parameters: here
- * `fittings.elbow_round = { family: "duct.elbow.round_smooth", params: {
- * r_over_w: 1 } }`. A shorter leg steps down to r/D 0.75. Rectangular duct
+ * `fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: {
+ * r_over_w: 1 } } }`, the object a route takes. A shorter leg steps down to r/D 0.75. Rectangular duct
  * steps from the radius elbow at r/W 1 to 0.75, then to turning vanes.
  *
  * Every duct elbow's radius parameter is `r_over_w`; on round duct it is the
@@ -5447,11 +5451,15 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * A source that removes a level (or any host) the target's newer records
  * still use comes back as a conflict on the removed record, with the ids of
  * the records that use it in `dependentIds`; nothing lands, and `ours` keeps
- * it. A merge never leaves walls or slabs on a level that is gone.
+ * it. A merge never leaves walls or slabs on a level that is gone. Each
+ * conflict's words name the two branches, never Main, and say how to settle
+ * it: resolve, then preview the merge again.
  *
  * On Showcase (`npm run demo`), sheet G-708 walks through merging
  * "Plumbing (condensate interface)" into "Unified construction set", and
- * (step 7) "Levels rework (per building)" into it, which conflicts.
+ * (step 7) "Levels rework (per building)" into it, which conflicts, and
+ * (step 8) the unified set into the levels branch, whose conflict names the
+ * levels branch as the side that removed the mezzanine.
  *
  * Read-only start: npm run example -- branch-merge-into
  */
@@ -6079,6 +6087,84 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`Riser: ${floorDfu * floors.length} DFU, ${branchIn} in branches, ${stackIn} in stack, ${drainIn} in building drain at 1/4 in per ft${gpm ? `, ${Math.round(gpm)} gpm water demand` : ""}`);
+  },
+});
+```
+
+## Tags clear of a panel's working space; no framing sizes on MEP plans
+
+Models an electrical room under two W16x26 beams with a panel on its north wall (its NEC 110.26 working space drawn in front). documents.autoTag tags the panel on a 1/8" power plan with leaders always: the tag keeps off the working space's name and the plan's other words, moving off on its leader. A mechanical plan of the room draws the beams halftone without their sizes; the framing plan prints them. Puts the three plans on sheet E-901.
+
+Run it: `npm run example -- discipline-plan-labels`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/discipline-plan-labels.ts`](../../packages/bim-script/examples/discipline-plan-labels.ts).
+
+```ts
+/**
+ * Discipline plan labels: tags clear of a panel's working space, and no
+ * framing sizes on the power and mechanical plans.
+ *
+ * The script models a small electrical room framed by steel beams, puts a
+ * panel on its north wall (its NEC 110.26 working space is drawn dashed in
+ * front of it, with its name inside) and draws three plans of the room:
+ *
+ * - a power plan (electrical, 1/8" = 1'-0"). documents.autoTag tags the
+ *   panel with a leader. The tag keeps clear of the words the plan prints on
+ *   its own: the working space's name, equipment marks and the rest. When no
+ *   spot near the panel is clear, the tag moves further off on its leader;
+ * - a mechanical plan of the same room. The beams print halftone as the
+ *   building behind the work, without their sizes;
+ * - a framing plan (structure), which prints each beam's size.
+ *
+ * A discipline plan prints another discipline's members (beams, columns,
+ * walls, slabs, footings) without their automatic labels. To show them, list
+ * the discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`)
+ * or give the members a category override that sets their tone.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- discipline-plan-labels`.
+ */
+import { defineScript, units, building, equipment, documents } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(1600 + x), y: ft(1600 + y) });
+// Each plan shows the room and a margin around it.
+const crop = { from: at(-6, -4), to: at(20, 16) };
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Tag a panel clear of its working space and show framing sizes on the framing plan only." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+
+    // A 14 ft x 10 ft electrical room.
+    building.walls(ctx, { level, points: [at(0, 0), at(14, 0), at(14, 10), at(0, 10)], closed: true, thickness: units.in(6), height: ft(9) });
+    building.room(ctx, { level, number: "201", name: "Electrical", outline: [at(0, 0), at(14, 0), at(14, 10), at(0, 10)] });
+
+    // Steel framing over the room: two beams across it.
+    building.beam(ctx, { level, from: at(-1, 3), to: at(15, 3), section: "W16X26", mark: "B1" });
+    building.beam(ctx, { level, from: at(-1, 7), to: at(15, 7), section: "W16X26", mark: "B2" });
+
+    // The panel on the north wall: its working space is in front of it, inside the room.
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(4, 9.5), onWall: "nearest", height: units.in(48), mark: "LP-2" });
+
+    // Power plan: tag the panel. The tag keeps off the working space's name, on a leader.
+    const power = documents.planView(ctx, { level, name: "Level 2 - Power", scale: 96, discipline: "electrical", crop });
+    const tags = documents.autoTag(ctx, { view: power, categories: ["equipment"], leaders: "always", only: [panel.id] });
+
+    // Mechanical plan: the beams show as the building behind the work, without their sizes.
+    const mechanical = documents.planView(ctx, { level, name: "Level 2 - Mechanical", scale: 96, discipline: "mechanical", crop });
+    // Framing plan: the structural engineer's own plan prints every size.
+    const framing = documents.planView(ctx, { level, name: "Level 2 - Framing", scale: 96, discipline: "structure", crop });
+
+    const sheet = documents.sheet(ctx, { number: "E-901", name: "Electrical room plans" });
+    documents.place(ctx, sheet, power, { x: units.mm(150), y: units.mm(200) });
+    documents.place(ctx, sheet, mechanical, { x: units.mm(350), y: units.mm(200) });
+    documents.place(ctx, sheet, framing, { x: units.mm(550), y: units.mm(200) });
+
+    ctx.report("Tags", { tagged: tags.tagged, unplaced: tags.skipped.map((s) => s.elementId) });
+    ctx.label(`${tags.tagged} panel tag on the power plan, clear of its working space; beam sizes on the framing plan only`);
   },
 });
 ```
@@ -10320,6 +10406,110 @@ export default defineScript({
     building.setCeilingThickness(ctx, gypsum, units.mm(32));
     ctx.note({ publicNote: "Draw an acoustic tile ceiling 52 mm thick, and give a gypsum ceiling its own 32 mm thickness with its underside kept in place." });
     ctx.label("Ceilings at their own thickness");
+  },
+});
+```
+
+## Raise existing walls to the slab above
+
+Draws four partitions 10 in under Level 2 under an 8 in slab (a 2 in gap), picks them by their top, raises three to 8 in under Level 2 and runs one to the structure above with building.setWallTop, then stands that one on the topping slab below with building.setWallBase; each keeps its ends, door and material.
+
+Run it: `npm run example -- raise-walls-to-slab`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/raise-walls-to-slab.ts`](../../packages/bim-script/examples/raise-walls-to-slab.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Raise existing partition walls to the underside of the slab above.
+ *
+ * Four partitions were drawn with their tops 10 in under Level 2. The Level 2
+ * slab is 8 in thick, so a 2 in slot of daylight shows over each one.
+ * `building.setWallTop` moves the tops of walls that already exist, taking the
+ * same `top` that `building.walls` takes:
+ *
+ * - three walls go to 8 in under Level 2 (`{ level, offset }`): their tops
+ *   meet the slab's underside and follow Level 2 if it moves;
+ * - one wall runs to the structure above (`"structure above"`): its top
+ *   follows the slab, its thickness included;
+ * - `building.setWallBase` then stands that wall on the 1-1/2 in topping
+ *   slab below it: its base rises onto the topping, its top stays.
+ *
+ * Each wall keeps its ends, thickness, type, material, door and joins. Every
+ * wall is one `set_element_placement`, and the whole run is one undo step. A
+ * wall id that isn't a wall, a curved wall and a top that isn't one are
+ * refused in words before anything changes.
+ *
+ * In your own model, drop the drawing step and pick the walls by their top,
+ * as `short` does below without the id prefix. The geometry here is synthetic
+ * and sits away from the Showcase building.
+ *
+ * Run it: `npm run example -- raise-walls-to-slab`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const PREFIX = "raise-top-";
+// An isolated demonstration area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: mm(290_000 + x * 304.8), y: mm(330_000 + y * 304.8) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "opening"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // The model's own Level 2 when it has one (Showcase's is 12 ft up), else one 12 ft up.
+    const l2 = ctx.model.levels().find((l) => l.name === "Level 2")?.id ?? building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    const l2Mm = ctx.model.levels().find((l) => l.id === l2)?.elevationMm ?? 12 * 304.8;
+
+    // 1. A 30 ft by 20 ft bay: an 8 in slab over it on Level 2, and under it a topping slab 1-1/2 in above Level 1,
+    //    both a foot past the walls on every side.
+    const bay = [at(-1, -1), at(31, -1), at(31, 21), at(-1, 21)];
+    building.floor(ctx, { id: `${PREFIX}slab-l2`, level: l2, points: bay, thickness: inch(8) });
+    building.floor(ctx, { id: `${PREFIX}slab-l1`, level: l1, points: bay, thickness: inch(1.5), baseOffset: inch(1.5) });
+
+    // 2. Four partitions drawn 10 in under Level 2 (the mistake), one with a door.
+    const partition = (n: number, from: [number, number], to: [number, number]) =>
+      building.wall(ctx, { id: `${PREFIX}p${n}`, level: l1, from: at(...from), to: at(...to), thickness: inch(4.875), top: { level: l2, offset: inch(-10) }, material: "architecture.gypsum_partition" });
+    const p1 = partition(1, [10, 0], [10, 20]);
+    partition(2, [20, 0], [20, 20]);
+    partition(3, [0, 10], [10, 10]);
+    const corridor = partition(4, [20, 10], [30, 10]);
+    building.door(ctx, { id: `${PREFIX}d1`, wall: p1, along: ft(4), width: inch(36), height: ft(7) });
+
+    // A wall as this script reads it: its line placement's top and base, its height and any body profile.
+    type WallLine = { kind?: string; topLevelId?: string; topOffsetMm?: number; startOffsetMm?: number; topSurface?: unknown; baseSurface?: unknown };
+    const read = (id: string) => {
+      const w = ctx.model.get(id) as unknown as Record<string, unknown>;
+      return { line: (w.placement ?? {}) as WallLine, heightMm: Number(w.height), profile: (w.bodyProfile ?? []) as { topMm: number }[] };
+    };
+
+    // 3. Which walls stop short: their top 10 in under Level 2. (In your own model, leave out the id prefix.)
+    const short = ctx.model.ofKind("wall").map((w) => w.id).filter((id) => {
+      const { line } = read(id);
+      return id.startsWith(PREFIX) && line.kind === "line" && line.topLevelId === l2 && Math.abs((line.topOffsetMm ?? 0) + 254) < 1;
+    });
+    // The slab's underside less the wall's top, in inches to 1/10 (the kernel keeps wall heights in whole millimetres).
+    // A wall's top above Level 1: from its body profile when it has one, else its base plus its height.
+    const gapIn = (id: string) => {
+      const { line, heightMm, profile } = read(id);
+      const topMm = profile.length > 0 ? Math.max(...profile.map((q) => q.topMm)) : (line.startOffsetMm ?? 0) + heightMm;
+      return Math.round(((l2Mm - 203.2 - topMm) / 25.4) * 10) / 10;
+    };
+    const before = Object.fromEntries(short.map((id) => [id, gapIn(id)]));
+
+    // 4. Raise three to 8 in under Level 2 (the slab's underside); run the corridor wall to the structure above.
+    building.setWallTop(ctx, short.filter((id) => id !== corridor), { level: l2, offset: inch(-8) });
+    building.setWallTop(ctx, corridor, "structure above");
+    // 5. Stand the corridor wall on the topping slab: its base rises 1-1/2 in; its top stays at the slab above.
+    building.setWallBase(ctx, corridor, "slab below");
+
+    const after = Object.fromEntries(short.map((id) => [id, gapIn(id)]));
+    const w4 = read(corridor);
+    ctx.report("Gap over each wall, in inches (slab underside less wall top)", { before, after });
+    ctx.report("Corridor wall", { baseIn: Math.round(((w4.line.startOffsetMm ?? 0) / 25.4) * 10) / 10, heightIn: Math.round((w4.heightMm / 25.4) * 10) / 10, top: w4.line.topSurface, base: w4.line.baseSurface });
+    ctx.note({ publicNote: "Raise synthetic partitions drawn 10 in under Level 2 to the underside of its 8 in slab, and stand one on the topping slab below." });
+    ctx.label(`Raised ${short.length} partitions to the slab above`);
   },
 });
 ```

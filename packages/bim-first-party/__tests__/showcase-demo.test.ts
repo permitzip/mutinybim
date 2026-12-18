@@ -845,8 +845,10 @@ describe("createShowcaseDemoModel", () => {
       "A-106",
       "A-107",
       "A-1076",
+      "A-1077",
       "A-1080",
       "A-1090",
+      "A-1096",
       "A-151",
       "A-201",
       "A-301",
@@ -865,6 +867,7 @@ describe("createShowcaseDemoModel", () => {
       "E-101",
       "E-102",
       "E-104",
+      "E-106",
       "E-152",
       "E-201",
       "E-202",
@@ -998,12 +1001,29 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "A-1077") {
+        // Partitions drawn 10 in under Level 2 under an 8 in slab: the left one as drawn (a 2 in slot), the middle
+        // one raised to 8 in under Level 2 and the right one run to the structure above (building.setWallTop).
+        const slab = model.elements["showcase-heads-slab-l2"];
+        const level2 = model.elements["L2"];
+        if (slab?.kind !== "slab" || level2?.kind !== "level") throw new Error("A-1077 needs its slab and Level 2");
+        const underside = level2.elevationMm - slab.thickness;
+        const height = (id: string) => { const w = model.elements[id]; return w?.kind === "wall" ? w.height : NaN; };
+        expect(underside - height("showcase-heads-as-drawn")).toBe(51);
+        expect(height("showcase-heads-to-level")).toBe(underside);
+        expect(height("showcase-heads-to-slab")).toBe(underside);
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RAISE EXISTING PARTITIONS TO THE SLAB ABOVE");
       } else if (sh.number === "A-1090") {
         // Two sightline sections, two eye-level views and the verdict table of the line-of-sight study.
         expect(scene.primitives.length).toBeGreaterThan(100);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === "A-1096") {
+        // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("3D VIEWS REACH WHAT IS SET BELOW THE LEVEL");
       } else if (sh.number === "P-109") {
         // One plan of two short walls, two doors and the demo pipes and sinks, with its note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
