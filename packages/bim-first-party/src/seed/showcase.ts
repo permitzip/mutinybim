@@ -251,6 +251,10 @@ const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc
 const dbOutsideMm = conduitOutsideDiameterMm(pvc4);
 const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
+// Keep both wings of the level-change study off the building's mechanical
+// schedules, even when a demonstration unit uses a building mark or type.
+const EXCLUDE_PART_LEVEL_STUDY = { path: "group_id", op: "not_equals", value: PART_LEVEL_GROUP } as const;
+
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
 const STANDALONE_AIR_SYSTEMS = [
@@ -3699,7 +3703,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
             { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
-            { path: "group_id", op: "not_equals", value: PART_LEVEL_GROUP },
+            EXCLUDE_PART_LEVEL_STUDY,
           ],
           itemize: false,
           groups: [],
@@ -3738,7 +3742,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "ROOFTOP UNIT SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "RTU" }],
+          filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY],
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm"),
           display: {
             ...MECHANICAL_EQUIPMENT_SCHEDULE.display,
@@ -3764,7 +3768,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "EXHAUST FAN SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "EF" }],
+          filters: [{ path: "mark", op: "contains", value: "EF" }, EXCLUDE_PART_LEVEL_STUDY],
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter(
             (c) => c.id !== "own.cooling_capacity" && c.id !== "own.heating_capacity" && c.id !== "own.cfm" && c.id !== "own.outdoor_cfm" && c.id !== "vendor.curb_size",
           ),
@@ -3805,7 +3809,7 @@ function buildShowcase(modelId: string): ModelState {
             { id: "vendor.manufacturer", kind: "field", path: "vendor.manufacturer", heading: "MANUFACTURER", hideWhenEmpty: true },
             { id: "vendor.model", kind: "field", path: "vendor.model", heading: "MODEL", hideWhenEmpty: true },
           ],
-          filters: [{ path: "type_mark", op: "present" }],
+          filters: [{ path: "type_mark", op: "present" }, EXCLUDE_PART_LEVEL_STUDY],
           sort: [{ path: "type_mark", direction: "asc" }],
           footerNotes: [
             "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
