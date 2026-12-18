@@ -17,7 +17,10 @@
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
-const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+// Keep the example clear of the Showcase campus. Move the building and
+// both camera frames together if using a different demonstration site.
+const originFt = { x: 1900, y: 1900 };
+const at = (x: number, y: number) => ({ x: ft(originFt.x + x), y: ft(originFt.y + y) });
 const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
 
 export default defineScript({
@@ -43,12 +46,12 @@ export default defineScript({
 
     const whole = documents.view3d(ctx, {
       name: "Building from the south-west", lookFrom: "south_west", projection: "orthographic", id: "view-3d-sw",
-      cropBox: { center: { x: ft(16), y: ft(12), z: ft(13) }, halfSize: { x: ft(19), y: ft(15), z: ft(14) } },
+      cropBox: { center: { ...at(16, 12), z: ft(13) }, halfSize: { x: ft(19), y: ft(15), z: ft(14) } },
     });
     // Level 2 cut 4 ft above its floor (16 ft), from above.
     const cut = documents.view3d(ctx, {
       name: "Level 2 cut, from above", lookFrom: "top", projection: "orthographic", id: "view-3d-l2-cut",
-      cropBox: { center: { x: ft(16), y: ft(12), z: ft(7.5) }, halfSize: { x: ft(19), y: ft(15), z: ft(8.5) } },
+      cropBox: { center: { ...at(16, 12), z: ft(7.5) }, halfSize: { x: ft(19), y: ft(15), z: ft(8.5) } },
     });
     documents.renderView(ctx, whole, { label: "From the south-west", maxPx: 1400 });
     documents.renderView(ctx, cut, { label: "Level 2 cut", maxPx: 1400 });

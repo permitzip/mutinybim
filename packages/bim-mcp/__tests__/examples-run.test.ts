@@ -597,6 +597,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     const ids = report?.[0]?.value as { whole: string; cut: string; floor: string; roof: string; ceiling: string };
     const lines = (viewId: string, m: ModelState = model) => buildViewScene(m, viewId).scene.primitives.filter((p) => p.kind === "line" && !p.dash).length;
     expect(lines(ids.whole)).toBeGreaterThan(30);
+    // Each frame must be empty before the example runs on Showcase. A
+    // camera at the project origin used to include the campus building.
+    const campus = freshShowcase();
+    for (const id of [ids.whole, ids.cut]) {
+      const camera = model.elements[id]!;
+      expect(lines(id, { ...campus, elements: { ...campus.elements, [id]: camera } })).toBe(0);
+    }
     // Each of the floor, roof and ceiling changes what the views print: they draw, and they hide.
     for (const id of [ids.floor, ids.roof, ids.ceiling]) {
       const without = executeCommand(model, { type: "delete_elements", ids: [id], policy: "disconnect" });
