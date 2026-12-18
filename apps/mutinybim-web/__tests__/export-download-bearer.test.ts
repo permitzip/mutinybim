@@ -34,6 +34,8 @@ const scripts = localScripts(new LocalScriptRunner({ repoRoot: REPO_ROOT }));
 const EXPORT = `import { defineScript } from "@permitzip/bim-script";
 export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
   ctx.export({ target: "glb", scope: { kind: "model" }, label: "Flythrough", fileName: "flythrough.glb" });
+  ctx.export({ target: "ifc", scope: { kind: "model" }, label: "Coordination", fileName: "coordination.ifc" });
+  ctx.export({ target: "obj", scope: { kind: "model" }, label: "Mesh", fileName: "mesh.obj" });
 } });`;
 
 let dataDir = "";
@@ -94,10 +96,10 @@ async function token(cookie: string, scope = "models"): Promise<string> {
   return access;
 }
 
-type Row = { download_url: string; download_auth?: string; sha256: string };
+type Row = { target: string; download_url: string; download_auth?: string; sha256: string };
 
-/** Runs the export-only script over /mcp with this token and returns its one exported file. */
-async function exportWith(access: string, modelId: string): Promise<Row> {
+/** Run all formats together to verify each link gets its own download policy. */
+async function exportWith(access: string, modelId: string) {
   const client = new Client({ name: "test-assistant", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", base), { requestInit: { headers: { authorization: `Bearer ${access}` } } }));
   try {
@@ -105,19 +107,29 @@ async function exportWith(access: string, modelId: string): Promise<Row> {
     const text = ((result as { content?: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
     const body = JSON.parse(text) as { status: string; exported_files?: Row[] };
     expect(body.status).toBe("reported");
-    const [row] = body.exported_files ?? [];
-    if (!row) throw new Error(`no exported file: ${text}`);
-    return row;
+    const [file, ifc, obj] = body.exported_files ?? [];
+    if (file?.target !== "glb" || ifc?.target !== "ifc" || obj?.target !== "obj") throw new Error(`unexpected exports: ${text}`);
+    return { file, ifc, obj };
   } finally { await client.close(); }
 }
 
 const bearer = (url: string, access: string, cookie?: string) =>
   fetch(url, { redirect: "manual", headers: { authorization: `Bearer ${access}`, ...(cookie ? { cookie } : {}) } });
 
-async function expectBytes(response: Response, sha256: string): Promise<void> {
+async function expectOtherFormats(owner: string, access: string, ifc: Row, obj: Row): Promise<void> {
+  expect(ifc.download_auth).toContain("Authorization: Bearer");
+  await expectBytes(await bearer(ifc.download_url, access), ifc.sha256, "ISO-10303-21;");
+  expect(obj.download_auth).toBeUndefined();
+  expect((await bearer(obj.download_url, access, owner)).status).toBe(404);
+  const browser = await fetch(obj.download_url, { headers: { cookie: owner } });
+  expect(browser.status).toBe(200);
+  expect(createHash("sha256").update(Buffer.from(await browser.arrayBuffer())).digest("hex")).toBe(obj.sha256);
+}
+
+async function expectBytes(response: Response, sha256: string, header = "glTF"): Promise<void> {
   expect(response.status).toBe(200);
   const bytes = Buffer.from(await response.arrayBuffer());
-  expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+  expect(bytes.subarray(0, header.length).toString()).toBe(header);
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha256);
 }
 
@@ -130,13 +142,14 @@ test("a Main export's download takes the exporting token and refuses other peopl
   const otherModel = await makeModel(owner, "Example Annex");
   const ownerToken = await token(owner);
 
-  const file = await exportWith(ownerToken, modelId);
+  const { file, ifc, obj } = await exportWith(ownerToken, modelId);
   expect(new URL(file.download_url).pathname).toMatch(/^\/files\/f-[0-9a-f]{32}$/);
   expect(file.download_auth).toContain("Authorization: Bearer");
 
   // Allowed: the token that made it, with no browser cookie at all, and a CLI grant naming this model.
   await expectBytes(await bearer(file.download_url, ownerToken), file.sha256);
   await expectBytes(await bearer(file.download_url, await token(owner, `cli:read:${modelId}`)), file.sha256);
+  await expectOtherFormats(owner, ownerToken, ifc, obj);
   // A browser still downloads with its cookie; with nothing, the browser is sent to sign in.
   await expectBytes(await fetch(file.download_url, { headers: { cookie: owner } }), file.sha256);
   const anonymous = await fetch(file.download_url, { redirect: "manual" });
@@ -225,7 +238,7 @@ test("a private copy's export takes a token that reaches that copy and refuses o
   const copyId = `${baseId}~${branchId}`;
   const ownerToken = await token(owner);
 
-  const file = await exportWith(ownerToken, copyId);
+  const { file, ifc, obj } = await exportWith(ownerToken, copyId);
   expect(file.download_url).toContain(`/models/${baseId}/files/copy/${branchId}/`);
   expect(file.download_auth).toContain("Authorization: Bearer");
 
@@ -233,6 +246,7 @@ test("a private copy's export takes a token that reaches that copy and refuses o
   await expectBytes(await bearer(file.download_url, await token(owner, `cli:branch:${copyId}`)), file.sha256);
   await expectBytes(await bearer(file.download_url, await token(owner, `cli:read:${copyId}`)), file.sha256);
 
+  await expectOtherFormats(owner, ownerToken, ifc, obj);
   // A grant for Main or for the sibling copy names a different model than this file's.
   expect((await bearer(file.download_url, await token(owner, `cli:read:${baseId}`))).status).toBe(404);
   expect((await bearer(file.download_url, await token(owner, `cli:branch:${baseId}~${siblingId}`))).status).toBe(404);

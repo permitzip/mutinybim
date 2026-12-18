@@ -58,7 +58,7 @@ import { createSiteContextHandler } from "./site-context-handler";
 import type { StoredObject } from "@permitzip/bim-object-store";
 import type { ObjectStoreError } from "@permitzip/bim-object-store/errors";
 import type { Result } from "@permitzip/bim-object-store/result";
-import { downloadName } from "./model-files";
+import { downloadName, isBearerExport } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
 import { readReviewFeedback, requestedPlanReview, returnedPlanReview } from "./approval-feedback";
@@ -627,7 +627,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       };
       if (!await readable()) throw new Refusal(404, NO_FILE);
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
-      if (!file) throw new Refusal(404, NO_FILE);
+      if (!file || (reader.exportsOnly && !isBearerExport(file.kind, file.content_type))) throw new Refusal(404, NO_FILE);
       const stillAllowed = async () => await readable() && await reader.current();
       if (fileStore.remoteDownloads?.signReadUrl) {
         await redirectDownload(res, file.id, file.storage_key, file.download_name, file.content_type, stillAllowed, file.size_bytes);
@@ -653,7 +653,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (!fileRoute?.[1]) return false;
     const file = await db.files.byId(fileRoute[1]);
     // A model export grant does not include printed sets, issued sets or their manifests.
-    if (reader.exportsOnly && file?.kind !== "export_3d" && file?.kind !== "export_ifc") throw new Refusal(404, NO_FILE);
+    if (reader.exportsOnly && (!file || !isBearerExport(file.kind, file.content_type))) throw new Refusal(404, NO_FILE);
     const found = file && reader.reaches(file.model_id) ? await db.accessTo(person.id, file.model_id) : null;
     if (!file || !found) throw new Refusal(404, NO_FILE);
     const manifest = Boolean(fileRoute[2]);
@@ -2929,6 +2929,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
+    bearerExportDownloads: !options.withVerifiedSession,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(ifc ? { ifcSurfaces: ifc.surfaces } : {}),
     runAnalyses: thermalAnalysisRunner,
