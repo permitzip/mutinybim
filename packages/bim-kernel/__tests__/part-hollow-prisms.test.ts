@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { exampleFloorDrain, partExtrusionPrisms, partHollowPrisms, partThroughRings, type PartTypeDefinition, type Sketch } from "../src";
+import { exampleFloorDrain, exampleFoldingLeaves, partClashPrisms, partHollowPrisms, partThroughRings, type PartTypeDefinition, type Sketch } from "../src";
 
 function bore(end: number, offset = 0, operation: "cut" | "join" | "intersect" = "cut"): PartTypeDefinition {
   const circle = (id: string, radius: number, u: number): Sketch => ({
@@ -24,7 +24,7 @@ function bore(end: number, offset = 0, operation: "cut" | "join" | "intersect" =
 it("preserves a small circular through-cut even without a mesh provider", () => {
   const def = bore(101);
   const prisms = partHollowPrisms(def);
-  expect(partExtrusionPrisms(def)).toBe(prisms);
+  expect(partClashPrisms(def)).toBe(prisms);
   expect(prisms?.length).toBeGreaterThan(4);
   expect(partHollowPrisms(def)).toBe(prisms);
   for (const [bottom, top] of prisms!) {
@@ -38,6 +38,7 @@ it("preserves a small circular through-cut even without a mesh provider", () => 
 });
 
 it("defers a blind pocket, an edge cut and a non-extrusion to general geometry", () => {
+  expect(partClashPrisms(bore(101, 0, "intersect"))).toBeNull();
   expect(partHollowPrisms(bore(99))).toBeNull();
   expect(partHollowPrisms(bore(101, 15))).toBeNull();
   expect(partHollowPrisms(exampleFloorDrain())).toBeNull();
@@ -45,9 +46,9 @@ it("defers a blind pocket, an edge cut and a non-extrusion to general geometry",
 
 it("keeps both circular steps without classifying a solid as a sleeve", () => {
   const def = bore(180, 0, "join");
-  const pieces = partExtrusionPrisms(def);
+  const pieces = partClashPrisms(def);
   expect(pieces).toHaveLength(2);
-  expect(partExtrusionPrisms(def)).toBe(pieces);
+  expect(partClashPrisms(def)).toBe(pieces);
   expect(partThroughRings(pieces!)).toEqual([]);
   expect(partHollowPrisms(def)).toBeNull();
   for (const [i, [bottom, top]] of pieces!.entries()) {
@@ -57,8 +58,17 @@ it("keeps both circular steps without classifying a solid as a sleeve", () => {
   }
 });
 
-it("defers the entire solid for a blind cut, intersection, or mixed features", () => {
-  expect(partExtrusionPrisms(bore(99))).toBeNull();
-  expect(partExtrusionPrisms(bore(101, 0, "intersect"))).toBeNull();
-  expect(partExtrusionPrisms(exampleFloorDrain())).toBeNull();
+it("keeps posed bodies separate and never grants a tunnel through an assembly", () => {
+  const door = exampleFoldingLeaves();
+  const flat = partClashPrisms(door, { fold_q: 0 });
+  const folded = partClashPrisms(door, { fold_q: 1 });
+  expect(flat).toHaveLength(3);
+  expect(folded).toHaveLength(3);
+  expect(folded).toBe(partClashPrisms(door, { fold_q: 1 }));
+  const extentY = (pieces: NonNullable<typeof flat>) => Math.max(...pieces.flat(2).map(p => p[1]));
+  expect(extentY(flat!)).toBeCloseTo(40);
+  expect(extentY(folded!)).toBeCloseTo(1200);
+  expect(partHollowPrisms(door)).toBeNull();
+  expect(partClashPrisms(bore(99))).toBeNull();
+  expect(partClashPrisms(exampleFloorDrain())).toBeNull();
 });

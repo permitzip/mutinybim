@@ -1,12 +1,12 @@
-import type { ConvexPieces, Vec3Tuple, Mat4Tuple, SolidProgram, TriangleMesh } from "@permitzip/bim-geometry";
+import type { ConvexPieces, Vec3Tuple, Mat4Tuple, SolidProgram, SolidStep, TriangleMesh } from "@permitzip/bim-geometry";
 import { canonicalJson } from "../canonical";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
 import { bodiesMeshKey, modelMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { areaRingsProblem } from "../placement/area-holes";
-import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
+import { areaConvexPieces, isConvexRing, signedPolygonArea } from "../placement/area-pieces";
 import { inFrame, resolvePartModel, type ResolvedBody } from "./resolve";
-import { apply, MAX_RESOLVED_STEPS } from "./resolve-2";
+import { apply } from "./resolve-2";
 import type { DetailLevel } from "./schema";
 import { GROUND_BODY, isPartModel3, type AnyPartModel, type PartModel3 } from "./schema-3";
 
@@ -49,7 +49,7 @@ export function setPartMeshProvider(next: PartMeshProvider | null): void {
   registerPartMeshProvider(next);
   posedMeshes.clear();
   posedPieces.clear();
-  extrusionPieces.clear();
+  clashPieces.clear();
 }
 
 export function partGeometryReady(): boolean {
@@ -350,18 +350,17 @@ function joinedMesh(meshes: readonly TriangleMesh[]): TriangleMesh {
   return { positions, indices, triangleCount: indices.length / 3, bounds: boundsOfPositions(positions) };
 }
 
-/** Matched local end rings of a convex extrusion in mm. */
-export type ExtrusionPrism = readonly [Vec3Tuple[], Vec3Tuple[]];
-export type HollowPrism = ExtrusionPrism;
+/** Matched local end rings of a convex piece of extruded material, in mm. */
+export type HollowPrism = readonly [Vec3Tuple[], Vec3Tuple[]];
 
-const throughRings = new WeakMap<readonly ExtrusionPrism[], readonly HollowPrism[]>();
+const throughRings = new WeakMap<readonly HollowPrism[], readonly HollowPrism[]>();
 
 /** Actual tunnel rims, in the same local coordinates as the material prisms. */
-export function partThroughRings(pieces: readonly ExtrusionPrism[]): readonly HollowPrism[] {
+export function partThroughRings(pieces: readonly HollowPrism[]): readonly HollowPrism[] {
   return throughRings.get(pieces) ?? [];
 }
 
-const extrusionPieces = new Map<string, readonly ExtrusionPrism[] | null>();
+const clashPieces = new Map<string, readonly HollowPrism[] | null>();
 
 /**
  * Exact material of a hollow extrusion, independent of the mesh provider's
@@ -373,65 +372,60 @@ export function partHollowPrisms(
   values: Readonly<Record<string, ParamValue>> = {},
   detail: DetailLevel = "fine",
 ): readonly HollowPrism[] | null {
-  const pieces = partExtrusionPrisms(def, values, detail);
-  return pieces && throughRings.has(pieces) ? pieces : null;
+  const pieces = partClashPrisms(def, values, detail);
+  return pieces && partThroughRings(pieces).length ? pieces : null;
 }
 
-/** One shared narrow phase for solid joined extrusions and proved through-cuts.
- * Returns null for the entire part if any of its material needs the mesh provider. */
-export function partExtrusionPrisms(
+/**
+ * A union of joined extrusions intersects another solid exactly when at
+ * least one extrusion does. Preserve those boundaries: a hull spanning
+ * adjacent features can fill the empty space beside a projecting trim.
+ * Never grant a through passage to an assembly just because one step has
+ * a hole. Another step or moving body may fill it.
+ */
+export function partClashPrisms(
   def: PartTypeDefinition,
   values: Readonly<Record<string, ParamValue>> = {},
   detail: DetailLevel = "fine",
-): readonly ExtrusionPrism[] | null {
+): readonly HollowPrism[] | null {
   const model = def.model;
   if (!model) return null;
   const key = partMeshKey(def, values, detail);
-  const hit = recent(extrusionPieces, key);
+  const hit = recent(clashPieces, key);
   if (hit !== undefined) return hit;
-  // A multi-body assembly can contain material inside the apparent bore.
-  // Account for the complete posed solid or defer to the general provider.
-  let result: readonly ExtrusionPrism[] | null = null;
+  let result: readonly HollowPrism[] | null = null;
   if (model.features.every((f) => f.kind === "extrude" || f.kind === "mirror" || f.kind === "pattern")) {
-    // Preserve the mesh provider's existing level-of-detail policy when features
-    // vary by view. Only through-cuts have always been verified at full detail.
-    const varying = model.features.some(f => "visibility" in f && f.visibility);
-    const resolve = (program: SolidProgram, pose?: Mat4Tuple) => varying
-      ? profilePrisms(program.steps, pose, true)
-      : extrusionProgram(program, pose);
-    if (isPartModel3(model)) {
-      const live = posedBodies(def, model, values, detail).filter((body) => body.program.steps.length > 0);
-      const only = live[0];
-      if (live.length === 1 && only) result = resolve(only.program, only.transform);
-    } else {
-      result = resolve(programOf(def, model, values, detail));
+    const bodies = isPartModel3(model)
+      ? posedBodies(def, model, values, detail).filter((body) => body.program.steps.length > 0)
+      : [{ program: programOf(def, model, values, detail), transform: IDENTITY_MOVE }];
+    result = assemblyPrisms(bodies);
+  }
+  return remember(clashPieces, key, result);
+}
+
+function assemblyPrisms(bodies: readonly { program: SolidProgram; transform: Mat4Tuple }[]): HollowPrism[] | null {
+  const material: HollowPrism[] = [];
+  for (const { program: { steps }, transform } of bodies) {
+    const first = steps[0];
+    if (!first) continue;
+    // Keep the existing proof for a single tunnel or through-cut. A
+    // Boolean operation on a union requires the general provider.
+    if (bodies.length === 1 && (steps.length === 1 || steps[1]?.operation === "cut")) {
+      return extrusionPrisms(first, steps.slice(1), transform);
+    }
+    for (const step of steps) {
+      const pieces = extrusionPrisms(step, [], transform);
+      if (!pieces) return null;
+      for (const piece of pieces) material.push(piece);
     }
   }
-  return remember(extrusionPieces, key, result);
+  return material.length ? material : null;
 }
 
-function extrusionProgram(program: SolidProgram, pose?: Mat4Tuple): ExtrusionPrism[] | null {
-  if (program.steps.length <= 1 || program.steps.some(s => s.operation !== "join")) {
-    return profilePrisms(program.steps, pose);
-  }
-  // Joined features describe a union. Keep the material of each profile but
-  // never claim its local holes go through the union: another step can fill them.
-  const pieces: ExtrusionPrism[] = [];
-  for (const step of program.steps) {
-    const material = profilePrisms([step], pose);
-    // Bound the joined decomposition like patterned solids. Fall back for the
-    // entire body rather than omitting a feature or returning a partial union.
-    if (!material || pieces.length + material.length > MAX_RESOLVED_STEPS) return null;
-    pieces.push(...material);
-  }
-  return pieces;
-}
-
-function profilePrisms(steps: SolidProgram["steps"], pose?: Mat4Tuple, hollowOnly = false): ExtrusionPrism[] | null {
-  const [first, ...cuts] = steps;
-  if (first?.operation !== "join" || first.op.kind !== "extrude") return null;
+function extrusionPrisms(first: SolidStep, cuts: readonly SolidStep[], pose: Mat4Tuple): HollowPrism[] | null {
+  if (first.operation !== "join" || first.op.kind !== "extrude") return null;
   const { frame, start, end, loops } = first.op;
-  if (!(end > start) || !loops.length || (hollowOnly && loops.length === 1 && !cuts.length)) return null;
+  if (!(end > start) || !loops.length) return null;
   const rings = loops.map((loop) => loop.map(([x, y]) => ({ x, y })));
   // Sketch order doesn't imply containment. The leftmost vertex must
   // belong to the outer ring of a valid single connected profile.
@@ -477,12 +471,14 @@ function profilePrisms(steps: SolidProgram["steps"], pose?: Mat4Tuple, hollowOnl
     }
   }
   if (areaRingsProblem(outline, holes)) return null;
-  const pieces = !holes.length && isConvexRing(outline) ? [outline] : areaConvexPieces(outline, holes);
+  // loftConvex takes the cap normal from the first three corners.
+  const onePiece = !holes.length && isConvexRing(outline) && Math.abs(signedPolygonArea(outline.slice(0, 3))) > 1e-9;
+  const pieces = onePiece ? [outline] : areaConvexPieces(outline, holes);
   if (!pieces.length) return null;
   const prism = (piece: readonly { x: number; y: number }[]): HollowPrism => {
     const cap = (z: number) => piece.map(({ x, y }) => {
       const point = place(x, y, z);
-      return pose ? apply(pose, point) : point;
+      return pose === IDENTITY_MOVE ? point : apply(pose, point);
     });
     return [cap(start), cap(end)];
   };

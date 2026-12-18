@@ -3,6 +3,7 @@ import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
+  isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
   elementLevel,
@@ -60,8 +61,8 @@ export interface SliceBranchInfo {
   readonly baseRevision: number;
   /** #1339: the branch this one was started from; null (or absent, on an older host) when it was started from Main. */
   readonly parentId?: string | null;
-  /** Its open merge proposal into Main, with the automated checks run when it was proposed (absent: none, or a host that keeps none). */
-  readonly proposal?: SliceBranchProposal;
+  /** Waiting proposal with any automated checks. Null if none, absent when the host cannot tell. */
+  readonly proposal?: SliceBranchProposal | null;
 }
 
 /**
@@ -71,16 +72,18 @@ export interface SliceBranchInfo {
  */
 export interface SliceBranchProposal {
   readonly id: string;
+  /** A host can confirm a waiting status without publishing check details. */
+  readonly state: string;
   readonly summary?: string;
   /** Who proposed it (the host's id for the person or agent). */
-  readonly proposedBy: string;
-  readonly proposedAt: string;
+  readonly proposedBy?: string;
+  readonly proposedAt?: string;
   /** The branch revision proposed (and checked). */
-  readonly branchHead: number;
+  readonly branchHead?: number;
   /** Main's head when it was proposed; absent when the host couldn't preview the merge. */
   readonly mainHead?: number;
   /** Clash, validation and Print Proof findings over what the branch changed. They inform the review and never block it. */
-  readonly checks: MergeProposalChecks;
+  readonly checks?: MergeProposalChecks;
 }
 
 export interface ModelSlice {
@@ -244,13 +247,14 @@ const sliceBranchInfoSchema = z.object({
   parentId: z.string().min(1).max(64).nullable().optional(),
   proposal: z.object({
     id: z.string().min(1).max(200),
+    state: z.string().min(1).max(40),
     summary: z.string().max(400).optional(),
-    proposedBy: z.string().max(300),
-    proposedAt: z.string().max(64),
-    branchHead: z.number().int().min(0),
+    proposedBy: z.string().max(300).optional(),
+    proposedAt: z.string().max(64).optional(),
+    branchHead: z.number().int().min(0).optional(),
     mainHead: z.number().int().min(0).optional(),
-    checks: z.custom<MergeProposalChecks>((v) => typeof v === "object" && v !== null && (v as { version?: unknown }).version === 1),
-  }).optional(),
+    checks: z.custom<MergeProposalChecks>((v) => typeof v === "object" && v !== null && (v as { version?: unknown }).version === 1).optional(),
+  }).nullable().optional(),
 });
 
 const linkedSurfaceElementSchema = z.object({
@@ -413,7 +417,9 @@ export function sliceModel(
     const el = model.elements[id];
     if (!isLiveElement(el)) continue;
     modelElementCount++;
-    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids)) elements[id] = el;
+    // The model's own materials and layer sets always come along (a few records), so a script that names
+    // `project.…` in a layer, a face or a part body resolves it whatever its reads name.
+    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) elements[id] = el;
   }
   // Auto-hydrate referenced `part` instances, `part_type` definitions, and `service_link`s whenever
   // parts or run elements are in the slice, so kernel edits (`resize_stretch`, `set_pipe_sizes`,
@@ -640,7 +646,10 @@ export function sliceModel(
     if (phase?.kind === "organization" && !phase.deleted && phase.entry.type === "phase") elements[id] = phase;
   };
   const addPhases = (el: BimElement) => {
-    if (whole || (el.phaseCreated === undefined && el.phaseDemolished === undefined)) return;
+    if (whole) return;
+    // The schedule names a design phase independently of a member's own life.
+    if (el.kind === "construction_stage" && el.stage.phaseId !== undefined) addPhase(el.stage.phaseId);
+    if (el.phaseCreated === undefined && el.phaseDemolished === undefined) return;
     if (el.phaseCreated !== undefined) addPhase(el.phaseCreated);
     if (el.phaseDemolished !== undefined) addPhase(el.phaseDemolished);
     addPhase(DEFAULT_PHASE_ID);

@@ -1,14 +1,14 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { MeshCache } from "@permitzip/bim-geometry";
-import { asRevision, DEFAULT_SETTINGS, setPartMeshProvider, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, DEFAULT_SETTINGS, partGeometryReady, setPartMeshProvider, type ModelState } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { building, checks, checkScriptOutput, defineScript, equipment, evaluateClashes, parts, routes, runScript, sliceModel, units } from "../src";
 
 installFirstPartyAddOns();
 
-it.each([false, true])("measures the same stepped profile with and without a mesh provider (joined ring: %s)", async (ring) => {
+it.each(["absent", "open", "plugged"] as const)("measures the same stepped profile with and without a mesh provider (joined ring: %s)", async (ring) => {
   const model: ModelState = { modelId: "profile", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const { mm } = units;
   const script = defineScript({
@@ -18,9 +18,11 @@ it.each([false, true])("measures the same stepped profile with and without a mes
       const body = parts.part("Stepped cylinder", { type: "Sample", category: "generic" });
       body.cylinder({ axis: "x", diameter: mm(50), length: mm(50) }, { x: mm(-25), z: mm(0) });
       body.cylinder({ axis: "x", diameter: mm(20), length: mm(40) }, { x: mm(20), z: mm(0) });
-      if (ring) {
+      if (ring !== "absent") {
         const profile = parts.circle(mm(160)).hole(parts.circle(mm(120))).at(mm(0), mm(250));
         body.extrude(profile, { on: "front", from: mm(-10), to: mm(10) });
+        // A bore in one joined feature is not a passage through the union.
+        if (ring === "plugged") body.extrude(parts.circle(mm(124)).at(mm(0), mm(250)), { on: "front", from: mm(-3), to: mm(3) });
       }
       ctx.edit({ type: "save_part_types", label: "Save cylinder", types: [{ typeId: "sample.cylinder", definition: body.build() }] });
       equipment.place(ctx, { level, type: "sample.cylinder", id: "stepped", mark: "CYL", at: { x: mm(1000), y: mm(0) }, height: mm(1000) });
@@ -42,14 +44,17 @@ it.each([false, true])("measures the same stepped profile with and without a mes
     },
   });
   const slice = sliceModel(model, script.manifest.reads, [], serverProtocol().features);
+  expect(partGeometryReady()).toBe(false);
   const output = await runScript(script, { slice, values: {}, scriptHash: "sha256:stepped" });
   const expected = [
     expect.objectContaining({ rule: "clash-hard", elementIds: ["hit-s1", "stepped"] }),
-    ...(ring ? [expect.objectContaining({ rule: "clash-hard", elementIds: ["rim-s1", "stepped"] })] : []),
+    ...(ring !== "absent" ? [expect.objectContaining({ rule: "clash-hard", elementIds: ["rim-s1", "stepped"] })] : []),
+    ...(ring === "plugged" ? [expect.objectContaining({ rule: "clash-hard", elementIds: ["stepped", "through-s1"], message: expect.stringContaining('0.236"') })] : []),
     expect.objectContaining({ rule: "clash-soft", elementIds: ["near-s1", "stepped"], message: expect.stringContaining('0.667"') }),
   ];
   setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
   try {
+    expect(partGeometryReady()).toBe(true);
     let host;
     const check = checkScriptOutput(model, output, { features: slice.features, slice, onAfterEdits(after) {
       host = evaluateClashes(after, { scope: "all" }).filter(f => f.elementIds.includes("stepped"));

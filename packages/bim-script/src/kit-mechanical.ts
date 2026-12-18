@@ -34,6 +34,7 @@ import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart } from "./kit-building";
 import { levelOf } from "./levels";
+import { airLinkMembers } from "./link-members";
 import { onWorking, sliceOf } from "./working";
 
 /**
@@ -546,10 +547,24 @@ export interface DesignDayLoadsResult {
 }
 
 export interface BuildingEnvelopeScheduleSpec {
+  /** Retain source precision for net assembly areas and U-values in SI and for air flows used in later calculations. */
+  readonly sourcePrecision?: boolean;
   readonly spaceIds?: readonly string[];
   readonly unitId?: string;
   readonly indoorCoolingF?: number;
   readonly indoorHeatingF?: number;
+  /** Code the compliance column checks against: `"ashrae_90_1_2019"` (default) or `"iecc_2021"` (Tables C402.1.4 / C402.4). Every row keeps its 90.1 limit as `ashrae901Limit`. */
+  readonly codeBasis?: "ashrae_90_1_2019" | "iecc_2021";
+  /** IECC column: `"group_r"` for residential Group R (multifamily), else `"all_other"` (default, with a warning). */
+  readonly occupancy?: "group_r" | "all_other";
+  /** Check against this climate zone instead of the site's (reported as source `"override"`). */
+  readonly climateZone?: string;
+  /** IECC wall row for walls that are not mass walls (default `"wood_framed_and_other"`). */
+  readonly framedWallClass?: "metal_building" | "metal_framed" | "wood_framed_and_other";
+  /** IECC roof row (default `"insulation_above_deck"`). */
+  readonly roofClass?: "insulation_above_deck" | "metal_building" | "attic_and_other";
+  /** The building has daylight-responsive controls (IECC C402.4.1.1: 40 % WWR in climate zones 0 to 6). */
+  readonly daylightResponsiveControls?: boolean;
 }
 
 export interface BuildingEnvelopeScheduleResult {
@@ -1701,10 +1716,17 @@ export const mechanical = {
    */
   envelopeSchedule(ctx: ScriptContext, spec: BuildingEnvelopeScheduleSpec = {}): BuildingEnvelopeScheduleResult {
     const inputs: Record<string, unknown> = {
+      ...(spec.sourcePrecision !== undefined ? { source_precision: spec.sourcePrecision } : {}),
       ...(spec.spaceIds !== undefined ? { space_ids: [...spec.spaceIds] } : {}),
       ...(spec.unitId !== undefined ? { unit_id: spec.unitId } : {}),
       ...(spec.indoorCoolingF !== undefined ? { indoor_cooling_f: spec.indoorCoolingF } : {}),
       ...(spec.indoorHeatingF !== undefined ? { indoor_heating_f: spec.indoorHeatingF } : {}),
+      ...(spec.codeBasis !== undefined ? { code_basis: spec.codeBasis } : {}),
+      ...(spec.occupancy !== undefined ? { occupancy: spec.occupancy } : {}),
+      ...(spec.climateZone !== undefined ? { climate_zone: spec.climateZone } : {}),
+      ...(spec.framedWallClass !== undefined ? { framed_wall_class: spec.framedWallClass } : {}),
+      ...(spec.roofClass !== undefined ? { roof_class: spec.roofClass } : {}),
+      ...(spec.daylightResponsiveControls !== undefined ? { daylight_responsive_controls: spec.daylightResponsiveControls } : {}),
     };
     const res = ctx.calc({ calc: "mech.building_envelope_summary", inputs });
     if (!res.ok) {
@@ -1841,7 +1863,7 @@ export const mechanical = {
       throw new ScriptRunError("mechanical.linkSystems requires at least one downstream member in `members`.");
     }
 
-    const members = spec.members.map((entry, idx): { readonly elementId: string; readonly connector?: string } => {
+    const listed = spec.members.map((entry, idx): { readonly elementId: string; readonly connector?: string } => {
       if (typeof entry === "string") {
         const id = entry.trim();
         if (!id) throw new ScriptRunError(`mechanical.linkSystems: members[${idx}] must be a non-empty element id.`);
@@ -1865,6 +1887,9 @@ export const mechanical = {
         ...(connector ? { connector } : {}),
       };
     });
+
+    // From an air source, each member takes its air through one of its air duct connectors: say which member can't, and pick the one it can when that's unambiguous.
+    const members = airLinkMembers(ctx, sourceId, listed);
 
     const sourcePort = spec.sourcePort?.trim() || undefined;
     const role = spec.role?.trim() || undefined;

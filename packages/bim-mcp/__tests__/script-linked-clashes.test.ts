@@ -13,6 +13,7 @@
  *   for scripts that call `checks.clashes(ctx)`, so approval landing succeeds.
  * - Core tool budget (<= 10) and `bim_script_reference({})` index budget (< 7,000 chars) stay green.
  */
+import { assertBudget, indexBudget } from "../scripts/budgets";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -195,7 +196,7 @@ describe("MCP script-first linked-IFC clash detection", () => {
     expect(listed.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
 
     const { text: indexText } = await call("bim_script_reference", {});
-    expect(indexText.length).toBeLessThan(7_000);
+    assertBudget("Reference index", indexBudget(JSON.parse(indexText), indexText.length));
   });
 
   it("auto-hydrates linkedSurfaces for in-script checks.clashes without reads.linked and keeps output_hash identical on bim_apply_output", async () => {
@@ -241,6 +242,11 @@ describe("MCP script-first linked-IFC clash detection", () => {
     const applyArgs = (preview.apply_with as { args: Body }).args;
     const applied = (await call("bim_apply_output", applyArgs)).body;
     expect(applied.status).toBe("saved");
+    // The saved revision is checked against the same linked models the preview saw.
+    const verification = applied.verification as { verdict: string; findings: { introduced: { id: string; rule: string }[]; note?: string } };
+    expect(verification.findings.note).toBeUndefined();
+    expect(verification.findings.introduced.some((f) => f.rule === "clash-hard" && f.id.includes("host-wall-1"))).toBe(true);
+    expect(verification.verdict).toBe("verified with new findings");
   }, 120_000);
 
   it("passes host linkedSurfaces to bim_run_script(..., clashes: true), respects clashes.include_linked: false, and supports read-only scope: all", async () => {
