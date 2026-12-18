@@ -7,7 +7,7 @@ import { straightPiece } from "./fittings/geometry";
 import { resolveFitting } from "./fittings/library";
 import { add3, connectorAccepts, dot3, len3, p3, round3, scale3, segmentAxis, sub3 } from "./geometry";
 import { hostedHalfLength } from "./pipe/geometry";
-import { sizeLabel } from "./rules";
+import { domainWord, sizeLabel } from "./rules";
 import { runLabel } from "./run-label";
 import { branchClearance } from "./validate";
 import type { RunPoint, RunSegment } from "./types";
@@ -106,8 +106,12 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
   const nearRoom = Math.max(min, piece.cutStart);
   const farRoom = Math.max(min, piece.cutEnd);
   if (from < nearRoom || total - to < farRoom) {
+    const required = nearRoom + placed.lengthMm + farRoom;
+    if (total < required) {
+      return { refused: `The ${partName} can't fit anywhere on the ${name}. Reroute to leave at least ${atLeast(required)} for the part and clearance at both ends.` };
+    }
     const edge = from < nearRoom ? `${atLeast(nearRoom + half)} from its start` : `${atLeast(farRoom + half)} from its end`;
-    return { refused: `The ${name} is too short there: the ${partName} needs ${atLeast(placed.lengthMm)} and the pipe beside it ${atLeast(from < nearRoom ? nearRoom : farRoom)}. Move it at least ${edge}` };
+    return { refused: `The ${name} is too short there: the ${partName} needs ${atLeast(placed.lengthMm)} and the ${domainWord(seg.domain)} beside it ${atLeast(from < nearRoom ? nearRoom : farRoom)}. Move it at least ${edge}` };
   }
   const clear = branchClearance(seg.domain, model.settings).end;
   for (const id of seg.branches) {

@@ -172,6 +172,18 @@ describe("p14 insert part on run", () => {
     m.ok(cmd);
   });
 
+  test("accepts the single possible center when both pipe pieces are exactly the minimum", () => {
+    const m = new Model();
+    const total = 2 * DEFAULT_SETTINGS.minStraightMm + 12 * IN;
+    m.ok({ type: "route_run", idPrefix: "r", levelId: "lvl-1", domain: "pipe", size: ROUND, elevationMm: 9 * FT, system: SYS, points: [{ x: 0, y: 0 }, { x: total, y: 0 }] });
+    const request = { runId: m.seg("r-s1").id, partDefinitionId: "t", partType: INLINE };
+    expect(refusal(m, { ...request, atMm: total / 2 - 1 })).toMatch(/pipe beside it.*Move it at least.*from its start/);
+    expect(refusal(m, { ...request, atMm: total / 2 + 1 })).toMatch(/pipe beside it.*Move it at least.*from its end/);
+    const [cmd] = plan(m, { ...request, atMm: total / 2 });
+    m.ok(cmd as Command);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
   test("refuses in words", () => {
     const { m, segId } = straight();
     const runId = segId as RunSegment["id"];
