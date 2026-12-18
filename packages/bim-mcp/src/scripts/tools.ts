@@ -1,4 +1,4 @@
-import { compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
+import { compactReferenceHints, fitTutorialHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -1885,6 +1885,16 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
   };
 }
 
+const tutorialHints: Record<string, string> = {
+  levels: "ctx.model.levels()",
+  parts: "parts.part+ctx.parts.define->equipment.place",
+  reads: "spaces:walls, routes:segments/fittings/systems",
+  provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
+  native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+  see_values: "ctx.report:50/16KB; await",
+  units: "Kit:units.*; ctx.edit:mm",
+};
+
 const referenceIndex = (keepsScripts: boolean, kit: string[], reads = scriptAddOnReads()) => ({
   start_here: '{example:"<name>"}',
   examples: KIT_EXAMPLES.map(({ name }) => name),
@@ -1895,15 +1905,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], reads = scriptAddO
   kit,
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name])),
-  rules: {
-    levels: "ctx.model.levels()",
-    parts: "parts.part+ctx.parts.define->equipment.place",
-    reads: "spaces:walls, routes:segments/fittings/systems",
-    provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
-    see_values: "ctx.report:50/16KB; await",
-    units: "Kit:units.*; ctx.edit:mm",
-  },
+  rules: tutorialHints,
   limits: "500 steps,1GB,30s,2MB",
 });
 
@@ -2454,11 +2456,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine)),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
-            return compactReferenceHints({
+            return fitTutorialHints(compactReferenceHints({
               ...index,
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name);
+            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name));
           }));
         };
         if (!args.target_add_ons) return answer();

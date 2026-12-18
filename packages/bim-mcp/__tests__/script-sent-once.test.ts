@@ -14,7 +14,7 @@
  * The runner here answers every run with one fixed output (the real runner is
  * proved by oss-local-end-to-end), so the cases read what the tools sent it.
  */
-import { compactNamespaceHints, compactReferenceHints, compactTaskHints, withExampleTitles } from "../src/scripts/example-index";
+import { compactNamespaceHints, compactReferenceHints, fitTutorialHints, compactTaskHints, withExampleTitles } from "../src/scripts/example-index";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -544,4 +544,13 @@ describe("script-sent-once", () => {
     expect(await none.call("bim_script_reference", {})).not.toHaveProperty("send_once");
     await none.close();
   });
+});
+
+it("a full catalog drops only enough tutorial hints and leaves the source intact", () => {
+  const index = { rules: { parts: "parts.part", levels: "ctx.model.levels()", units: "mm" }, examples: ["cad-file-link"] };
+  const exact = JSON.stringify(index).length;
+  expect(fitTutorialHints(index, exact + 1)).toEqual(index);
+  expect(fitTutorialHints(index, exact)).toEqual({ rules: { levels: "ctx.model.levels()", units: "mm" }, examples: index.examples });
+  expect(fitTutorialHints(index, 1).rules).toEqual({ units: "mm" });
+  expect(index.rules.parts).toBe("parts.part");
 });

@@ -88,3 +88,19 @@ export function compactReferenceHints<T extends { kit: string[]; tasks: Record<s
   const short = compactNamespaceHints(concise, keys, limit);
   return compactTaskHints(short, resolvesTo, limit);
 }
+
+/** If all namespace and recipe names are already compact, drop optional
+ * tutorial hints one at a time. Keep every addressable item, the runner
+ * status, add-on declarations, units, provenance and execution limits. */
+export function fitTutorialHints<T extends { rules: Record<string, string> }>(
+  index: T, limit = REFERENCE_INDEX_LIMIT,
+): Omit<T, "rules"> & { rules: Record<string, string> } {
+  const { rules: original, ...catalog } = index;
+  const rules = { ...original };
+  const result = { ...catalog, rules };
+  for (const name of ["parts", "levels", "reads", "native_first"]) {
+    if (JSON.stringify(result).length < limit) break;
+    delete rules[name];
+  }
+  return result;
+}
