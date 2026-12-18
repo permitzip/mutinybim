@@ -2692,10 +2692,11 @@ export default defineScript({
   },
   {
     name: "documents.underlays",
-    summary: "Lists linked CAD, PDF, and image underlays with their 3D host plane, orientation, calibration, layers, and display settings. Where recorded, externalDrawingCount lists declarations in the primary CAD file. It does not mean the referenced files were opened.",
+    summary: 'Read kinds: ["drawing_underlay"] to list saved CAD, PDF and image underlays with their host, orientation, calibration status, layers and display settings. Where recorded, externalDrawingCount lists declarations in the primary CAD file. It does not mean the referenced files were opened.',
     signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
-    example: layout(`    const list = documents.underlays(ctx);\n    ctx.report("Linked underlays", list);`),
-    topics: ["underlay", "cad", "dwg", "dxf", "vector pdf", "background", "layers", "reference plane", "section"],
+    example: layout(`    const list = documents.underlays(ctx);
+    ctx.report("Linked underlays", list);`, '{ levels: true, kinds: ["drawing_underlay", "reference_plane", "view"] }'),
+    topics: ["underlay", "existing underlays", "list linked drawings", "linked PDF pages", "cad", "dwg", "dxf", "vector pdf", "background", "layers", "reference plane", "section"],
   },
   {
     name: "documents.linkCad",
@@ -5090,14 +5091,33 @@ const authoredRecipes = defineRecipes([
   {
     name: "Imports",
     task: "imports",
-    summary: "A plan PDF or image placed under a level to trace over; bringing in an outside model is a host step.",
+    summary: "Attach a PDF floor plan or scanned image to a level, calibrate its scale and check for a previous link before tracing.",
     steps: [
-      "ctx.edit place_underlay with a file the host app stores (its provider and ref), then calibrate_underlay, then trace walls or spaces over it.",
+      "Open the file in the host app. Verify its provider, reference, page and digest. The script cannot upload a file or verify its contents.",
+      "Check documents.underlays for the intended level and page. Reuse a matching link. If its digest changed, review the revision before tracing.",
+      "For a new page use place_underlay, then calibrate_underlay with the verified digest and a known distance in millimetres. PDF coordinates are page points from the lower left. Check another dimension before tracing.",
       "Linking or importing an outside model (IFC, another company's cloud) goes through the host app, and the agent asks the person; a script then reads and edits around the linked reference.",
     ],
-    uses: ["ctx.edit"],
-    topics: ["import", "underlay", "pdf", "trace", "linked model", "ifc"],
-    example: layout(`    ctx.edit({ type: "place_underlay", underlayId: ctx.id("underlay"), levelId: "L1", source: { format: "pdf", provider: "host.workspace", ref: "file-a101", page: 1, name: "A-101 Floor Plan.pdf" } });`),
+    uses: ["documents.underlays", "ctx.edit"],
+    topics: ["import", "underlay", "pdf", "attach floor plan", "calibrate PDF", "scale scanned plan", "trace", "linked model", "ifc"],
+    example: layout(`    // Synthetic example. Choose the intended level and verify the source and dimension in the host.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const source = { format: "pdf", provider: "example.synthetic", ref: "a101", page: 1, name: "Synthetic plan", sourceDigest: "sha256:" + "1".repeat(64) } as const;
+    const linked = documents.underlays(ctx).filter(row => {
+      const drawing = ctx.model.get(row.id);
+      const saved = drawing.source as { provider: string; ref: string; sourceDigest?: string };
+      if (drawing.levelId !== levelId || row.format !== source.format || row.page !== source.page ||
+          saved.provider !== source.provider || saved.ref !== source.ref) return false;
+      if (saved.sourceDigest !== source.sourceDigest) throw new Error("Review the changed page before tracing.");
+      return true;
+    });
+    if (linked.length) { ctx.report("Existing links", linked); return; }
+    ctx.label("Link and calibrate the synthetic floor plan");
+    ctx.note({ publicNote: "Use a known reference distance to establish the scale before tracing this example plan." });
+    const underlayId = ctx.id("plan");
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: source.sourceDigest,
+      calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
   },
   {
     name: "PDF reference measurements and quantity handoff",
