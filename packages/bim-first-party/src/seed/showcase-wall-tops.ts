@@ -59,7 +59,7 @@ export function showcaseWallTops(): readonly Command[] {
       },
     },
     {
-      type: "create_sheet", sheetId, number: "A-1077", name: "PARTITION HEADS AT STRUCTURE", discipline: "architecture",
+      type: "create_sheet", sheetId, number: "A-1077", name: "PARTITION HEADS", discipline: "architecture",
       group: "Architectural", sortOrder: 1077, titleBlock: "ansi_b_mutinybim",
     },
     {
