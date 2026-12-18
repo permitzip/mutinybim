@@ -588,6 +588,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.map(({ label, value }) => label === "Wall top under the gable" ? "profile" : (value as ClashReport).total)).toEqual([1, 0, "profile", 0]);
   }, 120_000);
 
+  it("column-head-contact saves a check and reports both edges of the post", async () => {
+    const { model, report } = await run("column-head-contact");
+    const rule = "struct.column_head_contact";
+    const contacts = ofKind(model, rule);
+    expect(contacts).toHaveLength(1);
+    // Replay the script's exact selection, including its search scope in the saved report.
+    const saved = evaluateClashReport(model, { ids: [contacts[0]!.id], types: ["junctions"], detail: "full", toleranceIn: 2 / 25.4 });
+    expect(saved.ids).toEqual({ given: 1, match: "near" });
+    expect(saved.by_rule).toEqual({ [rule]: 2 });
+    expect(report).toEqual([{ label: "Post edges", value: saved }]);
+  }, 120_000);
+
   it("civil-spot-elevations builds a TIN from three spots and prints them on C-111", async () => {
     const { model, report } = await run("civil-spot-elevations");
     expect(report).toEqual([{ label: "Spot TIN", value: { tin: "gs-spot-demo", spots: ["spot-demo-tc", "spot-demo-fg", "spot-demo-me"], centroidElevationMm: 30653 } }]);

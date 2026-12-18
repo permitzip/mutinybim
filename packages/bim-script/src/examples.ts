@@ -415,6 +415,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pro forma", "development pro forma", "yield on cost", "residual land value", "noi", "cap rate", "rent", "units", "parking stalls", "gsf", "mixed-use", "phasing", "developer", "feasibility"],
   },
   {
+    name: "utility-demand-letter",
+    title: "Water and sewer demand for a utility service-availability letter",
+    builds: "Draws eight dwelling units as spaces (Unit 1BR, Unit 2BR, Unit 3BR) with a pool and a clubhouse, saves each unit type's load template, then plumbing.serviceDemand reads the unit mix from the spaces and works total WSFU, peak gpm (ASHRAE Curve C), average-day gpd, the meter and service size, and the sewer flow by bedroom and use with its Harmon peak factor, every rate cited, and prints a preliminary utility demand summary on a sheet.",
+    topics: ["service availability", "will serve", "utility letter", "water demand", "sewer flow", "gpd", "wsfu", "peak gpm", "meter size", "service size", "unit mix", "bedrooms", "peak factor", "multifamily"],
+  },
+  {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
     builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
@@ -658,6 +664,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mechanical details",
     builds: "Two permit-ready CAD mechanical details (RTU on 14 in insulated roof curb with concentric diffuser dog-leg, and ceiling toilet exhaust fan with 6 in hooded exterior wall cap) using halftone/screened hatches, mechanical 2D components, break lines, CAD dimensions, aligned callout stacks, and automated overlap QA on sheet M-501.",
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
+  },
+  {
+    name: "column-head-contact",
+    title: "Column head contact",
+    builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",
+    topics: ["column head", "post edges", "rafter", "timber joint", "sloped beam", "junctions"],
   },
   {
     name: "sheet-cover-logo",

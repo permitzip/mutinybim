@@ -4113,6 +4113,53 @@ export interface OutfallReport {
   readonly ok: boolean; readonly outfalls: readonly OutfallAuditSummary[]; readonly totalBranches: number;
   readonly findingCount: number; readonly findings: readonly OutfallReportFinding[]; readonly issues: readonly string[];
 }
+export type ServiceAmenityKind = "pool" | "clubhouse" | "fitness" | "retail" | "other";
+export type SewerRateBasis = "swimmer" | "person" | "per_1000_ft2" | "each";
+/** One dwelling type's overrides; the rest come from its name (bedrooms) and the project's UNIT-<type> load template. */
+export interface ServiceUnitTypeSpec {
+  readonly bedrooms?: number; readonly wsfu?: number; readonly fixtures?: Readonly<Record<string, number>>;
+  readonly templateKey?: string; readonly sewerGpd?: number;
+}
+/** area: an area measure or square feet; persons: swimmers (pool) or users per day. */
+export interface ServiceAmenitySpec {
+  readonly kind: ServiceAmenityKind; readonly label?: string; readonly area?: Measure | number; readonly persons?: number; readonly count?: number;
+  readonly wsfu?: number; readonly fixtures?: Readonly<Record<string, number>>; readonly templateKey?: string; readonly sewerGpd?: number; readonly waterGpd?: number;
+}
+/** The utility's or jurisdiction's sewer rates; source is cited where supplied rates are used. */
+export interface ServiceSewerRatesSpec {
+  readonly source: string; readonly gpdPerPerson?: number; readonly personsPerBedroom?: number; readonly gpdPerBedroom?: number; readonly studioBedrooms?: number;
+  readonly uses?: Partial<Record<ServiceAmenityKind, { readonly gpd: number; readonly per: SewerRateBasis; readonly clause?: string }>>;
+}
+/** unitMix absent: read from the model's unit spaces (Unit 1BR, 2 Bedroom, Studio). table: place the summary on a sheet. */
+export interface ServiceDemandSpec {
+  readonly unitMix?: Readonly<Record<string, number>>; readonly fromSpaces?: boolean; readonly spaceIds?: readonly string[]; readonly unitTypes?: Readonly<Record<string, ServiceUnitTypeSpec>>;
+  readonly amenities?: readonly ServiceAmenitySpec[]; readonly sewerRates?: ServiceSewerRatesSpec; readonly peakFactor?: number; readonly waterToSewerRatio?: number;
+  readonly curve?: "ashrae_a" | "ashrae_b" | "ashrae_c" | "ashrae_d" | "ipc_e_tank" | "ipc_e_valve" | "firm" | "legacy_fit";
+  readonly buildingType?: "restaurant" | "hospital" | "nursing_home" | "dormitory" | "hotel" | "motel" | "apartment" | "office" | "school" | "other";
+  readonly curvePoints?: readonly { readonly wsfu: number; readonly gpm: number }[]; readonly curveNote?: string;
+  readonly meterSchedule?: readonly { readonly size: string; readonly sizeIn: number; readonly maxGpm: number }[]; readonly meterScheduleSource?: string;
+  readonly serviceMaterial?: string; readonly serviceSpec?: string; readonly maxVelocityFps?: number;
+  /** Place a "Utility demand summary" static table on this sheet (sheet id or number; "at" is paper mm from the top-left). Its view is named "UTILITY DEMAND SUMMARY (<sheet number>)" unless "name" is given; view names are unique in a model. */
+  readonly table?: { readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly name?: string; readonly id?: string };
+}
+export interface ServiceDemandRow {
+  readonly kind: "dwelling" | ServiceAmenityKind; readonly label: string; readonly source: string; readonly spaceIds: readonly string[];
+  readonly count: number; readonly bedrooms: number | null; readonly wsfuEach: number | null; readonly wsfu: number; readonly wsfuSource: string;
+  readonly sewerGpd: number; readonly sewerBasis: string; readonly waterGpd: number; readonly cites: readonly string[];
+}
+export interface ServiceDemandReport {
+  readonly ok: boolean; readonly rows: readonly ServiceDemandRow[]; readonly dwellingUnits: number; readonly bedrooms: number;
+  readonly water: {
+    readonly totalWsfu: number; readonly curve: string; readonly peakGpm: number; readonly beyondCurve: boolean; readonly averageDayGpd: number; readonly averageDayGpm: number;
+    readonly meter: { readonly size: string; readonly maxGpm: number; readonly source: string } | null;
+    readonly service: { readonly size: string; readonly nominalIn: number; readonly material: string; readonly velocityFps: number; readonly maxVelocityFps: number; readonly governs: string } | null;
+  };
+  readonly sewer: { readonly averageGpd: number; readonly averageGpm: number; readonly population: number; readonly peakFactor: number; readonly peakFactorMethod: string; readonly peakGpd: number; readonly peakGpm: number; readonly rates: string };
+  readonly citations: readonly string[]; readonly notes: readonly string[];
+  readonly issues: readonly { readonly severity: "error" | "warning" | "info"; readonly message: string }[];
+  readonly table: { readonly columns: ReadonlyArray<{ readonly key: string; readonly label: string; readonly align?: "left" | "center" | "right" }>; readonly rows: ReadonlyArray<Readonly<Record<string, string>>>; readonly footerNotes: readonly string[] };
+  readonly tableViewId: string | null; readonly viewportId: string | null;
+}
 export interface WaterFlowTestSpec {
   readonly staticPsi: number; readonly residualPsi: number; readonly testGpm: number;
   readonly elevationFt?: number; readonly safetyMarginPsi?: number; readonly testedAt?: string; readonly location?: string;
