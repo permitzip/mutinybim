@@ -3,7 +3,7 @@ import { canonicalJson } from "../canonical";
 import { catalogKey } from "../catalog/key";
 import { elementValues } from "../store";
 import { KNOWN_MATERIAL_LAYER_FUNCTIONS, asElementId, type BimElement, type ElementId, type MaterialLayer, type MaterialLayerSet } from "../types";
-import { MATERIAL_CUT_HATCHES, MATERIAL_PATTERNS, MATERIAL_SURFACE_HATCHES, type MaterialDef, type MaterialTextureMaps } from "./contract";
+import { MATERIAL_CUT_HATCHES, MATERIAL_PATTERNS, MATERIAL_RIPPLES, MATERIAL_SURFACE_HATCHES, type MaterialDef, type MaterialTextureMaps } from "./contract";
 
 /**
  * Project materials and project layer sets: a model's own `kernel.material`
@@ -110,6 +110,10 @@ export const projectMaterialEntrySchema = z
     metalness: unit.optional(),
     opacity: z.number().finite().gt(0).max(1).optional(),
     pattern: z.enum(MATERIAL_PATTERNS).optional(),
+    ripples: z.enum(MATERIAL_RIPPLES).optional(),
+    supportsPlacement: z.boolean().optional(),
+    ior: z.number().finite().min(1).max(2.5).optional(),
+    transmission: unit.optional(),
     textures: projectTextureSchema.optional(),
     planCutFill: z.union([hexColor, unit]).optional(),
     planCutHatch: z.enum(MATERIAL_CUT_HATCHES).optional(),

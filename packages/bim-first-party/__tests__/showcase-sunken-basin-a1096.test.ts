@@ -57,7 +57,12 @@ it("prints the basin and pit walls in the 3D view, and states the model's defaul
   if (!view || !isKind(view, "view")) throw new Error("A-1096 has no 3D view");
   const box = box3d();
   const fromLevel = { ...view, props: { ...view.props, cropBox3d: boxFromAabb({ min: { ...box.min, z: 0 }, max: { ...box.max, z: box.max.z + 4000 } }) } };
-  expect(lines({ ...model, elements: freezeElements({ ...model.elements, [SUNKEN_BASIN_3D]: fromLevel }) })).toBe(0);
+  const fromLevelElements: Record<string, BimElement> = { ...model.elements, [SUNKEN_BASIN_3D]: fromLevel };
+  // Printed 3D views draw floor slabs as solids, and the deck's top lies on Level 1, the bottom of this box:
+  // only the deck's top, cut to the box, prints (its four edges). Without the deck, nothing prints.
+  expect(lines({ ...model, elements: freezeElements(fromLevelElements) })).toBe(4);
+  const withoutDeck = Object.fromEntries(Object.entries(fromLevelElements).filter(([id]) => id !== SUNKEN_DECK));
+  expect(lines({ ...model, elements: freezeElements(withoutDeck) })).toBe(0);
   const fallback = modelAabb(model);
   expect(fallback.min.z).toBeLessThan(-FT);
   // Notes print their spaces as no-break spaces.

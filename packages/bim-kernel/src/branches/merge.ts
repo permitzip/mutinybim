@@ -774,6 +774,31 @@ export function resolveThreeWayMerge(
   // A caller may pass a one-shot iterator. Keep it available for checking custom placements.
   const documents = mainElements && resolutions.length > 0 && !Array.isArray(mainElements) ? [...mainElements] : mainElements;
   const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections, documents, sides);
+  return resolveMergeConflicts(initial, { base, main, branch, changedOnMain, resolutions, ...(documents ? { mainElements: documents } : {}), ...(sides ? { sides } : {}) });
+}
+
+/**
+ * Settles the conflicts of a `threeWayMerge` result already computed (the
+ * same inputs it was computed from) with `resolutions`, the same way
+ * `resolveThreeWayMerge` does. For a caller that also reads the unresolved
+ * result, so the merge isn't computed twice. `mainElements` is read more than
+ * once: pass an array, never a one-shot iterator. Pass the same `sides` the
+ * merge was computed with, so the words name the same branches.
+ */
+export function resolveMergeConflicts(
+  initial: ThreeWayMerge,
+  input: {
+    readonly base: ElementAt;
+    readonly main: ElementAt;
+    readonly branch: ElementAt;
+    readonly changedOnMain: ReadonlySet<ElementId> | readonly ElementId[];
+    readonly resolutions: readonly MergeResolution[];
+    readonly mainElements?: Iterable<BimElement>;
+    readonly sides?: MergeSideNames;
+  },
+): ThreeWayMerge {
+  const { base, main, branch, changedOnMain, resolutions, sides } = input;
+  const documents = input.mainElements;
   if (resolutions.length === 0 || initial.conflicts.length === 0) return initial;
 
   const byElement = new Map<ElementId, MergeResolution[]>();
