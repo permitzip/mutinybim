@@ -66,6 +66,14 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
     expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m212-")))).toEqual([]);
   });
 
+  it("groups exactly the four rooftop elements, independently of their ID prefixes", () => {
+    const roof = m.elements[ROOFTOP_FOOTPRINT_IDS.roof];
+    const group = "groupId" in roof && roof.groupId;
+    expect(group).toBeTruthy();
+    const members = Object.values(m.elements).filter((el) => "groupId" in el && el.groupId === group);
+    expect(members.map((el) => el.id).sort()).toEqual(Object.values(ROOFTOP_FOOTPRINT_IDS).sort());
+  });
+
   it("keeps clear of the rest of the Showcase", () => {
     const near = (p: { x: number; y: number }) => p.x > 430_000 && p.x < 480_000 && p.y > 320_000 && p.y < 345_000;
     const others = Object.values(m.elements).filter((el) => {

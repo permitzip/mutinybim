@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState, PartTypeDefinition } from "@permitzip/bim-kernel";
+import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
  * M-212: rooftop equipment against the modeled footprint. A wing roofed with
@@ -64,9 +64,9 @@ export function showcaseRooftopFootprint(): readonly Command[] {
 }
 
 /** M-212's group, Roof plan, sheet and note. Run after `showcaseRooftopFootprint`. */
-export function showcaseRooftopFootprintSheet(model: ModelState): readonly Command[] {
+export function showcaseRooftopFootprintSheet(): readonly Command[] {
   const groupId = ROOFTOP_FOOTPRINT_GROUP;
-  const ids = Object.values(model.elements).filter((el) => el.id.startsWith("m212-")).map((el) => el.id);
+  const ids = Object.values(ROOFTOP_FOOTPRINT_IDS);
   return [
     { type: "assign_elements_to_group", ids, groupId },
     {
@@ -84,7 +84,7 @@ export function showcaseRooftopFootprintSheet(model: ModelState): readonly Comma
       type: "add_drawing_item", itemId: "tag-" + target, ownerId: ROOFTOP_FOOTPRINT_VIEW, shape: "tag", points: [point],
       tag: { elementId: target, template: "equipment", leader: true },
     })),
-    { type: "create_sheet", sheetId: ROOFTOP_FOOTPRINT_SHEET, number: "M-212", name: "ROOFTOP EQUIPMENT FOOTPRINT", discipline: "mechanical", group: "Mechanical", sortOrder: 411 },
+    { type: "create_sheet", sheetId: ROOFTOP_FOOTPRINT_SHEET, number: "M-212", name: "ROOFTOP EQUIPMENT FOOTPRINT", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
     { type: "place_viewport", viewportId: "vp-m212-rooftop-footprint", sheetId: ROOFTOP_FOOTPRINT_SHEET, viewId: ROOFTOP_FOOTPRINT_VIEW, center: { x: 400, y: 330 }, scale: 48, title: "none" },
     {
       type: "create_text_note",
