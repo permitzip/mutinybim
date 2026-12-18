@@ -732,6 +732,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ceiling", "ceiling thickness", "underside", "acoustic tile", "gypsum ceiling", "ifc import"],
   },
   {
+    name: "raise-walls-to-slab",
+    title: "Raise existing walls to the slab above",
+    builds: "Draws four partitions 10 in under Level 2 under an 8 in slab (a 2 in gap), picks them by their top, raises three to 8 in under Level 2 and runs one to the structure above with building.setWallTop, then stands that one on the topping slab below with building.setWallBase; each keeps its ends, door and material.",
+    topics: ["wall", "wall top", "wall base", "existing wall", "raise walls", "slab above", "structure above", "underside of slab", "top offset", "top constraint", "attach top", "slab below", "gap above wall", "building.setWallTop", "building.setWallBase", "set_element_placement"],
+  },
+  {
     name: "opening-effective-sill",
     title: "Opening effective sill",
     builds: "Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.",

@@ -1325,6 +1325,36 @@ export default defineScript({
     topics: ["wall", "partition", "one wall", "top", "structure above", "ceiling", "roof"],
   },
   {
+    name: "building.setWallTop",
+    summary:
+      'Move the tops of walls that already exist (one id or many): the same `top` building.walls takes. `{ level, offset }` runs each top up to a level (offset negative: below it) and follows it; "structure above" runs it to the underside of the slab or deck over it, "ceiling" or "roof" to theirs, sloped with a roof; `{ to, elementId, offset }` names one slab, ceiling or roof and an offset from its face. Each wall keeps its ends, base, thickness, type, values, doors and joins, and its height follows the new top. One `set_element_placement` per wall; the run is one undo step. Refused in words before anything changes: an id that is not a wall, a curved wall, a top that is not one of those, and (from the kernel) a top at or under the base or a surface that is not over the wall. Read the walls (`reads.kinds: ["wall"]`), and for a surface top the slabs, ceilings or roofs too. See the raise-walls-to-slab example.',
+    signature: "setWallTop(ctx: ScriptContext, wallIds: string | readonly string[], top: WallTop): void",
+    example: KIT_EXAMPLE_SOURCES["raise-walls-to-slab"] ?? "",
+    topics: ["wall", "walls", "wall top", "existing wall", "change wall top", "top offset", "top constraint", "top level", "attach top", "structure above", "underside of slab", "slab above", "ceiling", "roof", "raise walls", "lower walls", "extend walls", "wall height", "gap above wall", "set_element_placement"],
+    searchPhrases: [
+      "raise walls to the slab above",
+      "attach existing wall top to structure",
+      "change wall top offset",
+      "extend walls to the underside of the slab",
+      "set the top of existing walls",
+      "run existing walls up to the deck",
+      "close the gap above partitions",
+    ],
+  },
+  {
+    name: "building.setWallBase",
+    summary:
+      'Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it. Each wall keeps its ends, top, thickness, type, values, doors and joins. A wall whose top follows a level or a surface keeps that top and changes height; a wall with a set height keeps its height, so its top moves with its base. Refused in words as building.setWallTop is. To change both, order the two calls so the wall keeps some height after each.',
+    signature: "setWallBase(ctx: ScriptContext, wallIds: string | readonly string[], base: WallBase): void",
+    example: layout(`    // Two walls on 4 in curbs: one runs up to Level 2, one is 9 ft tall.
+    const tied = building.wall(ctx, { level: "L1", from: { x: units.ft(10), y: units.ft(2) }, to: { x: units.ft(10), y: units.ft(18) }, thickness: units.in(5), top: { level: "L2" } });
+    const set = building.wall(ctx, { level: "L1", from: { x: units.ft(20), y: units.ft(2) }, to: { x: units.ft(20), y: units.ft(18) }, thickness: units.in(5), height: units.ft(9) });
+    // The tied wall's top stays at Level 2 (it gets 4 in shorter); the 9 ft wall stays 9 ft, so its top rises 4 in.
+    building.setWallBase(ctx, [tied, set], { offset: units.in(4) });`, '{ levels: true, kinds: ["wall"] }'),
+    topics: ["wall", "walls", "wall base", "existing wall", "base offset", "slab below", "topping slab", "curb", "raise wall base", "set_element_placement"],
+    searchPhrases: ["set the base of existing walls", "stand walls on the slab below", "change wall base offset"],
+  },
+  {
     name: "building.floor",
     summary: "A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.",
     signature: "floor(ctx: ScriptContext, spec: Omit<ChainSpec, \"closed\" | \"topLevel\" | \"topOffset\" | \"top\" | \"base\"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg?: number; readonly baseOffset?: Measure; readonly slope?: { readonly directionDeg: number; readonly pitch: number }; readonly classId?: string; readonly occupancy?: string; readonly mark?: string }): string",
