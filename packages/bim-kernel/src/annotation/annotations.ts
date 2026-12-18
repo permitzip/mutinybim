@@ -14,7 +14,7 @@ import { modelToShared, siteOf, formatSharedFt } from "../site";
 import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
 import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
-import { DEFAULT_UNIT_SYSTEM, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import { DEFAULT_UNIT_SYSTEM, lengthText, quantityText, unitSystemOf, type UnitSystem } from "../display-units";
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
 import { fieldPaths, fieldText, isRelationshipField } from "../fields/resolver";
@@ -1335,7 +1335,9 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
         return [mark || "?"];
       case "air_terminal": {
         const cfm = param("cfm") || param("airflow");
-        return [mark || typeName || "?", ...(cfm ? [`${cfm} CFM`] : [])];
+        const flow = Number(cfm);
+        const text = Number.isFinite(flow) && unitSystemOf(model) === "metric" ? quantityText(model, "flow_air", flow, "cfm") : `${cfm} CFM`;
+        return [mark || typeName || "?", ...(cfm ? [text] : [])];
       }
       case "equipment":
         return [mark || typeName || "?"];

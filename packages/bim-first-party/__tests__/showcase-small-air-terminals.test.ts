@@ -8,7 +8,7 @@
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { buildSheetSceneFor, sceneToSvg, validateModel, type BimElement, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, validateModel, type BimElement, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
 import {
   SMALL_AIR_TERMINALS,
   SMALL_AIR_TERMINALS_ERV,
@@ -72,6 +72,16 @@ describe("Showcase M-403: small air terminals, exterior wall caps and intake hoo
     expect(ids.size).toBeGreaterThanOrEqual(25);
     const errors = validateModel(m).filter((i) => i.elementIds.some((id) => ids.has(id)));
     expect(errors).toEqual([]);
+  });
+
+  it("uses the same airflow units on the plan and in the schedule after a units change", () => {
+    const metric = { ...m, settings: { ...m.settings, unitSystem: "metric" as const } };
+    const svg = sceneToSvg(buildSheetSceneFor(metric, SMALL_AIR_TERMINALS_SHEET, { projectName: "Showcase" }));
+    expect(svg).not.toContain("CFM");
+    expect(svg).not.toContain("GRAND TOTAL");
+    expect(svg).toContain("L/S");
+    expect(svg.match(/212 L\/s/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(sheetProof(metric, SMALL_AIR_TERMINALS_SHEET).findings).toEqual([]);
   });
 
   it("M-403 prints the plan, the tags and the air device schedule; the terminals stay off the building sheets", () => {

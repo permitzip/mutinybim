@@ -211,10 +211,10 @@ export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Comm
     {
       type: "create_view",
       viewId: SMALL_AIR_TERMINALS_PLAN,
-      name: "Apartment air terminals, wall caps and intake hood",
+      name: "Apartment ventilation plan",
       viewType: "floor_plan",
       crop: { min: at(-3, -4), max: at(35, 27) },
-      props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+      props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     {
       type: "create_view",
@@ -226,6 +226,8 @@ export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Comm
         scheduleV2: {
           ...AIR_DEVICE_SCHEDULE,
           name: "APARTMENT AIR DEVICES",
+          // Supply, return and outdoor devices include both ends of a flow path. Summing these rows double-counts the same air.
+          grandTotals: false,
           // The NECK and FACE columns print the sizes in the model's units; the type names spell them in inches.
           columns: AIR_DEVICE_SCHEDULE.columns.filter((c) => c.id !== "type_name"),
           filters: [...AIR_DEVICE_SCHEDULE.filters, { path: "group_id", op: "equals", value: groupId }],
@@ -233,19 +235,19 @@ export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Comm
       },
     },
     { type: "create_sheet", sheetId: SMALL_AIR_TERMINALS_SHEET, number: "M-403", name: "SMALL AIR TERMINALS & EXTERIOR WALL CAPS", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
-    { type: "place_viewport", viewportId: "vp-m403-plan", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_PLAN, center: { x: 560, y: 330 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-m403-air-devices", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_SCHEDULE, center: { x: 210, y: 440 } },
+    { type: "place_viewport", viewportId: "vp-m403-plan", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_PLAN, center: { x: 525, y: 295 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-m403-air-devices", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_SCHEDULE, center: { x: 150, y: 275 } },
     {
       type: "create_text_note",
       itemId: "note-m403-small-air-terminals",
       ownerId: SMALL_AIR_TERMINALS_SHEET,
       at: { x: 45, y: 55 },
-      width: 330,
+      width: 210,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: SMALL AIR TERMINALS, EXTERIOR WALL CAPS AND INTAKE HOOD", bold: true }] },
-        { runs: [{ text: "Built-in library types: 10x10 (6\") and 12x12 (8\") ceiling diffusers, a 10x6 sidewall register on a boot, a 20x20 return filter grille (12\" neck), a hooded 6\" wall cap with a gravity backdraft damper and bird screen, a 4\" dryer wall cap with a damper and no screen, and a screened 6\" intake hood. Each has a duct neck carrying its airflow (CFM), a room, a plan symbol and mark / airflow tags." }] },
-        { runs: [{ text: "The caps and hood sit on the facade's outside face; their sleeves run back through openings cut for them (WO-1 to WO-3) to the duct collar, so the clash check finds no hard clash with the wall. The hood is the source of the ERV's outdoor air duct, so the duct carries the ERV's 100 CFM. The ERV is linked as serving the bath grille, the bedroom diffuser, the cap and the hood." }] },
-        { runs: [{ text: "Script: equipment.place(ctx, { type: \"builtin:wall-cap-6@1\", onWall: { wall, along, side: -1 }, values: { airflow: 100 } }). A part drawn with parts.part takes airflow and room after part.terminalParams(). The air-terminals-and-wall-caps example builds this. Airflows are starting values: check rates, separations and the dryer termination against the code that applies." }] },
+        { runs: [{ text: "APARTMENT VENTILATION", bold: true }] },
+        { runs: [{ text: "Match each plan mark to the air device schedule for neck size and design airflow. Check supply, return, intake and exhaust separately. Some devices share an air path." }] },
+        { runs: [{ text: "The intake hood supplies outdoor air to ERV-1. The hood and two wall caps sit outside the facade. Their sleeves pass through openings WO-1 to WO-3." }] },
+        { runs: [{ text: "Both exhaust caps have backdraft dampers. The dryer cap has no screen. Verify airflow, intake separation and dryer termination against the adopted code and equipment instructions." }] },
       ],
     },
   ];
