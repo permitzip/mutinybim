@@ -26,6 +26,7 @@
 import { componentBaseMm, componentHeightMm } from "../elements/component-box";
 import { elementSolid, kindHasBody } from "../drawing/solids";
 import { levelOf } from "../fields/providers/level-room";
+import { componentPlanOutline, convexHullCcw } from "../geometry";
 import { elementValues } from "../store";
 import type { BimElement, ModelState, Vec2 } from "../types";
 
@@ -72,28 +73,7 @@ const EPS = 1e-6;
 
 /** Convex hull, counter-clockwise, no repeated or collinear points (monotone chain). */
 export function convexHull2D(points: readonly Vec2[]): Vec2[] {
-  const pts = [...points].filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a, b) => a.x - b.x || a.y - b.y);
-  if (pts.length < 3) return pts;
-  const cross = (o: Vec2, a: Vec2, b: Vec2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: Vec2[] = [];
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  const upper: Vec2[] = [];
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i]!;
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
-    upper.push(p);
-  }
-  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
-}
-
-function componentOutline(el: Extract<BimElement, { kind: "component" }>): Vec2[] {
-  const hx = el.size.x / 2, hy = el.size.y / 2;
-  const rad = (el.rotationDeg * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
-  const at = (dx: number, dy: number): Vec2 => ({ x: el.position.x + dx * c - dy * s, y: el.position.y + dx * s + dy * c });
-  return convexHull2D([at(-hx, -hy), at(hx, -hy), at(hx, hy), at(-hx, hy)]);
+  return convexHullCcw(points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
 }
 
 /** Kinds the kernel itself builds a solid for (elementSolid), beyond kinds with a registered body. */
@@ -140,7 +120,7 @@ export function planObstaclesInBand(model: ModelState, levelId: string, band: He
     // A body its class draws (an add-on's, which may sit below the floor) comes first, as in the 3D view.
     const solid = elementSolid(model, el, floor);
     if (!solid && el.kind === "component") {
-      const outline = componentOutline(el);
+      const outline = convexHull2D(componentPlanOutline(el));
       if (outline.length < 3) { unread.push(el.id); continue; }
       const height = componentHeightMm(el);
       // No height known: it may stand anywhere in the band, so it fills it.

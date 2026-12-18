@@ -26,7 +26,8 @@
  */
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Vec2 } from "../types";
-import type { PlanObstacle, PlanOpening } from "./plan-obstacles";
+import { cross as crs, dot, pointInOutline, sub } from "../geometry";
+import { openingOutline, type PlanObstacle, type PlanOpening } from "./plan-obstacles";
 
 export interface PathOfTravelPoint {
   readonly id: string;
@@ -49,12 +50,7 @@ export interface PathOfTravelThroat {
  * is commonly less than the width asked of the route that leads to it.
  */
 export function openingThroat(o: PlanOpening, reachMm: number, clearWidthMm: number): PathOfTravelThroat {
-  const a = o.along, n = { x: -a.y, y: a.x }, h = o.widthMm / 2, d = o.depthMm / 2 + reachMm;
-  const at = (u: number, v: number): Vec2 => ({ x: o.center.x + a.x * u + n.x * v, y: o.center.y + a.y * u + n.y * v });
-  const ring = [at(-h, -d), at(h, -d), at(h, d), at(-h, d)];
-  // Counter-clockwise whichever way the wall runs.
-  const area = ring.reduce((s, p, i) => s + crs(p, ring[(i + 1) % 4]!), 0);
-  return { id: o.id, outline: area >= 0 ? ring : ring.reverse(), widthMm: clearWidthMm };
+  return { id: o.id, outline: openingOutline(o, reachMm), widthMm: clearWidthMm };
 }
 
 export interface PathOfTravelInput {
@@ -139,10 +135,6 @@ export interface PathsOfTravel {
 }
 
 // ---- exact plan geometry ----
-const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
-const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
-const crs = (a: Vec2, b: Vec2) => a.x * b.y - a.y * b.x;
-
 function pointSegment(p: Vec2, a: Vec2, b: Vec2): number {
   const ab = sub(b, a), len2 = dot(ab, ab);
   const t = len2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / len2)) : 0;
@@ -506,15 +498,6 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   return { cellMm: cell, cells: N, routes, targetsBlocked };
 }
 
-function insideOutline(p: Vec2, ring: readonly Vec2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i]!, b = ring[j]!;
-    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
 /**
  * The most open place to stand inside a room's outline (any simple polygon): the point
  * of a grid over it farthest from both the outline and every obstacle, with that
@@ -536,7 +519,7 @@ export function standingPoint(outline: readonly Vec2[], obstacles: readonly Plan
   let best: { at: Vec2; clearanceMm: number } | null = null;
   for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2; x < x1; x += step) {
     const p = { x, y };
-    if (!insideOutline(p, outline)) continue;
+    if (!pointInOutline(p, outline)) continue;
     let d = Infinity;
     for (let i = 0; i < outline.length; i++) d = Math.min(d, pointSegment(p, outline[i]!, outline[(i + 1) % outline.length]!));
     const floor = best?.clearanceMm ?? -1;
