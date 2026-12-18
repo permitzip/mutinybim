@@ -6,10 +6,11 @@ import { hostSolidBlocks } from "../hosting/voids";
 import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/class-solids-point";
 import { kindRowOf } from "../kinds/rows";
 import { loadPointPosition } from "../load-points/model";
-import { materialOf, parseHexColor, resolveElementMaterial } from "../materials/registry";
+import { materialIn, parseHexColor, resolveElementSurfaceMaterial } from "../materials/registry";
 import { partGeometryReady, partMesh } from "../part-model/engine";
 import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
+import { lyingMesh } from "../part-lying";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
 import { slabTop } from "../placement/slab-top";
@@ -666,6 +667,18 @@ function appendResolvedPrimitives(
       });
       const zBase = toWorld(0, 0, prim.z).z;
       appendPrism(builder, worldOutline, [], zBase, zBase + prim.height);
+    } else if (prim.kind === "lying_extrusion") {
+      // Stood on its side: its cross-section pushed along x (its box if that can't be meshed), each face flat.
+      const shape = lyingMesh(prim);
+      const at = (i: number) => toWorld(shape.positions[i * 3]!, shape.positions[i * 3 + 1]!, shape.positions[i * 3 + 2]!);
+      for (let t = 0; t + 2 < shape.indices.length; t += 3) {
+        const [a, b, c] = [at(shape.indices[t]!), at(shape.indices[t + 1]!), at(shape.indices[t + 2]!)];
+        const n = cross3(sub3(b, a), sub3(c, a));
+        const len = len3(n);
+        if (len < 1e-12) continue;
+        const [nx, ny, nz] = [n.x / len, n.y / len, n.z / len];
+        builder.addTriangle(builder.addVertex(a.x, a.y, a.z, nx, ny, nz), builder.addVertex(b.x, b.y, b.z, nx, ny, nz), builder.addVertex(c.x, c.y, c.z, nx, ny, nz));
+      }
     }
   }
 }
@@ -807,7 +820,7 @@ function defaultMaterialHexForElement(model: ModelState, el: BimElement): { hex:
 }
 
 function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<ExportMaterial, "id"> & { key: string } {
-  const mat = resolveElementMaterial(model, el);
+  const mat = resolveElementSurfaceMaterial(model, el);
   if (mat) {
     const alpha = clamp01(mat.opacity ?? 1, 1);
     const [r, g, b] = hexToLinearRgb(mat.color);
@@ -828,7 +841,7 @@ function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<Expor
   if (partType?.kind === "part_type") {
     const typeMatId = partType.definition.typeValues["material_id"];
     if (typeof typeMatId === "string") {
-      const resolved = materialOf(typeMatId);
+      const resolved = materialIn(model.elements, typeMatId);
       if (resolved) {
         const alpha = clamp01(resolved.opacity ?? 1, 1);
         const [r, g, b] = hexToLinearRgb(resolved.color);
@@ -848,7 +861,7 @@ function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<Expor
     if (defModel && "features" in defModel && Array.isArray(defModel.features)) {
       for (const f of defModel.features) {
         if (f && typeof f === "object" && "material" in f && typeof f.material === "string") {
-          const resolved = materialOf(f.material);
+          const resolved = materialIn(model.elements, f.material);
           if (resolved) {
             const alpha = clamp01(resolved.opacity ?? 1, 1);
             const [r, g, b] = hexToLinearRgb(resolved.color);
