@@ -579,6 +579,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
   },
   {
+    name: "play-4d-schedule",
+    title: "Play the planned 4D schedule",
+    builds: "Compare planned work and linked phases across the two site stages on Showcase sheet C-103. Read only.",
+    fixture: "showcase",
+    topics: ["4d", "playback", "schedule", "construction stage", "planned progress", "phase", "showcase"],
+  },
+  {
     name: "swap-terminal-neck-size",
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",
@@ -654,6 +661,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
     topics: ["precast connection details", "structural details sheet", "structural detail", "double tee", "inverted tee", "ledge bearing", "bearing pad", "embed plate", "headed stud", "weld symbol", "fillet weld", "rebar hook", "standard hook", "strand pattern", "component options", "drafting", "parking garage"],
+  },
+  {
+    name: "civil-swept-terrain",
+    title: "Truck terrain on C-107 and C-108",
+    fixture: "showcase",
+    builds: "Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.",
+    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108"],
   },
   {
     name: "civil-site-constraints",

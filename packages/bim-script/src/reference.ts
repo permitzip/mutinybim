@@ -4752,6 +4752,8 @@ export interface CivilFeatureLineVertexSpec {
   readonly relativeToSurfaceId?: string; readonly offset?: Measure | number; readonly label?: string;
 }
 export interface CivilFeatureLineSpec {
+  /** Persist the terrain check for a swept_path line. */
+  readonly sweptPathTerrain?: CivilSweptPathTerrain;
   readonly id?: string; readonly name: string; readonly role: CivilFeatureLineRole;
   readonly closed?: boolean; readonly vertices: readonly CivilFeatureLineVertexSpec[];
   readonly site?: string; readonly priority?: number; readonly crossSlopePct?: number;
@@ -4909,7 +4911,17 @@ export interface CivilSiteStatisticsSpec {
 }
 export interface CivilEscTakeoffSpec { readonly stageId?: string; readonly inletProtectionRadiusFt?: number; readonly perimeterThresholdSqFt?: number; }
 export interface CivilLandscapeSpec { readonly minInteriorPct?: number; readonly peripheralTreeSpacingFt?: number; }
+/** Only the supplied vehicle or project limits are checked on the selected surface. */
+export interface CivilSweptPathTerrain {
+  readonly surfaceId: string;
+  readonly groundClearanceMm?: number;
+  readonly approachAngleDeg?: number;
+  readonly departureAngleDeg?: number;
+  readonly maxGradePct?: number;
+  readonly maxCrossSlopePct?: number;
+}
 export interface CivilSweptPathSpec {
+  readonly terrain?: CivilSweptPathTerrain;
   readonly vehicle?: "fire_apparatus" | "su_30" | "refuse_truck" | "wb_50" | "wb_67";
   readonly featureLineId?: string; readonly centerlineFt?: readonly { readonly xFt: number; readonly yFt: number }[];
   readonly clearanceBufferFt?: number; readonly stepFt?: number;
@@ -4939,6 +4951,7 @@ export interface ScheduleStageSummary {
   readonly phaseId?: string; readonly plannedStart?: string; readonly plannedFinish?: string;
   readonly baselineStart?: string; readonly baselineFinish?: string; readonly percentComplete: number;
   readonly dependencies: readonly StageDependency[]; readonly segments: readonly StageSegment[]; readonly elementCount: number;
+  readonly plannedState?: PlannedStageState;
 }
 export interface AddScheduleStageSpec {
   readonly id?: string; readonly name: string; readonly kind?: "task" | "milestone"; readonly order?: number;
@@ -4990,6 +5003,15 @@ export interface CascadeShiftItem {
 export interface CascadeShiftPreview {
   readonly rootStageId: string; readonly requestedDeltaDays: number; readonly updates: readonly CascadeShiftItem[];
 }
+export interface SchedulePlayback {
+  readonly completeRead: boolean;
+  readonly date: string;
+  readonly dates: readonly string[];
+  readonly linkedPhase: { readonly id: string; readonly name: string } | null;
+  readonly elementIds: Readonly<Record<PlannedStageState, readonly string[]>>;
+  readonly undatedStageIds: readonly string[];
+}
+export type PlannedStageState = "not-started" | "in-progress" | "complete";
 export type PackSet = unknown;
 export interface Money { readonly minor: number; readonly currency: string; }
 export type ReaderParty = string;
