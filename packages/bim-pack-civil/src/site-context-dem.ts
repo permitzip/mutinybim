@@ -1,5 +1,6 @@
 import {
   buildSiteImageryDrapeFromGeoBounds,
+  demSurfaceName,
   ingestDemGridToLocalPoints,
   ingestSiteMassingGeoJson,
   isSiteContextPreviewOnly,
@@ -33,9 +34,9 @@ export function ingestDemGridToGradingSurface(
 ): GradingSurface | null {
   const sampled = ingestDemGridToLocalPoints(grid, origin, opts);
   if (sampled.points.length < 3) return null;
-  return buildConstrainedTin({
+  const surface = buildConstrainedTin({
     id: opts?.id ?? "dem-existing-ground",
-    name: opts?.name ?? "Existing Ground (DEM)",
+    name: demSurfaceName(grid, opts?.name),
     role: opts?.role ?? "existing",
     points: sampled.points.map((p) => ({
       id: p.id,
@@ -44,6 +45,7 @@ export function ingestDemGridToGradingSurface(
       elevationMm: p.elevationMm,
     })),
   });
+  return grid.demSource?.notice ? { ...surface, sourceNotice: grid.demSource.notice } : surface;
 }
 
 export interface IngestSiteContextBundleResult {

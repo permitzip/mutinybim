@@ -1296,6 +1296,12 @@ describe("createShowcaseDemoModel", () => {
         const c101Text = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         expect(c101Text).toEqual(expect.arrayContaining(["ELEVATIONS: PROJECT", "PROJECT ZERO = 102.00' NAVD88", "PROPOSED BUILDING PAD — FFE 0.00'"]));
       }
+      if (sh.number === "C-001") {
+        const text = svg.replace(/\u00a0/g, " ");
+        expect(text).toContain("441 points");
+        expect(text).toContain("800 triangles");
+        expect(text).toContain("Missed rise   /   22 m");
+      }
       if (sh.number === "C-106") {
         // Bug #7: the same grading in NAVD88 — contours on whole datum feet, FFE from the Level 1 slab top.
         const c106Text = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));

@@ -1480,6 +1480,7 @@ const spotPointSchema = z
 export const buildGradingSurfaceCommandSchema = z
   .object({
     type: z.literal(BUILD_GRADING_SURFACE),
+    sourceNotice: z.string().trim().min(1).max(2048).optional(),
     id: z.string().trim().min(1).max(120).optional(),
     name: z.string().trim().min(1).max(120),
     role: z.enum(["existing", "proposed", "unassigned"]).optional(),
@@ -1606,7 +1607,7 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
       })()
     : undefined;
 
-  working[id] = gradingSurfaceRecord(id, built, levelInfo);
+  working[id] = gradingSurfaceRecord(id, data.sourceNotice ? { ...built, sourceNotice: data.sourceNotice } : built, levelInfo);
 
   return finish(reader, working, [id], [], () => [], {
     summary: [

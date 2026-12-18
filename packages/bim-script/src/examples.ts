@@ -645,6 +645,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["image", "picture", "logo", "png", "jpeg", "cover sheet", "title block logo", "title block image", "documents.placeImage", "solid fill", "black fill", "grey", "drafting.region", "fonts", "documents.titleBlockFonts"],
   },
   {
+    name: "site-dem-grid",
+    title: "Catch a ridge missed by a coarser elevation grid",
+    builds: "Replays the synthetic 21 by 21 DEM on C-001, builds a proposed Civil TIN and compares centreline peaks at two spacings. Runs offline.",
+    topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
+  },
+  {
     name: "site-aerial-drape",
     title: "Drape a georeferenced aerial on the site and print it",
     builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",

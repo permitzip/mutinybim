@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  demSurfaceName,
   ingestDemGridToLocalPoints,
   isFetchedSiteMassingId,
   mergeSiteMassing,
@@ -55,12 +56,13 @@ export function siteContextImportCommand(model: ModelState, payload: SiteContext
   }
   if (payload.demGrid) {
     const origin = { ...location, trueNorthDeg, basePointMm: site.basePoint }
-    const { points } = ingestDemGridToLocalPoints(payload.demGrid, origin, { maxGridDim: 20 })
+    const { points } = ingestDemGridToLocalPoints(payload.demGrid, origin, payload.demGrid.demSource ? undefined : { maxGridDim: 20 })
     if (points.length < 3) throw new Error('The terrain grid needs at least three valid elevation samples.')
     commands.push({
       type: 'civil.build_grading_surface',
       id: 'dem-existing-ground',
-      name: 'Existing Ground (DEM)',
+      name: demSurfaceName(payload.demGrid),
+      ...(payload.demGrid.demSource?.notice ? { sourceNotice: payload.demGrid.demSource.notice } : {}),
       role: 'existing',
       featureLineIds: [],
       spotPoints: points.map(({ id, xMm, yMm, elevationMm }) => ({ id, xMm, yMm, elevationMm })),
