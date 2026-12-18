@@ -28,6 +28,15 @@ import type { RuleContext, RuleDef } from "../registry";
  *   seated in such an opening (a unit's wall plenum, a sleeve) meets no wall.
  *   A crossing outside such an opening stays clash-hard; one that clips its
  *   rim says the opening is too small or off-centre.
+ *
+ * A part mounted on a face of its wall meets that wall by design: no soft
+ * clash with it, only a hard one when its body passes into the wall. A
+ * window or door cuts the same void through the wall as an opening nothing
+ * fills, so such a part seated in a window's or door's rough opening (a sill
+ * pan, the frame's anchors: the opening's own install) meets no wall either.
+ * Anything else there, a run or a part that only stands in the opening (a
+ * sleeve across a doorway), goes through the glass or the leaf: still a
+ * clash with the wall.
  */
 
 const MM_PER_IN = 25.4;
@@ -113,11 +122,12 @@ interface WallFootprint {
 type OpeningMatch = { readonly fit: OpenVoid } | { readonly missed: MissedOpening } | null;
 
 /** Test the same projected footprint for a part or a swept run. Only a cut
- * present throughout the shared lifetime can clear the clash. */
-function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElement, { kind: "wall" }>, base: number, len: number, body: WallFootprint, voids = hostVoidsOf(model.elements, wall.id)): OpeningMatch {
+ * present throughout the shared lifetime can clear the clash. `filled`: a
+ * window's or door's void counts too (for a part mounted on this wall). */
+function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElement, { kind: "wall" }>, base: number, len: number, body: WallFootprint, voids = hostVoidsOf(model.elements, wall.id), filled = false): OpeningMatch {
   let missed: MissedOpening | null = null;
   for (const v of voids) {
-    if (v.role !== "open" || v.profile.length < 3) continue;
+    if ((v.role !== "open" && !filled) || v.profile.length < 3) continue;
     const cut = model.elements[v.elementId];
     if (!cut || !phaseCoversOverlap(organizationOf(model), cut, el, wall)) continue;
     const up = body.z - voidBase(wall, base, len, v.profile);
@@ -149,23 +159,32 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
   return missed ? { missed } : null;
 }
 
+/** A part mounted on a face of this wall (`equipment.place` with `onWall`). */
+function mountedOn(el: BimElement, wall: BimElement): boolean {
+  return el.kind === "part" && el.host?.kind === "wall_face" && el.host.elementId === wall.id;
+}
+
 /**
  * A part's body inside a wall opening that nothing fills: a packaged unit's
  * wall plenum in a louver opening, a hollow sleeve in a core-drilled bore,
- * a wall cap's sleeve. Its solid clipped to both wall faces, projected
- * on the wall face, must fit one open profile
- * (give or take `OPENING_FIT_MM`); the opening runs through the whole wall,
- * so such a part never meets the wall's material. Half-plane tests are
- * conservative for concave profiles and never treat a window or door as an
- * unfilled hole. Otherwise, the open void its projection overlaps, if any,
- * and whether that opening is too small for it or off its centre.
+ * a wall cap's sleeve. For a part mounted on a face of this wall, a window's
+ * or door's rough opening too: a sill pan and the frame's anchors are the
+ * opening's install, and the window or door cuts the same void. Its solid
+ * clipped to both wall faces, projected on the wall face, must fit one
+ * void's profile (give or take `OPENING_FIT_MM`); the void runs through the
+ * whole wall, so such a part never meets the wall's material. Half-plane
+ * tests are conservative for concave profiles. Any other part is never
+ * cleared by a window or door: it hits the glass or the leaf. Otherwise,
+ * the void its projection overlaps, if any, and whether that opening is too
+ * small for it or off its centre.
  */
 export function partInOpening(model: ModelState, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, base: number, part: BimElement): OpeningMatch {
   const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
   const len = Math.hypot(dx, dy);
   if (!len) return null;
   const voids = hostVoidsOf(model.elements, wall.id);
-  if (!voids.some((v) => v.role === "open")) return null;
+  const filled = mountedOn(part, wall);
+  if (!voids.some((v) => v.role === "open" || filled)) return null;
   // Clip skewed pieces as well as ignoring flush flanges. A free end
   // outside the wall can extend beyond the jamb without touching it.
   const across = (p: P3) => ((p.x - wall.start.x) * -dy + (p.y - wall.start.y) * dx) / len;
@@ -187,7 +206,7 @@ export function partInOpening(model: ModelState, pieces: readonly Convex[], wall
       for (const p of hull) far = Math.max(far, x * (p.x - along) + y * (p.y - z));
       return far;
     },
-  }, voids);
+  }, voids, filled);
 }
 
 /** Only after SAT proves a clear gap: a run threading the bore does not need
@@ -288,6 +307,8 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
       ? partInOpening(ctx.model, body.pieces(), obstacle, other.box.min.z, el)
       : matchRun(ctx.model, el, obstacle, other.box.min.z);
     if (inOpening && "fit" in inOpening) continue;
+    // Mounted on a face of this wall: it meets the wall by design, so touching it or standing into it within the tolerance is no clash.
+    if (obstacle && mountedOn(el, obstacle) && !(measure.kind === "overlap" && measure.depthMm > ctx.config.tolerance_in * MM_PER_IN)) continue;
     if (measure.kind === "gap") {
       if (shell && obstacle?.kind === "slab" && intersectsSlabVoid(body.pieces(), other.pieces(), obstacle, other.box)) continue;
       if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
@@ -532,7 +553,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 1,
+    version: 2,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -585,7 +606,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 1,
+    version: 2,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",
