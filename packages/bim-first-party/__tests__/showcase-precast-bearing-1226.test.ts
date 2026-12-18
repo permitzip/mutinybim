@@ -22,16 +22,15 @@ const free = (mark: string) => [`${mark} bears on nothing at its end: no seat, n
 /**
  * Beam ends the free-end check reports elsewhere on the Showcase, each a warning under its own rule id:
  * S-202's ramp (#1208) draws sloped framing only, and S-501's face-hung spandrels (#1223) aren't connected
- * to anything yet (#1214). E-106's two beams are drafting context over an electrical room, with no
- * supports modeled. The load path names the same ends.
+ * to anything yet (#1214). The load path names the same ends.
  */
-const FREE_END_WARNINGS = [...free("SP-1"), ...free("SP-2"), ...free("SP-N"), ...free("SP-S"), ...free("B1"), ...free("B2")].sort();
+const FREE_END_WARNINGS = [...free("SP-1"), ...free("SP-2"), ...free("SP-N"), ...free("SP-S")].sort();
 /**
  * S-501 (#1223) seats its three 62 ft 12DT30s 3 in. on LB-1's ledge; the larger of clear span / 180 and 3 in.
  * is 4 in. (ACI 318-19 16.2.6.2), so the bearing check reports each one there. Left for S-501's owner to settle.
  */
 const S501_SHORT_SEATS = ["DT-1", "DT-2", "DT-3"].map((m) => `${m} bears 3" on LB-1 at its start; it needs 4" (clear span/180, at least 3")`);
-const elsewhere = (f: Finding) => f.elementIds.some((id) => id.startsWith("ramp-") || id.startsWith("s501-") || id.startsWith("e106-"));
+const elsewhere = (f: Finding) => f.elementIds.some((id) => id.startsWith("ramp-") || id.startsWith("s501-"));
 const inBay = (f: Finding) => f.elementIds.some((id) => id.startsWith("pc-"));
 const STRUCTURE_RULES = new Set(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
 

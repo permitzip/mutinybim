@@ -7513,7 +7513,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-908: a schematic development pro forma worked from a two-building massing (cost.proForma).
   m = runCmds(m, showcaseProFormaMassing());
   m = runCmds(m, showcaseProFormaSheet(m));
-  // E-106: a panel's tag kept off its working space's name, and an electrical room's framing drawn without sizes on the power and mechanical plans.
+  // E-106: a panel's tag kept off its working space's name, and the campus girders compared across mechanical and framing plans.
   m = runCmds(m, showcaseDisciplineLabelsRoom());
   m = runCmds(m, showcaseDisciplineLabelsSheet(m));
   m = runCmds(m, showcaseAirTerminalAirflowRuns());

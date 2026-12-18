@@ -6,7 +6,7 @@
  * the power and mechanical plans print no beam size, and the framing plan
  * prints both. The sheet stays black on white: no colour in its text.
  */
-import { annotationBoxes, buildSheetSceneFor, buildViewScene, documentIndex, paperMapping, paperTextWidth, paperToModel, sceneToSvg, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
+import { annotationBoxes, buildSheetSceneFor, buildViewScene, documentIndex, paperMapping, paperTextWidth, paperToModel, sceneToSvg, sheetProof, visibleViewLevelElements, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import { DISCIPLINE_LABELS_PANEL, DISCIPLINE_LABELS_SHEET, DISCIPLINE_LABELS_VIEWS } from "../src/seed/showcase-discipline-plan-labels";
 
@@ -40,7 +40,13 @@ describe("Showcase E-106: tags and reference labels on discipline plans", () => 
     for (const w of printed.filter((x) => x.text !== "LP-E106")) expect({ word: w.text, overlaps: overlap(box!, w.box) }).toEqual({ word: w.text, overlaps: false });
   });
 
-  it("only the framing plan prints the beam sizes", () => {
+  it("uses the same campus girders in both plans and only prints sizes for framing", () => {
+    // E-106 is a comparison of views, so it must not add any unsupported steel.
+    expect(Object.values(model.elements).filter((e) => e.kind === "beam" && e.id.startsWith("e106-"))).toEqual([]);
+    for (const id of [DISCIPLINE_LABELS_VIEWS.mechanical, DISCIPLINE_LABELS_VIEWS.framing]) {
+      const visible = visibleViewLevelElements(model, view(id)).map((el) => el.id);
+      expect(visible).toEqual(expect.arrayContaining(["bm-l2-b2", "bm-l2-b3"]));
+    }
     const sizes = (id: string) => words(model, view(id)).filter((w) => w.text.startsWith("W16×26")).length;
     expect(sizes(DISCIPLINE_LABELS_VIEWS.power)).toBe(0);
     expect(sizes(DISCIPLINE_LABELS_VIEWS.mechanical)).toBe(0);
@@ -49,6 +55,9 @@ describe("Showcase E-106: tags and reference labels on discipline plans", () => 
 
   it("the sheet prints black on white", () => {
     const scene = buildSheetSceneFor(model, DISCIPLINE_LABELS_SHEET, { projectName: "Showcase" });
+    expect(sheetProof(model, DISCIPLINE_LABELS_SHEET, { projectName: "Showcase" }).counts).toMatchObject({
+      collision: 0, tight: 0, unit_leak: 0, viewport_overlap: 0, viewport_overhang: 0,
+    });
     // Paper never reads the theme: no primitive carries a colour of its own.
     expect(scene.primitives.filter((p) => "color" in p && p.color !== undefined)).toEqual([]);
     const svg = sceneToSvg(scene);
