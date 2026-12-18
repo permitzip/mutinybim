@@ -844,6 +844,7 @@ describe("createShowcaseDemoModel", () => {
       "A-107",
       "A-1076",
       "A-1080",
+      "A-1093",
       "A-151",
       "A-201",
       "A-301",
@@ -1009,6 +1010,10 @@ describe("createShowcaseDemoModel", () => {
         // One small roof plan: the wing roof, a shaft cap and two condensers, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOFTOP EQUIPMENT AND THE MODELED FOOTPRINT");
+      } else if (sh.number === "A-1093") {
+        // One small deck plan (two closed railings) beside two short schedules and the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NET SLAB AREA AND CLOSED RAILING LOOPS");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

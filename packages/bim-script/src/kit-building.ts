@@ -1,5 +1,5 @@
 import { asRoof, INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, roundBore, storedComponentHeightMm } from "@permitzip/bim-kernel";
+import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, planRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -179,6 +179,26 @@ export interface FloorOpeningSpec {
   readonly depth?: Measure;
 }
 const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+
+/**
+ * A slab's (or ceiling's, room's, any area element's) plan area, read with its
+ * holes. A slab keeps its holes in `placement.holes`, not beside `outline`, so
+ * summing `outline` alone counts every stairwell and shaft as floor.
+ */
+export interface PlanAreaRead {
+  readonly elementId: string;
+  readonly kind: string;
+  /** Outline corners in plan, mm. */
+  readonly outline: readonly { readonly x: number; readonly y: number }[];
+  /** Each hole's corners in plan, mm (stairwells, shafts, floor openings). Empty when it has none. */
+  readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  /** The outline's area, holes and all. */
+  readonly grossArea: Measure;
+  /** The area the holes take out. */
+  readonly holesArea: Measure;
+  /** Gross less holes: the same number as the element's `qto.area` in schedules and Properties. */
+  readonly netArea: Measure;
+}
 
 export interface PlanPoint {
   readonly x: Measure;
@@ -1370,6 +1390,29 @@ export const building = {
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
   },
+  /**
+   * Read only. An area element's outline, its holes and its gross, hole and net
+   * plan areas (area measures; `units.in_(a.netArea, "ft2")`). Use it to total
+   * floor area: a slab's holes are in `placement.holes`, not beside `outline`.
+   */
+  planArea(ctx: ScriptContext, elementId: string): PlanAreaRead {
+    const el = ctx.model.get(elementId);
+    const rings = planRings(el);
+    if (!rings) throw new Error(`${elementId} is a ${String(el.kind)} with no plan outline. building.planArea reads slabs, ceilings, rooms and other elements drawn as an area`);
+    const m2 = (mm2: number): Measure => measure("area", mm2 / 1e6, "m2");
+    const gross = Math.abs(polygonAreaAndCentroid(rings.outline).areaMm2);
+    const net = Math.abs(polygonAreaAndCentroid(rings.outline, rings.holes).areaMm2);
+    const copy = (ring: readonly { readonly x: number; readonly y: number }[]) => ring.map((p) => ({ x: p.x, y: p.y }));
+    return {
+      elementId,
+      kind: String(el.kind),
+      outline: copy(rings.outline),
+      holes: rings.holes.map(copy),
+      grossArea: m2(gross),
+      holesArea: m2(Math.max(0, gross - net)),
+      netArea: m2(net),
+    };
+  },
   /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
@@ -1571,7 +1614,11 @@ export const building = {
     if (kind !== "architecture.stair") throw new Error(`${stairId} is not a native stair.`);
     ctx.edit({ type: "set_element_values", elementIds: [stairId], values: arrivalSlabValue(ctx, slabId) });
   },
-  /** A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. */
+  /**
+   * A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or
+   * continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. `closed: true` (or a last
+   * point equal to the first) runs it on round to its first point as one continuous loop, a post at every corner.
+   */
   railing(
     ctx: ScriptContext,
     spec: {
@@ -1579,6 +1626,7 @@ export const building = {
       readonly from?: PlanPoint;
       readonly to?: PlanPoint;
       readonly points?: readonly PlanPoint[];
+      readonly closed?: boolean;
       readonly height?: Measure;
       readonly style?: "glass" | "picket" | "cable" | "horizontal_bar" | "solid";
       readonly postSpacing?: Measure;
@@ -1589,9 +1637,26 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const poly = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    const given = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    // The path is stored to a tenth of a millimetre: compare points as they will be stored.
+    const tenth = (v: number): number => Math.round(v * 10) / 10;
+    const samePoint = (a: { x: number; y: number }, b: { x: number; y: number }): boolean => tenth(a.x) === tenth(b.x) && tenth(a.y) === tenth(b.y);
+    const repeatsFirst = given !== null && given.length >= 2 && samePoint(given[0]!, given[given.length - 1]!);
+    if (spec.closed === false && repeatsFirst) {
+      throw new Error("building.railing: the last point is the first, which closes the loop. Leave out closed: false (or set closed: true) for a railing all the way round, or end it somewhere else");
+    }
+    const closed = spec.closed === true || repeatsFirst;
+    let poly = given;
+    if (closed) {
+      if (!given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
+      const corners = repeatsFirst ? given.slice(0, -1) : given;
+      const distinct = corners.filter((p, i) => !corners.slice(0, i).some((q) => samePoint(p, q)));
+      if (distinct.length < 3) throw new Error("building.railing: a closed railing needs at least 3 different corners");
+      poly = [...corners, corners[0]!];
+    }
     const start = poly ? poly[0]! : spec.from ? planMm(spec.from, "Railing start") : null;
-    const end = poly ? poly[poly.length - 1]! : spec.to ? planMm(spec.to, "Railing end") : null;
+    // A closed loop is placed from its first corner to its last different one; its stored path closes it.
+    const end = poly ? poly[poly.length - (closed ? 2 : 1)]! : spec.to ? planMm(spec.to, "Railing end") : null;
     if (!start || !end) {
       throw new Error("building.railing requires either { from, to } or { points } with at least 2 points");
     }

@@ -165,6 +165,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Assigned spans only", value: { hp1: ["hp1-raceway-s1"], transformer: [] } }]);
   }, 120_000);
 
+  it("slab-net-area totals floor area net of the stairwell and the shaft cut later", async () => {
+    const result = await run("slab-net-area");
+    expect(result.report).toMatchObject([{ label: "Floor area less holes", value: { grossSf: 3000, holesSf: 224, netSf: 2776 } }]);
+    const slabs = ofKind(result.model, "slab");
+    expect(slabs.map((s) => field<{ holes?: unknown[] }>(s, "placement")?.holes?.length ?? 0).sort()).toEqual([0, 2]);
+  }, 120_000);
+
+  it("closed-railing-deck runs one closed railing round the deck and one round its light well", async () => {
+    const result = await run("closed-railing-deck");
+    expect(result.report).toMatchObject([{ label: "Deck railings", value: {
+      fence: { corners: 4, closed: true, lengthFt: 92 }, guard: { corners: 4, closed: true, lengthFt: 32 }, deckNetSf: 444,
+    } }]);
+    expect(ofKind(result.model, "architecture.railing")).toHaveLength(2);
+  }, 120_000);
+
   it("check-door-travel finds the Showcase stop without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",

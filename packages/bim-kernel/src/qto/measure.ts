@@ -5,6 +5,7 @@ import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { lineLengthsMm, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
+import { planRings } from "../placement/plan-rings";
 import { slabSlopeGradient } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
@@ -123,14 +124,6 @@ const OPENING_RULE: MeasureRuleDef = {
   },
 };
 
-function holesOfPlacement(el: BimElement): readonly (readonly { readonly x: number; readonly y: number }[])[] {
-  if (!("placement" in el)) return [];
-  const p: unknown = el.placement;
-  if (typeof p !== "object" || p === null || (p as { kind?: unknown }).kind !== "area") return [];
-  const holes: unknown = (p as { holes?: unknown }).holes;
-  return Array.isArray(holes) ? (holes as readonly (readonly { readonly x: number; readonly y: number }[])[]) : [];
-}
-
 const SLAB_RULE: MeasureRuleDef = {
   id: "kernel.slab",
   label: "Floors and slabs",
@@ -144,7 +137,7 @@ const SLAB_RULE: MeasureRuleDef = {
   ],
   measure(el, elements) {
     if (el.kind !== "slab") return {};
-    const area = Math.abs(polygonAreaAndCentroid(el.outline, holesOfPlacement(el)).areaMm2) / MM2_PER_M2;
+    const area = Math.abs(polygonAreaAndCentroid(el.outline, planRings(el)?.holes ?? []).areaMm2) / MM2_PER_M2;
     // A sloped floor (a ramp) is one plane: its top is longer than its plan by the slope; its plumb thickness keeps the volume plan area × thickness.
     const g = slabSlopeGradient(el);
     const out: Record<string, number> = { "qto.area": area, "qto.area_surface": g ? area * Math.sqrt(1 + g.x * g.x + g.y * g.y) : area, "qto.count": 1 };

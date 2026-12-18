@@ -21,6 +21,9 @@ import { valueOf } from "./values";
  * pack bedrock (`ELEMENT_KIND_POINT` + `CLASS_SOLIDS_POINT`):
  * - Supports straight line runs (`start` → `end`) and continuous multi-segment
  *   polylines (`points`) around balconies, mezzanines, and stairwell openings.
+ *   A path whose last point is its first is a closed loop (a fence round a
+ *   deck): one continuous railing with one post at every corner. Its line
+ *   placement runs from the first corner to the last different one.
  * - Five architectural infill styles: `glass` (tempered Low-E panels in a metal
  *   shoe & top cap), `picket` (vertical balusters obeying the IBC 4" sphere rule),
  *   `cable` (tensioned horizontal stainless cables), `horizontal_bar`, and `solid`.
@@ -73,6 +76,8 @@ export interface RailingRecord {
 
 export interface RailingSpec {
   readonly path: readonly Vec2[];
+  /** The path closes on itself: its last point is its first. */
+  readonly closed: boolean;
   readonly lengthMm: number;
   readonly heightMm: number;
   readonly baseOffsetMm: number;
@@ -163,6 +168,24 @@ function segmentLength(a: Vec2, b: Vec2): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
+/** Closer than this, a path's last point is its first. The path is stored to 0.1 mm. */
+const CLOSED_WITHIN_MM = 0.5;
+
+/** True when a railing path closes on itself: three or more corners and a last point that is its first. */
+export function railingPathClosed(path: readonly Vec2[]): boolean {
+  return path.length >= 4 && segmentLength(path[0]!, path[path.length - 1]!) < CLOSED_WITHIN_MM;
+}
+
+/** The path's corners, each once: a closed loop's repeated last point is left out. */
+function railingCorners(path: readonly Vec2[]): readonly Vec2[] {
+  return railingPathClosed(path) ? path.slice(0, -1) : path;
+}
+
+/** Where a railing's line placement ends: its last point, or a closed loop's last corner before it closes. */
+function placementEnd(path: readonly Vec2[]): Vec2 {
+  return path[path.length - (railingPathClosed(path) ? 2 : 1)]!;
+}
+
 /** Resolve live railing parameters (instance values → element type values → record fields → IBC defaults). */
 export function railingSpec(r: RailingRecord, elements: Elements): RailingSpec {
   const el = r as unknown as BimElement;
@@ -185,7 +208,8 @@ export function railingSpec(r: RailingRecord, elements: Elements): RailingSpec {
   const baseOffsetMm = num(r.baseOffsetMm) ?? 0;
 
   let lengthMm = 0;
-  let postCount = path.length; // start, every corner vertex, and end
+  const closed = railingPathClosed(path);
+  let postCount = railingCorners(path).length; // start, every corner vertex, and end (a loop's start is its end)
   for (let i = 0; i < path.length - 1; i++) {
     const segLen = segmentLength(path[i]!, path[i + 1]!);
     lengthMm += segLen;
@@ -194,7 +218,7 @@ export function railingSpec(r: RailingRecord, elements: Elements): RailingSpec {
       postCount += Math.max(0, spans - 1);
     }
   }
-  return { path, lengthMm, heightMm, baseOffsetMm, style, postSpacingMm, balusterSpacingMm, handrail, postCount };
+  return { path, closed, lengthMm, heightMm, baseOffsetMm, style, postSpacingMm, balusterSpacingMm, handrail, postCount };
 }
 
 /** IBC 1015.3 (42" commercial guard height) + IBC 1015.4 (4" sphere opening rule) check. `issues` print lengths in `units` (the model's). */
@@ -267,9 +291,8 @@ export function railingClassParts(el: BimElement, ctx: KindSolidContext): readon
   const topRailHalfW = spec.style === "solid" ? 55 : 28; // 56 mm architectural cap rail
   const zTopRailBot = Math.max(zFloor + 80, zTop - topRailThick);
 
-  // Corner & endpoint posts (placed once per vertex so joined segments never double-post).
-  for (let i = 0; i < spec.path.length; i++) {
-    const p = spec.path[i]!;
+  // Corner & endpoint posts (placed once per vertex so joined segments never double-post; a loop's closing point is its first corner).
+  for (const p of railingCorners(spec.path)) {
     addPart(out, squareAt(p, postHalf), zFloor, zTopRailBot);
   }
 
@@ -377,13 +400,21 @@ function runRefusal(start: Vec2, end: Vec2): { readonly refused: string } | null
   return null;
 }
 
+/** A closed loop needs three different corners, so it encloses something. */
+function loopRefusal(points: readonly Vec2[]): { readonly refused: string } | null {
+  if (!railingPathClosed(points)) return null;
+  const corners = railingCorners(points);
+  const distinct = corners.filter((p, i) => !corners.slice(0, i).some((q) => segmentLength(p, q) < CLOSED_WITHIN_MM));
+  return distinct.length >= 3 ? null : { refused: "A closed railing needs at least 3 different corners" };
+}
+
 /**
  * A railing's path carried to new ends (`set_element_placement` moving it): it moves and turns as a whole so its ends
  * land on them. Its shape never stretches, so ends a different distance apart are refused.
  */
 function carriedPath(path: readonly Vec2[], start: Vec2, end: Vec2): { readonly points: readonly Vec2[] } | { readonly refused: string } {
   const first = path[0]!;
-  const last = path[path.length - 1]!;
+  const last = placementEnd(path);
   if (first.x === start.x && first.y === start.y && last.x === end.x && last.y === end.y) return { points: path };
   const turn = Math.atan2(end.y - start.y, end.x - start.x) - Math.atan2(last.y - first.y, last.x - first.x);
   const [c, s] = [Math.cos(turn), Math.sin(turn)];
@@ -434,7 +465,7 @@ export const RAILING_KIND_ROW: ElementKindItem = {
       if (input.placement.kind !== "line") return { refused: "A railing is drawn along a line: click its start, then its end" };
       const { start, end } = input.placement;
       const points = parseRailingPath(input.values?.["architecture.railing_path"]) ?? undefined;
-      const refusal = runRefusal(start, end) ?? (points && runRefusal(points[0]!, points[points.length - 1]!));
+      const refusal = runRefusal(start, end) ?? (points && (loopRefusal(points) ?? runRefusal(points[0]!, placementEnd(points))));
       if (refusal) return refusal;
       const heightMm = num(input.values?.[RAILING_HEIGHT_KEY]) ?? input.size?.heightMm ?? IBC_COMMERCIAL_GUARD_MM;
       const style = parseStyle(input.values?.[RAILING_STYLE_KEY]) ?? "picket";
@@ -450,7 +481,7 @@ export const RAILING_KIND_ROW: ElementKindItem = {
         kind: RAILING_KIND,
         levelId: input.levelId,
         start: points && points.length >= 2 ? points[0]! : start,
-        end: points && points.length >= 2 ? points[points.length - 1]! : end,
+        end: points && points.length >= 2 ? placementEnd(points) : end,
         ...(points && points.length >= 2 ? { points } : {}),
         heightMm: Math.max(300, Math.round(heightMm)),
         style,
@@ -482,10 +513,10 @@ export const RAILING_KIND_ROW: ElementKindItem = {
       const carried = carriedPath(railingPath(r), start, end);
       if ("refused" in carried) return carried;
       const points = carried.points;
-      const storedRefusal = runRefusal(points[0]!, points[points.length - 1]!);
+      const storedRefusal = runRefusal(points[0]!, placementEnd(points));
       if (storedRefusal) return storedRefusal;
       const values = r.values?.["architecture.railing_path"] !== undefined ? { ...r.values, "architecture.railing_path": encodeRailingPath(points) } : r.values;
-      return { ...saved, start: points[0]!, end: points[points.length - 1]!, ...(Array.isArray(r.points) ? { points } : {}), ...(values ? { values } : {}) } as unknown as BimElement;
+      return { ...saved, start: points[0]!, end: placementEnd(points), ...(Array.isArray(r.points) ? { points } : {}), ...(values ? { values } : {}) } as unknown as BimElement;
     },
   },
   planGraphics(el, ctx) {
@@ -528,8 +559,8 @@ export const RAILING_KIND_ROW: ElementKindItem = {
         out.push({ form: "polyline", points: squareAt(p, postHalf), closed: true, pen: "thin", fill: "#ffffff" });
       }
     }
-    // Corner & end post markers.
-    for (const p of spec.path) {
+    // Corner & end post markers (a loop's closing point is its first corner).
+    for (const p of railingCorners(spec.path)) {
       out.push({ form: "polyline", points: squareAt(p, postHalf), closed: true, pen: "medium", fill: "#ffffff" });
     }
     return out;
