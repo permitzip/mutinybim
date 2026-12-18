@@ -2,6 +2,7 @@ import { z } from "zod";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { canonicalJson } from "../canonical";
 import { round } from "../geometry";
+import { supportsPlacement } from "../materials/registry";
 import { TrackedReader, requireKind } from "../model";
 import { draftElements } from "../store";
 import { instanceValueIssues, partTypeIssues, type PartTypeDefinition } from "../parts";
@@ -106,6 +107,7 @@ function setPartHost(model: ModelState, command: Extract<SpatialCommand, { type:
     const slab = reader.find(asElementId(host.elementId));
     if (!slab) refuse("element_not_found", `There is no slab ${host.elementId}`, [asElementId(host.elementId)]);
     requireKind(slab, "slab");
+    if (!supportsPlacement(model, slab)) refuse("invalid_value", `The material of ${hostName(model, host)} cannot support placement. Choose another slab.`, [slab.id]);
   }
   const hostWall =
     host?.kind === "wall_face"
