@@ -2633,6 +2633,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
             return compactExampleNames(compactReferenceHints({
               ...index,
+              // Before dropping namespace hints, use an actual function when
+              // its name costs less than the representative search topic.
+              kit: catalog.map((entry, i) => {
+                const line = index.kit[i]!;
+                if (!entry.namespace || !entry.names.length) return line;
+                const name = entry.names.reduce((a, b) => a.length <= b.length ? a : b);
+                const sample = formatKitNamespaceLine({ ...entry, topics: [name] });
+                return JSON.stringify(sample).length < JSON.stringify(line).length ? sample : line;
+              }),
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
             }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes));
