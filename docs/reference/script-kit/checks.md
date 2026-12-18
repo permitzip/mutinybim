@@ -677,13 +677,13 @@ export default defineScript({
 
 ## checks.routingZones
 
-Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid. Set wallFaceClearanceMm (including 0) for continuous coverage and clearance beyond product OD plus wrap. Unlisted sizes fall back to nominal. Check studs, finish layers, openings and fittings separately.
+Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid. Set wallFaceClearanceMm (including 0) for continuous coverage and clearance beyond product OD plus wrap. Unlisted sizes fall back to nominal for wall cavities. For service_chase, supply serviceChases with wallIds, maxGapMm and clearanceMm. One same-level parallel pair must stand throughout the run's lifetime and enclose the straight round run including wrap and reserve at faces, ends, base and top. Pipes require a listed OD or geometry.outer_diameter_mm. Read both walls, levels and runs. Scope with segmentIds. See the service-chase example. Check studs, finish layers, openings and fittings separately.
 
 ```ts
 routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 ```
 
-Topics: wallFaceClearanceMm, wall face clearance, insulated pipe, concealed piping, pipe insulation, routing zones, spatial containment, wall cavity, ceiling plenum, under slab, shaft, cmu, exposed piping, policy rules, lint
+Topics: service chase, between walls, two walls, service_chase, serviceChases, maxGapMm, pipe chase, wallFaceClearanceMm, wall face clearance, insulated pipe, concealed piping, pipe insulation, routing zones, spatial containment, wall cavity, ceiling plenum, under slab, shaft, cmu, exposed piping, policy rules, lint
 
 <details><summary>Example script</summary>
 

@@ -1596,10 +1596,10 @@ export default defineScript({
   },
   {
     name: "building.wallOpening",
-    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening) meets no wall; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
     signature: "wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string",
     example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), diameter: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
-    topics: ["round wall bore", "core drill wall", "opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "architecture", "coordination"],
+    topics: ["round wall bore", "core drill wall", "opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "louver opening", "wall cap", "opening too small", "architecture", "coordination"],
   },
   {
     name: "building.window",
@@ -2942,7 +2942,7 @@ export default defineScript({
   },
   {
     name: "building.surfacesAt",
-    summary: "The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm). The model's own surfaces; linked models' slabs are the host's.",
+    summary: "The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm). The model's own surfaces; linked models' slabs are the host's. A part set on one of the model's roofs (from the roof's underside, its level's datum, up) stands on that roof: its floor and roof are the roof's top. The coordination check's placement rules (outside-building, floating-equipment) read roofs the same way.",
     signature: "surfacesAt(ctx: ScriptContext, target: { element: string } | { at: PlanPoint; level?: string; elevation?: Measure }): SurfacesAt",
     example: layout(`    const here = building.surfacesAt(ctx, { at: { x: units.ft(5), y: units.ft(5) }, level: "L1" });\n    ctx.label(here.ceiling ? \`Ceiling at \${Math.round(here.ceiling.elevationMm)} mm\` : "No ceiling over this point");\n${ROOF}`),
     topics: ["surfaces", "ceiling height", "floor under", "slab", "roof over", "structure above", "clearance"],
@@ -3153,10 +3153,10 @@ export default defineScript({
   },
   {
     name: "checks.routingZones",
-    summary: "Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid. Set wallFaceClearanceMm (including 0) for continuous coverage and clearance beyond product OD plus wrap. Unlisted sizes fall back to nominal. Check studs, finish layers, openings and fittings separately.",
+    summary: "Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid. Set wallFaceClearanceMm (including 0) for continuous coverage and clearance beyond product OD plus wrap. Unlisted sizes fall back to nominal for wall cavities. For service_chase, supply serviceChases with wallIds, maxGapMm and clearanceMm. One same-level parallel pair must stand throughout the run's lifetime and enclose the straight round run including wrap and reserve at faces, ends, base and top. Pipes require a listed OD or geometry.outer_diameter_mm. Read both walls, levels and runs. Scope with segmentIds. See the service-chase example. Check studs, finish layers, openings and fittings separately.",
     signature: "routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport",
     example: KIT_EXAMPLE_SOURCES["wall-face-clearance"]!,
-    topics: ["wallFaceClearanceMm", "wall face clearance", "insulated pipe", "concealed piping", "pipe insulation", "routing zones", "spatial containment", "wall cavity", "ceiling plenum", "under slab", "shaft", "cmu", "exposed piping", "policy rules", "lint"],
+    topics: ["service chase", "between walls", "two walls", "service_chase", "serviceChases", "maxGapMm", "pipe chase", "wallFaceClearanceMm", "wall face clearance", "insulated pipe", "concealed piping", "pipe insulation", "routing zones", "spatial containment", "wall cavity", "ceiling plenum", "under slab", "shaft", "cmu", "exposed piping", "policy rules", "lint"],
   },
   {
     name: "checks.setRoutingZoneRules",

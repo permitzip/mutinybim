@@ -160,6 +160,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "service-chase",
+    title: "Check insulated pipes between two parallel walls",
+    builds: "Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.",
+    topics: ["service chase", "between walls", "two walls", "service_chase", "serviceChases", "pipe chase", "maxGapMm", "chase clearance"],
+  },
+  {
     name: "wall-face-clearance",
     title: "Pipe insulation clearance inside a wall",
     builds: "Check both wall faces for a centered pipe and an offset pipe. Only the offset pipe lacks the 5 mm reserve after wrapping.",
@@ -694,6 +700,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
+  },
+  {
+    name: "duct-through-wall-opening",
+    title: "Ducts through wall openings",
+    builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
+    topics: ["wall opening", "louver", "duct through wall", "penetration", "clash-hard", "hard clash", "outside air", "wall cap", "opening too small", "off-centre opening", "coordination"],
   },
   {
     name: "wall-junctions",
