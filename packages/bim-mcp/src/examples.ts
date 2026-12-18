@@ -3,12 +3,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, elementValues, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, elementValues, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
 import type { ScriptReport } from "@permitzip/bim-script";
 import { hostDecidedApproval } from "./approvals";
 import { starterModel } from "./cli";
-import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer } from "./local";
+import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type LocalHostOptions } from "./local";
 import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS } from "./schemas";
 import { createBimToolServer } from "./server";
 
@@ -66,7 +66,7 @@ export function declaredReads(source: string): unknown {
  * "Level 1"), and "showcase" runs against the public demo model. An existing
  * snapshot can also be replayed in an isolated server under its own ID.
  */
-export async function runExample(source: string, options: { readonly repoRoot: string } & (
+export async function runExample(source: string, options: { readonly repoRoot: string; readonly runner?: LocalHostOptions["runner"] } & (
   | { readonly modelId?: string; readonly start?: "empty" | "starter" | "showcase" }
   | { readonly modelId?: never; readonly start: ModelState }
 )): Promise<ExampleRun> {
@@ -77,7 +77,7 @@ export async function runExample(source: string, options: { readonly repoRoot: s
       ? starterModel(modelId)
       : { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = await runScriptThroughCoreTools(start, source, {
-    repoRoot: options.repoRoot, apply: true, acceptReports: true,
+    repoRoot: options.repoRoot, ...(options.runner ? { runner: options.runner } : {}), apply: true, acceptReports: true,
     // Only this disposable example run may choose its own library identity.
     partSaveAs: { key: "local.example", name: "Local example", version: "1.0.0" },
   });
@@ -120,6 +120,12 @@ interface ScriptOptions {
   beforeApply?: () => void;
   /** Never infer permission to save a firm library script from a model apply. */
   partSaveAs?: { key: string; name: string; version: string };
+  /**
+   * The script runner to use; default a fresh local runner, built for this run and disposed after it.
+   * A caller running many scripts passes one `LocalScriptRunner` and disposes it itself: the runner is
+   * bundled once and every script still runs in a fresh capped process, as on a local tool server.
+   */
+  runner?: LocalHostOptions["runner"];
 }
 
 export async function runConnectedScript(client: Client, model: { model_id: string; project_id?: string }, source: string, options: ScriptOptions): Promise<Omit<CoreToolRun, "model">> {
@@ -132,7 +138,10 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   const ok = preview.status === "previewed" || (options.acceptReports === true && preview.status === "reported");
   if (!options.apply || preview.status !== "previewed") return { ok, stage: "bim_run_script", checked, preview, applied: null };
   const args = z.object({ args: body }).safeParse(preview.apply_with).data?.args;
-  if (!args || args.model_id !== model.model_id || args.branch !== undefined) {
+  // File previews on a branch-capable host explicitly pin Main. Accept only
+  // that spelling when the preview also confirmed Main on this exact model.
+  const pinnedMain = args?.branch === "main" && preview.branch === null && !parseBranchModelId(model.model_id);
+  if (!args || args.model_id !== model.model_id || (args.branch !== undefined && !pinnedMain)) {
     return { ok: false, stage: "bim_run_script", checked, preview: { status: "refused", message: "Preview target changed." }, applied: null };
   }
   if (preview.kind === "part_types") {
@@ -169,7 +178,7 @@ export async function runScriptThroughCoreTools(
   let host: ReturnType<typeof createLocalHost> | null = null;
   try {
     await models.seed(start);
-    host = createLocalHost({ server: models, repoRoot: options.repoRoot });
+    host = createLocalHost({ server: models, repoRoot: options.repoRoot, ...(options.runner ? { runner: options.runner } : {}) });
     // The local command—not an agent request—chooses whether to send apply.
     const server = createBimToolServer({ host: { ...host, ...(options.apply ? { approvals: hostDecidedApproval } : {}) }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     const [a, b] = InMemoryTransport.createLinkedPair();

@@ -1,7 +1,7 @@
-import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
-import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
+import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
@@ -145,6 +145,24 @@ export class LintEngine {
 
   get model(): ModelState | null {
     return this.current;
+  }
+
+  /** Read the same local solid the clash rules see, without resolving its geometry a second time. */
+  localBody(id: string): BodyRecord | undefined {
+    const body = this.state?.body(id);
+    return body?.elementId === id ? body : undefined;
+  }
+
+  /** Local solid bounds intersecting the box. Do not instantiate a body for every model element. */
+  localBodyBounds(box: Aabb): Aabb[] {
+    const state = this.state;
+    if (!state) throw new Error("Build the lint index before querying local solids.");
+    const boxes: Aabb[] = [];
+    for (const slot of state.grid.query(box)) {
+      const body = state.bodyAt(slot, false);
+      if (body) boxes.push(body.box);
+    }
+    return boxes;
   }
 
   get linked(): readonly LinkedModelIndex[] {
@@ -540,7 +558,7 @@ export class LintEngine {
       let host: Surface | null = null;
       for (const s of surfaces) {
         const top = s.kind === "room" || s.kind === "space" ? s.bottom : s.top;
-        if (top <= bottom + 13 && (!host || top > (host.kind === "room" || host.kind === "space" ? host.bottom : host.top))) host = s;
+        if (surfaceHoldsUp(s, bottom, 13) && (!host || top > (host.kind === "room" || host.kind === "space" ? host.bottom : host.top))) host = s;
       }
       return { room, host };
     };
@@ -556,7 +574,7 @@ export class LintEngine {
     const out: Surface[] = [];
     for (const slot of state.surfaceGrid.query({ min: p3(x, y, z0), max: p3(x, y, z1) })) {
       const s = state.surfaceAt(slot, includeLinked);
-      if (s && pointInPolygon(x, y, s.outline)) out.push(s);
+      if (s && pointInPolygon(x, y, s.outline)) out.push(state.surfaceAtPoint(s, x, y));
     }
     return out;
   }
@@ -694,6 +712,12 @@ export class LintEngine {
           }
         }
         return false;
+      },
+      coexists: (a, b) => {
+        const ea = elements[a];
+        const eb = elements[b];
+        if (!ea || !eb || (ea.phaseDemolished === undefined && eb.phaseDemolished === undefined)) return true;
+        return phasesCoexist(organizationOf(model), ea, eb);
       },
       levelNameOf: (el) => this.levelNameOf(model, el),
       elevationOfLevel: (name) => state.elevationOfLevel(name),

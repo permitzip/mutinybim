@@ -92,9 +92,34 @@ export interface ImportGeometry {
   readonly unread: string | null;
   /**
    * The reader traced the whole uncut product to one exact extrusion or a single mesh of simple
-   * faces (world coordinates, ordered outwards). The kernel still has to match it to the saved box.
+   * faces (world coordinates, ordered outwards). "extrusion": an outline of straight edges, given as
+   * `extrusions[0].base` (a `circle` there is the reader's reading of many short edges, not proof of
+   * one). "circle": a solid circle profile, given as `extrusions[0].circle`. The kernel still has to
+   * match it to the box, prism or cylinder it would store.
    */
-  readonly boxEvidence?: "extrusion" | { readonly faces: readonly (readonly ImportPoint[])[] };
+  readonly boxEvidence?: "extrusion" | "circle" | {
+    readonly faces: readonly (readonly ImportPoint[])[];
+    /**
+     * The precision the file states for its model (mm), when it states one. The kernel uses it only to tell which
+     * corners are on a shape's bottom or top level, capped (`MAX_LEVEL_TOLERANCE_MM`); never for sizes or places.
+     */
+    readonly precisionMm?: number;
+  };
+  /**
+   * Set when the reader traced the uncut product to several separate solids (a railing's posts, rails and balusters),
+   * each read on its own as `boxEvidence` reads one: its extrusion (`extrusions[0]`) or its faces, in world
+   * coordinates. A piece the reader couldn't trace that way says why in `unread`. The kernel still has to match every
+   * piece to a solid it stores; one that doesn't match leaves the whole product linked.
+   */
+  readonly pieces?: readonly ImportPiece[];
+}
+
+/** One solid of several in a product's shape (`ImportGeometry.pieces`). */
+export interface ImportPiece {
+  readonly extrusions: readonly ImportExtrusion[];
+  readonly boxEvidence?: ImportGeometry["boxEvidence"];
+  /** Why this piece couldn't be traced to one exact extrusion or mesh of simple faces, when it couldn't. */
+  readonly unread: string | null;
 }
 
 /** An opening without a usable fill, a recess or a projection the file gives a product (`ImportProduct.features`). */
@@ -238,6 +263,8 @@ export interface ImportProduct {
   readonly typeFamily?: string;
   /** The element whose opening it fills (doors, windows). */
   readonly hostId: string | null;
+  /** The curtain wall the file makes it part of (`IfcRelAggregates`), by `sourceId`: a door or window in it. Absent: none. */
+  readonly curtainWallId?: string;
   /** Object evidence only. A single explicit IFC fill-to-void-to-host chain, independently of the importer's host choice. */
   readonly verifiedOpeningHostId?: string;
   /** Object evidence only. The reader resolved the opening's local placement chain without substituting a frame. */
