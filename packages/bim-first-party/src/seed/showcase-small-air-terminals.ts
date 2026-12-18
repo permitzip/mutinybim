@@ -234,7 +234,7 @@ export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Comm
         },
       },
     },
-    { type: "create_sheet", sheetId: SMALL_AIR_TERMINALS_SHEET, number: "M-403", name: "SMALL AIR TERMINALS & EXTERIOR WALL CAPS", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
+    { type: "create_sheet", sheetId: SMALL_AIR_TERMINALS_SHEET, number: "M-403", name: "SMALL AIR TERMINALS", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
     { type: "place_viewport", viewportId: "vp-m403-plan", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_PLAN, center: { x: 525, y: 295 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-m403-air-devices", sheetId: SMALL_AIR_TERMINALS_SHEET, viewId: SMALL_AIR_TERMINALS_SCHEDULE, center: { x: 150, y: 275 } },
     {

@@ -1334,10 +1334,10 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
         if (el.kind === "run_fitting" && el.ports[0]) return [insulatedSizeLabel(el.ports[0].size, el.insulation)];
         return [mark || "?"];
       case "air_terminal": {
-        const cfm = param("cfm") || param("airflow");
-        const flow = Number(cfm);
-        const text = Number.isFinite(flow) && unitSystemOf(model) === "metric" ? quantityText(model, "flow_air", flow, "cfm") : `${cfm} CFM`;
-        return [mark || typeName || "?", ...(cfm ? [text] : [])];
+        const rawFlow = param("cfm") || param("airflow");
+        const flow = Number(rawFlow);
+        const text = Number.isFinite(flow) && unitSystemOf(model) === "metric" ? quantityText(model, "flow_air", flow, "cfm") : `${rawFlow} CFM`;
+        return [mark || typeName || "?", ...(rawFlow ? [text] : [])];
       }
       case "equipment":
         return [mark || typeName || "?"];
