@@ -61,7 +61,7 @@ describe("Showcase M-403: residential air terminals, wall caps and intake hood",
   it("adds no error to the model", () => {
     const ids = new Set(Object.keys(m.elements).filter((id) => id.startsWith("m403-")));
     expect(ids.size).toBeGreaterThanOrEqual(25);
-    const errors = validateModel(m).filter((i) => i.severity === "error" && i.elementIds.some((id) => ids.has(id)));
+    const errors = validateModel(m).filter((i) => i.elementIds.some((id) => ids.has(id)));
     expect(errors).toEqual([]);
   });
 
