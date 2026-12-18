@@ -113,6 +113,7 @@ import {
   titleBlockRowSchema,
   unifiedStorybook,
   unitSystemOf,
+  type StaticScheduleRow,
   type UnitSystem,
   recordValidityOf,
   viewCamera3d,
@@ -1853,7 +1854,8 @@ function checkStaticColumns(table: string, columns: StaticTableSpec["columns"], 
   }
 }
 
-function staticRowIndex(table: string, rows: readonly StaticTableRow[], ref: StaticTableRowRef, what: string): number {
+/** Stored rows can hold cells a script doesn't write (a length label); a target is matched on the cells it names. */
+function staticRowIndex(table: string, rows: readonly StaticScheduleRow[], ref: StaticTableRowRef, what: string): number {
   if (typeof ref === "number") {
     if (!Number.isInteger(ref) || ref < 0 || ref >= rows.length) throw new ScriptRunError(`${what}: static table "${table}" has rows 0 to ${rows.length - 1}, not row ${ref}.`);
     return ref;
@@ -4993,12 +4995,12 @@ export const documents = {
       const additions = spec.add ?? [];
       if (spec.rows !== undefined && (patches.length > 0 || removals.length > 0 || additions.length > 0)) throw new ScriptRunError("Give either rows (every row) or update/remove/add, not both.");
       if (spec.rows === undefined && patches.length === 0 && removals.length === 0 && additions.length === 0) throw new ScriptRunError("Nothing to change: give update, remove, add or rows.");
-      let rows: StaticTableRow[];
+      let rows: StaticScheduleRow[];
       if (spec.rows !== undefined) {
         rows = spec.rows.map((r, i) => staticCells(view.name, keys, r, `rows[${i}]`));
       } else {
         const before = source.rows;
-        const next: StaticTableRow[] = before.map((r) => ({ ...r }));
+        const next: StaticScheduleRow[] = before.map((r) => ({ ...r }));
         patches.forEach((p, i) => {
           const at = staticRowIndex(view.name, before, p.row, `update[${i}]`);
           next[at] = { ...next[at], ...staticCells(view.name, keys, p.values, `update[${i}]`) };

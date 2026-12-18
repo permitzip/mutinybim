@@ -140,6 +140,25 @@ describe("documents.editStaticTable", () => {
     ]);
   });
 
+  it("keeps a stored cell a script doesn't write, such as a length label, when it edits other cells", async () => {
+    const label = { kind: "length", mm: 1828.8, prefix: "", suffix: " CLR", units: "imperial" };
+    let kept: unknown = null;
+    expect(
+      await run((ctx) => {
+        const tbl = documents.staticTable(ctx, { name: "CLEARANCES", columns, rows: [{ item: "Panel", value: "x" }, { item: "Draft", value: "y" }] });
+        const view = ctx.model.get(tbl);
+        if (view.kind !== "view" || view.props?.scheduleV2?.source.kind !== "static") throw new Error("no static table");
+        const def = view.props.scheduleV2;
+        const source = def.source as Extract<typeof def.source, { kind: "static" }>;
+        ctx.edit({ type: "set_view_properties", viewId: tbl, props: { scheduleV2: { ...def, source: { ...source, rows: [{ item: "Panel", value: label }, source.rows[1]!] } } } } as never);
+        documents.editStaticTable(ctx, tbl, { update: [{ row: { item: "Draft" }, values: { value: "z" } }] });
+        const after = ctx.model.get(tbl);
+        kept = after.kind === "view" && after.props?.scheduleV2?.source.kind === "static" ? (after.props.scheduleV2.source as { rows: unknown }).rows : null;
+      }),
+    ).toBe("edits");
+    expect(kept).toEqual([{ item: "Panel", value: label }, { item: "Draft", value: "z" }]);
+  });
+
   it("refuses unknown columns, ambiguous matches and non-static schedules in words; editScheduleCells on a static table names it", async () => {
     const table = (body: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0], tbl: string) => void) =>
       run((ctx) => body(ctx, documents.staticTable(ctx, { name: "T", columns, rows: [{ item: "A", value: "x" }, { item: "B", value: "x" }] })));
