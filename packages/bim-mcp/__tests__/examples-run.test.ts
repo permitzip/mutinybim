@@ -299,6 +299,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(schedules).toEqual(expect.arrayContaining(["Footing Concrete Takeoff", "Footing Concrete Example"]));
   }, 120_000);
 
+  it("part-on-its-side: a pipe in the open corner of an L laid on its side is clear, one through its foot clashes", async () => {
+    const result = await run("part-on-its-side");
+    expect(result.report).toEqual([{ label: "L unit on its side", value: { "OS-1 in the open corner": 0, "OS-2 through the foot": 1 } }]);
+    expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
+  }, 120_000);
+
+  it("part-on-its-side runs on the Showcase, beside its own parts on their side", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["part-on-its-side"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -597,6 +608,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     const ids = report?.[0]?.value as { whole: string; cut: string; floor: string; roof: string; ceiling: string };
     const lines = (viewId: string, m: ModelState = model) => buildViewScene(m, viewId).scene.primitives.filter((p) => p.kind === "line" && !p.dash).length;
     expect(lines(ids.whole)).toBeGreaterThan(30);
+    // Each frame must be empty before the example runs on Showcase. A
+    // camera at the project origin used to include the campus building.
+    const campus = freshShowcase();
+    for (const id of [ids.whole, ids.cut]) {
+      const camera = model.elements[id]!;
+      expect(lines(id, { ...campus, elements: { ...campus.elements, [id]: camera } })).toBe(0);
+    }
     // Each of the floor, roof and ceiling changes what the views print: they draw, and they hide.
     for (const id of [ids.floor, ids.roof, ids.ceiling]) {
       const without = executeCommand(model, { type: "delete_elements", ids: [id], policy: "disconnect" });

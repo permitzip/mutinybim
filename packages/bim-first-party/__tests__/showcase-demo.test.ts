@@ -566,8 +566,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(19);
     expect(count("grid")).toBe(17);
-    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, the wing roof on M-212,
-    // the A-1097 pavilion's gable roof and the A-501 material sample pavilion's cool roof.
+    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, the wing roof on M-212
+    // and the two pavilions (A-501 cool roof and A-1097 gable roof).
     expect(count("architecture.roof")).toBe(7);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -902,6 +902,7 @@ describe("createShowcaseDemoModel", () => {
       "G-904",
       "G-905",
       "G-908",
+      "G-909",
       "M-101",
       "M-152",
       "M-201",
@@ -915,6 +916,7 @@ describe("createShowcaseDemoModel", () => {
       "M-209",
       "M-212",
       "M-213",
+      "M-214",
       "M-301",
       "M-302",
       "M-303",
@@ -1006,6 +1008,10 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "M-214") {
+        const drawing = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(drawing).toContain("ROOF EXHAUST FANS OVER SHAFT OPENINGS");
+        for (const mark of ["M214-1", "M214-2"]) expect(drawing).toContain(mark);
       } else if (sh.number === "M-213") {
         // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1029,6 +1035,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === "A-1097") {
+        // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1060,10 +1070,6 @@ describe("createShowcaseDemoModel", () => {
         // One small roof plan: the wing roof, a shaft cap and two condensers, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOFTOP EQUIPMENT AND THE MODELED FOOTPRINT");
-      } else if (sh.number === "A-1097") {
-        // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
-        expect(scene.primitives.length).toBeGreaterThan(100);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
       } else if (sh.number === "G-075") {
         // A cover sheet of two pictures, a black band, three shade swatches and its notes: no views, so few primitives.
         expect(scene.primitives.length).toBeGreaterThan(20);
