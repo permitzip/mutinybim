@@ -117,22 +117,22 @@ export function showcaseWindowTrimSheet(model: ModelState): readonly Command[] {
       type: "create_view", viewId: WINDOW_TRIM_ELEVATION, name: "Window trim, looking north at the facade", viewType: "elevation",
       crop: { min: { x: 300, y: l1 - 300 }, max: { x: 5700, y: l1 + 3300 } },
       props: {
-        scale: 25, discipline: "architecture", groupDisplay: { [GROUP]: "show" },
+        scale: 40, discipline: "architecture", groupDisplay: { [GROUP]: "show" },
         section: { start: placed(-500, -1500), end: placed(5500, -1500), depthMm: 2000, direction: 1 },
       },
     },
     {
       type: "create_view", viewId: WINDOW_TRIM_PLAN, name: "Window trim: plan", viewType: "floor_plan",
       crop: { min: placed(-300, -1000), max: placed(5300, 1000) },
-      props: { level: "Level 1", scale: 25, discipline: "architecture", showLineCodes: false, groupDisplay: { [GROUP]: "show" } },
+      props: { level: "Level 1", scale: 40, discipline: "architecture", showLineCodes: false, groupDisplay: { [GROUP]: "show" } },
     },
     ...[WINDOW_TRIM_IDS.kit1, WINDOW_TRIM_IDS.kitTooWide].map((target, i): Command => ({
       type: "add_drawing_item", itemId: `tag-${target}`, ownerId: WINDOW_TRIM_PLAN, shape: "tag", points: [placed(i === 0 ? 1500 : 3500, 700)],
       tag: { elementId: target, template: "equipment", leader: true },
     })),
     { type: "create_sheet", sheetId: WINDOW_TRIM_SHEET, number: "A-1101", name: "WINDOW TRIM ON WALL FACES", discipline: "architecture", group: "Architectural", sortOrder: 1101, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1101-window-trim-elev", sheetId: WINDOW_TRIM_SHEET, viewId: WINDOW_TRIM_ELEVATION, center: { x: 250, y: 110 }, scale: 25, title: "none" },
-    { type: "place_viewport", viewportId: "vp-a1101-window-trim-plan", sheetId: WINDOW_TRIM_SHEET, viewId: WINDOW_TRIM_PLAN, center: { x: 250, y: 220 }, scale: 25, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1101-window-trim-elev", sheetId: WINDOW_TRIM_SHEET, viewId: WINDOW_TRIM_ELEVATION, center: { x: 235, y: 85 }, scale: 40, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1101-window-trim-plan", sheetId: WINDOW_TRIM_SHEET, viewId: WINDOW_TRIM_PLAN, center: { x: 235, y: 190 }, scale: 40, title: "none" },
     {
       type: "create_text_note", itemId: "note-a1101-window-trim", ownerId: WINDOW_TRIM_SHEET, at: { x: 22, y: 20 }, width: 120, textSize: 3,
       paragraphs: [
