@@ -2,7 +2,7 @@
 import {
   add, boundarySegmentsOnLevel, boxOf, clipPolygonToConvex, componentPlanOutline, coverageLevels, cross, distance, dot,
   elementLevel, elementsOfKind, findingRefId, findingSubjects, flatSlabTopOffsetMm, isLiveElement, keepsOwnHeight, localFindingId,
-  organizationOf, outlineProblem, parseEdgeBoundaryOverrides, perp, phaseStatusAt, planAreaCoverage,
+  organizationOf, outlineProblem, parseEdgeBoundaryOverrides, perp, phaseStatusAt, planAreaCoverage, pointInPolygon,
   roundVec, scale, slabMaterialProblem, spaceOutlines, SPACE_ROLE_KEY, sub, unit,
   type AreaPlacement, type BimElement, type Level, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
@@ -33,16 +33,27 @@ export type OpenSpaceBoundariesResult =
 
 type Ring = readonly Vec2[];
 type Footprint = Pick<AreaPlacement, "outline" | "holes">;
-type Region = Footprint & { id: string; kind: "space" | "room"; edges: readonly Edge[] };
+type Region = Footprint & { id: string; kind: "space" | "room"; edges: readonly Edge[]; around: number };
 type Edge = { start: Vec2; end: Vec2 };
-type Evidence = { floor: Footprint; z: number; scene: CodeScene; barriers: readonly Ring[]; present: (el: BimElement | undefined) => boolean };
-type Passage = { width: number; at: Vec2 };
+type Cut = [from: number, to: number];
+type Evidence = {
+  floor: Footprint & { id: string }; z: number; scene: CodeScene; barriers: readonly Ring[];
+  present: (el: BimElement | undefined) => boolean;
+};
+/** `doubt` is set only when floor or a body the model does not settle decides the answer. */
+type Passage = { width: number; at: Vec2; doubt?: string };
 const mm = (value: number) => measure("length", value, "mm");
 // A conservative review filter, not an egress or accessibility standard.
 const WIDTH_MM = 600;
 const HEIGHT_MM = 2000;
 const DEPTH_MM = WIDTH_MM / 2;
-const EPS_MM = 1e-7; // Below the writer's 0.001 mm grid.
+// A topping or finish ending this far above the datum is floor, not a divider.
+const STEP_MM = 200;
+// Saved corners sit on a 0.001 mm grid. A corner on a slanted side misses the
+// line by under one step, so two sides of one line differ by under two.
+const GRID_MM = 0.001;
+const JOIN_MM = 2 * GRID_MM;
+const FLOOR_CLASSES = ["arch.slab", "struct.floor_deck"];
 
 function agrees(outline: Ring, placement: AreaPlacement): boolean {
   return Array.isArray(placement.outline) && placement.outline.length === outline?.length && placement.outline.every((p, i) => {
@@ -78,14 +89,18 @@ function region(el: BimElement, level: Level, levels: ReturnType<typeof coverage
     edges.push({ start, end });
   }
   // Redundant vertices must not split a usable run into short fragments.
+  // On a slanted side such a vertex is rounded to the grid.
   for (let i = edges.length - 1; i >= 0 && edges.length > 1; i--) {
     const prev = edges[(i + edges.length - 1) % edges.length]!, next = edges[i]!;
-    if (distance(prev.end, next.start) === 0 && cross(sub(prev.end, prev.start), sub(next.end, next.start)) === 0) {
+    const first = sub(prev.end, prev.start), chord = sub(next.end, prev.start);
+    if (distance(prev.end, next.start) === 0 && dot(first, sub(next.end, next.start)) > 0 &&
+        Math.abs(cross(chord, first)) <= GRID_MM * distance(prev.start, next.end)) {
       prev.end = next.end;
       edges.splice(i, 1);
     }
   }
-  return { id: el.id, kind: el.kind, outline, holes, edges };
+  const around = outline.reduce((sum, p, i) => sum + distance(p, outline[(i + 1) % outline.length]!), 0);
+  return { id: el.id, kind: el.kind, outline, holes, edges, around };
 }
 
 /** The positive common interval of two collinear sides, independent of winding. */
@@ -93,36 +108,61 @@ function shared(a: Edge, b: Edge): Edge | undefined {
   const axis = unit(sub(a.end, a.start));
   const x = sub(b.start, a.start), y = sub(b.end, a.start);
   const normal = perp(axis);
-  if (Math.abs(dot(x, normal)) > EPS_MM || Math.abs(dot(y, normal)) > EPS_MM) return;
   const left = dot(x, axis), right = dot(y, axis);
   const lo = Math.max(0, Math.min(left, right));
   const hi = Math.min(distance(a.start, a.end), Math.max(left, right));
   if (hi - lo < WIDTH_MM) return undefined;
+  // Measure the offset across the common run. A far end would magnify a
+  // rounded corner by the length of the other side.
+  const from = dot(x, normal), slope = (dot(y, normal) - from) / (right - left);
+  if (Math.abs(from + slope * (lo - left)) > JOIN_MM || Math.abs(from + slope * (hi - left)) > JOIN_MM) return undefined;
   return { start: add(a.start, scale(axis, lo)), end: add(a.start, scale(axis, hi)) };
+}
+
+/** The widest run that the cuts leave open. */
+function widest(cuts: readonly Cut[], length: number): Cut {
+  let at = 0, open: Cut = [0, 0];
+  for (const [lo, hi] of [...cuts, [length, length] as Cut].sort(([x], [y]) => x - y)) {
+    if (lo - at > open[1] - open[0]) open = [at, lo];
+    at = Math.max(at, hi);
+  }
+  return open;
 }
 
 /**
  * Project every missing or obstructed part of the crossing onto the shared
  * edge. A single station cannot prove continuous floor. A hole touching the
  * edge from either side removes its full width, even if its centre is clear.
+ * Floor beyond the named slab and a body with no resolved shape are unknown.
+ * They withhold the result only where reading them as open would ask.
  */
 function passage({ start, end }: Edge, a: Region, b: Region, evidence: Evidence): Passage | string {
-  const axis = unit(sub(end, start));
-  const side = scale(perp(axis), DEPTH_MM);
+  const axis = unit(sub(end, start)), normal = perp(axis);
+  const side = scale(normal, DEPTH_MM);
   const strip = [sub(start, side), sub(end, side), add(end, side), add(start, side)];
   const length = distance(start, end);
-  const cuts: [number, number][] = [];
-  function block(points: Ring) {
+  const cuts: Cut[] = [], unknowns: { cut: Cut; reason: string }[] = [];
+  function block(points: Ring, unknown?: string) {
     if (!points.length) return;
     const offsets = points.map(p => dot(sub(p, start), axis));
-    cuts.push([Math.max(0, Math.min(...offsets)), Math.min(length, Math.max(...offsets))]);
+    const cut: Cut = [Math.max(0, Math.min(...offsets)), Math.min(length, Math.max(...offsets))];
+    if (unknown) unknowns.push({ cut, reason: unknown });
+    else cuts.push(cut);
   }
   // Require independent coverage by the floor and by the two rooms together.
-  for (const shapes of [[evidence.floor], [a, b]]) {
-    const gaps = planAreaCoverage({ outline: strip }, [], shapes);
-    if (typeof gaps === "string") return gaps;
-    for (const gap of gaps.regions) block(gap.outline.map(p => ({ x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm") })));
-  }
+  const gaps = (shapes: readonly Footprint[]) => {
+    const found = planAreaCoverage({ outline: strip }, [], shapes);
+    return typeof found === "string" ? found
+      : found.regions.map(gap => gap.outline.map(p => ({ x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm") })));
+  };
+  const floor = gaps([evidence.floor]), rooms = gaps([a, b]);
+  if (typeof floor === "string") return floor;
+  if (typeof rooms === "string") return rooms;
+  const uncovered = `Slab ${evidence.floor.id} does not cover the shared edge of ${a.id} and ${b.id}. Name the floor slab under both spaces.`;
+  // A hole is a saved void. Past the slab edge another slab may carry on.
+  for (const gap of floor) block(gap, pointInPolygon(scale(gap.reduce(add), 1 / gap.length), evidence.floor.outline, 0) ? undefined : uncovered);
+  // Rounded corners leave a sliver along the edge. It is not a gap.
+  for (const gap of rooms) if (gap.some(p => Math.abs(dot(sub(p, start), normal)) > 2 * JOIN_MM)) block(gap);
   for (const barrier of evidence.barriers) block(clipPolygonToConvex(barrier, strip));
 
   const { minX, minY, maxX, maxY } = boxOf(strip);
@@ -130,25 +170,27 @@ function passage({ start, end }: Edge, a: Region, b: Region, evidence: Evidence)
     min: { x: minX, y: minY, z: evidence.z }, max: { x: maxX, y: maxY, z: evidence.z + HEIGHT_MM },
   });
   for (const solid of solids) {
+    const el = evidence.scene.model.elements[solid.id];
     // The clash shape keeps a wall whole across a door. A doorway is a
     // deliberate transition. A slab ending at the floor is support.
-    if (solid.box.max.z <= evidence.z || !evidence.present(evidence.scene.model.elements[solid.id])) continue;
+    if (solid.box.max.z <= evidence.z || !evidence.present(el)) continue;
+    if (el?.kind === "slab" && FLOOR_CLASSES.includes(el.classId ?? "") && solid.box.max.z <= evidence.z + STEP_MM) continue;
     const pieces = solid.pieces();
-    if (!pieces.length) return `Cannot resolve the geometry of ${solid.id} beside the shared edge.`;
     for (const piece of pieces) block(clipPolygonToConvex(convexHull2(piece.points), strip));
+    // A fitting drawn at one point has a box and no pieces.
+    const { min, max } = solid.box;
+    if (!pieces.length) {
+      block(clipPolygonToConvex([min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }], strip),
+        `Cannot resolve the geometry of ${solid.id} beside the shared edge.`);
+    }
   }
 
-  cuts.sort(([x], [y]) => x - y);
-  let from = 0, width = 0, mid = 0;
-  cuts.push([length, length]);
-  for (const [lo, hi] of cuts) {
-    if (lo - from > width) {
-      width = lo - from;
-      mid = (lo + from) / 2;
-    }
-    from = Math.max(from, hi);
-  }
-  return { width, at: add(start, scale(axis, mid)) };
+  const [from, to] = widest([...cuts, ...unknowns.map(u => u.cut)], length);
+  const [lo, hi] = widest(cuts, length);
+  // Name the unknown part inside the run that the known parts leave open.
+  const doubt = to - from < WIDTH_MM && hi - lo >= WIDTH_MM
+    ? (unknowns.find(({ cut }) => cut[1] > lo && cut[0] < hi) ?? unknowns[0])?.reason : undefined;
+  return { width: to - from, at: add(start, scale(axis, (from + to) / 2)), ...(doubt ? { doubt } : {}) };
 }
 
 export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult {
@@ -165,7 +207,7 @@ export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBound
     ["existing", "new"].includes(phaseStatusAt(org, el, org.phases.length - 1));
   const slab = elements[spec.slabId];
   if (!present(slab) || slab.id !== spec.slabId || slab.kind !== "slab" || slab.placement?.kind !== "area" ||
-      !["arch.slab", "struct.floor_deck"].includes(slab.classId ?? "")) return unknown("Name a saved floor slab.");
+      !FLOOR_CLASSES.includes(slab.classId ?? "")) return unknown("Name a saved floor slab.");
   const p = slab.placement;
   const level = elements[p.levelId];
   if (level?.kind !== "level" || !Number.isFinite(level.elevationMm) || p.slope || !Number.isFinite(p.offsetMm) ||
@@ -206,8 +248,10 @@ export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBound
   for (const [i, a] of regions.entries()) for (const b of regions.slice(i + 1)) {
     const overlap = planAreaCoverage(a, [], [b]);
     if (typeof overlap === "string") return unknown(overlap);
-    if (overlap.coveredArea.value > 0) continue;
+    // Rounded corners on a slanted common side can overlap by a sliver.
+    if (measureIn(overlap.coveredArea, "mm2") > JOIN_MM * Math.min(a.around, b.around)) continue;
     let best: Passage | undefined;
+    let doubt: string | undefined;
     for (const first of a.edges) for (const second of b.edges) {
       const edge = shared(first, second);
       if (!edge) continue;
@@ -222,12 +266,15 @@ export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBound
           unresolved ??= el.id;
         });
         if (unresolved) return unknown(`Cannot resolve the geometry of ${unresolved}. Check the saved element.`);
-        evidence = { scene, floor: { outline: slab.outline, holes: p.holes }, z: level.elevationMm, barriers, present };
+        evidence = { scene, floor: { id: slab.id, outline: slab.outline, holes: p.holes }, z: level.elevationMm, barriers, present };
       }
       const run = passage(edge, a, b, evidence);
       if (typeof run === "string") return unknown(run);
       if (run.width >= WIDTH_MM && (!best || run.width > best.width)) best = run;
+      doubt ??= run.doubt;
     }
+    // One clear crossing is enough to ask, whatever another side leaves open.
+    if (!best && doubt) return unknown(doubt);
     if (best) {
       const subjects = [a.id, b.id];
       findings.push({

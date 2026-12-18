@@ -18,14 +18,19 @@ const question = (width: number) => ({
     words: "These two spaces share an open walkable boundary with no modeled divider. Is the split intentional?",
   }],
 });
+// A run reduced by a pipe or cut on a slant does not land on a round number.
+const about = (width: number) => ({
+  status: "checked", findings: [{ subjects: ["a", "b"], width: { value: expect.closeTo(width / 1000, 5) } }],
+});
 
 beforeAll(() => { installFirstPartyAddOns(); });
 
-function pair({ rooms = false, east = rect(3000, 6000), holes = [] }: { rooms?: boolean; east?: Vec2[]; holes?: Vec2[][] } = {}) {
+type Pair = { rooms?: boolean; west?: Vec2[]; east?: Vec2[]; holes?: Vec2[][]; floor?: Vec2[] };
+function pair({ rooms = false, west = rect(0, 3000), east = rect(3000, 6000), holes = [], floor = rect(-500, 6500, -500, 6500) }: Pair = {}) {
   const m = twoLevels("open-boundary");
   m.ok({ type: "create_element", kind: "slab", elementId: "floor", levelId: "L1", classId: "struct.floor_deck",
-    size: { thicknessMm: 200 }, placement: { kind: "area", outline: rect(-500, 6500, -500, 6500), holes } });
-  const areas = [{ number: "101", name: "West", outline: rect(0, 3000) }, { number: "102", name: "East", outline: east }];
+    size: { thicknessMm: 200 }, placement: { kind: "area", outline: floor, holes } });
+  const areas = [{ number: "101", name: "West", outline: west }, { number: "102", name: "East", outline: east }];
   if (rooms) {
     m.ok({ type: "add_architecture", levelId: "L1", walls: [], openings: [], casework: [],
       rooms: areas.map((r, i) => ({ ...r, roomId: i ? "b" : "a" })) });
@@ -33,6 +38,11 @@ function pair({ rooms = false, east = rect(3000, 6000), holes = [] }: { rooms?: 
     m.ok({ type: "create_space", spaces: areas.map((r, i) => ({ ...r, levelId: "L1", spaceId: i ? "b" : "a" })) });
   }
   return m;
+}
+
+function wall(m: ReturnType<typeof pair>, elementId: string, from: number, to: number) {
+  m.ok({ type: "create_element", elementId, kind: "wall", levelId: "L1",
+    placement: { kind: "line", start: { x: 3000, y: from }, end: { x: 3000, y: to } }, size: { thicknessMm: 150, heightMm: 3000 } });
 }
 
 async function check(model: ModelState, options: { spaceIds?: string[]; slabId?: string; reads?: ModelSlice["reads"]; stage?: boolean } = {}) {
@@ -146,4 +156,65 @@ it("reports the longest remaining run beside a short divider and a column", asyn
   m.ok({ type: "create_element", elementId: "column", kind: "column", levelId: "L1",
     placement: { kind: "point", position: { x: 3000, y: 2000 } }, size: { widthMm: 400, depthMm: 400, heightMm: 3000 } });
   expect(await check(m.head)).toMatchObject(question(800));
+});
+
+it("asks beside a pipe elbow and withholds the result only where an unresolved body decides it", async () => {
+  const m = pair();
+  // The elbow sits at one point: it has a box and no clash pieces.
+  m.ok({ type: "route_run", idPrefix: "cw", levelId: "L1", domain: "pipe", elevationMm: 500,
+    size: { shape: "pipe", nominalMm: 50.8, material: "copper" }, system: { id: "cw", kind: "domestic_cold_water", name: "Cold water" },
+    points: [{ x: 1000, y: 1500, elevationMm: 500 }, { x: 3000, y: 1500, elevationMm: 500 }, { x: 3000, y: 1500, elevationMm: 2500 }] });
+  expect(await check(m.head)).toMatchObject(about(1473.0125));
+  wall(m, "wall", 0, 2300);
+  expect(await check(m.head)).toMatchObject(about(700));
+  const elbow = m.head.elements["cw-f1"];
+  if (elbow?.kind !== "run_fitting") throw new Error("Missing test elbow.");
+  const position = { x: 3000, y: 2650, z: 500 };
+  const lone = { ...elbow, id: asElementId("lone"), position, ports: elbow.ports.map(({ link: _, ...port }) => ({ ...port, position })) };
+  const beside = () => ({ ...m.head, elements: { ...m.head.elements, lone } });
+  // With no pipe beside it, only its box says whether 700 mm stays open.
+  expect(await check(beside())).toMatchObject({ status: "not_verified", reason: expect.stringContaining("lone") });
+  wall(m, "rest", 2300, 3000);
+  expect(await check(beside())).toMatchObject(clear);
+});
+
+it("names a slab that does not carry the shared edge, unless a divider settles the answer", async () => {
+  const uncovered = { status: "not_verified", reason: expect.stringContaining("Slab floor does not cover the shared edge of a and b") };
+  // A slab joint below the edge, then a slab somewhere else.
+  for (const floor of [rect(-500, 3000, -500, 6500), rect(7000, 9000)]) {
+    expect(await check(pair({ floor }).head)).toMatchObject(uncovered);
+  }
+  const south = pair({ floor: rect(-500, 6500, -500, 1500) });
+  expect(await check(south.head)).toMatchObject(question(1500));
+  wall(south, "wall", 0, 1500);
+  expect(await check(south.head)).toMatchObject(uncovered);
+  wall(south, "rest", 1500, 3000);
+  expect(await check(south.head)).toMatchObject(clear);
+  expect(await check(pair({ floor: rect(0, 6000) }).head)).toMatchObject(question(3000));
+});
+
+it("reads a topping up to 200 mm above the datum as floor and a higher platform as a divider", async () => {
+  const raised = (thicknessMm: number) => {
+    const m = pair();
+    const outline = rect(0, 3000);
+    m.ok({ type: "create_element", kind: "slab", elementId: "topping", levelId: "L1", classId: "arch.slab",
+      size: { thicknessMm }, placement: { kind: "area", outline } });
+    m.ok({ type: "set_element_placement", elementId: "topping", placement: { kind: "area", levelId: "L1", outline, vertical: "bottom", offsetMm: 0 } });
+    return check(m.head);
+  };
+  expect(await raised(20)).toMatchObject(question(3000));
+  expect(await raised(200)).toMatchObject(question(3000));
+  expect(await raised(201)).toMatchObject(clear);
+});
+
+it("joins slanted sides whose corners were rounded to the grid, but no wider gap or overlap", async () => {
+  // The side from (3000, 0) to (4000, 3000) passes y = 1000 at x = 3333.333...
+  for (const x of [3333.333, 3333.334]) {
+    const east = [{ x, y: 1000 }, { x: 6000, y: 1000 }, { x: 6000, y: 3000 }, { x: 4000, y: 3000 }];
+    for (const redundant of [[], [{ x: 3333.333, y: 1000 }, { x: 3666.667, y: 2000 }]]) {
+      const west = [{ x: 0, y: 0 }, { x: 3000, y: 0 }, ...redundant, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
+      expect(await check(pair({ west, east }).head)).toMatchObject(about(1908.185));
+    }
+  }
+  for (const left of [2999.99, 3000.01]) expect(await check(pair({ east: rect(left, 6000) }).head)).toMatchObject(clear);
 });
