@@ -12,8 +12,28 @@ import { scriptApprovalTier, type ScriptApprovalTier, type ScriptChangeSummary }
  * the slice the person previewed.
  */
 
-/** Step kinds that change locks, approvals, issued state or accepted findings. */
-const SIGNOFF_STEP = /lock|signoff|sign_off|approv|issue|accept|retract|disposition/;
+/**
+ * Whole words of a step kind (its type split on `_`) that mark a step changing
+ * locks, approvals, sign-offs, seals, issued state or accepted findings. A word
+ * only counts whole: "block" in `add_field_block` is not "lock", and "design"
+ * is not "sign".
+ */
+const SIGNOFF_WORDS: ReadonlySet<string> = new Set([
+  "lock", "locks", "unlock",
+  "sign", "signed", "signoff", "signoffs", "unsign",
+  "seal", "sealed", "unseal",
+  "approve", "approved", "approval", "approvals",
+  "issue", "issued", "reissue",
+  "accept", "accepted", "retract", "disposition",
+]);
+
+/** Step kinds that freeze, review or sign off without one of those words. */
+const SIGNOFF_COMMANDS: ReadonlySet<string> = new Set(["freeze_stage", "review_submittal"]);
+
+/** Whether a step of this kind changes locks, approvals, sign-offs, issued state or accepted findings. */
+export function isSignoffStep(type: string): boolean {
+  return SIGNOFF_COMMANDS.has(type) || type.split("_").some((word) => SIGNOFF_WORDS.has(word));
+}
 
 export function outputHash(output: ScriptOutput, resolvedStoreys?: readonly StoryRead[]): string {
   const binding = resolvedStoreys?.length ? { output, resolvedStoreys } : output;
@@ -100,7 +120,7 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
     }
     const nextRule = branchApprovalsOf(model.settings);
     const policyChanged = nextRule !== branchApprovalsOf(head.settings);
-    const touchesSignoffs = policyChanged || output.batches.some((b) => b.commands.some((c) => SIGNOFF_STEP.test(c.type)));
+    const touchesSignoffs = policyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
     const summary: ScriptChangeSummary = { creates, edits, deletes, crossSystem: false, touchesSignoffs, insidePreviewedScope: !outside };
     const alternate = () => {
       const other = editsChange(head, output, slice, branchBase, ALTERNATE_CONTEXT);

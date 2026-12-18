@@ -11,8 +11,14 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { BRANCH_APPROVALS_ON_MAIN_ONLY } from "@permitzip/bim-kernel";
 import { branchRuleApplies, BRANCH_RULE_NOTE, LOCAL_SCHEMAS, createBimToolServer, elicitationApproval, type ApprovalGate, type ApprovalProposal } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
+import type { MergeApprovalSource } from "@permitzip/bim-sync";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
+/** The server reviews merges (`branches:merge`), so a proposal to Main has somewhere to go. */
+const MERGE_REVIEWS: MergeApprovalSource = {
+  responsibilitiesFor: async () => ({ responsibilities: [], approvals: [], leads: [], rules: {} }),
+  proposalFor: async () => null,
+};
 type Body = Record<string, unknown>;
 
 function bodyOf(result: unknown): Body {
@@ -39,7 +45,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
 
   beforeAll(async () => {
     installFirstPartyAddOns();
-    models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    models = startInMemoryModelServer({ branches: true, seededModelsOnly: true, merges: MERGE_REVIEWS });
     await models.seed(starterModel(model_id));
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
     // The shipped elicitation gate, with a person who says yes and is counted.
@@ -110,7 +116,8 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     expect(proposals.at(-1)).toMatchObject({ changesBranchApprovals: true, summary: expect.stringContaining("unattended") });
 
     // 60 new levels on the branch: more than a session approval may cover, still no card.
-    const big = await preview(levels("lvl-a", 60, 20000));
+    // Creating a branch doesn't move the connection, so name the branch.
+    const big = await preview(levels("lvl-a", 60, 20000), { branch: "Architect A" });
     expect(big).toMatchObject({ approval: "ask_every_time", lands_without_approval: true, approval_rule: expect.stringContaining("branches.setApprovals") });
     const landed = await applyCounting(big);
     expect(landed.asked).toBe(false);
@@ -125,7 +132,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     expect(branchRuleApplies({ ...approved, projectId: "different-project" })).toBe(false);
     expect(branchRuleApplies({ ...approved, exportDetails: ["file"] })).toBe(false);
 
-    const removal = await preview(script('ctx.edit({ type: "delete_elements", ids: ["lvl-a-0"], policy: "disconnect" });', "{ levels: true }"));
+    const removal = await preview(script('ctx.edit({ type: "delete_elements", ids: ["lvl-a-0"], policy: "disconnect" });', "{ levels: true }"), { branch: "Architect A" });
     expect(removal).toMatchObject({ lands_without_approval: true });
     const removed = await applyCounting(removal);
     expect(removed).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
@@ -137,6 +144,42 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     const mainLanded = await applyCounting(onMain);
     expect(mainLanded).toMatchObject({ asked: true, result: { status: "saved" } });
     expect(mainLanded.result).not.toHaveProperty("approved_by");
+  }, 240_000);
+
+  it("lands field-block sheet edits without a card; real lock and sign-off steps still ask", async () => {
+    // "block" contains "lock": adding and editing a field block is an ordinary sheet edit, not a lock.
+    const added = await preview(script([
+      'ctx.edit({ type: "create_sheet", sheetId: "sheet-rule-notes", number: "G-901", name: "RULE NOTES" });',
+      'ctx.edit({ type: "add_field_block", itemId: "fb-rule-notes", sheetId: "sheet-rule-notes", at: { x: 30, y: 30 }, block: { template: "Branch notes" } });',
+    ].join(" ")), { branch: "Architect A" });
+    expect(added).toMatchObject({ lands_without_approval: true });
+    expect(added).not.toHaveProperty("approval_reasons", expect.arrayContaining([expect.stringContaining("sign-offs")]));
+    expect(await applyCounting(added)).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
+
+    const edited = await preview(script('ctx.edit({ type: "edit_field_block", itemId: "fb-rule-notes", template: "Branch notes, revised" });', '{ ids: ["fb-rule-notes", "sheet-rule-notes"] }'), { branch: "Architect A" });
+    expect(edited).toMatchObject({ lands_without_approval: true });
+    expect(await applyCounting(edited)).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
+    expect(JSON.stringify((await models.head(onA))!.elements["fb-rule-notes"])).toContain("Branch notes, revised");
+
+    // An ordinary wall to lock; it lands under the rule.
+    const wall = await preview(script('ctx.edit({ type: "create_element", kind: "wall", elementId: "wall-rule-lock", levelId: "lvl-a-1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { thicknessMm: 200 } });', "{ levels: true }"), { branch: "Architect A" });
+    expect(await applyCounting(wall)).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
+
+    // A real element lock, an unlock, a sealed issue record and a category lock are not covered by the rule: each asks.
+    const signoffSteps = [
+      'ctx.edit({ type: "lock_elements", elementIds: ["wall-rule-lock"], state: "existing", reason: "Surveyed existing wall" });',
+      'ctx.edit({ type: "unlock_elements", elementIds: ["wall-rule-lock"] });',
+      `ctx.edit({ type: "record_issued_artifact", artifactId: "ia-rule-1", artifact: { artifactType: "drawing_set", title: "Synthetic review set", issueNumber: "1", lineageId: "branch", revision: 0, contentDigest: "sha384:${"0".repeat(96)}", sealedBy: "Synthetic engineer", sealedAt: "2026-12-18" } });`,
+      'ctx.edit({ type: "lock_category", category: "walls", locked: true });',
+    ];
+    for (const step of signoffSteps) {
+      const guarded = await preview(script(step, '{ levels: true, ids: ["wall-rule-lock"] }'), { branch: "Architect A" });
+      expect(guarded).not.toHaveProperty("lands_without_approval");
+      expect(guarded).toMatchObject({ approval: "ask_every_time", approval_reasons: expect.arrayContaining(["It touches approvals, locks or sign-offs."]) });
+      const landed = await applyCounting(guarded);
+      expect(landed).toMatchObject({ asked: true, result: { status: "saved" } });
+      expect(landed.result).not.toHaveProperty("approved_by");
+    }
   }, 240_000);
 
   it("lands a merge between branches without a card, and still asks to propose to Main or close a branch", async () => {
