@@ -865,6 +865,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
   },
   {
+    name: "seam-review",
+    title: "Review continuous roof and wall surfaces",
+    builds: "Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.",
+    fixture: "showcase",
+    topics: ["roof split", "wall split", "continuous surface", "coplanar roofs", "split walls", "intentional split", "adjacent roof parts", "shared seam", "architecture.continuous_surface_split"],
+  },
+  {
     name: "floor-finish-coverage",
     title: "Check floor finish coverage",
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",

@@ -12033,6 +12033,36 @@ export default defineScript({
 });
 ```
 
+## Review continuous roof and wall surfaces
+
+Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.
+
+Run it: `npm run example -- seam-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/seam-review.ts`](../../packages/bim-script/examples/seam-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- seam-review --showcase
+ * The middle line in the A-103 wall detail is two matching partitions.
+ * Review the shared seam before deciding whether the split is intentional.
+ * No findings can also mean the geometry or build-up was unsupported.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Continuous roof and wall surfaces", checks.clashReport(ctx, {
+      onlyRules: ["architecture.continuous_surface_split"],
+      detail: "full",
+      includeLinked: false,
+    }));
+  },
+});
+```
+
 ## Check floor finish coverage
 
 Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.

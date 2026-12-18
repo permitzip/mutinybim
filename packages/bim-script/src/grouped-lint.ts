@@ -122,7 +122,7 @@ export function evaluateGroupedLint(model: ModelState, options: GroupedLintOptio
   }));
   const engine = new LintEngine(tracked);
   engine.build(model);
-  const summary = groupFindings(engine.check({ config }));
+  const summary = groupFindings(engine.check({ config, partial: !complete }));
 
   const checked: LintRuleCheck[] = [], skipped: LintRuleCheck[] = [], disabledChecks: LintRuleCheck[] = [], unsupported: LintRuleCheck[] = [];
   const disabled = new Set(config.disabled_rules);

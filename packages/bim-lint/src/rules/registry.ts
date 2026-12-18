@@ -88,6 +88,8 @@ export interface RuleContext {
 }
 
 export interface AvailabilityContext {
+  /** A script slice can omit records even inside the area being checked. */
+  readonly partial?: boolean;
   readonly model: ModelState;
   /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
