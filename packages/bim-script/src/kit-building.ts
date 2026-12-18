@@ -1,5 +1,5 @@
-import { asRoof, INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, planRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { asRoof, encodeRailingPath, INSULATION_THICKNESS, RAFTER_INSULATION_KIND, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
+import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -1540,11 +1540,11 @@ export const building = {
    */
   planArea(ctx: ScriptContext, elementId: string): PlanAreaRead {
     const el = ctx.model.get(elementId);
-    const rings = planRings(el);
-    if (!rings) throw new Error(`${elementId} is a ${String(el.kind)} with no plan outline. building.planArea reads slabs, ceilings, rooms and other elements drawn as an area`);
+    const rings = measuredPlanRings(el);
+    if (!rings) throw new Error(`${elementId} is a ${String(el.kind)} with no plan outline or invalid holes. building.planArea reads slabs, ceilings, rooms and other elements drawn as an area`);
     const m2 = (mm2: number): Measure => measure("area", mm2 / 1e6, "m2");
     const gross = Math.abs(polygonAreaAndCentroid(rings.outline).areaMm2);
-    const net = Math.abs(polygonAreaAndCentroid(rings.outline, rings.holes).areaMm2);
+    const net = rings.netAreaMm2;
     const copy = (ring: readonly { readonly x: number; readonly y: number }[]) => ring.map((p) => ({ x: p.x, y: p.y }));
     return {
       elementId,
@@ -1781,25 +1781,10 @@ export const building = {
     },
   ): string {
     const given = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
-    // The path is stored to a tenth of a millimetre: compare points as they will be stored.
-    const tenth = (v: number): number => Math.round(v * 10) / 10;
-    const samePoint = (a: { x: number; y: number }, b: { x: number; y: number }): boolean => tenth(a.x) === tenth(b.x) && tenth(a.y) === tenth(b.y);
-    const repeatsFirst = given !== null && given.length >= 2 && samePoint(given[0]!, given[given.length - 1]!);
-    if (spec.closed === false && repeatsFirst) {
-      throw new Error("building.railing: the last point is the first, which closes the loop. Leave out closed: false (or set closed: true) for a railing all the way round, or end it somewhere else");
-    }
-    const closed = spec.closed === true || repeatsFirst;
-    let poly = given;
-    if (closed) {
-      if (!given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
-      const corners = repeatsFirst ? given.slice(0, -1) : given;
-      const distinct = corners.filter((p, i) => !corners.slice(0, i).some((q) => samePoint(p, q)));
-      if (distinct.length < 3) throw new Error("building.railing: a closed railing needs at least 3 different corners");
-      poly = [...corners, corners[0]!];
-    }
+    if (spec.closed === true && !given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
+    const poly = given ? railingPathForDrawing(given, spec.closed) : null;
     const start = poly ? poly[0]! : spec.from ? planMm(spec.from, "Railing start") : null;
-    // A closed loop is placed from its first corner to its last different one; its stored path closes it.
-    const end = poly ? poly[poly.length - (closed ? 2 : 1)]! : spec.to ? planMm(spec.to, "Railing end") : null;
+    const end = poly ? railingPlacementEnd(poly) : spec.to ? planMm(spec.to, "Railing end") : null;
     if (!start || !end) {
       throw new Error("building.railing requires either { from, to } or { points } with at least 2 points");
     }
@@ -1814,7 +1799,7 @@ export const building = {
       ...(balusterSpacingMm !== undefined ? { "architecture.baluster_spacing_mm": balusterSpacingMm } : {}),
       ...(spec.handrail !== undefined ? { "architecture.rail_handrail": spec.handrail } : {}),
       ...(baseOffsetMm !== undefined ? { "architecture.base_offset_mm": baseOffsetMm } : {}),
-      ...(poly && poly.length > 2 ? { "architecture.railing_path": poly.map((p) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`).join(";") } : {}),
+      ...(poly && poly.length > 2 ? { "architecture.railing_path": encodeRailingPath(poly) } : {}),
       ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
     };
     const command: CreateElement = {

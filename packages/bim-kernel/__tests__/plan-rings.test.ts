@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { planRings, type BimElement } from "../src";
+import { measuredPlanRings, measuredValue, planRings, type BimElement } from "../src";
 
 const sq = (x0: number, y0: number, s: number) => [{ x: x0, y: y0 }, { x: x0 + s, y: y0 }, { x: x0 + s, y: y0 + s }, { x: x0, y: y0 + s }];
 const el = (record: Record<string, unknown>) => record as unknown as BimElement;
@@ -9,6 +9,19 @@ describe("planRings", () => {
     const rings = planRings(el({ id: "s", kind: "slab", outline: sq(0, 0, 1000), thickness: 150, placement: { kind: "area", levelId: "L1", outline: sq(0, 0, 1000), holes: [sq(100, 100, 200)] } }));
     expect(rings?.outline).toEqual(sq(0, 0, 1000));
     expect(rings?.holes).toEqual([sq(100, 100, 200)]);
+  });
+
+  it("uses slab placement holes despite stale flat fields, withholding invalid net area and volume", () => {
+    const outline = sq(0, 0, 1000);
+    const slab = (holes: unknown) => el({ id: "s", kind: "slab", outline, holes: [], thickness: 100, placement: { kind: "area", outline, holes } });
+    expect(measuredPlanRings(slab([sq(200, 200, 100)]))?.netAreaMm2).toBe(990000);
+    for (const holes of [[[{}]], [sq(800, 800, 500)], [sq(200, 200, 200), sq(300, 300, 200)]]) {
+      const s = slab(holes);
+      expect(measuredPlanRings(s)).toBeNull();
+      expect(measuredValue({ s }, "s", "qto.area")).toBeNull();
+      expect(measuredValue({ s }, "s", "qto.volume")).toBeNull();
+      expect(measuredValue({ s }, "s", "qto.count")).toBe(1);
+    }
   });
 
   it("reads a ceiling's own holes, and a flat field wins over the placement", () => {

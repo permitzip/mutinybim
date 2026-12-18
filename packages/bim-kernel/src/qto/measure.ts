@@ -5,7 +5,7 @@ import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { lineLengthsMm, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
-import { planRings } from "../placement/plan-rings";
+import { measuredPlanRings } from "../placement/plan-rings";
 import { slabSlopeGradient } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
@@ -137,7 +137,9 @@ const SLAB_RULE: MeasureRuleDef = {
   ],
   measure(el, elements) {
     if (el.kind !== "slab") return {};
-    const area = Math.abs(polygonAreaAndCentroid(el.outline, planRings(el)?.holes ?? []).areaMm2) / MM2_PER_M2;
+    const plan = measuredPlanRings(el);
+    if (!plan) return { "qto.count": 1 };
+    const area = plan.netAreaMm2 / MM2_PER_M2;
     // A sloped floor (a ramp) is one plane: its top is longer than its plan by the slope; its plumb thickness keeps the volume plan area × thickness.
     const g = slabSlopeGradient(el);
     const out: Record<string, number> = { "qto.area": area, "qto.area_surface": g ? area * Math.sqrt(1 + g.x * g.x + g.y * g.y) : area, "qto.count": 1 };
@@ -159,7 +161,9 @@ const CEILING_RULE: MeasureRuleDef = {
   ],
   measure(el): Readonly<Record<string, number>> {
     if (el.kind !== "ceiling") return {};
-    const plan = Math.abs(polygonAreaAndCentroid(el.outline, el.holes ?? []).areaMm2) / MM2_PER_M2;
+    const rings = measuredPlanRings(el);
+    if (!rings) return { "qto.count": 1 };
+    const plan = rings.netAreaMm2 / MM2_PER_M2;
     const pitch = num(el.slope?.pitch) ?? 0;
     return { "qto.area": plan, "qto.area_surface": plan * Math.sqrt(1 + pitch * pitch), "qto.count": 1 };
   },

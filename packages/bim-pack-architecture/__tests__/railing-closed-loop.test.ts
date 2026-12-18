@@ -79,6 +79,30 @@ describe("a closed railing loop", () => {
     });
   });
 
+  it("counts every drawn post when a span exceeds spacing by less than one millimetre", () => {
+    within(() => {
+      const corners = [{ x: 0, y: 0 }, { x: 1524.1, y: 0 }, { x: 1524.1, y: 1524 }, { x: 0, y: 1524 }];
+      const path = [...corners, corners[0]!];
+      const m = step(base(), railing("edge", path, corners[0]!, corners[3]!));
+      const el = m.elements.edge!;
+      const parts = railingClassParts(el, { elements: m.elements, floorMm: 0 });
+      expect(postsAt(parts, { x: 762.05, y: 0 })).toBe(1);
+      expect(postsAt(parts, { x: 762.05, y: 1524 })).toBe(1);
+      expect(railingSpec(asRailing(el)!, m.elements).postCount).toBe(6);
+    });
+  });
+
+  it("uses the stored tenth-millimetre grid and refuses crossed or retraced loops", () => {
+    within(() => {
+      expect(railingPathClosed([...deck, { x: 0.04, y: 0 }])).toBe(true);
+      expect(railingPathClosed([...deck, { x: 0.1, y: 0 }])).toBe(false);
+      const crossed = [deck[0]!, deck[2]!, deck[1]!, deck[3]!, deck[0]!];
+      expect(tryStep(base(), railing("crossed", crossed, deck[0]!, deck[3]!))).toMatch(/no area|crosses/);
+      const repeated = [deck[0]!, deck[1]!, deck[2]!, deck[1]!, deck[0]!];
+      expect(tryStep(base(), railing("back", repeated, deck[0]!, deck[1]!))).toMatch(/no area|crosses/);
+    });
+  });
+
   it("moves as a whole, keeping its closing point on its first corner", () => {
     within(() => {
       let m = step(base(), railing("fence", loop, deck[0]!, deck[3]!));
