@@ -20,7 +20,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { AgentSession, agentActor } from "@permitzip/bim-sync";
-import { LOCAL_SCHEMAS, createBimToolServer, type ApprovalProposal, type BimToolHost } from "../src";
+import { LOCAL_SCHEMAS, createBimToolServer, type ApprovalDecision, type ApprovalProposal, type BimToolHost } from "../src";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 import { outputHash } from "../src/scripts/change-summary";
 
@@ -39,13 +39,13 @@ const OUTPUT = {
   batches: [{ type: "batch_edits" as const, label: "Add Level 909", commands: [{ type: "create_level" as const, levelId: "level-909", name: "Level 909", elevationMm: 9090 }] }],
 };
 
-const DECLINED = { approved: false as const, message: "Not applied: you declined it. Nothing changed." };
+const DECLINED = { approved: false as const, declined: true as const, message: "Not applied: you declined it. Nothing changed." };
 
 describe("refusal words: clashes options, and a stale apply that was declined", () => {
   let models: LocalModelServer;
   let client: Client | undefined;
   let runs = 0;
-  const approval = jest.fn<Promise<{ approved: true; by: string } | { approved: false; message: string }>, [unknown, ApprovalProposal]>();
+  const approval = jest.fn<Promise<ApprovalDecision>, [unknown, ApprovalProposal]>();
 
   beforeAll(() => installFirstPartyAddOns());
   beforeEach(async () => {
@@ -59,7 +59,7 @@ describe("refusal words: clashes options, and a stale apply that was declined", 
     await models.close();
   });
 
-  async function connect(pinBaseRevision = false) {
+  async function connect(pinBaseRevision = false, checkAccess?: () => void) {
     const base = createLocalHost({
       server: models,
       repoRoot: resolve(__dirname, "../../.."),
@@ -72,7 +72,14 @@ describe("refusal words: clashes options, and a stale apply that was declined", 
         },
       },
     });
-    const host: BimToolHost = { ...base, approvals: { mode: "elicitation", decide: approval, ...(pinBaseRevision ? { pinBaseRevision: true } : {}) } };
+    const host: BimToolHost = {
+      ...base,
+      withModel: (extra, args, work) => {
+        checkAccess?.();
+        return base.withModel(extra, args, work);
+      },
+      approvals: { mode: "elicitation", decide: approval, ...(pinBaseRevision ? { pinBaseRevision: true } : {}) },
+    };
     const server = createBimToolServer({ schemas: LOCAL_SCHEMAS, host });
     const [a, b] = InMemoryTransport.createLinkedPair();
     const connected = new Client({ name: "refusal-words-test", version: "1.0.0" });
@@ -84,10 +91,13 @@ describe("refusal words: clashes options, and a stale apply that was declined", 
     };
   }
 
-  async function peerEdit(levelId: string) {
+  async function peerEdit(levelId: string, remove = false) {
     const session = await AgentSession.open({ url: models.url, token: "local", modelId: "demo", actor: agentActor("other-user", "peer-run", "Other agent"), socketFactory: models.socketFactory });
     try {
       expect(await session.edit({ type: "create_level", levelId, name: `Peer ${levelId}`, elevationMm: 4100 }, { idempotencyKey: `peer-${levelId}` })).toMatchObject({ status: "saved" });
+      if (remove) {
+        expect(await session.edit({ type: "delete_elements", ids: [levelId], policy: "disconnect" }, { idempotencyKey: `remove-${levelId}` })).toMatchObject({ status: "saved" });
+      }
     } finally {
       session.close();
     }
@@ -145,6 +155,49 @@ describe("refusal words: clashes options, and a stale apply that was declined", 
       expect(applied.message).toBe(`The model moved from Rev ${base} to Rev ${base + 1} while this waited for approval, so the preview the approval was for is out of date and nothing was applied. Run bim_run_script again and show the person the new preview.`);
       expect(String(applied.message)).not.toMatch(/declined/);
       expect((await models.head("demo"))!.elements["level-909"]).toMatchObject({ name: "Peer level-909" });
+    });
+
+    it.each([true, false])("checks intervening history when the peer restores the starting state (overlap: %s)", async (overlap) => {
+      // The branch host retains revision history. The plain local session only has the current snapshot.
+      await models.close();
+      models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+      await models.seed(starterModel("demo"));
+      const call = await connect();
+      const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE } });
+      const base = (await models.head("demo"))!.revision;
+      approval.mockImplementationOnce(async () => {
+        await peerEdit(overlap ? "level-909" : "level-unrelated", true);
+        return DECLINED;
+      });
+      const result = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+      if (overlap) expect(result).toMatchObject({ status: "stale_preview", expected_revision: base, current_revision: base + 2, conflicting_element_ids: ["level-909"], nothing_changed: true });
+      else expect(result).toEqual({ status: "not_approved", message: DECLINED.message, nothing_changed: true });
+      expect((await models.head("demo"))!.elements["level-909"]).toBeUndefined();
+    });
+
+    it("keeps a revoked grant refusal without reading the model again or disclosing changes", async () => {
+      const checkAccess = jest.fn();
+      const call = await connect(false, checkAccess);
+      const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE } });
+      const message = "This CLI grant ended while awaiting approval.";
+      approval.mockImplementationOnce(async () => {
+        await peerEdit("level-909");
+        checkAccess.mockClear();
+        return { approved: false, message };
+      });
+      expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toEqual({ status: "not_approved", message, nothing_changed: true });
+      expect(checkAccess).not.toHaveBeenCalled();
+    });
+
+    it("preserves a revision request even when the model moved", async () => {
+      const call = await connect();
+      const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE } });
+      const feedback = { approval_id: "edit-review", model_id: "demo", base_revision: (await models.head("demo"))!.revision, note: "Use the upper floor" };
+      approval.mockImplementationOnce(async () => {
+        await peerEdit("level-909");
+        return { approved: false, reviewFeedback: feedback, message: "Returned for revision" };
+      });
+      expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "revision_requested", review_feedback: feedback, nothing_changed: true });
     });
 
     it("control: a move the preview doesn't touch leaves it approvable, so a no is the person's decline", async () => {

@@ -62,6 +62,12 @@ describe("clash options: the values each takes, and the nearest one meant", () =
     expect(clashOptionsIssue({ detail: "brief" })).toMatch(/^detail is "summary", "compact", "full"; "brief" isn't one\.$/);
   });
 
+  it("only suggests declared aliases for unknown scope and severity words", () => {
+    const words = clashOptionsIssue({ scope: "constructor", minSeverity: "__proto__", types: ["constructor"] });
+    expect(words).toContain("isn't one");
+    expect(words).not.toMatch(/Did you mean|native code|object Object/i);
+  });
+
   it("valid options pass", () => {
     expect(clashOptionsIssue({ scope: "touched", minSeverity: "info", types: ["hard", "clearance"], detail: "full" }, "tool")).toBeNull();
     expect(clashOptionsIssue({})).toBeNull();

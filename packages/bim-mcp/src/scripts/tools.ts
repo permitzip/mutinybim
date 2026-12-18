@@ -10,6 +10,7 @@ import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel
 import {
   CLASH_DETAIL_LEVELS,
   CLASH_SCOPES,
+  CLASH_SEVERITIES,
   CLASH_TYPES,
   clashOptionsIssue,
   RUNNER_CONTRACT,
@@ -884,6 +885,18 @@ async function waitingProposals(helpers: ScriptToolHelpers, extra: unknown, proj
   }
 }
 
+/** Use the caller's existing session. A missing or truncated history cannot establish disjoint work. */
+async function changesSince(session: AgentSession, from: number | undefined, to: number): Promise<readonly string[] | undefined> {
+  if (from === undefined || to <= from || typeof session.request !== "function") return undefined;
+  try {
+    const ans = await session.request({ type: "changed_between", from, to });
+    if (ans.type === "changed_between_result" && !ans.truncated) return ans.ids;
+  } catch {
+    // Older authorities may not support history:revision_reads.
+  }
+  return undefined;
+}
+
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
 async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript): Promise<ScriptInput> {
   const pin = args.selection_context;
@@ -941,15 +954,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         }
       }
     }
-    let interveningChangedIds: readonly string[] | undefined;
-    if (args.baseRevision !== undefined && head.revision > args.baseRevision && typeof session.request === "function") {
-      try {
-        const ans = await session.request({ type: "changed_between", from: args.baseRevision, to: head.revision });
-        if (ans.type === "changed_between_result" && !ans.truncated) interveningChangedIds = ans.ids;
-      } catch {
-        // Servers without history:revision_reads fall back to element authoredRev inspection.
-      }
-    }
+    const interveningChangedIds = await changesSince(session, args.baseRevision, head.revision);
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
@@ -1092,7 +1097,7 @@ type RunClashesInput =
       readonly scope?: (typeof CLASH_SCOPES)[number];
       readonly ruleset?: "default" | "coordination" | "documents" | "issue";
       readonly types?: readonly (typeof CLASH_TYPES)[number][];
-      readonly min_severity?: "error" | "warning" | "info";
+      readonly min_severity?: (typeof CLASH_SEVERITIES)[number];
       readonly detail?: (typeof CLASH_DETAIL_LEVELS)[number];
       readonly level?: string;
       readonly include_linked?: boolean;
@@ -1956,30 +1961,29 @@ export function approvalIo(server: McpServer): ApprovalIo {
   };
 }
 
-/** The model a gated change was previewed on (its state at that revision), and how to read where it stands now. */
+/** Reopen the same branch and area under the caller's permissions after a decline. */
 interface GateFreshness {
-  readonly revision: number;
-  readonly modelId: string;
   readonly base: ModelState;
-  readonly head: () => Promise<ModelState>;
+  readonly target: ModelArgs;
 }
 
-/** Reads the head of the model an apply targets, for `gate`'s staleness check. */
-function headOf(helpers: ScriptToolHost, extra: unknown, args: { readonly project_id: string; readonly model_id: string; readonly branch?: string | undefined }): GateFreshness["head"] {
-  const target = { project_id: args.project_id, model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) };
-  return () => helpers.withModel(extra, target, async (s) => s.model());
+function freshness(base: ModelState, args: ModelArgs): GateFreshness {
+  const { project_id, model_id, branch, level, zone } = onLine(args, base.modelId);
+  return { base, target: { project_id, model_id, branch, level, zone } };
 }
 
-/**
- * Whether a move past the preview leaves it approvable, as a host that keeps
- * approvals waiting judges it (#1401): the same model, and none of the
- * proposal's touched ids changed since. With no touched ids every move is
- * stale. Returns the ids that changed, empty when the move is disjoint.
- */
-function staleIdsSince(proposal: ApprovalProposal, fresh: GateFreshness, now: ModelState): readonly string[] | null {
-  if (now.modelId !== fresh.modelId || now.revision < fresh.revision || !proposal.touchedIds?.length) return null;
+/** As in the hosted approval page, even a change undone while waiting touches that id.
+ * Return only ids in the reviewed proposal. Empty means disjoint, null means an exact or unverifiable base. */
+async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, base: ModelState, now: ModelState, pinned: boolean): Promise<readonly string[] | null> {
+  if (now.modelId !== base.modelId || now.revision < base.revision) return null;
+  if (now.revision === base.revision) return [];
+  if (!proposal.touchedIds?.length) return null;
+  const ids = await changesSince(session, base.revision, now.revision);
+  if (ids) return conflictingElementsSinceBase(now, base.revision, proposal.touchedIds, ids);
+  if (pinned) return null;
+  // A local host without revision history can still identify a changed or removed record.
   const changed = (a: unknown, b: unknown) => a !== b && canonicalJson(a ?? null) !== canonicalJson(b ?? null);
-  return proposal.touchedIds.filter((id) => changed(fresh.base.elements[id], now.elements[id]));
+  return proposal.touchedIds.filter((id) => changed(base.elements[id], now.elements[id]));
 }
 
 /**
@@ -1999,29 +2003,31 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
     : helpers.approvals;
   const decision = await approvals.decide(extra, proposal, approvalIo(server));
   if (decision.approved) return null;
-  if (fresh && !decision.reviewFeedback) {
-    let now: ModelState | null = null;
+  if (fresh && decision.declined && !decision.reviewFeedback) {
+    const { base, target } = fresh;
     try {
-      now = await fresh.head();
-    } catch (err) {
-      console.error("[mcp:bim_apply_output] reading the model after a refused approval failed", err);
-    }
-    const hit = now && (now.revision !== fresh.revision || now.modelId !== fresh.modelId) ? staleIdsSince(proposal, fresh, now) : [];
-    if (now && hit?.length !== 0) {
-      const moved = now.modelId !== fresh.modelId
-        ? `The target model changed while this waited for approval (previewed on Rev ${fresh.revision})`
-        : `The model moved from Rev ${fresh.revision} to Rev ${now.revision} while this waited for approval`;
-      return json({
-        status: "stale_preview",
-        code: "stale_base",
-        expected_revision: fresh.revision,
-        current_revision: now.revision,
-        message: `${moved}, so the preview the approval was for is out of date and nothing was applied. Run bim_run_script again and show the person the new preview.`,
-        next: STALE_BASE_GUIDANCE,
-        ...(hit?.length ? conflictFields(hit) : {}),
-        nothing_changed: true,
-        ...deniedBody,
+      const { now, hit } = await helpers.withModel(extra, target, async (session) => {
+        const now = session.model();
+        return { now, hit: await staleIdsSince(session, proposal, base, now, !!approvals.pinBaseRevision) };
       });
+      if (hit?.length !== 0) {
+        const moved = now.modelId !== base.modelId
+          ? `The target model changed while this waited for approval (previewed on Rev ${base.revision})`
+          : `The model moved from Rev ${base.revision} to Rev ${now.revision} while this waited for approval`;
+        return json({
+          status: "stale_preview",
+          code: "stale_base",
+          expected_revision: base.revision,
+          current_revision: now.revision,
+          message: `${moved}, so the preview the approval was for is out of date and nothing was applied. Run bim_run_script again and show the person the new preview.`,
+          next: STALE_BASE_GUIDANCE,
+          ...(hit?.length ? conflictFields(hit) : {}),
+          nothing_changed: true,
+          ...deniedBody,
+        });
+      }
+    } catch {
+      // Access may have ended. Keep the original decision and reveal no information about the model.
     }
   }
   return json({ status: decision.reviewFeedback ? "revision_requested" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
@@ -2726,7 +2732,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       scope: z.enum(CLASH_SCOPES).optional(),
       ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
       types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
-      min_severity: z.enum(["error", "warning", "info"]).optional(),
+      min_severity: z.enum(CLASH_SEVERITIES).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),
       level: z.string().min(1).max(80).optional(),
       include_linked: z.boolean().optional(),
@@ -3689,7 +3695,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const baseProposal = editsProposal(exports.length ? { ...normArgs, model_id: run.head.modelId } : onLine(normArgs, run.head.modelId), got.output.label, got.change, {
             baseRevision: revision, previewHash, outputHash: args.output_hash,
           }, exports, undefined, pin, args.output_hash, analyses);
-          const declined = await gate(helpers, server, extra, baseProposal, unattempted, { revision: run.head.revision, modelId: run.head.modelId, base: run.head, head: headOf(helpers, extra, onLine(normArgs, run.head.modelId)) });
+          const declined = await gate(helpers, server, extra, baseProposal, unattempted, freshness(run.head, normArgs));
           if (declined) return declined;
           const rawResults = await helpers.runAnalyses({
             extra,
@@ -3763,7 +3769,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(baseProposal.reasons ?? []), `Reviewed input receipt: ${receipt.id}.`,
             ...(receipt.proposed.files.length ? [`${receipt.proposed.files.length} file export requests are excluded and will not be written.`] : []),
           ],
-        } : baseProposal, unattempted, { revision: run.head.revision, modelId: run.head.modelId, base: run.head, head: headOf(helpers, extra, onLine(normArgs, run.head.modelId)) });
+        } : baseProposal, unattempted, freshness(run.head, normArgs));
         if (declined) return declined;
         if (receipt) {
           const currentScript = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
@@ -4165,15 +4171,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       if (helpers.approvals.pinBaseRevision && head.revision !== args.base_revision) {
         return { stale: `The model is at Rev ${head.revision}; the output was made at Rev ${args.base_revision}. ${STALE_BASE_GUIDANCE}`, currentRevision: head.revision, strictPinned: true } as const;
       }
-      let interveningChangedIds: readonly string[] | undefined;
-      if (head.revision > args.base_revision && typeof session.request === "function") {
-        try {
-          const ans = await session.request({ type: "changed_between", from: args.base_revision, to: head.revision });
-          if (ans.type === "changed_between_result") interveningChangedIds = ans.ids;
-        } catch {
-          // Servers without history:revision_reads fall back to element authoredRev inspection.
-        }
-      }
+      const interveningChangedIds = await changesSince(session, args.base_revision, head.revision);
       const policy = session.upgradePolicy();
       const features = sliceFeatures(policy);
       // A raw undo output (#1335) is checked on the history of the session's branch, as its server will decide it.
@@ -4240,7 +4238,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   const exportDestinationIssue = exports.length ? helpers.exportDestinationIssue?.(exportSourceArgs(args, verdict.head.modelId)) : undefined;
   if (exportDestinationIssue) return json({ status: "refused", message: exportDestinationIssue, nothing_changed: true });
   const plan = helpers.reviewScriptPlan?.(verdict.head, verdict.change.after, verdict.change.changedIds);
-  const declined = await ask({ ...editsProposal(exports.length ? { ...args, model_id: verdict.head.modelId } : onLine(args, verdict.head.modelId), output.label, verdict.change, { baseRevision: activeRevision, previewHash, outputHash: args.output_hash }, exports, plan, undefined, undefined, analyses), tier: "ask_every_time" }, { revision: activeRevision, modelId: verdict.head.modelId, base: verdict.head, head: headOf(helpers, extra, onLine(args, verdict.head.modelId)) });
+  const declined = await ask({ ...editsProposal(exports.length ? { ...args, model_id: verdict.head.modelId } : onLine(args, verdict.head.modelId), output.label, verdict.change, { baseRevision: activeRevision, previewHash, outputHash: args.output_hash }, exports, plan, undefined, undefined, analyses), tier: "ask_every_time" }, freshness(verdict.head, args));
   if (declined) return declined;
   const editArgs = { ...args, base_revision: args.base_revision };
   const attemptOutsideEdit = async (headForAttempt: typeof activeHead, revForAttempt: number) => {

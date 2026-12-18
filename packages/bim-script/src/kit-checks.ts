@@ -109,14 +109,17 @@ const SCOPE_MEANS: Readonly<Record<ClashScope, string>> = {
 function nearestOf<T extends string>(given: string, options: readonly T[]): T | null {
   let best: T | null = null;
   let bestDistance = Infinity;
+  const threshold = Math.max(1, Math.floor(given.length / 3));
   for (const o of options) {
+    if (Math.abs(given.length - o.length) > threshold) continue;
     const d = editDistance(given, o, { adjacentSwaps: true });
     if (d < bestDistance) [best, bestDistance] = [o, d];
   }
   // Only a near spelling: "warnign" is "warning"; "hard" is not "error".
-  return best !== null && bestDistance <= Math.max(1, Math.floor(given.length / 3)) ? best : null;
+  return best !== null && bestDistance <= threshold ? best : null;
 }
 
+const alias = <T extends string>(words: Readonly<Record<string, T>>, key: string) => Object.hasOwn(words, key) ? words[key] : undefined;
 const listed = (xs: readonly string[]) => xs.map((x) => `"${x}"`).join(", ");
 
 /**
@@ -135,13 +138,13 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
     const given = word(spec.minSeverity);
     const head = `${sev} is the lowest severity to keep: ${listed(CLASH_SEVERITIES)}; ${JSON.stringify(spec.minSeverity)} isn't one.`;
     const asType = (CLASH_TYPES as readonly string[]).includes(given) ? given : null;
-    const meant = SEVERITY_WORDS[given] ?? nearestOf(given, CLASH_SEVERITIES);
+    const meant = alias(SEVERITY_WORDS, given) ?? nearestOf(given, CLASH_SEVERITIES);
     if (asType) problems.push(`${head} "${asType}" is a clash type, not a severity. Did you mean ${sev}: "error", or types: ["${asType}"]?`);
     else problems.push(`${head}${meant ? ` Did you mean ${sev}: "${meant}"?` : ""}`);
   }
   if (spec.scope !== undefined && !(CLASH_SCOPES as readonly unknown[]).includes(spec.scope)) {
     const given = word(spec.scope);
-    const meant = SCOPE_WORDS[given] ?? nearestOf(given, CLASH_SCOPES);
+    const meant = alias(SCOPE_WORDS, given) ?? nearestOf(given, CLASH_SCOPES);
     problems.push(`scope is ${CLASH_SCOPES.map((s) => `"${s}" (${SCOPE_MEANS[s]})`).join(", ")}; ${JSON.stringify(spec.scope)} isn't one.${meant ? ` Did you mean scope: "${meant}"?` : ""}`);
   }
   if (spec.types !== undefined) {
@@ -149,7 +152,7 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
     for (const t of list) {
       if ((CLASH_TYPES as readonly unknown[]).includes(t)) continue;
       const given = word(t);
-      const asSeverity = (CLASH_SEVERITIES as readonly string[]).includes(given) ? given : (SEVERITY_WORDS[given] ?? null);
+      const asSeverity = (CLASH_SEVERITIES as readonly string[]).includes(given) ? given : (alias(SEVERITY_WORDS, given) ?? null);
       const meant = nearestOf(given.replace(/s$/, ""), CLASH_TYPES) ?? nearestOf(given, CLASH_TYPES);
       const hint = asSeverity ? ` "${given}" is a severity: did you mean ${sev}: "${asSeverity}"?` : meant ? ` Did you mean "${meant}"?` : "";
       problems.push(`types takes ${listed(CLASH_TYPES)}; ${JSON.stringify(t)} isn't one.${hint}`);
