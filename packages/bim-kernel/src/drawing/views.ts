@@ -100,7 +100,7 @@ import { elementCategoryChain, elementLook, elementViewCategory } from "../categ
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
-import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
+import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTop } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
@@ -198,7 +198,7 @@ export function viewScale(view: ViewElement): number {
 /** What the view shows (crop box, or all content with crop off) and its window in the view's drawing frame. */
 export function viewCropAndWindow(model: ModelState, view: ViewElement): { crop: Rect; window: Rect } {
   const crop = effectiveCrop(model, view, viewContentItems(model, view));
-  return { crop, window: viewWindow(view, crop) };
+  return { crop, window: viewWindow(view, crop, model) };
 }
 
 /** The view's model window centre in its own drawing frame. */
@@ -2686,7 +2686,8 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     const shown = shownAs(el);
     if (!shown.visible) continue;
     if (!planPointsOf(el).some(inCrop)) continue;
-    const solid = elementSolid(model, el, ownFloor(model, el, floor));
+    // Floors and ceilings draw whole and hide what is under or over them.
+    const solid = viewSolid3d(model, el, ownFloor(model, el, floor));
     if (!solid) continue;
     projected.push(projectSolid(solid, lowered));
     display.note(el);
@@ -2757,7 +2758,9 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     // (`elementsAabb`) resolves it. A partition can hold elements measured from
     // different levels (a run filed under the storey it sits in, with heights from
     // the level below), so the partition's name is not a key for the floor.
-    const solid = elementSolid(model, el, elementFloorMm(model, el));
+    // Floor slabs and ceilings are solids here too (`viewSolid3d`), so they
+    // draw and hide what is behind them.
+    const solid = viewSolid3d(model, el, elementFloorMm(model, el));
     if (!solid) continue;
     const proj = projectSolidInBox(solid, projector, planes);
     if (proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;

@@ -492,6 +492,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       "pc-existing-wall", // EW-1 in the separate S-601 bay, about 400 m north and east of the campus.
       "m211-ext-wall", // The M-211 opening study sits outside the campus DWG at (460 m, 250 m).
       "a1080-wall-p1-w", "a1080-wall-p1-e", "a1080-wall-p1-s", "a1080-wall-p1-n", "a1080-wall-p2-n", "p109-entry-wall", "p109-interior-wall",
+      // The A-1097 printed 3D pavilion sits outside the campus DWG at (470 m, 560 m): its Level 1 walls and partitions.
+      "a1097-wall-l1-0", "a1097-wall-l1-1", "a1097-wall-l1-2", "a1097-wall-l1-3", "a1097-partition-under-floor", "a1097-partition-under-hole",
     ];
     // S-603 sits east of the entire DWG. Both bearing walls must be outside the alignment probe.
     const troughWalls = ["s603-bw-1", "s603-bw-2"];

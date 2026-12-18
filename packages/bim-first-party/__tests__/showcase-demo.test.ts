@@ -566,8 +566,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(19);
     expect(count("grid")).toBe(17);
-    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, and the wing roof on M-212.
-    expect(count("architecture.roof")).toBe(5);
+    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, the wing roof on M-212
+    // and the A-1097 pavilion's gable roof.
+    expect(count("architecture.roof")).toBe(6);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -847,6 +848,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1076",
       "A-1080",
       "A-1090",
+      "A-1097",
       "A-151",
       "A-201",
       "A-301",
@@ -1027,6 +1029,10 @@ describe("createShowcaseDemoModel", () => {
         // One small roof plan: the wing roof, a shaft cap and two condensers, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOFTOP EQUIPMENT AND THE MODELED FOOTPRINT");
+      } else if (sh.number === "A-1097") {
+        // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

@@ -674,7 +674,8 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
   const nearAt = edgeNear ?? ((t: number) => a.near + (b.near - a.near) * t);
   const near0 = nearAt(0);
   const near1 = nearAt(1);
-  const intervals: Array<[number, number]> = [];
+  // Each hidden stretch [t0, t1] with the face that hides it.
+  const intervals: Array<[number, number, Face]> = [];
   for (const f of index.query(minU, minV, maxU, maxV)) {
     if (ignore?.(f)) continue;
     // A face hides a stretch only where its plane is nearer than the edge by DEPTH_EPS. That margin is linear along the edge: not nearer at either end, never nearer.
@@ -710,13 +711,13 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
     const h1 = f.a * (a.u + du * t1) + f.b * (a.v + dv * t1) + f.c - nearAt(t1) - DEPTH_EPS_MM;
     if (h0 <= 0 && h1 <= 0) continue;
     if (h0 > 0 && h1 > 0) {
-      intervals.push([t0, t1]);
+      intervals.push([t0, t1, f]);
       // One face hides all of it: nothing else can change the answer.
       if (t0 <= 1e-9 && t1 >= 1 - 1e-9) break;
       continue;
     }
     const tz = t0 + ((t1 - t0) * h0) / (h0 - h1);
-    intervals.push(h0 > 0 ? [t0, tz] : [tz, t1]);
+    intervals.push(h0 > 0 ? [t0, tz, f] : [tz, t1, f]);
   }
   const visible: Array<[ProjPoint, ProjPoint]> = [];
   const hidden: Array<[ProjPoint, ProjPoint]> = [];
@@ -727,13 +728,35 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
   }
   intervals.sort((x, y) => x[0] - y[0]);
   const merged: Array<[number, number]> = [];
-  for (const iv of intervals) {
-    const last = merged[merged.length - 1];
-    if (last && iv[0] <= last[1] + 1e-9) last[1] = Math.max(last[1], iv[1]);
-    else merged.push([iv[0], iv[1]]);
-  }
   // Slivers left between two covering faces are not lines anyone draws.
   const minT = MIN_EDGE_MM / (Math.hypot(du, dv) || 1);
+  // The face hiding the end of the last merged stretch.
+  let endFace: Face | null = null;
+  for (const [s, e, f] of intervals) {
+    const last = merged[merged.length - 1];
+    // Two faces that share an edge (the triangles of a mesh, the pieces of a
+    // floor) each cover the line only INSET inside that edge, so a line under
+    // the seam shows through a gap there, as long as the line crosses the seam
+    // at a shallow angle. A gap whose middle lies on the outline of a face on
+    // either side of it is such a seam, not a view between them.
+    let seam = false;
+    if (last && endFace !== null && s - last[1] > minT) {
+      const mid = (last[1] + s) / 2;
+      const u = a.u + du * mid;
+      const v = a.v + dv * mid;
+      const near = nearAt(mid);
+      seam = onNearerOutline(endFace, u, v, near) || onNearerOutline(f, u, v, near);
+    }
+    if (last && (s <= last[1] + 1e-9 || seam)) {
+      if (e > last[1]) {
+        last[1] = e;
+        endFace = f;
+      }
+    } else {
+      merged.push([s, e]);
+      endFace = f;
+    }
+  }
   let cursor = 0;
   for (const [s, e] of merged) {
     if (s - cursor > minT) visible.push([at(cursor), at(s)]);
@@ -742,6 +765,22 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
   }
   if (1 - cursor > minT) visible.push([at(cursor), at(1)]);
   return { visible, hidden };
+}
+
+/** Whether (u, v) is within INSET of face `f` (inside it, or on its outline) and `f` is nearer there than `near` by DEPTH_EPS. */
+function onNearerOutline(f: Face, u: number, v: number, near: number): boolean {
+  if (f.a * u + f.b * v + f.c - near - DEPTH_EPS_MM <= 0) return false;
+  const poly = f.poly;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i] as ProjPoint;
+    const q = poly[(i + 1) % poly.length] as ProjPoint;
+    const eu = q.u - p.u;
+    const ev = q.v - p.v;
+    const elen = Math.hypot(eu, ev);
+    if (elen < 1e-9) continue;
+    if ((eu * (v - p.v) - ev * (u - p.u)) / elen < -INSET_MM) return false;
+  }
+  return true;
 }
 
 /** Grid cell for a face index over a window: about 64 cells across the larger side. */

@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample, runScriptThroughCoreTools, type ExampleRun } from "../src/examples";
@@ -584,6 +584,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(leftOut.some(inside)).toBe(false);
     expect(v.props!.camera3d!.target).toEqual(box.center);
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
+  }, 120_000);
+
+  it("printed-3d-floors prints the floor, roof and ceiling as solids that hide what is behind them", async () => {
+    const { model, report } = await run("printed-3d-floors");
+    const ids = report?.[0]?.value as { whole: string; cut: string; floor: string; roof: string; ceiling: string };
+    const lines = (viewId: string, m: ModelState = model) => buildViewScene(m, viewId).scene.primitives.filter((p) => p.kind === "line" && !p.dash).length;
+    expect(lines(ids.whole)).toBeGreaterThan(30);
+    // Each of the floor, roof and ceiling changes what the views print: they draw, and they hide.
+    for (const id of [ids.floor, ids.roof, ids.ceiling]) {
+      const without = executeCommand(model, { type: "delete_elements", ids: [id], policy: "disconnect" });
+      if (!without.ok) throw new Error(without.error.message);
+      const after = without.model;
+      expect([lines(ids.whole, after), lines(ids.cut, after)]).not.toEqual([lines(ids.whole), lines(ids.cut)]);
+    }
   }, 120_000);
 
   it("stair-arrival checks the gap across the exit and saves the restored opening", async () => {
