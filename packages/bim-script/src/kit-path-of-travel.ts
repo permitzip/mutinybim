@@ -72,7 +72,7 @@ export interface PathOfTravelSpec {
   /** The bottom of the band: things lower than it are stepped over (default 50 mm; a rug, a threshold). */
   readonly floorClearance?: Measure;
   readonly keepOut?: readonly PathOfTravelKeepOut[];
-  /** The plan rectangle to search. Default: round the `from` and `to` points, 10 m past them, within what is drawn. */
+  /** Bounds the route centreline including endpoints. By default search up to 10 m around the points, within what is drawn. */
   readonly area?: { readonly min: PlanPoint; readonly max: PlanPoint };
   /** Grid step of the search (default 50 mm; coarsened past 3 million cells, reported as `grid`). */
   readonly grid?: Measure;
@@ -101,7 +101,7 @@ export interface PathOfTravelRoute {
   readonly message: string;
   readonly to?: string;
   readonly length?: Measure;
-  /** With `limit`: true when this route is within it, which proves the limit is met. False: this route is over it, not a proof that every route is. */
+  /** With `limit`: compares this route’s length alone. Check `clear`, `unread` and any endpoint movement before relying on the route. */
   readonly withinLimit?: boolean;
   readonly points?: readonly PlanPoint[];
   /** How far the start moved to where the body fits. */
@@ -316,4 +316,3 @@ export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOf
     };
   }, "building.pathOfTravel reads everything standing on the level, so a route never looks clear past something unread. Set reads: { all: true } and run the script again.");
 }
-

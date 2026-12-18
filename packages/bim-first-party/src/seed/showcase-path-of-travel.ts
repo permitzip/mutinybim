@@ -93,7 +93,7 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
       });
       const start = r.route[0]!;
       cmds.push({ type: "add_drawing_item", itemId: `a1099-start-${i}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "circle", points: [start, { x: start.x + 250, y: start.y }], lineStyle: { weight: "wide" } });
-      const pinch = r.narrowest ? `narrowest ${metres(r.narrowest.widthMm)} between ${nameOf(model, r.narrowest.between[0])} and ${nameOf(model, r.narrowest.between[1])}` : "no narrowing outside doorways";
+      const pinch = r.narrowest ? `narrowest ${metres(r.narrowest.widthMm)} between ${nameOf(model, r.narrowest.between[0])} and ${nameOf(model, r.narrowest.between[1])}` : "no width reading outside doorways";
       const via = r.through.map((t) => study.exits[t] ?? t).join(", ");
       lines.push(`${r.origin}: ${metres(r.lengthMm)} (${feet(r.lengthMm)}) to ${r.target} through ${via}; ${pinch}.`);
     } else {
