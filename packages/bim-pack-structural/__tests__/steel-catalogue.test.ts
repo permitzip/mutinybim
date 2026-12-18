@@ -135,7 +135,10 @@ describe("import: refusals (nothing skipped silently)", () => {
   it("refuses customary and metric angle labels with different back-to-back spacing", () => {
     const spaced = SYNTH_SHAPES.find((s) => s.manual === "2L4X3X1/4X3/8LLBB") as SynthShape;
     const out = run(synthTable([{ ...spaced, metricManual: "2L102X76X6.4X12.7LLBB", metricEdi: "2L102X76X6.4X12.7LLBB" }]));
-    expect(errors(out).some((p) => p.code === "angle_designation_mismatch" && p.message.includes("spacing"))).toBe(true);
+    const mismatch = errors(out).find((p) => p.code === "angle_designation_mismatch" && p.message.includes("spacing"));
+    // Preserve the workbook's fractional spacing and both source designations.
+    expect(mismatch?.message).toContain("2L4X3X1/4X3/8LLBB");
+    expect(mismatch?.message).toContain("2L102X76X6.4X12.7LLBB");
   });
   it.each([
     ["d", "3.25"],

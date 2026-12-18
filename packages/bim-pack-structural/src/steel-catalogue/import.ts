@@ -339,7 +339,7 @@ export function importSteelShapes(table: ShapesTable, options: ImportOptions): I
           // it does not permit a general 0.55 mm designation mismatch.
           const nominalThreeEighthSpacing = name === "spacing" && customaryValue === 3 / 8 && metricValue === 9;
           if (!nominalThreeEighthSpacing && !withinPrintedRounding(customaryValue, customaryTolerance, metricValue / 25.4, metricToleranceInches)) {
-            err("angle_designation_mismatch", `Customary and metric angle designations disagree on ${name}: ${customaryValue} in versus ${metricValue} mm.`, row, label);
+            err("angle_designation_mismatch", `The inch designation "${manual}" and millimetre designation "${metricManual}" disagree on ${name}.`, row, label);
           }
         };
         compareDesignationDimensions("leg 1", customaryAngle.leg1, metricAngle.leg1, metricAngle.tokens.leg1);
