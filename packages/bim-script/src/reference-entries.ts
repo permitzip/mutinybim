@@ -5719,20 +5719,6 @@ const authoredRecipes = defineRecipes([
     example: layout(`    const current = branches.current(ctx);\n    const all = branches.list(ctx);\n    ctx.report("Branch state", { current, knownCount: all.length });\n    branches.create(ctx, { name: "Design Option B" });\n    ctx.label("Create Design Option B branch");`, "{}"),
   },
   {
-    name: "Path of travel past furniture",
-    task: "path of travel",
-    summary: "Route every seat, room or point on a level to the nearest exit door for a body of a given width, past the walls, furniture and equipment there and past zones kept clear (occupied seats), each route checked exactly; report its length, the narrowest place and what pinches it, and any start with no route.",
-    steps: [
-      "Declare reads: { all: true }: anything standing on the level can narrow a route.",
-      "Run building.pathOfTravel(ctx, { level, from, to, width, doorWidth }) with each start as a plan point or a space, and the exits as door ids or marks.",
-      "Model a full room by passing keepOut zones for occupied seats, queues or parked carts; compare with the empty room.",
-      "Read each route's status, length, narrowest width and between, and draw the routes on a plan with drafting.chain if wanted.",
-    ],
-    uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
-    topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
-    example: KIT_EXAMPLE_SOURCES["path-of-travel"] ?? "",
-  },
-  {
     name: "Line-of-sight study",
     task: "line of sight",
     summary: "Prove rooftop equipment and exhaust discharges are hidden behind parapets or screens from eye-level viewpoints round a property, with views, sightline sections and a verdict table on a sheet.",

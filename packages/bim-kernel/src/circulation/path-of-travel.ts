@@ -24,6 +24,7 @@
  * measured square to it every `sampleMm` outside throats (a doorway's own width
  * governs there), with the two outlines that bound it.
  */
+import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Vec2 } from "../types";
 import type { PlanObstacle, PlanOpening } from "./plan-obstacles";
 
@@ -72,6 +73,8 @@ export interface PathOfTravelInput {
   readonly area?: { readonly min: Vec2; readonly max: Vec2 };
   /** How far a start or target may move to the nearest place the body fits, mm. Default 600. */
   readonly snapMm?: number;
+  /** The units the messages print lengths in: the model's (`unitSystemOf`). Default feet and inches. */
+  readonly units?: UnitSystem;
   /** Spacing of the width readings along a route, mm. Default 100. */
   readonly sampleMm?: number;
   /** Most grid cells the search may use. Default 3 000 000. */
@@ -252,6 +255,7 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   if (!(Number.isFinite(r) && r > 0)) throw new Error("A path of travel needs a width above zero.");
   const snap = input.snapMm ?? 600, sample = input.sampleMm ?? 100, maxCells = input.maxCells ?? 3_000_000;
   const margin = input.marginMm ?? 10_000;
+  const units = input.units;
   const pts = [...input.origins, ...input.targets].map((p) => p.at);
   if (!pts.length) return { cellMm: input.cellMm ?? 50, cells: 0, routes: [], targetsBlocked: [] };
   const area0 = input.area;
@@ -407,10 +411,14 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const ii = i + di, jj = j + dj;
       if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
       const n = jj * nx + ii;
-      if (!fits(n) || !stepFits(c, n, Math.hypot(di, dj) * cell)) continue;
+      if (!fits(n)) continue;
+      const L = Math.hypot(di, dj) * cell;
       const slack = clear[n]! - r, w = 1 + 0.25 * Math.max(0, (300 - slack) / 300);
-      const nd = d + Math.hypot(di, dj) * cell * w;
-      if (nd < dist[n]!) { dist[n] = nd; next[n] = c; owner[n] = owner[c]!; heap.push(nd, n); }
+      const nd = d + L * w;
+      // The step's clearance is checked only when it would shorten the route: the same
+      // result, without checking steps into cells already reached a shorter way.
+      if (nd >= dist[n]! || !stepFits(c, n, L)) continue;
+      dist[n] = nd; next[n] = c; owner[n] = owner[c]!; heap.push(nd, n);
     }
   }
 
@@ -421,13 +429,21 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const a = route[k]!, b = route[k + 1]!, L = Math.hypot(b.x - a.x, b.y - a.y);
       if (L < 1e-6) continue;
       const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, left = { x: -u.y, y: u.x }, right = { x: u.y, y: -u.x };
-      const near = index.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), reach);
+      // Nearest boxes first, by distance from the piece's middle. A sample p is at most
+      // |p - mid| closer to a box than the middle is, so once the next box is beyond both
+      // rays' hits from p by that bound, no later outline can be hit first.
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const boxGap = (it: Indexed) => Math.hypot(Math.max(it.x0 - mid.x, 0, mid.x - it.x1), Math.max(it.y0 - mid.y, 0, mid.y - it.y1));
+      const near = index.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), reach)
+        .map((it) => ({ it, gap: boxGap(it) })).sort((p, q) => p.gap - q.gap);
       for (let s = Math.min(sample / 2, L / 2); s < L; s += sample) {
         const p = { x: a.x + u.x * s, y: a.y + u.y * s };
         // In a doorway the door's own width governs, and the route was held to its throat's width there.
         if (throats.some((t) => inside(p, t.outline))) continue;
         let l = reach, rr = reach, lid: string | null = null, rid: string | null = null;
-        for (const it of near) {
+        const off = Math.abs(s - L / 2);
+        for (const { it, gap } of near) {
+          if (gap - off > Math.max(l, rr)) break;
           const dl = rayOutline(p, left, it.o.outline), dr = rayOutline(p, right, it.o.outline);
           if (dl < l) { l = dl; lid = it.o.id; }
           if (dr < rr) { rr = dr; rid = it.o.id; }
@@ -446,8 +462,8 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
     const within = index.near(o.at.x, o.at.y, o.at.x, o.at.y, 0).find((it) => pointOutlineDistance(o.at, it.o.outline) === 0);
     if (within) return { origin: o.id, status: "no_route", reason: "origin_inside", message: `The origin is inside ${within.o.id}.`, inside: within.o.id };
     const s = snapTo(o.at, o.snapMm ?? snap);
-    if (s < 0) return { origin: o.id, status: "not_found", reason: "no_room_at_origin", message: `At a ${cell} mm grid step, no place within ${o.snapMm ?? snap} mm of the origin, in sight of it, fits the body.` };
-    if (dist[s] === Infinity) return { origin: o.id, status: "not_found", reason: "search_exhausted", message: `At a ${cell} mm grid step, no route to a target was found for this width.` };
+    if (s < 0) return { origin: o.id, status: "not_found", reason: "no_room_at_origin", message: `At a ${lengthText(cell, units)} grid step, no place within ${lengthText(o.snapMm ?? snap, units)} of the origin, in sight of it, fits the body.` };
+    if (dist[s] === Infinity) return { origin: o.id, status: "not_found", reason: "search_exhausted", message: `At a ${lengthText(cell, units)} grid step, no route to a target was found for this width.` };
     const cells: number[] = [];
     for (let c = s; c !== -1; c = next[c]!) cells.push(c);
     const target = input.targets[owner[s]!]!;
@@ -472,7 +488,7 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const c = check(a, b);
       if (c.margin < -1e-9) {
         return { origin: o.id, status: "not_checked", reason: "exact_check_refused",
-          message: `A grid step passes ${c.d.toFixed(1)} mm from ${c.id ?? "an outline"}, closer than the body allows there.`, at: a };
+          message: `A grid step passes ${fineLengthText(c.d, units)} from ${c.id ?? "an outline"}, closer than the body allows there.`, at: a };
       }
       for (const t of c.through) if (through[through.length - 1] !== t) through.push(t);
       minClear = Math.min(minClear, c.nearest);

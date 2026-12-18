@@ -7,6 +7,7 @@ import {
   planObstaclesInBand,
   spaceOutlines,
   standingPoint,
+  unitSystemOf,
   type BimElement,
   type ModelState,
   type PathOfTravel as KernelRoute,
@@ -259,6 +260,7 @@ export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOf
       origins,
       targets,
       widthMm,
+      units: unitSystemOf(model),
       // Every doorway, so a route says which doors it goes through; the body narrows in one only when doorWidth is less.
       throats: read.openings.map((o) => openingThroat(o, widthMm / 2, doorMm)),
       ...(spec.grid !== undefined ? { cellMm: lengthMm(spec.grid, "grid") } : {}),

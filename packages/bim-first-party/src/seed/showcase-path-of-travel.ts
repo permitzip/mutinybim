@@ -6,6 +6,7 @@ import {
   planObstaclesInBand,
   spaceOutlines,
   standingPoint,
+  unitSystemOf,
   type Command,
   type ModelState,
   type PathOfTravel,
@@ -57,6 +58,7 @@ export function showcasePathsOfTravel(model: ModelState): {
     origins,
     targets: doors.map((o) => ({ id: o.mark || o.id, at: o.center, snapMm: 0 })),
     widthMm: WIDTH,
+    units: unitSystemOf(model),
     throats: read.openings.map((o) => openingThroat(o, WIDTH / 2, DOOR_WIDTH)),
     area,
   });
