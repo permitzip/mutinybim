@@ -578,8 +578,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     readonly current: () => Promise<boolean>;
   }
   async function fileReader(req: IncomingMessage, user: UserRow | null): Promise<FileReader | "refused" | null> {
+    // Only a bearer token is an assistant's. A browser behind a proxy's Basic sign-in still uses its cookie.
     const bearer = req.headers.authorization;
-    if (bearer === undefined) {
+    if (bearer === undefined || !/^bearer\s/i.test(bearer)) {
       return user ? { person: user, reaches: () => true, current: async () => (await sessionUser(req))?.id === user.id } : null;
     }
     // Scoped stores verify the browser session only; they take no bearer here, as uploads take none.

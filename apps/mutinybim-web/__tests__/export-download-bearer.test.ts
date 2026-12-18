@@ -149,6 +149,9 @@ test("a Main export's download takes the exporting token and refuses other peopl
   expect((await fetch(file.download_url, { headers: { cookie: stranger } })).status).toBe(404);
   expect((await bearer(file.download_url, await token(owner, `cli:read:${otherModel}`))).status).toBe(404);
   expect((await bearer(file.download_url, await token(owner, `cli:files:${otherModel}`))).status).toBe(404);
+  // A proxy's Basic sign-in is not a bearer: the browser's cookie still decides.
+  await expectBytes(await fetch(file.download_url, { headers: { authorization: "Basic dXNlcjpwYXNz", cookie: owner } }), file.sha256);
+  expect((await fetch(file.download_url, { headers: { authorization: "Basic dXNlcjpwYXNz", cookie: stranger } })).status).toBe(404);
   // A bad bearer is never rescued by the owner's own cookie.
   const unknown = await bearer(file.download_url, `mba_${randomBytes(24).toString("base64url")}`, owner);
   expect(unknown.status).toBe(401);
