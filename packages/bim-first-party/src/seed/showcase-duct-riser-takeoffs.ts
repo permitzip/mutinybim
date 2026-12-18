@@ -78,7 +78,7 @@ export function showcaseDuctRiserTakeoffSheet(model: ModelState): readonly Comma
         { runs: [{ text: "SHOWCASE: OPPOSED TAKEOFFS ON A SHAFT RISER (PLAN BELOW)", bold: true }] },
         { runs: [{ text: "An 8\"x8\" unit exhaust riser in a shaft. Unit 1's 6\"x4\" bath exhaust leaves its north face and unit 2's 4\"x4\" leaves its south face, both at 10'-0\", in the plenum above the ceiling. A 4\"x4\" corridor branch leaves its east face at the same height." }] },
         { runs: [{ text: "The branch spacing (1'-11 5/8\") applies between takeoffs on the same face. Takeoffs on opposite faces never touch; takeoffs on neighbouring faces may share a height when their bodies clear the corner. On a level main, opposed side takeoffs are accepted with a duct-opposed-takeoffs warning." }] },
-        { runs: [{ text: "Check each rim against the 8 in face with duct-tap-overhang. All three fit across the riser. See the duct-tap-fit script for an oversized rim." }] },
+        { runs: [{ text: "Check each rim against the riser face with duct-tap-overhang. All three fit across the riser. See the duct-tap-fit script for an oversized rim." }] },
       ],
     },
   ];

@@ -1,5 +1,6 @@
 import { asElementId, type BimElement } from "../../types";
 import { add3, dir3, dot3, hostedPoints, len3, p3, portInfo, scale3, segmentAxis, sub3, unit3 } from "../geometry";
+import { isBranchTakeoff } from "../topology";
 import type { PortRef, RunFitting, RunPoint, RunSegment, RunSize } from "../types";
 import { activePackSet } from "../../packs/scope";
 import { firstPartyBaseRevision, packSetReadsRecorded, type PackSet } from "../../packs/set";
@@ -778,7 +779,7 @@ function ringReach(r: Ring, axis: RunPoint): number {
 export function takeoffRimFit(elements: Elements, f: RunFitting): { hostMm: number; rimMm: number; marginMm: number } | null {
   const host = f.host && elements[f.host.segmentId];
   const port = f.ports[0];
-  if (host?.kind !== "run_segment" || !port || !["tap", "tee", "wye"].includes(f.fittingType)) return null;
+  if (host?.kind !== "run_segment" || !port || !isBranchTakeoff(f)) return null;
   const rim = fittingBody(elements, f).tubes[0]?.rings[0];
   if (!rim) return null;
   const axis = segmentAxis(host);

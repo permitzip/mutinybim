@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, planCommit, takeoffRimFit, withUpgradePolicy, type Command, type ModelState, type RunSize } from "@permitzip/bim-kernel";
-import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { lintEdit, activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 
 const inch = 25.4;
 const round = (diameter: number): RunSize => ({ shape: "round", diameter: diameter * inch });
@@ -61,4 +61,26 @@ it("includes the flare and the transverse offset on a top takeoff", () => {
   expect(takeoffRimFit(m.elements, f)?.marginMm).toBeCloseTo(-12.7);
   expect(lint(m)).toHaveLength(1);
   expect(lint(fixture(host, 8, "duct.tap.conical", inch))).toEqual([]);
+});
+
+it("clears a cached rim error on host enlargement and restores it on shrink", () => {
+  let model = fixture(round(10), 9);
+  const engine = new LintEngine(activeLintRules().filter(r => r.id === "duct-tap-overhang"));
+  engine.build(model);
+  expect(lint(model)).toHaveLength(1);
+  for (const diameter of [11, 10]) {
+    const before = model;
+    const command: Command = { type: "resize_stretch", idPrefix: "resize-" + diameter, segmentIds: ["main-s1"], size: round(diameter) };
+    const result = withUpgradePolicy(() => true, () => planCommit(before, [], {
+      idempotencyKey: "resize-" + diameter, baseRevision: before.revision, actor: { id: "a", name: "A", kind: "human" }, command,
+    }));
+    if (!result.ok) throw Error(result.error.message);
+    model = result.model;
+    const changedIds = result.changeset.elements.map(e => e.id);
+    const delta = lintEdit(engine, { before, after: model, changedIds, options: { config: DEFAULT_LINT_CONFIG }, budgetMs: 10_000 });
+    expect(delta.status).toBe("ok");
+    if (diameter === 11) expect(delta.resolved).toEqual(["duct-tap-overhang:main-s1|tap-f1"]);
+    else expect(delta.new).toContainEqual(expect.objectContaining({ rule: "duct-tap-overhang", ids: ["main-s1", "tap-f1"] }));
+    expect(lint(model)).toHaveLength(diameter === 11 ? 0 : 1);
+  }
 });
