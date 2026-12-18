@@ -97,7 +97,14 @@ export interface ImportGeometry {
    * one). "circle": a solid circle profile, given as `extrusions[0].circle`. The kernel still has to
    * match it to the box, prism or cylinder it would store.
    */
-  readonly boxEvidence?: "extrusion" | "circle" | { readonly faces: readonly (readonly ImportPoint[])[] };
+  readonly boxEvidence?: "extrusion" | "circle" | {
+    readonly faces: readonly (readonly ImportPoint[])[];
+    /**
+     * The precision the file states for its model (mm), when it states one. The kernel uses it only to tell which
+     * corners are on a shape's bottom or top level, capped (`MAX_LEVEL_TOLERANCE_MM`); never for sizes or places.
+     */
+    readonly precisionMm?: number;
+  };
 }
 
 /** An opening without a usable fill, a recess or a projection the file gives a product (`ImportProduct.features`). */
@@ -241,6 +248,8 @@ export interface ImportProduct {
   readonly typeFamily?: string;
   /** The element whose opening it fills (doors, windows). */
   readonly hostId: string | null;
+  /** The curtain wall the file makes it part of (`IfcRelAggregates`), by `sourceId`: a door or window in it. Absent: none. */
+  readonly curtainWallId?: string;
   /** Object evidence only. A single explicit IFC fill-to-void-to-host chain, independently of the importer's host choice. */
   readonly verifiedOpeningHostId?: string;
   /** Object evidence only. The reader resolved the opening's local placement chain without substituting a frame. */

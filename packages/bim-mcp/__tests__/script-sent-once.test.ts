@@ -14,12 +14,13 @@
  * The runner here answers every run with one fixed output (the real runner is
  * proved by oss-local-end-to-end), so the cases read what the tools sent it.
  */
-import { compactNamespaceHints, compactReferenceHints, compactTaskHints, exampleIndex, FEATURED_EXAMPLES, fitReferenceIndex } from "../src/scripts/example-index";
+import { assertBudget, indexBudget } from "../scripts/budgets";
+import { compactNamespaceHints, compactReferenceHints, compactTaskHints, exampleIndex, examplePage, FEATURED_EXAMPLES, fitReferenceIndex } from "../src/scripts/example-index";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { allKitRecipes, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
+import { allKitRecipes, formatKitNamespaceLine, kitNamespaceCatalog, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { KEPT_SCRIPT_ID, KEPT_SCRIPT_KEEP_MS, LOCAL_SCHEMAS, SCRIPT_EXPIRED_WORDS, createBimToolServer, type BimToolHost } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalHostOptions, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
@@ -69,6 +70,7 @@ describe("script-sent-once", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
     return {
+      listTools: () => c.listTools(),
       call: async (name: string, args: Body) => answerOf(await c.callTool({ name, arguments: args })),
       callRaw: async (name: string, args: Body) => {
         const res = (await c.callTool({ name, arguments: args })) as { content?: { text?: string }[] };
@@ -76,6 +78,32 @@ describe("script-sent-once", () => {
       },
       close: () => c.close(),
     };
+  }
+
+  async function expectEveryExampleReachable(c: Awaited<ReturnType<typeof connect>>, index: Body) {
+    const names = KIT_EXAMPLES.map(({ name }) => name);
+    expect(index.examples).toMatchObject({
+      count: names.length, list: expect.stringContaining('examples:"list"'),
+      open: expect.stringContaining('example:"<name>"'), find: expect.stringContaining("search"),
+    });
+    const rows = (index.examples as { featured: string[] }).featured;
+    expect(rows.map(row => row.split(": ", 1)[0])).toEqual(FEATURED_EXAMPLES);
+    const seen: string[] = [];
+    for (;;) {
+      const text = await c.callRaw("bim_script_reference", { examples: "list", offset: seen.length });
+      expect(text.length).toBeLessThan(7000);
+      const page = JSON.parse(text);
+      expect(page.count).toBe(names.length);
+      expect(page.examples.length).toBeGreaterThan(0);
+      seen.push(...page.examples);
+      if (page.next_offset === null) break;
+      expect(page.next_offset).toBe(seen.length);
+      expect(seen.length).toBeLessThan(names.length);
+    }
+    expect(seen).toEqual(names);
+    for (const { name, source, title } of KIT_EXAMPLES) {
+      expect(await c.call("bim_script_reference", { example: name })).toMatchObject({ example: name, source, title });
+    }
   }
 
   const levelNine = async (modelId = "demo") => (await models.head(modelId))?.elements["level-9"];
@@ -304,31 +332,21 @@ describe("script-sent-once", () => {
     await c.close();
   });
 
-  it("points to the example catalog with an entry whose size does not grow with it", () => {
-    const current = exampleIndex(KIT_EXAMPLES);
-    expect(current).toMatchObject({ count: KIT_EXAMPLES.length, open: expect.stringContaining("{example:"), find: expect.stringContaining("{search:") });
-    // Every featured name is a real example, so a rename can't drop one quietly.
-    expect(current.featured.map((row) => row.split(": ", 1)[0])).toEqual([...FEATURED_EXAMPLES]);
-    for (const name of FEATURED_EXAMPLES) expect(KIT_EXAMPLES.some((x) => x.name === name)).toBe(true);
-    // Adding examples, even many with long titles, changes only the count.
-    const added = Array.from({ length: 40 }, (_, i) => ({ name: `new-example-${i}`, title: `A new example with a long title, number ${i}` }));
-    const grown = exampleIndex([...KIT_EXAMPLES, ...added]);
-    const digits = String(grown.count).length - String(current.count).length;
-    expect(JSON.stringify(grown).length).toBe(JSON.stringify(current).length + digits);
-    expect(JSON.stringify(grown)).not.toContain("new-example");
-    // A featured name missing from the catalog is skipped, never listed.
-    expect(exampleIndex([{ name: "one", title: "One" }], ["one", "gone"]).featured).toEqual(["one"]);
-    expect(exampleIndex([{ name: "one", title: 'A "quoted" title' }], ["one"]).featured).toEqual(['one: A "quoted" title']);
+  it("features complete titles once and keeps other titles out of the index", () => {
+    const rows = [{ name: "one", title: 'Long "quoted" title' }, { name: "two", title: "OK" }, { name: "last-key", title: "Last key" }];
+    const featured = ["last-key", "one", "missing"];
+    expect(exampleIndex(rows, featured).featured).toEqual(["last-key", 'one: Long "quoted" title']);
+    const larger = [...rows, ...Array.from({ length: 500 }, (_, i) => ({ name: String(i), title: "x".repeat(2000) }))];
+    expect(exampleIndex(larger, featured)).toEqual({ ...exampleIndex(rows, featured), count: 503 });
   });
 
-  it("shortens hints only when the whole index reaches the serialized budget", () => {
-    const input = { examples: exampleIndex([]), tasks: { room: "Room layout" }, kit: ["routes (2): pipe"],
+  it("shortens hints only when the serialized index reaches its strict limit", () => {
+    const input = { examples: exampleIndex(KIT_EXAMPLES), tasks: { room: "Room layout" }, kit: ["routes (2): pipe"],
       module: "Detailed defineScript example", send_once: 'script_id and replace; topic:"Sending scripts"' };
     const compact = (index: typeof input) => ({ ...index, module: "defineScript", send_once: "script_id" });
     const size = JSON.stringify(input).length;
     expect(fitReferenceIndex(input, compact, size + 1)).toBe(input);
     expect(fitReferenceIndex(input, compact, size)).toEqual(compact(input));
-    expect(fitReferenceIndex(input, undefined, size)).toBe(input);
   });
 
   it("budgets whole namespace hints after preserving top-level functions and all keys", () => {
@@ -354,6 +372,42 @@ describe("script-sent-once", () => {
     expect(fallback.tasks).toEqual({ "load path": "load path" });
     expect(JSON.stringify(fallback).length).toBeLessThan(size);
     expect(compactReferenceHints(index, ["frame"], () => undefined, size).tasks).toEqual(tasks);
+  });
+
+  it("retains namespace counts and topics when a verified task repeats its title's words out of order", () => {
+    const tasks = {
+      "linked levels": "Levels from a linked model",
+      "review review": "Review each annotation in the shared drawing once",
+      "other title": "Title for the other case from a different task",
+    };
+    const resolve = (term: string) => term === "other title" ? "Another recipe" : tasks[term as keyof typeof tasks];
+    const index = { kit: ["frame (24): beam", "views (2): linked"], tasks, examples: ["sample"] };
+    const short = { ...index, tasks: { ...tasks, "linked levels": "linked levels" } };
+    expect(compactReferenceHints(index, ["frame", "views"], resolve, JSON.stringify(short).length + 1)).toEqual(short);
+    expect(index.tasks["linked levels"]).toBe("Levels from a linked model");
+  });
+
+  it("keeps the namespace hint when an exact topic can still distinguish the recipe", () => {
+    const task = "load path";
+    const name = "Follow gravity through the frame";
+    const recipes = [{ task, name, topics: [task, "load", "X0", "frame", "gravity"] }];
+    const index = { tasks: { [task]: name }, kit: ["frame (4): beams"] };
+    const wanted = { ...index, tasks: { [task]: "gravity" } };
+    const limit = JSON.stringify(wanted).length + 1;
+    const resolve = (topic: string) => topic === "frame" ? "Different recipe" : name;
+    expect(compactReferenceHints(index, ["frame"], resolve, limit, recipes)).toEqual(wanted);
+    expect(index.tasks[task]).toBe(name);
+  });
+
+  it("retains namespace counts with verified synonyms when no shorter title word is available", () => {
+    const task = "floor area";
+    const name = "Measure the net surface after openings";
+    const index = { tasks: { [task]: name }, kit: ["frame (4): beams"], examples: ["slab", "deck"] };
+    const wanted = { ...index, tasks: { [task]: "cutouts" } };
+    const recipes = [{ task, name, topics: ["floor", "void", "X0", "GFA", "cutouts"] }];
+    const resolve = (topic: string) => topic === "void" ? "Different recipe" : name;
+    expect(compactReferenceHints(index, ["frame"], resolve, JSON.stringify(wanted).length + 1, recipes)).toEqual(wanted);
+    expect(index.tasks[task]).toBe(name);
   });
 
   it("keeps growing example lists by using verified recipe tags without redirecting a shared task", () => {
@@ -396,16 +450,59 @@ describe("script-sent-once", () => {
     expect(JSON.stringify(crowded).length).toBeLessThan(size);
   });
 
+  it("accounts for escapes, commas, cursor digits and final null at the strict page limit", () => {
+    const examples = ['a"b', "c\nd", "x\\y", ...Array.from({ length: 100 }, (_, i) => `entry-${i}`)];
+    const inputs = examples.map(name => ({ name }));
+    for (const kept of [1, 2, 3, 9, 10, 99, 100, examples.length]) {
+      const expected = { count: inputs.length, examples: examples.slice(0, kept), next_offset: kept === inputs.length ? null : kept };
+      const exact = JSON.stringify(expected).length;
+      expect(examplePage(inputs, 0, {}, exact + 1)).toEqual(expected);
+      if (kept === 1) expect(() => examplePage(inputs, 0, {}, exact)).toThrow(/budget/);
+      else expect(examplePage(inputs, 0, {}, exact).examples).toEqual(examples.slice(0, kept - 1));
+    }
+    expect(examplePage([])).toEqual({ count: 0, examples: [], next_offset: null });
+  });
+
+  it("lists and reads hundreds of new examples over MCP, including a real example named list", async () => {
+    const c = await connect(localHost());
+    // This suite has its own module registry. Restore the original catalog even on failure.
+    const catalog = KIT_EXAMPLES as (typeof KIT_EXAMPLES)[number][];
+    const original = catalog.length;
+    try {
+      const { tools } = await c.listTools();
+      expect(tools.find(t => t.name === "bim_script_reference")?.inputSchema.properties?.examples).toMatchObject({ const: "list" });
+      const before = await c.call("bim_script_reference", {});
+      for (let i = 0; i < 500; i++) {
+        const name = i === 1 ? 'quote"and\\slash' : i ? `additional-example-${i}-${"x".repeat(40)}` : "list";
+        catalog.push({ ...catalog[0]!, name, title: `Example ${i}`, source: `// ${name}` });
+      }
+      const index = await c.call("bim_script_reference", {});
+      assertBudget("Expanded catalog", indexBudget(index));
+      expect(index).toEqual({ ...before, examples: { ...before.examples as Body, count: catalog.length } });
+      await expectEveryExampleReachable(c, index);
+      const typo = await c.callRaw("bim_script_reference", { example: "no-such-example" });
+      expect(typo.length).toBeLessThan(7000);
+      const first = JSON.parse(typo);
+      expect(first).toMatchObject({ found: false, next_offset: first.examples.length, count: catalog.length });
+      expect(first.examples).toEqual(catalog.slice(0, first.next_offset).map(e => e.name));
+      const next = await c.call("bim_script_reference", { examples: "list", offset: first.next_offset });
+      expect((next.examples as string[])[0]).toBe(catalog[first.next_offset]!.name);
+      for (const extra of [{ offset: catalog.length }, { offset: -1 }, { example: "list" }, { search: "wall" }, { library: "list" }]) {
+        expect(await c.call("bim_script_reference", { examples: "list", ...extra })).toMatchObject({ isError: true });
+      }
+    } finally {
+      catalog.length = original;
+      await c.close();
+    }
+  });
+
   it("retains the reason scripts are blocked, every example and every task topic within the index budget", async () => {
     const c = await connect(localHost({ scripts: false }));
     try {
       const index = await c.call("bim_script_reference", {});
-      expect(JSON.stringify(index).length).toBeLessThan(7_000);
+      assertBudget("Reference index", indexBudget(index));
       expect(index.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });
-      expect(index.examples).toMatchObject({ count: KIT_EXAMPLES.length, featured: expect.arrayContaining(["small-office"]) });
-      // The index names a few examples; an unknown name lists them all.
-      const all = await c.call("bim_script_reference", { example: "<name>" });
-      expect(all.examples).toEqual(KIT_EXAMPLES.map(({ name }) => name));
+      await expectEveryExampleReachable(c, index);
       const tasks = index.tasks as Record<string, string>;
       const recipes = Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name]));
       expect(Object.keys(tasks)).toEqual(Object.keys(recipes));
@@ -420,9 +517,7 @@ describe("script-sent-once", () => {
   it("the reference index is short and read once; the rest is fetched one piece at a time", async () => {
     const c = await connect(localHost());
     const index = await c.call("bim_script_reference", {});
-    expect(JSON.stringify(index).length).toBeLessThan(10_000);
-    // O(namespaces) progressive index stays comfortably below the 10k cap even as hundreds of functions are added.
-    expect(JSON.stringify(index).length).toBeLessThan(7_000);
+    assertBudget("Reference index", indexBudget(index));
     expect(index).not.toHaveProperty("part_definition");
     expect(index).not.toHaveProperty("recipes");
     expect(JSON.stringify(index)).not.toContain("export default defineScript({\\n");
@@ -431,19 +526,12 @@ describe("script-sent-once", () => {
       expect(index.tasks).toHaveProperty(task, name);
       expect(await c.call("bim_script_reference", { topic: task })).toMatchObject({ name });
     }
-    // The index carries a pointer, not the catalog, so a new example doesn't spend its budget.
-    const examples = index.examples as { count: number; featured: string[] };
-    expect(examples.count).toBe(KIT_EXAMPLES.length);
-    expect(examples.featured).toContain("rooftop-unit");
-    expect(JSON.stringify(index)).not.toContain("swap-terminal-neck-size");
-    // Every example stays reachable by name, and by search on its title.
-    for (const { name, title } of KIT_EXAMPLES) {
-      expect(await c.call("bim_script_reference", { example: name })).toMatchObject({ example: name, title });
-    }
-    for (const row of examples.featured) {
-      const [name = "", title] = row.split(": ");
-      const hits = (await c.call("bim_script_reference", { search: title ?? name.split("-").join(" ") })).hits;
-      expect(hits).toContainEqual(expect.objectContaining({ kind: "example", name }));
+    await expectEveryExampleReachable(c, index);
+    const examples = (index.examples as { featured: string[] }).featured;
+    expect(examples).toContain("rooftop-unit");
+    for (const [i, name] of FEATURED_EXAMPLES.entries()) {
+      const { title } = KIT_EXAMPLES.find(x => x.name === name)!;
+      expect(examples[i]).toBe(title.toLowerCase() === name.replaceAll("-", " ") ? name : name + ": " + title);
     }
     // Both examples arrived independently. Each must remain discoverable after compacting topic hints.
     for (const name of ["linked-wall-receptacle", "opening-effective-sill"]) {
@@ -461,6 +549,12 @@ describe("script-sent-once", () => {
     expect(fullExample).toMatchObject({ example: featured.name, title: featured.title, builds: featured.builds, source: featured.source });
     // Top-level kit lines summarize every namespace dynamically ("routes (20): duct, ..."), O(namespaces).
     expect(index.kit).toEqual(expect.arrayContaining([expect.stringMatching(/^routes \(\d+\): /), expect.stringMatching(/^documents \(\d+\): /)]));
+    // A compact namespace still advertises a real topic or function.
+    // All top-level names stay available even with no namespace.
+    for (const [i, entry] of kitNamespaceCatalog(1).entries()) {
+      const allowed = [formatKitNamespaceLine(entry), ...entry.names.map((name) => formatKitNamespaceLine({ ...entry, topics: [name] }))];
+      expect(allowed).toContain((index.kit as string[])[i]);
+    }
     expect(String(index.send_once)).toContain("script_id");
 
     // Progressive namespace drill-down: large namespaces return compact name+summary; namespace+search narrows to full examples.

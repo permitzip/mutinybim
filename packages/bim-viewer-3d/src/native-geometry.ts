@@ -24,6 +24,7 @@ import {
   partGeometryReady,
   partMaterialMeshes,
   partMesh,
+  lyingMesh,
   mountedPositions,
   partToWorld,
   placedGeometry,
@@ -55,6 +56,7 @@ import {
   elementEntries, elementTypeValue, elementsOfKind,
   levelOf as kernelLevelOf,
   asCeiling,
+  ceilingThicknessMm,
   hostSolidBlocks,
   lineJoinsOf,
   wallBaseAtMm,
@@ -65,9 +67,10 @@ import {
   classSolidsOf,
   hasClassSolids,
   MATERIAL_ID_KEY,
+  materialIn,
   materialOf,
   resolveElementFaceMaterials,
-  resolveElementMaterial,
+  resolveElementSurfaceMaterial,
   type ClassSolidPart,
   type KindSolidShape,
   type Level,
@@ -266,6 +269,10 @@ function primitiveSolids(part: PartInstance, prims: readonly ResolvedPrimitive[]
       const center = at(prim.center[0], prim.center[1], prim.center[2]);
       if (prim.axis === "z") out.push({ ...solidBase, shape: "cylinder", center, size: [prim.height * MM, d, d], yaw, vertical: true });
       else out.push({ ...solidBase, shape: "cylinder", center, size: [prim.height * MM, d, d], yaw: prim.axis === "x" ? yaw : yaw + Math.PI / 2 });
+    } else if (prim.kind === "lying_extrusion") {
+      // Stood on its side: its cross-section pushed along the part's x, notches and all (its box if it can't be meshed).
+      const shape = lyingMesh(prim);
+      if (shape.indices.length) out.push(partFrameMeshSolid(shape, part, levelElevationMm, solidBase));
     } else {
       // Its outline pushed up, notches and all, as walls are drawn.
       if (prim.profile.length < 3 || prim.height <= 0) continue;
@@ -275,6 +282,39 @@ function primitiveSolids(part: PartInstance, prims: readonly ResolvedPrimitive[]
     }
   }
   return out;
+}
+
+/** A mesh in the part's own frame (mm, already mounted), placed with the part like a modeled part's mesh. */
+function partFrameMeshSolid(
+  local: { readonly positions: ArrayLike<number>; readonly indices: Uint32Array },
+  part: PartInstance,
+  levelElevationMm: number,
+  base: { elementId: ElementId; version: number; group: RenderGroup; materialId?: string },
+): Solid {
+  const positions = new Float32Array(local.positions.length);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < local.positions.length; i += 3) {
+    const x = local.positions[i] ?? 0;
+    const y = local.positions[i + 1] ?? 0;
+    const z = local.positions[i + 2] ?? 0;
+    positions[i] = x * MM;
+    positions[i + 1] = z * MM;
+    positions[i + 2] = -y * MM;
+    [x, y, z].forEach((v, k) => {
+      lo[k] = Math.min(lo[k] ?? v, v);
+      hi[k] = Math.max(hi[k] ?? v, v);
+    });
+  }
+  const span = (k: number) => (Number.isFinite(lo[k]) ? (hi[k] ?? 0) - (lo[k] ?? 0) : 0);
+  return {
+    ...base,
+    shape: "mesh",
+    center: kernelToScene(part.position.x, part.position.y, levelElevationMm + part.offsetMm),
+    size: [span(0) * MM, span(2) * MM, span(1) * MM],
+    yaw: (part.rotationDeg * Math.PI) / 180,
+    mesh: { positions, indices: local.indices },
+  };
 }
 
 interface SceneMesh {
@@ -481,7 +521,8 @@ export function elementSolids(el: BimElement, rules: ElevationRules = DEFAULT_EL
   return withModelPacks(model.modelId, () => {
     const raw = rawElementSolids(el, rules, model);
     if (raw.length === 0) return raw;
-    const mat = resolveElementMaterial(model, el);
+    // Its primary material, else (a roof or another add-on body carrying an assembly) its layer set's outer layer.
+    const mat = resolveElementSurfaceMaterial(model, el);
     if (!mat) return raw;
     // Distinguish an explicit instance-level `el.values["material.id"]` override
     // from default/type materials: when the user explicitly overrides a part, run,
@@ -494,7 +535,7 @@ export function elementSolids(el: BimElement, rules: ElevationRules = DEFAULT_EL
       el.kind !== "wall" &&
       el.kind !== "slab" &&
       typeof directRef === "string" &&
-      materialOf(directRef) !== null;
+      materialIn(model.elements, directRef) !== null;
     return raw.map((s) => {
       if (s.group === "glazing" || s.group === "insulation") return s;
       if (hasInstanceOverride) {
@@ -1049,14 +1090,16 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (!c) return [];
       const baseZ = level?.kind === "level" ? level.elevationMm : floor;
       const z = baseZ + c.heightMm;
-      const blocks: PrismBlock[] = [{ outline: c.outline, holes: c.holes ?? [], z0: z, z1: z + CEILING_THICKNESS_MM }];
+      // From its underside up, as thick as it is (an imported ceiling keeps the file's; else 20 mm as before).
+      const thick = ceilingThicknessMm(c);
+      const blocks: PrismBlock[] = [{ outline: c.outline, holes: c.holes ?? [], z0: z, z1: z + thick }];
       // Architectural soffit ceiling (`form: "soffit"`): close the drop edge vertically up to the underside of structure above.
       if (c.form === "soffit" && c.outline.length >= 3) {
         const nextLevelZ = nextLevelAboveMm(model, baseZ) ?? baseZ + rules.floorToFloorMm;
         const cx = c.outline.reduce((s, p) => s + p.x, 0) / c.outline.length;
         const cy = c.outline.reduce((s, p) => s + p.y, 0) / c.outline.length;
         const undersideZ = overheadSlabUndersideMm(model, rules, cx, cy, nextLevelZ);
-        const skirtTop = Math.max(z + CEILING_THICKNESS_MM, undersideZ);
+        const skirtTop = Math.max(z + thick, undersideZ);
         const skirtThick = 75;
         for (let i = 0; i < c.outline.length; i++) {
           const a = c.outline[i]!;
@@ -1494,7 +1537,6 @@ function stairDetails(el: BimElement, floor: number, model: ModelState): { topRi
 }
 
 /** A ceiling's board, drawn up from its height. */
-const CEILING_THICKNESS_MM = 20;
 
 function isAxisRectangle(outline: readonly Vec2[]): boolean {
   if (outline.length !== 4) return false;
@@ -1706,7 +1748,7 @@ function fastMaterialId(model: ModelState, el: BimElement): string | undefined {
     const f = resolveElementFaceMaterials(model, el);
     return `${f.primary?.id ?? ""}|${f.exterior?.id ?? ""}|${f.interior?.id ?? ""}|${f.top?.id ?? ""}|${f.bottom?.id ?? ""}`;
   }
-  return resolveElementMaterial(model, el)?.id;
+  return resolveElementSurfaceMaterial(model, el)?.id;
 }
 
 function cachedElementSolids(
