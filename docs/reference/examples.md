@@ -1469,6 +1469,94 @@ export default defineScript({
 });
 ```
 
+## Short duct leg on a smooth elbow
+
+Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings.elbow_round = { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
+
+Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/short-leg-elbows.ts`](../../packages/bim-script/examples/short-leg-elbows.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A short duct leg on the gentlest elbow that fits, not an unvaned mitred one.
+ *
+ * A 10 in. round outside-air duct runs east, jogs 24 in. north and runs on.
+ * Its system's round elbow is a 5-gore elbow at r/D 1.5: two of them need
+ * 2'-6" of that leg, so the kernel refuses the route and names the gentlest
+ * elbow that leaves room, with its slot and parameters: here
+ * `fittings.elbow_round = { family: "duct.elbow.round_smooth", params: {
+ * r_over_w: 1 } }`. A shorter leg steps down to r/D 0.75. Rectangular duct
+ * steps from the radius elbow at r/W 1 to 0.75, then to turning vanes.
+ *
+ * Every duct elbow's radius parameter is `r_over_w`; on round duct it is the
+ * centreline radius over the diameter (r/D). A parameter the family doesn't
+ * have, such as `r_over_d`, is refused in words rather than ignored.
+ *
+ * An unvaned mitred elbow is named if no listed option fits, and then the
+ * refusal says it is a last resort and why. Making one anyway is never silent:
+ * the preview carries a "Warning: step N ... made a last-resort fitting"
+ * report. Try `elbow: "mitred"` to read it, or `elbow: "system"` to read the
+ * refusal itself.
+ *
+ * Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant
+ * connected to the MutinyBIM tool server. Showcase sheet M-209 draws the same
+ * jog (A) beside the 16 in. round, and the two rectangular jogs.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Clear of the building in the Showcase demo, north of the M-209 sheet's own copy.
+const X = 420_000;
+const Y = 265_000;
+const at = (dxFt: number, dyIn: number) => ({ x: units.mm(X + dxFt * 304.8), y: units.mm(Y + dyIn * 25.4) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    elbow: {
+      type: "choice", label: "Round elbow for the 24 in. leg", default: "smooth",
+      choices: [
+        { value: "smooth", label: "Smooth round elbow at r/D 1 (what the refusal names)" },
+        { value: "system", label: "The system's own (5-gore, r/D 1.5): refused, naming the elbow that fits" },
+        { value: "mitred", label: "Unvaned mitred elbow: fits, with a last-resort warning" },
+      ],
+    },
+  },
+  run(ctx, { elbow }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const oa = { id: ctx.id("short-leg-oa"), kind: "outside_air", name: "Outside air (short leg example)" } as const;
+
+    const roundElbows = routes.fittingTypes(ctx, { domain: "duct" }).filter((f) => f.fittingTypes.includes("elbow") && f.shapes.includes("round"));
+    ctx.report("Round duct elbows", roundElbows.map((f) => ({ id: f.id, name: f.name })));
+
+    const fittings = elbow === "smooth"
+      ? { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }
+      : elbow === "mitred"
+        ? { elbow_round: { family: "duct.elbow.mitred" } }
+        : undefined;
+    const run = routes.along(ctx, {
+      id: "oa-jog",
+      level,
+      domain: "duct",
+      size: routes.round(inch(10)),
+      system: oa,
+      height: ft(9),
+      points: [at(0, 0), at(6, 0), at(6, 24), at(12, 24)],
+      ...(fittings ? { fittings } : {}),
+    });
+
+    const placed = ctx.model.ofKind("run_fitting")
+      .filter((f) => f.id.startsWith(run.prefix) && f.fittingType === "elbow")
+      .map((f) => ({ id: f.id, family: f.family, r_over_d: f.params?.r_over_w }));
+    ctx.report("Elbows placed", placed);
+    ctx.note({ publicNote: "Route a short round outside-air jog on the gentlest elbow that fits its leg." });
+    ctx.label(elbow === "mitred" ? "OA jog on unvaned mitred elbows (last resort)" : "OA jog on smooth round elbows at r/D 1");
+  },
+});
+```
+
 ## DWV fitting rules
 
 Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance. Then joins two back-to-back lavatories to one 2 in. riser: the second routes.branch, opposite the first at the same height, makes the sanitary tee a double sanitary tee (or, with long_turn, the double fixture fitting); routes.hostedOn shows the one fitting with both openings, and the trap-arm-length and common-vent rules see both lavatories on it.
@@ -4918,8 +5006,14 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * Main is never a target: it only changes through `branches.proposeMerge`,
  * reviewed by the engineer of record.
  *
+ * A source that removes a level (or any host) the target's newer records
+ * still use comes back as a conflict on the removed record, with the ids of
+ * the records that use it in `dependentIds`; nothing lands, and `ours` keeps
+ * it. A merge never leaves walls or slabs on a level that is gone.
+ *
  * On Showcase (`npm run demo`), sheet G-708 walks through merging
- * "Plumbing (condensate interface)" into "Unified construction set".
+ * "Plumbing (condensate interface)" into "Unified construction set", and
+ * (step 7) "Levels rework (per building)" into it, which conflicts.
  *
  * Read-only start: npm run example -- branch-merge-into
  */
@@ -9718,6 +9812,64 @@ export default defineScript({
     ctx.report("Sleeve hosts", { wall, floor });
     ctx.note({ publicNote: "Coordinate the service openings in the demonstration wall and slab." });
     ctx.label("Cut a wall opening and two floor openings");
+  },
+});
+```
+
+## Ducts through wall openings
+
+A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.
+
+Run it: `npm run example -- duct-through-wall-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-through-wall-opening.ts`](../../packages/bim-script/examples/duct-through-wall-opening.ts).
+
+```ts
+/**
+ * Ducts through openings made for them in an exterior wall. A 6 in. round
+ * outside-air duct ends inside the wall at a 7 in. round opening (where its
+ * wall cap goes), and a 12 x 8 in. exhaust duct passes through a 13 x 9 in.
+ * louver opening: each is listed as a `penetration` to sleeve and seal, not a
+ * `clash-hard`. A third 6 in. duct meets a 5 in. opening, so it is still a
+ * hard clash, and the message says the opening is too small for it.
+ *
+ * Run locally with `npm run example -- duct-through-wall-opening`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: ft(400 + x), y: ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0, 0), to: p(30, 0), thickness: inch(8), height: ft(12) });
+    // Centre each opening on its duct: `sill` is the opening's bottom above the wall's base.
+    const centreIn = 10.85 * 12;
+    const centre = inch(centreIn);
+    const sill = (height: number) => inch(centreIn - height / 2);
+    const intake = building.wallOpening(ctx, { wall, along: ft(5), diameter: inch(7), sill: sill(7), mark: "OA-1" });
+    const louver = building.wallOpening(ctx, { wall, along: ft(12), width: inch(13), height: inch(9), sill: sill(9), mark: "L-1" });
+    const small = building.wallOpening(ctx, { wall, along: ft(20), diameter: inch(5), sill: sill(5), mark: "OA-2" });
+
+    const duct = (name: string, kind: "outside_air" | "exhaust_air", size: ReturnType<typeof routes.round>, x: number, endY: number) =>
+      routes.along(ctx, {
+        level, domain: "duct", size, height: centre,
+        system: { id: `wall-opening-${name}`, kind, name: `${name} duct` },
+        points: [p(x, -6), p(x, endY)],
+      }).segment(1);
+    // Ends 2 in. past the wall line, inside the 8 in. wall, where the wall cap goes.
+    const outsideAir = duct("Outside air", "outside_air", routes.round(inch(6)), 5, 2 / 12);
+    const exhaust = duct("Exhaust", "exhaust_air", routes.rect(inch(12), inch(8)), 12, 3);
+    const tooBig = duct("Undersized", "outside_air", routes.round(inch(6)), 20, 3);
+
+    const found = checks.clashes(ctx, { ids: [outsideAir, exhaust, tooBig], onlyRules: ["clash-hard", "penetration"], scope: "all" })
+      .map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message, ...(f.fix?.hint ? { hint: f.fix.hint } : {}) }));
+    ctx.report("Openings", { intake, louver, small });
+    ctx.report("Ducts", { outsideAir, exhaust, tooBig });
+    ctx.report("Wall findings", found);
+    ctx.label(`Ducts through wall openings: ${found.filter((f) => f.rule === "penetration").length} penetration(s), ${found.filter((f) => f.rule === "clash-hard").length} hard clash(es)`);
   },
 });
 ```

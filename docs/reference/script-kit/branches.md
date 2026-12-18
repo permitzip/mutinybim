@@ -193,7 +193,7 @@ export default defineScript({
 
 ## branches.mergeInto
 
-Requests merging one hosted branch into another: `source` (default: the current branch) into `target` (id or exact name), with a field-level three-way merge from where they last agreed (the fork point, or the last merge between them). The preview lists creates, edits, deletes and structured conflicts (element ids and fields); resolve them with `resolutions` (`ours` = target, `theirs` = source, `custom` + `value`). A person approves every merge, which lands as one revision on the target, keeping element ids. `closeSource: true` closes the source afterwards. Refused when the target is Main: Main only changes through `branches.proposeMerge`. Run in its own script without model edits.
+Requests merging one hosted branch into another: `source` (default: the current branch) into `target` (id or exact name), with a field-level three-way merge from where they last agreed (the fork point, or the last merge between them). The preview lists creates, edits, deletes and structured conflicts (element ids and fields); resolve them with `resolutions` (`ours` = target, `theirs` = source, `custom` + `value`). A person approves every merge, which lands as one revision on the target, keeping element ids. Removing a level, host, type or system that the target's new or changed records still stand on is a `deleted_on_branch` conflict on the removed record with `dependentIds` (the records that use it), never a silent orphan: `ours` keeps it; move or remove those records first to take the removal. A carried record that uses something the target removed is a `deleted_on_main` conflict. Long id lists in the answer show the first 50 with `<list>_count`. `closeSource: true` closes the source afterwards. Refused when the target is Main: Main only changes through `branches.proposeMerge`. Run in its own script without model edits.
 
 ```ts
 mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void
@@ -201,7 +201,7 @@ mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void
 
 Topics: into another branch, branch to branch, integrate, coordination, parent branch, resolutions, conflicts
 
-Search phrases: into another branch, merge into another branch, merge branch into branch, combine branches, integrate trade branches, trade branch into unified branch
+Search phrases: into another branch, merge into another branch, merge branch into branch, combine branches, integrate trade branches, trade branch into unified branch, merge deleted level conflict, orphaned elements after merge
 
 <details><summary>Example script</summary>
 
