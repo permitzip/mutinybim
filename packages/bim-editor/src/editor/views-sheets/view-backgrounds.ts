@@ -189,6 +189,7 @@ export function useViewBackgroundsFrom(
     return held
   })
   /** Keep old cuts during view edits only. Never show an obsolete placement after source replacement. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Project and revision changes must reset this cache.
   const shown = useMemo(() => new Map<string, string>(), [projectId, context?.referenceRevision])
 
   useEffect(() => {
