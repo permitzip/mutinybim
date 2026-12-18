@@ -31,7 +31,7 @@ describe("Showcase M-305: HVAC units by energy-model zone", () => {
     for (const id of ["type-roof-flat-concrete", "type-roof-standing-seam"]) {
       expect(model.elements[id]).toMatchObject({ forKinds: ["architecture.roof"] });
     }
-    const typed = Object.values(model.elements).filter((e) => e.kind === "architecture.roof" && "typeId" in e && e.typeId);
+    const typed = Object.values(model.elements).filter((e) => (e.kind as string) === "architecture.roof" && (e as { typeId?: string }).typeId);
     expect(typed.length).toBeGreaterThanOrEqual(2);
   });
 });
