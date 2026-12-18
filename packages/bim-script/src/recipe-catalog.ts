@@ -80,6 +80,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
   "Precast concrete framing and its concrete volume": { stage: "model", packs: ["struct"] },
   "Beam concrete volume": { stage: "document", packs: ["struct"] },
+  "Line-of-sight study": { stage: "check" },
 } satisfies Record<AuthoredRecipeName, RecipePlanning>;
 
 /** Typechecking requires an entry for every title. The catalogue test also checks uniqueness. */

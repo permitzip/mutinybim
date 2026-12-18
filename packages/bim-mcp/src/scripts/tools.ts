@@ -1,4 +1,4 @@
-import { compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
+import { compactExampleNames, compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -2487,11 +2487,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine), recipes),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
-            return compactReferenceHints({
+            return compactExampleNames(compactReferenceHints({
               ...index,
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes);
+            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes));
           }));
         };
         if (!args.target_add_ons) return answer();

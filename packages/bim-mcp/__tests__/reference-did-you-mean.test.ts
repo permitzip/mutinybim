@@ -201,6 +201,29 @@ describe("reference-did-you-mean", () => {
     });
   });
 
+  // An add-on with many reads stands in for a catalog whose example names have outgrown the index.
+  it("counts the examples it can't list once the names alone outgrow the index, and each still reads by name", async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `crowd.read_${i}`);
+    const crowd = definePack({ id: "crowd", name: "Crowded reads", version: "0.1.0", kernel: "^1.14.0" }, [
+      contribute(PACK_READ_POINT, ids.map((id) => ({ id, label: `A synthetic read with a long label, ${id}`, run: () => null }))),
+    ]);
+    await withHostList([crowd], async () => {
+      const index = await reference({ target_add_ons: ["crowd"] });
+      expect(JSON.stringify(index).length).toBeLessThan(7_000);
+      expect((index.addon_reads as { name: string }[]).map((r) => r.name)).toEqual(ids);
+      const names = KIT_EXAMPLES.map(({ name }) => name);
+      const listed = (index.examples as string[]).map((row) => row.split(": ", 1)[0]);
+      expect(listed).toEqual(names.slice(0, listed.length));
+      const rest = names.slice(listed.length);
+      expect(rest.length).toBeGreaterThan(0);
+      expect(index.examples_more).toBe(`${rest.length} more; {example:"<name>"} reads any, and an unknown name lists all`);
+      for (const name of rest) {
+        expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
+      }
+      expect(await reference({ example: "?" })).toMatchObject({ found: false, examples: names });
+    });
+  });
+
   it.each([
     ["rotate_part", "rotate_elements"],
     ["set_part_mark", "set_parameters"],
