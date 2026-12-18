@@ -9,6 +9,7 @@ import {
   runScript,
   searchReference,
   sliceModel,
+  sliceReader,
   units,
 } from "../src";
 
@@ -80,6 +81,17 @@ const LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
 ];
 
 describe("bim-script linked architectural geometry & wall-face snapping", () => {
+  it("does not substitute a linked bounding box or another point for a missing mesh read", () => {
+    const model = baseModel();
+    const point = { xMm: 100, yMm: 200 };
+    const slice = sliceModel(model, { linkedPoints: [point] }, [], [], {}, { linkedSources: LINKED_SOURCES });
+    const reader = () => model;
+    expect(sliceReader(slice, reader).linkedPointSamples()).toEqual([{ ...point, status: "unavailable", hits: [] }]);
+    const mismatch = modelSliceSchema.parse({ ...slice, linkedSamples: [{ ...point, xMm: 300, status: "no_hit", hits: [] }] });
+    expect(sliceReader(mismatch, reader).linkedPointSamples()[0]?.status).toBe("unavailable");
+    expect(() => sliceReader(sliceModel(model, {}), reader).linkedPointSamples()).toThrow(/reads.linkedPoints/);
+  });
+
   it("exposes linkedWalls, linkedOpenings, linkedSpaces, linkedElements, snapToLinkedWall, and surfacesAt through the slice", async () => {
     const model = baseModel();
     const script = defineScript({
