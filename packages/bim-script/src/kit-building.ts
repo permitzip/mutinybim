@@ -1,5 +1,5 @@
-import { asRoof, INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { asRoof, encodeRailingPath, INSULATION_THICKNESS, RAFTER_INSULATION_KIND, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
+import { componentBaseMm, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -18,6 +18,7 @@ import {
   addTotals,
   allMaterials,
   asElementId,
+  assemblyMissingLayerWords,
   assemblyThermalSummary,
   bagFromTotals,
   builtinPartType,
@@ -126,6 +127,7 @@ import {
 } from "@permitzip/bim-pack-architecture";
 import { doubleTeeOfWidth, isPrecastSection, memberSectionById, sectionProblem, STRUCTURAL_MATERIAL, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
+import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { measure, measureIn, to as qtyIn, type Measure } from "@permitzip/bim-units";
 import { placeAssetMembers } from "./asset-basis-placement";
@@ -144,6 +146,10 @@ export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyRes
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
+import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
+export type { SpaceImpact } from "./space-impact";
+export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDeleteReference, SpaceDeleteRelationship } from "./space-delete-preview";
+import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
 import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
 import { placeValueRefusal } from "./place-values";
@@ -183,6 +189,26 @@ export interface FloorOpeningSpec {
   readonly depth?: Measure;
 }
 const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+
+/**
+ * A slab's (or ceiling's, room's, any area element's) plan area, read with its
+ * holes. A slab keeps its holes in `placement.holes`, not beside `outline`, so
+ * summing `outline` alone counts every stairwell and shaft as floor.
+ */
+export interface PlanAreaRead {
+  readonly elementId: string;
+  readonly kind: string;
+  /** Outline corners in plan, mm. */
+  readonly outline: readonly { readonly x: number; readonly y: number }[];
+  /** Each hole's corners in plan, mm (stairwells, shafts, floor openings). Empty when it has none. */
+  readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  /** The outline's area, holes and all. */
+  readonly grossArea: Measure;
+  /** The area the holes take out. */
+  readonly holesArea: Measure;
+  /** Gross less holes: the same number as the element's `qto.area` in schedules and Properties. */
+  readonly netArea: Measure;
+}
 
 export interface PlanPoint {
   readonly x: Measure;
@@ -1183,6 +1209,10 @@ function assemblyThermal(
 }
 
 export const building = {
+  /** Read the exact native delete outcome and known direct relationships without deleting anything. */
+  previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview {
+    return previewSpaceDelete(ctx, spaceId, expected);
+  },
   /** Measure only explicitly selected saved native levels; no current script edits. */
   levelAreaCoverage(ctx: ScriptContext, input: SavedLevelCoverageSpec): SavedLevelCoverage {
     return onWorking(ctx, "building.levelAreaCoverage", (model) => {
@@ -1513,6 +1543,29 @@ export const building = {
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
   },
+  /**
+   * Read only. An area element's outline, its holes and its gross, hole and net
+   * plan areas (area measures; `units.in_(a.netArea, "ft2")`). Use it to total
+   * floor area: a slab's holes are in `placement.holes`, not beside `outline`.
+   */
+  planArea(ctx: ScriptContext, elementId: string): PlanAreaRead {
+    const el = ctx.model.get(elementId);
+    const rings = measuredPlanRings(el);
+    if (!rings) throw new Error(`${elementId} is a ${String(el.kind)} with no plan outline or invalid holes. building.planArea reads slabs, ceilings, rooms and other elements drawn as an area`);
+    const m2 = (mm2: number): Measure => measure("area", mm2 / 1e6, "m2");
+    const gross = Math.abs(polygonAreaAndCentroid(rings.outline).areaMm2);
+    const net = rings.netAreaMm2;
+    const copy = (ring: readonly { readonly x: number; readonly y: number }[]) => ring.map((p) => ({ x: p.x, y: p.y }));
+    return {
+      elementId,
+      kind: String(el.kind),
+      outline: copy(rings.outline),
+      holes: rings.holes.map(copy),
+      grossArea: m2(gross),
+      holesArea: m2(Math.max(0, gross - net)),
+      netArea: m2(net),
+    };
+  },
   /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
@@ -1714,7 +1767,11 @@ export const building = {
     if (kind !== "architecture.stair") throw new Error(`${stairId} is not a native stair.`);
     ctx.edit({ type: "set_element_values", elementIds: [stairId], values: arrivalSlabValue(ctx, slabId) });
   },
-  /** A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. */
+  /**
+   * A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or
+   * continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. `closed: true` (or a last
+   * point equal to the first) runs it on round to its first point as one continuous loop, a post at every corner.
+   */
   railing(
     ctx: ScriptContext,
     spec: {
@@ -1722,6 +1779,7 @@ export const building = {
       readonly from?: PlanPoint;
       readonly to?: PlanPoint;
       readonly points?: readonly PlanPoint[];
+      readonly closed?: boolean;
       readonly height?: Measure;
       readonly style?: "glass" | "picket" | "cable" | "horizontal_bar" | "solid";
       readonly postSpacing?: Measure;
@@ -1732,9 +1790,11 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const poly = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    const given = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
+    if (spec.closed === true && !given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
+    const poly = given ? railingPathForDrawing(given, spec.closed) : null;
     const start = poly ? poly[0]! : spec.from ? planMm(spec.from, "Railing start") : null;
-    const end = poly ? poly[poly.length - 1]! : spec.to ? planMm(spec.to, "Railing end") : null;
+    const end = poly ? railingPlacementEnd(poly) : spec.to ? planMm(spec.to, "Railing end") : null;
     if (!start || !end) {
       throw new Error("building.railing requires either { from, to } or { points } with at least 2 points");
     }
@@ -1749,7 +1809,7 @@ export const building = {
       ...(balusterSpacingMm !== undefined ? { "architecture.baluster_spacing_mm": balusterSpacingMm } : {}),
       ...(spec.handrail !== undefined ? { "architecture.rail_handrail": spec.handrail } : {}),
       ...(baseOffsetMm !== undefined ? { "architecture.base_offset_mm": baseOffsetMm } : {}),
-      ...(poly && poly.length > 2 ? { "architecture.railing_path": poly.map((p) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`).join(";") } : {}),
+      ...(poly && poly.length > 2 ? { "architecture.railing_path": encodeRailingPath(poly) } : {}),
       ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
     };
     const command: CreateElement = {
@@ -2209,19 +2269,70 @@ export const building = {
       if (uValue.needsUpgrade) incompleteFields.push("uValue (legacy text — upgrade to numeric SI)");
       if (rValue.needsUpgrade) incompleteFields.push("rValue (legacy text — upgrade to numeric SI)");
       if (shgc.needsUpgrade) incompleteFields.push("shgc (legacy text — upgrade to numeric)");
+      const layerSet = materialLayerSetId ? layerSetIn(model.elements, materialLayerSetId) : undefined;
+      const layerSetThermal = layerSet ? assemblyThermalSummary(layerSet, { elements: model.elements }) : undefined;
+      const hasAuthoredUR = uValue.parsedNumericSi !== undefined || rValue.parsedNumericSi !== undefined;
+      if (materialLayerSetId && !layerSet) {
+        incompleteFields.push(`material.layer_set ${materialLayerSetId} is not registered by any active add-on`);
+      }
+      for (const m of layerSetThermal?.missingLayers ?? []) {
+        incompleteFields.push(`material.layer_set ${materialLayerSetId}: ${assemblyMissingLayerWords(m)}`);
+      }
+      layerSet?.layers.forEach((l, i) => {
+        const m = l.thicknessMm > 0 ? materialIn(model.elements, l.materialId) : undefined;
+        if (m?.thermalConductivityWPerMK !== undefined && (m.densityKgPerM3 === undefined || m.specificHeatJPerKgK === undefined)) {
+          incompleteFields.push(`material.layer_set ${materialLayerSetId}: layer ${i + 1} ${l.materialId} has no density/specific heat (modelled without mass)`);
+        }
+      });
       if (isGlazedOpening) {
         if (uValue.parsedNumericSi === undefined) incompleteFields.push("uValue (using ASHRAE default)");
         if (shgc.parsedNumericSi === undefined) incompleteFields.push("shgc (using ASHRAE default)");
+      } else if (materialLayerSetId && (!layerSetThermal || !layerSetThermal.complete) && !hasAuthoredUR) {
+        incompleteFields.push("uValue/rValue (the layer set cannot give one, so the ASHRAE default is used)");
       } else if (
-        uValue.parsedNumericSi === undefined &&
-        rValue.parsedNumericSi === undefined &&
+        !hasAuthoredUR &&
         !materialLayerSetId &&
         !(matDef?.thermalConductivityWPerMK && thicknessCandidate && thicknessCandidate > 0)
       ) {
         incompleteFields.push("uValue/rValue or thermal material + thickness (using ASHRAE default)");
       }
-      if (matDef && (matDef.densityKgPerM3 === undefined || matDef.specificHeatJPerKgK === undefined)) {
+      if (!materialLayerSetId && matDef && (matDef.densityKgPerM3 === undefined || matDef.specificHeatJPerKgK === undefined)) {
         incompleteFields.push("material thermal mass (densityKgPerM3 / specificHeatJPerKgK missing — compiles as Material:NoMass)");
+      }
+
+      // What EnergyPlus would get for this assembly, by the compiler's own precedence.
+      let effective: AssemblyThermalInspection["effective"];
+      if (!isGlazedOpening && el.kind !== "opening") {
+        const forKind = el.kind === "element_type" ? (el.forKinds?.[0] ?? "wall") : el.kind;
+        const classId = "classId" in el && typeof el.classId === "string" ? el.classId : "";
+        const category: AnalyticalSurface["category"] =
+          forKind === "wall" ? "exterior_wall" : forKind === "ceiling" ? "ceiling" : forKind === "slab" && !classId.includes("roof") ? "floor_ground" : "roof";
+        const probe = {
+          id: `inspect:${el.id}`,
+          category,
+          sourceElementId: el.id,
+          ...(materialLayerSetId ? { materialLayerSetId } : {}),
+          ...(uValue.parsedNumericSi !== undefined ? { uValue } : {}),
+          ...(rValue.parsedNumericSi !== undefined ? { rValue } : {}),
+        } as unknown as AnalyticalSurface;
+        const resolved = resolveSurfaceThermalAssembly(model, probe);
+        if (resolved.layerSetIssue && !resolved.layerSetMissing) incompleteFields.push(resolved.layerSetIssue);
+        const source: NonNullable<AssemblyThermalInspection["effective"]>["source"] =
+          resolved.thermalMassMode === "default"
+            ? "default"
+            : resolved.layerSetId && !resolved.authoredTarget
+              ? "layer_set"
+              : hasAuthoredUR
+                ? "authored"
+                : "material";
+        effective = {
+          source,
+          constructionName: resolved.constructionName,
+          uValueWPerM2K: resolved.uValueWPerM2K,
+          rSiM2KPerW: resolved.totalRSiM2KPerW,
+          heatCapacityJPerM2K: resolved.heatCapacityJPerM2K,
+          warnings: resolved.warnings,
+        };
       }
 
       const name =
@@ -2255,10 +2366,12 @@ export const building = {
             }
           : {}),
         ...(materialLayerSetId ? { materialLayerSetId } : {}),
+        ...(layerSetThermal ? { layerSetThermal } : {}),
         ...(boundaryCondition ? { boundaryCondition } : {}),
         uValue,
         rValue,
         shgc,
+        ...(effective ? { effective } : {}),
         incompleteFields,
       };
     });
@@ -2438,6 +2551,11 @@ export const building = {
     ctx.edit({ type: "create_space", spaces: [space] });
     return spaceId;
   },
+  /** Review what rejoining a saved native split would do, without editing it. */
+  previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview {
+    return previewSpaceRejoin(ctx, spec);
+  },
+
   /** Review or stage a bounded redraw of explicitly selected drawn spaces. */
   redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview {
     const planned = onWorking(ctx, "building.redrawSpaceRegion", (model) => {
@@ -3103,10 +3221,24 @@ export interface AssemblyThermalInspection {
     readonly shgc?: number;
   };
   readonly materialLayerSetId?: string;
+  /** R/U of the declared layer set from its layers (null R/U and `missingLayers` when a layer lacks a conductivity). */
+  readonly layerSetThermal?: AssemblyThermalSummary;
   readonly boundaryCondition?: string;
+  /** Authored on the element or its type; `source: "missing"` when neither authors one (see `effective` for what is used). */
   readonly uValue: ParsedThermalValue;
   readonly rValue: ParsedThermalValue;
   readonly shgc: ParsedThermalValue;
+  /** The U/R EnergyPlus gets for an opaque assembly, by the compiler's precedence: authored, layer set, material, or the default. */
+  readonly effective?: {
+    readonly source: "authored" | "layer_set" | "material" | "default";
+    readonly constructionName: string;
+    readonly uValueWPerM2K: number;
+    /** Air film to air film, m²·K/W. */
+    readonly rSiM2KPerW: number;
+    readonly heatCapacityJPerM2K: number;
+    readonly warnings: readonly string[];
+  };
+  /** Everything that must be authored before the result is the assembly's own, in words (empty only when nothing is missing). */
   readonly incompleteFields: readonly string[];
 }
 

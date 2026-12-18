@@ -79,6 +79,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "beam-concrete-volume", title: "Beam concrete volume",
     builds: "Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.",
     topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "struct.beam", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "takeoff", "measured from", "documents.schedule", "scheduleRows", "width x depth"] },
+  { name: "slab-net-area", title: "Floor area net of holes",
+    builds: "Draws a 60 x 40 ft floor with a stairwell drawn with it and a shaft cut later with building.floorOpening, and a mezzanine with no holes, then totals floor area with building.planArea: 3,000 SF gross, 224 SF of holes, 2,776 SF net. A slab keeps its holes in placement.holes, not beside outline, so a total from outline alone counts them as floor.",
+    topics: ["net area", "slab area", "gross area", "holes", "slab holes", "placement.holes", "less holes", "stairwell", "shaft", "floor opening", "square feet", "sf", "area takeoff", "total area", "planArea", "qto.area"] },
+  { name: "closed-railing-deck", title: "Closed railing round a deck",
+    builds: "Draws a raised 28 x 18 ft deck with a light well, a picket railing all the way round it with building.railing({ points, closed: true }) and a glass guard round the well (first corner repeated last): one continuous railing each, a post at every corner. Reports 92 ft and 32 ft of railing and 444 SF of deck net of the well.",
+    topics: ["railing", "closed railing", "closed loop", "fence", "deck", "deck railing", "railing around deck", "perimeter railing", "guardrail", "light well", "opening guard", "corner posts", "closed: true", "loop"] },
   { name: "footing-concrete-volume", title: "Footing concrete volume",
     builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
     topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
@@ -206,6 +212,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Proof a printed sheet against the model",
     builds: "A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
+  },
+  {
+    name: "sheet-values",
+    title: "Check sheet values in a generator",
+    builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",
+    fixture: "showcase",
+    topics: ["sheet values", "assumed", "generator", "pinned read", "literal", "unread sheet"],
   },
   {
     name: "schematic-sheet-fit",
@@ -483,6 +496,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "plan", "overlap", "selection", "pick"],
   },
   {
+    name: "room-rejoin-review",
+    title: "Review a saved room rejoin",
+    builds: "Sets up a split office with a sub-room ceiling and zone for a synthetic model. Set review to true after saving to rehearse the rejoin, or set showcase to true to compare the two restrooms and preview rejoining 219 on A-103 without edits.",
+    topics: ["room", "space", "split", "rejoin", "zone", "ceiling", "review"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",
@@ -560,6 +579,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
   },
   {
+    name: "play-4d-schedule",
+    title: "Play the planned 4D schedule",
+    builds: "Compare planned work and linked phases across the two site stages on Showcase sheet C-103. Read only.",
+    fixture: "showcase",
+    topics: ["4d", "playback", "schedule", "construction stage", "planned progress", "phase", "showcase"],
+  },
+  {
     name: "swap-terminal-neck-size",
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",
@@ -585,6 +611,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
     fixture: "showcase",
     topics: ["undo", "delete", "restore", "active group", "active phase", "wall", "showcase"],
+  },
+  {
+    name: "envelope-code-check-1a",
+    title: "Envelope code check, IECC 2021 climate zone 1A (Group R)",
+    builds: "One multifamily unit with stucco R-20 layer-set walls, a standing-seam R-30 layer-set roof and two windows, checked against IECC 2021 C402.1.4 / C402.4 in the Group R column for climate zone 1A: U-factors from the layers, the limit and verdict for each assembly beside its ASHRAE 90.1 limit, and the window-to-wall ratio against 30 %.",
+    topics: ["IECC", "IECC 2021", "C402", "energy code", "envelope", "climate zone", "1A", "Group R", "multifamily", "U-factor", "SHGC", "WWR", "layer set", "compliance"],
   },
   {
     name: "winter-heating-duty",
@@ -635,6 +667,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
     topics: ["precast connection details", "structural details sheet", "structural detail", "double tee", "inverted tee", "ledge bearing", "bearing pad", "embed plate", "headed stud", "weld symbol", "fillet weld", "rebar hook", "standard hook", "strand pattern", "component options", "drafting", "parking garage"],
+  },
+  {
+    name: "civil-swept-terrain",
+    title: "Truck terrain on C-107 and C-108",
+    fixture: "showcase",
+    builds: "Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.",
+    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108"],
   },
   {
     name: "civil-site-constraints",
@@ -824,6 +863,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "wall-top-structure-gap",
+    title: "Walls whose top stops short of the slab or roof over them",
+    builds: "Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.",
+    topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
   },
   {
     name: "floor-finish-coverage",
