@@ -713,7 +713,7 @@ function placeRunLabel(base: Vec2, text: string, sizeMm: number, scaleMmPerPaper
       return { at: opposite, size: sizeMm };
     }
   }
-  // A fixture assembly may enclose every candidate. Keep the tag close to
+  // A large symbol may enclose every candidate. Keep the tag close to
   // the run, but favour the gap between symbols over the middle of a symbol.
   let at = fallback ?? base;
   let size = sizeMm;
