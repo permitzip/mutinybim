@@ -13,7 +13,7 @@ import {
 } from "@permitzip/bim-kernel";
 
 /**
- * A-1098: path of travel on the main building's Level 1. From the most open spot
+ * A-1099: path of travel on the main building's Level 1. From the most open spot
  * in each room (never in a column or under a table) to the nearer of its two
  * exterior doors, D101 and D105, for a 36 in. body that narrows to 32 in. in a
  * doorway: round the walls, columns, desks, tables, casework and equipment that
@@ -23,8 +23,8 @@ import {
  * runs from a script as `building.pathOfTravel`. A layout check, not a code
  * determination: needs licensed review.
  */
-export const PATH_OF_TRAVEL_SHEET = "sheet-a1098-path-of-travel";
-export const PATH_OF_TRAVEL_PLAN = "view-a1098-path-of-travel";
+export const PATH_OF_TRAVEL_SHEET = "sheet-a1099-path-of-travel";
+export const PATH_OF_TRAVEL_PLAN = "view-a1099-path-of-travel";
 const EXITS = ["d-101", "d-105"] as const;
 const WIDTH = 915;
 const DOOR_WIDTH = 813;
@@ -87,10 +87,10 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
   study.routes.forEach((r, i) => {
     if (r.status === "reached") {
       r.route.slice(1).forEach((b, k) => {
-        cmds.push({ type: "add_drawing_item", itemId: `a1098-route-${i}-${k}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "line", points: [r.route[k]!, b], lineStyle: { weight: "wide" } });
+        cmds.push({ type: "add_drawing_item", itemId: `a1099-route-${i}-${k}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "line", points: [r.route[k]!, b], lineStyle: { weight: "wide" } });
       });
       const start = r.route[0]!;
-      cmds.push({ type: "add_drawing_item", itemId: `a1098-start-${i}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "circle", points: [start, { x: start.x + 250, y: start.y }], lineStyle: { weight: "wide" } });
+      cmds.push({ type: "add_drawing_item", itemId: `a1099-start-${i}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "circle", points: [start, { x: start.x + 250, y: start.y }], lineStyle: { weight: "wide" } });
       const pinch = r.narrowest ? `narrowest ${metres(r.narrowest.widthMm)} between ${nameOf(model, r.narrowest.between[0])} and ${nameOf(model, r.narrowest.between[1])}` : "no narrowing outside doorways";
       const via = r.through.map((t) => study.exits[t] ?? t).join(", ");
       lines.push(`${r.origin}: ${metres(r.lengthMm)} (${feet(r.lengthMm)}) to ${r.target} through ${via}; ${pinch}.`);
@@ -99,10 +99,10 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
     }
   });
   cmds.push(
-    { type: "create_sheet", sheetId: PATH_OF_TRAVEL_SHEET, number: "A-1098", name: "PATH OF TRAVEL", discipline: "architecture", group: "Architectural", sortOrder: 1098, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1098-plan", sheetId: PATH_OF_TRAVEL_SHEET, viewId: PATH_OF_TRAVEL_PLAN, center: { x: 125, y: 150 } },
+    { type: "create_sheet", sheetId: PATH_OF_TRAVEL_SHEET, number: "A-1099", name: "PATH OF TRAVEL", discipline: "architecture", group: "Architectural", sortOrder: 1099, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-a1099-plan", sheetId: PATH_OF_TRAVEL_SHEET, viewId: PATH_OF_TRAVEL_PLAN, center: { x: 125, y: 150 } },
     {
-      type: "create_text_note", itemId: "note-a1098-path-of-travel", ownerId: PATH_OF_TRAVEL_SHEET, at: { x: 240, y: 40 }, width: 108, textSize: 2.2,
+      type: "create_text_note", itemId: "note-a1099-path-of-travel", ownerId: PATH_OF_TRAVEL_SHEET, at: { x: 240, y: 40 }, width: 108, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "PATH OF TRAVEL: LEVEL 1 ROOMS TO D101 AND D105", bold: true }] },
         { runs: [{ text: "36 in. route, 32 in. through a doorway. Checks cover obstacles read between 50 mm and 2 m above the floor. Widths exclude doorways." }] },

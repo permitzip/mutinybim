@@ -5,10 +5,10 @@ import { PATH_OF_TRAVEL_PLAN, PATH_OF_TRAVEL_SHEET, showcasePathOfTravel, showca
 import { planObstaclesInBand } from "@permitzip/bim-kernel";
 
 /**
- * A-1098: each Level 1 room of the main building routed to D101 or D105 for a 36 in.
+ * A-1099: each Level 1 room of the main building routed to D101 or D105 for a 36 in.
  * body narrowing to 32 in. in a doorway, past everything the Showcase places there.
  */
-describe("Showcase A-1098 path of travel", () => {
+describe("Showcase A-1099 path of travel", () => {
   const model = createShowcaseDemoModel();
   const study = showcasePathsOfTravel(model)!;
 
@@ -45,9 +45,9 @@ describe("Showcase A-1098 path of travel", () => {
     expect(JSON.stringify(note)).toContain("gs-existing-grade");
   });
 
-  it("draws the routes on a Level 1 plan placed on A-1098", () => {
+  it("draws the routes on a Level 1 plan placed on A-1099", () => {
     const els = Object.values(model.elements);
-    expect(model.elements[PATH_OF_TRAVEL_SHEET]).toMatchObject({ kind: "sheet", number: "A-1098" });
+    expect(model.elements[PATH_OF_TRAVEL_SHEET]).toMatchObject({ kind: "sheet", number: "A-1099" });
     expect(els.some((e) => e.kind === "viewport" && e.sheetId === PATH_OF_TRAVEL_SHEET && e.viewId === PATH_OF_TRAVEL_PLAN)).toBe(true);
     expect(els.filter((e) => e.kind === "drawing_item" && e.ownerId === PATH_OF_TRAVEL_PLAN).length).toBeGreaterThanOrEqual(6);
   });
