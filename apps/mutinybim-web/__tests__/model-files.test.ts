@@ -180,21 +180,26 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
   const newer = "00000000-0000-4000-8000-000000000004";
   const otherFile = "00000000-0000-4000-8000-000000000005";
   const bytes = "ISO-10303-21;\r\nEND-ISO-10303-21;\r\n";
-  const version = { id: versionId, fileId, number: 1, bytes: bytes.length, fragBytes: 8, originalFileName: "entry.ifc",
+  const name = "L'entrée (A).ifc";
+  const version = { id: versionId, fileId, number: 1, bytes: bytes.length, fragBytes: 8, originalFileName: name,
     createdAt: "2026-01-01", suppliedBy: { name: "Test", organization: null } };
   const reference = { id, label: "Entry", disciplines: ["architecture"], contributor: null, currentVersionId: versionId,
     adjustment: { x: 2, y: 0, z: 0, rotationDeg: 90 }, adjustedAt: null,
     versions: [{ ...version, id: newer, fileId: otherFile, number: 2 }, version] };
   let modelId = "";
   let linked = true;
+  let onRead: (() => Promise<void>) | undefined;
   const fetchImpl: Fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/rpc/web_upload_usage")) return Response.json({ quota: 1000, used: bytes.length, reserved: 0, categories: { ifc: bytes.length } });
-    if (url.pathname.endsWith("/uploads/" + fileId + "/0")) return new Response(bytes);
+    if (url.pathname.endsWith("/uploads/" + fileId + "/0")) {
+      await onRead?.();
+      return new Response(bytes);
+    }
     if (url.searchParams.get("model_id") !== "eq." + modelId) return Response.json([]);
     if (url.pathname.endsWith("/web_ifc_references")) return Response.json(linked ? [{ revision: 2, data: reference }] : []);
     if (url.pathname.endsWith("/storage_uploads") && url.searchParams.get("committed") === "is.true" && url.searchParams.get("id") === "eq." + fileId) {
-      return Response.json([{ id: fileId, model_id: modelId, size_bytes: bytes.length, name: "entry.ifc", category: "ifc", committed: true, storage_backend_id: "test" }]);
+      return Response.json([{ id: fileId, model_id: modelId, size_bytes: bytes.length, name, category: "ifc", committed: true, storage_backend_id: "test" }]);
     }
     return Response.json([]);
   };
@@ -218,17 +223,30 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
   expect((await get(url)).status).toBe(401);
   expect((await get(url, stranger)).status).toBe(404);
   const file = await get(url, viewer);
-  expect(file.headers.get("content-disposition")).toContain("entry.ifc");
+  expect(file.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''L%27entr%C3%A9e%20%28A%29.ifc");
   expect(file.headers.get("cache-control")).toContain("no-store");
   expect(Buffer.from(await file.arrayBuffer())).toEqual(Buffer.from(bytes));
   expect((await get(url + "&versionId=" + newer, viewer)).status).toBe(404);
-  reference.currentVersionId = newer;
+  // Switch while the storage provider is opening the file.
+  onRead = async () => { reference.currentVersionId = newer; };
+  expect((await get(url, viewer)).status).toBe(404);
+  onRead = undefined;
   expect((await get(url, viewer)).status).toBe(404);
   expect((await get(url.replace(versionId, newer), viewer)).status).toBe(404);
   reference.currentVersionId = versionId;
   linked = false;
   expect((await get(url, viewer)).status).toBe(404);
   expect(await (await get(root + "/" + fileId + "?download", viewer)).text()).toBe(bytes);
+
+  // Revoking either the viewer's share or the owner's session during storage I/O withholds the response.
+  linked = true;
+  onRead = async () => {
+    const removed = await post(`/models/${modelId}/share/${userId("reader@example.com")}/delete`, {}, owner);
+    expect(removed.status).toBe(200);
+  };
+  expect((await get(url, viewer)).status).toBe(404);
+  onRead = async () => { expect((await post("/logout", {}, owner)).status).toBe(303); };
+  expect((await get(url, owner)).status).toBe(404);
 }, 120_000);
 
 async function checkSetDownloads(bucket?: ObjectStore) {
