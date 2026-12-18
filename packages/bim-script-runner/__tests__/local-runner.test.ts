@@ -7,7 +7,7 @@
  */
 import childProcess from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import os, { tmpdir } from "node:os";
+import os from "node:os";
 import { join, resolve } from "node:path";
 import { KIT_ENTRIES } from "@permitzip/bim-script";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -85,10 +85,10 @@ describe("local-runner", () => {
   });
 
   it("removes its temporary bundle directory on dispose(), while leaving a caller-supplied outDir intact", async () => {
-    // Other Jest workers can create runner directories at the same time.
-    // Observe only this test's directory, leaving unrelated runners alone.
-    const root = mkdtempSync(join(tmpdir(), "runner-dispose-test-"));
-    const tempPath = jest.spyOn(os, "tmpdir").mockReturnValue(root);
+    // Other workers create runner bundles concurrently. Give this test its own
+    // real temporary root so it observes only directories this runner creates.
+    const root = mkdtempSync(join(os.tmpdir(), "mutinybim-dispose-test-"));
+    const tmpdir = jest.spyOn(os, "tmpdir").mockReturnValue(root);
     const tempRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: { memoryMb: 512, wallMs: 3_000, outputBytes: 2 * 1024 * 1024 } });
     try {
       expect(await tempRunner.availability()).toEqual({ ok: true });
@@ -97,12 +97,12 @@ describe("local-runner", () => {
       tempRunner.dispose();
       expect(existsSync(join(root, created[0]!))).toBe(false);
     } finally {
-      tempPath.mockRestore();
+      tmpdir.mockRestore();
       tempRunner.dispose();
       rmSync(root, { recursive: true, force: true });
     }
 
-    const callerDir = mkdtempSync(join(tmpdir(), "mutinybim-caller-outdir-"));
+    const callerDir = mkdtempSync(join(os.tmpdir(), "mutinybim-caller-outdir-"));
     try {
       const explicitRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, outDir: callerDir, limits: { memoryMb: 512, wallMs: 3_000, outputBytes: 2 * 1024 * 1024 } });
       expect(await explicitRunner.availability()).toEqual({ ok: true });
