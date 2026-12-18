@@ -305,7 +305,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - category?: "detail_lines"|"hatching"|"masking"|"components"|"insulation"|"text"|"dimensions"|"tags"|"callouts"|"clouds"
 - detailGroup?: string
 - pinned?: boolean
-- figure?: { kind: "chart"; chart: string; params?: object; title?: string } | { kind: "image"; image: { fileId: string; name: string; mime: "image/png"|"image/jpeg" } }
+- figure?: { kind: "chart"; chart: string; params?: object; title?: string } | { kind: "image"; image: { fileId?: string; uri?: string; name: string; mime: "image/png"|"image/jpeg" } }
 
 ## add_field_block
 
@@ -2028,7 +2028,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - category?: "detail_lines"|"hatching"|"masking"|"components"|"insulation"|"text"|"dimensions"|"tags"|"callouts"|"clouds"
 - detailGroup?: string | null
 - pinned?: boolean
-- figure?: { kind: "chart"; chart: string; params?: object; title?: string } | { kind: "image"; image: { fileId: string; name: string; mime: "image/png"|"image/jpeg" } }
+- figure?: { kind: "chart"; chart: string; params?: object; title?: string } | { kind: "image"; image: { fileId?: string; uri?: string; name: string; mime: "image/png"|"image/jpeg" } }
 
 ## update_group
 

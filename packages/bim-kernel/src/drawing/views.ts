@@ -3737,6 +3737,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   if (row) {
     const drawn = drawTitleBlock(model, sheet, row.definition, opts);
     finalPrims.push(...drawn.primitives);
+    images.push(...drawn.images);
     return {
       paper,
       revision: model.revision,
@@ -4016,7 +4017,19 @@ function drawSheetItems(
         const frame = figureFrame(item.points);
         if (!frame || !item.figure) break;
         if (item.figure.kind === "chart") prims.push(...figurePrimitives(model, item.figure, frame.min, frame.max));
-        else images.push({ itemId: item.id, fileId: item.figure.image.fileId, name: item.figure.image.name, mime: item.figure.image.mime, at: frame.min, size: { x: frame.max.x - frame.min.x, y: frame.max.y - frame.min.y } });
+        else {
+          const image = item.figure.image;
+          // A picture kept in the model prints from its own bytes; a workspace picture from the host's file.
+          images.push({
+            itemId: item.id,
+            fileId: image.fileId ?? `inline:${item.id}`,
+            name: image.name,
+            mime: image.mime,
+            ...(image.uri !== undefined && image.fileId === undefined ? { uri: image.uri } : {}),
+            at: frame.min,
+            size: { x: frame.max.x - frame.min.x, y: frame.max.y - frame.min.y },
+          });
+        }
         break;
       }
       case "field_block": {

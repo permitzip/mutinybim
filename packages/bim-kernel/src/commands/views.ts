@@ -4,7 +4,8 @@ import { pushTo } from "../collections";
 import { cleanPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { sheetFigureSchema } from "../annotation/figures";
+import { figureNeedsInlineImages, sheetFigureSchema } from "../annotation/figures";
+import { SHEET_INLINE_IMAGES_FEATURE } from "../drawing/inline-picture";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
 import { recomputeDerivedAfter } from "../derived";
@@ -56,7 +57,7 @@ import {
   type ViewTemplateProps,
   type Viewport,
 } from "../documents";
-import { titleBlockRowSchema } from "../drawing/title-block-definition";
+import { titleBlockNeedsInlineImages, titleBlockRowSchema } from "../drawing/title-block-definition";
 import { viewAtmosphereSchema } from "../view-atmosphere";
 import { VIEW_FLYTHROUGH_FEATURE, flythroughSchema } from "../flythrough";
 import { cropForWindow, effectiveCrop, fitCrop, rectCenter, sectionDefaultCrop, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
@@ -1476,6 +1477,8 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   if (scale !== vp.scale) authored.push({ elementId: vp.id, field: F.scale, value: scale });
 }
 
+const INLINE_IMAGES_OLD_PEER = "Pictures kept in the model (a sheet picture or a title block panel picture) can't be saved yet: the model server this model is open on is an older version. Try again once it is updated, or add the picture to the project's workspace in the editor.";
+
 function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id">): void {
   if (vp.size.x < MIN_VIEWPORT_PAPER_MM || vp.size.y < MIN_VIEWPORT_PAPER_MM) fail("The viewport would be smaller than 10 mm on paper. Make it bigger or use a larger scale.", [vp.id]);
   const paper = paperOf(sheet);
@@ -2041,6 +2044,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         break;
       case "create_sheet": {
         mustBeNew(model, command.sheetId);
+        if (titleBlockNeedsInlineImages(command.titleBlockRow?.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.sheetId]);
         uniqueSheetNumber(docs(), command.number, null);
         checkSheetDiscipline(command.discipline, undefined, command.sheetId);
         const props: SheetProps = {
@@ -2118,6 +2122,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         const { titleBlockRow: keptRow, discipline: keptDisc, group: keptGroup, sortOrder: keptSort, ...keptProps } = sheet.props ?? {};
         const row = command.titleBlockRow === undefined ? keptRow : command.titleBlockRow ?? undefined;
+        if (command.titleBlockRow && titleBlockNeedsInlineImages(command.titleBlockRow.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [sheet.id]);
         const disc = command.discipline === undefined ? keptDisc : command.discipline ?? undefined;
         const grp = command.group === undefined ? keptGroup : command.group ?? undefined;
         const sortOrd = command.sortOrder === undefined ? keptSort : command.sortOrder ?? undefined;
@@ -2326,6 +2331,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.tag && command.shape !== "tag") fail("Only a tag takes a tag spec.", [command.itemId]);
         if (command.shape === "figure" && (!onSheet || !command.figure)) fail(onSheet ? "A figure needs its chart or picture." : "Charts and pictures go on a sheet.", [command.ownerId], onSheet ? "invalid_value" : "wrong_kind");
         if (command.figure && command.shape !== "figure") fail("Only a figure takes a chart or picture.", [command.itemId]);
+        if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.itemId]);
         if (command.shape === "field_block") fail("Place a live field block with add_field_block; it checks the template.", [command.itemId]);
         if (command.shape === "markup") fail("Add a sheet review markup with add_sheet_markup.", [command.itemId]);
         if (command.shape === "callout" && !(owner.kind === "view" && (owner.viewType === "floor_plan" || owner.viewType === "ceiling_plan" || owner.viewType === "section" || owner.viewType === "elevation"))) fail("Callouts mark part of a plan, section or elevation, so they go in one.", [command.ownerId], "wrong_kind");
@@ -2365,6 +2371,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.dim && item.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [item.id]);
         if (command.tag && item.shape !== "tag") fail("Only a tag takes a tag spec.", [item.id]);
         if (command.figure && item.shape !== "figure") fail("Only a figure takes a chart or picture.", [item.id]);
+        if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [item.id]);
         if (wantsTextChange && item.shape === "field_block") fail("A live block's words come from its template. Change them with edit_field_block.", [item.id]);
         if (item.pinned && command.points && command.pinned !== false) fail(`${describe(item)} is pinned. Unpin it before moving or reshaping it.`, [item.id], "in_use");
         const points = command.points ? command.points.map(roundVec) : item.points;

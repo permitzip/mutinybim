@@ -1925,10 +1925,35 @@ export default defineScript({
   },
   {
     name: "documents.titleBlockDefinition",
-    summary: "Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.",
+    summary: "Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`. A graphic panel takes `images` (a logo: a PNG/JPEG `data:` URI of at most 64,000 characters, at most 4 a panel, top-left `x`/`y` in mm from the panel's top-left, y down, and a `width` and/or `height`; the other follows the picture's shape), printed in its own colours under the panel's linework and cut to the panel (example `sheet-cover-logo`). `fonts` take only faces the host serves (`documents.titleBlockFonts`).",
     signature: "titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinitionRef",
     example: layout(`    const tb = documents.titleBlockDefinition({ orientation: "bottom", stripHeight: units.mm(55), slots: [{ kind: "graphic", texts: [{ field: "sheet_number", x: 10, y: 34, capMm: 10 }] }] });\n    documents.sheet(ctx, { number: "A-101", name: "Plan", titleBlockRow: tb });`),
-    topics: ["title block", "graphic title block", "bottom title block", "sheet border"],
+    topics: ["title block", "graphic title block", "bottom title block", "sheet border", "title block logo", "title block image", "logo in title block", "panel picture"],
+  },
+  {
+    name: "documents.placeImage",
+    summary: "Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses). Give `width` and/or `height`: one given, the other follows the picture's shape; both, it fits inside that box from its top-left (`keepAspect: false` stretches it). `uri` is a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URI of at most 200,000 characters (about 145 KB); SVG is refused (a PDF embeds PNG and JPEG only: export the logo as a PNG at about 300 dpi). The picture prints in its own colours (greyed on a black-only print) under the sheet's linework; the rest of the sheet stays black on white. Returns `{ id, widthMm, heightMm, widthPx, heightPx, dpi }` (example `sheet-cover-logo`).",
+    signature: "placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage",
+    example: KIT_EXAMPLE_SOURCES["sheet-cover-logo"]!,
+    topics: ["image", "picture", "logo", "raster", "png", "jpeg", "photo", "cover sheet", "place image", "insert image", "sheet image", "picture on a sheet", "logo on a sheet", "company logo", "firm logo", "bitmap", "data uri"],
+  },
+  {
+    name: "documents.pictureInfo",
+    summary: "A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters). Use it to size a logo before `documents.placeImage`.",
+    signature: "pictureInfo(ctx: ScriptContext, uri: string): PictureInfo",
+    example: layout(`    const info = documents.pictureInfo(ctx, "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+    ctx.report("Picture", info);`, "{ ids: [] }"),
+    topics: ["image", "picture", "logo", "pixel size", "png", "jpeg", "dpi"],
+  },
+  {
+    name: "documents.titleBlockFonts",
+    summary: "The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License). A title block prints only a face the host serves; fonts can't be uploaded, and any other `file` fails when the sheet prints.",
+    signature: "titleBlockFonts(ctx: ScriptContext): readonly TitleBlockFontFace[]",
+    example: layout(`    const fonts = documents.titleBlockFonts(ctx);
+    const jost = fonts.filter((f) => f.family === "Jost");
+    const tb = documents.titleBlockDefinition({ fonts: { display: jost[0]!, displayBold: jost[1]!, body: fonts[0]! }, slots: [{ kind: "graphic", heightMm: 30, texts: [{ text: "SAMPLE STUDIO", x: 4, y: 12, capMm: 4, font: "displayBold" }] }, { kind: "revisions" }] });
+    documents.sheet(ctx, { number: "G-001", name: "Cover", titleBlockRow: tb });`),
+    topics: ["font", "fonts", "typeface", "title block font", "custom font", "font upload", "jost", "questrial", "liberation sans"],
   },
   {
     name: "documents.sheet",
@@ -3687,10 +3712,10 @@ export default defineScript({
   },
   {
     name: "drafting.region",
-    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`.",
-    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
+    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline.",
+    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Roof Deck", scale: 16 });\n    drafting.region(ctx, { view: detail, rect: { at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(6) }, hatch: "metal_deck", tone: "halftone" });`),
-    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck"],
+    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck", "solid fill", "black fill", "solid black", "grey fill", "shade", "poche"],
   },
   {
     name: "drafting.component",
