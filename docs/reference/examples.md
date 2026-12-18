@@ -117,6 +117,39 @@ export default defineScript({
 });
 ```
 
+## Zone air balance
+
+Checks exhaust and makeup air for one zone on M-301 with mechanical.airBalance. Reports the zone’s contributors and makeup air load without building totals.
+
+Run it: `npm run example -- zone-air-balance --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/zone-air-balance.ts`](../../packages/bim-script/examples/zone-air-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the same zone as the RTU-1 Level 1 table on Showcase M-301.
+ * Supply your own zone ID to review a kitchen or dining area. The calculation
+ * detail lists makeup heat for that zone's contributors. A shared fan without
+ * a zone split can leave the net unknown even when the building has a net.
+ */
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.pressurization"] },
+  parameters: {
+    zoneId: { type: "text", label: "Thermal or ventilation zone ID", default: "zone-thermal-rtu1", maxLength: 200 },
+  },
+  run(ctx, { zoneId }) {
+    const balance = mechanical.airBalance(ctx, { scope: "zone", zoneId });
+    if (!balance.zones.length) {
+      ctx.report("No matching zone", { zoneId, issues: balance.issues });
+      return;
+    }
+    ctx.report("Zone air balance", balance.raw);
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.
@@ -5502,6 +5535,125 @@ export default defineScript({
 });
 ```
 
+## Water and sewer demand for a utility service-availability letter
+
+Draws eight dwelling units as spaces (Unit 1BR, Unit 2BR, Unit 3BR) with a pool and a clubhouse, saves each unit type's load template, then plumbing.serviceDemand reads the unit mix from the spaces and works total WSFU, peak gpm (ASHRAE Curve C), average-day gpd, the meter and service size, and the sewer flow by bedroom and use with its Harmon peak factor, every rate cited, and prints a preliminary utility demand summary on a sheet.
+
+Run it: `npm run example -- utility-demand-letter`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/utility-demand-letter.ts`](../../packages/bim-script/examples/utility-demand-letter.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Water and sewer demand for a utility service-availability letter, from a
+ * small multifamily floor: eight dwelling units drawn as spaces (Unit 1BR,
+ * Unit 2BR, Unit 3BR), a pool and a clubhouse. plumbing.serviceDemand reads
+ * the unit mix from the spaces (each row says which spaces it came from) and
+ * each unit's fixture units from the project's typical-unit load templates,
+ * then reports:
+ *
+ * - water: total WSFU, peak gpm on ASHRAE Curve C (apartments), average-day
+ *   gpd, the meter (AWWA C700 maximum flows) and the service line (8 ft/s);
+ * - sewer: average gpd by bedroom and use (12VAC5-610-670 Table 5.1:
+ *   150 gpd per bedroom, 10 gpd per swimmer), the Harmon peak factor and the
+ *   peak flow.
+ *
+ * Every rate is a default with its citation: give `sewerRates`, `meterSchedule`
+ * or `peakFactor` to use the serving utility's own, which govern. The table on
+ * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: a licensed engineer
+ * reviews it before it goes to a utility.
+ *
+ * The templates' fixture units are illustrative: use the firm's adopted
+ * private-use values (the code's table, IPC Table E103.3(2), is not in the
+ * code library).
+ *
+ * npm run example -- utility-demand-letter
+ */
+import { building, defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Plan in feet, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(3000 + x), y: ft(3000 + y) });
+const rect = (x: number, y: number, w: number, h: number) => [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)];
+
+// One typical unit's water fixtures (fixture units each, cold and total), by bathrooms.
+const unitTemplate = (key: string, name: string, baths: number) => ({
+  key,
+  name,
+  items: [
+    { label: "Water closet, tank", count: baths, service: "cold_water" as const, values: { wsfu_cold: 2.2, wsfu_total: 2.2 } },
+    { label: "Lavatory", count: baths, service: "cold_water" as const, values: { wsfu_cold: 0.7, wsfu_total: 1.0 } },
+    { label: "Kitchen sink", service: "cold_water" as const, values: { wsfu_cold: 1.5, wsfu_total: 2.0 } },
+  ],
+});
+
+// Eight units along a corridor: four 1BR, three 2BR, one 3BR.
+const UNITS: ReadonlyArray<readonly [string, string, number]> = [
+  ["101", "Unit 1BR", 25],
+  ["102", "Unit 1BR", 25],
+  ["103", "Unit 1BR", 25],
+  ["104", "Unit 1BR", 25],
+  ["105", "Unit 2BR", 32],
+  ["106", "Unit 2BR", 32],
+  ["107", "Unit 2BR", 32],
+  ["108", "Unit 3BR", 40],
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Utility demand summary for a service-availability letter");
+    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; a licensed engineer reviews it before it is sent." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    building.loadTemplate(ctx, unitTemplate("P801-1BR", "P-801 One bedroom", 1));
+    building.loadTemplate(ctx, unitTemplate("P801-2BR", "P-801 Two bedrooms", 2));
+    building.loadTemplate(ctx, unitTemplate("P801-3BR", "P-801 Three bedrooms", 2));
+
+    const spaceIds: string[] = [];
+    let x = 0;
+    for (const [number, name, width] of UNITS) {
+      spaceIds.push(building.space(ctx, { level, number: "P801-" + number, name, outline: rect(x, 0, width, 30) }));
+      x += width;
+    }
+    spaceIds.push(building.space(ctx, { level, number: "P801-120", name: "Pool", outline: rect(0, 40, 60, 30), occupants: 30 }));
+    spaceIds.push(building.space(ctx, { level, number: "P801-121", name: "Clubhouse", outline: rect(60, 40, 40, 30) }));
+
+    const sheet = documents.sheet(ctx, { number: "P-801", name: "UTILITY DEMAND SUMMARY", discipline: "plumbing" });
+    // No unitMix: the unit mix comes from the spaces. The pool and clubhouse are given, so their spaces aren't counted twice.
+    const demand = plumbing.serviceDemand(ctx, {
+      spaceIds,
+      unitTypes: {
+        "1BR": { templateKey: "P801-1BR" },
+        "2BR": { templateKey: "P801-2BR" },
+        "3BR": { templateKey: "P801-3BR" },
+      },
+      amenities: [
+        { kind: "pool", label: "Pool", persons: 30, fixtures: { HB: 1 } },
+        { kind: "clubhouse", label: "Clubhouse", fixtures: { "WC-FT": 2, LAV: 2, SK1: 1 } },
+      ],
+      table: { sheet, at: { x: units.mm(300), y: units.mm(200) } },
+    });
+
+    ctx.report("Utility demand", {
+      units: demand.dwellingUnits,
+      bedrooms: demand.bedrooms,
+      unitMix: demand.rows.map((r) => `${r.label}: ${r.count} (${r.source})`),
+      totalWsfu: demand.water.totalWsfu,
+      peakGpm: demand.water.peakGpm,
+      averageDayGpd: demand.water.averageDayGpd,
+      meter: demand.water.meter?.size ?? null,
+      service: demand.water.service?.size ?? null,
+      sewerAverageGpd: demand.sewer.averageGpd,
+      sewerPeakFactor: demand.sewer.peakFactor,
+      sewerPeakGpd: demand.sewer.peakGpd,
+    });
+    ctx.report("Notes and citations", { notes: demand.notes, citations: demand.citations, issues: demand.issues.map((i) => `${i.severity}: ${i.message}`) });
+  },
+});
+```
+
 ## Change order priced with each party's own book
 
 Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.
@@ -8342,6 +8494,40 @@ export default defineScript({
 });
 ```
 
+## Column head contact
+
+A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.
+
+Run it: `npm run example -- column-head-contact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/column-head-contact.ts`](../../packages/bim-script/examples/column-head-contact.ts).
+
+```ts
+/** Run locally with `npm run example -- column-head-contact`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "contact-level", name: "Column contact example", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const columnId = building.column(ctx, { level, at: point(0, 0), width: mm(80), depth: mm(120), height: mm(1000) });
+    const targetId = building.roof(ctx, {
+      level, points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed", baseOffset: mm(921), thickness: mm(160), slopeDirectionDeg: 90, slopeRise: 0.79,
+    });
+    const contact = building.columnHeadContact(ctx, { columnId, targetId });
+    ctx.report("Post edges", checks.clashReport(ctx, { ids: [contact], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Compared the whole column head with the sloping roof underside." });
+    }
+    ctx.label("Check both edges of a post under a sloping rafter");
+  },
+});
+```
+
 ## Cover sheet with a logo, a title block picture and solid fills
 
 Makes an ANSI B cover sheet with a custom title block whose top panel carries a made-up studio mark as a picture (PNG kept in the model), places the mark on the sheet by its top-left corner 40 mm wide (height from its shape), draws a solid black band (grey 0) and a mid-grey swatch, and lists the title block fonts the host serves.
@@ -10256,6 +10442,50 @@ export default defineScript({
       dhwUpdates: dhwSized.appliedCount,
     });
     ctx.label(`Domestic water + DHWR loop sized (${dcwSized.appliedCount + dhwSized.appliedCount} updates) on sheet ${sheetNumber}`);
+  },
+});
+```
+
+## Size a grease interceptor from sink bowls
+
+Uses plumbing.grease_interceptor and the live sheet’s numeric bowl parameters on a synthetic three-compartment sink. One drain load names its interceptor before routing. Check the two-minute drain flow in gpm.
+
+Run it: `npm run example -- grease-bowl-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/grease-bowl-sizing.ts`](../../packages/bim-script/examples/grease-bowl-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Synthetic equipment study. One drain load covers all three equal compartments.
+// Check the real bowl dimensions and drain-down time before selecting equipment.
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["part", "part_type"], calc: ["plumbing.grease_interceptor"] },
+  notes: { publicNote: "Check a synthetic three-compartment sink against a 100 gpm interceptor." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const sinkType = parts.part("Study sink", { type: "Three bowls", category: "plumbing_fixture" });
+    sinkType.box({ length: units.in(90), width: units.in(24), height: units.in(16) });
+    sinkType.connector("bottom", { id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", shape: "round", diameter: units.in(2), flowDirection: "out" });
+    // Use the live grease interceptor sheet's input fields. Inches here are numeric
+    // parameters, distinct from the outer geometry and the millimetres stored for lengths.
+    sinkType.param("bowl_length_in", { label: "Bowl length (in)", value: 28 });
+    sinkType.param("bowl_width_in", { label: "Bowl width (in)", value: 20 });
+    sinkType.param("bowl_depth_in", { label: "Bowl depth (in)", value: 14 });
+    sinkType.param("bowl_count", { label: "Bowls", value: 3 });
+    const typeId = ctx.id("study-sink");
+    ctx.edit({ type: "save_part_types", label: "Sink sizing study", types: [{ typeId, definition: sinkType.build() }] });
+    const sink = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(700), y: units.ft(700) }, height: units.in(20), mark: "SK-STUDY" });
+    const gi = equipment.place(ctx, { level, type: "builtin:plumbing-grease-interceptor@1", at: { x: units.ft(712), y: units.ft(700) }, mark: "GI-STUDY" });
+    // Name the interceptor before routing. Its starter body is for coordination only.
+    ctx.edit({ type: "create_load", loads: [{ id: ctx.id("drain"), mark: "SK-STUDY", anchor: { kind: "part", partId: sink.id, connector: "w" }, values: { dfu: 4 }, servedBy: gi.id }] });
+    const result = ctx.calc({ calc: "plumbing.grease_interceptor", plumbingEdition: "2021", inputs: { interceptor_id: gi.id, drain_down_min: 2, rated_gpm: 100 } });
+    if (!result.ok) throw new Error(result.reason);
+    const flow = result.run.values.find(v => v.key === "required_gpm" && v.unit === "gpm")?.value;
+    if (typeof flow !== "number") throw new Error(result.run.issues.map(i => i.message).join(" ") || "No drain flow returned.");
+    ctx.report("Grease interceptor sizing", { sink: sink.id, interceptor: gi.id, flowGpm: flow, issues: result.run.issues });
+    ctx.label(`Three-bowl sink at two minutes needs ${flow} gpm`);
   },
 });
 ```
