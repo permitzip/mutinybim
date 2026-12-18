@@ -882,6 +882,7 @@ describe("createShowcaseDemoModel", () => {
       "G-706",
       "G-707",
       "G-708",
+      "G-709",
       "G-710",
       "G-711",
       "G-721",
@@ -972,7 +973,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-710" || sh.number === "G-711") {
+      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711") {
         expect(scene.textBlocks).toHaveLength(1);
       } else if (sh.number === regionSheet) {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
@@ -1152,6 +1153,13 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("INTEGRATE TRADES ON A SHARED BRANCH BEFORE MAIN");
         expect(plainSvg).toContain("Plumbing (condensate interface)");
         expect(plainSvg).toContain("A merge into Main is refused");
+      }
+      if (sh.number === "G-709") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("A BRANCH AWAITING MERGE APPROVAL IS NEVER LOST");
+        expect(plainSvg).toContain("Review the merge proposal under it.");
+        expect(plainSvg).toContain("Merged or closed, each with its state");
+        expect(plainSvg).toContain("run the branch-proposals example");
       }
       if (sh.number === "G-706") {
         const plainSvg = svg.replace(/\u00a0/g, " ");

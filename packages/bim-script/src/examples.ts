@@ -417,6 +417,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
   },
   {
+    name: "branch-proposals",
+    title: "Which branches wait for merge approval",
+    builds: "Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.",
+    topics: ["branch", "branches", "merge proposal", "awaiting approval", "pending merge", "did it merge", "lost branch", "branch status", "merged branch", "closed branch", "hosted branch"],
+  },
+  {
     name: "branch-merge-into",
     title: "Merge one branch into another",
     builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). Main is never a target: it only changes through proposeMerge.",

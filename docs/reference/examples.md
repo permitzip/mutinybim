@@ -5070,6 +5070,59 @@ export default defineScript({
 });
 ```
 
+## Which branches wait for merge approval
+
+Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.
+
+Run it: `npm run example -- branch-proposals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-proposals.ts`](../../packages/bim-script/examples/branch-proposals.ts).
+
+```ts
+/**
+ * Where is every hosted branch? Open, merge proposed and awaiting approval,
+ * merged, or closed.
+ *
+ * A branch whose merge into Main is proposed stays `state: "open"` until a
+ * person approves the merge: its changes are not on Main yet, and it has
+ * not been lost. `branches.list(ctx)` gives each branch its `proposal`
+ * (`{ id, state }` while the merge waits for approval, `null` when there is
+ * none, absent when this host can't tell: a standalone server knows only the
+ * proposals made through it), so the report below says which branches wait
+ * on a reviewer instead of reading them all as "open".
+ *
+ * It changes nothing, so it also runs on a model server without branches.
+ *
+ * On Showcase (`npm run demo`), sheet G-709 walks through it, and the
+ * Branch menu marks the seeded "Mechanical · West hall · Condensate and
+ * chilled water coordination" branch "Merge proposed, awaiting approval".
+ *
+ * Read-only: npm run example -- branch-proposals
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Report every hosted branch with its state and any merge waiting for approval." },
+  run(ctx) {
+    const all = branches.list(ctx);
+    const current = branches.current(ctx);
+    const ended = (state: string) => state === "merged" || state === "closed";
+    const waits = (b: (typeof all)[number]) => !ended(b.state) && (!!b.proposal || b.state === "merge_proposed");
+    // proposal: { id, state } waiting; null: none; absent (undefined): this host can't tell for that branch.
+    const approval = (b: (typeof all)[number]) => (waits(b) ? "awaiting approval" : b.proposal === undefined && !ended(b.state) ? "not known here" : "none waiting");
+    const row = (b: (typeof all)[number]) => ({ id: b.id, name: b.name, state: b.state, baseRevision: b.baseRevision, merge: approval(b) });
+    ctx.report("Branches", {
+      current: current ? row(current) : "Main",
+      awaitingApproval: all.filter(waits).map((b) => ({ ...row(b), proposal: b.proposal ?? null, note: "Not on Main yet: a person approves the merge." })),
+      open: all.filter((b) => !ended(b.state) && !waits(b)).map(row),
+      merged: all.filter((b) => b.state === "merged").map(row),
+      closed: all.filter((b) => b.state === "closed").map(row),
+      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : `${all.length} branches; none is hidden.`,
+    });
+  },
+});
+```
+
 ## Merge one branch into another
 
 Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). Main is never a target: it only changes through proposeMerge.
@@ -5237,6 +5290,7 @@ export default defineScript({
       proposals: open.flatMap((b) => {
         const p = b.proposal;
         if (!p) return [];
+        if (!p.checks) return [{ id: p.id, branch: b.name, words: "The host confirms a waiting proposal but supplied no checks." }];
         return [{
           id: p.id,
           branch: b.name,
@@ -5251,7 +5305,7 @@ export default defineScript({
           blocking: p.checks.blocking,
         }];
       }),
-      note: open.length === 0 ? 'No open merge proposals here. On a branch, run step "propose" to propose it into Main.' : "Checks inform the review; a merge is never blocked by them.",
+      note: open.length === 0 ? 'This host reports no open proposals. Check the review list in the editor before proposing again.' : "Checks inform the review; a merge is never blocked by them.",
     });
   },
 });
