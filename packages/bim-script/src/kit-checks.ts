@@ -262,6 +262,8 @@ export interface ClashReportSpec extends ClashCheckSpec {
 }
 
 export interface RawClashReportOptions {
+  /** The host supplied only one level or zone, independent of the report filter. */
+  readonly partialModel?: boolean;
   readonly scope?: ClashScope;
   readonly ruleset?: Ruleset;
   readonly types?: readonly ClashType[];
@@ -585,7 +587,7 @@ export function evaluateClashes(
     engine.build(model);
   }
   const raw = engine.check({
-    config,
+    config, partial: !!options.partialModel || (!!slice && !slice.complete),
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(only ? { onlyRules: only } : {}),
@@ -668,11 +670,10 @@ export function evaluateClashReport(
     bySeverity[f.severity] += 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  // The host checks its own model, independently of the script's reads. A
-  // level filter (optionally narrowed to a zone) still limits an "all" report.
+  // The host can have read just a level or zone regardless of the script's reads.
   const warning = slice && !slice.complete
     ? PARTIAL_CLASH_WARNING
-    : scope === "all" && options.level
+    : (scope !== "touched" && options.partialModel) || (scope === "all" && options.level)
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
   const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS

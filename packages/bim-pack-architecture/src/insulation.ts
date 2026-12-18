@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   activeClassRegistry, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
-  isLiveElement, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
+  isLiveElement, normalizeLevelName, resolveLevelRef,
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import { asRoof, roofPlane } from "./kinds";
+import { singlePlaneRoof } from "./single-plane-roof";
 
 type Elements = ModelState["elements"];
 type HoldsAll = (kind: string) => boolean;
@@ -139,22 +139,7 @@ function plate(elements: Elements, el: BimElement): PlanarPlate | null {
     const z1 = level.elevationMm + flatSlabTopOffsetMm(el);
     return Number.isFinite(z1) ? { outline, z0: z1 - el.thickness, z1 } : null;
   }
-  const roof = asRoof(el);
-  if (!roof || !kindRowOf(el.kind)?.solid || !positive(roof.thicknessMm) || roof.form === "gable" || roof.form === "hip") return null;
-  // The tolerant renderer ignores unrecognised fields. A verifier must not flatten them.
-  if ((roof.form === "shed" && !roof.slope?.rise) || (roof.form === "flat" && roof.slope?.rise)
-    || ("form" in el && el.form !== undefined && !roof.form)
-    || ("slope" in el && el.slope !== undefined && !roof.slope)
-    || ("baseOffsetMm" in el && el.baseOffsetMm !== undefined && !Number.isFinite(el.baseOffsetMm))) return null;
-  const level = elements[roof.levelId];
-  const outline = roof.outline.length <= MAX_CORNERS && convexBoundary(roof.outline);
-  if (!usableLevel(level) || !outline) return null;
-  const plane = roofPlane(roof);
-  const tilt = plane ? { at: plane.low, rise: plane.rise } : undefined;
-  const z0 = level.elevationMm + roof.baseOffsetMm;
-  const z1 = z0 + roof.thicknessMm;
-  if (!outline.every(p => Number.isFinite(tiltedZ(z0, tilt, p)) && Number.isFinite(tiltedZ(z1, tilt, p)))) return null;
-  return { outline, z0, z1, tilt };
+  return singlePlaneRoof(elements, el);
 }
 
 function counterpart(elements: Elements, el: BimElement): readonly Convex[] | null {
