@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { drainSystemKinds, resolveConnectors, runOpenEnds, runOuterSize, sizeWidth, type ModelState } from "@permitzip/bim-kernel";
+import { drainSystemKinds, pipeDims, resolveConnectors, runOpenEnds, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
@@ -65,7 +65,11 @@ export function reviewIndirectWaste(model: ModelState, input: unknown, scope?: P
   const u = pipe[end].x - other.x, v = pipe[end].y - other.y, w = pipe[end].z - other.z;
   const len = Math.hypot(u, v, w);
   if (!len) return { refused: "The selected pipe has no length." };
-  const radius = sizeWidth(runOuterSize(pipe.size, undefined)) / 2;
+  // An unlisted product falls back to nominal diameter for drawing, which
+  // cannot establish clearance at the edge of the opening.
+  const dims = pipeDims(pipe.size);
+  if (!dims.listed) return { ...selection, status: "unverified", reason: "Verify the pipe outside diameter against a listed size." };
+  const radius = dims.odMm / 2;
   const extent = (component: number) => radius * Math.sqrt(Math.max(0, 1 - (component / len) ** 2));
   const rim = floor.elevationMm + part.offsetMm + measureIn(opening.rimOffset, "mm");
   const bottom = outlet.at.z - extent(w);
