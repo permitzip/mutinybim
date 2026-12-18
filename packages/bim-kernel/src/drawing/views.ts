@@ -12,7 +12,7 @@ import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewRotationDeg, viewportNorthAr
 import { drawTitleBlock } from "./title-block";
 import { TITLE_BLOCK_MIN_CAP_MM, fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
 import { withSheetFieldValues } from "../project-parameters";
-import { DOCUMENT_ZONE, documentIndex, viewContentItems } from "../commands/views";
+import { DOCUMENT_ZONE, documentIndex, viewContentItems, viewportAnchorSize } from "../commands/views";
 import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaperSize, type Rect } from "../crop";
 import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
@@ -3244,16 +3244,16 @@ export function frameForViewport(model: ModelState, vp: Viewport, view: ViewElem
   const { window } = viewCropAndWindow(model, view);
   const frame: ViewFrame =
     view.viewType === "schedule" || view.props?.diagram
-      ? contentFrame(vp, window, view.viewType === "schedule")
+      ? contentFrame(vp, viewportAnchorSize(vp, view), window, view.viewType === "schedule")
       : turnedFrame(vp.center, window, vp.scale, viewRotationDeg(siteOf(model), view));
   return frameOnPaper(model, vp, frame);
 }
 
 /** A schedule's or live diagram's frame: it grows down and right from where its top-left corner sits. */
-function contentFrame(vp: Viewport, window: Rect, isSchedule: boolean): ViewFrame {
+function contentFrame(vp: Viewport, anchor: Vec2, window: Rect, isSchedule: boolean): ViewFrame {
   // Rows (or equipment) added since it was placed grow it down and right from where its top-left corner sits.
   const size = { x: window.max.x - window.min.x, y: window.max.y - window.min.y };
-  const topLeft = { x: vp.center.x - vp.size.x / 2, y: vp.center.y - vp.size.y / 2 };
+  const topLeft = { x: vp.center.x - anchor.x / 2, y: vp.center.y - anchor.y / 2 };
   const modelCenter = isSchedule ? { x: size.x / 2, y: -size.y / 2 } : { x: (window.min.x + window.max.x) / 2, y: (window.min.y + window.max.y) / 2 };
   return { center: { x: topLeft.x + size.x / 2, y: topLeft.y + size.y / 2 }, size, scale: 1, modelCenter };
 }
@@ -3696,7 +3696,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
           : "NOT TO SCALE (ISOMETRIC)"
         : view.viewType === "profile" && view.props?.profile
           ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, unitSystemOf(model))}`
-          : view.viewType === "detail" && viewport.scale === 1
+          : view.viewType === "detail" && (viewport.scale === 1 || view.props?.diagram)
             ? "SCALE: NONE"
             : `SCALE: ${scaleLabel(viewport.scale, unitSystemOf(model))}`;
     const backRef = referencingSheet(model, view);
@@ -3759,6 +3759,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   if (row) {
     const drawn = drawTitleBlock(model, sheet, row.definition, opts);
     finalPrims.push(...drawn.primitives);
+    images.push(...drawn.images);
     return {
       paper,
       revision: model.revision,
@@ -4065,7 +4066,19 @@ function drawSheetItems(
         const frame = figureFrame(item.points);
         if (!frame || !item.figure) break;
         if (item.figure.kind === "chart") prims.push(...figurePrimitives(model, item.figure, frame.min, frame.max));
-        else images.push({ itemId: item.id, fileId: item.figure.image.fileId, name: item.figure.image.name, mime: item.figure.image.mime, at: frame.min, size: { x: frame.max.x - frame.min.x, y: frame.max.y - frame.min.y } });
+        else {
+          const image = item.figure.image;
+          // A picture kept in the model prints from its own bytes; a workspace picture from the host's file.
+          images.push({
+            itemId: item.id,
+            fileId: image.fileId ?? `inline:${item.id}`,
+            name: image.name,
+            mime: image.mime,
+            ...(image.uri !== undefined && image.fileId === undefined ? { uri: image.uri } : {}),
+            at: frame.min,
+            size: { x: frame.max.x - frame.min.x, y: frame.max.y - frame.min.y },
+          });
+        }
         break;
       }
       case "field_block": {
