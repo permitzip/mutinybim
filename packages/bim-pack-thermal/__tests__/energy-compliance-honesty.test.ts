@@ -365,6 +365,26 @@ describe("IECC 2021 C402 prescriptive limits", () => {
 });
 
 describe("glass walls are fenestration", () => {
+  it.each([
+    { shgc: 0.229, expected: "PASS", needsTolerance: false },
+    { shgc: 0.231, expected: "PASS", needsTolerance: true },
+    { shgc: 0.234, expected: "EXCEEDS", needsTolerance: false },
+  ])("checks SHGC $shgc against 0.23 before rounding the row", ({ shgc, expected, needsTolerance }) => {
+    const glassType = makeType("type-glass", ["wall"], {
+      "material.id": "architecture.curtain_wall_glass",
+      "architecture.thermal_transmittance": 2.27,
+      "architecture.shgc": shgc,
+    });
+    const model = makeRoom({ southType: "type-glass", types: [glassType], site: { climateZone: "1A" } });
+    for (const sourcePrecision of [false, true]) {
+      const report = extractThermalEnvelopeAndAssumptions(model, { codeBasis: "iecc_2021", occupancy: "group_r", sourcePrecision });
+      const row = report.assemblies.find((a) => a.category === "Window / Glazing");
+      expect(row?.compliance).toBe(expected);
+      expect(row?.usedComparisonTolerance ?? false).toBe(needsTolerance);
+      expect(row?.shgc).toBeCloseTo(sourcePrecision ? shgc : 0.23, 6);
+    }
+  });
+
   it("a curtain-wall glass wall compiles a window and counts toward WWR", () => {
     const glassType = makeType("type-glass", ["wall"], {
       "material.id": "architecture.curtain_wall_glass",

@@ -1293,7 +1293,7 @@ export function extractThermalEnvelopeAndAssumptions(
       const rSi = uSi > 0 ? 1 / uSi : 0;
       const uIp = uSi * U_SI_TO_IP;
       const rIp = rSi * R_SI_TO_IP;
-      const shgc = acc.hasShgc ? roundN(acc.weightedShgcArea / denom, 2) : undefined;
+      const shgc = acc.hasShgc ? acc.weightedShgcArea / denom : undefined;
       const visibleTransmittance = acc.hasVt ? roundN(acc.weightedVtArea / denom, 2) : undefined;
       const ashrae = evaluateAshrae901Compliance(acc.category, uIp, shgc, acc.thermalSource, limits, acc.isGlazedDoor);
       const classes = {
@@ -1341,7 +1341,7 @@ export function extractThermalEnvelopeAndAssumptions(
         uValueIp: roundN(uIp, 3),
         rValueSi: roundN(rSi, 2),
         rValueIp: roundN(rIp, 1),
-        ...(shgc !== undefined ? { shgc } : {}),
+        ...(shgc !== undefined ? { shgc: reportValue(shgc, 2) } : {}),
         ...(visibleTransmittance !== undefined ? { visibleTransmittance } : {}),
         thermalSource: acc.thermalSource,
         thermalMassMode: acc.thermalMassMode,
