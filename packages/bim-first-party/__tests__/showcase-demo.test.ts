@@ -39,20 +39,6 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
-  it("checks the full column head at C2B-2 on S-301 and notices a lowered deck", () => {
-    const sheet = buildSheetSceneFor(model, "sheet-s301", { projectName: "Showcase" });
-    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("COLUMN C2B-2");
-    const deck = model.elements["deck-roof-west"];
-    if (deck?.kind !== "slab") throw new Error("Missing roof deck");
-    const engine = new LintEngine(activeLintRules().filter(rule => rule.id === "struct.column_head_contact"));
-    engine.build(model);
-    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
-    engine.build({ ...model, elements: { ...model.elements, [deck.id]: { ...deck, thickness: deck.thickness + 50 } } });
-    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([
-      expect.objectContaining({ elementIds: ["c2b-head", "col-l2-2b", deck.id], message: expect.stringContaining("overlap") }),
-    ]);
-  });
-
   it("keeps both G-905 demonstration moves inside the plotted slab", () => {
     const outline = (frame: number, row: number) => {
       const item = model.elements[`sheet-design-option-brief-outline-${frame}-${row}`];
@@ -1465,6 +1451,20 @@ describe("createShowcaseDemoModel", () => {
         expect(svg.replace(/\u00a0/g, " ")).toContain("NEEDS LICENSED REVIEW");
       }
     }
+  });
+
+  it("checks the full column head at C2B-2 on S-301 and notices a lowered deck", () => {
+    const sheet = buildSheetSceneFor(model, "sheet-s301", { projectName: "Showcase" });
+    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("COLUMN C2B-2");
+    const deck = model.elements["deck-roof-west"];
+    if (deck?.kind !== "slab") throw new Error("Missing roof deck");
+    const engine = new LintEngine(activeLintRules().filter(rule => rule.id === "struct.column_head_contact"));
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
+    engine.build({ ...model, elements: { ...model.elements, [deck.id]: { ...deck, thickness: deck.thickness + 50 } } });
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([
+      expect.objectContaining({ elementIds: ["c2b-head", "col-l2-2b", deck.id], message: expect.stringContaining("overlap") }),
+    ]);
   });
 
   it("exercises the full @permitzip/bim-pack-structural gravity load path, column constraints, tributary zones, and footing lint", () => {
