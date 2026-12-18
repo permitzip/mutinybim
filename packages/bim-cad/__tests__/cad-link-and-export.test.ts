@@ -505,6 +505,17 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + 500);
     }
     offCampus.push(...troughWalls);
+    // A-1096's sunken basin and sump pit sit about 230 m east of the campus, east of the entire DWG too.
+    const basinWalls = Object.values(showcase.elements)
+      .filter((el) => el.kind === "wall" && el.groupId === "group-a1096-basin")
+      .map((el) => el.id);
+    expect(basinWalls).toHaveLength(8);
+    for (const id of basinWalls) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing A-1096 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    }
+    offCampus.push(...basinWalls);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
