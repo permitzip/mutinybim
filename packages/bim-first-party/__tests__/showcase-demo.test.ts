@@ -568,8 +568,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(19);
     expect(count("grid")).toBe(17);
     // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, the wing roof on M-212
-    // and the A-501 material sample pavilion's cool roof.
-    expect(count("architecture.roof")).toBe(6);
+    // and the two pavilions (A-501 cool roof and A-1097 gable roof).
+    expect(count("architecture.roof")).toBe(7);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -852,6 +852,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1090",
       "A-1093",
       "A-1096",
+      "A-1097",
       "A-151",
       "A-201",
       "A-301",
@@ -1037,6 +1038,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === "A-1097") {
+        // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);

@@ -857,6 +857,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["3d view", "iso", "isometric", "pipe iso", "coordination", "fit elements", "zoom to pipes", "linked IFC walls", "crop box", "render view", "linked model", "ifc", "context", "construction documents", "paper mm"],
   },
   {
+    name: "printed-3d-floors",
+    title: "Printed 3D views of floors, roofs and ceilings",
+    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.",
+    topics: ["3d view", "printed 3d view", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
+  },
+  {
     name: "parking-ramp",
     title: "Parking ramp",
     builds: "Draws four 59.5 ft double tees and two spandrels sloping 5% from Level 1 with a 3 in topping that slopes with them, reads the topping's top mid-ramp (533 mm) and the members' sloped lengths, and shows a too-steep floor refused in words.",
