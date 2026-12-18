@@ -235,7 +235,7 @@ describe("documents.formSchedule element / elementId ergonomics (#654)", () => {
         run(ctx) {
           const panel = equipment.place(ctx, {
             level: "L1",
-            type: "builtin:panelboard-125-208-1ph@2",
+            type: "builtin:panelboard-125-208-1ph@3",
             at: { x: units.ft(4), y: units.ft(6) },
             mark: "LP-1",
           });

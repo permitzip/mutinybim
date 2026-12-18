@@ -6,7 +6,7 @@ import { DedicatedSpaceForm } from '../src/editor/electrical/DedicatedSpaceForm'
 import { CodeZonesList } from '../src/editor/spaces/CodeZonesList'
 
 it.each([true, false])('changing heights preserves the stored dedicated-space policy (legacy %s)', (legacy) => {
-  const type = builtinPartType(`builtin:panelboard-125-208-1ph@${legacy ? 1 : 2}`)
+  const type = builtinPartType(`builtin:panelboard-125-208-1ph@${legacy ? 1 : 3}`)
   if (!type) throw new Error('missing panel type')
   const m = new Model()
   m.ok({ type: 'place_part', partId: 'lp', typeId: type.id, partType: type.definition, levelId: 'lvl-1', position: { x: 0, y: 0 }, offsetMm: 5 * FT, mark: 'LP' })
@@ -31,7 +31,7 @@ it.each([true, false])('changing heights preserves the stored dedicated-space po
 })
 
 it('keeps an untouched metric cap exact and clears the inputs on reset to type', () => {
-  const type = builtinPartType('builtin:panelboard-125-208-1ph@2')
+  const type = builtinPartType('builtin:panelboard-125-208-1ph@3')
   if (!type) throw new Error('missing panel type')
   const m = new Model()
   m.ok({ type: 'place_part', partId: 'lp', typeId: type.id, partType: type.definition, levelId: 'lvl-1', position: { x: 0, y: 0 }, offsetMm: 4 * FT })

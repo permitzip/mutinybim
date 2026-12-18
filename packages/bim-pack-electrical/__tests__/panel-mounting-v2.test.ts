@@ -1,13 +1,13 @@
 /**
  * @jest-environment node
  *
- * Built-in panelboards and switchboards, version 2. A coordination run placed
+ * Built-in panelboards and switchboards, versions 1 through 3. A coordination run placed
  * `builtin:panelboard-125-208-1ph@1` at 5'-0" and it stood from 5'-11 13/16" to
  * 8'-5 13/16": version 1 drew the enclosure 300 mm above the part's height.
  * It also had no NEC 110.26(E) dedicated space, so a duct over the panel was
  * never flagged. Version 2 mounts by the bottom of the enclosure and carries
- * the dedicated space; version 1 stays readable, unchanged, for the models
- * that placed it.
+ * the overhead space. Version 3 extends the check to the floor and past
+ * removable tiles. Existing models retain their versioned definitions.
  */
 import { DEDICATED_SPACE_RULE, derivedZonesOfHost, derivedZoneTop, partClearances, localBounds, resolveConnectors, resolveGeometry, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { electricalStarterTypes, supersededElectricalStarterTypes } from "@permitzip/bim-pack-electrical";
@@ -30,15 +30,17 @@ const CABINETS = [
   "builtin:switchboard-800-480",
 ] as const;
 
-describe("version 2 wall cabinets", () => {
-  it.each(CABINETS)("%s@2 is offered and @1 is kept but not offered", (base) => {
-    expect(current.map((t) => t.id)).toContain(`${base}@2`);
+describe("versioned wall cabinets", () => {
+  it.each(CABINETS)("%s@3 is offered and @1 and @2 stay readable", (base) => {
+    expect(current.map((t) => t.id)).toContain(`${base}@3`);
+    expect(current.map((t) => t.id)).not.toContain(`${base}@2`);
+    expect(earlier.map((t) => t.id)).toContain(`${base}@2`);
     expect(current.map((t) => t.id)).not.toContain(`${base}@1`);
     expect(earlier.map((t) => t.id)).toContain(`${base}@1`);
   });
 
-  it.each(CABINETS)("%s@2: the enclosure runs from the insertion height up by the type's height", (base) => {
-    const def = find(current, `${base}@2`);
+  it.each(CABINETS)("%s@3: the enclosure runs from the insertion height up by the type's height", (base) => {
+    const def = find(current, `${base}@3`);
     const box = localBounds(resolveGeometry(def));
     expect(box.min[2]).toBeCloseTo(0, 6);
     expect(box.max[2]).toBeCloseTo(Number(def.typeValues.height), 6);
@@ -53,23 +55,26 @@ describe("version 2 wall cabinets", () => {
     expect(def.clearances?.map((z) => z.purpose)).toEqual(["working_space"]);
   });
 
-  it.each(CABINETS)("%s@2 keeps the version 1 working space and adds the NEC 110.26(E)(1)(a) dedicated space from the floor", (base) => {
+  it.each(CABINETS)("%s@2 keeps its saved policy and @3 changes only the dedicated space and note", (base) => {
     const v1 = find(earlier, `${base}@1`);
-    const v2 = find(current, `${base}@2`);
-    expect(v2.clearances?.[0]).toEqual(v1.clearances?.[0]);
-    expect(v2.clearances?.[1]).toMatchObject({
-      id: "dedicated_space", purpose: "dedicated_space", face: "top", depth: 6 * 12 * IN,
-      excludes: "foreign_systems", fromFloor: true, toStructure: true, endsAtSuspendedCeiling: false, cite: "NEC 110.26(E)(1)(a)",
-    });
-    // Only the heights moved: same plan, same parameters.
+    const v2 = find(earlier, `${base}@2`);
+    const v3 = find(current, `${base}@3`);
     expect(v2.symbol).toEqual(v1.symbol);
     expect(v2.typeValues).toEqual(v1.typeValues);
-    expect(v2.description).toMatch(/bottom of the enclosure/);
+    expect(v2.description).toBe("Mounting height is the bottom of the enclosure above the level; the top is that plus the height. Working space (NEC 110.26(A)) is in front of the door; the dedicated space (110.26(E)(1)(a)) is above the enclosure.");
+    expect(v2.clearances).toEqual([v1.clearances?.[0], {
+      id: "dedicated_space", name: "Dedicated space above", purpose: "dedicated_space", face: "top", depth: 72 * IN,
+      excludes: "foreign_systems", toStructure: true, endsAtSuspendedCeiling: true, cite: "NEC 110.26(E)(1)(a)",
+    }]);
+    expect(v3).toEqual({ ...v2, description: expect.stringMatching(/bottom of the enclosure.*from the floor/), clearances: [v1.clearances?.[0], {
+      id: "dedicated_space", name: "Dedicated space", purpose: "dedicated_space", face: "top", depth: 72 * IN,
+      excludes: "foreign_systems", fromFloor: true, depthFromFace: true, toStructure: true, endsAtSuspendedCeiling: false, cite: "NEC 110.26(E)(1)(a)",
+    }] });
   });
 });
 
 describe("the load center placed at 5'-0\" in a coordination run", () => {
-  const id = "builtin:panelboard-125-208-1ph@2";
+  const id = "builtin:panelboard-125-208-1ph@3";
   const def = find(current, id);
   const DUCT = {
     familyName: "Test duct",
