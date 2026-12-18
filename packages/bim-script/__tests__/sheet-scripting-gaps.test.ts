@@ -149,8 +149,8 @@ describe("documents.editStaticTable", () => {
     expect(await table((ctx, tbl) => void documents.editScheduleCells(ctx, tbl, [{ row: "0", column: "value", value: "z" }]))).toMatch(/is a static table: .*documents\.editStaticTable/);
   });
 
-  it("says the 200 mm column limit and the 120-character name limit in words before the kernel refuses", async () => {
-    expect(await run((ctx) => void documents.staticTable(ctx, { name: "WIDE", columns: [{ key: "a", label: "A", widthMm: 260 }], rows: [] }))).toMatch(/260 mm wide; a column is 8 to 200 mm/);
+  it("says the 200 mm column limit, in the model's units with the widthMm it takes, and the 120-character name limit in words before the kernel refuses", async () => {
+    expect(await run((ctx) => void documents.staticTable(ctx, { name: "WIDE", columns: [{ key: "a", label: "A", widthMm: 260 }], rows: [] }))).toBe('Static table "WIDE" column "a" is 10 1/4" wide (widthMm: 260); a column is 5/16" to 7 7/8" (widthMm 8 to 200). For a wider column, split it in two or use a sheet note (drafting.note).');
     expect(await run((ctx) => void documents.staticTable(ctx, { name: "N".repeat(121), columns, rows: [] }))).toMatch(/121 characters; the most is 120/);
     expect(await run((ctx) => void documents.planView(ctx, { level: "Level 1", name: "P".repeat(130) }))).toMatch(/View name .* 130 characters; the most is 120/);
     expect(KIT_ENTRIES.find((e) => e.name === "documents.staticTable")?.summary).toContain("8 to 200 mm");

@@ -113,6 +113,7 @@ import {
   titleBlockRowSchema,
   unifiedStorybook,
   unitSystemOf,
+  type UnitSystem,
   recordValidityOf,
   viewCamera3d,
   viewCropBox3d,
@@ -1840,11 +1841,14 @@ function nameFits(what: string, value: string, max: number): void {
   if (n > max) throw new ScriptRunError(`${what} "${value.trim().slice(0, 40)}…" is ${n} characters; the most is ${max}. Shorten it.`);
 }
 
-function checkStaticColumns(table: string, columns: StaticTableSpec["columns"]): void {
+/** A column width the kernel would refuse, refused here in the model's paper units, with the `widthMm` it was given and the range it takes. */
+function checkStaticColumns(table: string, columns: StaticTableSpec["columns"], units: UnitSystem): void {
   for (const c of columns) {
     if (c.widthMm === undefined) continue;
     if (!(c.widthMm >= STATIC_TABLE_COLUMN_MIN_MM && c.widthMm <= STATIC_TABLE_COLUMN_MAX_MM)) {
-      throw new ScriptRunError(`Static table "${table}" column "${c.key}" is ${c.widthMm} mm wide; a column is ${STATIC_TABLE_COLUMN_MIN_MM} to ${STATIC_TABLE_COLUMN_MAX_MM} mm. For a wider column, split it in two or use a sheet note (drafting.note).`);
+      const min = paperLengthText(STATIC_TABLE_COLUMN_MIN_MM, units);
+      const max = paperLengthText(STATIC_TABLE_COLUMN_MAX_MM, units);
+      throw new ScriptRunError(`Static table "${table}" column "${c.key}" is ${paperLengthText(c.widthMm, units)} wide (widthMm: ${c.widthMm}); a column is ${min} to ${max} (widthMm ${STATIC_TABLE_COLUMN_MIN_MM} to ${STATIC_TABLE_COLUMN_MAX_MM}). For a wider column, split it in two or use a sheet note (drafting.note).`);
     }
   }
 }
@@ -4920,7 +4924,7 @@ export const documents = {
   /** Creates a static custom-rows schedule view (`source: { kind: "static" }`) that places on sheets, renders identically in SVG and PDF, and supports filtering/sorting/totals like any live schedule. */
   staticTable(ctx: ScriptContext, spec: StaticTableSpec): string {
     nameFits("Static table name", spec.name, VIEW_NAME_MAX_CHARS);
-    checkStaticColumns(spec.name, spec.columns);
+    checkStaticColumns(spec.name, spec.columns, onWorking(ctx, "documents.staticTable", (model) => unitSystemOf(model)));
     const viewId = spec.id ?? ctx.id("static-table");
     const columns = spec.columns.map((c) => ({
       id: c.key,
