@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { convert } from "@permitzip/bim-units";
-import { isCoreElement } from "../elements/feature";
 import { assemblyThermalSummary, MATERIAL_LAYER_SET_KEY, type AssemblyThermalSummary } from "../elements/material-layers";
 import { elementTypeValue } from "../elements/types";
 import { hostLineOf, OPENING_SILL_KEY } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
+import { MATERIAL_ID_KEY } from "../materials/contract";
+import { layerSetIn, materialLayerSetCatalogue, materialIn } from "../materials/registry";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import type { Vec3 } from "../parts";
@@ -226,8 +227,17 @@ export interface AnalyticalSurface {
   readonly assemblyThermal?: AssemblyThermalSummary;
   readonly uValue?: ParsedThermalValue;
   readonly rValue?: ParsedThermalValue;
+  /**
+   * Set on a wall surface that is glass, not an opaque wall: a curtain-wall
+   * function, a glazing material or layer set, or an SHGC authored on the
+   * wall. Its net area is vertical fenestration (counted in `windowAreaM2`).
+   */
+  readonly glazedWall?: GlazedWallReason;
   readonly subSurfaces: readonly AnalyticalSubSurface[];
 }
+
+/** Why a wall counts as fenestration rather than opaque wall. */
+export type GlazedWallReason = "curtain_function" | "glazing_material" | "glazing_layer_set" | "authored_shgc";
 
 export type AnalyticalSpaceSurface = AnalyticalSurface;
 
@@ -280,7 +290,12 @@ export interface ModelAnalyticalBoundaries {
 export interface AnalyticalBoundaryOptions {
   /** Optional linked surface sources forwarded to `surfacesAt`. */
   readonly linked?: readonly LinkedSurfaceSource[];
-  /** Optional material layer set catalogue used to enrich surfaces with `assemblyThermalSummary`. */
+  /**
+   * Material layer set catalogue used to enrich surfaces with
+   * `assemblyThermalSummary`. Default: every set the active add-ons register
+   * (`materialLayerSetCatalogue()`), so a wall's `material.layer_set` is read
+   * without the caller having to pass anything.
+   */
   readonly materialLayerSets?: ReadonlyMap<string, MaterialLayerSet>;
 }
 
@@ -909,10 +924,50 @@ function readFirstValue(elements: Elements, el: BimElement, keys: readonly strin
   return undefined;
 }
 
+/** Prefer the supplied catalogue, otherwise resolve active and project materials together. */
+function layerSetFor(elements: Elements, id: string | undefined, opts?: AnalyticalBoundaryOptions): MaterialLayerSet | undefined {
+  return id ? layerSetIn(elements, id, undefined, opts?.materialLayerSets) ?? undefined : undefined;
+}
+
 function materialLayerSetIdOf(elements: Elements, el: BimElement | undefined): string | undefined {
-  if (!el || !isCoreElement(el)) return undefined;
-  const v = elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
+  if (!el) return undefined;
+  // Add-on elements (a roof from an add-on) keep `values` too and declare a layer set the same way core walls and slabs do.
+  let v: unknown = elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
+  if (v === undefined && "values" in el) {
+    v = (el.values as Readonly<Record<string, unknown>> | undefined)?.[MATERIAL_LAYER_SET_KEY];
+    const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
+    const typeEl = typeId ? elements[typeId] : undefined;
+    if (v === undefined && typeEl && "values" in typeEl) v = (typeEl.values as Readonly<Record<string, unknown>> | undefined)?.[MATERIAL_LAYER_SET_KEY];
+  }
   return typeof v === "string" && v.trim().length > 0 ? v : undefined;
+}
+
+const GLAZING_CATEGORY = "glazing";
+
+/**
+ * Whether a wall is glass rather than an opaque wall, and why: its function
+ * is a curtain wall, its material (or every layer of its layer set) is a
+ * glazing material, or an SHGC is authored on it. Null for an opaque wall.
+ */
+export function glazedWallReason(
+  elements: Elements,
+  el: BimElement | undefined,
+  catalogue: ReadonlyMap<string, MaterialLayerSet> = materialLayerSetCatalogue(),
+): GlazedWallReason | null {
+  if (!el || el.kind !== "wall") return null;
+  const fn = readFirstValue(elements, el, ["wall_function"], [".wall_function"]);
+  if (typeof fn === "string" && fn.trim().toUpperCase().replace(/[^A-Z]/g, "").startsWith("CURTAIN")) return "curtain_function";
+  const matId = elementTypeValue(elements, el, MATERIAL_ID_KEY);
+  if (typeof matId === "string" && materialIn(elements, matId)?.category === GLAZING_CATEGORY) return "glazing_material";
+  const set = layerSetIn(elements, materialLayerSetIdOf(elements, el), undefined, catalogue);
+  const thick = set?.layers.filter((l) => l.thicknessMm > 0) ?? [];
+  if (thick.length > 0 && thick.every((l) => materialIn(elements, l.materialId)?.category === GLAZING_CATEGORY)) return "glazing_layer_set";
+  const rawShgc = readFirstValue(elements, el, SHGC_KEYS, SHGC_SUFFIXES);
+  if (rawShgc !== undefined) {
+    const parsed = parseThermalTextValue(rawShgc, "shgc").parsedNumericSi;
+    if (parsed !== undefined && parsed > 0 && parsed <= 1) return "authored_shgc";
+  }
+  return null;
 }
 
 function wallNominalHeightMm(el: BimElement): number | null {
@@ -1416,8 +1471,9 @@ function horizontalOverlapAreaM2(outlineA: readonly Vec2[], outlinesB: ReadonlyA
 
 function wallSourceProps(elements: Elements, host: BimElement | undefined, opts?: AnalyticalBoundaryOptions) {
   const layerSetId = materialLayerSetIdOf(elements, host);
-  const layerSet = layerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(layerSetId) : undefined;
-  const assemblyThermal = layerSet ? assemblyThermalSummary(layerSet) : undefined;
+  const layerSet = layerSetFor(elements, layerSetId, opts);
+  const assemblyThermal = layerSet ? assemblyThermalSummary(layerSet, { elements }) : undefined;
+  const glazedWall = glazedWallReason(elements, host, opts?.materialLayerSets);
   const rawU = host ? readFirstValue(elements, host, U_VALUE_KEYS, U_VALUE_SUFFIXES) : undefined;
   const rawR = host ? readFirstValue(elements, host, R_VALUE_KEYS, R_VALUE_SUFFIXES) : undefined;
   return {
@@ -1426,6 +1482,7 @@ function wallSourceProps(elements: Elements, host: BimElement | undefined, opts?
     ...(assemblyThermal ? { assemblyThermal } : {}),
     ...(rawU !== undefined ? { uValue: parseThermalTextValue(rawU, "u_value") } : {}),
     ...(rawR !== undefined ? { rValue: parseThermalTextValue(rawR, "r_value") } : {}),
+    ...(glazedWall ? { glazedWall } : {}),
   };
 }
 
@@ -1795,8 +1852,8 @@ function extractOutlineSurfaces(
   const floorSourceId = !spaceIsVoid && atProbe.ok && atProbe.floor ? originElementId(atProbe.floor.source) : undefined;
   const floorSourceEl = floorSourceId ? elements[floorSourceId] : undefined;
   const floorLayerSetId = materialLayerSetIdOf(elements, floorSourceEl);
-  const floorLayerSet = floorLayerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(floorLayerSetId) : undefined;
-  const floorThermal = floorLayerSet ? assemblyThermalSummary(floorLayerSet) : undefined;
+  const floorLayerSet = layerSetFor(elements, floorLayerSetId, opts);
+  const floorThermal = floorLayerSet ? assemblyThermalSummary(floorLayerSet, { elements }) : undefined;
   const floorRawU = floorSourceEl ? readFirstValue(elements, floorSourceEl, U_VALUE_KEYS, U_VALUE_SUFFIXES) : undefined;
   const floorRawR = floorSourceEl ? readFirstValue(elements, floorSourceEl, R_VALUE_KEYS, R_VALUE_SUFFIXES) : undefined;
 
@@ -1856,8 +1913,8 @@ function extractOutlineSurfaces(
       : (topSurfaceElId ?? structAboveId);
   const topEl = topElId ? elements[topElId] : undefined;
   const topLayerSetId = materialLayerSetIdOf(elements, topEl);
-  const topLayerSet = topLayerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(topLayerSetId) : undefined;
-  const topThermal = topLayerSet ? assemblyThermalSummary(topLayerSet) : undefined;
+  const topLayerSet = layerSetFor(elements, topLayerSetId, opts);
+  const topThermal = topLayerSet ? assemblyThermalSummary(topLayerSet, { elements }) : undefined;
   const topRawU = topEl ? readFirstValue(elements, topEl, U_VALUE_KEYS, U_VALUE_SUFFIXES) : undefined;
   const topRawR = topEl ? readFirstValue(elements, topEl, R_VALUE_KEYS, R_VALUE_SUFFIXES) : undefined;
 
@@ -2398,6 +2455,8 @@ function extractSpaceBoundariesInternal(
   for (const s of allSurfaces) {
     if (s.category === "exterior_wall") {
       exteriorWallNetAreaM2 += s.netAreaM2;
+      // A glass wall is vertical fenestration over its net area (its own openings count below).
+      if (s.glazedWall) windowAreaM2 += s.netAreaM2;
       for (const sub of s.subSurfaces) {
         const t = sub.openingType.toLowerCase();
         if (t === "window" || t === "glazing" || t === "curtain_wall") {

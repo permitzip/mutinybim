@@ -1,6 +1,6 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { BranchActions } from "./branches";
@@ -100,6 +100,9 @@ export type BuiltCommand =
   /** `code` / `elementIds`: the kernel rule the refusal comes from, when there is one. */
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly elementIds?: readonly string[] };
 
+/** A single-file host can reopen its saved file independently of the editing session. */
+export type SavedFileReader = () => Promise<ModelState>;
+
 // db-shape: MCP tool arguments (which model to open), not a database row
 export type ModelArgs = {
   project_id: string;
@@ -132,7 +135,7 @@ export interface ModelAccess {
     editArgs: unknown,
     build: (model: ModelState, key: string) => BuiltCommand,
     /** Optional follow-up only after the authority confirms the save. */
-    afterSave?: (saved: Extract<AgentEditResult, { status: "saved" }>) => Promise<Record<string, unknown>>,
+    afterSave?: (saved: Extract<AgentEditResult, { status: "saved" }>, readFile?: SavedFileReader) => Promise<Record<string, unknown>>,
   ): Promise<ToolResult>;
 }
 
@@ -147,6 +150,7 @@ export type ScriptRunnerAvailability = { readonly ok: true } | { readonly ok: fa
 
 /** Runs scripts somewhere other than this process; whatever calls it only orchestrates. */
 export interface ScriptRunnerHost {
+  discover?(request: DiscoveryRequest): Promise<ScriptRunResult>;
   run(request: ScriptRunRequest, scope: ScriptRunScope): Promise<ScriptRunResult>;
   availability(): Promise<ScriptRunnerAvailability>;
 }
@@ -277,6 +281,8 @@ export interface ScriptToolHost {
   readonly branches?: BranchActions;
   /** A read-only host can still list and select branches but must not send lifecycle writes through a read session. */
   readonly branchWriteRefusal?: string;
+  /** A host whose review queue requires a person can direct them there before preview or approval. */
+  readonly branchProposalRefusal?: (branchName: string, parentName: string | undefined) => string;
   /**
    * Optional host-side provider of linked IFC/architectural surface sources for
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,

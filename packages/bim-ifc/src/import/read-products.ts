@@ -1,7 +1,7 @@
 import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { parameterUnit, fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
-import { boxClass, generalEntitiesOf, isPhysicalEntity } from "../mapping";
+import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
@@ -12,7 +12,7 @@ import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../u
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
-import { boxEvidence } from "./box-evidence";
+import { boxEvidence, pieceEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 
 /**
@@ -369,7 +369,8 @@ function partClassOf(e: ReadEntity, entity: string, type: ReadEntity | undefined
   if (e.args.slice(8, index).some((v) => v.kind !== "null")) return;
   const legacy = schema.startsWith("IFC2X3");
   if (type && (!isIfcGuid(globalIdOf(type)) || !str(type.args[2])?.trim() || (legacy && entity === "IfcBuildingElementPart"))) return;
-  const omitted = legacy && entity !== "IfcCovering";
+  // In IFC2X3 most of these classes had no PredefinedType of their own; a covering and a railing did.
+  const omitted = legacy && entity !== "IfcCovering" && entity !== "IfcRailing";
   if (e.args.length !== index + (omitted ? 0 : 1)) return;
   const slot = e.args[index];
   if (!omitted && slot?.kind !== "null" && slot?.kind !== "enum") return;
@@ -472,6 +473,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   });
   const storeyIds = new Set(all("IFCBUILDINGSTOREY").map((s) => s.id));
   const parent = new Map<number, number>();
+  // A tolerant parent is useful for placing records. An explanation of membership
+  // needs a unique chain, independent of the order of aggregation rows in STEP.
+  const uncertainParent = new Set<number>();
   // The parts of a roof or a stair, by id: its rule reads one with no shape of its own from them.
   const madeParts = new Map<number, Set<string>>();
   const incompleteWholes = new Set<number>();
@@ -479,7 +483,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const whole = refs(r.args[4])[0] ?? -1;
     const related = r.args[5];
     const ids = refs(related);
-    for (const child of ids) parent.set(child, whole);
+    for (const child of ids) {
+      if (r.args[4]?.kind !== "ref" || related?.kind !== "list" || (parent.has(child) && parent.get(child) !== whole)) {
+        uncertainParent.add(child);
+      }
+      parent.set(child, whole);
+    }
     const made = file.entities.get(whole)?.type;
     if (made !== "IFCROOF" && made !== "IFCSTAIR") continue;
     // A partial list can turn the remaining half of a gable into a complete shed, or of a stair into a shorter one.
@@ -492,6 +501,46 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       else if (made === "IFCROOF" || isFlightOrLanding(file.entities.get(id))) parts.add(part);
     }
   }
+  // A shapeless curtain wall is absent from the products passed to the kernel.
+  // Resolve its identity before that filtering, including collisions with other products.
+  const curtainWalls = new Map<string, number>();
+  for (const wall of all("IFCCURTAINWALL")) {
+    const id = globalIdOf(wall);
+    if (isIfcGuid(id)) curtainWalls.set(id, wall.id);
+  }
+  if (curtainWalls.size) {
+    // GlobalIds also identify groups and spatial containers. Check the first
+    // attribute directly to avoid allocating a second list of rooted entities.
+    for (const row of file.entities.values()) {
+      const id = globalIdOf(row);
+      if (id && curtainWalls.has(id) && curtainWalls.get(id) !== row.id) curtainWalls.delete(id);
+    }
+  }
+  // Share work across deep assemblies. null means no curtain wall, false an
+  // uncertain path (also the provisional value for detecting a cycle).
+  const curtainByAncestor = new Map<number, string | null | false>();
+  const curtainWallOf = (id: number): string | null => {
+    if (!curtainWalls.size || uncertainParent.has(id) || !parent.has(id)) return null;
+    const path: number[] = [];
+    let at = parent.get(id);
+    while (at !== undefined && !curtainByAncestor.has(at)) {
+      curtainByAncestor.set(at, false);
+      path.push(at);
+      at = parent.get(at);
+    }
+    let owner: string | null | false = at === undefined ? null : curtainByAncestor.get(at)!;
+    while (path.length) {
+      const stepId = path.pop()!;
+      const row = file.entities.get(stepId);
+      if (!row || uncertainParent.has(stepId)) owner = false;
+      else if (row.type === "IFCCURTAINWALL") {
+        const guid = globalIdOf(row);
+        owner = owner === null && guid && curtainWalls.get(guid) === stepId ? guid : false;
+      }
+      curtainByAncestor.set(stepId, owner);
+    }
+    return owner || null;
+  };
   const stairsOfFlights = new Set<number>();
   for (const [child, whole] of parent) if (madeParts.has(whole) && file.entities.get(child)?.type === "IFCSTAIRFLIGHT") stairsOfFlights.add(whole);
   // An element other elements are aggregated into (a curtain wall, a ramp, a roof of slabs) is what they make up.
@@ -1261,6 +1310,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
     const host = filledHost.get(e.id);
     const hostId = host !== undefined ? gid(host) : null;
+    const curtainWallId = curtainWallOf(e.id);
     const filling = fillingOpening?.get(e.id);
     const openingType = filling != null && !ambiguousOpenings?.has(filling) ? file.entities.get(filling)?.type : undefined;
     const verifiedOpeningHostId = (openingType === "IFCOPENINGELEMENT" || openingType === "IFCOPENINGSTANDARDCASE") && isIfcGuid(hostId) ? hostId : undefined;
@@ -1315,7 +1365,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
     const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
-    const partExportClass = evidence && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
+    // A body of several separate solids, each traced on its own, for the classes that come in as their pieces.
+    const pieces = !evidence && physical && !openings && PIECED_ENTITIES.has(entity) && geo.readsLocalPlacement(placementRef)
+      ? pieceEvidence(geo, frame, scale, e.args[6]) : undefined;
+    const partExportClass = (evidence || pieces) && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
     const typeFamily = type?.type.endsWith("TYPE") ? str(type.args[TYPE_OWN_START - 1])?.trim() : null;
     products.push({
       sourceId,
@@ -1334,6 +1387,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       typeName: type ? str(type.args[2]) : null,
       ...(typeFamily ? { typeFamily } : {}),
       hostId,
+      ...(curtainWallId ? { curtainWallId } : {}),
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
       ...(measuredOpeningPlacement ? { measuredOpeningPlacement: true } : {}),
       ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
@@ -1341,7 +1395,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
-      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
+      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(pieces ? { pieces } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
