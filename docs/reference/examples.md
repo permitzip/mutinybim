@@ -293,6 +293,38 @@ export default defineScript({
 });
 ```
 
+## Round duct saddle on a spiral main
+
+Seats a conical tap and a straight collar on a round duct. Inspect the curved rim in 3D.
+
+Run it: `npm run example -- round-duct-saddle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/round-duct-saddle.ts`](../../packages/bim-script/examples/round-duct-saddle.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** View the host edge of two taps on a round duct. No sheet metal allowances. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic round takeoff comparison for checking the saddle profile in 3D." });
+    const { ft, in: inch } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(x + 1320), y: ft(y + 820) });
+    const run = { level, domain: "duct", height: ft(10), system: { id: "saddle-air", kind: "exhaust_air", name: "Round takeoffs" } } as const;
+    const main = routes.along(ctx, { ...run, id: "saddle-main", size: routes.round(inch(12)), points: [at(0, 0), at(20, 0)] });
+    for (const [id, x, family] of [["saddle-flare", 5, "duct.tap.conical"], ["saddle-collar", 15, "duct.tap.straight"]] as const) {
+      routes.branch(ctx, { ...run, id, trunk: main.segment(1), size: routes.round(inch(6)),
+        fittings: { branch_round: { family } }, points: [at(x, 0), at(x, 6)] });
+    }
+    ctx.report("Hosted taps", routes.hostedOn(ctx, main.segment(1)));
+    ctx.label("Compare round takeoff seats on a 12 in main");
+  },
+});
+```
+
 ## Duct top/bottom face taps and SMACNA tees
 
 Routes a rectangular supply trunk with a bottom-face drop branch turning horizontally, SMACNA vaned tee, bullhead tee, curved pants wye, and a branch off a rectangular vertical riser.
@@ -407,6 +439,40 @@ export default defineScript({
       bullheadBranch: bullheadBranch.prefix,
       riserBranch: riserBranch.prefix,
     });
+  },
+});
+```
+
+## Check a duct tap for overhang
+
+Find a conical tap rim wider than its host, change the fitting and check again.
+
+Run it: `npm run example -- duct-tap-fit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-tap-fit.ts`](../../packages/bim-script/examples/duct-tap-fit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check the host end of a takeoff before and after a family change. */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic rim fit check. Confirm the selected fitting and pressure loss separately." });
+    const { ft, in: inch } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(x + 1300), y: ft(y + 800) });
+    const run = { level, domain: "duct", height: ft(10), system: { id: "fit-air", kind: "exhaust_air", name: "Rim check" } } as const;
+    const main = routes.along(ctx, { ...run, id: "fit-main", size: routes.round(inch(8)), points: [at(0, 0), at(20, 0)] });
+    routes.branch(ctx, { ...run, id: "fit-side", trunk: main.segment(1), size: routes.round(inch(7)),
+      fittings: { branch_round: { family: "duct.tap.conical" } }, points: [at(10, 0), at(10, 6)] });
+    const inspect = () => checks.clashReport(ctx, { onlyRules: ["duct-tap-overhang"], scope: "touched", detail: "compact", maxFindings: 5 });
+    // A 9 in rim on an 8 in main projects 1/2 in beyond each side.
+    ctx.report("Conical", inspect());
+    ctx.edit({ type: "swap_fitting", fittingId: "fit-side-f1", family: "duct.tap.straight" });
+    ctx.report("Straight", inspect());
+    ctx.label("Compare conical and straight tap rims on the same 8 in main");
   },
 });
 ```
@@ -10897,9 +10963,9 @@ export default defineScript({
     ctx.label("Riverside Commons presentation flythrough: five realistic shots, captions, title cards and a soundtrack");
 
     // A 120 x 60 ft block: shops and fitness on the ground floor, homes on two floors above.
-    const ground = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(16) });
-    const l3 = building.level(ctx, { name: "Level 3", elevation: ft(27) });
+    const ground = building.level(ctx, { name: "Riverside Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Riverside Level 2", elevation: ft(16) });
+    const l3 = building.level(ctx, { name: "Riverside Level 3", elevation: ft(27) });
     const box = [at(0, 0), at(120, 0), at(120, 60), at(0, 60)];
     building.walls(ctx, { level: ground, points: box, closed: true, thickness: units.in(10), height: ft(16) });
     building.walls(ctx, { level: l2, points: box, closed: true, thickness: units.in(8), height: ft(11) });
@@ -10910,7 +10976,13 @@ export default defineScript({
     building.spaceInWalls(ctx, { level: ground, inside: at(20, 30), number: "101", name: "Dry cleaner" });
     building.spaceInWalls(ctx, { level: ground, inside: at(60, 30), number: "102", name: "Sandwich shop" });
     building.spaceInWalls(ctx, { level: ground, inside: at(100, 30), number: "103", name: "Fitness" });
-    building.room(ctx, { level: ground, number: "104", name: "Pool deck", outline: [at(124, 0), at(170, 0), at(170, 60), at(124, 60)] });
+    const deck = building.room(ctx, { level: ground, number: "104", name: "Pool deck", outline: [at(124, 0), at(170, 0), at(170, 60), at(124, 60)] });
+
+    // An interactive low-body alternative to the fixed shots. Probe heights and step are measured from the floor.
+    const deckWalk = rendering.walkthroughPreset(ctx, {
+      roomId: deck, eyeHeight: units.m(1.2), lookDirectionDeg: 180,
+      walkProfile: { bands: [units.mm(50), units.mm(450), units.mm(740), units.m(1.1)], maxStep: units.mm(13) },
+    });
 
     // Five realistic shots. Each is a saved 3D view on its own, too.
     const aerial = rendering.realisticView(ctx, { name: "Shot 1 — Aerial", eye: xyz(-140, -160, 150), target: xyz(70, 30, 10), fovDeg: 40, lightingPreset: "afternoon" });
@@ -10941,6 +11013,7 @@ export default defineScript({
     const saved = rendering.flythroughs(ctx).find((f) => f.id === flythrough);
     ctx.report("Flythrough", {
       id: flythrough,
+      deckWalk,
       durationSec: saved?.durationSec,
       shots: saved?.shots.map((s) => `${s.label}: ${s.caption}`),
       unitMix: UNIT_MIX,
