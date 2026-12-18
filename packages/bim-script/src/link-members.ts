@@ -36,8 +36,6 @@ export function airLinkMembers(ctx: ScriptContext, sourceId: string, members: re
       const found = sourceTradeOf(elements, source);
       if (!found || found.adapter.trade !== "mechanical") return members;
       const sourceName = source.mark || source.id;
-      const sourceKinds = new Map(partConnectors(elements, source).map((c) => [c.id, c.systemKind]));
-      const offered = new Set(found.adapter.connectors(elements, source).map((id) => sourceKinds.get(id)));
       return members.map((m, idx): LinkMember => {
         const part = elements[m.elementId];
         if (part?.kind !== "part") return m;
@@ -57,8 +55,8 @@ export function airLinkMembers(ctx: ScriptContext, sourceId: string, members: re
           throw new ScriptRunError(`mechanical.linkSystems: ${name} (members[${idx}]) has no air duct connector "${m.connector}"; its air duct connectors are ${air.join(", ")} (all its connectors: ${listed}).`);
         }
         if (m.connector !== undefined || air.length === 1) return m;
-        const served = connectors.filter((c) => air.includes(c.id) && !c.openAsDesigned && offered.has(c.systemKind));
-        if (served.length === 1) return { ...m, connector: served[0]!.id };
+        const connector = found.adapter.inferMemberConnector?.(elements, source, part);
+        if (connector !== undefined && air.includes(connector)) return { ...m, connector };
         throw new ScriptRunError(
           `mechanical.linkSystems: ${name} (members[${idx}]) has ${air.length} air duct connectors (${air.join(", ")}); name the one ${sourceName} serves: { part, connector: "${air[0]}" }.`,
         );

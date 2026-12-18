@@ -280,6 +280,19 @@ describe("mechanical.linkSystems from an air source", () => {
     expect(byMark(m, "WC-1").served).toEqual({ inlet: "erv-link" });
   });
 
+  it("selects the same collar in a direct model command without BIMScript choosing a port", async () => {
+    const { model } = await run((ctx) => {
+      const facade = building.wall(ctx, { level: "L1", from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+      ervAndControl(ctx);
+      equipment.place(ctx, { level: "L1", type: "builtin:wall-cap-6@1", onWall: { wall: facade, along: ft(4), side: -1 }, height: ft(9), mark: "WC-1" });
+    });
+    const sourceId = byMark(model, "ERV-1").id;
+    const elementId = byMark(model, "WC-1").id;
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, { type: "create_service_link", linkId: "direct", adapter: "mechanical", sourceId, members: [{ elementId }] }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(byMark(result.model, "WC-1").served).toEqual({ inlet: "direct" });
+  });
+
   it("refuses a member with no air duct connector, saying which, what it has and the ways out", async () => {
     await expect(
       run((ctx) => {

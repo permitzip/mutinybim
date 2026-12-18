@@ -180,13 +180,13 @@ function sourceContext(reader: TrackedReader, sourceId: string): SourceContext {
 }
 
 /** Resolve each listed member's connector and check it is free (except on `linkId`). */
-function resolveMembers(reader: TrackedReader, adapter: TradeAdapter, members: ReadonlyArray<{ elementId: string; connector?: string }>, linkId: string): MemberCandidate[] {
+function resolveMembers(reader: TrackedReader, { adapter, part: source }: SourceContext, members: ReadonlyArray<{ elementId: string; connector?: string }>, linkId: string): MemberCandidate[] {
   const elements = reader.model.elements;
   const seen = new Set<string>();
   return members.map((m) => {
     const part = requirePart(reader, m.elementId, "A circuit member");
     const options = adapter.connectors(elements, part);
-    const connector = m.connector ?? (options.length === 1 ? options[0] : undefined);
+    const connector = m.connector ?? (options.length > 1 ? adapter.inferMemberConnector?.(elements, source, part) : options[0]);
     if (connector === undefined) {
       refuse("invalid_value", options.length === 0 ? `${nameOf(elements, part)} has no ${adapter.trade} connector to serve (${connectorsText(elements, part)}); give its type one, or leave it off this link` : `${nameOf(elements, part)} has ${options.length} ${adapter.trade} connectors (${options.join(", ")}); say which one`, [part.id]);
     }
@@ -391,7 +391,7 @@ function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly 
   const linkId = asElementId(command.linkId);
   if (reader.find(linkId)) refuse("already_exists", `${command.linkId} already exists; choose a new id`, [linkId]);
   const ctx = sourceContext(reader, command.sourceId);
-  const members = resolveMembers(reader, ctx.adapter, command.members, command.linkId);
+  const members = resolveMembers(reader, ctx, command.members, command.linkId);
   const role = (command.role ?? roleOf(model.elements, ctx.adapter, members, "branch")) as ServiceRole;
   const positions = choosePositions(reader, ctx, command.positions, members, role, command.linkId);
   checkMembers(reader, ctx, positions, members, role);
@@ -577,7 +577,7 @@ function addMembers(model: ModelState, command: Extract<ServiceLinkCommand, { ty
     }
   }
   const ctx = sourceContext(reader, link.source.elementId);
-  const incoming = resolveMembers(reader, ctx.adapter, command.members, link.id).filter((m) => !link.members.some((x) => x.elementId === m.part.id && x.connector === m.connector));
+  const incoming = resolveMembers(reader, ctx, command.members, link.id).filter((m) => !link.members.some((x) => x.elementId === m.part.id && x.connector === m.connector));
   if (incoming.length === 0) refuse("invalid_value", `Everything listed is already on ${serviceLinkName(model.elements, link)}`, [link.id]);
   const existing = link.members.map((m) => ({ part: requirePart(reader, m.elementId, "A circuit member"), connector: m.connector }));
   const role = roleOf(model.elements, ctx.adapter, [...existing, ...incoming], link.role);

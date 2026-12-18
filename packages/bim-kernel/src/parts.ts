@@ -528,6 +528,8 @@ export { paramValueSchema };
 // ------------------------------------------------------------------ checks
 
 export interface PartIssue {
+  /** Clients can offer parameter-specific guidance without parsing the diagnostic text. */
+  readonly code?: "unknown_instance_parameter";
   readonly field: string;
   readonly message: string;
 }
@@ -1127,7 +1129,9 @@ export function instanceValueIssues(def: PartTypeDefinition, values: Readonly<Re
     const p = byName.get(name) ?? (name === CONNECTION_TYPE_PARAM.name && canNameConnectionType(def) ? CONNECTION_TYPE_PARAM : undefined) ?? undeclaredEquipmentParam(def, name);
     if (!p) {
       const isType = def.typeParams.some((t) => t.name === name);
-      issues.push({ field: name, message: isType ? `${name} is a type parameter; change it with Edit type` : `${def.typeName} has no parameter ${name} (${takesText(def)})` });
+      issues.push(isType
+        ? { field: name, message: `${name} is a type parameter; change it with Edit type` }
+        : { field: name, code: "unknown_instance_parameter", message: `${def.typeName} has no parameter ${name} (${takesText(def)})` });
       continue;
     }
     if (p.formula) {

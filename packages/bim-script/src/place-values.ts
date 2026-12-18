@@ -12,7 +12,7 @@ const TERMINAL_PARAMS = new Set(["airflow", "room"]);
  * the name, with the air terminal parameters (`airflow`, `room`) named.
  */
 export function placeValueRefusal(def: PartTypeDefinition, typeId: string, values: Readonly<Record<string, ParamValue>>): string | null {
-  const missing = instanceValueIssues(def, values).find((issue) => issue.message.startsWith(`${def.typeName} has no parameter ${issue.field} (`));
+  const missing = instanceValueIssues(def, values).find((issue) => issue.code === "unknown_instance_parameter");
   if (!missing) return null;
   const name = missing.field;
   const takes = def.instanceParams.filter((p) => !p.formula).map((p) => p.name);
