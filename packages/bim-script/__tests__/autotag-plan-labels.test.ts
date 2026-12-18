@@ -27,6 +27,7 @@ import {
   paperMapping,
   paperTextWidth,
   paperToModel,
+  planAutoTags,
   withUpgradePolicy,
   type Command,
   type ModelState,
@@ -116,6 +117,32 @@ describe("discipline plan labels", () => {
     expect(scene.primitives.some((p) => p.kind === "line" && p.tone === "halftone")).toBe(true);
     // Equipment marks and room names on a discipline plan are not members: the room name still prints.
     expect(printedWords(model, viewNamed(model, "Level 2 - Mechanical")).some((w) => w.text === "ELECTRICAL")).toBe(true);
+  });
+
+  it("keeps a tag off the size of the beam that the limit or deduplication leaves untagged", () => {
+    // At 1:96 the first candidate for the upper beam lies over the lower
+    // beam’s automatic size label. Both pieces carry the same mark.
+    const beam = (id: string, y: number): Command => ({
+      type: "create_element", elementId: id, kind: "beam", levelId: "l", classId: "struct.beam_steel", label: "W16X26",
+      placement: { kind: "line", start: { x: 0, y }, end: { x: 4800, y } }, size: { widthMm: 150, depthMm: 400 },
+      values: { "struct.section": "W16X26", mark: "B1" },
+    });
+    const m = runCmds(empty(), [
+      { type: "create_level", levelId: "l", name: "L", elevationMm: 0 },
+      { type: "create_view", viewId: "v", name: "Framing", viewType: "floor_plan", crop: { min: { x: -1200, y: -1500 }, max: { x: 6900, y: 3400 } }, props: { level: "L", scale: 96, discipline: "structure" } },
+      beam("upper", 750), beam("lower", 0),
+    ]);
+    for (const options of [{ limit: 1 }, { dedupeBy: "mark" }]) {
+      const plan = planAutoTags(m, "v", { idPrefix: "t", categories: ["beam"], ...options });
+      expect(plan.items.map((i) => i.elementId)).toEqual(["upper"]);
+      const tag = plan.items[0]!;
+      const after = runCmds(m, [{ type: "add_drawing_item", itemId: tag.itemId, ownerId: "v", shape: "tag", points: [tag.at], tag: tag.tag }]);
+      const view = viewNamed(after, "Framing");
+      const [box] = annotationBoxes(after, view, documentIndex(after).itemsByOwner.get("v")!, paperMapping(view).toPaper);
+      const sizes = printedWords(after, view).filter((w) => w.text.startsWith("W16×26"));
+      expect(sizes).toHaveLength(1);
+      expect(overlap(box!, sizes[0]!.box)).toBe(false);
+    }
   });
 
   it("a discipline plan shows another discipline's member labels when asked", () => {

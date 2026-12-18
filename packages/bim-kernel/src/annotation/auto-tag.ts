@@ -576,15 +576,6 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
         obstacles.addBox({ itemId: id, min: { x: c.x - half, y: c.y - line.sizeMm - 0.5 }, max: { x: c.x + half, y: c.y + line.sizeMm * 0.5 + 0.5 } });
       }
   }
-  // The words the plan prints on its own: an equipment mark, a working space's or clearance's name, a member's
-  // or a run's size, a grid bubble. Drawn as the plan will print once this run's tags are placed, so an element
-  // tagged here no longer prints its own label (its clearance's name stays). Kept apart from the obstacles above:
-  // the passes below place tags as they always have, then a tag on these words moves off them (`keepOffWords`).
-  const words = new Obstacles();
-  if (isPlan) {
-    const taggedNow = new Set(candidates.map((c) => c.el.id));
-    for (const t of planPrintedText(model, view, taggedNow)) words.addBox(printedTextBox(`the plan's label "${t.text}"`, t));
-  }
   // Top to bottom, then left to right, on paper; ids break ties.
   candidates.sort((a, b) => a.anchor.y - b.anchor.y || a.anchor.x - b.anchor.x || (a.el.id < b.el.id ? -1 : a.el.id > b.el.id ? 1 : 0));
 
@@ -732,6 +723,14 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     },
   }, bySlot, sizeTagged, pieces);
 
+  // Only slots that actually got a tag replace a printed label. A candidate
+  // skipped by the limit, deduplication or failed placement still prints its
+  // own words. Moving a tag below never changes which slots were placed.
+  const words = new Obstacles();
+  if (isPlan && at.size > 0) {
+    const taggedNow = new Set([...at.keys()].map((order) => bySlot.get(order)!.elementId));
+    for (const t of planPrintedText(model, view, taggedNow)) words.addBox(printedTextBox(`the plan's label "${t.text}"`, t));
+  }
   const moved = keepOffWords(slots, at, ours, words, obstacles);
 
   const placed: Array<{ order: number; item: AutoTagPlan["items"][number] }> = [];
