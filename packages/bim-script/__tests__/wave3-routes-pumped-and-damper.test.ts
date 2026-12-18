@@ -16,6 +16,7 @@ import {
   builtinPartType,
   executeCommand,
   isPumpedSegment,
+  resolveConnectors,
   validateModel,
   withUpgradePolicy,
   type ModelState,
@@ -260,6 +261,23 @@ describe("round duct dampers on vertical runs", () => {
       if (type?.kind !== "part_type") throw new Error("Missing damper type");
       expect(type.definition.geometry[0]).toMatchObject({ kind: "cylinder", axis: "z" });
       expect(type.definition.typeValues.damper_kind).toBe("volume");
+    }
+    expect(validateModel(model)).toEqual([]);
+  });
+
+  test("changing a shared length cannot silently move a connected face off its duct", async () => {
+    const { model } = await runAndApply(baseModel(), damperRun());
+    for (const id of ["rise-vd-part", "drop-vd-part", "level-vd-part"]) {
+      const part = model.elements[id];
+      if (part?.kind !== "part") throw new Error("Missing damper");
+      const type = model.elements[part.typeId];
+      if (type?.kind !== "part_type") throw new Error("Missing damper type");
+      const longer = { ...type.definition, typeValues: { ...type.definition.typeValues, length: 300 } };
+      const axis = id === "level-vd-part" ? 0 : 2;
+      expect(resolveConnectors(longer).map((c) => c.position[axis])).toEqual(id === "drop-vd-part" ? [150, -150] : [-150, 150]);
+      const edit = executeCommand(model, { type: "set_parameters", id, scope: "type", values: { length: 300 } });
+      expect(edit).toMatchObject({ ok: false, error: { code: "disconnected" } });
+      expect(type.definition.typeValues.length).toBe(150);
     }
     expect(validateModel(model)).toEqual([]);
   });

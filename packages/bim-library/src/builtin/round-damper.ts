@@ -15,7 +15,10 @@ export const DAMPER_LABELS: Readonly<Record<DamperKind, { readonly family: strin
 export function roundDamperType(kind: DamperKind, diameterMm: number, systemKind: SystemKind, direction: -1 | 0 | 1) {
   const meta = DAMPER_LABELS[kind];
   const L = meta.lengthMm;
-  const halfL = L / 2;
+  // The cylinder, symbol and connector pair share one editable type length.
+  const end = (sign: number) => ({ param: "length", scale: sign * 0.5 });
+  const position = (sign: number): PartTypeDefinition["connectors"][number]["position"] =>
+    direction ? [0, 0, end(direction * sign)] : [end(sign), 0, 0];
   const axis = (value: number): [number, number, number] => direction ? [0, 0, direction * value] : [value, 0, 0];
   const dIn = Math.round((diameterMm / 25.4) * 10) / 10;
   const typeId = `mutiny.damper.${kind}.r${Math.round(diameterMm)}` + (direction ? `.${systemKind}.${direction > 0 ? "up" : "down"}.${diameterMm}` : "");
@@ -32,8 +35,8 @@ export function roundDamperType(kind: DamperKind, diameterMm: number, systemKind
     typeValues: { length: L, diameter: diameterMm, damper_kind: kind },
     instanceParams: [],
     connectors: [
-      { id: "in", label: "Inlet", domain: "duct", systemKind, position: axis(-halfL), direction: axis(-1), shape: "round", diameter: { param: "diameter" }, endType: "mechanical.slip", flowDirection: "in" },
-      { id: "out", label: "Outlet", domain: "duct", systemKind, position: axis(halfL), direction: axis(1), shape: "round", diameter: { param: "diameter" }, endType: "mechanical.slip", flowDirection: "out" },
+      { id: "in", label: "Inlet", domain: "duct", systemKind, position: position(-1), direction: axis(-1), shape: "round", diameter: { param: "diameter" }, endType: "mechanical.slip", flowDirection: "in" },
+      { id: "out", label: "Outlet", domain: "duct", systemKind, position: position(1), direction: axis(1), shape: "round", diameter: { param: "diameter" }, endType: "mechanical.slip", flowDirection: "out" },
     ],
     geometry: [
       { kind: "cylinder", center: [0, 0, 0], radius: { param: "diameter", scale: 0.5 }, height: { param: "length" }, axis: direction ? "z" : "x" },
@@ -43,7 +46,7 @@ export function roundDamperType(kind: DamperKind, diameterMm: number, systemKind
       { kind: "line", from: [{ param: "diameter", scale: -0.5 }, 0], to: [{ param: "diameter", scale: 0.5 }, 0] },
     ] : [
       { kind: "rect", center: [0, 0], size: [{ param: "length" }, { param: "diameter" }] },
-      { kind: "line", from: [-halfL, { param: "diameter", scale: -0.5 }], to: [halfL, { param: "diameter", scale: 0.5 }] },
+      { kind: "line", from: [end(-1), { param: "diameter", scale: -0.5 }], to: [end(1), { param: "diameter", scale: 0.5 }] },
     ],
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "1" },
