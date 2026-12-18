@@ -106,10 +106,35 @@ test("a vertical line through an opening misses, and a shared triangle edge give
   // Four strips around the missing centre. The second probe lies on the first strip's diagonal.
   for (const [x, y, w, h] of [[0, 0, 100, 300], [200, 0, 100, 300], [100, 0, 100, 100], [100, 200, 100, 100]] as const) {
     const xyz = new Float64Array([x,y,50, x+w,y,50, x+w,y+h,50, x,y+h,50]);
-    mesh.add("ceiling", "IFCCOVERING", xyz, [0,1,2, 0,2,3]);
+    mesh.add(42, "ceiling", "IFCCOVERING", xyz, [0,1,2, 0,2,3]);
   }
   expect(mesh.columns.map(c => c.hits)).toEqual([[], [{ globalId: "ceiling", ifcClass: "IFCCOVERING", zMm: [50] }]]);
 });
+
+test("a repeated GlobalId cannot collapse separate occurrences or duplicate one occurrence's face", () => {
+  const mesh = new Elevations([{ xMm: 1, yMm: 1 }]);
+  const triangle = new Float64Array([0, 0, 50, 10, 0, 50, 0, 10, 50]);
+  for (const id of [1, 1, 2]) mesh.add(id, "same", "IFCSLAB", triangle);
+  const hit = { globalId: "same", ifcClass: "IFCSLAB", zMm: [50] };
+  expect(mesh.columns).toEqual([{ partial: false, hits: [hit, hit] }]);
+});
+
+test("a roof without a mesh cannot establish a clear vertical line", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "ifc-no-mesh-"));
+  try {
+    const input = join(folder, "empty.ifc"), output = join(folder, "empty.frag");
+    const source = (await readFile("scripts/bim/studio.ifc", "utf8"))
+      .replace("IFCWALL(", "IFCROOF(").replace(".STANDARD.", ".SHED_ROOF.").replace("#49,#48", "#49,$");
+    await writeFile(input, source);
+    await promisify(execFile)(process.execPath, ["--import", "tsx", "packages/bim-devserver/src/linked-convert.ts", input, output]);
+    const bytes = await readFile(output);
+    const read = fragmentReader({ open: async (key, sizeBytes) => ({
+      info: { key, sizeBytes, modifiedAt: new Date(0).toISOString() }, body: new Response(Uint8Array.from(bytes)).body!,
+    }) });
+    const index = await read("active", bytes.length, fixture("roof").adjustment, [{ xMm: 0, yMm: 0 }]);
+    expect(index.columns).toEqual([{ partial: true, hits: [] }]);
+  } finally { await rm(folder, { recursive: true, force: true }); }
+}, 30000);
 
 test("multiple references stay distinct, incomplete reads stay partial and revoked reads release no samples", async () => {
   const points = [{ xMm: 10, yMm: 20 }];

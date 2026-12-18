@@ -8,9 +8,13 @@ export type Column = { hits: Pick<LinkedPointSample["hits"][number], "globalId" 
  * occurrence separate, including coincident faces from different elements. */
 export class Elevations {
   readonly columns: Column[];
+  // Fragment ids distinguish separate occurrences even in a file that repeats a GlobalId.
+  // Index only accepted hits, and keep the worker-local ids out of the public readback.
+  private readonly byOccurrence: Map<number, Column["hits"][number]>[];
   private remaining = 1_000_000;
 
   constructor(private readonly points: readonly Probe[]) {
+    this.byOccurrence = points.map(() => new Map());
     this.columns = points.map(() => ({ hits: [], partial: false }));
   }
 
@@ -18,7 +22,7 @@ export class Elevations {
     for (const column of this.columns) column.partial = true;
   }
 
-  add(globalId: string, ifcClass: string, xyz: Float64Array, indices?: ArrayLike<number>) {
+  add(localId: number, globalId: string, ifcClass: string, xyz: Float64Array, indices?: ArrayLike<number>) {
     const n = indices?.length ?? xyz.length / 3;
     if (!n || xyz.length % 3 || n % 3 || (this.remaining -= n / 3) < 0) return this.incomplete();
     for (let i = 0; i < n; i += 3) {
@@ -35,10 +39,11 @@ export class Elevations {
         if (!(u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9)) continue;
         const elevation = z + u * (xyz[b + 2]! - z) + v * (xyz[c + 2]! - z);
         const column = this.columns[j]!;
-        let hit = column.hits.find(h => h.globalId === globalId);
+        let hit = this.byOccurrence[j]!.get(localId);
         if (!hit) {
           if (column.hits.length >= 16) { column.partial = true; continue; }
           hit = { globalId, ifcClass, zMm: [] };
+          this.byOccurrence[j]!.set(localId, hit);
           column.hits.push(hit);
         }
         // Both triangles sharing an edge can return the same intersection.
