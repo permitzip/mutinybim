@@ -78,7 +78,7 @@ export type ElementAt = (id: ElementId) => BimElement | null;
 export interface MergeSideNames {
   /** The receiving side ("ours") as people name it, e.g. `"Unified set"`. */
   readonly receiving: string;
-  /** The incoming side ("theirs") as people name it, e.g. `"Plumbing"`. */
+  /** The incoming side ("theirs") as people name it, e.g. `"Option B"`. */
   readonly incoming: string;
 }
 
