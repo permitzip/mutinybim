@@ -70,10 +70,10 @@ export function PartsPanel({ catalog, levels, selectedTypeId, selectedPart, onSe
           </Button>
         </div>
       </div>
-      <div className="h-16 shrink-0" data-testid="placing-part-slot">
+      <div className="@container h-16 shrink-0" data-testid="placing-part-slot">
         {chosen ? (
           <div className="flex h-full min-w-0 items-center gap-2 rounded-md border border-(--mutiny-selection) bg-(--mutiny-accent-subtle) px-2" data-testid="placing-part">
-            <PartPreview definition={chosen.definition} className="h-10 w-14 shrink-0" />
+            <PartPreview definition={chosen.definition} className="hidden h-10 w-14 shrink-0 @[196px]:flex" />
             <div className="min-w-0 text-xs">
               <p className="line-clamp-2 leading-tight font-semibold" title={placementName(chosen.definition)}>{placementName(chosen.definition)}</p>
               <p className="text-muted-foreground">R to rotate · Esc to finish</p>
