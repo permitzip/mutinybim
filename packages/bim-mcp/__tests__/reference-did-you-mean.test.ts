@@ -7,6 +7,7 @@
  * reached route_run's capEnd. Each case fails on the reference before this
  * change; no tool is added.
  */
+import { FEATURED_EXAMPLES } from "../src/scripts/example-index";
 import { assertBudget, indexBudget } from "../scripts/budgets";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -63,26 +64,6 @@ describe("reference-did-you-mean", () => {
     } finally {
       undo();
     }
-  }
-
-  // Scoped reads and runner errors share the index budget with the catalog.
-  // Only accept a partial list if the full list would actually exceed it.
-  async function checkExampleAccess(index: Body): Promise<number> {
-    const names = KIT_EXAMPLES.map(({ name }) => name);
-    const listed = (index.examples as string[]).map(row => row.split(": ", 1)[0]);
-    expect(listed).toEqual(names.slice(0, listed.length));
-    const rest = names.slice(listed.length);
-    if (!rest.length) {
-      expect(index.examples_more).toBeUndefined();
-      return 0;
-    }
-    expect(JSON.stringify({ ...index, examples: names, examples_more: undefined }).length).toBeGreaterThanOrEqual(7_000);
-    expect(index.examples_more).toBe(`${rest.length} more; {example:"<name>"} reads any, and an unknown name lists all`);
-    for (const name of rest) {
-      expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
-    }
-    expect(await reference({ example: "?" })).toMatchObject({ found: false, examples: names });
-    return rest.length;
   }
 
   it("discovers the footing takeoff under documents and lists the structural dependency", async () => {
@@ -172,7 +153,9 @@ describe("reference-did-you-mean", () => {
       expect(guide.rules).toMatchObject({ levels: "ctx.model.levels()", units: expect.stringContaining("ctx.edit:mm") });
       for (const reply of [enabled, unavailable, disabled, standard, await reference({}, false), await reference({}, "off")]) {
         expect(JSON.stringify(reply).length).toBeLessThan(7_000);
-        await checkExampleAccess(reply);
+        const examples = reply.examples as { count: number; featured: string[] };
+        expect(examples.count).toBe(KIT_EXAMPLES.length);
+        expect(examples.featured.map(row => row.split(": ", 1)[0])).toEqual(FEATURED_EXAMPLES);
         const rules = reply.rules as Record<string, string>;
         expect(rules.provenance).toContain("strictProvenance");
         if (rules.topic) expect(rules.topic).toBe(guide.name);
@@ -318,18 +301,44 @@ describe("reference-did-you-mean", () => {
     }
   });
 
-  // An add-on with many reads stands in for a catalog whose example names have outgrown the index.
-  it("counts the examples it can't list once the names alone outgrow the index, and each still reads by name", async () => {
+  it.each(["standard", "programmable"])("lists all names in %s mode with a selected opt-in pack and scripts off", async mode => {
+    const env = jest.replaceProperty(process, "env", { ...process.env, MUTINYBIM_REFERENCE_INDEX: mode });
     const ids = Array.from({ length: 8 }, (_, i) => `crowd.read_${i}`);
     const crowd = definePack({ id: "crowd", name: "Crowded reads", version: "0.1.0", kernel: "^1.14.0" }, [
       contribute(PACK_READ_POINT, ids.map((id) => ({ id, label: `A synthetic read with a long label, ${id}`, run: () => null }))),
     ]);
-    await withHostList([crowd], async () => {
-      const index = await reference({ target_add_ons: ["crowd"] });
-      expect(JSON.stringify(index).length).toBeLessThan(7_000);
-      expect((index.addon_reads as { name: string }[]).map((r) => r.name)).toEqual(ids);
-      expect(await checkExampleAccess(index)).toBeGreaterThan(0);
-    });
+    try {
+      await withHostList([crowd], async () => {
+        const scope = { target_add_ons: ["crowd"] };
+        const index = await reference(scope, "off");
+        assertBudget("Scoped index", indexBudget(index));
+        expect((index.addon_reads as { name: string }[]).map(r => r.name)).toEqual(ids);
+        const names = KIT_EXAMPLES.map(({ name }) => name);
+        const seen: string[] = [];
+        for (;;) {
+          const text = await referenceText({ ...scope, examples: "list", offset: seen.length }, "off");
+          expect(text.length).toBeLessThan(7000);
+          const page = JSON.parse(text);
+          expect(page.count).toBe(names.length);
+          expect(page.examples.length).toBeGreaterThan(0);
+          seen.push(...page.examples);
+          if (page.next_offset === null) break;
+          expect(page.next_offset).toBe(seen.length);
+          expect(seen.length).toBeLessThan(names.length);
+        }
+        expect(seen).toEqual(names);
+        expect((await reference({ examples: "list", target_add_ons: ["unknown"] })).refused).toContain("unknown");
+        const missing = await reference({ example: "?" });
+        expect(missing).toMatchObject({ found: false, examples: names.slice(0, (missing.examples as string[]).length) });
+        if (mode === "standard") {
+          for (const name of seen) {
+            expect(await reference({ example: name })).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
+          }
+        }
+      });
+    } finally {
+      env.restore();
+    }
   });
 
   it.each([
