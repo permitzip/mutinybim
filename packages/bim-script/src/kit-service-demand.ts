@@ -58,6 +58,8 @@ export interface ServiceDemandSpec {
   readonly unitMix?: Readonly<Record<string, number>>;
   /** Read the unit mix and amenity spaces from the model (default: when `unitMix` is absent). */
   readonly fromSpaces?: boolean;
+  /** Restrict the model read to these dwelling and amenity spaces. Missing IDs are refused. */
+  readonly spaceIds?: readonly string[];
   readonly unitTypes?: Readonly<Record<string, ServiceUnitTypeSpec>>;
   readonly amenities?: readonly ServiceAmenitySpec[];
   /** The utility's sewer rates (default: 12VAC5-610-670 Table 5.1). */
@@ -154,6 +156,7 @@ export function serviceDemandInputs(spec: ServiceDemandSpec): Record<string, unk
   const r = spec.sewerRates;
   return {
     ...(spec.unitMix !== undefined ? { unit_mix: { ...spec.unitMix } } : {}),
+    ...(spec.spaceIds !== undefined ? { space_ids: [...spec.spaceIds] } : {}),
     ...(spec.fromSpaces !== undefined ? { read_model_spaces: spec.fromSpaces } : {}),
     ...(spec.unitTypes !== undefined
       ? {

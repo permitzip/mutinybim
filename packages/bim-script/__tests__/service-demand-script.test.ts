@@ -75,10 +75,12 @@ describe("plumbing.serviceDemand in a script", () => {
     if (!sheetId) throw new Error("no sheet");
 
     let report: ServiceDemandReport | null = null;
+    let subset: ServiceDemandReport | null = null;
     const script = defineScript({
       kind: "layout",
       reads: { calc: ["plumbing.service_demand"], kinds: ["sheet"] },
       run(ctx) {
+        subset = plumbing.serviceDemand(ctx, { spaceIds: ["sp-103", "sp-103"] });
         report = plumbing.serviceDemand(ctx, {
           amenities: [{ kind: "pool", persons: 20, fixtures: { HB: 1 } }],
           table: { sheet: sheetId, at: { x: units.mm(200), y: units.mm(150) } },
@@ -87,6 +89,7 @@ describe("plumbing.serviceDemand in a script", () => {
     });
     const out = await runScript(script, { slice: sliceModel(model, { calc: ["plumbing.service_demand"], kinds: ["sheet"] }), values: {}, scriptHash: "sha256:svc-run" });
     if (out.kind !== "edits") throw new Error(`run: ${JSON.stringify(out)}`);
+    expect(subset).toMatchObject({ dwellingUnits: 1, bedrooms: 2, sewer: { averageGpd: 300 }, rows: [{ spaceIds: ["sp-103"] }] });
     const r = report as ServiceDemandReport | null;
     if (!r) throw new Error("no report");
 

@@ -5454,21 +5454,28 @@ export default defineScript({
     ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; a licensed engineer reviews it before it is sent." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
-    building.loadTemplate(ctx, unitTemplate("UNIT-1BR", "1-Bedroom Typical Unit", 1));
-    building.loadTemplate(ctx, unitTemplate("UNIT-2BR", "2-Bedroom Typical Unit", 2));
-    building.loadTemplate(ctx, unitTemplate("UNIT-3BR", "3-Bedroom Typical Unit", 2));
+    building.loadTemplate(ctx, unitTemplate("P801-1BR", "P-801 One bedroom", 1));
+    building.loadTemplate(ctx, unitTemplate("P801-2BR", "P-801 Two bedrooms", 2));
+    building.loadTemplate(ctx, unitTemplate("P801-3BR", "P-801 Three bedrooms", 2));
 
+    const spaceIds: string[] = [];
     let x = 0;
     for (const [number, name, width] of UNITS) {
-      building.space(ctx, { level, number, name, outline: rect(x, 0, width, 30) });
+      spaceIds.push(building.space(ctx, { level, number: "P801-" + number, name, outline: rect(x, 0, width, 30) }));
       x += width;
     }
-    building.space(ctx, { level, number: "120", name: "Pool", outline: rect(0, 40, 60, 30), occupants: 30 });
-    building.space(ctx, { level, number: "121", name: "Clubhouse", outline: rect(60, 40, 40, 30) });
+    spaceIds.push(building.space(ctx, { level, number: "P801-120", name: "Pool", outline: rect(0, 40, 60, 30), occupants: 30 }));
+    spaceIds.push(building.space(ctx, { level, number: "P801-121", name: "Clubhouse", outline: rect(60, 40, 40, 30) }));
 
     const sheet = documents.sheet(ctx, { number: "P-801", name: "UTILITY DEMAND SUMMARY", discipline: "plumbing" });
     // No unitMix: the unit mix comes from the spaces. The pool and clubhouse are given, so their spaces aren't counted twice.
     const demand = plumbing.serviceDemand(ctx, {
+      spaceIds,
+      unitTypes: {
+        "1BR": { templateKey: "P801-1BR" },
+        "2BR": { templateKey: "P801-2BR" },
+        "3BR": { templateKey: "P801-3BR" },
+      },
       amenities: [
         { kind: "pool", label: "Pool", persons: 30, fixtures: { HB: 1 } },
         { kind: "clubhouse", label: "Clubhouse", fixtures: { "WC-FT": 2, LAV: 2, SK1: 1 } },

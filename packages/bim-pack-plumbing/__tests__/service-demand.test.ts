@@ -187,6 +187,12 @@ describe("a jurisdiction overrides the rates", () => {
 });
 
 describe("what it refuses or warns about", () => {
+  it("rejects a missing selected space instead of offering a partial demand", () => {
+    const r = run({ space_ids: ["missing"] });
+    expect(errors(r)).toEqual([expect.stringContaining("Selected space missing")]);
+    expect(r.values).toEqual([]);
+  });
+
   it("a unit type with no fixture units names the template to add", () => {
     const r = run({ unit_mix: { "2BR": 10 } });
     expect(errors(r)).toEqual([expect.stringMatching(/^Unit type 2BR: no water fixture units\. .*load template UNIT-2BR .*IPC Table E103\.3\(2\), is not in the code library/)]);

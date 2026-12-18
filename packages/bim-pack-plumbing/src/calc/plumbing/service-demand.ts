@@ -168,6 +168,7 @@ const meterSchema = z.object({ size: z.string().trim().min(1).max(20), size_in: 
 export const serviceDemandInput = z
   .object({
     unit_mix: z.record(z.string().trim().min(1).max(40), z.number().int().min(0).max(100_000)).optional().describe('Dwelling units by type, e.g. { "1BR": 120, "2BR": 80, "3BR": 16 }. Absent: read from the model\'s spaces.'),
+    space_ids: z.array(z.string().min(1)).min(1).max(100_000).optional().describe("Read only these dwelling and amenity spaces. Duplicate IDs count once."),
     read_model_spaces: z.boolean().optional().describe("Read the unit mix (spaces named Unit 1BR, 2 Bedroom, Studio…) and amenity spaces (pool, clubhouse, fitness, retail) from the model. Default: when unit_mix is absent."),
     unit_types: z.record(z.string().trim().min(1).max(40), unitTypeSchema).optional(),
     amenities: z.array(amenitySchema).max(100).default([]),
@@ -371,7 +372,10 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
   let usedBedroomRate = false;
 
   // Unit mix: given, or read from the model's spaces.
-  const readSpaces = input.read_model_spaces ?? input.unit_mix === undefined;
+  if (input.space_ids && input.read_model_spaces === false) {
+    return { values: [], steps, issues: [{ severity: "error", message: "Cannot select space_ids with read_model_spaces disabled.", cite: [] }], detail: null };
+  }
+  const readSpaces = input.read_model_spaces ?? (input.space_ids !== undefined || input.unit_mix === undefined);
   const mix = new Map<string, { count: number; spaceIds: string[]; source: string }>();
   const modelAmenities: Array<{ kind: ServiceAmenityKind; label: string; areaFt2: number; persons: number | null; spaceIds: string[] }> = [];
   for (const [type, count] of Object.entries(input.unit_mix ?? {})) mix.set(type, { count, spaceIds: [], source: "given" });
@@ -379,7 +383,20 @@ export function runServiceDemand(input: ServiceDemandInput, model: ModelState | 
     if (!model) {
       issues.push({ severity: "error", message: "Reading the unit mix from spaces needs a model; give unit_mix instead.", cite: [] });
     } else {
-      const spaces = [...elementsOfKind(model.elements, "space")].sort((a, b) => a.id.localeCompare(b.id));
+      const spaces: Space[] = [];
+      if (input.space_ids) {
+        for (const id of new Set(input.space_ids)) {
+          const space = model.elements[id];
+          if (space?.kind !== "space") {
+            issues.push({ severity: "error", message: `Selected space ${id} is missing or unreadable. Check the selection before calculating demand.`, cite: [] });
+            return { values: [], steps, issues, detail: null };
+          }
+          spaces.push(space);
+        }
+      } else {
+        for (const space of elementsOfKind(model.elements, "space")) spaces.push(space);
+      }
+      spaces.sort((a, b) => a.id.localeCompare(b.id));
       let unitSpaces = 0;
       for (const s of spaces) {
         const text = spaceText(s);
