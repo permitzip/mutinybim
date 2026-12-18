@@ -474,6 +474,18 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       "m211-ext-wall", // The M-211 opening study sits outside the campus DWG at (460 m, 250 m).
       "a1080-wall-p1-w", "a1080-wall-p1-e", "a1080-wall-p1-s", "a1080-wall-p1-n", "a1080-wall-p2-n", "p109-entry-wall", "p109-interior-wall",
     ];
+    // S-603 sits east of the entire DWG. Both bearing walls must be outside the alignment probe.
+    const troughWalls = ["s603-bw-1", "s603-bw-2"];
+    const campus = showcase.elements["cad-arch-plan-l1"];
+    if (campus?.kind !== "drawing_underlay") throw new Error("Missing campus plan link");
+    const extents = underlayWorldGeometry(showcase.elements, campus)?.bounds3d;
+    if (!extents) throw new Error("Missing campus plan extents");
+    for (const id of troughWalls) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing S-603 bearing wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + 500);
+    }
+    offCampus.push(...troughWalls);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
