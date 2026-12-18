@@ -401,6 +401,9 @@ export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleCo
   const units = unitSystemOf(ctx.model);
   const name = ctx.name(el.id);
   const at = { level: ctx.levelNameOf(el), x_ft: feet(el.position.x), y_ft: feet(el.position.y), z_ft: feet(state.topMm ?? 0) };
+  if (state.status === "unsupported") {
+    return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at, message: clip(`${name}: ${state.label}`), fix: { tool: "bim_set_part_host", hint: `stand ${name} on another slab or roof, or remove_host` } };
+  }
   if (state.status === "missing") {
     return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at, message: clip(`${name} has nothing under it: its host ${hostName(ctx.model, el.host)} is gone`), fix: { tool: "bim_set_part_host", hint: `stand ${name} on another slab or roof, or remove_host` } };
   }

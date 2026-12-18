@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec, tiltedZ } from "./geometry";
+import { supportsPlacement } from "./materials/registry";
 import { viewFloorMm } from "./levels";
 import { footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
 import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
@@ -612,10 +613,11 @@ export const SEATED_TOLERANCE_MM = 13;
 
 /**
  * `missing`: the host is gone (deleted, or not that kind of element).
+ * `unsupported`: the existing host material cannot support placement.
  * `over_opening`: the host slab is there, but the part is over an opening in
  * it with none of the slab under its footprint.
  */
-export type HostStatus = "seated" | "floating" | "buried" | "missing" | "over_opening" | "none";
+export type HostStatus = "seated" | "floating" | "buried" | "missing" | "unsupported" | "over_opening" | "none";
 
 export interface HostState {
   readonly status: HostStatus;
@@ -686,7 +688,7 @@ export function hostTopMm(model: ModelState, host: PartHost, point?: Vec2): numb
     return levelElevation(model, levelId, wall.partition?.level);
   }
   const slab = model.elements[host.elementId];
-  if (slab?.kind !== "slab") return null;
+  if (slab?.kind !== "slab" || !supportsPlacement(model, slab)) return null;
   if (point && inSlabOpening(slab, point)) return null;
   return slabPlaneMm(model, slab, point);
 }
@@ -705,6 +707,7 @@ export interface HostSupport {
   readonly topMm: number | null;
   /** How the part's plan bounds overlap openings in its host slab. */
   readonly opening: FootprintOverOpening | null;
+  readonly unsupported?: true;
 }
 
 /**
@@ -721,6 +724,7 @@ export function hostSupport(model: ModelState, part: PartInstance, host: PartHos
   if (host.kind !== "slab") return { topMm: hostTopMm(model, host, part.position), opening: null };
   const slab = model.elements[host.elementId];
   if (slab?.kind !== "slab") return { topMm: null, opening: null };
+  if (!supportsPlacement(model, slab)) return { topMm: null, opening: null, unsupported: true };
   let opening: FootprintOverOpening | null = null;
   if (slab.placement?.kind === "area" && slab.placement.holes?.length) {
     const type = model.elements[part.typeId];
@@ -763,7 +767,8 @@ export function hostState(model: ModelState, part: PartInstance): HostState {
     if (gap > SEATED_TOLERANCE_MM) return { status: "floating", label: `${len(gap)} off ${name}`, topMm: top, curbMm, gapMm: gap };
     return { status: "seated", label: `Mounted on ${name}`, topMm: top, curbMm, gapMm: gap };
   }
-  const { topMm: top, opening } = hostSupport(model, part);
+  const { topMm: top, opening, unsupported } = hostSupport(model, part);
+  if (unsupported) return { status: "unsupported", label: `The material of ${name} cannot support placement`, topMm: null, curbMm, gapMm: null };
   if (opening === "clear") return { status: "over_opening", label: `Over an opening in ${name}, with none of the slab under it`, topMm: null, curbMm, gapMm: null, opening };
   if (top === null) return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
   const gap = partBaseMm(model, part) - (top + curbMm);
