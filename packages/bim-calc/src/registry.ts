@@ -5,7 +5,7 @@ import { z } from "zod";
 import { PERMITZIP_DESIGN_CRITERIA } from "./packs/design-criteria";
 import { IFGC_EDITIONS, ifgcEdition, isIfgcYear } from "./packs/ifgc/pack";
 import { IPC_EDITIONS, ipcEdition, isIpcYear } from "./packs/ipc/pack";
-import { CODE_ADOPTIONS, ELECTRICAL_ADOPTIONS, ELECTRICAL_ADOPTIONS_SOURCE, adoptionFor, adoptionTableKey, codeBookFor, isNecYear, modelYearFromAdoption, necYearFromAdoption, type CodeDiscipline, type ProjectCodeAdoption, type ProjectElectricalAdoption } from "./packs/jurisdictions";
+import { CODE_ADOPTIONS, ELECTRICAL_ADOPTIONS, ELECTRICAL_ADOPTIONS_SOURCE, adoptionFor, adoptionTableKey, codeBookFor, isNecYear, modelYearFromAdoption, necYearFromAdoption, noTablesForCode, recordedCodeOutsideNec, type CodeDiscipline, type ProjectCodeAdoption, type ProjectElectricalAdoption } from "./packs/jurisdictions";
 import { NEC_EDITIONS, isNecEdition, necEdition, type NecEdition, type NecEditionYear } from "./packs/nec/pack";
 import type { CalcContext, CalcDomain, CalcPlugin, CalcRun, CalcStep, Citation, CodeEdition, DesignCriteria } from "./types";
 
@@ -265,6 +265,9 @@ function resolveNec(request: CodeRequest): CodeResolution {
   }
   if (request.projectAdoption) {
     const a = request.projectAdoption;
+    const projectPlace = a.jurisdiction ?? requestJurisdiction(request);
+    const other = recordedCodeOutsideNec(projectPlace ? { ...a, jurisdiction: projectPlace } : a);
+    if (other) return { ok: false, reason: `${noTablesForCode(other)} Give nec_edition (2020 or 2023) to run it under the NEC, knowing that isn't the recorded code.` };
     const found = necYearFromAdoption(a);
     if (found && "unsupported" in found) return { ok: false, reason: `This project's electrical code is ${a.codeName} ${a.edition} (NEC ${found.unsupported}); the NEC pack covers 2020 and 2023. Give nec_edition to run it under one of those, knowing it isn't the adopted edition.` };
     if (found) {

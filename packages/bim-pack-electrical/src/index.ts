@@ -47,6 +47,7 @@ export * from "./connections/panel";
 export * from "./connections/proposals";
 export * from "./connections/readiness";
 export * from "./connections/rebalance";
+export * from "./connections/recorded-code";
 export * from "./connections/rules";
 export * from "./connections/service-layout";
 export * from "./connections/sources";

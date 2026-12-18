@@ -41,7 +41,7 @@ export function readModelCodeAdoptions(model: Pick<ModelState, "elements">): Mod
     fuel_gas: "IFGC",
   });
   let electrical: ProjectElectricalAdoption | null = byDomain.electrical
-    ? { codeName: byDomain.electrical.codeName, edition: byDomain.electrical.edition, status: byDomain.electrical.status }
+    ? { codeName: byDomain.electrical.codeName, edition: byDomain.electrical.edition, status: byDomain.electrical.status, ...(byDomain.electrical.instrument ? { instrument: byDomain.electrical.instrument } : {}), ...(jurisdiction ? { jurisdiction } : {}) }
     : null;
   const plumbing: ProjectCodeAdoption | null = byDomain.plumbing
     ? { codeName: byDomain.plumbing.codeName, edition: byDomain.plumbing.edition, status: byDomain.plumbing.status }

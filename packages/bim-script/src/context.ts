@@ -835,7 +835,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         a ? { codeName: a.codeName, edition: a.edition, status: a.status } : undefined;
       const plumbingAdopt = toAdoption(adoptions.byDomain.plumbing);
       const fuelGasAdopt = toAdoption(adoptions.byDomain.fuel_gas);
-      const electricalAdopt = toAdoption(adoptions.byDomain.electrical);
+      const electrical = adoptions.byDomain.electrical;
+      const electricalAdopt = electrical
+        ? { ...toAdoption(electrical)!, ...(electrical.instrument ? { instrument: electrical.instrument } : {}), ...(adoptions.jurisdiction ? { jurisdiction: adoptions.jurisdiction } : {}) }
+        : undefined;
       let modelKey: string | undefined;
       if (readsModel) {
         const scope = info.modelKinds ? JSON.stringify([...new Set(info.modelKinds)].sort()) : "*";
