@@ -193,6 +193,7 @@ import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showc
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
 import { showcaseSightlines } from "./showcase-sightlines";
+import { showcasePathOfTravel } from "./showcase-path-of-travel";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
@@ -8350,6 +8351,8 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.
   m = runCmds(m, showcaseSightlines(m));
+  // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
+  m = runCmds(m, showcasePathOfTravel(m));
   // M-301: 201 Conference's winter heating duty and heat pump input, worked last from the finished model.
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).

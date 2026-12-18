@@ -1534,6 +1534,14 @@ export default defineScript({
     topics: ["material flow", "production", "storage", "room", "receiving", "dispatch", "layout"],
   },
   {
+    name: "building.pathOfTravel",
+    summary: "Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination: needs licensed review. Reads the whole model: declare reads: { all: true }. Read-only.",
+    signature: "pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult",
+    example: KIT_EXAMPLE_SOURCES["path-of-travel"] ?? "",
+    searchPhrases: ["route from every seat to the exit", "can everyone get out when the room is full", "egress path past the furniture", "travel distance to the exit door", "is there a 36 inch route to each table", "server path through the dining room", "accessible route width between tables", "narrowest point on the way out"],
+    topics: ["path of travel", "egress", "exit access", "travel distance", "common path", "accessible route", "wheelchair", "aisle", "aisle accessway", "clear width", "circulation", "pedestrian flow", "occupied seating", "restaurant", "dining room", "furniture layout", "door clear width", "pinch point", "exit", "route", "life safety"],
+  },
+  {
     name: "building.curtainWall",
     summary: "A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string",
@@ -5801,6 +5809,20 @@ const authoredRecipes = defineRecipes([
     uses: ["branches.current", "branches.list", "branches.create", "branches.checkout", "branches.rebase", "branches.rebaseFromMain", "branches.mergeInto", "branches.proposeMerge", "branches.close", "branches.ownRevisions", "branches.undo", "branches.discardChanges"],
     topics: ["branch", "branches", "hosted branch", "create branch", "checkout", "switch branch", "rebase", "update from main", "propose merge", "merge", "close branch", "main", "isolation"],
     example: layout(`    const current = branches.current(ctx);\n    const all = branches.list(ctx);\n    ctx.report("Branch state", { current, knownCount: all.length });\n    branches.create(ctx, { name: "Design Option B" });\n    ctx.label("Create Design Option B branch");`, "{}"),
+  },
+  {
+    name: "Path of travel past furniture",
+    task: "path of travel",
+    summary: "Route every seat, room or point on a level to the nearest exit door for a body of a given width, past the walls, furniture and equipment there and past zones kept clear (occupied seats), each route checked exactly; report its length, the narrowest place and what pinches it, and any start with no route.",
+    steps: [
+      "Declare reads: { all: true }: anything standing on the level can narrow a route.",
+      "Run building.pathOfTravel(ctx, { level, from, to, width, doorWidth }) with each start as a plan point or a space, and the exits as door ids or marks.",
+      "Model a full room by passing keepOut zones for occupied seats, queues or parked carts; compare with the empty room.",
+      "Read each route's status, length, narrowest width and between, and draw the routes on a plan with drafting.chain if wanted.",
+    ],
+    uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
+    topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
+    example: KIT_EXAMPLE_SOURCES["path-of-travel"] ?? "",
   },
   {
     name: "Line-of-sight study",
