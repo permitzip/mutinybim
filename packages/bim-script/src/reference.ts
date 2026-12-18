@@ -2145,7 +2145,9 @@ export interface PathOfTravelNarrowest { readonly width: Measure; readonly at: P
 /** reached: fits, checked exactly. no_route: starts inside something (exact). not_found: none found at the grid step (not a proof). not_checked: outside the area searched. */
 export interface PathOfTravelRoute { readonly from: string; readonly status: "reached" | "no_route" | "not_found" | "not_checked"; readonly clear: boolean; readonly message: string;
   readonly to?: string; readonly length?: Measure; readonly withinLimit?: boolean; readonly points?: readonly PlanPoint[]; readonly startMoved?: Measure;
-  readonly minClearance?: Measure; readonly through?: readonly string[]; readonly narrowest?: PathOfTravelNarrowest | null; readonly inside?: string }
+  /** A lower bound of half the route width plus 300 mm when no outline is in range. */
+  readonly minClearance?: Measure; readonly minClearanceIsLowerBound?: boolean;
+  readonly through?: readonly string[]; readonly narrowest?: PathOfTravelNarrowest | null; readonly inside?: string }
 export interface PathOfTravelResult { readonly level: string; readonly band: { readonly bottom: Measure; readonly top: Measure }; readonly width: Measure; readonly doorWidth: Measure;
   readonly grid: Measure; readonly bodies: { readonly read: number; readonly outer: number }; readonly unread: readonly string[]; readonly blockedTargets: readonly string[];
   readonly obstructedDoors: readonly { readonly door: string; readonly by: readonly string[] }[]; readonly routes: readonly PathOfTravelRoute[];

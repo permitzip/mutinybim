@@ -95,8 +95,10 @@ export type PathOfTravel =
     /** How far the route's start is from the origin: above 0 when the body did not fit at the origin itself. */
     readonly startMovedMm: number;
     readonly lengthMm: number;
-    /** Least distance from the route to any outline, exact: at least half the width (half a throat's width inside it). */
+    /** Least distance to an outline, measured out to half the route width plus 300 mm. */
     readonly minClearanceMm: number;
+    /** True when the nearest outline is beyond that range or there are no outlines. */
+    readonly minClearanceIsLowerBound: boolean;
     /** The throats the route passes through, in order. */
     readonly through: readonly string[];
     readonly narrowest: PathOfTravelNarrowest | null;
@@ -316,7 +318,12 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   const snapTo = (p: Vec2, snap: number): number => {
     const c0 = cellAt(p);
     if (c0 < 0) return -1;
-    if (fits(c0) && sees(p, center(c0))) return c0;
+    // The containing cell can be farther away than the permitted snap. In that
+    // case the route must include the exact point, including a door with snap 0.
+    if (fits(c0)) {
+      const q = center(c0);
+      if (Math.hypot(q.x - p.x, q.y - p.y) <= snap ? sees(p, q) : passes(p, q)) return c0;
+    }
     const k = Math.ceil(snap / cell), i0 = c0 % nx, j0 = Math.floor(c0 / nx);
     const near: { c: number; d: number }[] = [];
     for (let dj = -k; dj <= k; dj++) for (let di = -k; di <= k; di++) {
@@ -363,13 +370,16 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
   /** The exact check of one straight piece: the least margin over what each part needs, and where it is least. */
   const check = (a: Vec2, b: Vec2) => {
     let margin = Infinity, d = Infinity, id: string | null = null;
+    let nearest = Infinity;
     const through: string[] = [];
     for (const part of parts(a, b)) {
       const c = clearanceOf(part.a, part.b);
+      // The least distance and the least margin can occur on different sides of a throat.
+      nearest = Math.min(nearest, c.d);
       if (c.d - part.need < margin) { margin = c.d - part.need; d = c.d; id = c.id; }
       if (part.throat && through[through.length - 1] !== part.throat) through.push(part.throat);
     }
-    return { margin, d, id, through };
+    return { margin, d, id, through, nearest };
   };
   const passes = (a: Vec2, b: Vec2) => check(a, b).margin >= -1e-9;
   // A step keeps the clearance when the cell clearances say so (along a step of length L
@@ -443,7 +453,7 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
     const target = input.targets[owner[s]!]!;
     const raw = cells.map(center);
     // Start at the origin and end at the target themselves when the body fits there.
-    if (fits(cellAt(o.at)) && passes(o.at, raw[0]!)) raw.unshift(o.at);
+    if (passes(o.at, raw[0]!)) raw.unshift(o.at);
     if (passes(raw[raw.length - 1]!, target.at)) raw.push(target.at);
     // String-pull: from each kept point, the farthest later point the exact check lets through.
     const route: Vec2[] = [raw[0]!];
@@ -456,19 +466,21 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
     }
     let length = 0, minClear = Infinity;
     const through: string[] = [];
-    for (let k = 0; k + 1 < route.length; k++) {
-      const a = route[k]!, b = route[k + 1]!;
+    // Two relocated endpoints can share a single cell. Check that point too.
+    for (let k = 0; k < Math.max(1, route.length - 1); k++) {
+      const a = route[k]!, b = route[k + 1] ?? a;
       const c = check(a, b);
       if (c.margin < -1e-9) {
         return { origin: o.id, status: "not_checked", reason: "exact_check_refused",
           message: `A grid step passes ${c.d.toFixed(1)} mm from ${c.id ?? "an outline"}, closer than the body allows there.`, at: a };
       }
       for (const t of c.through) if (through[through.length - 1] !== t) through.push(t);
-      minClear = Math.min(minClear, c.d);
+      minClear = Math.min(minClear, c.nearest);
       length += Math.hypot(b.x - a.x, b.y - a.y);
     }
     const startMovedMm = Math.hypot(route[0]!.x - o.at.x, route[0]!.y - o.at.y);
-    return { origin: o.id, status: "reached", target: target.id, route, startMovedMm, lengthMm: length, minClearanceMm: minClear, through, narrowest: readWidths(route) };
+    return { origin: o.id, status: "reached", target: target.id, route, startMovedMm, lengthMm: length,
+      minClearanceMm: Math.min(minClear, far), minClearanceIsLowerBound: minClear > far, through, narrowest: readWidths(route) };
   });
   return { cellMm: cell, cells: N, routes, targetsBlocked };
 }

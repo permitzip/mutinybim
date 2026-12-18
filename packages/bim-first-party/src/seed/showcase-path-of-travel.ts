@@ -31,6 +31,7 @@ const DOOR_WIDTH = 813;
 
 /** The routes, or null when the main building isn't in the model. */
 export function showcasePathsOfTravel(model: ModelState): {
+  readonly unread: readonly string[];
   readonly routes: readonly PathOfTravel[]; readonly area: { min: Vec2; max: Vec2 }; readonly exits: Record<string, string>;
   readonly obstructed: readonly { readonly opening: string; readonly by: readonly string[] }[];
 } | null {
@@ -61,7 +62,7 @@ export function showcasePathsOfTravel(model: ModelState): {
   });
   const inArea = (p: Vec2) => p.x >= area.min.x && p.x <= area.max.x && p.y >= area.min.y && p.y <= area.max.y;
   const obstructed = doorwayObstructions(read, WIDTH / 2).filter((d) => inArea(read.openings.find((o) => o.id === d.opening)!.center));
-  return { routes: res.routes, area, exits: Object.fromEntries(read.openings.map((o) => [o.id, o.mark || o.id])), obstructed };
+  return { unread: read.unread, routes: res.routes, area, exits: Object.fromEntries(read.openings.map((o) => [o.id, o.mark || o.id])), obstructed };
 }
 
 const metres = (mm: number) => `${(mm / 1000).toFixed(1)} m`;
@@ -104,7 +105,8 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
       type: "create_text_note", itemId: "note-a1098-path-of-travel", ownerId: PATH_OF_TRAVEL_SHEET, at: { x: 240, y: 40 }, width: 108, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "PATH OF TRAVEL: LEVEL 1 ROOMS TO D101 AND D105", bold: true }] },
-        { runs: [{ text: "36 in. clear route, 32 in. clear through a doorway, round everything standing 50 mm to 2 m above the floor. Each route starts at its room's most open spot and is checked exactly. Narrowest widths are read outside doorways." }] },
+        { runs: [{ text: "36 in. route, 32 in. through a doorway. Checks cover obstacles read between 50 mm and 2 m above the floor. Widths exclude doorways." }] },
+        ...(study.unread.length ? [{ runs: [{ text: `Incomplete check. Review ${study.unread.slice(0, 3).join(", ")}${study.unread.length > 3 ? " and " + (study.unread.length - 3) + " more" : ""} before relying on these routes.`, bold: true }] }] : []),
         ...lines.map((text) => ({ runs: [{ text }] })),
         ...study.obstructed.map((d) => ({ runs: [{ text: `In doorway ${study.exits[d.opening] ?? d.opening}: ${d.by.map((id) => nameOf(model, id)).join(", ")}.`, bold: true }] })),
         { runs: [{ text: "Layout check only, not a code determination: needs licensed review. Recheck after the layout changes.", italic: true }] },

@@ -1072,6 +1072,7 @@ Search phrases: route from every seat to the exit, can everyone get out when the
  *
  * The plan with the full room's routes goes on sheet A-901.
  *
+ * Start with a blank model. Existing objects on Level 1 can block the test routes.
  * Run it: `npm run example -- path-of-travel`, or paste it to an assistant
  * connected to the MutinyBIM tool server.
  */
@@ -1145,7 +1146,7 @@ export default defineScript({
       return (side === "E" && col < 3) || (side === "W" && col > 0) || (side === "N" && row === 1);
     };
     if (empty.summary.reached !== seats.length || !full.routes.every((r) => (r.status === "reached") !== shutIn(r.from))) {
-      throw new Error(`Unexpected check: empty ${JSON.stringify(empty.summary)}, full ${JSON.stringify(full.summary)}`);
+      throw new Error(`The dining room routes differ from the example. Try a blank model and check the Level 1 obstacles. Empty ${JSON.stringify(empty.summary)}, full ${JSON.stringify(full.summary)}`);
     }
 
     // The full room's routes on a plan: each route a line, each seat without one ringed.

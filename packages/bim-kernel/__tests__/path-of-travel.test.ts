@@ -168,6 +168,35 @@ describe("findPathsOfTravel", () => {
     expect(route.minClearanceMm).toBeGreaterThanOrEqual(407.5);
   });
 
+  it("requires a clear connector when a coarse cell would move an endpoint past its snap radius", () => {
+    // A 790 mm door in a 100 mm wall. Its grid centre (0, -150) has
+    // hypot(395, 100) > 400 mm clearance, but the doorway has just 395 mm.
+    const jamb = (x0: number, x1: number): PlanObstacle => ({
+      id: "wall", grade: "exact",
+      outline: [{ x: x0, y: -50 }, { x: x1, y: -50 }, { x: x1, y: 50 }, { x: x0, y: 50 }],
+    });
+    const door = { id: "D1", at: { x: 0, y: 0 }, snapMm: 0 };
+    const roomPoint = { id: "room", at: { x: 0, y: -1750 } };
+    const spec: PathOfTravelInput = {
+      obstacles: [jamb(-1800, -395), jamb(395, 1800)],
+      area: { min: { x: -1800, y: -1950 }, max: { x: 1800, y: 450 } },
+      cellMm: 400, widthMm: 800, origins: [roomPoint], targets: [door],
+    };
+    const blocked = findPathsOfTravel(spec);
+    expect(blocked.targetsBlocked).toEqual(["D1"]);
+    expect(blocked.routes[0]).toMatchObject({ status: "not_found" });
+    expect(findPathsOfTravel({ ...spec, origins: [door], targets: [roomPoint] }).routes[0])
+      .toMatchObject({ status: "not_found", reason: "no_room_at_origin" });
+    expect(findPathsOfTravel({ ...spec, targets: [{ ...door, snapMm: 149 }] }).targetsBlocked).toEqual(["D1"]);
+    expect(findPathsOfTravel({ ...spec, origins: [{ ...door, snapMm: 150 }], targets: [roomPoint] }).routes[0])
+      .toMatchObject({ status: "reached", startMovedMm: 150 });
+
+    const throat = openingThroat({ id: door.id, mark: "D1", center: door.at, along: { x: 1, y: 0 }, widthMm: 790, depthMm: 100 }, 400, 780);
+    const allowed = findPathsOfTravel({ ...spec, throats: [throat] });
+    expect(allowed.targetsBlocked).toEqual([]);
+    expect(allowed.routes[0]).toMatchObject({ status: "reached", route: [roomPoint.at, door.at], lengthMm: 1750 });
+  });
+
   it("stops at the door's head when the band reaches above it", () => {
     expect(routeFrom(room(), 600, {}, { bottomMm: 50, topMm: 2500 }).route.status).toBe("not_found");
   });
@@ -223,6 +252,24 @@ describe("findPathsOfTravel", () => {
     for (const o of obstacles) expect(pointOutlineDistance(moved.at, o.outline)).toBeGreaterThanOrEqual(moved.clearanceMm - 1e-9);
     expect(moved.clearanceMm).toBeGreaterThan(600);
     expect(moved.clearanceMm).toBeLessThan(open.clearanceMm);
+  });
+
+  it("reports the nearest outline even when the tightest margin is outside the throat", () => {
+    const box = (x: number, y: number) => [{ x, y }, { x: x + 200, y }, { x: x + 200, y: 600 }, { x, y: 600 }];
+    const route = findPathsOfTravel({
+      area: { min: { x: -525, y: -525 }, max: { x: 2525, y: 525 } },
+      origins: [{ id: "start", at: { x: 0, y: 0 } }], targets: [{ id: "end", at: { x: 2000, y: 0 } }],
+      widthMm: 800,
+      obstacles: [
+        { id: "outside", grade: "exact", outline: box(200, 420) },
+        { id: "inside", grade: "exact", outline: box(1700, 350) },
+      ],
+      throats: [{ id: "passage", widthMm: 600, outline: [
+        { x: 1300, y: -500 }, { x: 2300, y: -500 }, { x: 2300, y: 500 }, { x: 1300, y: 500 },
+      ] }],
+    }).routes[0];
+    // 420 - 400 = 20 mm outside, 350 - 300 = 50 mm inside.
+    expect(route).toMatchObject({ status: "reached", lengthMm: 2000, minClearanceMm: 350, minClearanceIsLowerBound: false });
   });
 
   it("is the same answer run twice", () => {

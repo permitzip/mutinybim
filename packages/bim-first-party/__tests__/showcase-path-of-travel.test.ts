@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { segmentOutlineDistance } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { PATH_OF_TRAVEL_PLAN, PATH_OF_TRAVEL_SHEET, showcasePathsOfTravel } from "../src/seed/showcase-path-of-travel";
+import { PATH_OF_TRAVEL_PLAN, PATH_OF_TRAVEL_SHEET, showcasePathOfTravel, showcasePathsOfTravel } from "../src/seed/showcase-path-of-travel";
 import { planObstaclesInBand } from "@permitzip/bim-kernel";
 
 /**
@@ -36,6 +36,13 @@ describe("Showcase A-1098 path of travel", () => {
         expect(d).toBeGreaterThanOrEqual(406.5 - 1e-6);
       }
     }
+  });
+
+  it("identifies unread geometry in the study and on the printed note", () => {
+    expect(study.unread).toContain("gs-existing-grade");
+    const note = showcasePathOfTravel(model).find((c) => c.type === "create_text_note");
+    expect(JSON.stringify(note)).toContain("Incomplete check.");
+    expect(JSON.stringify(note)).toContain("gs-existing-grade");
   });
 
   it("draws the routes on a Level 1 plan placed on A-1098", () => {

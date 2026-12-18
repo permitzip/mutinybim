@@ -104,8 +104,10 @@ export interface PathOfTravelRoute {
   readonly points?: readonly PlanPoint[];
   /** How far the start moved to where the body fits. */
   readonly startMoved?: Measure;
-  /** Least distance from the route to anything, exact. */
+  /** Least distance to an outline, measured out to half the route width plus 300 mm. */
   readonly minClearance?: Measure;
+  /** True when no outline is within that range and minClearance is a lower bound. */
+  readonly minClearanceIsLowerBound?: boolean;
   /** The doors passed through, in order (marks, else ids). */
   readonly through?: readonly string[];
   readonly narrowest?: PathOfTravelNarrowest | null;
@@ -280,7 +282,8 @@ export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOf
         ...(within !== undefined ? { withinLimit: within } : {}),
         points: r.route.map(pt),
         startMoved: len(r.startMovedMm),
-        minClearance: len(r.minClearanceMm),
+        minClearance: measure("length", r.minClearanceMm, "mm"),
+        minClearanceIsLowerBound: r.minClearanceIsLowerBound,
         through: r.through.map((id) => doorName.get(id) ?? id),
         narrowest: r.narrowest ? { width: len(r.narrowest.widthMm), at: pt(r.narrowest.at), between: [label(r.narrowest.between[0]), label(r.narrowest.between[1])] } : null,
       };

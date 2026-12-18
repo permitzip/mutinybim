@@ -107,6 +107,23 @@ describe("building.pathOfTravel", () => {
     expect(measureIn(r.minClearance!, "mm")).toBeGreaterThanOrEqual(380 - 0.1);
   });
 
+  it("reports a finite lower bound for an open route on an empty level", async () => {
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+        ctx.report("open", building.pathOfTravel(ctx, {
+          level, width: mm(800), from: [{ at: at(0, 0) }], to: [{ at: at(2000, 0) }],
+          area: { min: at(-500, -500), max: at(2500, 500) },
+        }));
+      },
+    });
+    const route = report<PathOfTravelResult>(await run(empty(), script), "open").routes[0]!;
+    expect(route).toMatchObject({ status: "reached", clear: true, minClearanceIsLowerBound: true });
+    expect(measureIn(route.minClearance!, "mm")).toBeCloseTo(700, 6);
+    expect(measureIn(route.length!, "mm")).toBeCloseTo(2000, 6);
+  });
+
   it("holds a door target to its doorway: a body wider than the door is refused there unless doorWidth lets it narrow", async () => {
     const script = defineScript({
       kind: "layout", reads: { all: true }, parameters: {},
