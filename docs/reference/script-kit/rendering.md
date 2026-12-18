@@ -292,6 +292,9 @@ export default defineScript({
     const wall = building.assemblyThermal(ctx, wallSet);
     const roofR = building.assemblyThermal(ctx, roofSet);
     const ci = building.assemblyThermal(ctx, [{ materialId: xps, thickness: inch(1.5) }], { includeAirFilms: false });
+    if (ci.rImperial === null) {
+      throw new Error(`Cannot check continuous insulation until conductivity is supplied for ${ci.missingThermalMaterials.join(", ")}.`);
+    }
     const cool = rendering.material(ctx, membrane);
     const checks = {
       wallContinuousInsulation: { rImperial: ci.rImperial, target: TARGETS.wallContinuousInsulationR, meets: ci.rImperial >= TARGETS.wallContinuousInsulationR },
@@ -311,7 +314,8 @@ export default defineScript({
     // 5. What "Save to my library" sends for the stucco: the definition, credit and licence, never this project.
     ctx.report("Library entry", rendering.libraryEntry(ctx, stucco));
 
-    ctx.label(`Project assemblies: stucco ci wall R-${wall.rImperial}, cool roof R-${roofR.rImperial}`);
+    const rating = (r: number | null) => r === null ? "R-value unknown" : `R-${r}`;
+    ctx.label(`Project assemblies: stucco ci wall ${rating(wall.rImperial)}, cool roof ${rating(roofR.rImperial)}`);
     ctx.note({ publicNote: "Saves five project materials and two project assemblies, and draws a sample pavilion that uses them." });
   },
 });
@@ -436,6 +440,9 @@ export default defineScript({
     const wall = building.assemblyThermal(ctx, wallSet);
     const roofR = building.assemblyThermal(ctx, roofSet);
     const ci = building.assemblyThermal(ctx, [{ materialId: xps, thickness: inch(1.5) }], { includeAirFilms: false });
+    if (ci.rImperial === null) {
+      throw new Error(`Cannot check continuous insulation until conductivity is supplied for ${ci.missingThermalMaterials.join(", ")}.`);
+    }
     const cool = rendering.material(ctx, membrane);
     const checks = {
       wallContinuousInsulation: { rImperial: ci.rImperial, target: TARGETS.wallContinuousInsulationR, meets: ci.rImperial >= TARGETS.wallContinuousInsulationR },
@@ -455,7 +462,8 @@ export default defineScript({
     // 5. What "Save to my library" sends for the stucco: the definition, credit and licence, never this project.
     ctx.report("Library entry", rendering.libraryEntry(ctx, stucco));
 
-    ctx.label(`Project assemblies: stucco ci wall R-${wall.rImperial}, cool roof R-${roofR.rImperial}`);
+    const rating = (r: number | null) => r === null ? "R-value unknown" : `R-${r}`;
+    ctx.label(`Project assemblies: stucco ci wall ${rating(wall.rImperial)}, cool roof ${rating(roofR.rImperial)}`);
     ctx.note({ publicNote: "Saves five project materials and two project assemblies, and draws a sample pavilion that uses them." });
   },
 });
@@ -650,13 +658,13 @@ export default defineScript({
 
 ## rendering.walkthroughPreset
 
-Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
+Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.
 
 ```ts
 walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 ```
 
-Topics: rendering, walkthrough, game walk, first-person, camera, interior, realistic
+Topics: rendering, walkthrough, game walk, low body, walk profile, probe bands, step height, walkProfile, maxStep, first-person, camera, interior, realistic
 
 <details><summary>Example script</summary>
 
@@ -667,11 +675,13 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
-    building.room(ctx, { level: lv, number: "101", name: "Reception", outline: [{ x: units.m(0), y: units.m(0) }, { x: units.m(8), y: units.m(0) }, { x: units.m(8), y: units.m(6) }, { x: units.m(0), y: units.m(6) }] });
+    ctx.note({ publicNote: "Preview a low-body approach in an example room." });
+    const lv = building.level(ctx, { name: "Walk preview", elevation: units.m(0) });
+    const roomId = building.room(ctx, { level: lv, number: "101", name: "Reception", outline: [{ x: units.m(0), y: units.m(0) }, { x: units.m(8), y: units.m(0) }, { x: units.m(8), y: units.m(6) }, { x: units.m(0), y: units.m(6) }] });
     const viewId = rendering.walkthroughPreset(ctx, {
-      roomName: "Reception",
-      eyeHeight: units.m(1.68),
+      roomId,
+      eyeHeight: units.m(1.2),
+      walkProfile: { bands: [units.mm(50), units.mm(740)], maxStep: units.mm(13) },
       lookDirectionDeg: 35,
     });
     ctx.report("Walkthrough view", { viewId });
