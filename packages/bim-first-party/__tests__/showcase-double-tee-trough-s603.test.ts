@@ -26,6 +26,10 @@ describe("Showcase S-603: jet fans in double tee troughs", () => {
     }).filter((f) => f.elementIds.some((id) => mark.has(id)));
     expect(found.map((f) => [f.rule, ...f.elementIds.map((id) => mark.get(id) ?? id).sort()])).toEqual(DOUBLE_TEE_TROUGH_CLASHES.map(([a, b]) => ["clash-hard", a, b]));
     expect(found[0]?.severity).toBe("error");
+    // The fan straddles the whole stem. Moving it by the stem width still leaves a clash.
+    expect(found[0]?.message).toContain("intersects the section");
+    expect(found[0]?.fix?.hint).toContain("clear of every piece");
+    expect(found[0]?.fix?.hint).not.toMatch(/by at least|[0-9]/);
   });
 
   it("draws the tees by their catalogue section", () => {

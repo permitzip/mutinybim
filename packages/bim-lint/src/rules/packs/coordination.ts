@@ -331,6 +331,13 @@ function moveTool(el: BimElement): string {
   return "bim_move_elements";
 }
 
+/** A single piece's projected overlap cannot tell us how far to move past a whole section. */
+function compoundSectionHint(p: PairResult): string | null {
+  return p.other.kind === "structure" && p.other.pieces().length > 1
+    ? "check the full section, move or reroute clear of every piece, then run the clash check again"
+    : null;
+}
+
 function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
   const tol = ctx.config.tolerance_in * MM_PER_IN;
   const mySystem = systemOf(el);
@@ -367,6 +374,11 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
         ? `enlarge ${opening} to at least ${len(missed.needs.width)} x ${len(missed.needs.height)}, centred on ${a}`
         : `re-centre ${opening} on ${a} (${offBy} off), or move ${a} into it`;
       emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
+      continue;
+    }
+    const sectionHint = compoundSectionHint(p);
+    if (sectionHint) {
+      emitPair(ctx, rule, "error", el, p, `${a} intersects the section of ${b}`, sectionHint, moveTool(el));
       continue;
     }
     const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
@@ -579,6 +591,12 @@ export const coordinationRules: readonly RuleDef[] = [
         const a = ctx.name(el.id);
         const b = otherName(ctx, p.other);
         const clearance = lengthText(p.clearanceMm, units);
+        const sectionHint = compoundSectionHint(p);
+        if (sectionHint) {
+          const relation = p.measure.kind === "gap" ? `is ${fineLengthText(p.measure.gapMm, units)} from` : p.measure.depthMm > SERVICE_OVERLAP_EPS_MM ? "overlaps" : "touches";
+          emitPair(ctx, "clash-soft", "warning", el, p, `${a} ${relation} the section of ${b} (clearance ${clearance})`, sectionHint, moveTool(el));
+          continue;
+        }
         if (p.measure.kind === "overlap") {
           if (p.measure.depthMm > SERVICE_OVERLAP_EPS_MM) {
             const depth = fineLengthText(p.measure.depthMm, units);
