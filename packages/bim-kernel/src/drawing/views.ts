@@ -4,6 +4,7 @@ import { activePackSet, withModelStatePacks } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { disciplineCovers, disciplineDef } from "../disciplines/registry";
+import { memberCategoryOf } from "../annotation/members";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
 import { siteImageryCorners, siteOf } from "../site";
 import { OVERHANG_TOLERANCE_MM, frameOverhang, type ViewportOverhang } from "../layout/sheet-layout";
@@ -449,6 +450,24 @@ export function leftOutOfDisciplineView(view: Pick<ViewElement, "props">, el: Bi
   if (!discipline || !own || disciplineCovers(discipline, own)) return false;
   const def = disciplineDef(own);
   return def !== null && def.underlay !== true;
+}
+
+/**
+ * A plan drawn for one discipline prints another discipline's members (beams,
+ * columns, walls, slabs, footings: the members auto-tag tags by mark) as
+ * halftone reference, without their automatic labels: another discipline's
+ * plan over the framing shows the beams, not their sizes. The view asks for them by
+ * listing the member's discipline (or a parent, or `all`) in
+ * `showReferenceDisciplines`, or with a category override that sets the
+ * member's tone (it then prints as the view's own work). Rooms, openings,
+ * equipment and runs keep their labels.
+ */
+export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look: Pick<CategoryLook, "halftone"> = elementLook(model, view, el)): boolean {
+  const discipline = view.props?.discipline;
+  if (!discipline || look.halftone !== null || memberCategoryOf(el) === null) return false;
+  const own = (el.partition ?? DEFAULT_PARTITION).discipline;
+  if (disciplineCovers(discipline, own)) return false;
+  return !(view.props?.showReferenceDisciplines ?? []).some((d) => d === "all" || disciplineCovers(d, own));
 }
 
 /** An element's tone: its category's halftone where the view sets one, otherwise by the view's discipline. */
@@ -1185,6 +1204,7 @@ function drawPlan(
   shownParts: Map<string, PartInstance>,
   takenPartBoxes: PartLabelIndex,
   planJunctions?: Vec2[],
+  assumeTagged?: ReadonlySet<string>,
 ): number {
   const ceiling = view.viewType === "ceiling_plan";
   const tagsShown = generatedTagsShown(view);
@@ -1194,6 +1214,8 @@ function drawPlan(
   const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
   // An element tagged in this view shows its tag, not the plan's own size label as well.
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
+  // Auto-tag asks how the plan prints once these carry tags: their own labels give way.
+  if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
   const pending: PendingLine[] = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const pendingRunLabels: { at: Vec2; text: string; size: number; anchor: "start" | "middle" | "end"; tone: Tone; style?: TextDrawStyle }[] = [];
@@ -1394,7 +1416,7 @@ function drawPlan(
       if (graphics.length === 0) continue;
       if (body) bodies.push(el);
       const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
-      const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id);
+      const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
       drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
@@ -3933,6 +3955,33 @@ export function markupViewportContext(model: ModelState, sheetId: string, item: 
     });
   }
   return hits;
+}
+
+/**
+ * The words a plan prints on its own (equipment marks, clearance and working
+ * space names, member sizes, run sizes, room names, grid bubbles), as drawn,
+ * without the view's placed notes, dimensions and tags. Paper mm in the view's
+ * own unturned frame (model x / scale, -y / scale), the frame auto-tag plans
+ * in. `assumeTagged`: elements about to carry a tag here, whose own label the
+ * plan then leaves out. Empty for any view but a plan.
+ */
+export function planPrintedText(model: ModelState, rawView: ViewElement, assumeTagged?: ReadonlySet<string>): Extract<Primitive, { kind: "text" }>[] {
+  const view = resolveViewElement(model.elements, rawView);
+  if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
+  const s = viewScale(view);
+  const { crop, window } = viewCropAndWindow(model, view);
+  const modelCenter = rectCenter(window);
+  // Centred so that modelToPaper(q) is exactly (q.x / s, -q.y / s).
+  const frame: ViewFrame = { center: { x: modelCenter.x / s, y: -modelCenter.y / s }, size: windowPaperSize(window, s), scale: s, modelCenter };
+  const body: Primitive[] = [];
+  const fills: Primitive[] = [];
+  const p = painter(body, fills, [], frame, view, crop, []);
+  const display = displayOf(model, view);
+  const shownParts = new Map<string, PartInstance>();
+  const takenPartBoxes = new PartLabelIndex(s);
+  const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, undefined, assumeTagged);
+  drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
+  return body.filter((prim): prim is Extract<Primitive, { kind: "text" }> => prim.kind === "text" && prim.text.trim() !== "");
 }
 
 /**

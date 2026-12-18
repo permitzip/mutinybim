@@ -4,7 +4,7 @@ import { resolveMergeConflicts, sameMergeContent, threeWayMerge, threeWayMergeSe
 import { mergeReferencedIds } from "./merge-deps";
 import { mergeTargetLocks } from "./merge-locks";
 import { mergeElementName } from "./merge-refs";
-import { MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeWrite } from "./merge-types";
+import { MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
 import type { Connection } from "../types";
 
 /**
@@ -102,7 +102,15 @@ export interface BranchMergeIntoInput {
    * unresolved conflict on a locked element carries its `lock`. Absent: locks aren't read.
    */
   readonly targetModel?: ModelState;
+  /**
+   * How conflict words name the two branches (`receiving` = target, `incoming` = source), e.g. `"Unified set"`.
+   * Absent: `"the target branch"` and `"the source branch"`. Never "Main": Main is never a target here.
+   */
+  readonly sides?: MergeSideNames;
 }
+
+/** Conflict words' names when a caller gives none. */
+const UNNAMED_SIDES: MergeSideNames = { receiving: "the target branch", incoming: "the source branch" };
 
 /** What a merge from source into target would land, and what stops it. */
 export interface BranchMergeIntoPlan {
@@ -155,9 +163,10 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
   const resolutions = input.resolutions ?? [];
   // Read twice when resolutions settle duplicates: never a one-shot iterator.
   const documents = input.targetDocuments && resolutions.length > 0 && !Array.isArray(input.targetDocuments) ? [...input.targetDocuments] : input.targetDocuments;
-  const initial = threeWayMerge(input.base, input.target, input.source, input.changedOnSource, onTarget, connections, documents);
+  const sides = input.sides ?? UNNAMED_SIDES;
+  const initial = threeWayMerge(input.base, input.target, input.source, input.changedOnSource, onTarget, connections, documents, sides);
   const resolved = resolutions.length > 0
-    ? resolveMergeConflicts(initial, { base: input.base, main: input.target, branch: input.source, changedOnMain: onTarget, resolutions, ...(documents ? { mainElements: documents } : {}) })
+    ? resolveMergeConflicts(initial, { base: input.base, main: input.target, branch: input.source, changedOnMain: onTarget, resolutions, sides, ...(documents ? { mainElements: documents } : {}) })
     : initial;
 
   // What the source changes without a conflict: written, auto-merged, or connected or disconnected.
@@ -210,10 +219,10 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
   }
 
   // Settings: `ours` on the whole of them keeps the target's when they don't conflict.
-  const settingsInitial = input.settings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source) : null;
+  const settingsInitial = input.settings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, [], sides) : null;
   const keepSettings = settingsInitial !== null && settingsInitial.conflict === null && settingsInitial.nextSettings !== null &&
     resolutions.some((r) => r.elementId === MODEL_SETTINGS_MERGE_ID && r.choose === "ours" && r.field === undefined);
-  const settings = input.settings && !keepSettings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, resolutions) : null;
+  const settings = input.settings && !keepSettings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, resolutions, sides) : null;
 
   // Locks on the target refuse the landing: say so now, never at apply.
   if (input.targetModel) {

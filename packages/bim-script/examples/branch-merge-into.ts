@@ -21,7 +21,9 @@
  * A source that removes a level (or any host) the target's newer records
  * still use comes back as a conflict on the removed record, with the ids of
  * the records that use it in `dependentIds`; nothing lands, and `ours` keeps
- * it. A merge never leaves walls or slabs on a level that is gone.
+ * it. A merge never leaves walls or slabs on a level that is gone. Each
+ * conflict's words name the two branches, never Main, and say how to settle
+ * it: resolve, then preview the merge again.
  *
  * An element the source changed that is locked or pinned on the target comes
  * back as a `locked_on_target` conflict with its `lock` (kind, reason, who
@@ -33,9 +35,10 @@
  *
  * On Showcase (`npm run demo`), sheet G-708 walks through merging
  * "Plumbing (condensate interface)" into "Unified construction set",
- * (step 7) "Levels rework (per building)" into it, which conflicts, and
+ * (step 7) "Levels rework (per building)" into it, which conflicts,
  * (step 8) "Facade rework (storefront)", whose storefront wall is pinned on
- * the unified set.
+ * the unified set, and (step 9) the unified set into the levels branch, whose
+ * conflict names the levels branch as the side that removed the mezzanine.
  *
  * Read-only start: npm run example -- branch-merge-into
  */

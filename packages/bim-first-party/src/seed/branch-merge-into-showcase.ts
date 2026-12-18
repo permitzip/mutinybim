@@ -9,7 +9,8 @@ import type { Command } from "@permitzip/bim-kernel";
  * wall on after it started: merging it is a conflict, never an orphan (#1402). A fourth,
  * "Facade rework (storefront)", changes the storefront wall the unified set pinned after
  * it started: the preview names the pinned wall (`locked_on_target`) before anyone
- * approves, and `ours` keeps the unified set's copy while the rest lands. Main only
+ * approves, and `ours` keeps the unified set's copy while the rest lands. The conflict
+ * words name the branches, never Main (step 9). Main only
  * changes through the reviewed merge (`branches.proposeMerge`).
  */
 export const SHOWCASE_UNIFIED_BRANCH = "Unified construction set";
@@ -61,6 +62,7 @@ export function branchMergeIntoShowcaseCommands(): readonly Command[] {
         paragraph("6. A merge into Main is refused: Main only changes through branches.proposeMerge, reviewed by the engineer of record. Main is not changed by any step on this sheet."),
         paragraph(`7. Merge "${SHOWCASE_LEVELS_BRANCH}" into "${SHOWCASE_UNIFIED_BRANCH}": it removes the G-708 mezzanine level, but the unified set drew a wall on it after the branch started. The preview is a conflict on the level with the wall's id in dependentIds, and nothing lands; ours keeps the level. A merge never leaves walls or slabs on a level that is gone.`),
         paragraph(`8. Merge "${SHOWCASE_FACADE_BRANCH}" into "${SHOWCASE_UNIFIED_BRANCH}": the unified set pinned the storefront wall the facade thickens. The preview names it as locked_on_target with who pinned it, since landing it would be refused. Unlock it there (building.unlock), or keep the unified set's copy with { elementId: "${SHOWCASE_STOREFRONT_WALL}", choose: "ours" }; the canopy wall still lands, and the answer reports which resolutions applied.`),
+        paragraph(`9. Merge the other way, "${SHOWCASE_UNIFIED_BRANCH}" into "${SHOWCASE_LEVELS_BRANCH}": the unified set's mezzanine wall uses the level the levels branch removed. The conflict names "${SHOWCASE_LEVELS_BRANCH}" as the branch that removed it, never Main, and says to resolve it with ours, theirs or custom, then preview the merge again.`),
       ],
     },
   ];

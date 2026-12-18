@@ -124,6 +124,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     settings: { base: baseSettings, target: targetModel.settings, source: sourceModel.settings },
     // The landing runs on this head: its locks refuse what they hold, so the plan names them before anyone approves.
     targetModel,
+    // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
+    sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
   });
   return { base, sourceHead, targetHead, plan };
 }
