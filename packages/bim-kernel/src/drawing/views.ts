@@ -8,7 +8,7 @@ import { memberCategoryOf } from "../annotation/members";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
 import { siteImageryCorners, siteOf } from "../site";
 import { OVERHANG_TOLERANCE_MM, frameOverhang, sheetDrawingArea, type ViewportOverhang } from "../layout/sheet-layout";
-import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
+import { drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
 import { drawTitleBlock } from "./title-block";
 import { TITLE_BLOCK_MIN_CAP_MM, fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
 import { withSheetFieldValues } from "../project-parameters";
@@ -3825,12 +3825,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       }
     }
     const arrow = viewportNorthArrow(model, viewport, view);
-    // Beside the title (plus any user drag offset), low enough that the N clears the frame whichever way it points.
-    if (arrow) {
-      const ax = tl.ruleEndX + NORTH_ARROW_RADIUS_MM + 8 + (viewport.northArrowOffsetMm?.x ?? 0);
-      const ay = tl.titleY + 7 + (viewport.northArrowOffsetMm?.y ?? 0);
-      drawNorthArrow(prims, { x: ax, y: ay }, arrow.deg);
-    }
+    if (arrow) drawNorthArrow(prims, tl.northArrowCenter, arrow.deg);
   }
 
   const itemBounds: Record<string, SheetItemBox> = {};

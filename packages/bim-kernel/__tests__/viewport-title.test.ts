@@ -85,18 +85,24 @@ describe("viewport title types", () => {
     const layout = viewportTitleLayout(frame, vp, view.name, false);
     const edge = sheetDrawingArea(sheet).min.x;
     expect(layout.left).toBeCloseTo(edge);
+    expect(layout.titleOffsetMm).toEqual({ x: edge - left, y: 0 });
     expect(layout.hitRect.x).toBeGreaterThan(12.7);
     expect(viewTitleBubbleCenter(frame)).toEqual(viewportTitleLayout(frame, vp, view.name, true).bubbleCenter);
     const scene = buildSheetSceneFor(model, sheet.id, { projectName: "P" });
     expect(scene.primitives).toContainEqual(expect.objectContaining({
       kind: "text", text: "1  ASSEMBLY PLAN", at: { x: layout.textX, y: layout.titleY },
     }));
-    expect(scene.primitives.some(p => p.kind === "text" && p.text === "N" && p.at.x > layout.ruleEndX)).toBe(true);
+    expect(layout.northArrowCenter.x).toBeCloseTo(layout.ruleEndX + 14);
+    expect(scene.primitives.some(p => p.kind === "text" && p.text === "N" && p.at.x === layout.northArrowCenter.x)).toBe(true);
 
     // Explicit offsets stay relative to the actual frame, including after a manual move.
-    const moved = viewportTitleLayout(frame, { titleOffsetMm: { x: 100, y: -9 } }, view.name, false);
+    const moved = viewportTitleLayout(frame, { titleOffsetMm: { x: 100, y: -9 }, northArrowOffsetMm: { x: 3, y: 5 } }, view.name, false);
+    expect(moved.titleOffsetMm).toEqual({ x: 100, y: -9 });
     expect(moved.left).toBeCloseTo(left + 100);
     expect(moved.titleY).toBeCloseTo(layout.titleY - 9);
+    expect(moved.northArrowCenter.x).toBeCloseTo(moved.ruleEndX + 14 + 3);
+    expect(moved.northArrowCenter.y).toBeCloseTo(moved.titleY + 7 + 5);
+    expect(viewportTitleLayout(frame, { titleOffsetMm: { x: 0, y: 0 } }, view.name, false).left).toBeCloseTo(left);
   });
 
   it("prints the usual title until one is chosen", () => {
