@@ -193,6 +193,8 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
   });
 
   it("documents ctx.model.linked* and snapToLinkedWall in reference search and kitDeclarations()", () => {
+    expect(searchReference("linkedPointSamples", 1)[0]?.name).toBe("ctx.model.linkedPointSamples");
+    expect(searchReference("roof slope", 5).map(hit => hit.name)).toContain("ctx.model.linkedPointSamples");
     const hits = searchReference("linked", 25);
     const names = hits.map((h) => h.name);
     expect(names).toEqual(
@@ -206,6 +208,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     );
 
     const dts = kitDeclarations();
+    expect(dts).toContain("linkedPointSamples(): readonly LinkedPointSample[]");
     expect(dts).toContain("linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[]");
     expect(dts).toContain("snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null");
   });

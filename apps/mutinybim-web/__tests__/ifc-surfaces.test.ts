@@ -82,7 +82,7 @@ test("a rotated and translated pitched roof returns local mesh elevations, inclu
     await promisify(execFile)(process.execPath, ["--import", "tsx", "packages/bim-devserver/src/linked-convert.ts", input, output]);
     const bytes = await readFile(output);
     const read = fragmentReader({ open: async (key, sizeBytes) => ({
-      info: { key, sizeBytes, modifiedAt: new Date(0) }, body: new Response(Uint8Array.from(bytes)).body!,
+      info: { key, sizeBytes, modifiedAt: new Date(0).toISOString() }, body: new Response(Uint8Array.from(bytes)).body!,
     }) });
     const ref = fixture("roof");
     const load = hostedSurfaces(async () => [{ ...ref,
