@@ -259,7 +259,7 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
   };
 }
 
-/** Plain words for a field or whole-element resolution: `"ours"` or `"ours" on values.cfm`. */
+/** Plain words for a field or whole-element resolution: `"ours"` or `"ours" on values.serves`. */
 function chosen(r: MergeResolution): string {
   return `"${r.choose}"${r.field !== undefined ? ` on ${r.field}` : ""}`;
 }
