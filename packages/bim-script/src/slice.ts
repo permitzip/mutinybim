@@ -3,6 +3,7 @@ import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
+  isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
   elementLevel,
@@ -416,7 +417,9 @@ export function sliceModel(
     const el = model.elements[id];
     if (!isLiveElement(el)) continue;
     modelElementCount++;
-    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids)) elements[id] = el;
+    // The model's own materials and layer sets always come along (a few records), so a script that names
+    // `project.…` in a layer, a face or a part body resolves it whatever its reads name.
+    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) elements[id] = el;
   }
   // Auto-hydrate referenced `part` instances, `part_type` definitions, and `service_link`s whenever
   // parts or run elements are in the slice, so kernel edits (`resize_stretch`, `set_pipe_sizes`,
@@ -643,7 +646,10 @@ export function sliceModel(
     if (phase?.kind === "organization" && !phase.deleted && phase.entry.type === "phase") elements[id] = phase;
   };
   const addPhases = (el: BimElement) => {
-    if (whole || (el.phaseCreated === undefined && el.phaseDemolished === undefined)) return;
+    if (whole) return;
+    // The schedule names a design phase independently of a member's own life.
+    if (el.kind === "construction_stage" && el.stage.phaseId !== undefined) addPhase(el.stage.phaseId);
+    if (el.phaseCreated === undefined && el.phaseDemolished === undefined) return;
     if (el.phaseCreated !== undefined) addPhase(el.phaseCreated);
     if (el.phaseDemolished !== undefined) addPhase(el.phaseDemolished);
     addPhase(DEFAULT_PHASE_ID);

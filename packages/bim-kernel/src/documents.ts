@@ -913,6 +913,23 @@ export function sheetPaperSize(sheet: { readonly props?: Pick<SheetProps, "title
   return sheet.props?.titleBlockRow?.definition.paperMm ?? PAPER_SIZES[sheet.props?.titleBlock ?? "arch_d_mutinybim"];
 }
 
+/**
+ * The title block a sheet prints with. A library or custom title block
+ * (`titleBlockRow`) draws in place of the built-in `titleBlock` the sheet
+ * still stores (every sheet keeps one, ARCH D by default), so the row wins,
+ * as it does for the paper and the drawing.
+ */
+export type SheetTitleBlockInUse =
+  | { readonly source: "library"; readonly name: string; readonly rowId: string; readonly revision: number; readonly paperMm: Vec2 }
+  | { readonly source: "built_in"; readonly name: TitleBlockType; readonly paperMm: Vec2 };
+
+export function sheetTitleBlock(sheet: { readonly props?: Pick<SheetProps, "titleBlock" | "titleBlockRow"> }): SheetTitleBlockInUse {
+  const row = sheet.props?.titleBlockRow;
+  if (row) return { source: "library", name: row.name, rowId: row.id, revision: row.revision, paperMm: row.definition.paperMm };
+  const name = sheet.props?.titleBlock ?? "arch_d_mutinybim";
+  return { source: "built_in", name, paperMm: PAPER_SIZES[name] };
+}
+
 export const DEFAULT_PLAN_SCALE = 48;
 export const DEFAULT_DETAIL_SCALE = 8;
 export const DEFAULT_CUT_HEIGHT_MM = 1219.2;

@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { allKitRecipes, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
+import { allKitRecipes, formatKitNamespaceLine, kitNamespaceCatalog, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { KEPT_SCRIPT_ID, KEPT_SCRIPT_KEEP_MS, LOCAL_SCHEMAS, SCRIPT_EXPIRED_WORDS, createBimToolServer, type BimToolHost } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalHostOptions, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
@@ -373,6 +373,19 @@ describe("script-sent-once", () => {
     expect(compactReferenceHints(index, ["frame"], () => undefined, size).tasks).toEqual(tasks);
   });
 
+  it("retains namespace counts and topics when a verified task repeats its title's words out of order", () => {
+    const tasks = {
+      "linked levels": "Levels from a linked model",
+      "review review": "Review each annotation in the shared drawing once",
+      "other title": "Title for the other case from a different task",
+    };
+    const resolve = (term: string) => term === "other title" ? "Another recipe" : tasks[term as keyof typeof tasks];
+    const index = { kit: ["frame (24): beam", "views (2): linked"], tasks, examples: ["sample"] };
+    const short = { ...index, tasks: { ...tasks, "linked levels": "linked levels" } };
+    expect(compactReferenceHints(index, ["frame", "views"], resolve, JSON.stringify(short).length + 1)).toEqual(short);
+    expect(index.tasks["linked levels"]).toBe("Levels from a linked model");
+  });
+
   it("keeps the namespace hint when an exact topic can still distinguish the recipe", () => {
     const task = "load path";
     const name = "Follow gravity through the frame";
@@ -382,6 +395,17 @@ describe("script-sent-once", () => {
     const limit = JSON.stringify(wanted).length + 1;
     const resolve = (topic: string) => topic === "frame" ? "Different recipe" : name;
     expect(compactReferenceHints(index, ["frame"], resolve, limit, recipes)).toEqual(wanted);
+    expect(index.tasks[task]).toBe(name);
+  });
+
+  it("retains namespace counts with verified synonyms when no shorter title word is available", () => {
+    const task = "floor area";
+    const name = "Measure the net surface after openings";
+    const index = { tasks: { [task]: name }, kit: ["frame (4): beams"], examples: ["slab", "deck"] };
+    const wanted = { ...index, tasks: { [task]: "cutouts" } };
+    const recipes = [{ task, name, topics: ["floor", "void", "X0", "GFA", "cutouts"] }];
+    const resolve = (topic: string) => topic === "void" ? "Different recipe" : name;
+    expect(compactReferenceHints(index, ["frame"], resolve, JSON.stringify(wanted).length + 1, recipes)).toEqual(wanted);
     expect(index.tasks[task]).toBe(name);
   });
 
@@ -514,6 +538,12 @@ describe("script-sent-once", () => {
     expect(fullExample).toMatchObject({ example: featured.name, title: featured.title, builds: featured.builds, source: featured.source });
     // Top-level kit lines summarize every namespace dynamically ("routes (20): duct, ..."), O(namespaces).
     expect(index.kit).toEqual(expect.arrayContaining([expect.stringMatching(/^routes \(\d+\): /), expect.stringMatching(/^documents \(\d+\): /)]));
+    // A compact namespace still advertises a real topic or function.
+    // All top-level names stay available even with no namespace.
+    for (const [i, entry] of kitNamespaceCatalog(1).entries()) {
+      const allowed = [formatKitNamespaceLine(entry), ...entry.names.map((name) => formatKitNamespaceLine({ ...entry, topics: [name] }))];
+      expect(allowed).toContain((index.kit as string[])[i]);
+    }
     expect(String(index.send_once)).toContain("script_id");
 
     // Progressive namespace drill-down: large namespaces return compact name+summary; namespace+search narrows to full examples.

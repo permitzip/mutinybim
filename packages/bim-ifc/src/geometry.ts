@@ -95,6 +95,27 @@ export class GeometryWriter {
     return this.g.add("IFCCARTESIANPOINT", [list([real(p.x), real(p.y), real(p.z)])]);
   }
 
+  /** A line-only product has a true 3D axis, with no fabricated section or material quantities. */
+  polyline3d(context: StepRef, path: readonly Vec3[]): StepRef | null {
+    const vertices: Vec3[] = [];
+    for (const p of path) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return null;
+      const last = vertices.at(-1);
+      if (!last || p.x !== last.x || p.y !== last.y || p.z !== last.z) vertices.push(p);
+    }
+    if (vertices.length < 2) return null;
+    const first = vertices[0]!;
+    const points = [this.point(first)];
+    for (let i = 1; i < vertices.length; i++) {
+      const p = vertices[i]!;
+      const closes = i === vertices.length - 1 && p.x === first.x && p.y === first.y && p.z === first.z;
+      points.push(closes ? points[0]! : this.point(p));
+    }
+    const curve = this.g.add("IFCPOLYLINE", [list(points)]);
+    const rep = this.g.add("IFCSHAPEREPRESENTATION", [context, str("Axis"), str("Curve3D"), list([curve])]);
+    return this.g.add("IFCPRODUCTDEFINITIONSHAPE", [$, $, list([rep])]);
+  }
+
   point2(p: Vec2): StepRef {
     return this.g.add("IFCCARTESIANPOINT", [list([real(p.x), real(p.y)])]);
   }
@@ -289,6 +310,17 @@ export class GeometryWriter {
     if (!ring || !first || !(depth > EPS)) return null;
     const solid = this.uprightPrism(ring, first, tiltedZ(z, tilt, first), depth, tilt?.rise ?? { x: 0, y: 0 }, holes);
     return solid ? this.shape(solid) : null;
+  }
+
+  /**
+   * A prism lying along the element's x: its cross-section (`y`, `z` in the element's frame) pushed from `x` by
+   * `length`. The profile's plane is the element's y-z plane (profile x ← y, profile y ← z), pushed along x.
+   */
+  lyingPrism(section: readonly Vec2[], x: number, length: number): StepRef | null {
+    const ring = this.ring(section);
+    if (!ring || !(length > EPS)) return null;
+    const profile = this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(ring)]);
+    return this.shape(this.extrude(profile, this.axis({ x, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }), length));
   }
 
   private uprightPrism(ring: readonly Vec2[], first: Vec2, base: number, depth: number, rise: Vec2, holes: readonly (readonly Vec2[])[] = []): StepRef | null {
