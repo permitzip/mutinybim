@@ -57,6 +57,7 @@ import {
   phaseStatusAt,
   parseThermalTextValue,
   planLevelSync,
+  positionOnNewLevel,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -3425,9 +3426,9 @@ export const equipment = {
         const el = m.elements[id];
         if (el?.kind !== "part") throw new ScriptRunError(`equipment.changeLevel: "${id}" ${el ? `is a ${el.kind.replace(/_/g, " ")}, not a placed part` : `wasn't found. Read the parts to move (reads.kinds: ["part"]) or check the id`}.`);
         const from = m.elements[el.levelId];
-        const fromMm = from?.kind === "level" ? from.elevationMm : 0;
-        const offsetMm = keep === "offset" ? el.offsetMm : Math.round((fromMm + el.offsetMm - to.elevationMm) * 1000) / 1000;
-        return [{ id, fromLevelId: el.levelId as string, offsetMm, elevationMm: Math.round((to.elevationMm + offsetMm) * 1000) / 1000 }];
+        if (from?.kind !== "level") throw new ScriptRunError(`equipment.changeLevel: read the source level of "${id}" with reads.levels: true.`);
+        const { offsetMm, elevationMm } = positionOnNewLevel(from, to, el.offsetMm, keep);
+        return [{ id, fromLevelId: el.levelId as string, offsetMm, elevationMm }];
       });
     }) ?? [];
     ctx.edit({

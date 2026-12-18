@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import { lengthText, unitSystemOf } from "../display-units";
-import { round } from "../geometry";
+import { positionOnNewLevel } from "../levels";
 import { KernelError, TrackedReader, requireKind } from "../model";
 import { resolveConnectors } from "../parts";
 import { draftElements } from "../store";
@@ -114,12 +114,9 @@ export function setPartLevel(model: ModelState, command: SetPartLevel): ExecuteR
     const name = partLabelOf(model.elements, part);
     if (part.planned !== undefined) refuse("invalid_value", `${name} isn't placed yet; place it on ${level.name} with place_planned_part`, [part.id]);
     if (part.levelId === level.id) refuse("invalid_value", `${name} is already on ${level.name}`, [part.id]);
-    const from = reader.get(part.levelId);
-    const fromElevation = from.kind === "level" ? from.elevationMm : 0;
-    const fromName = from.kind === "level" ? from.name : part.levelId;
-    const base = fromElevation + part.offsetMm;
-    const offsetMm = keep === "offset" ? part.offsetMm : round(base - level.elevationMm);
-    const dz = round(level.elevationMm + offsetMm - base);
+    const from = requireKind(reader.get(part.levelId), "level");
+    const fromName = from.name;
+    const { offsetMm, dz } = positionOnNewLevel(from, level, part.offsetMm, keep);
 
     // What it stands on at the new level.
     const host: PartHost | undefined = given === undefined ? part.host : (given ?? undefined);
