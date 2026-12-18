@@ -79,7 +79,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("insulation-fit measures the same Showcase gap against two expectations without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["insulation-fit"] ?? "", {
-      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
@@ -182,7 +182,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("check-door-travel finds the Showcase stop without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
-      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([{ label: "HD-1 swing", value: {
@@ -215,7 +215,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("discard-branch-changes inspects the untouched Showcase fixture on Main without saving (#1335)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["discard-branch-changes"] ?? "", {
-      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Discard exercise", value: { branch: "Main", wallPresent: true, viewName: "Undo exercise wall", addedLevelPresent: false } }]);
@@ -223,7 +223,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("undo-own-revision inspects the untouched Showcase fixture without saving (#1335)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-own-revision"] ?? "", {
-      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
@@ -231,7 +231,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["floor-finish-coverage"] ?? "", {
-      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
     expect(result.report?.map(r => r.value)).toMatchObject([
@@ -325,7 +325,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("design-option-brief measures existing Showcase outlines without editing", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
-      repoRoot: REPO_ROOT, modelId: "design-option-brief", start: "showcase",
+      repoRoot: REPO_ROOT, start: freshShowcase("design-option-brief"),
     });
     expect(result.steps).toBe(0);
     expect(result.model.elements["sheet-design-option-brief"]).toMatchObject({ kind: "sheet", number: "G-905" });
@@ -679,7 +679,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
   it("guarded-space-redraw reviews Showcase scope without editing", async () => {
     const example = KIT_EXAMPLE_SOURCES["guarded-space-redraw"]!;
-    const result = await runExample(example, { repoRoot: REPO_ROOT, modelId: "guarded-redraw", start: "showcase" });
+    const result = await runExample(example, { repoRoot: REPO_ROOT, start: freshShowcase("guarded-redraw") });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
       { label: "Out-of-region proposal", value: { state: "refused" } },
