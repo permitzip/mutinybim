@@ -620,7 +620,7 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers and M-214 grilles are standalone examples outside the campus.
+    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers and M-215 grilles are standalone examples outside the campus.
     const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...PART_LEVEL_GRILLES]);
     const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
@@ -907,7 +907,7 @@ describe("createShowcaseDemoModel", () => {
       "M-208",
       "M-209",
       "M-212",
-      "M-214",
+      "M-215",
       "M-301",
       "M-302",
       "M-303",
@@ -1026,7 +1026,7 @@ describe("createShowcaseDemoModel", () => {
         // One small roof plan: the wing roof, a shaft cap and two condensers, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOFTOP EQUIPMENT AND THE MODELED FOOTPRINT");
-      } else if (sh.number === "M-214") {
+      } else if (sh.number === "M-215") {
         // One small elevation of two wings' roof equipment and a three-column schedule, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MOVE ROOF EQUIPMENT TO A LOWERED ROOF");

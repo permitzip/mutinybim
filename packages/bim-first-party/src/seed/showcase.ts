@@ -7320,7 +7320,7 @@ function buildShowcase(modelId: string): ModelState {
       viewType: "detail",
       props: {
         discipline: "mechanical",
-        // The M-214 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
+        // The M-215 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
         diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN] } },
       },
     },
@@ -7554,7 +7554,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseChangeHeightRuns());
   m = runCmds(m, showcaseChangeHeight(m));
   m = runCmds(m, showcaseChangeHeightSheet(m));
-  // M-214: a wing's roof equipment moved down to its lowered roof (set_part_level), keeping its cap slab host, line set and riser.
+  // M-215: a wing's roof equipment moved down to its lowered roof (set_part_level), keeping its cap slab host, line set and riser.
   m = runCmds(m, showcasePartLevelEquipment());
   m = runCmds(m, showcasePartLevelMove());
   m = runCmds(m, showcasePartLevelSheet(m));

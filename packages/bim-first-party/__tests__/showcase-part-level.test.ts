@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase sheet M-214: two wings' roof equipment drawn on the Roof. Wing B's
+ * Showcase sheet M-215: two wings' roof equipment drawn on the Roof. Wing B's
  * roof was lowered to Level 2 and its equipment moved down with
  * `set_part_level`: the exhaust fan onto the new cap slab, the heat pump on its
  * stand with the refrigerant line set it feeds, and the exhaust fan whose riser
@@ -12,7 +12,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { buildSheetSceneFor, executeCommand, hostState, levelElevationOf, sceneToSvg, validateModel, withUpgradePolicy, type BimElement, type PartInstance, type RunSegment, type ServiceLink } from "@permitzip/bim-kernel";
 import { PART_LEVEL_ELEVATION, PART_LEVEL_FAN_STAND_MM, PART_LEVEL_SCHEDULE, PART_LEVEL_SHEET, PART_LEVEL_STAND_MM, PART_LEVEL_WINGS, partLevelId } from "../src/seed/showcase-part-level";
 
-describe("Showcase M-214: move roof equipment to a lowered roof (set_part_level)", () => {
+describe("Showcase M-215: move roof equipment to a lowered roof (set_part_level)", () => {
   const m = createShowcaseDemoModel();
   const get = <T extends BimElement>(id: string): T => {
     const el = m.elements[id];
@@ -65,17 +65,17 @@ describe("Showcase M-214: move roof equipment to a lowered roof (set_part_level)
 
   it("wing A's EF-1, moved without naming the slab at the new level, is refused in words: it would be buried in its old cap slab", () => {
     const r = withUpgradePolicy(() => true, () => executeCommand(m, { type: "set_part_level", ids: [a("ef-1")], levelId: "L2" }));
-    expect(r.ok ? "" : r.error.message).toMatch(/^A-EF-1 stands on slab m214-a-cap-roof .*it would be 10'-0" below the top of slab m214-a-cap-roof/);
+    expect(r.ok ? "" : r.error.message).toMatch(/^A-EF-1 stands on slab m215-a-cap-roof .*it would be 10'-0" below the top of slab m215-a-cap-roof/);
   });
 
   it("adds no error to the model", () => {
-    const ids = new Set(Object.keys(m.elements).filter((id) => id.startsWith("m214-")));
+    const ids = new Set(Object.keys(m.elements).filter((id) => id.startsWith("m215-")));
     expect(ids.size).toBeGreaterThanOrEqual(18);
     expect(validateModel(m).filter((i) => i.elementIds.some((id) => ids.has(id)))).toEqual([]);
   });
 
-  it("M-214 prints the elevation and the schedule with each unit's level, and the wings stay off the building sheets", () => {
-    expect(m.elements[PART_LEVEL_SHEET]).toMatchObject({ kind: "sheet", number: "M-214" });
+  it("M-215 prints the elevation and the schedule with each unit's level, and the wings stay off the building sheets", () => {
+    expect(m.elements[PART_LEVEL_SHEET]).toMatchObject({ kind: "sheet", number: "M-215" });
     for (const view of [PART_LEVEL_ELEVATION, PART_LEVEL_SCHEDULE]) {
       expect(Object.values(m.elements).some((el) => el.kind === "viewport" && (el as { sheetId?: string }).sheetId === PART_LEVEL_SHEET && (el as { viewId?: string }).viewId === view)).toBe(true);
     }

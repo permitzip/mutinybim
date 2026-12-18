@@ -10,12 +10,12 @@ const X0 = 480_000;
 const Y0 = 300_000;
 const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y0 + dy * FT));
 
-export const PART_LEVEL_GROUP = "group-m214-part-level";
-export const PART_LEVEL_SYSTEM = "sys-m214-toilet-exhaust";
-export const PART_LEVEL_SHEET = "sheet-m214";
-export const PART_LEVEL_ELEVATION = "view-m214-part-level-elev";
-export const PART_LEVEL_SCHEDULE = "view-m214-part-level-schedule";
-/** Wing A stays on the Roof as drawn; wing B's roof was lowered to Level 2 and its equipment moved down with `set_part_level`. Ids start `m214-<wing>-`. */
+export const PART_LEVEL_GROUP = "group-m215-part-level";
+export const PART_LEVEL_SYSTEM = "sys-m215-toilet-exhaust";
+export const PART_LEVEL_SHEET = "sheet-m215";
+export const PART_LEVEL_ELEVATION = "view-m215-part-level-elev";
+export const PART_LEVEL_SCHEDULE = "view-m215-part-level-schedule";
+/** Wing A stays on the Roof as drawn; wing B's roof was lowered to Level 2 and its equipment moved down with `set_part_level`. Ids start `m215-<wing>-`. */
 export const PART_LEVEL_WINGS = { asDrawn: "a", lowered: "b" } as const;
 /** The heat pump's stand: its base above the roof, kept when it moves. */
 export const PART_LEVEL_STAND_MM = 711;
@@ -25,7 +25,7 @@ export const PART_LEVEL_FAN_STAND_MM = 610;
 export const PART_LEVEL_GRILLE_MM = Math.round(9 * FT);
 /** Wing B 30 ft east of wing A. */
 const WING_DX: Readonly<Record<string, number>> = { a: 0, b: 30 };
-export const partLevelId = (wing: string, s: string) => `m214-${wing}-${s}`;
+export const partLevelId = (wing: string, s: string) => `m215-${wing}-${s}`;
 /** What the building's live schematics leave out: the demo's exhaust system and its units (the line sets are mechanical service links). */
 export const PART_LEVEL_SCHEMATIC_HIDDEN: readonly string[] = [
   PART_LEVEL_SYSTEM,
@@ -34,7 +34,7 @@ export const PART_LEVEL_SCHEMATIC_HIDDEN: readonly string[] = [
 /** The ceiling exhaust grilles on Level 1 at the foot of each wing's riser (standalone, outside the campus). */
 export const PART_LEVEL_GRILLES: readonly string[] = Object.values(PART_LEVEL_WINGS).map((w) => partLevelId(w, "eg-1"));
 
-const TYPES = { fan: "showcase.m214.exhaust-fan", grille: "showcase.m214.grille", hp: "showcase.m214.heat-pump", ah: "showcase.m214.air-handler" } as const;
+const TYPES = { fan: "showcase.m215.exhaust-fan", grille: "showcase.m215.grille", hp: "showcase.m215.heat-pump", ah: "showcase.m215.air-handler" } as const;
 const duct = (id: string, label: string, z: number, dz: number) =>
   ({ id, label, domain: "duct" as const, systemKind: "exhaust_air", position: [0, 0, z] as [number, number, number], direction: [0, 0, dz] as [number, number, number], shape: "rect" as const, width: 10 * IN, height: 10 * IN });
 const definition = (familyName: string, typeName: string, category: PartTypeDefinition["category"], connectors: PartTypeDefinition["connectors"], size: [number, number, number]): PartTypeDefinition => ({
@@ -62,7 +62,7 @@ const cap = (elementId: string, levelId: string, dx: number): Command => ({
 });
 
 /**
- * M-214: two identical wings' roof equipment, drawn on the Roof. Each has an
+ * M-215: two identical wings' roof equipment, drawn on the Roof. Each has an
  * exhaust fan EF-1 on a cap slab, a heat pump HP-1 on a 2'-4" stand that is
  * the source of the refrigerant line set to air handler AH-1 on Level 1 (a
  * service link), and an exhaust fan EF-2 on a 2'-0" stand drawing up a duct
@@ -70,15 +70,15 @@ const cap = (elementId: string, levelId: string, dx: number): Command => ({
  * on Level 2. Synthetic, far outside the campus and hidden in every other view.
  */
 export function showcasePartLevelEquipment(): readonly Command[] {
-  const system = { id: PART_LEVEL_SYSTEM, kind: "exhaust_air" as const, name: "Toilet exhaust (M-214 demo)" };
+  const system = { id: PART_LEVEL_SYSTEM, kind: "exhaust_air" as const, name: "Toilet exhaust (M-215 demo)" };
   const out: Command[] = [{
     type: "save_part_types",
-    label: "Roof equipment (M-214 demo)",
+    label: "Roof equipment (M-215 demo)",
     types: [
-      { typeId: TYPES.fan, definition: definition("Roof exhaust fan", "Downblast, 800 cfm (M-214 demo)", "mechanical_equipment", [duct("inlet", "Inlet", 0, -1)], [762, 762, 610]) },
-      { typeId: TYPES.grille, definition: definition("Ceiling exhaust grille", "10\"x10\" (M-214 demo)", "air_terminal", [duct("neck", "Neck", 0, 1)], [305, 305, 76]) },
-      { typeId: TYPES.hp, definition: definition("Heat pump", "3 ton (M-214 demo)", "mechanical_equipment", [], [914, 381, 914]) },
-      { typeId: TYPES.ah, definition: definition("Air handler", "3 ton (M-214 demo)", "mechanical_equipment", [], [559, 533, 1219]) },
+      { typeId: TYPES.fan, definition: definition("Roof exhaust fan", "Downblast, 800 cfm (M-215 demo)", "mechanical_equipment", [duct("inlet", "Inlet", 0, -1)], [762, 762, 610]) },
+      { typeId: TYPES.grille, definition: definition("Ceiling exhaust grille", "10\"x10\" (M-215 demo)", "air_terminal", [duct("neck", "Neck", 0, 1)], [305, 305, 76]) },
+      { typeId: TYPES.hp, definition: definition("Heat pump", "3 ton (M-215 demo)", "mechanical_equipment", [], [914, 381, 914]) },
+      { typeId: TYPES.ah, definition: definition("Air handler", "3 ton (M-215 demo)", "mechanical_equipment", [], [559, 533, 1219]) },
     ],
   }];
   for (const wing of Object.values(PART_LEVEL_WINGS)) {
@@ -119,11 +119,11 @@ export function showcasePartLevelMove(): readonly Command[] {
 export function showcasePartLevelSheet(model: ModelState): readonly Command[] {
   const groupId = PART_LEVEL_GROUP;
   const ids = Object.values(model.elements)
-    .filter((el) => /^m214-/.test(el.id) && (el.kind === "part" || el.kind === "slab" || el.kind === "run_segment" || el.kind === "run_fitting"))
+    .filter((el) => /^m215-/.test(el.id) && (el.kind === "part" || el.kind === "slab" || el.kind === "run_segment" || el.kind === "run_fitting"))
     .map((el) => el.id);
   const l1 = levelElevationOf(model.elements, "L1");
   return [
-    { type: "create_group", groupId, name: "M-214 Move Equipment to Another Level", description: "Two wings' roof equipment, one on the Roof as drawn and one moved down to its roof lowered to Level 2; shown only on M-214.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-215 Move Equipment to Another Level", description: "Two wings' roof equipment, one on the Roof as drawn and one moved down to its roof lowered to Level 2; shown only on M-215.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     // Looking north at both wings: B's fans and heat pump 10 ft lower, its riser 10 ft shorter.
     {
@@ -142,7 +142,7 @@ export function showcasePartLevelSheet(model: ModelState): readonly Command[] {
     {
       type: "create_view",
       viewId: PART_LEVEL_SCHEDULE,
-      name: "Roof equipment levels (M-214)",
+      name: "Roof equipment levels (M-215)",
       viewType: "schedule",
       props: {
         discipline: "mechanical",
@@ -159,12 +159,12 @@ export function showcasePartLevelSheet(model: ModelState): readonly Command[] {
         },
       },
     },
-    { type: "create_sheet", sheetId: PART_LEVEL_SHEET, number: "M-214", name: "MOVE EQUIPMENT TO ANOTHER LEVEL", discipline: "mechanical", group: "Mechanical", sortOrder: 416 },
-    { type: "place_viewport", viewportId: "vp-m214-part-level-elev", sheetId: PART_LEVEL_SHEET, viewId: PART_LEVEL_ELEVATION, center: { x: 420, y: 270 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-m214-part-level-schedule", sheetId: PART_LEVEL_SHEET, viewId: PART_LEVEL_SCHEDULE, center: { x: 200, y: 470 } },
+    { type: "create_sheet", sheetId: PART_LEVEL_SHEET, number: "M-215", name: "MOVE EQUIPMENT TO ANOTHER LEVEL", discipline: "mechanical", group: "Mechanical", sortOrder: 417 },
+    { type: "place_viewport", viewportId: "vp-m215-part-level-elev", sheetId: PART_LEVEL_SHEET, viewId: PART_LEVEL_ELEVATION, center: { x: 420, y: 270 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-m215-part-level-schedule", sheetId: PART_LEVEL_SHEET, viewId: PART_LEVEL_SCHEDULE, center: { x: 200, y: 470 } },
     {
       type: "create_text_note",
-      itemId: "note-m214-part-level",
+      itemId: "note-m215-part-level",
       ownerId: PART_LEVEL_SHEET,
       at: { x: 45, y: 55 },
       width: 640,
@@ -172,7 +172,7 @@ export function showcasePartLevelSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "SHOWCASE: MOVE ROOF EQUIPMENT TO A LOWERED ROOF (ELEVATION AND SCHEDULE BELOW)", bold: true }] },
         { runs: [{ text: "Two wings' roof equipment, drawn on the Roof (22'-0\"): exhaust fan EF-1 on a cap slab, heat pump HP-1 on a 2'-4\" stand feeding air handler AH-1 on Level 1 through a refrigerant line set (a service link), and exhaust fan EF-2 on a 2'-0\" stand drawing up a duct riser from a ceiling grille on Level 1." }] },
         { runs: [{ text: "Left (A): as drawn. Right (B): a design revision lowered wing B's roof to Level 2 (12'-0\"). Its equipment moved down in one edit and one undo step, each unit keeping its id, mark, type, place, turn and links: EF-1 stands on the new roof's cap slab, HP-1 keeps its stand and its line set, and the top piece of EF-2's riser is 10'-0\" shorter, still joined. Nothing was deleted and placed again." }] },
-        { runs: [{ text: "Script: equipment.changeLevel({ parts: [\"m214-b-ef-1\"], level: \"Level 2\", onSlab: \"m214-b-cap-l2\" }) and equipment.changeLevel({ parts: [\"m214-b-hp-1\", \"m214-b-ef-2\"], level: \"Level 2\" }). keep: \"elevation\" keeps where a unit is in the building instead. A level duct that would have to move with a unit and stay on the old level is refused, naming its connector and run; the change-level example demonstrates it." }] },
+        { runs: [{ text: "Script: equipment.changeLevel({ parts: [\"m215-b-ef-1\"], level: \"Level 2\", onSlab: \"m215-b-cap-l2\" }) and equipment.changeLevel({ parts: [\"m215-b-hp-1\", \"m215-b-ef-2\"], level: \"Level 2\" }). keep: \"elevation\" keeps where a unit is in the building instead. A level duct that would have to move with a unit and stay on the old level is refused, naming its connector and run; the change-level example demonstrates it." }] },
       ],
     },
   ];
