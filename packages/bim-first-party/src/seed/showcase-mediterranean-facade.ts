@@ -156,7 +156,7 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
     {
       type: "create_3d_view", viewId: MEDITERRANEAN_VIEWS.realistic, name: "A-1110 Mediterranean pavilion — realistic", projection: "perspective",
       camera: {
-        eye: { ...at(-14, -26), z: mm(12) },
+        eye: { ...at(-20, -34), z: mm(13) },
         target: { ...at(W / 2, D / 2), z: mm(7) },
         up: { x: 0, y: 0, z: 1 }, fovDeg: 45, orthoHeightMm: mm(24),
       },
