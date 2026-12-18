@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BimElement, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS, UNDO_HISTORY_MAX_CHANGESETS } from "./limits";
 
@@ -71,7 +71,7 @@ export const branchRebaseResolutionSchema = z
 export type BranchRebaseResolutionWire = z.infer<typeof branchRebaseResolutionSchema>;
 
 export const branchClientMessageSchemas = [
-  z.object({ type: z.literal("branch_list"), requestId }),
+  z.object({ type: z.literal("branch_list"), requestId, includeNested: z.boolean().optional() }),
   /** From the head, or from a saved or issued version. On a copy's session: a copy of that copy. */
   /** `from` (#1339, `branches:merge_into`): the branch to fork, by id, or "main"; absent: this session's copy. */
   z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional(), from: branchRef.optional() }),
@@ -135,6 +135,9 @@ export const branchClientMessageSchemas = [
     requestId,
     limit: z.number().int().min(1).max(200).optional(),
     includeBranches: z.boolean().optional(),
+    /** A page narrows the caller's readable branches. Omit for legacy all-branch clients. */
+    lanes: z.array(z.object({ branchId: z.string().min(1).max(64), before: revision.optional() })).max(16).optional(),
+    mainBefore: revision.optional(),
   }),
   /** The committed changesets from `revision` to the head of this session's model or branch (`history:undo_reads`). */
   z.object({
@@ -176,7 +179,10 @@ export interface BranchMergeIntoResult {
   readonly edits: readonly string[];
   readonly deletes: readonly string[];
   readonly autoMergedIds: readonly string[];
+  /** Each conflict; `locked_on_target` names an element a lock on the target holds (`lock`: its kind, reason and who locked it). */
   readonly conflicts: readonly MergeConflict[];
+  /** What became of each supplied resolution (`applied`, `not_applied`, `unmatched`), in the order given. Absent when none were supplied, and from older servers. */
+  readonly resolutions?: readonly MergeResolutionOutcome[];
   /** `merged`: the target's new revision. */
   readonly revision?: number;
   /** `merged` with `closeSource`: the source as saved (closed). */
@@ -213,6 +219,7 @@ export type BranchServerMessage =
       readonly type: "history_log_result";
       readonly requestId: string;
       readonly mainHead: number;
+      readonly hasOlder?: boolean;
       readonly mainCommits: readonly HistoryCommitSummary[];
       readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
     }

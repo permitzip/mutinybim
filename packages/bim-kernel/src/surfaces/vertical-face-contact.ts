@@ -3,8 +3,7 @@ import { qty, type Quantity } from "@permitzip/bim-units";
 import { clipPolygonToConvex, pointInPolygon, signedPolygonArea } from "../drawing/polygon-clip";
 import { planeOf } from "../drawing/projection";
 import { elementSolid } from "../drawing/solids";
-import { normalizeLevelName } from "../levels";
-import { elementsOfKind } from "../store";
+import { levelCandidates } from "../fields/providers/level-room";
 import { areaRingsProblem } from "../placement/area-holes";
 import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
 import type { RunPoint } from "../routing/types";
@@ -114,16 +113,12 @@ function caps(model: ModelState, el: BimElement, side: "r0" | "r1"): Patch[] | n
   return result;
 }
 
-/** A legacy partition can name a storey or carry its ID. The display index
- * keeps only one match. A measurement needs every competing level, including
+/** A legacy partition can name a storey or carry its ID. The display lookup
+ * returns one match. A measurement needs every competing level, including
  * for dependency tracking when a second matching level is added. */
 export function legacyFaceLevels(elements: ModelState["elements"], el: BimElement) {
   if ((el.kind !== "beam" && el.kind !== "slab") || el.placement) return undefined;
-  const ref = el.partition?.level;
-  if (!ref?.trim()) return [];
-  const key = normalizeLevelName(ref);
-  return elementsOfKind(elements, "level").filter(level =>
-    level.id === ref || level.id === key || level.name === ref || (!!key && normalizeLevelName(level.name) === key));
+  return levelCandidates(elements, el.partition?.level ?? "");
 }
 
 function underside(model: ModelState, el: BimElement): Patch[] | null {

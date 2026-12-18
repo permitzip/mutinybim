@@ -26,6 +26,7 @@ import { LoadingLine } from './LoadingLine'
 import { selectModel, selectModelForZones, selectNothing, type ModelStore } from './model-store'
 import { stablePropsEqual } from './stable-props'
 import { useModelSelector } from './use-model-selector'
+import { convertedSources } from '@permitzip/bim-viewer-3d/light'
 import { AddonComponent } from './contributions/AddonComponent'
 import { componentContributions } from './contributions/registry'
 import { RAIL_SECTION } from './contributions/slots'
@@ -45,7 +46,7 @@ const LinkedModelDisplaySelect = dynamic(() => import('./linked-display/LinkedMo
 export const RAIL_SURFACE = 'rail'
 /** The rail's sections across all browser pages. Ids are saved with the person's layout: never rename one. */
 export const RAIL_SECTIONS = { projectHub: 'project-hub', viewsSheets: 'views-sheets', show: 'show', linkedModels: 'linked-models' } as const
-export const RAIL_DEFAULT_WIDTH_PX = 288
+export const RAIL_DEFAULT_WIDTH_PX = 264
 
 const HUB_ZONES: ReadonlySet<string> = new Set([GLOBAL_PARTITION.zone, ORGANIZATION_ZONE])
 const BROWSER_PAGES = [
@@ -114,6 +115,27 @@ export interface SurfaceRailProps {
   readonly onWidthChange?: (px: number) => void
 }
 
+const NO_SOURCES: ReadonlySet<string> = new Set()
+
+/** The linked versions the open model has converted elements from, read again only when its elements change. */
+function selectConvertedSources(): (s: Parameters<typeof selectModel>[0]) => ReadonlySet<string> {
+  let elements: unknown = null
+  let last = NO_SOURCES
+  return (s) => {
+    const model = s.model
+    if (!model) return NO_SOURCES
+    if (model.elements !== elements) {
+      elements = model.elements
+      last = convertedSources(model)
+    }
+    return last
+  }
+}
+
+function sameSourceSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a === b || (a.size === b.size && [...a].every((x) => b.has(x)))
+}
+
 /**
  * The surface's left rail: side tools, views and sheets, what shows, linked
  * models. Memoised over `useStableHandlers` props and reading the model
@@ -127,6 +149,8 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
   // One selector per rail: each remembers the last snapshot version it saw. The surface creates its store once and never replaces it.
   const [documentsSelector] = useState(() => selectModelForZones(DOCUMENT_ZONES))
   const documents = useModelSelector(store, documentsSelector)
+  const [convertedSelector] = useState(selectConvertedSources)
+  const converted = useModelSelector(store, convertedSelector, sameSourceSet)
   const prefs = useLayoutPrefs()
   const [page, setPage] = useState(props.open.kind === 'hub' ? 'project' : 'drawings')
   const [expandNonce, setExpandNonce] = useState(0)
@@ -146,7 +170,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
       onWidthChange={props.onWidthChange}
       testId="building-model-rail"
       className="min-h-0 border-r"
-      bodyClassName="gap-3 pt-2"
+      bodyClassName="gap-2"
       keepMounted
       expandNonce={expandNonce}
     >
@@ -188,16 +212,16 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
           </ToolPanel>
         )}
         <Tabs value={page} onValueChange={setPage} className="@container flex min-h-48 min-w-0 flex-1 flex-col">
-          <TabsList className="mx-3 grid h-8 shrink-0 grid-cols-3 p-0.5" aria-label="Browser sections">
+          <TabsList variant="line" className="grid h-9 shrink-0 grid-cols-3 gap-0 px-2" aria-label="Browser sections">
             {BROWSER_PAGES.map(({ id, label, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="h-7 gap-1 px-1 text-xs">
+              <TabsTrigger key={id} value={id} className="h-9 gap-1 px-1 text-xs data-[state=active]:font-semibold data-[state=active]:after:bg-(--mutiny-selection)">
                 <Icon className="size-3.5 @[215px]:hidden @[300px]:block" aria-hidden />
                 <span className="sr-only @[215px]:not-sr-only">{label}</span>
               </TabsTrigger>
             ))}
           </TabsList>
           {/* Keep search, group state and the reference loader alive across page changes. */}
-          <TabsContent value="drawings" forceMount className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 [scrollbar-width:thin] data-[state=inactive]:hidden">
+          <TabsContent value="drawings" forceMount className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4 [scrollbar-width:thin] data-[state=inactive]:hidden">
             <LayoutSection
               surface={RAIL_SURFACE}
               id={RAIL_SECTIONS.viewsSheets}
@@ -219,6 +243,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 onCanEditChange={props.onCanEditChange}
                 fixtureReferences={props.fixtureReferences}
                 onInspectProposalObject={props.onInspectProposalObject}
+                convertedSources={converted}
                 displayControl={(ref) => <LinkedModelDisplaySelect display={linkedDisplay} referenceId={ref.id} label={ref.label} />}
                 disciplineSet={() => openModelPackSet(props.store)}
               />

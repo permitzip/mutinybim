@@ -2084,3 +2084,121 @@ test("hosted reviews publish the exact recorded choice independently of recipien
   expect(stale.status).toBe(409);
   expect(await stale.text()).not.toContain(choice.summary);
 }, 60_000);
+
+test("part preview requires the signed-in editor and gives the sealed runner an empty model", async () => {
+  const run = jest.fn(async () => ({
+    ok: false as const, code: "script_error" as const, ms: 1, message: "Provide a length",
+    manifest: { kind: "part" as const, parameters: { length: { type: "number" as const, label: "Length" } }, reads: {}, presets: [] },
+  }));
+  await start({}, undefined, { scripts: { sealed: true, where: "test", availability: async () => ({ ok: true }), run } });
+  const cookie = await signUp("part-designer@example.test");
+  const user = (await app!.db.userByEmail("part-designer@example.test"))!.id;
+  const source = "export default defineScript({ kind: 'part', run() {} })";
+  const send = (body: unknown, headers: Record<string, string> = {}) => fetch(base + "/api/part-preview", {
+    method: "POST", headers: { cookie, origin: base, "content-type": "application/json", "x-part-user": user, ...headers },
+    body: JSON.stringify(body), redirect: "manual",
+  });
+  expect((await send({ source }, { cookie: "" })).status).toBe(401);
+  expect((await send({ source }, { origin: "https://foreign.example" })).status).toBe(403);
+  expect((await send({ source }, { "x-part-user": "different" })).status).toBe(403);
+  expect((await send({ source }, { "content-type": "text/plain" })).status).toBe(415);
+  expect((await send({ source, slice: { modelId: "other" } })).status).toBe(400);
+  expect((await send({ source: "import fs from 'node:fs'" })).status).toBe(400);
+  expect(run).not.toHaveBeenCalled();
+  const response = await send({ source });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ error: "Provide a length", parameters: { length: { label: "Length" } } });
+  expect(run).toHaveBeenCalledWith(user, expect.objectContaining({
+    source, scriptHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+    slice: expect.objectContaining({ revision: 0, elements: {}, connections: [], features: [], selection: [], reads: {} }),
+  }));
+});
+
+test("part preview refuses an unsealed script host even for its signed-in user", async () => {
+  const run = jest.fn();
+  await start({}, undefined, { scripts: { where: "test", availability: async () => ({ ok: true }), run } });
+  const cookie = await signUp("local-part@example.test");
+  const user = (await app!.db.userByEmail("local-part@example.test"))!.id;
+  const response = await fetch(base + "/api/part-preview", {
+    method: "POST", headers: { cookie, origin: base, "content-type": "application/json", "x-part-user": user },
+    body: JSON.stringify({ source: "export default defineScript({})" }),
+  });
+  expect(response.status).toBe(503);
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("private merge review follows current source grants, requires the browser account and never trusts a landing report", async () => {
+  await start();
+  const owner = await signUp("lead@example.test", "Lead");
+  const author = await signUp("editor@example.test", "Editor");
+  const projectId = await makeModel(owner, "Private review");
+  await shareByInvitation(base, dataDir, { owner, recipient: author, modelId: projectId, email: "editor@example.test", role: "edit" });
+  const lead = (await app!.db.userByEmail("lead@example.test"))!;
+  const editor = (await app!.db.userByEmail("editor@example.test"))!;
+  const person = { id: editor.id, kind: "human" as const, name: editor.display_name };
+  const address = base.replace(/^http/, "ws") + "/sync";
+  const sessions: AgentSession[] = [];
+  async function connect(modelId: string) {
+    const session = await AgentSession.open({
+      modelId, actor: person, url: address, token: "local",
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: author, origin: base } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", data => handles.onMessage(data.toString()));
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", error => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    sessions.push(session);
+    return session;
+  }
+  function call(cookie: string, request: unknown, userId = cookie === owner ? lead.id : editor.id) {
+    return fetch(base + "/api/hosted/merges", {
+      method: "POST", headers: { cookie, origin: base, "content-type": "application/json", "x-merge-user": userId },
+      body: JSON.stringify({ projectId, request }),
+    });
+  }
+  try {
+    const main = await connect(projectId);
+    const source = await main.lineageRequest({ type: "lineage_create", name: "Private study", role: "private_option" });
+    if (source.type !== "lineage_saved") throw new Error("Missing private copy");
+    const branchId = source.lineage.id;
+    const modelId = `${projectId}~${branchId}`;
+    const branch = await connect(modelId);
+    expect(await branch.edit({ type: "create_level", levelId: "study", name: "Study", elevationMm: 3600 },
+      { idempotencyKey: "new-study" })).toMatchObject({ status: "saved" });
+    const result = await branch.mergeRequest({ type: "merge_preview" });
+    if (result.type !== "merge_preview_result") throw new Error(JSON.stringify(result));
+    const { branchName, baseRevision, branchHead, mainHead, parts } = result.preview;
+    const digests = parts.map(part => part.deltaDigest);
+    const body = { branchId, branchName, baseRevision, branchHead, mainHead, digests };
+    expect((await call(author, { action: "propose", body: { ...body, digests: ["0".repeat(64)] } })).status).toBe(409);
+    const response = await call(author, { action: "propose", body });
+    expect(response.status).toBe(200);
+    const { id: proposalId } = await response.json() as { id: string };
+    const decision = { action: "decide", proposalId, input: { responsibilityId: null, decision: "approved", branchHead, deltaDigest: digests[0] } };
+    expect((await call(owner, { action: "list" })).status).toBe(200);
+    expect(await (await call(owner, { action: "list" })).json()).toMatchObject({ proposals: [] });
+    expect((await call(owner, decision)).status).toBe(404);
+    expect((await call(author, decision, lead.id)).status).toBe(403);
+    expect((await call(author, { action: "record", proposalId, input: { allLanded: true, digests } })).status).toBe(409);
+    const grant = { copyId: branchId, creatorId: editor.id, userId: lead.id };
+    expect(await app!.models.changeCopyShare(projectId, { ...grant, capability: "read" })).toBe(true);
+    expect((await call(owner, decision)).status).toBe(200);
+    const key = await makeAgentKey(author);
+    const agent = await AgentSession.open({
+      url: address + "?key=" + key, token: "local", modelId, actor: agentActor("local-user", "check", "Test agent"),
+      socketFactory: builtinWebSocketFactory(),
+    });
+    sessions.push(agent);
+    const apply = { type: "merge_apply" as const, proposalId };
+    expect(await agent.mergeRequest(apply)).toMatchObject({ type: "merge_refused" });
+    expect(await app!.models.changeCopyShare(projectId, { ...grant, capability: null })).toBe(true);
+    expect(await branch.mergeRequest(apply)).toMatchObject({ type: "merge_apply_result", landed: [], allLanded: false });
+    expect(await (await call(owner, { action: "list" })).json()).toMatchObject({ proposals: [] });
+    expect((await app!.models.head(projectId)).revision).toBe(0);
+  } finally {
+    sessions.forEach(session => session.close());
+  }
+}, 60_000);

@@ -4,6 +4,7 @@ import {
   allMaterialLayerSets,
   allMaterials,
   allVisualAssets,
+  assemblyMissingLayerWords,
   assemblyThermalSummary,
   layerSetThicknessMm,
   materialOf,
@@ -36,6 +37,8 @@ export type AssetLibraryDiscipline = string
 const MM_PER_FOOT = 304.8
 
 export interface AssetLibraryPanelProps {
+  /** The workspace library supplies one tab bar shared with the part browser. */
+  readonly integrated?: boolean
   /** Controlled active tab. When omitted, the panel manages its own tab state. */
   readonly activeTab?: AssetLibraryTab
   /** Initial active tab when uncontrolled (defaults to `'assets'`). */
@@ -332,6 +335,7 @@ function VisualAssetPreview({ asset }: { readonly asset: VisualAssetDef }): Reac
  * community catalog feeds (`extraAssets`, `extraMaterials`, `extraLayerSets`).
  */
 export function AssetLibraryPanel({
+  integrated = false,
   activeTab,
   defaultTab = 'assets',
   onTabChange,
@@ -688,7 +692,7 @@ export function AssetLibraryPanel({
         data-testid="asset-library-tabs"
         className="flex min-h-0 flex-1 flex-col"
       >
-        <TabsList className="grid w-full shrink-0 grid-cols-3">
+        <TabsList className={integrated ? 'hidden' : 'grid w-full shrink-0 grid-cols-3'}>
           <TabsTrigger value="assets" data-testid="asset-library-tab-assets" className="gap-1.5 text-xs">
             <Box className="size-3.5 shrink-0" />
             <span className="truncate">Visual Assets</span>
@@ -1213,12 +1217,24 @@ export function AssetLibraryPanel({
                               data-testid={`assembly-thermal-${set.id}`}
                               className="flex flex-wrap items-center gap-1"
                             >
-                              <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
-                                R-{thermal.rImperial.toFixed(1)}
-                              </Badge>
-                              <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums">
-                                U {thermal.uValueWPerM2K.toFixed(2)} W/m²·K
-                              </Badge>
+                              {thermal.rImperial !== null && thermal.uValueWPerM2K !== null ? (
+                                <>
+                                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
+                                    R-{thermal.rImperial.toFixed(1)}
+                                  </Badge>
+                                  <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums">
+                                    U {thermal.uValueWPerM2K.toFixed(2)} W/m²·K
+                                  </Badge>
+                                </>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="px-1.5 py-0 text-[10px]"
+                                  title={thermal.missingLayers.map(assemblyMissingLayerWords).join("; ")}
+                                >
+                                  R not known: no conductivity for {thermal.missingThermalMaterials.join(", ")}
+                                </Badge>
+                              )}
                             </div>
                           ) : null}
                         </div>

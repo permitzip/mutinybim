@@ -90,9 +90,21 @@ describe("an imported element keeps the add-on class it came in as (#286)", () =
     expect(named(of(id))).toBe(cls);
   });
 
-  it("plans a receptacle whose type the file names without the word with its class written on it", () => {
-    const { of } = planned(model, (s) => ({ ...s, products: s.products.map((p) => (p.entity === "IfcOutlet" ? { ...p, typeName: "Wall outlet 20A" } : p)) }));
+  it.each([undefined, "Wall outlet"])("writes the receptacle class when neither the type name nor the family (%s) identifies it", (typeFamily) => {
+    const { of } = planned(model, (s) => ({ ...s, products: s.products.map((p) => (p.entity === "IfcOutlet" ? { ...p, typeName: "Wall outlet 20A", typeFamily } : p)) }));
     expect(named(of("recep"))).toBe("electrical.receptacle");
+  });
+
+  it("keeps the exported family and recognizes the receptacle even with a generic type name", () => {
+    const { plan, of } = planned(model, (s) => ({ ...s, products: s.products.map((p) => (p.entity === "IfcOutlet" ? { ...p, typeName: "Wall outlet 20A" } : p)) }));
+    const outlet = of("recep");
+    if (outlet?.kind !== "part") throw new Error("Missing receptacle");
+    const type = plan.records.find((r) => r.id === outlet.typeId);
+    expect(type).toMatchObject({ kind: "part_type", definition: { familyName: "Receptacle, duplex", typeName: "Wall outlet 20A" } });
+    expect(named(outlet)).toBeNull();
+    const landed = withUpgradePolicy(() => true, () => landImport(emptyModel(), plan.records));
+    expect(landed.dropped).toEqual([]);
+    expect(classOf(landed.model, landed.model.elements[outlet.id]!)).toBe("electrical.receptacle");
   });
 
   it("writes no class on a record recognition already gives it: a plain column, a light fixture", () => {
@@ -176,7 +188,8 @@ describe("an imported element takes a subclass only when the file says it is one
       () => {
         m.ok({ type: "create_element", elementId: "col-concrete", levelId: "L1", kind: "column", material: "concrete", placement: { kind: "point", position: { x: 0, y: 0 } }, size: { widthMm: 400, depthMm: 400 } });
         m.ok({ type: "create_element", elementId: "col-steel", levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: { x: 4000, y: 0 } }, size: { widthMm: 254, depthMm: 254 }, values: { "struct.section": "W10x33" } });
-        m.ok({ type: "create_element", elementId: "ftg-plain", levelId: "L1", kind: "component", category: "footing", placement: { kind: "point", position: { x: 0, y: 3000 } }, size: { widthMm: 1500, depthMm: 1500 } });
+        // Model the plain block explicitly so the foreign file has a body to classify.
+        m.ok({ type: "create_element", elementId: "ftg-plain", levelId: "L1", kind: "component", category: "footing", placement: { kind: "point", position: { x: 0, y: 3000 } }, size: { widthMm: 1500, depthMm: 1500 }, values: { "struct.footing_thickness_mm": 450 } });
         m.ok({ type: "create_element", elementId: "slab-plain", levelId: "L2", kind: "slab", placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 3000 }, { x: 0, y: 3000 }] }, size: { thicknessMm: 200 } });
       },
     );

@@ -7,7 +7,7 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
-import { MutinyThemeProvider, useMutinyPortalContainer, type MutinyThemeOverrides } from '@permitzip/bim-ui'
+import { MutinyThemeProvider, useMutinyPortalContainer } from '@permitzip/bim-ui'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
 import { createLocalEditorHost } from '@permitzip/bim-editor/host/local'
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
@@ -20,14 +20,11 @@ import { nativeRevocation, NativeSignedOut } from './native-signout'
 import { createDemoFirmParts } from './local-firm-parts'
 import { createDemoDrawingSets } from './local-drawing-sets'
 import { createDemoLinkedModels } from './local-linked-models'
+import { createDemoProposals } from './local-proposals'
 import { createDemoReferenceUnderlays } from './quantity-reference'
 import { registerOptInAddOns } from './opt-in-addons'
 
 registerOptInAddOns()
-
-const THEME: MutinyThemeOverrides = {
-  brand: { logoUrl: '/assets/bim-ui/mutiny-logo.png', iconUrl: '/assets/bim-ui/mutiny-icon.svg' },
-}
 
 const callback = readNativeCallback()
 const userName = new URLSearchParams(location.search).get('name') ?? 'You'
@@ -66,7 +63,7 @@ const root = createRoot(mount)
 function renderFrame(content: ReactNode) {
   root.render(
     <StrictMode>
-      <MutinyThemeProvider presentation="standalone" theme={THEME} hostVars={mutinyToShadcnVars} applyToDocument className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-(--mutiny-surface)" data-testid="mutiny-root">
+      <MutinyThemeProvider presentation="standalone" initialStudioPreset="mutiny" hostVars={mutinyToShadcnVars} applyToDocument className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-(--mutiny-surface)" data-testid="mutiny-root">
         <TooltipProvider><Overlays>{content}</Overlays></TooltipProvider>
         <Toaster />
       </MutinyThemeProvider>
@@ -86,6 +83,7 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
     ? createDemoFirmParts(config.firmPartsId, userName, () => window.localStorage) : undefined
   const host = createLocalEditorHost({
     nativeMembership,
+    partPreview: config.authority === 'in-process' && config.drawingSets,
     devProposalQueue: config.authority === 'in-process',
     showcaseSeed: config.authority === 'in-process' && projectId === 'showcase-demo',
     authorityUrl: external?.authorityUrl ?? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`,
@@ -94,7 +92,8 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
     firmParts,
     drawingSets: config.authority === 'in-process' && config.drawingSets ? createDemoDrawingSets(displayName) : undefined,
     underlays: config.authority === 'in-process' && projectId === 'showcase-demo' ? createDemoReferenceUnderlays() : undefined,
-    linked: config.authority === 'in-process' && config.linkedModels ? createDemoLinkedModels(displayName) : undefined,
+    linked: config.authority === 'in-process' && config.linkedModels
+      ? { ...createDemoLinkedModels(displayName), ifcImport: createDemoProposals({ userId, displayName }) } : undefined,
     ...(external ? { token: external.token, requireWriteGrant: external.requireWriteGrant } : {}),
     connectHint: 'Connect your own AI to this model with the tool server (docs/CONNECT-AN-AGENT.md).',
   })
@@ -106,7 +105,17 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
   } : undefined
   renderFrame(
     <EditorHostProvider host={host}>
-      <BuildingModelSurface projectId={projectId} projectName={external?.requireWriteGrant ? projectId : 'Local demo'} projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'} userId={userId} userName={displayName} initialView={initialView} onSignOut={signOut} />
+      <BuildingModelSurface
+        projectId={projectId}
+        projectName={external?.requireWriteGrant ? projectId : 'Local demo'}
+        projectNumber={external?.requireWriteGrant ? undefined : 'DEMO'}
+        userId={userId}
+        userName={displayName}
+        initialView={initialView}
+        initialHubSection={config.authority === 'in-process' && viewParam === 'history' ? 'versions' : undefined}
+        initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
+        onSignOut={signOut}
+      />
     </EditorHostProvider>
   )
   void firmParts?.recoverPending((ok, message) => ok ? host.notify.success(message) : host.notify.error(message))

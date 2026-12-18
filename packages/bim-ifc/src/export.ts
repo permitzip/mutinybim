@@ -6,6 +6,9 @@ import {
   activeClassRegistry,
   activeServiceRegistry,
   classSolidsOf,
+  componentBaseMm,
+  componentHeightMm,
+  keepsOwnHeight,
   drawnWidth,
   tradeSizeEnvelope,
   fieldProviderRegistry,
@@ -18,6 +21,7 @@ import {
   withPackParameters,
   buildClassIndex,
   ceilingRole,
+  ceilingThicknessMm,
   ceilingSlope,
   columnVerticalSpan,
   wallBaseAtMm,
@@ -35,6 +39,7 @@ import {
   hostedPoints,
   localBounds,
   mountPoint,
+  mountedGeometry,
   mountedPositions,
   organizationOf,
   parameterOfParamDef,
@@ -94,7 +99,7 @@ import { derivedIfcGuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGui
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
-import { CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
+import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { IFC4_ARCHITECTURE_SCHEMA, IFC_LABEL_MAX, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
@@ -195,9 +200,6 @@ function isProductKind(kind: string): boolean {
   const row = kindRowOf(kind);
   return row !== undefined && kindNatureOf(row) === "physical";
 }
-
-/** A ceiling's board, drawn up from its height: the thickness the 3D view draws (the kernel states none). */
-const CEILING_BOARD_MM = 20;
 
 /** A run's section as a swept profile: a rectangle for rect and oval duct, a circle for round duct, pipe and conduit. */
 function sectionOf(s: RunSize): Section {
@@ -1195,7 +1197,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // A separation line bounds rooms and is never built.
     const cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
     const levelId = levelOf(el);
-    const frame = frameOf(placementLevelOf(el));
+    const placementLevelId = placementLevelOf(el);
+    const frame = frameOf(placementLevelId);
     const bag = new PropertyBag();
     let product: Product;
     let spaceHint: string | null = null;
@@ -1228,8 +1231,28 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
               body = geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
             } else {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
-              const box = localBounds(resolveGeometry(type.definition, el.values));
-              body = geo.box({ x: box.min[0], y: box.min[1], z: box.min[2] }, { x: box.max[0], y: box.max[1], z: box.max[2] });
+              const solids = resolveGeometry(type.definition, el.values);
+              // One upright prism or cylinder, placed as drawn, is written as itself; anything else as its box.
+              const [only] = solids;
+              if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "extrusion") body = geo.prism(only.profile, only.z, only.height);
+              else if (!type.definition.model && el.mount === "on_side" && solids.length === 1 && only?.kind === "extrusion") {
+                // Stood on its side, it lies along the part's x: written as that prism, so it comes back the same.
+                const [lying] = mountedGeometry([only], el.mount);
+                if (lying?.kind === "lying_extrusion") body = geo.lyingPrism(lying.section.map((q) => ({ x: q.y, y: q.z })), lying.x, lying.length);
+              }
+              else if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "cylinder" && only.axis === "z") body = geo.cylinder({ x: only.center[0], y: only.center[1], z: only.center[2] - only.height / 2 }, only.radius, only.height);
+              else if (!type.definition.model) {
+                // Straight up, parts.pieceAlong returns an ordinary extrusion. A set of posts still has gaps.
+                const source = type.definition.source.kind;
+                const separate = solids.length > 1 && (source === "ifc" || (source === "script" && solids.every((s) => s.kind === "extrusion")));
+                if (separate || type.definition.geometry.some((g) => g.kind === "oriented_extrusion"))
+                  body = geo.solids(mountedGeometry(solids, el.mount));
+              }
+              if (!body) {
+                // Its box as it stands: on its side or turned over, not as drawn.
+                const box = localBounds(mountedGeometry(solids, el.mount));
+                body = geo.box({ x: box.min[0], y: box.min[1], z: box.min[2] }, { x: box.max[0], y: box.max[1], z: box.max[2] });
+              }
             }
           } catch (err) {
             console.error("[bim-ifc] part geometry did not resolve; exported without a body", { partId: el.id, err });
@@ -1357,6 +1380,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       }
       if (s.shape === "rect" && s.openWallMm !== undefined) bag.set("MutinyBIM_Run",
         { kind: "number", name: "openWallMm", value: s.openWallMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
+      // The declared diameter is the trade size. The body uses an envelope, which cannot identify the product.
+      if (s.shape === "conduit") bag.set("MutinyBIM_Run", { kind: "text", name: "conduitType", value: s.conduitType });
       if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
         if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
         bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
@@ -1418,10 +1443,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         shapelessInsulation.add(el.id);
       }
     } else if (el.kind === "ceiling") {
-      // The board the 3D view draws: its outline, less its holes, from its height up. In its room when it has one.
+      // The board the 3D view draws: its outline, less its holes, from its underside up, as thick as it is. In its room when it has one.
       const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }));
       if (ceilingSlope(el)) warn(`${el.id}: a sloped ceiling is written flat at its stated height, so its body is only right where that height is measured`);
-      product = writeElement(el, cls, ceilingRole(el).label, null, placement, geo.prism(el.outline, el.heightMm, CEILING_BOARD_MM, Array.isArray(el.holes) ? el.holes : []));
+      product = writeElement(el, cls, ceilingRole(el).label, null, placement, geo.prism(el.outline, el.heightMm, ceilingThicknessMm(el), Array.isArray(el.holes) ? el.holes : []));
       hostSpace = el.spaceId && spaceRefs.has(el.spaceId) ? el.spaceId : null;
     } else if (el.kind === "column") {
       const baseLevel = levelId ? els[levelId] : undefined;
@@ -1506,17 +1531,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const rotation = numberField(el, "rotationDeg") ?? 0;
       const offsetZ = el.kind === "component" && el.placement?.kind === "point" ? el.placement.offsetMm : 0;
       // A kind whose row states a body (a roof, a stair): placed in its storey's frame, where that body is measured.
-      const solidFace = kindRowOf(el.kind)?.solid;
-      const placement = solidFace ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
+      const row = kindRowOf(el.kind);
+      const solidFace = row?.solid;
+      const line = row?.shape?.polyline3d;
+      const placement = solidFace || line ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
       let body: StepRef | null = null;
-      if (solidFace) {
-        // The same blocks the 3D view and sections draw, from above project zero to above its storey.
-        const storey = levelId ? els[levelId] : undefined;
-        const floorMm = storey?.kind === "level" ? storey.elevationMm : 0;
+      if (solidFace || line) {
+        // A skipped storey still contributes its elevation to the placement frame.
+        // Convert world geometry into that same frame even when containment falls back to the building.
+        const floorMm = placementLevelId ? levelElevations.get(placementLevelId) ?? 0 : 0;
         const down = (q: Vec3): Vec3 => ({ x: q.x, y: q.y, z: q.z - floorMm });
         try {
-          const shape = solidFace(el, { elements: els, floorMm, whole: true });
-          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
+          const shape = solidFace?.(el, { elements: els, floorMm, whole: true });
+          if (!solidFace && line) {
+            const path = line(el, els);
+            if (path) body = geo.polyline3d(context, path.map(down));
+          } else if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
           else if (shape?.form === "mesh") {
             const vertexCount = Math.floor(shape.positionsMm.length / 3);
             const shifted = new Float64Array(vertexCount * 3);
@@ -1530,11 +1560,23 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }
-        if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
+        if (!body && line && !solidFace) warn(`${el.id}: no valid 3D path was available, so the record was written without a body. Check the path points and their elevations.`);
+        else if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
       } else if (el.kind === "component" && el.category === "footing" && el.size.x > 0 && el.size.y > 0) {
-        const rawThick = elementTypeValue(els, el, "struct.footing_thickness_mm");
-        const thickMm = typeof rawThick === "number" && Number.isFinite(rawThick) && rawThick > 0 ? rawThick : 18 * 25.4;
-        body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: -thickMm }, { x: el.size.x / 2, y: el.size.y / 2, z: 0 });
+        // Use the same class body as sections and takeoff. Only the pad class
+        // supplies a default depth. A fabricated depth becomes real concrete on re-import.
+        const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
+        const shape = parts?.length === 1 ? parts[0]?.shape : null;
+        if (shape?.form === "prism" && shape.z1 > shape.z0) {
+          body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: shape.z0 - offsetZ }, { x: el.size.x / 2, y: el.size.y / 2, z: shape.z1 - offsetZ });
+        } else {
+          warn(`${el.id}: this footing has no block to export. Check its thickness and class. The file keeps the footing without a body.`);
+        }
+      } else if (el.kind === "component" && keepsOwnHeight(el.category) && el.size.x > 0 && el.size.y > 0) {
+        // Furniture and casework: the box the 3D view draws, so another tool shows it and a re-import keeps its height.
+        const height = componentHeightMm(el);
+        const bottom = componentBaseMm(el) - offsetZ;
+        if (height !== null) body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: bottom }, { x: el.size.x / 2, y: el.size.y / 2, z: bottom + height });
       }
       const mark = stringField(el, "mark") ?? (el.kind !== "load_point" && "values" in el && el.values && typeof el.values.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       // A record's own name (a grading surface's "Existing Grade") after its mark and label.
@@ -1836,6 +1878,17 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   // so its ports have none.
   const ports = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
   const nests = new Map<string, { readonly host: Product; readonly items: StepRef[] }>();
+  // IFC can collapse distinct services into one port type. Keep the registry id
+  // only for those collisions, independent of the display name or discipline.
+  const byPortType = new Map<string, string[]>();
+  for (const row of services.rows) {
+    if (!row.asSystem || row.routeProfile || row.connector === "none" || row.ifc.system !== "IfcDistributionSystem" || !predefinedTypes("IfcDistributionSystem").has(row.ifc.predefinedType)) continue;
+    const key = JSON.stringify([row.connector, row.ifc.predefinedType]);
+    const ids = byPortType.get(key) ?? [];
+    ids.push(row.id);
+    byPortType.set(key, ids);
+  }
+  const sharedPortKinds = new Set([...byPortType.values()].filter((ids) => ids.length > 1).flat());
   // Size and flow go in the IFC 4.3 standard port sets, by the port's kind. Ports with the same values share one set.
   const portSets = new Map<string, { readonly ref: StepRef; readonly guid: string; readonly ports: StepRef[] }>();
   const sharePortSet = (port: StepRef, setName: string, props: readonly PropertyInput[]) => {
@@ -1989,10 +2042,16 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const port = writePort(el.id, c.id, c.label, def?.flowDirection, c.domain, c.systemKind, placement, facts);
         // Keep the standard single Voltage. Discrete nameplate ratings belong only to this port,
         // never the shared cable set reused by other connectors with the same voltage and poles.
-        const ratings = c.values?.[RATED_VOLTAGES];
-        if (port && c.domain === "electrical" && typeof ratings === "string" && ratings.trim()) {
-          sharePortSet(port, CONNECTOR_SET, [{ kind: "text", name: RATED_VOLTAGES, value: ratings }]);
+        if (!port) continue;
+        const props: PropertyInput[] = [];
+        if (sharedPortKinds.has(c.systemKind) && services.byId.get(c.systemKind)?.connector === c.domain) {
+          props.push({ kind: "text", name: CONNECTOR_KIND, value: c.systemKind });
         }
+        const ratings = c.values?.[RATED_VOLTAGES];
+        if (c.domain === "electrical" && typeof ratings === "string" && ratings.trim()) {
+          props.push({ kind: "text", name: RATED_VOLTAGES, value: ratings });
+        }
+        sharePortSet(port, CONNECTOR_SET, props);
       }
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {

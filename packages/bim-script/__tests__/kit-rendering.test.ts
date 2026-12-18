@@ -46,6 +46,7 @@ import {
   ScriptRunError,
   building,
   defineScript,
+  documents,
   parts,
   runScript,
   sliceModel,
@@ -105,6 +106,34 @@ describe("bim-script rendering kit", () => {
   });
 
   describe("materials() and material()", () => {
+    it("persists project water properties and reads them back from a fresh script slice", async () => {
+      const model = emptyModel();
+      const spec = {
+        id: "project.blue", name: "Blue", color: "#3b84ce", pattern: "water", surfaceHatch: "water",
+        ripples: "agitated", supportsPlacement: false, ior: 1.33, transmission: 0.75,
+      } as const;
+      const create = defineScript({
+        kind: "layout", reads: { levels: true }, parameters: {},
+        run(ctx) { rendering.defineMaterial(ctx, spec); },
+      });
+      const features = [...FEATURES, ...Object.values(PROTOCOL_FEATURES)];
+      const out = await runScript(create, {
+        slice: sliceModel(model, create.manifest.reads, [], features), values: {}, scriptHash: "sha256:project-water",
+      });
+      const saved = applyOutput(model, out);
+      const read = defineScript({
+        kind: "layout", reads: { levels: true }, parameters: {},
+        run(ctx) { ctx.report("Water", rendering.materials(ctx, { pattern: "water", query: "project.blue" })); },
+      });
+      const result = await runScript(read, {
+        slice: sliceModel(saved, read.manifest.reads, [], features), values: {}, scriptHash: "sha256:read-project-water",
+      });
+      expect(result.report?.[0]?.value).toMatchObject([{
+        id: "project.blue", project: true, pattern: "water", ripples: "agitated", supportsPlacement: false,
+        ior: 1.33, transmission: 0.75,
+      }]);
+    });
+
     it("lists registered PBR materials, filters by pattern and query, and exposes full PBR + texture fields", async () => {
       const customPack: Pack = definePack(
         {
@@ -558,6 +587,7 @@ describe("bim-script rendering kit", () => {
             roomId: spaceId,
             name: "Studio North Look",
             eyeHeight: units.m(1.75),
+            walkProfile: { bands: [units.mm(50), units.m(1.1)], maxStep: units.mm(13) },
             lookDirectionDeg: 90,
           });
 
@@ -597,6 +627,8 @@ describe("bim-script rendering kit", () => {
       expect(lobbyWalk.props?.camera3d?.target.z).toBe(1680);
 
       const studioWalk = model.elements["v-walk-studio"] as ViewElement;
+      expect(lobbyWalk.props?.walkProfile).toBeUndefined();
+      expect(studioWalk.props?.walkProfile).toEqual({ eyeHeightMm: 1750, bandsMm: [50, 1100], maxStepMm: 13 });
       expect(studioWalk.name).toBe("Studio North Look");
       expect(studioWalk.props?.visualStyle).toBe("realistic");
       expect(studioWalk.props?.level).toBe("Level 2");
@@ -1089,6 +1121,62 @@ describe("bim-script rendering kit", () => {
       expect(commands[2]).toMatchObject({ featureLineIds: [] });
       expect(summary.dem.surfaceId).toBe("dem-existing-ground");
       expect(summary.dem.pointCount).toBe(64);
+    });
+
+    it("anchors a State Plane aerial with its credit and switches it on under a site plan", async () => {
+      const base = emptyModel("site-aerial-projected");
+      const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const script = defineScript({
+        kind: "layout",
+        reads: { levels: true },
+        parameters: {},
+        run(ctx) {
+          const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+          rendering.setSiteImageryGeoBounds(ctx, {
+            uri: png,
+            boundsProjected: { minEasting: 931_100, minNorthing: 730_000, maxEasting: 933_710, maxNorthing: 732_160, unit: "ftUS" },
+            projectedOrigin: { easting: 932_300, northing: 731_050 },
+            attribution: "USDA NAIP Nov 2019 via USGS US Topo, public domain",
+            provider: "usgs.naip",
+            capturedOn: "2019-11",
+            license: "public-domain",
+          });
+          const plan = documents.planView(ctx, { level, name: "Site Aerial", scale: 1200 });
+          documents.setView(ctx, plan, { siteImagery: { opacityPct: 60, halftone: true } });
+          ctx.report("settings", documents.viewSettings(ctx, plan).siteImagery);
+        },
+      });
+      const out = await runScript(script, {
+        slice: sliceModel(base, script.manifest.reads, [], [...FEATURES, ...Object.values(PROTOCOL_FEATURES)]),
+        values: {},
+        scriptHash: "sha256:site-aerial-projected",
+      });
+      const drape = siteOf(applyOutput(base, out)).visualContext?.imageryDrape;
+      const usFt = 1_200_000 / 3937;
+      expect(drape?.boundsMm.minX).toBeCloseTo(-1200 * usFt, 0);
+      expect(drape?.boundsMm.maxY).toBeCloseTo(1110 * usFt, 0);
+      expect(drape).toMatchObject({ provider: "usgs.naip", capturedOn: "2019-11", license: "public-domain" });
+      expect(out.report?.find((x) => x.label === "settings")?.value).toEqual({ opacityPct: 60, halftone: true });
+    });
+
+    it("refuses a non-https picture and points at licensed or public-domain sources", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads: {},
+        parameters: {},
+        run(ctx) {
+          rendering.setSiteImageryGeoBounds(ctx, {
+            uri: "http://mt1.google.com/vt/lyrs=s&x=1&y=2&z=3",
+            boundsWgs84: { south: 37.539, west: -77.438, north: 37.542, east: -77.434 },
+            origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 },
+          });
+        },
+      });
+      await expect(runScript(script, {
+        slice: sliceModel(emptyModel(), script.manifest.reads, [], [...FEATURES, ...Object.values(PROTOCOL_FEATURES)]),
+        values: {},
+        scriptHash: "sha256:site-aerial-refuse",
+      })).rejects.toThrow(/Map Tiles API|NAIP/);
     });
 
     it("places/removes surface decals and toggles per-element planar reflections via rendering helpers", async () => {

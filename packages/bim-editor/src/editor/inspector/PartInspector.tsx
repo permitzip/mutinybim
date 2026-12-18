@@ -417,7 +417,7 @@ function PartInspectorFields(props: PartInspectorProps) {
           Edit type
         </Button>
       </div>
-      {type?.model && props.onEditDefinition && (
+      {type && (type.model || type.geometry.length > 0) && props.onEditDefinition && (
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex w-fit">
@@ -425,11 +425,11 @@ function PartInspectorFields(props: PartInspectorProps) {
                 size="sm"
                 variant="outline"
                 onClick={props.onEditDefinition}
-                disabled={partTypeEditBlockedReason(type) !== null}
+                disabled={!canEdit || partTypeEditBlockedReason(type) !== null}
                 data-testid="edit-part-definition"
               >
                 <PencilRuler data-icon="inline-start" />
-                Edit definition
+                {type.model ? 'Edit definition' : 'Edit this part'}
               </Button>
             </span>
           </TooltipTrigger>

@@ -144,12 +144,20 @@ a full multi-discipline creative studio and data hall campus (architecture,
 structural steel frame & footings, mechanical RTU/CRAH & flex ductwork,
 480V/208V electrical distribution & photometrics, plumbing/gas risers & site
 utilities, civil grading TINs, thermal envelope, Project Hub determinations &
-deliverables, 50+ Arch D drawing sheets, 3 pre-seeded working copies for visual
-branch comparison, and a seeded Agent Review Queue) against an in-memory model
+deliverables, 50+ Arch D drawing sheets, working copies with revision history,
+and a seeded Agent Review Queue) against an in-memory model
 on the dev server. The first start
 builds the editor (about a minute); later starts reuse that build. Open the
 same address in a second window with `&name=Priya` added to edit together.
 Nothing is saved when you stop the server.
+
+[Open revision history](http://127.0.0.1:3095/m/showcase-demo?view=history)
+to explore the local showcase. Choose **All** and search for `Cooling` to
+compare closed, conflicting and merged alternatives. Search for `Rack power`
+to expand a long run of edits, or `Rack layout` to compare a moved row in 3D.
+The `MEP · Phase 2` branch has landed its electrical changes while mechanical
+work remains open. Use `BIM_DEV_SHOWCASE_HISTORY=0 npm run demo` to start
+with only the three original working copies.
 
 Other focused showcase demos:
 
@@ -241,6 +249,18 @@ the editor at the same address with the same browser profile and demo name
 recovers the original publish. Demo project models still live in memory.
 The [RTU-10 walkthrough](packages/bim-editor/demo/firm-parts.md) includes two
 sample projects for trying publish, placement and update review.
+
+### Measure the sync hub
+
+Run `npm run soak -- --peers 16 --minutes 5 --seed 1 --out tmp/soak-16` on a quiet machine.
+A separate loopback WebSocket hub uses an in-memory store. Every 500 ms one seeded peer
+edits the model and each active peer sends presence. Half reconnect together and one later
+reads slowly. Latencies start at the scheduled tick and end at receipt of a changeset,
+author outcome or another peer's presence. Workers handle up to eight peers each.
+Inspect `soak.json` for generator lag flags, revision and idempotency checks, snapshot
+catch-up, the stream hash and hub heap and RSS every 10 seconds. Post `soak.md` on
+[#1522](https://github.com/permitzip/mutinybim/issues/1522) with hardware, OS, Node,
+commit, arguments, concurrent work and any lag flag. Compare runs with matching inputs.
 
 ## Repository map
 

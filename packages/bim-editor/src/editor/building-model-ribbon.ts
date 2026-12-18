@@ -75,6 +75,7 @@ import {
   Users,
   FilePen,
   Sparkles,
+  CalendarClock,
 } from 'lucide-react'
 import { DRAFTING_VIEW_REASON } from '@permitzip/bim-kernel'
 import type { RibbonCommand, RibbonGroup, RibbonTab } from './ribbon/types'
@@ -235,7 +236,7 @@ export interface BuildingModelRibbonContext {
   /** Model › Build › Ceiling: the ceiling plan's Ceiling tool (`ceilings/`); absent until wired. */
   readonly ceiling?: RibbonCommand
   /** Manage › Groups & phases. */
-  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
+  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openConstructionPlayback?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
   /** Jump to a section of the open view's properties; null when no saved view is open. `range`: plans only; `linked`: with linked models. */
   readonly viewGraphics: { readonly lines: () => void; readonly range: (() => void) | null; readonly linked: (() => void) | null } | null
   readonly coordinates: CoordinatesRibbon
@@ -520,7 +521,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
           id: 'display',
           label: 'Display',
           commands: [
-            { id: 'fit', label: 'Fit', icon: Maximize, description: 'Fit everything in view', shortcut: 'F', keywords: ['zoom', 'extents', 'home'], disabledReason: ctx.drawingOpen ? `${ctx.drawingOpen === 'sheet' ? 'Sheets' : 'Drawings'} fit with the zoom control above the drawing (0).` : null, run: ctx.fit },
+            { id: 'fit', label: 'Fit', icon: Maximize, description: 'Fit everything in view', shortcut: 'F', keywords: ['zoom', 'extents', 'home'], disabledReason: ctx.drawingOpen ? `${ctx.drawingOpen === 'sheet' ? 'Sheets' : 'Drawings'} fit with the Fit drawing button (F).` : null, run: ctx.fit },
             { id: 'roof', label: 'Lift the roof off', icon: Eye, description: 'Cut the model just above the new work so you can see in', keywords: ['section box', 'hide roof'], pressed: ctx.roofOff, disabledReason: ctx.model3dOpen ? null : 'Works in the 3D model. Open it from the Views and sheets panel.', run: () => ctx.setRoofOff(!ctx.roofOff) },
             {
               id: 'projection',
@@ -735,6 +736,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'manage-phases', label: 'Phases', icon: History, description: 'Add, rename and reorder phases (Existing, New construction…)', keywords: ['phase', 'existing', 'new construction', 'demolish'], run: ctx.organization.openPhases, testId: 'ribbon-manage-phases' },
             { id: 'phase-filters', label: 'Phase filters', icon: Filter, description: 'How new, existing, demolished and temporary work draws in views', keywords: ['phase filter', 'show all', 'show new', 'existing', 'demo', 'halftone', 'dashed'], run: ctx.organization.openFilters, testId: 'ribbon-phase-filters' },
             ...(ctx.organization.openConstructionStages ? [{ id: 'construction-stages', label: '4D Schedule & Stages', icon: History, description: 'Full-page 4D Gantt timeline, phase-linked construction stages, and staged takeoffs in Project Hub', keywords: ['stage', 'sequence', 'gantt', '4d', 'takeoff', 'work area', 'schedule of values', 'quantities'], run: ctx.organization.openConstructionStages, testId: 'ribbon-construction-stages' }] : []),
+            ...(ctx.organization.openConstructionPlayback ? [{ id: 'construction-playback', label: 'Play 4D schedule', icon: CalendarClock, description: 'Step the live model through planned construction stage dates: work not yet started hides, work under way shows halftone', keywords: ['4d', 'playback', 'play', 'timeline', 'sequence', 'stage', 'as of', 'date', 'simulation', 'coordination'], run: ctx.organization.openConstructionPlayback, testId: 'ribbon-construction-playback' }] : []),
             ...(ctx.organization.openPricing ? [{ id: 'project-pricing', label: '5D Pricing & Bids', icon: Calculator, description: 'Full-page 5D estimating, CSI/UniFormat price books, bid leveling, and pricing integrity audit in Project Hub', keywords: ['5d', 'cost', 'pricing', 'estimate', 'bid', 'leveling', 'qto', 'takeoff', 'budget', 'uniformat', 'csi'], run: ctx.organization.openPricing, testId: 'ribbon-project-pricing' }] : []),
           ],
         },

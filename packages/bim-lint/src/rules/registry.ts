@@ -26,6 +26,7 @@ export interface RuleContext {
   readonly config: LintConfig;
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
+  /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   /** The model before the edit (edit-scope rules only). */
   readonly previous: ModelState | null;
@@ -48,7 +49,7 @@ export interface RuleContext {
    */
   readonly params: Readonly<Record<string, RuleParamValue>>;
   body(id: string): BodyRecord | undefined;
-  /** Bodies (ours and linked) whose boxes meet `box`. */
+  /** Bodies whose boxes meet `box`. Body and surface reads respect include_linked. */
   bodiesNear(box: Aabb): BodyRecord[];
   /** Native components whose conservative plan bounds meet this rectangle, regardless of height. */
   componentsNear(min: Vec2, max: Vec2): Component[];
@@ -67,6 +68,11 @@ export interface RuleContext {
   nativeCeilings(): readonly string[];
   /** True when two of our elements are joined by a link, or both join the same fitting or segment (they meet by design). */
   joined(a: string, b: string): boolean;
+  /**
+   * False when two of our elements never stand at the same time by their phases (one is
+   * demolished before the other is built): they can't clash. True for linked or unknown ids.
+   */
+  coexists(a: string, b: string): boolean;
   levelNameOf(el: BimElement): string;
   /** Floor elevation of one of our levels by name (exact or normalised), or null. */
   elevationOfLevel(name: string): number | null;
@@ -83,6 +89,7 @@ export interface RuleContext {
 
 export interface AvailabilityContext {
   readonly model: ModelState;
+  /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   readonly hasNativeCeilings: boolean;
 }

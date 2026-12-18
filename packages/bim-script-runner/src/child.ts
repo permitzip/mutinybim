@@ -9,6 +9,9 @@
  * a convenience layer, not the boundary; the boundary is this process's
  * permissions and caps and the sandbox's deny-all network.
  */
+import { withPackSet } from "@permitzip/bim-kernel/packs";
+import { discover } from "./discovery";
+import { scriptDefaultExport } from "@permitzip/bim-library";
 import * as kit from "@permitzip/bim-script";
 import { stripTypeScriptTypes } from "node:module";
 import { getHeapStatistics } from "node:v8";
@@ -27,7 +30,11 @@ export function scriptAsPlainCode(source: string): string {
   const stripped = stripTypeScriptTypes(source, { mode: "strip" });
   const importRe = new RegExp(String.raw`^[ \t]*import\s+([^;]*?)\s+from\s+["']${KIT_MODULE.replace("/", "\\/")}["'];?`, "gm");
   const bound = stripped.replace(importRe, (all: string, clause: string) => `${bindKit(clause)}${"\n".repeat(all.split("\n").length - 1)}`);
-  return bound.replace(/^([ \t]*)export\s+default\s+/m, "$1__exports.default = ").replace(/^([ \t]*)export\s+(?=(?:const|let|var|function|class|async)\b)/gm, "$1");
+  const binding = scriptDefaultExport(bound);
+  const script = binding
+    ? bound.slice(0, binding.exportAt) + "__exports.default" + bound.slice(binding.exportAt + "export".length, binding.defaultAt) + "=" + bound.slice(binding.defaultAt + "default".length)
+    : bound;
+  return script.replace(/^([ \t]*)export\s+(?=(?:const|let|var|function|class|async)\b)/gm, "$1");
 }
 
 /** One kit import as a binding to the kit (kept on one line, so the script's lines don't move). */
@@ -52,6 +59,14 @@ function isDefinition(value: unknown): value is kit.ScriptDefinition {
 async function runOnce(raw: string): Promise<ChildLine> {
   const request: unknown = JSON.parse(raw);
   if (typeof request !== "object" || request === null) throw new Error("The run request isn't an object.");
+  if ("discover" in request) {
+    const { discover: source, offset, addOns } = request as kit.DiscoveryRequest;
+    if (typeof source !== "string" || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid discovery request.");
+    const pins = kit.modelSliceSchema.shape.addOns.unwrap().parse(addOns);
+    const packs = await (await import("./addons")).installRunAddOns(pins);
+    const output = withPackSet(packs, () => discover(source, offset));
+    return { ok: true, output, manifest: undefined };
+  }
   const { source, scriptHash, values, slice } = request as { source?: unknown; scriptHash?: unknown; values?: unknown; slice?: unknown };
   if (typeof source !== "string" || typeof scriptHash !== "string") throw new Error("The run request needs source and scriptHash.");
   const parsedSlice = kit.modelSliceSchema.safeParse(slice);
@@ -66,7 +81,14 @@ async function runOnce(raw: string): Promise<ChildLine> {
   // A part script makes no edits, so no add-on decides it; every other kind's edits are decided under the model's add-ons.
   if (!addOns && definition.manifest.kind !== "part") throw new Error("The run request doesn't say which add-ons the model uses, so the script's edits can't be decided as the model server would. The host sending it needs the current MutinyBIM version.");
   const given = typeof values === "object" && values !== null ? (values as Record<string, string | number | boolean>) : {};
-  const resolved = kit.resolveValues(definition.manifest, given);
+  let resolved;
+  try {
+    resolved = kit.resolveValues(definition.manifest, given);
+  } catch (err) {
+    // A form needs the declared input fields even when a required value is missing.
+    if (definition.manifest.kind !== "part") throw err;
+    return { ok: false, message: scriptErrorWords(err), manifest: definition.manifest };
+  }
   // What this machine carries (ids and versions only; nothing loads): a refused add-on switch says it can be switched on outside the script only for these.
   const carriedAddOns = OPT_IN_ADDONS.map(({ id, version }) => ({ id, version }));
   const output = await kit.runScript(definition, { slice: parsedSlice.data as kit.ModelSlice, values: resolved, scriptHash, ...(packs ? { packs } : {}), carriedAddOns });
@@ -97,7 +119,13 @@ export function stoppedLine(err: unknown, words = scriptErrorWords(err)): Extrac
   return { ok: false, message: words, ...kit.scriptRefusalOf(err) };
 }
 
-function main(): void {
+async function main(): Promise<void> {
+  if (process.argv[2] === "--discovery") {
+    // Load the bundled catalog and index common option names before the
+    // ready signal. Only the request can select and install opt-in packs.
+    await import("./addons");
+    kit.prepareDiscoveryCatalog();
+  }
   say({ ready: true, heapLimitMb: getHeapStatistics().heap_size_limit / 1048576 });
   let raw = "";
   let answered = false;
@@ -129,4 +157,4 @@ function main(): void {
 }
 
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
-if (typeof require !== "undefined" && require.main === module) main();
+if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) void main();

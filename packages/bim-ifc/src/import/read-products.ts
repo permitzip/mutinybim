@@ -1,18 +1,18 @@
-import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
+import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { parameterUnit, fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
-import { boxClass, generalEntitiesOf, isPhysicalEntity } from "../mapping";
+import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
-import { CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
+import { CONNECTOR_KIND, CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
-import { boxEvidence } from "./box-evidence";
+import { boxEvidence, pieceEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 
 /**
@@ -369,7 +369,8 @@ function partClassOf(e: ReadEntity, entity: string, type: ReadEntity | undefined
   if (e.args.slice(8, index).some((v) => v.kind !== "null")) return;
   const legacy = schema.startsWith("IFC2X3");
   if (type && (!isIfcGuid(globalIdOf(type)) || !str(type.args[2])?.trim() || (legacy && entity === "IfcBuildingElementPart"))) return;
-  const omitted = legacy && entity !== "IfcCovering";
+  // In IFC2X3 most of these classes had no PredefinedType of their own; a covering and a railing did.
+  const omitted = legacy && entity !== "IfcCovering" && entity !== "IfcRailing";
   if (e.args.length !== index + (omitted ? 0 : 1)) return;
   const slot = e.args[index];
   if (!omitted && slot?.kind !== "null" && slot?.kind !== "enum") return;
@@ -472,6 +473,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   });
   const storeyIds = new Set(all("IFCBUILDINGSTOREY").map((s) => s.id));
   const parent = new Map<number, number>();
+  // A tolerant parent is useful for placing records. An explanation of membership
+  // needs a unique chain, independent of the order of aggregation rows in STEP.
+  const uncertainParent = new Set<number>();
   // The parts of a roof or a stair, by id: its rule reads one with no shape of its own from them.
   const madeParts = new Map<number, Set<string>>();
   const incompleteWholes = new Set<number>();
@@ -479,7 +483,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const whole = refs(r.args[4])[0] ?? -1;
     const related = r.args[5];
     const ids = refs(related);
-    for (const child of ids) parent.set(child, whole);
+    for (const child of ids) {
+      if (r.args[4]?.kind !== "ref" || related?.kind !== "list" || (parent.has(child) && parent.get(child) !== whole)) {
+        uncertainParent.add(child);
+      }
+      parent.set(child, whole);
+    }
     const made = file.entities.get(whole)?.type;
     if (made !== "IFCROOF" && made !== "IFCSTAIR") continue;
     // A partial list can turn the remaining half of a gable into a complete shed, or of a stair into a shorter one.
@@ -492,6 +501,46 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       else if (made === "IFCROOF" || isFlightOrLanding(file.entities.get(id))) parts.add(part);
     }
   }
+  // A shapeless curtain wall is absent from the products passed to the kernel.
+  // Resolve its identity before that filtering, including collisions with other products.
+  const curtainWalls = new Map<string, number>();
+  for (const wall of all("IFCCURTAINWALL")) {
+    const id = globalIdOf(wall);
+    if (isIfcGuid(id)) curtainWalls.set(id, wall.id);
+  }
+  if (curtainWalls.size) {
+    // GlobalIds also identify groups and spatial containers. Check the first
+    // attribute directly to avoid allocating a second list of rooted entities.
+    for (const row of file.entities.values()) {
+      const id = globalIdOf(row);
+      if (id && curtainWalls.has(id) && curtainWalls.get(id) !== row.id) curtainWalls.delete(id);
+    }
+  }
+  // Share work across deep assemblies. null means no curtain wall, false an
+  // uncertain path (also the provisional value for detecting a cycle).
+  const curtainByAncestor = new Map<number, string | null | false>();
+  const curtainWallOf = (id: number): string | null => {
+    if (!curtainWalls.size || uncertainParent.has(id) || !parent.has(id)) return null;
+    const path: number[] = [];
+    let at = parent.get(id);
+    while (at !== undefined && !curtainByAncestor.has(at)) {
+      curtainByAncestor.set(at, false);
+      path.push(at);
+      at = parent.get(at);
+    }
+    let owner: string | null | false = at === undefined ? null : curtainByAncestor.get(at)!;
+    while (path.length) {
+      const stepId = path.pop()!;
+      const row = file.entities.get(stepId);
+      if (!row || uncertainParent.has(stepId)) owner = false;
+      else if (row.type === "IFCCURTAINWALL") {
+        const guid = globalIdOf(row);
+        owner = owner === null && guid && curtainWalls.get(guid) === stepId ? guid : false;
+      }
+      curtainByAncestor.set(stepId, owner);
+    }
+    return owner || null;
+  };
   const stairsOfFlights = new Set<number>();
   for (const [child, whole] of parent) if (madeParts.has(whole) && file.entities.get(child)?.type === "IFCSTAIRFLIGHT") stairsOfFlights.add(whole);
   // An element other elements are aggregated into (a curtain wall, a ramp, a roof of slabs) is what they make up.
@@ -1073,26 +1122,26 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return said.size === 1 ? ([...said][0] ?? null) : null;
   };
-  /** A public nameplate on this port only. Reject conflicting statements and leave interpretation to the pack. */
-  const portRatings = (pid: number): string | undefined => {
-    let ratings: string | undefined;
+  /** Only explicitly named fields on this port. Distinguish a conflict from an absent field. */
+  const portText = (pid: number, key: string): string | null | undefined => {
+    let value: string | undefined;
     for (const id of psetsOf.get(pid) ?? []) {
       const set = file.entities.get(id);
       if (set?.type !== "IFCPROPERTYSET" || str(set.args[2]) !== CONNECTOR_SET) continue;
       for (const propId of refs(set.args[4])) {
         const prop = file.entities.get(propId);
-        if (!prop || str(prop.args[0]) !== RATED_VOLTAGES) continue;
+        if (!prop || str(prop.args[0]) !== key) continue;
         const token = prop.args[2];
-        if (prop.type !== "IFCPROPERTYSINGLEVALUE" || token?.kind !== "typed" || (token.type !== "IFCLABEL" && token.type !== "IFCTEXT")) return undefined;
+        if (prop.type !== "IFCPROPERTYSINGLEVALUE" || token?.kind !== "typed" || (token.type !== "IFCLABEL" && token.type !== "IFCTEXT")) return null;
         const text = str(token.value);
-        if (!text?.trim() || (ratings !== undefined && ratings !== text)) return undefined;
-        ratings = text;
+        if (!text?.trim() || (value !== undefined && value !== text)) return null;
+        value = text;
       }
     }
-    return ratings;
+    return value;
   };
   /** A port's opening, and the numbers it is rated at, from the standard port property sets. */
-  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated" | "values"> => {
+  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated" | "values" | "systemKind"> => {
     const numbers = portNumbers(pid);
     const length = (key: string): number | undefined => {
       const n = PORT_LENGTHS.has(key) ? numbers.get(key) : undefined;
@@ -1124,8 +1173,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
     const poles = domain === "electrical" ? portPoles(pid) : null;
     if (poles !== null) rated.poles = poles;
-    const ratings = domain === "electrical" ? portRatings(pid) : undefined;
-    return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
+    const ratings = domain === "electrical" ? portText(pid, RATED_VOLTAGES) : undefined;
+    const systemKind = portText(pid, CONNECTOR_KIND);
+    return { size, ...(systemKind !== undefined ? { systemKind } : {}), ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
   };
   const readPort = (pid: number): ImportPort[] => {
     const port = file.entities.get(pid);
@@ -1218,11 +1268,13 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const material = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
     const readOpts = {
       boundsFrame: frame,
-      meshPrisms: column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
+      // A room drawn as faces reads as its floor outline only when they close round one upright prism (`explainFaces`).
+      meshPrisms: entity === "IfcSpace" || column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
       meshPrismsAlong: entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam"),
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
       notchedPrisms: slab,
       footprints: entity === "IfcSpace",
+      explainFaces: entity === "IfcSpace",
       arcOutlines: true,
       memberSections: column || entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam") || entity === "IfcMember" || entity === "IfcMemberStandardCase" || general.includes("IfcMember"),
       topCuts: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
@@ -1236,6 +1288,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       }
     }
     // Its own placement, and every one it is placed relative to, must be local, or it would come in at the wrong place.
+    // A room's faces that aren't one prism say why in its words (a sloped ceiling, say), not only "a mesh".
+    if (shape.unread === "a mesh" && shape.facesWhy) shape.unread = shape.facesWhy;
     const placementUnread = geo.placementUnread(placementRef);
     const local = placementUnread === null;
     if (placementUnread) shape.unread = placementUnread;
@@ -1256,6 +1310,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
     const host = filledHost.get(e.id);
     const hostId = host !== undefined ? gid(host) : null;
+    const curtainWallId = curtainWallOf(e.id);
     const filling = fillingOpening?.get(e.id);
     const openingType = filling != null && !ambiguousOpenings?.has(filling) ? file.entities.get(filling)?.type : undefined;
     const verifiedOpeningHostId = (openingType === "IFCOPENINGELEMENT" || openingType === "IFCOPENINGSTANDARDCASE") && isIfcGuid(hostId) ? hostId : undefined;
@@ -1289,7 +1344,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
-    const runSizing = nominalMm !== undefined || storedRun ? {
+    // A circular envelope on its own is insufficient. Use the declared trade size in the file's length unit.
+    const diameter = entity === "IfcCableCarrierSegment" ? lengths?.MutinyBIM_Run?.diameter : undefined;
+    const trade = diameter === undefined ? undefined : runSizeSchema.safeParse({
+      shape: "conduit", tradeSizeMm: Number(fromSI(diameter, "mm").toPrecision(12)), conduitType: sets.MutinyBIM_Run?.conduitType,
+    });
+    const tradeSize = trade?.success && trade.data.shape === "conduit" ? trade.data : undefined;
+    const runSizing = nominalMm !== undefined || storedRun || tradeSize ? {
+      ...(tradeSize ? { tradeSize } : {}),
       ...(nominalMm !== undefined ? { nominalMm } : {}),
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
@@ -1303,7 +1365,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
     const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
-    const partExportClass = evidence && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
+    // A body of several separate solids, each traced on its own, for the classes that come in as their pieces.
+    const pieces = !evidence && physical && !openings && PIECED_ENTITIES.has(entity) && geo.readsLocalPlacement(placementRef)
+      ? pieceEvidence(geo, frame, scale, e.args[6]) : undefined;
+    const partExportClass = (evidence || pieces) && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
+    const typeFamily = type?.type.endsWith("TYPE") ? str(type.args[TYPE_OWN_START - 1])?.trim() : null;
     products.push({
       sourceId,
       entity,
@@ -1319,7 +1385,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       storeyId: storeyOf(e.id),
       typeId: type ? globalIdOf(type) : null,
       typeName: type ? str(type.args[2]) : null,
+      ...(typeFamily ? { typeFamily } : {}),
       hostId,
+      ...(curtainWallId ? { curtainWallId } : {}),
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
       ...(measuredOpeningPlacement ? { measuredOpeningPlacement: true } : {}),
       ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
@@ -1327,7 +1395,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
-      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
+      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(pieces ? { pieces } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),

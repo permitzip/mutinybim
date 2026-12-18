@@ -608,6 +608,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const approvalsGate: ApprovalGate = {
       mode: "elicitation",
       pinBaseRevision: true,
+      // #1401: a waiting approval survives disjoint work by others on the same model or branch; overlaps stay stale.
+      rebaseUnchangedOutput: true,
       async decide(extra, proposal) {
         const modelId = proposal.modelId ?? "";
         if (cli && (!await db.assistantGrantExists(grant.grantId) || cli.kind === "read" || modelId !== cli.target || !proposal.outputEvidence || proposal.exportDetails)) {
@@ -651,7 +653,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const asked = await askPerson(server(), extra, person, grant.clientName, {
           modelId, modelName: where, summary: proposal.summary, details: [...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])],
           ...(proposal.exportDetails ? { elicitationDetails: proposal.exportDetails } : {}), kind: "retry", key,
-          ...(proposal.planReview && proposal.outputEvidence ? { plan: { format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId } } : {}),
+          ...(proposal.planReview && proposal.outputEvidence ? { plan: { format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId, ...(proposal.touchedIds ? { touchedIds: proposal.touchedIds } : {}) } } : {}),
           includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli,
         });
         if (cli && !await db.assistantGrantExists(grant.grantId)) {
@@ -660,7 +662,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const returned = await reviewReturned();
         if (returned) return returned;
         if (asked.answer === "approved") return { approved: true, by: "person" };
-        if (asked.answer === "declined") return { approved: false, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
+        if (asked.answer === "declined") return { approved: false, declined: true, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
         return { approved: false, message: `Not applied yet: waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link and press Approve, then send exactly the same request again. Nothing changed.` };
       },
     };
@@ -668,6 +670,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const keptScripts = keptScriptsOf(person);
 
     const runner: ScriptRunnerHost = {
+      ...(options.scripts.discover ? { discover: options.scripts.discover.bind(options.scripts, person.id) } : {}),
       async run(request) {
         const result = await options.scripts.run(person.id, request);
         if (result.ok && cli) {
@@ -708,6 +711,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       reads: { includePrivateNotes },
       ...(cli ? {} : { previews: () => keptScripts }),
       branches: sessionBranchActions(activeBranches),
+      // Script approval does not submit a proposal to the editor's review queue.
+      branchProposalRefusal: cli ? undefined : (branch, parent) => {
+        const action = parent ? `“Propose merge to ${parent}”` : "the Propose merge action for its parent";
+        return `No proposal was submitted. An editor with access to both copies can open “${branch}” and choose ${action} in the branch header.`;
+      },
       renderImages: (_extra, _args, model, requests, context) => renderScriptRequests(model, requests, context?.linkedSources ? { linked3d: context.linkedSources } : {}),
       ...(options.runAnalyses ? { runAnalyses: options.runAnalyses } : {}),
       ...(options.saveExport

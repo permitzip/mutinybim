@@ -13,18 +13,23 @@ import {
   partConnectorServiceProblems,
   partConnectorWarnings,
   partDefinition,
+  paramValue,
   partModelSchema2,
   partTypeDefinitionSchema,
   partTypeIssues,
   previewPartReloadImpact,
   type PartReloadImpact,
+  type ClearanceZone,
   type ConnectorDisposition,
   type ConnectorRole,
   planeFrame,
   rawServiceLabel,
   refreshBuiltinPartTypes,
   resolveGeometry,
+  sizeNameCollision,
   localBounds,
+  orientedExtrusionFrame,
+  simplePrismRing,
   type ImportedBodyRef,
   type LibraryEntry,
   type RefreshBuiltinPartTypesOptions,
@@ -45,12 +50,14 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import type { ScriptContext } from "./context";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
+import { partConnectorAt, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorking } from "./working";
+import { onWorking, onWorkingIfAny } from "./working";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
+export type { PartConnectorRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
 
 /**
  * `parts`: the kit's part helpers. A script builds one size of a part and
@@ -159,6 +166,54 @@ function mm(v: Length, what: string): Dim {
   }
   if (isParamDim(v) || isFormulaDim(v)) return v;
   throw new PartBuildError(`${what} must be a length (e.g. units.in(12)), a number in mm, or a parameter dimension (got ${describeInvalidValue(v)}).`);
+}
+
+/** A point in a part's own frame, for `parts.pieceAlong`. */
+export interface PiecePoint {
+  readonly x: Length;
+  readonly y: Length;
+  readonly z: Length;
+}
+
+/** A solid of a part type's simple geometry (`PartTypeDefinition.geometry`), as `parts.pieceAlong` makes one. */
+export type PiecePrimitive = PartTypeDefinition["geometry"][number];
+
+/**
+ * One solid of a part type pushed from `from` to `to` (points in the part's own frame): a level or sloped rail, a
+ * raked baluster, a post. `section` is its outline across the push, from the line: its x level and square across the
+ * push (to the left, looking along it), its y the rest of the frame (up, for a level or sloped push). Pushed
+ * straight up, it is an upright `extrusion` and `section` is its plan outline from `from`; any other way, an
+ * `oriented_extrusion`. Every reader (3D, sections, clash, exports) draws it where it is, and an IFC railing of
+ * several solids comes in as these.
+ */
+function pieceAlong(from: PiecePoint, to: PiecePoint, section: readonly (readonly [Length, Length])[], opts: { readonly material?: string } = {}): PiecePrimitive {
+  const a = [fixed(from.x, "from.x"), fixed(from.y, "from.y"), fixed(from.z, "from.z")] as const;
+  const b = [fixed(to.x, "to.x"), fixed(to.y, "to.y"), fixed(to.z, "to.z")] as const;
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
+  const length = Math.hypot(...d);
+  if (!(length > 0)) throw new PartBuildError("pieceAlong: `from` and `to` are the same point; a piece needs a length.");
+  if (section.length < 3 || section.length > 64) throw new PartBuildError(`pieceAlong: a section needs 3 to 64 corners (got ${section.length}).`);
+  const corners = section.map(([u, v], i) => [fixed(u, `section[${i}][0]`), fixed(v, `section[${i}][1]`)] as const);
+  const material = opts.material ? { material: opts.material } : {};
+  const round = (n: number) => Math.round(n * 1000) / 1000 + 0;
+  const height = round(length);
+  if (!Number.isFinite(height) || height <= 0) throw new PartBuildError("pieceAlong: the piece needs a finite positive length after rounding to 0.001 mm.");
+  // A direction to nine places: what the importer keeps, so a piece drawn here and one brought in read alike.
+  const axis: [number, number, number] = [d[0], d[1], d[2]].map((n) => Math.round((n / length) * 1e9) / 1e9 + 0) as [number, number, number];
+  const frame = orientedExtrusionFrame(axis);
+  // Each corner from the part's point, read along the frame the stored direction gives.
+  const along = (p: readonly [number, number, number], f: readonly [number, number, number]) => p[0] * f[0] + p[1] * f[1] + p[2] * f[2];
+  const sectionPoints = corners.map(([u, v]) => {
+    if (!frame) return { x: round(a[0] + u), y: round(a[1] + v) };
+    const p = [0, 1, 2].map((i) => a[i]! + frame.y[i]! * u + frame.z[i]! * v) as unknown as [number, number, number];
+    return { x: round(along(p, frame.y)), y: round(along(p, frame.z)) };
+  });
+  // Check the actual stored coordinates. A tiny edge can disappear when rounded to 0.001 mm.
+  const ring = simplePrismRing(sectionPoints);
+  if (!Array.isArray(ring)) throw new PartBuildError("pieceAlong: draw a section with positive area whose edges do not cross or touch.");
+  const profile = ring.map(({ x, y }): [number, number] => [x, y]);
+  if (!frame) return { kind: "extrusion", profile, z: round(a[2]), height, ...material };
+  return { kind: "oriented_extrusion", profile, z: round(along(a, frame.x)), height, axis, ...material };
 }
 
 /** A fixed length in millimetres; a parameter's dimension is refused in words (paths and polygon corners are fixed per size). */
@@ -302,6 +357,15 @@ function polygonProfile(points: readonly (readonly [Length, Length])[], opts: { 
 export interface PartStart {
   /** The size's name (the type name people see: "24x12"). */
   readonly type: string;
+  /** Ordered subcomponents, their internal paths, diagram and performance data. */
+  readonly assembly?: Pick<PartTypeDefinition, "sections" | "sectionLinks" | "schematic" | "curves" | "scheduleKey">;
+  /** A visual rendering alongside the measured solid. */
+  readonly visualAsset?: PartTypeDefinition["visualAsset"];
+  /** Plan representation and editable size rows on a modeled part. */
+  readonly planDisplay?: PartModel2["planDisplay"];
+  readonly sizes?: PartModel2["types"];
+  /** Shared mark used by drawing tags and schedules. */
+  readonly typeMark?: string;
   /** One of the kernel's part categories. */
   readonly category: (typeof PART_CATEGORIES)[number];
   readonly description?: string;
@@ -333,21 +397,24 @@ export interface ConnectorOnFace {
   readonly openAsDesigned?: boolean;
   /** How the opening joins the next piece: an end type an add-on declares (`<pack>.<name>`). */
   readonly endType?: string;
-  /**
-   * Electrical: the nameplate voltage. A list (`[208, 230]`) rates the device
-   * at each: a 208/230 V unit is served by a 120/208 V or a 120/240 V source,
-   * and schedules print "208/230 V". Stored as the highest in `voltage` plus
-   * the list in the connector value `electrical.rated_voltages`.
-   */
-  readonly voltage?: number | readonly number[];
-  /** Electrical: poles of the supply or circuit. */
+  /** Local width direction for a rectangular port. Must be perpendicular to its facing. */
+  readonly widthAxis?: readonly [number, number, number];
+  /** Outdoor air intake protection and connector-specific registered values. */
+  readonly intake?: PartConnector["intake"];
+  readonly values?: PartConnector["values"];
+  /** Supply volts, a parameter, or a list of nameplate ratings such as [208, 230]. */
+  readonly voltage?: Dim | readonly number[];
   readonly poles?: 1 | 2 | 3;
+  readonly loadClass?: string;
+  readonly continuous?: boolean;
+  readonly motorHp?: Dim;
 }
 
 /** Connector placement spec at an exact local point on the part. */
 export type ConnectorAtSpec = Omit<ConnectorOnFace, "offset"> & {
   readonly at: readonly [Length, Length, Length];
-  readonly facing: Face;
+  /** A named face or any nonzero outward vector in local XYZ coordinates. */
+  readonly facing: Face | readonly [number, number, number];
 };
 
 /** Common options of every body operation. */
@@ -393,6 +460,40 @@ const WIDTH_AXIS: Readonly<Record<Face, readonly [number, number, number]>> = {
   right: [1, 0, 0],
 };
 
+type ConnectorAxis = readonly [number, number, number];
+
+function unitAxis(vector: ConnectorAxis, field: string): ConnectorAxis {
+  if (!Array.isArray(vector) || vector.length !== 3 || !vector.every(Number.isFinite)) {
+    throw new PartBuildError(`${field} needs three finite XYZ components.`);
+  }
+  const [x, y, z] = vector;
+  const length = Math.hypot(x, y, z);
+  if (!(length > 0 && Number.isFinite(length))) throw new PartBuildError(`${field} needs a nonzero direction.`);
+  return [x / length, y / length, z / length];
+}
+
+/** Match the usual face conventions and keep oblique openings level unless
+ * a width direction explicitly sets the roll. */
+function portFrame(facing: ConnectorAtSpec["facing"], c: Omit<ConnectorOnFace, "offset">) {
+  if (typeof facing === "string" && !FACES.includes(facing)) {
+    throw new PartBuildError(`Connector ${c.id} needs a face (${FACES.join(", ")}) or an outward XYZ vector.`);
+  }
+  const direction = typeof facing === "string" ? NORMALS[facing] : unitAxis(facing, `Connector ${c.id} facing`);
+  const [x, y, z] = direction;
+  if (c.widthAxis !== undefined) {
+    if (c.shape !== "rect") throw new PartBuildError(`Connector ${c.id} needs a rectangular opening to set widthAxis.`);
+    const width = unitAxis(c.widthAxis, `Connector ${c.id} widthAxis`);
+    if (Math.abs(x * width[0] + y * width[1] + z * width[2]) > 1e-6) {
+      throw new PartBuildError(`Connector ${c.id} widthAxis must be perpendicular to its facing.`);
+    }
+    return { direction, width };
+  }
+  const width = typeof facing === "string" ? WIDTH_AXIS[facing]
+    : x === 0 && y === 0 ? WIDTH_AXIS.top
+    : unitAxis([-y, x, 0], `Connector ${c.id} widthAxis`);
+  return { direction, width };
+}
+
 interface SketchDraft {
   readonly id: string;
   readonly name: string;
@@ -414,33 +515,58 @@ const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   id: true,
 });
 
-const PART_PARAM_OPTIONS = knownOptionKeys<{
+type ParameterOptions = {
   readonly label: string;
-  readonly value: Measure | number | string | boolean;
   readonly unit?: ParamDef["unit"];
-}>({
-  label: true,
-  value: true,
-  unit: true,
-});
-
-const PART_INSTANCE_PARAM_OPTIONS = knownOptionKeys<{
-  readonly label: string;
-  readonly kind: "text" | "number" | "boolean" | "choice" | "angle";
-  readonly default?: string | number | boolean;
-  readonly unit?: ParamDef["unit"];
-  readonly choices?: readonly string[];
   readonly min?: number;
   readonly max?: number;
-}>({
-  label: true,
-  kind: true,
-  default: true,
-  unit: true,
-  choices: true,
-  min: true,
-  max: true,
-});
+  readonly choices?: readonly string[];
+  readonly required?: boolean;
+  readonly maxLength?: number;
+};
+
+type TypeParameter = ParameterOptions & (
+  | { readonly kind?: ParamDef["kind"]; readonly value: Measure | ParamValue; readonly formula?: never }
+  | { readonly kind: "number" | "length" | "angle"; readonly formula: string; readonly value?: never }
+);
+
+type InstanceParameter = ParameterOptions & {
+  readonly kind: ParamDef["kind"];
+  readonly default?: Measure | ParamValue;
+  readonly showDefaultAsBlank?: boolean;
+  readonly formula?: string;
+};
+
+const PARAMETER_OPTIONS = {
+  label: true, unit: true, min: true, max: true, choices: true, required: true, maxLength: true, kind: true, formula: true,
+} as const;
+const PART_PARAM_OPTIONS = knownOptionKeys<TypeParameter>({ ...PARAMETER_OPTIONS, value: true });
+const PART_INSTANCE_PARAM_OPTIONS = knownOptionKeys<InstanceParameter>({ ...PARAMETER_OPTIONS, default: true, showDefaultAsBlank: true });
+const TERMINAL_PARAM_OPTIONS = knownOptionKeys<{ readonly airflow?: number }>({ airflow: true });
+/** The built-in air terminals' instance parameter names and airflow ceiling (bim-pack-mechanical library/mechanical.ts). */
+const TERMINAL_AIRFLOW = "airflow";
+const TERMINAL_ROOM = "room";
+const TERMINAL_MAX_CFM = 20000;
+
+function parameterOptions(name: string, kind: ParamDef["kind"], spec: ParameterOptions): ParamDef {
+  if (spec.min !== undefined && spec.max !== undefined && spec.min > spec.max) throw new PartBuildError(`${spec.label} has a minimum greater than its maximum.`);
+  if (kind === "choice" && !spec.choices?.length) throw new PartBuildError(`${spec.label} is a choice: give its choices.`);
+  return {
+    name, label: spec.label, kind,
+    ...(kind === "length" ? { unit: "mm" } : spec.unit ? { unit: spec.unit } : {}),
+    ...(spec.choices ? { choices: [...spec.choices] } : {}),
+    ...(spec.min !== undefined ? { min: spec.min } : {}),
+    ...(spec.max !== undefined ? { max: spec.max } : {}),
+    ...(spec.required !== undefined ? { required: spec.required } : {}),
+    ...(spec.maxLength !== undefined ? { maxLength: spec.maxLength } : {}),
+  };
+}
+
+function parameterValue(value: Measure | ParamValue, p: ParamDef): ParamValue {
+  if (!isMeasure(value)) return value;
+  if (p.kind !== "length") throw new PartBuildError(`${p.label} needs a length parameter for a measured value.`);
+  return fixed(value, p.label);
+}
 
 const PART_EXTRUDE_OPTIONS = knownOptionKeys<{
   readonly on?: View;
@@ -607,27 +733,19 @@ const PART_SYMBOL_DRAW_OPTIONS = knownOptionKeys<{
   mask: true,
 });
 
-const PART_CLEARANCE_OPTIONS = knownOptionKeys<{
-  readonly id: string;
-  readonly name: string;
-  readonly purpose: string;
-  readonly face: Face;
+type ClearanceSpec = Omit<Readonly<ClearanceZone>, "depth" | "width" | "height" | "offset"> & {
   readonly depth: Length;
   readonly width?: Length;
   readonly height?: Length;
-  readonly fromFloor?: boolean;
-}>({
-  id: true,
-  name: true,
-  purpose: true,
-  face: true,
-  depth: true,
-  width: true,
-  height: true,
-  fromFloor: true,
+  readonly offset?: Length;
+};
+
+const PART_CLEARANCE_OPTIONS = knownOptionKeys<ClearanceSpec>({
+  id: true, name: true, purpose: true, face: true, depth: true, width: true, height: true, offset: true,
+  fromFloor: true, basis: true, excludes: true, toStructure: true, endsAtSuspendedCeiling: true, cite: true,
 });
 
-const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({
+const CONNECTOR_OPTIONS = {
   id: true,
   label: true,
   domain: true,
@@ -636,46 +754,39 @@ const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({
   width: true,
   height: true,
   diameter: true,
-  offset: true,
   flow: true,
   flowDirection: true,
   role: true,
   openAsDesigned: true,
   endType: true,
+  widthAxis: true,
+  intake: true,
+  values: true,
   voltage: true,
   poles: true,
-});
+  loadClass: true,
+  continuous: true,
+  motorHp: true,
+} as const;
 
-const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({
-  id: true,
-  label: true,
-  domain: true,
-  systemKind: true,
-  shape: true,
-  width: true,
-  height: true,
-  diameter: true,
-  at: true,
-  facing: true,
-  flow: true,
-  flowDirection: true,
-  role: true,
-  openAsDesigned: true,
-  endType: true,
-  voltage: true,
-  poles: true,
+const PART_CONNECTOR_ON_FACE_OPTIONS = knownOptionKeys<ConnectorOnFace>({ ...CONNECTOR_OPTIONS, offset: true });
+const PART_CONNECTOR_AT_OPTIONS = knownOptionKeys<ConnectorAtSpec>({ ...CONNECTOR_OPTIONS, at: true, facing: true });
+
+const ASSEMBLY_OPTIONS = knownOptionKeys<NonNullable<PartStart["assembly"]>>({
+  sections: true, sectionLinks: true, schematic: true, curves: true, scheduleKey: true,
 });
 
 /** Connector value listing every voltage a dual-rated electrical connector is rated at (read by the electrical add-on). */
 const RATED_VOLTAGES_KEY = "electrical.rated_voltages";
 
 /** A connector's `voltage`: one number as given; a list stores its highest as `voltage` and every rating as text ("208/230"). */
-function connectorVoltage(voltage: number | readonly number[] | undefined, label: string): Pick<PartConnector, "voltage" | "values"> {
+function connectorVoltage(voltage: Dim | readonly number[] | undefined, label: string): Pick<PartConnector, "voltage" | "values"> {
   if (voltage === undefined) return {};
-  if (typeof voltage === "number") return { voltage };
+  if (typeof voltage === "number" || (typeof voltage === "object" && voltage !== null && ("param" in voltage || "formula" in voltage))) return { voltage };
   if (!Array.isArray(voltage) || voltage.length === 0) throw new Error(`${label}: voltage is a number of volts, or a list of them for a dual-rated device ([208, 230])`);
-  const badIndex = voltage.findIndex((v) => typeof v !== "number" || !Number.isFinite(v) || v <= 0);
-  if (badIndex >= 0) throw new Error(`${label}: voltage ${String(voltage[badIndex])} isn't a number of volts above 0`);
+  for (const v of voltage) {
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw new Error(`${label}: voltage ${String(v)} isn't a number of volts above 0`);
+  }
   const ratings = [...new Set(voltage)].sort((a, b) => a - b);
   const highest = ratings[ratings.length - 1] as number;
   if (ratings.length === 1) return { voltage: highest };
@@ -699,11 +810,15 @@ export class PartBuilder {
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
   private lastIds: string[] = [];
+  /** `terminalParams()` was called: duct connectors without a flow carry `airflow`. */
+  private terminal = false;
 
   constructor(
     private readonly name: string,
     private readonly start: PartStart,
-  ) {}
+  ) {
+    if (start.assembly) assertKnownOptions(start.assembly, ASSEMBLY_OPTIONS, "Part assembly");
+  }
 
   /** Group drawn features into rigid bodies and define how the bodies move. */
   mechanism(spec: Mechanism): this {
@@ -722,44 +837,56 @@ export class PartBuilder {
    * connector and that dimension follows the parameter on every size. A
    * measure becomes a length parameter in millimetres; a number keeps its unit.
    */
-  param(name: string, spec: { readonly label: string; readonly value: Measure } | { readonly label: string; readonly value: number; readonly unit?: ParamDef["unit"] } | { readonly label: string; readonly value: string | boolean }): Dim {
+  param(name: string, spec: TypeParameter): Dim {
     assertKnownOptions(spec, PART_PARAM_OPTIONS, "PartBuilder.param");
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
-    const v = spec.value;
-    if (v === undefined || v === null) {
-      throw new PartBuildError(`Parameter ${name} (${spec.label}) value is required (got ${v === null ? "null" : "undefined"}).`);
-    }
-    if (typeof v === "object") {
-      this.typeParams.push({ name, label: spec.label, kind: "length", unit: "mm" });
-      this.typeValues[name] = mm(v, spec.label) as number;
-    } else if (typeof v === "number") {
-      const unit = "unit" in spec ? spec.unit : undefined;
-      this.typeParams.push({ name, label: spec.label, kind: "number", ...(unit ? { unit } : {}) });
-      this.typeValues[name] = v;
+    // Untyped scripts can still pass invalid combinations outside the TypeParameter union.
+    const { value: v, label } = spec;
+    if (spec.formula !== undefined) {
+      if (v !== undefined) throw new PartBuildError(`${label} is calculated. Omit its value.`);
+      if (!spec.kind) throw new PartBuildError(`${label} needs a kind for its formula.`);
+      this.typeParams.push({ ...parameterOptions(name, spec.kind, spec), formula: spec.formula });
     } else {
-      this.typeParams.push({ name, label: spec.label, kind: typeof v === "boolean" ? "boolean" : "text" });
-      this.typeValues[name] = v;
+      if (v === undefined || v === null) throw new PartBuildError(`${label} value is required (got ${describeInvalidValue(v)}).`);
+      const kind = spec.kind ?? (typeof v === "object" ? "length" : typeof v === "number" ? "number" : typeof v === "boolean" ? "boolean" : "text");
+      const param = parameterOptions(name, kind, spec);
+      this.typeValues[name] = parameterValue(v, param);
+      this.typeParams.push(param);
     }
     return { param: name };
   }
 
-  /**
-   * A value each placed copy carries for itself (a panel's name, its mains,
-   * an RTU's mark-up note), with an optional default; it shows in the
-   * properties and schedules, not in the shape.
-   */
-  instanceParam(name: string, spec: { readonly label: string; readonly kind: "text" | "number" | "boolean" | "choice" | "angle"; readonly default?: string | number | boolean; readonly unit?: ParamDef["unit"]; readonly choices?: readonly string[]; readonly min?: number; readonly max?: number }): this {
+  /** A value for each placement. Lengths are in millimetres, angles in degrees. */
+  instanceParam(name: string, spec: InstanceParameter): this {
     assertKnownOptions(spec, PART_INSTANCE_PARAM_OPTIONS, "PartBuilder.instanceParam");
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
-    if (spec.kind === "choice" && (!spec.choices || spec.choices.length === 0)) throw new PartBuildError(`${spec.label} is a choice: give its choices.`);
+    const param = parameterOptions(name, spec.kind, spec);
+    if (spec.formula !== undefined && spec.default !== undefined) throw new PartBuildError(`${spec.label} is calculated. Omit its default.`);
     this.instanceParams.push({
-      name, label: spec.label, kind: spec.kind,
-      ...(spec.unit ? { unit: spec.unit } : {}),
-      ...(spec.choices ? { choices: [...spec.choices] } : {}),
-      ...(spec.default !== undefined ? { default: spec.default } : {}),
-      ...(spec.min !== undefined ? { min: spec.min } : {}),
-      ...(spec.max !== undefined ? { max: spec.max } : {}),
+      ...param,
+      ...(spec.formula !== undefined ? { formula: spec.formula } : {}),
+      ...(spec.default !== undefined ? { default: parameterValue(spec.default, param) } : {}),
+      ...(spec.showDefaultAsBlank !== undefined ? { showDefaultAsBlank: spec.showDefaultAsBlank } : {}),
     });
+    return this;
+  }
+
+  /**
+   * The air terminal parameters the built-in diffusers, registers, grilles and
+   * wall caps have: `airflow` (CFM, a value per placement) and `room` (text).
+   * Every duct connector that has no `flow` of its own carries `airflow`, so
+   * a run connected to it carries the terminal's CFM; tags show `mark` and
+   * `airflow` unless the part names its own `tagFields`. After it,
+   * `equipment.place(ctx, { type, values: { airflow: 120, room: "Bath" } })`
+   * works on the saved part as it does on `builtin:supply-diffuser-12@1`.
+   */
+  terminalParams(opts: { readonly airflow?: number } = {}): this {
+    assertKnownOptions(opts, TERMINAL_PARAM_OPTIONS, "PartBuilder.terminalParams");
+    const cfm = opts.airflow ?? 0;
+    if (!Number.isFinite(cfm) || cfm < 0 || cfm > TERMINAL_MAX_CFM) throw new PartBuildError(`terminalParams: airflow is a default in CFM from 0 to ${TERMINAL_MAX_CFM} (got ${describeInvalidValue(cfm)}).`);
+    this.instanceParam(TERMINAL_AIRFLOW, { kind: "number", label: "Airflow", unit: "cfm", min: 0, max: TERMINAL_MAX_CFM, default: cfm });
+    this.instanceParam(TERMINAL_ROOM, { kind: "text", label: "Room" });
+    this.terminal = true;
     return this;
   }
 
@@ -783,7 +910,7 @@ export class PartBuilder {
   private readonly num = (d: Dim): number => {
     if (typeof d === "number") return d;
     const value = (n: string): number => {
-      const v = this.typeValues[n];
+      const v = this.typeValues[n] ?? paramValue(this.draft(), {}, n);
       if (typeof v === "number") return v;
       if (typeof v === "boolean") return v ? 1 : 0;
       throw new PartBuildError(`Parameter ${n} has no number value.`);
@@ -1286,7 +1413,7 @@ export class PartBuilder {
   }
 
   /** Space kept clear in front of a face (service access, combustibles, working space, airflow); never solid. */
-  clearance(zone: { readonly id: string; readonly name: string; readonly purpose: string; readonly face: Face; readonly depth: Length; readonly width?: Length; readonly height?: Length; readonly fromFloor?: boolean }): this {
+  clearance(zone: ClearanceSpec): this {
     assertKnownOptions(zone, PART_CLEARANCE_OPTIONS, "PartBuilder.clearance");
     if (!(CLEARANCE_FACES as readonly string[]).includes(zone.face)) throw new PartBuildError(`A clearance goes on a face: ${CLEARANCE_FACES.join(", ")}.`);
     let purpose = zone.purpose;
@@ -1304,7 +1431,13 @@ export class PartBuilder {
       depth: mm(zone.depth, `${zone.name} depth`),
       ...(zone.width !== undefined ? { width: mm(zone.width, `${zone.name} width`) } : {}),
       ...(zone.height !== undefined ? { height: mm(zone.height, `${zone.name} height`) } : {}),
-      ...(zone.fromFloor ? { fromFloor: true } : {}),
+      ...(zone.offset !== undefined ? { offset: mm(zone.offset, `${zone.name} offset`) } : {}),
+      ...(zone.fromFloor !== undefined ? { fromFloor: zone.fromFloor } : {}),
+      ...(zone.basis ? { basis: { ...zone.basis } } : {}),
+      ...(zone.excludes !== undefined ? { excludes: zone.excludes } : {}),
+      ...(zone.toStructure !== undefined ? { toStructure: zone.toStructure } : {}),
+      ...(zone.endsAtSuspendedCeiling !== undefined ? { endsAtSuspendedCeiling: zone.endsAtSuspendedCeiling } : {}),
+      ...(zone.cite !== undefined ? { cite: zone.cite } : {}),
     });
     return this;
   }
@@ -1331,26 +1464,28 @@ export class PartBuilder {
       : face === "back" ? [sum(env.x, scaled(env.length, -0.5)), sum(env.y, u), sum(midZ, v)]
       : face === "left" ? [sum(env.x, u), sum(env.y, scaled(env.width, 0.5)), sum(midZ, v)]
       : [sum(env.x, u), sum(env.y, scaled(env.width, -0.5)), sum(midZ, v)];
-    this.addConnector(c, position, NORMALS[face], WIDTH_AXIS[face]);
+    this.addConnector(c, position, face);
     return this;
   }
 
   /**
    * A connector at an exact point of the part (its local frame: x to the front,
-   * y to the left, z up), facing out of `facing`. Accepts `role`
+   * y to the left, z up). Set `facing` to a face or outward XYZ vector. Accepts `role`
    * (`"source" | "load" | "passthrough"`) and `openAsDesigned`.
    */
   connectorAt(c: ConnectorAtSpec): this {
     assertKnownOptions(c, PART_CONNECTOR_AT_OPTIONS, "PartBuilder.connectorAt");
-    this.addConnector(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], NORMALS[c.facing], WIDTH_AXIS[c.facing]);
+    this.addConnector(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], c.facing);
     return this;
   }
 
-  private readonly addConnector = (c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], normal: readonly [number, number, number], widthAxis: readonly [number, number, number]): void => {
+  private readonly addConnector = (c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], facing: ConnectorAtSpec["facing"]): void => {
+    const { direction: normal, width: widthAxis } = portFrame(facing, c);
     const sized = (l: Length | undefined, what: string) => (l === undefined ? undefined : mm(l, `${c.label} ${what}`));
     const width = sized(c.width, "width");
     const height = sized(c.height, "height");
     const diameter = sized(c.diameter, "diameter");
+    const rating = connectorVoltage(c.voltage, c.label);
     this.connectors.push({
       id: c.id,
       label: c.label,
@@ -1363,8 +1498,13 @@ export class PartBuilder {
       ...(height !== undefined ? { height } : {}),
       ...(diameter !== undefined ? { diameter } : {}),
       ...(c.flow !== undefined ? { flow: c.flow } : {}),
-      ...connectorVoltage(c.voltage, c.label),
+      ...rating,
       ...(c.poles !== undefined ? { poles: c.poles } : {}),
+      ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
+      ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
+      ...(c.motorHp !== undefined ? { motorHp: c.motorHp } : {}),
+      ...(c.intake !== undefined ? { intake: c.intake } : {}),
+      ...(c.values !== undefined ? { values: { ...c.values, ...rating.values } } : {}),
       ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
       ...(c.role ? { role: c.role } : {}),
       ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
@@ -1414,6 +1554,8 @@ export class PartBuilder {
     const raw = this.draft();
     const parsed = partTypeDefinitionSchema.safeParse(raw);
     if (!parsed.success) throw new PartBuildError(`${this.name} ${this.start.type}: ${formatPartZodIssues(raw, parsed.error.issues)}.`);
+    const clash = parsed.data.model && sizeNameCollision(parsed.data.model.types);
+    if (clash) throw new PartBuildError(clash);
     const issue = partTypeIssues(parsed.data)[0] ?? partConnectorServiceProblems(parsed.data)[0];
     if (issue) throw new PartBuildError(`${this.name} ${this.start.type}: ${issue.message}`);
     return { definition: parsed.data, warnings: partConnectorWarnings(parsed.data) };
@@ -1433,21 +1575,29 @@ export class PartBuilder {
       profiles: [...this.profiles],
       features: [...this.features],
       symbols: [...this.symbols],
-      planDisplay: this.symbols.some((s) => s.view === "plan") || this.planSymbols.length > 0 ? "symbol" : "model",
-      types: [],
+      planDisplay: this.start.planDisplay ?? (this.symbols.some((s) => s.view === "plan") || this.planSymbols.length > 0 ? "symbol" : "model"),
+      types: this.start.sizes?.map(row => ({ ...row, values: { ...row.values } })) ?? [],
     };
+    const assembly = this.start.assembly;
     return partDefinition(this.name, {
+      ...(assembly?.sections ? { sections: assembly.sections } : {}),
+      ...(assembly?.sectionLinks ? { sectionLinks: assembly.sectionLinks } : {}),
+      ...(assembly?.schematic ? { schematic: assembly.schematic } : {}),
+      ...(assembly?.curves ? { curves: assembly.curves } : {}),
+      ...(assembly?.scheduleKey !== undefined ? { scheduleKey: assembly.scheduleKey } : {}),
+      ...(this.start.visualAsset ? { visualAsset: this.start.visualAsset } : {}),
       typeName: this.start.type,
+      ...(this.start.typeMark !== undefined ? { typeMark: this.start.typeMark } : {}),
       category: this.start.category,
       ...(this.start.description ? { description: this.start.description } : {}),
       ...(this.start.hosting ? { hosting: this.start.hosting } : {}),
       typeParams: this.typeParams,
       typeValues: this.typeValues,
       instanceParams: [...this.instanceParams],
-      connectors: [...connectors],
+      connectors: this.terminal ? connectors.map((c) => (c.domain === "duct" && c.flow === undefined && !c.openAsDesigned ? { ...c, flow: { param: TERMINAL_AIRFLOW } } : c)) : [...connectors],
       geometry: [],
       symbol: [...this.planSymbols],
-      tagFields: [...(this.start.tagFields ?? ["mark", "type_name"])],
+      tagFields: [...(this.start.tagFields ?? (this.terminal ? ["mark", TERMINAL_AIRFLOW] : ["mark", "type_name"]))],
       source: { kind: "script" },
       ...(this.features.length > 0 || this.motion ? { model: this.motion ? { ...model, ...this.motion, schema: 3 } : model } : {}),
       ...(this.clearances.length > 0 ? { clearances: [...this.clearances] } : {}),
@@ -1687,6 +1837,22 @@ export const parts = {
     connectorId: string,
     disposition: ConnectorDisposition | null,
   ): void {
+    onWorkingIfAny(ctx, (model) => {
+      // A run end ("<segmentId>:end") or a run segment/fitting has no connector dispositions: say so
+      // instead of writing a value no check reads.
+      const colon = partId.lastIndexOf(":");
+      const baseId = colon > 0 ? partId.slice(0, colon) : partId;
+      const el = model.elements[partId] ?? model.elements[baseId];
+      const isRun = el?.kind === "run_segment" || el?.kind === "run_fitting" || (!model.elements[partId] && /:(start|end|in|out|branch|\d+)$/i.test(partId));
+      if (isRun) {
+        throw new ScriptRunError(
+          `parts.setConnectorDisposition: "${partId}" is a duct/pipe run${colon > 0 ? " end" : ""}, not a placed part. Run ends take no disposition: connect the end, cap it with routes.capEnd(ctx, { at: routes.atRunEnd(segmentId, end) }), or trim/extend it with routes.trimExtend. checks.openEnds lists them.`,
+        );
+      }
+      if (el && el.kind !== "part") {
+        throw new ScriptRunError(`parts.setConnectorDisposition: "${partId}" is a ${el.kind}, not a placed part. Only part connectors take a disposition.`);
+      }
+    });
     ctx.edit({
       type: "set_parameters",
       id: partId,
@@ -1694,12 +1860,28 @@ export const parts = {
       connectorDispositions: { [connectorId]: disposition },
     });
   },
+  /**
+   * One connector of a placed part in model terms: its centre (`x`, `y`, and `z` above the part's level, plus
+   * `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg`, its size, domain and
+   * system, what it is joined to, and the part's placement. The kernel's own read (the one `route_run` uses), so
+   * the part's rotation, mount and values are applied. `ahead(distance, left?)` gives a plan point out along the
+   * facing, for route points square to a turned part.
+   */
+  connectorAt: partConnectorAt,
+  /** Where a placed part stands: insertion point, `base` height above its level, level elevation and rotation. */
+  placement: partPlacement,
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */
   part: (name: string, start: PartStart): PartBuilder => new PartBuilder(name, start),
   /** A rectangle (width along the view's first axis, height along its second), centred unless `center` moves it; corners filleted or chamfered. */
   rect: rectProfile,
   /** A circle of a diameter, centred unless `center` moves it. */
   circle: circleProfile,
+  /**
+   * One solid of a simple part type pushed from one point to another, with its section across the push: a level or
+   * sloped rail, a raked baluster, a post (`parts.pieceAlong({ x, y, z }, { x, y, z }, [[u, v], …])`). Put several in
+   * one part type's `geometry` for a railing of posts, rails and balusters.
+   */
+  pieceAlong,
   /** Any closed polygon of fixed corners, wound either way; corners filleted or chamfered. */
   polygon: polygonProfile,
   faces: FACES,

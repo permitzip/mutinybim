@@ -9,7 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.mechanism`](#partbuildermechanism): Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
 - [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, `orientation: "upright" | "with_part"` on `text` (so glyphs like wall-switch symbols can rotate with the element), and `upright` / `uprightOffset` wall-safe subscripts/superscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.
-- [`PartBuilder.param`](#partbuilderparam): A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.
+- [`PartBuilder.param`](#partbuilderparam): Declare a type parameter.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
 - [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (default "z", standing on the base): a tank, a water heater, a fan.
 - [`PartBuilder.transition`](#partbuildertransition): A taper along x between two rectangular openings: width and height both change (fromHeight / toHeight), and offset moves the outlet.
@@ -26,9 +26,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.importBody`](#partbuilderimportbody): A body from a vendor's glTF or OBJ library file, pinned by its content hash (read sanitized and size-capped by the host); at places its origin, turn turns it about z.
 - [`PartBuilder.symbol`](#partbuildersymbol): Plan symbol drawn instead of the solid at chosen detail levels: shapes, lines, texts, optional paper-space scaling (`units: "paper"`), minimum plotted paper floor (`minPaperMm` on model-size symbols so true-scale equipment stays legible when zoomed out), opaque white mask (`mask: true`), solid black fill (`filled: true`), and pen weight.
 - [`PartBuilder.symbolRef`](#partbuildersymbolref): Attach a registered plan symbol from SYMBOL_POINT (e.g. electrical.plan_duplex, electrical.plan_gfci, electrical.plan_switch, electrical.plan_occ_sensor, electrical.plan_downlight_em) at chosen detail levels.
-- [`PartBuilder.clearance`](#partbuilderclearance): Space kept clear in front of a face (service_access, combustible, economizer_access, working_space, keep_out, dedicated_space, mechanical.airflow — or shorthand "airflow" when the mechanical add-on is loaded); never solid, checked by clash.
-- [`PartBuilder.connectorAt`](#partbuilderconnectorat): A connector at an exact point of the part (x to the front, y to the left, z up), facing out of a face: an outlet on a section, a stub on a hood.
-- [`PartBuilder.instanceParam`](#partbuilderinstanceparam): A value each placed copy carries for itself, with an optional default.
+- [`PartBuilder.clearance`](#partbuilderclearance): Keep space clear at one face.
+- [`PartBuilder.connectorAt`](#partbuilderconnectorat): Place a connector at a local point (x forward, y left, z up).
+- [`PartBuilder.instanceParam`](#partbuilderinstanceparam): Declare a value per placement.
+- [`PartBuilder.terminalParams`](#partbuilderterminalparams): Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text).
 - [`PartBuilder.preserveInstanceParams`](#partbuilderpreserveinstanceparams): Copies declared `instanceParams` from an existing `PartTypeDefinition` (or `part_type` element) when not already declared on this builder, so editing an existing part type keeps placed instance parameter values intact.
 - [`PartBuilder.draft`](#partbuilderdraft): The definition as built so far, unchecked.
 
@@ -39,6 +40,14 @@ Exact `endType` IDs declared by the active first-party add-ons (read from `conne
 | Domain | `endType` ID | Label | Joins via |
 | --- | --- | --- | --- |
 | `pipe` | `plumbing_gas.threaded` | Threaded (NPT) | — |
+| `pipe` | `plumbing_gas.bspp` | BSP parallel thread (G) | — |
+| `pipe` | `plumbing_gas.flanged` | Flanged | — |
+| `pipe` | `plumbing_gas.compression` | Compression | — |
+| `pipe` | `plumbing_gas.hose_thread` | Hose thread | — |
+| `pipe` | `plumbing_gas.hose_barb` | Hose barb | — |
+| `pipe` | `plumbing_gas.spud` | Flushometer spud coupling | — |
+| `pipe` | `plumbing_gas.bulkhead` | Bulkhead fitting | — |
+| `pipe` | `plumbing_gas.open_termination` | Open termination to atmosphere | — |
 | `pipe` | `plumbing_gas.sweat` | Sweat (soldered) | `plumbing_gas.threaded` (sweat-to-thread adapter) |
 | `pipe` | `plumbing_gas.press` | Press | `plumbing_gas.threaded` (press-to-thread adapter) |
 | `pipe` | `plumbing_gas.no_hub` | No-hub coupling | `plumbing_gas.hub_gasket` (no-hub to hub adapter) |
@@ -53,6 +62,8 @@ Exact `endType` IDs declared by the active first-party add-ons (read from `conne
 | `duct` | `mechanical.slip` | Slip | `mechanical.flanged` (slip-to-flange adapter), `mechanical.formed_flange` (slip-to-flange adapter) |
 | `duct` | `mechanical.flanged` | Flanged | `mechanical.formed_flange` (companion flange) |
 | `duct` | `mechanical.formed_flange` | Formed flange (TDC / TDF) | — |
+| `duct` | `mechanical.threaded_flue` | Threaded flue (NPT) | `mechanical.flanged` (threaded flue to flange adapter) |
+| `duct` | `mechanical.atmosphere` | Open to atmosphere | — |
 
 ## PartBuilder.mechanism
 
@@ -166,10 +177,10 @@ export default defineScript({
 
 ## PartBuilder.param
 
-A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.
+Declare a type parameter. Use a value or a numeric formula with a kind. Lengths and their limits are in millimetres, angles in degrees. Use the returned dimension on a body, connector or clearance.
 
 ```ts
-param(name: string, spec: { label: string; value: Measure | number | string | boolean; unit?: string }): Dim
+param(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number } & ({ value: Measure | number | string | boolean; kind?: "length" | "angle" | "number" | "material" | "text" | "choice" | "boolean" } | { formula: string; kind: "length" | "number" | "angle" })): Dim
 ```
 
 Topics: parameter, size, formula, type parameter
@@ -282,13 +293,13 @@ export default defineScript({
 
 ## PartBuilder.connector
 
-A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, explicit network `role` (`"source" | "load" | "passthrough"` — e.g. `"source"` on discharge, `"load"` on equipment water/power inlets, `"passthrough"` on inline devices), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Electrical connectors take `voltage` and `poles`; a dual-rated unit lists every nameplate voltage, `voltage: [208, 230]`, so it can be circuited from a 120/208 V or a 120/240 V panel, carries its amps at the voltage of the panel that serves it, and prints "208/230 V" (see the `dual-rated-voltage` example). Faces are the first body's (envelope) or, with of "body", the box around everything built.
+A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, explicit network `role` (`"source" | "load" | "passthrough"` — e.g. `"source"` on discharge, `"load"` on equipment water/power inlets, `"passthrough"` on inline devices), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Use `widthAxis` to set a rectangular opening’s roll, `intake` for an outdoor air hood, louver or screen, and `values` for connector parameters. For power, `flow` is VA, `voltage` and `motorHp` can be parameters, and `loadClass` and `continuous` describe demand. Faces are the first body's (envelope) or, with of "body", the box around everything built. Use `voltage: [208, 230]` for a dual-rated unit. A 120/208 V or 120/240 V supply selects the operating voltage for current calculations. The schedule keeps the full 208/230 V nameplate. See `dual-rated-voltage`.
 
 ```ts
 connector(face: Face, c: ConnectorOnFace, of?: "envelope" | "body"): PartBuilder
 ```
 
-Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, systemKind, system kind, compressed_air, vacuum, process_water, endType, end type, duct connection, duct connector, pipe connection, pipe connector, gas, refrigerant, flare, brazed, electrical connection, power, voltage, dual-rated, dual rated, 208/230, 208-230, rated voltages
+Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, systemKind, system kind, compressed_air, vacuum, process_water, endType, end type, duct connection, duct connector, pipe connection, pipe connector, gas, refrigerant, flare, brazed, electrical connection, power, power connector, continuous load, motorHp, loadClass, connector values, voltage, dual-rated, dual rated, 208/230, 208-230, rated voltages
 
 <details><summary>Example script</summary>
 
@@ -304,7 +315,7 @@ export default defineScript({
     b.connector("top", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(12), height: units.in(8), role: "source", endType: "mechanical.slip" });
     b.connector("front", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), role: "load", endType: "plumbing_gas.sweat" });
     b.connector("back", { id: "air", label: "Compressed air", domain: "pipe", systemKind: "compressed_air", shape: "round", diameter: units.in(0.75), role: "passthrough", endType: "plumbing_gas.threaded" });
-    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: [208, 230], poles: 2, role: "load" });
+    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: [208, 230], poles: 3, loadClass: "motor", continuous: true, motorHp: 2, role: "load" });
     ctx.parts.define("acme.box.24", b.build());
   },
 });
@@ -660,10 +671,10 @@ export default defineScript({
 
 ## PartBuilder.clearance
 
-Space kept clear in front of a face (service_access, combustible, economizer_access, working_space, keep_out, dedicated_space, mechanical.airflow — or shorthand "airflow" when the mechanical add-on is loaded); never solid, checked by clash.
+Keep space clear at one face. Width and height normally follow the face. A signed offset slides the zone. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).
 
 ```ts
-clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; fromFloor?: boolean }): PartBuilder
+clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; offset?: Length; fromFloor?: boolean; excludes?: "solid" | "foreign_systems"; toStructure?: boolean; endsAtSuspendedCeiling?: boolean; cite?: string; basis?: { code: "nec_110_26"; edition: "2020" | "2023"; voltageToGround: number; condition: 1 | 2 | 3; depthMultiplier?: number } }): PartBuilder
 ```
 
 Topics: clearance, service access, working space, keep clear, airflow
@@ -679,7 +690,7 @@ export default defineScript({
   run(ctx, v) {
     const b = parts.part("Box", { type: "24", category: "generic" });
     b.box({ length: v.width, width: units.in(12), height: units.in(12) });
-    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36) });
+    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });
     ctx.parts.define("acme.box.24", b.build());
   },
 });
@@ -689,13 +700,13 @@ export default defineScript({
 
 ## PartBuilder.connectorAt
 
-A connector at an exact point of the part (x to the front, y to the left, z up), facing out of a face: an outlet on a section, a stub on a hood. Accepts explicit network `role` (`"source" | "load" | "passthrough"`), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and an exact add-on `endType` ID for duct and pipe connectors (see `bim_script_reference({ topic: "Connector end types" })`). An electrical connector takes `voltage` (one number, or every nameplate voltage of a dual-rated unit: `[208, 230]`) and `poles`.
+Place a connector at a local point (x forward, y left, z up). Set `facing` to a named face or a nonzero outward XYZ vector for an angled or curved surface. For rectangular ports, `widthAxis` sets roll and must be perpendicular to the facing. Vectors are normalized. Use `voltage`, `poles`, `loadClass`, `continuous`, and `motorHp` for power, `intake` for outdoor air and `values` for connector parameters. Accepts explicit network `role` (`"source" | "load" | "passthrough"`), optional `openAsDesigned: true` for ports intentionally open to atmosphere/space, and an exact add-on `endType` ID for duct and pipe connectors (see `bim_script_reference({ topic: "Connector end types" })`). Use `voltage: [208, 230]` for a dual-rated unit. A 120/208 V or 120/240 V supply selects the operating voltage for current calculations. The schedule keeps the full 208/230 V nameplate. See `dual-rated-voltage`.
 
 ```ts
 connectorAt(c: ConnectorAtSpec): PartBuilder
 ```
 
-Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, endType, end type, pipe connector, duct connector, condensate, drain connection, refrigerant, flare, brazed, exact position, voltage, dual-rated, 208/230
+Topics: connector, connector role, role, source, load, passthrough, openAsDesigned, open_as_designed, endType, end type, pipe connector, duct connector, condensate, drain connection, refrigerant, flare, brazed, exact position, angled connector, outward vector, connector direction, curved surface, widthAxis, width axis, connector roll, radial connector, motor horsepower, voltage, dual-rated, 208/230
 
 <details><summary>Example script</summary>
 
@@ -708,10 +719,9 @@ export default defineScript({
   run(ctx, v) {
     const b = parts.part("Box", { type: "24", category: "generic" });
     b.box({ length: v.width, width: units.in(12), height: units.in(12) });
-    b.connectorAt({ id: "supply", label: "Supply air", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(10), height: units.in(6), at: [units.in(0), units.in(0), units.in(12)], facing: "top", role: "source", endType: "mechanical.flanged" });
+    b.connectorAt({ id: "supply", label: "Supply air", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(10), height: units.in(6), at: [units.in(0), units.in(0), units.in(12)], facing: [0, 0, 1], widthAxis: [1, 0, 0], role: "source", endType: "mechanical.flanged" });
     b.connectorAt({ id: "drain", label: "Condensate drain", domain: "pipe", systemKind: "condensate", shape: "round", diameter: units.in(0.75), at: [units.in(12), units.in(-4), units.in(2)], facing: "front", role: "load", endType: "plumbing_gas.threaded" });
     b.connectorAt({ id: "line", label: "Refrigerant suction", domain: "pipe", systemKind: "refrigerant", shape: "round", diameter: units.in(0.5), at: [units.in(12), units.in(4), units.in(2)], facing: "front", role: "passthrough", endType: "plumbing_gas.flare" });
-    b.connectorAt({ id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: [208, 230], poles: 2, at: [units.in(-12), units.in(4), units.in(6)], facing: "back", role: "load" });
     ctx.parts.define("acme.box.24", b.build());
   },
 });
@@ -721,10 +731,10 @@ export default defineScript({
 
 ## PartBuilder.instanceParam
 
-A value each placed copy carries for itself, with an optional default. Numeric values and angles can set minimum and maximum values. Angles are in degrees and can drive a joint.
+Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.
 
 ```ts
-instanceParam(name: string, spec: { label: string; kind: "text" | "number" | "boolean" | "choice" | "angle"; default?: string | number | boolean; unit?: string; choices?: readonly string[]; min?: number; max?: number }): PartBuilder
+instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: "length" | "angle" | "number" | "material" | "text" | "choice" | "boolean"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder
 ```
 
 Topics: instance parameter, per copy, panel name, property
@@ -742,6 +752,164 @@ export default defineScript({
     b.box({ length: v.width, width: units.in(12), height: units.in(12) });
     b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });
     ctx.parts.define("acme.box.24", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.terminalParams
+
+Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text). Every duct connector without its own `flow` (and not open to outdoors by design) carries `airflow`, so a run connected to it carries the terminal's CFM, and tags show `mark` and `airflow` unless the part names its own `tagFields`. Without it, `equipment.place(..., values: { airflow })` on the saved part is refused, saying what the type takes and how to declare it.
+
+```ts
+terminalParams(opts?: { airflow?: number }): PartBuilder
+```
+
+Topics: air terminal, terminal parameters, airflow parameter, room, cfm, grille, register, diffuser, custom air terminal, has no parameter airflow, tag airflow, instance parameter
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Small air terminals and exterior wall caps, laid out here for a one-bedroom
+ * apartment: its diffusers, registers, return filter grille, and the wall caps
+ * and intake hood on its facade. The same parts serve offices, corridors and
+ * toilet rooms.
+ *
+ * The built-in library has small ceiling diffusers (`builtin:supply-diffuser-10@1`,
+ * `-12@1`), sidewall registers (`builtin:sidewall-register-10x6@1`, `-14x6@1`),
+ * return filter grilles (`builtin:return-filter-grille-14@1`, `-16@1`, `-20@1`),
+ * hooded exterior wall caps with a gravity backdraft damper and a bird screen
+ * (`builtin:wall-cap-4@1`, `-6@1`), a dryer wall cap with a damper and no
+ * screen (`builtin:dryer-wall-cap-4@1`) and screened intake hoods
+ * (`builtin:intake-hood-6@1`, `-8@1`). Each has a duct neck that carries its
+ * `airflow` (CFM), a `room`, a plan symbol and mark / airflow tags. Wall
+ * terminals mount on a wall face: a cap or hood on the outside face of the
+ * facade (`onWall: { wall, side }`), its sleeve back through the wall to the
+ * duct collar inside. Cut the wall opening its sleeve (or a register's boot)
+ * passes through with `building.wallOpening`: the clash check then leaves the
+ * wall alone, and without it each is a hard clash with its wall.
+ *
+ * The bath grille is drawn here with `parts.part`. `grille.terminalParams()`
+ * gives it the same `airflow` and `room` the built-in terminals have, so
+ * `equipment.place(..., values: { airflow, room })` takes them. Without it,
+ * that placement is refused with what the grille takes and how to add them.
+ *
+ * The ERV is drawn here too. `mechanical.linkSystems` says it serves the bath
+ * grille, the bedroom diffuser, the wall cap and the intake hood: each is
+ * named by its placed part, and the wall cap and hood, which also have an
+ * opening to outdoors, are linked through their duct connector.
+ *
+ * Airflows are starting values for a layout. The intake hood is kept well
+ * away from the exhaust caps: check the separation, the rates and the dryer
+ * termination against the code that applies.
+ *
+ * Run it: `npm run example -- air-terminals-and-wall-caps`.
+ */
+import { building, checks, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** The ERV's duct connections sit 9'-4" above the floor, over the 8'-0" ceiling: the caps and hood are set so their collars meet them. */
+const DUCT_HEIGHT_MM = 2845;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in small air terminals." },
+  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The apartment: a 6 in. facade along the south, 32 ft x 24 ft, with the bath and laundry on the facade.
+    // Partitions stop at the 8'-0" ceiling; the ducts run over them at 9'-4".
+    const wall = (from: [number, number], to: [number, number], thickness = 4.5, height = 8) =>
+      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: ft(height) });
+    const facade = wall([0, 0], [32, 0], 6, 10);
+    wall([32, 0], [32, 24], 6, 10);
+    wall([32, 24], [0, 24], 6, 10);
+    wall([0, 24], [0, 0], 6, 10);
+    const bedroomWall = wall([18, 0], [18, 24]);
+    wall([18, 10], [32, 10]);
+    wall([25, 0], [25, 10]);
+
+    // 2. A bath exhaust grille drawn with the kit, with the built-in terminals' airflow and room.
+    const grille = parts.part("Exhaust grille, ceiling", { type: "8x8, 6 in. neck", category: "air_terminal" });
+    grille.box({ length: inch(8), width: inch(8), height: inch(2) });
+    grille.connector("top", { id: "neck", label: "Neck", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(6), flowDirection: "out" });
+    grille.terminalParams({ airflow: 50 });
+
+    // 3. The ERV, hung in the laundry: outdoor air and bath exhaust in from the west, supply and exhaust out to the east.
+    //    It draws 100 CFM of outdoor air from the intake hood, the source of the outdoor air duct.
+    const erv = parts.part("Energy recovery ventilator", { type: "150 CFM, 6 in. collars", category: "mechanical_equipment" });
+    erv.box({ length: inch(30), width: inch(20), height: inch(12) });
+    erv.connector("back", { id: "oa", label: "Outdoor air", domain: "duct", systemKind: "outside_air", shape: "round", diameter: inch(6), offset: [inch(-4), 0], flowDirection: "in", flow: 100 });
+    erv.connector("back", { id: "ea_in", label: "Exhaust from rooms", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(6), offset: [inch(4), 0], flowDirection: "in" });
+    erv.connector("front", { id: "ea_out", label: "Exhaust to outdoors", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(6), offset: [inch(-4), 0], flowDirection: "out" });
+    erv.connector("front", { id: "sa", label: "Supply to rooms", domain: "duct", systemKind: "supply_air", shape: "round", diameter: inch(6), offset: [inch(4), 0], flowDirection: "out" });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Bath grille and ERV",
+      types: [
+        { typeId: "example.bath-exhaust-grille-8x8", definition: grille.build() },
+        { typeId: "example.erv-150", definition: erv.build() },
+      ],
+    });
+    const ervPart = equipment.place(ctx, { level, type: "example.erv-150", at: at(28.5, 6), height: units.mm(DUCT_HEIGHT_MM - 152.4), mark: "ERV-1" });
+
+    // 4. Facade: the ERV's intake hood and exhaust cap 19 ft apart, and the dryer's cap. Side -1 is the wall's outside face.
+    const onFacade = (along: number) => ({ wall: facade, along: ft(along), side: -1 as const });
+    const hood = equipment.place(ctx, { level, type: "builtin:intake-hood-6@1", onWall: onFacade(12), height: units.mm(DUCT_HEIGHT_MM - 127), mark: "IH-1", values: { airflow: 100 } });
+    const cap = equipment.place(ctx, { level, type: "builtin:wall-cap-6@1", onWall: onFacade(31), height: units.mm(DUCT_HEIGHT_MM - 114.3), mark: "WC-1", values: { airflow: 100 } });
+    const dryer = equipment.place(ctx, { level, type: "builtin:dryer-wall-cap-4@1", onWall: onFacade(27), height: ft(2), mark: "WC-2", values: { room: "Laundry" } });
+
+    // 5. Room terminals, with their design airflow and room.
+    const ceiling = ft(8);
+    const bath = equipment.place(ctx, { level, type: "example.bath-exhaust-grille-8x8", at: at(21.5, 8.5), height: ceiling, mark: "EG-1", values: { airflow: 50, room: "Bath" } });
+    const bedroom = equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(27, 14), height: ceiling, mark: "SD-3", values: { airflow: 50, room: "Bedroom" } });
+    const living = [8, 16].map((y, i) =>
+      equipment.place(ctx, { level, type: "builtin:supply-diffuser-12@1", at: at(8, y), height: ceiling, mark: `SD-${i + 1}`, values: { airflow: 150, room: "Living" } }),
+    );
+    const register = equipment.place(ctx, { level, type: "builtin:sidewall-register-10x6@1", onWall: { wall: bedroomWall, along: ft(20), side: -1 }, height: ft(7), mark: "SR-1", values: { airflow: 75, room: "Bedroom" } });
+
+    // The wall openings their sleeves and boot pass through, each centred on its collar, a little bigger than the sleeve.
+    // A cap's or hood's collar is half its hood size above its height; the register's boot is 3 3/4" above its height.
+    // With them the walls are penetrations to sleeve and seal, not hard clashes. `sill` is above the wall's base.
+    const capCentre = DUCT_HEIGHT_MM;
+    building.wallOpening(ctx, { wall: facade, along: ft(12), diameter: inch(6.5), sill: units.mm(capCentre - 3.25 * 25.4), mark: "WO-1" });
+    building.wallOpening(ctx, { wall: facade, along: ft(31), diameter: inch(6.5), sill: units.mm(capCentre - 3.25 * 25.4), mark: "WO-2" });
+    building.wallOpening(ctx, { wall: facade, along: ft(27), diameter: inch(4.5), sill: units.mm(2 * 304.8 + 3.5 * 25.4 - 2.25 * 25.4), mark: "WO-3" });
+    building.wallOpening(ctx, { wall: bedroomWall, along: ft(20), width: inch(10.5), height: inch(6.5), sill: units.mm(7 * 304.8 + 3.75 * 25.4 - 3.25 * 25.4), mark: "WO-4" });
+    const ret = equipment.place(ctx, { level, type: "builtin:return-filter-grille-20@1", at: at(15, 20), height: ceiling, mark: "RG-1", values: { airflow: 450, room: "Hall" } });
+
+    // 6. Ducts: outdoor air from the hood and exhaust out to the cap, straight off their collars; bath exhaust in; supply out to the bedroom.
+    const run6 = routes.round(inch(6));
+    const oa = { id: "oa-erv", kind: "outside_air" as const, name: "ERV outdoor air" };
+    const ea = { id: "ea-erv", kind: "exhaust_air" as const, name: "ERV exhaust" };
+    const sa = { id: "sa-erv", kind: "supply_air" as const, name: "ERV supply" };
+    routes.along(ctx, { id: "oa-hood", level, domain: "duct", size: run6, system: oa, points: [at(12, 6 - 4 / 12)], from: hood.connector("outlet"), to: ervPart.connector("oa") });
+    routes.along(ctx, { id: "ea-cap", level, domain: "duct", size: run6, system: ea, points: [at(31, 6 - 4 / 12)], from: ervPart.connector("ea_out"), to: cap.connector("inlet") });
+    const bathRun = routes.along(ctx, { id: "ea-bath", level, domain: "duct", size: run6, system: ea, points: [at(19, 6 + 4 / 12)], from: ervPart.connector("ea_in") });
+    const bedroomRun = routes.along(ctx, { id: "sa-bed", level, domain: "duct", size: run6, system: sa, points: [at(31, 6 + 4 / 12), at(31, 17), at(25, 17)], from: ervPart.connector("sa") });
+    mechanical.connectDiffusers(ctx, { from: [bath], into: bathRun.segment(1) });
+    mechanical.connectDiffusers(ctx, { from: [bedroom], into: bedroomRun.segment(3) });
+
+    // 7. The ERV serves the grille, the diffuser, the cap and the hood. The cap and hood are linked through their duct collar, not their opening to outdoors.
+    const link = mechanical.linkSystems(ctx, { id: "erv-1-serves", sourceId: ervPart, members: [bath, bedroom, cap, hood], description: "ERV-1 balanced ventilation" });
+
+    // No hard clash: the caps, hood and register pass their walls through the openings, and the ducts run over the partitions.
+    const ducts = ctx.model.ofKind("run_segment").filter((seg) => /^(oa-hood|ea-cap|ea-bath|sa-bed)-/.test(seg.id)).map((seg) => seg.id);
+    const clashes = checks.clashes(ctx, { ids: [hood.id, cap.id, dryer.id, register.id, bath.id, bedroom.id, ...ducts], involving: true, onlyRules: ["clash-hard", "penetration"] });
+    ctx.report("clashes", clashes.map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message })));
+    ctx.report("terminals", {
+      placed: [hood, cap, dryer, bath, bedroom, ...living, register, ret].length,
+      linked: link.members,
+    });
+    ctx.label("Apartment air terminals, wall caps and intake hood");
   },
 });
 ```

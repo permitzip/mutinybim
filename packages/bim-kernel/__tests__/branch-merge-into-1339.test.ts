@@ -87,6 +87,24 @@ describe("planBranchMergeInto (#1339)", () => {
     expect(ours.edits).toEqual([]);
   });
 
+  test("only the winning choice is reported for a repeated field or a whole-record override", () => {
+    const input = {
+      base: reader(base),
+      target: reader([part("p1", { cfm: 120 })]),
+      source: reader([part("p1", { cfm: 150 })]),
+      changedOnSource: ids("p1"),
+      changedOnTarget: ids("p1"),
+    };
+    const elementId = asElementId("p1");
+    const field = { elementId, field: "values.cfm", choose: "theirs" } as const;
+    const repeated = planBranchMergeInto({ ...input, resolutions: [field, { ...field, choose: "ours" }] });
+    expect(repeated.writes[0]?.record).toMatchObject({ values: { cfm: 150 } });
+    expect(repeated.resolutions.map((r) => r.outcome)).toEqual(["applied", "not_applied"]);
+    const whole = planBranchMergeInto({ ...input, resolutions: [field, { elementId, choose: "ours" }, { elementId, choose: "theirs" }] });
+    expect(whole.writes).toEqual([]);
+    expect(whole.resolutions.map((r) => r.outcome)).toEqual(["not_applied", "applied", "not_applied"]);
+  });
+
   test("disjoint fields on the same record auto-merge", () => {
     const b = [part("p1", { cfm: 100, serves: "A" })];
     const plan = planBranchMergeInto({
@@ -222,6 +240,58 @@ describe("history graph: parent lanes and branch-to-branch merges (#1339)", () =
     const graph = buildHistoryGraph({ mainModelId: "m", mainHead: 5, mainCommits: [], branches: [ref("B", 4, "gone")], branchCommits: { B: [summarizeChangeset(edit(5, "B"), "B")] }, versions: [] });
     expect(graph.lanes.find((l) => l.lineageId === "B")?.parentLineageId).toBe("main");
     expect(graph.edges.find((e) => e.kind === "fork")?.id).toBe("fork:main@4->B@5");
+  });
+
+  test("filtering out a known parent preserves the fork label and never invents a Main revision", () => {
+    const graph = buildHistoryGraph({
+      mainModelId: "m", mainHead: 5, mainCommits: [], branches: [ref("B", 8, "A")],
+      branchLabels: new Map([["A", "Structure"]]), branchCommits: {}, versions: [],
+    });
+    expect(graph.lanes.map(l => l.lineageId)).toEqual(["main", "B"]);
+    expect(graph.lanes[1]?.parentLineageId).toBe("A");
+    expect(graph.nodes.find(n => n.lineageId === "B")?.commit.summary).toContain('from "Structure" Rev 8');
+    expect(graph.nodes.some(n => n.id === "main@8")).toBe(false);
+    expect(graph.edges).toHaveLength(0);
+  });
+
+  test("a nested session uses its parent as the base lane and lands the exact revision carried", () => {
+    const parent = ref("A", 5);
+    const graph = buildHistoryGraph({
+      rootBranch: parent, mainModelId: parent.modelId, mainHead: 10,
+      mainCommits: [summarizeChangeset(edit(6, "A"), "main"), summarizeChangeset(landing(10, "m~B", 7), "main")],
+      branches: [parent, ref("B", 6, "A"), ref("C", 7, "B")],
+      branchCommits: { B: [summarizeChangeset(edit(7, "B"), "B"), summarizeChangeset(edit(9, "B"), "B")] },
+      versions: [],
+    });
+    expect(graph.lanes.map(l => l.lineageId)).toEqual(["A", "B", "C"]);
+    expect(graph.lanes.map(l => l.behindCount)).toEqual([0, 4, 2]);
+    expect(graph.edges.filter(e => e.kind === "fork").map(e => e.id).sort()).toEqual(["fork:A@6->B@7", "fork:B@7->C@7"]);
+    expect(graph.edges.filter(e => e.kind === "merge").map(e => e.id)).toEqual(["merge:B@7->A@10"]);
+  });
+
+  test("a child forked before the first parent edit keeps its real anchor and only one parent tip", () => {
+    const graph = buildHistoryGraph({
+      mainModelId: "m", mainHead: 5, mainCommits: [], branches: [ref("A", 5), ref("B", 5, "A")],
+      branchCommits: { A: [summarizeChangeset(edit(6, "A"), "A")] }, versions: [],
+    });
+    expect(graph.nodes.find(n => n.id === "A@5")).toMatchObject({ isForkPoint: true, branchTips: [] });
+    expect(graph.nodes.find(n => n.id === "A@6")?.branchTips).toEqual(["A"]);
+    expect(graph.edges.map(e => e.id)).toContain("fork:A@5->B@5");
+    expect(graph.totalCommits).toBe(1);
+  });
+
+  test("missing history cannot connect forks or merges to newer edits on the same lane", () => {
+    const graph = buildHistoryGraph({
+      mainModelId: "m", mainHead: 5, mainCommits: [],
+      branches: [ref("A", 5), ref("B", 6, "A")],
+      branchCommits: {
+        A: [summarizeChangeset(landing(10, "m~B", 7), "A")],
+        B: [summarizeChangeset(edit(9, "B"), "B")],
+      },
+      versions: [],
+    });
+    expect(graph.edges.map(e => e.id)).toEqual(["fork:main@5->A@10"]);
+    expect(graph.nodes.find(n => n.id === "A@10")?.isMergeCommit).toBe(true);
   });
 
   test("a rebase on a branch's own lane is not a merge commit", () => {

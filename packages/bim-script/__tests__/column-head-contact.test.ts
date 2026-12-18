@@ -270,6 +270,21 @@ describe("explicit column head contact (#984)", () => {
     }
   });
 
+  it("warns when a flush roof was removed before the column was built", () => {
+    const m = roof(0, 1000, -40, "flat");
+    m.ok(mark);
+    expect(inspect(m.head)).toEqual([]);
+    m.ok({ type: "set_element_phases", ids: ["rafter"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    const findings = inspect(m.head);
+    expect(findings).toEqual([expect.objectContaining({
+      elementIds: ["joint", "post", "rafter"], severity: "warning", message: expect.stringMatching(/never stand together/),
+    })]);
+    expect(evaluateClashes(m.head, { ...config, scope: "touched" }, ["rafter"])).toEqual(findings);
+    // A temporary roof is present alongside the new column in this phase.
+    m.ok({ type: "set_element_phases", ids: ["rafter"], phaseCreated: "phase-new", phaseDemolished: "phase-new" });
+    expect(inspect(m.head)).toEqual([]);
+  });
+
   it("does not prove a legacy slab flush using the last normalized storey name", () => {
     const m = post();
     m.ok({ type: "update_level", levelId: "L2", elevationMm: 1230 });

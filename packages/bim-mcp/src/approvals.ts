@@ -51,7 +51,20 @@ export interface ApprovalProposal {
   readonly previewBinding?: string;
   /** Existing approval gate retry binding for an exact, staged model action. */
   readonly reviewedActionReceipt?: string;
+  /**
+   * The ids this result changes and the ids its script read explicitly (at
+   * most MAX_TOUCHED_IDS; absent when there are more). A host that keeps an
+   * approval waiting compares them with what landed since
+   * `outputEvidence.baseRevision` to tell a disjoint later change (still
+   * approvable) from a conflicting one.
+   */
+  readonly touchedIds?: readonly string[];
+  /** Set when the model moved past the previewed revision and the same output re-checked cleanly on this later head. */
+  readonly rebasedOnto?: number;
 }
+
+/** Touched ids an approval carries at most; past this a host treats any later change as stale. */
+export const MAX_TOUCHED_IDS = 5000;
 
 /** Human feedback about the exact output they returned without approval. An optional pin gives the plan review coordinates and its approximate point in model millimetres. */
 export interface ScriptReviewFeedback {
@@ -62,7 +75,13 @@ export interface ScriptReviewFeedback {
   readonly pin?: { readonly panel: number; readonly level: string; readonly x: number; readonly y: number; readonly model_mm?: { readonly x: number; readonly y: number } };
 }
 
-export type ApprovalDecision = { readonly approved: true; readonly by: string } | { readonly approved: false; readonly message: string; readonly reviewFeedback?: ScriptReviewFeedback };
+export type ApprovalDecision = { readonly approved: true; readonly by: string } | {
+  readonly approved: false;
+  readonly message: string;
+  /** Only an explicit no from the reviewer. An expired grant, a pending request or an unavailable client is not a decline. */
+  readonly declined?: true;
+  readonly reviewFeedback?: ScriptReviewFeedback;
+};
 
 /** What the tool server can do to reach the person during a call. */
 export interface ApprovalIo {
@@ -75,6 +94,15 @@ export interface ApprovalGate {
   readonly mode: "host_decided" | "elicitation" | "auto";
   /** When true, approvals are bound to the exact previewed base_revision (e.g. deferred retry approvals), so advancing HEAD returns stale_preview instead of rebasing disjoint previews. */
   readonly pinBaseRevision?: boolean;
+  /**
+   * With pinBaseRevision: a pinned script result whose model moved on still
+   * lands when it is the same work (#1401): the script re-runs at the new
+   * head, makes the same output, passes the checks and touches nothing that
+   * changed since the preview. The approval stays bound to the previewed
+   * revision (`outputEvidence.baseRevision`) and says `rebasedOnto`. Any
+   * overlap is still stale_preview, with the conflicting ids.
+   */
+  readonly rebaseUnchangedOutput?: boolean;
   decide(extra: unknown, proposal: ApprovalProposal, io: ApprovalIo): Promise<ApprovalDecision>;
 }
 
@@ -92,7 +120,8 @@ export function elicitationApproval(): ApprovalGate {
   return {
     mode: "elicitation",
     async decide(_extra, proposal, io) {
-      const lines = [proposal.summary, ...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])].join("\n");
+      const rebased = proposal.rebasedOnto !== undefined && proposal.outputEvidence ? [rebasedWords(proposal.outputEvidence.baseRevision, proposal.rebasedOnto)] : [];
+      const lines = [proposal.summary, ...(proposal.reasons ?? []), ...rebased, ...(proposal.exportDetails ?? [])].join("\n");
       let answer: Awaited<ReturnType<ApprovalIo["confirm"]>>;
       try {
         answer = await io.confirm(`MutinyBIM wants to ${lines}\nApprove?`);
@@ -104,9 +133,14 @@ export function elicitationApproval(): ApprovalGate {
       if (answer === "unsupported") return { approved: false, message: proposal.exportDetails?.length
         ? "Not applied: exporting files from a script with changes requires explicit approval. Use an agent client with MCP elicitation. Nothing changed."
         : ELICITATION_UNSUPPORTED };
-      return { approved: false, message: "Not applied: you declined it. Nothing changed." };
+      return { approved: false, declined: true, message: "Not applied: you declined it. Nothing changed." };
     },
   };
+}
+
+/** What a person reads when a waiting change was re-checked on a later head (#1401). */
+export function rebasedWords(previewed: number, onto: number): string {
+  return `Rebased onto Rev ${onto}: the changes since the previewed Rev ${previewed} touch nothing this change touches or reads, and the script makes the same output there.`;
 }
 
 export const AUTO_APPROVAL_NOTE = "Landed without asking: this server runs with --approve auto (a local demo).";
@@ -117,6 +151,41 @@ export const autoApproval: ApprovalGate = {
     return { approved: true, by: "auto" };
   },
 };
+
+/**
+ * The gate that decides one apply. `--approve auto` lands changes without
+ * asking, except a result that exports files: that one asks the person.
+ * The apply asks this gate and the preview reports it (`approvalAsks`), so
+ * the two can't disagree.
+ */
+export function gateFor(gate: ApprovalGate, call: { readonly exportsFiles: boolean }): ApprovalGate {
+  return call.exportsFiles && gate.mode === "auto" ? elicitationApproval() : gate;
+}
+
+/**
+ * What this server does when the result is applied, whatever its risk tier
+ * (`ApprovalProposal.tier`, the preview's `approval`) says:
+ *
+ * - `every_time`: this server asks the person on every apply.
+ * - `host_decides`: the host's own approval step decides; only a
+ *   `session_allowed` result may ride its "Approve for this session".
+ * - `not_asked`: `--approve auto`, a local demo; it lands without asking.
+ */
+export type ApprovalAsks = "every_time" | "host_decides" | "not_asked";
+
+export function approvalAsks(gate: ApprovalGate, call: { readonly exportsFiles: boolean }): ApprovalAsks {
+  const mode = gateFor(gate, call).mode;
+  switch (mode) {
+    case "elicitation": return "every_time";
+    case "host_decided": return "host_decides";
+    case "auto": return "not_asked";
+    default: {
+      // A new gate mode must say here what it asks, so a preview never guesses.
+      const unknown: never = mode;
+      throw new Error(`No approval_asks for gate mode ${String(unknown)}.`);
+    }
+  }
+}
 
 const APPROVE_SCHEMA = { type: "object" as const, properties: { approve: { type: "boolean" as const, title: "Approve", description: "Land this change" } }, required: ["approve"] };
 

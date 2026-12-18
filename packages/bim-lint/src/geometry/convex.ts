@@ -28,8 +28,10 @@ export interface Convex {
   readonly points: readonly P3[];
   /** Unit face normals (one per distinct face direction is enough). */
   readonly normals: readonly P3[];
-  /** Unit edge directions, deduplicated. */
+  /** Unit edge directions. */
   readonly edges: readonly P3[];
+  /** For sectioning: two matching rings, or the original triangle indices. */
+  readonly topology?: "loft" | ArrayLike<number>;
 }
 
 export interface Aabb {
@@ -60,15 +62,18 @@ function addDirection(list: P3[], d: P3 | null): void {
 /**
  * A loft between two rings with the same number of points (a box is two
  * four-point rings, a round sixteen): the caps, the side quads, the ring
- * edges and the lengthwise edges.
+ * edges and the lengthwise edges. For long, slightly tapered plates even
+ * nearly parallel sides may separate the solids. Keep all their directions
+ * when requested, without changing the clash engine's usual deduplication.
  */
-export function loftConvex(r0: readonly P3[], r1: readonly P3[]): Convex {
+export function loftConvex(r0: readonly P3[], r1: readonly P3[], options?: { preserveDirections: boolean }): Convex {
+  const include = options?.preserveDirections ? (list: P3[], d: P3 | null) => { if (d) list.push(d); } : addDirection;
   const n = r0.length;
   const normals: P3[] = [];
   const edges: P3[] = [];
   if (n >= 3) {
-    addDirection(normals, unit(cross(sub(r0[1] as P3, r0[0] as P3), sub(r0[2] as P3, r0[0] as P3))));
-    addDirection(normals, unit(cross(sub(r1[1] as P3, r1[0] as P3), sub(r1[2] as P3, r1[0] as P3))));
+    include(normals, unit(cross(sub(r0[1] as P3, r0[0] as P3), sub(r0[2] as P3, r0[0] as P3))));
+    include(normals, unit(cross(sub(r1[1] as P3, r1[0] as P3), sub(r1[2] as P3, r1[0] as P3))));
   }
   for (let i = 0; i < n; i++) {
     const a0 = r0[i] as P3;
@@ -77,12 +82,12 @@ export function loftConvex(r0: readonly P3[], r1: readonly P3[]): Convex {
     const b1 = r1[(i + 1) % n] as P3;
     const e0 = sub(b0, a0);
     const along = sub(a1, a0);
-    addDirection(normals, unit(cross(e0, along)) ?? unit(cross(sub(b1, a1), sub(b1, b0))));
-    addDirection(edges, unit(e0));
-    addDirection(edges, unit(sub(b1, a1)));
-    addDirection(edges, unit(along));
+    include(normals, unit(cross(e0, along)) ?? unit(cross(sub(b1, a1), sub(b1, b0))));
+    include(edges, unit(e0));
+    include(edges, unit(sub(b1, a1)));
+    include(edges, unit(along));
   }
-  return { points: [...r0, ...r1], normals, edges };
+  return { points: [...r0, ...r1], normals, edges, topology: "loft" };
 }
 
 /**
@@ -127,7 +132,53 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
     const b = points[q];
     if (a && b) near(edges, unit(sub(b, a)));
   }
-  return { points, normals, edges };
+  return { points, normals, edges, topology: indices };
+}
+
+/**
+ * Support points of a convex solid between two parallel planes. The clipped
+ * hull consists of original vertices inside the band and intersections of
+ * its edges with each plane. Walk the topology once, including triangle
+ * diagonals (their cuts are redundant but harmless). Without topology keep
+ * the full piece so a containment test errs on the side of reporting it.
+ * Contact tolerance ignores a flush piece but never shrinks a crossing.
+ */
+export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: number, contactMm: number): readonly P3[] {
+  const { points, topology } = piece;
+  let lo = Infinity, hi = -Infinity;
+  const depths = points.map((p) => {
+    const d = depth(p);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+    return d;
+  });
+  if (hi <= -half + contactMm || lo >= half - contactMm) return [];
+  if (!topology || (lo >= -half && hi <= half)) return points;
+  const out = points.filter((_, i) => Math.abs(depths[i]!) <= half);
+  const cut = (i: number, j: number) => {
+    const a = depths[i]!, b = depths[j]!;
+    const at = (d: number) => add(points[i]!, scale(sub(points[j]!, points[i]!), (d - a) / (b - a)));
+    if (Math.min(a, b) < -half && Math.max(a, b) > -half) out.push(at(-half));
+    if (Math.min(a, b) < half && Math.max(a, b) > half) out.push(at(half));
+  };
+  if (topology === "loft") {
+    const n = points.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      cut(i, j);
+      cut(i + n, j + n);
+      cut(i, i + n);
+    }
+  } else {
+    for (let i = 0; i + 2 < topology.length; i += 3) {
+      const a = topology[i]!, b = topology[i + 1]!, c = topology[i + 2]!;
+      if (!points[a] || !points[b] || !points[c]) return points;
+      cut(a, b);
+      cut(b, c);
+      cut(c, a);
+    }
+  }
+  return out;
 }
 
 /** An upright prism over a convex plan outline (counter-clockwise or not), from z0 to z1. */
@@ -249,11 +300,22 @@ export function penetration(a: Convex, b: Convex): number {
   }
   for (const ea of a.edges) {
     for (const eb of b.edges) {
-      const cx = ea.y * eb.z - ea.z * eb.y;
-      const cy = ea.z * eb.x - ea.x * eb.z;
-      const cz = ea.x * eb.y - ea.y * eb.x;
-      const l = Math.hypot(cx, cy, cz);
-      if (!(l > 1e-9)) continue;
+      let cx = ea.y * eb.z - ea.z * eb.y;
+      let cy = ea.z * eb.x - ea.x * eb.z;
+      let cz = ea.x * eb.y - ea.y * eb.x;
+      let l = Math.hypot(cx, cy, cz);
+      // Near parallel or antiparallel, direct products nearly cancel.
+      // (a + b) × (b - a) = 2(a × b) uses a small vector instead, so
+      // normalizing keeps the axis perpendicular even along long edges.
+      if (l > 0 && l < 1e-4) {
+        const sx = ea.x + eb.x, sy = ea.y + eb.y, sz = ea.z + eb.z;
+        const dx = eb.x - ea.x, dy = eb.y - ea.y, dz = eb.z - ea.z;
+        cx = sy * dz - sz * dy;
+        cy = sz * dx - sx * dz;
+        cz = sx * dy - sy * dx;
+        l = Math.hypot(cx, cy, cz);
+      }
+      if (!(l > 2 * Number.EPSILON)) continue;
       const k = 1 / l;
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k);
       if (overlap < least) least = overlap;

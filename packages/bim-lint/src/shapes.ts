@@ -9,9 +9,10 @@ import {
   mountedGeometry,
   mountedPositions,
   mountPoint,
+  lyingConvexPieces,
   partConvexPieces,
   partGeometryReady,
-  partHollowPrisms,
+  partClashPrisms,
   partThroughRings,
   partLabelOf,
   partToWorld,
@@ -46,7 +47,8 @@ type Elements = ModelState["elements"];
  *
  * Runs use their outside envelope: the sheet-metal size plus an external
  * wrap (`runOuterSize`), the face other work has to clear. A modeled part is
- * tested by its real solid: the convex pieces of the same mesh the screen and
+ * tested by its individual extrusions when possible. Other solids use
+ * the convex pieces of the same mesh the screen and
  * sheets draw (`partConvexPieces`), so a pipe through an air handler's hollow
  * is clear. Its feature boxes are only the broad-phase box. Simple parts, and
  * modeled ones before the geometry engine has loaded, use their primitives.
@@ -135,28 +137,11 @@ function lineBox(a: RunPoint, b: RunPoint, half: number): Aabb {
   };
 }
 
-/** A placed part's primitives as convex pieces. With `mount`, `drawn` is as the type draws it and each is mounted here, so an extrusion stood on its side stays a prism (`mountedGeometry` would make it its box). */
+/** A placed part's primitives as convex pieces. With `mount`, `drawn` is as the type draws it and each is mounted here. */
 function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
   const world = (x: number, y: number) => partToWorld(el, { x, y });
   const pieces: Convex[] = [];
-  const prims: ResolvedPrimitive[] = [];
-  for (const prim of drawn) {
-    if (prim.kind !== "extrusion" || mount !== "on_side") {
-      prims.push(...mountedGeometry([prim], mount));
-      continue;
-    }
-    if (prim.profile.length < 3 || !(prim.height > 0)) continue;
-    // The profile's hull, its two caps mounted point by point: a rigid turn keeps it the same prism, lying along x. A concave
-    // profile is hulled as it is upright: a notch reads filled, and a seam can never split solid material into thin pieces.
-    const hull = convexHull2(prim.profile);
-    const ring = (h: number): P3[] =>
-      hull.map((q) => {
-        const [x, y, zz] = mountPoint(mount, [q.x, q.y, h]);
-        const w = world(x, y);
-        return p3(w.x, w.y, z + zz);
-      });
-    pieces.push(loftConvex(ring(prim.z), ring(prim.z + prim.height)));
-  }
+  const prims = mountedGeometry(drawn, mount);
   for (const prim of prims) {
     if (prim.kind === "box") {
       const [cx, cy, cz] = prim.center;
@@ -178,9 +163,19 @@ function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: nu
       const along = sub3(c1, c0);
       const round: RunSize = { shape: "round", diameter: prim.radius * 2 };
       pieces.push(loftConvex(ring(c0, along, round), ring(c1, along, round)));
+    } else if (prim.kind === "lying_extrusion") {
+      // Stood on its side: a notched cross-section (an L, a Z) is split into convex pieces too, never more than its box.
+      const at = (q: readonly [number, number, number]): P3 => {
+        const w = world(q[0], q[1]);
+        return p3(w.x, w.y, z + q[2]);
+      };
+      for (const [r0, r1] of lyingConvexPieces(prim)) pieces.push(loftConvex(r0.map(at), r1.map(at)));
     } else {
       if (prim.profile.length < 3 || !(prim.height > 0)) continue;
-      pieces.push(prismConvex(convexHull2(prim.profile.map((q) => world(q.x, q.y))), z + prim.z, z + prim.z + prim.height));
+      const outline = prim.profile.map((q) => world(q.x, q.y));
+      // A notched outline (an L) is split into convex pieces, as a slab's is: its hull would fill the notch.
+      const plan = isConvexRing(outline) ? [convexHull2(outline)] : areaConvexPieces(outline);
+      for (const ring of plan) pieces.push(prismConvex(ring, z + prim.z, z + prim.z + prim.height));
     }
   }
   return pieces;
@@ -201,6 +196,12 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
   }
   out.push(...partPieces(el, placedIntakePrimitives(type, el), z));
   return out;
+}
+
+/** Mark only a fallback actually used by the narrow phase, for reporting. */
+const approximations = new WeakMap<readonly Convex[], string>();
+export function partApproximation(pieces: readonly Convex[]): string | undefined {
+  return approximations.get(pieces);
 }
 
 /** Narrow phase metadata shares the lifetime of the spatial index's cached pieces.
@@ -290,6 +291,12 @@ function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
         } else {
           out.push(prismConvex(b.outline, b.z0, b.z1));
         }
+      }
+    } else if (s.form === "mesh" && s.convex) {
+      // A mesh is tested by the convex pieces its add-on gives (a double tee's flange and each stem), never by its hull,
+      // which would fill the troughs between the stems. A mesh with none gives no piece here: the record keeps its own box.
+      for (const piece of s.convex) {
+        if (piece.r0.length >= 3 && piece.r0.length === piece.r1.length) out.push(loftConvex(piece.r0.map((q) => p3(q.x, q.y, q.z)), piece.r1.map((q) => p3(q.x, q.y, q.z))));
       }
     }
   }
@@ -555,15 +562,19 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
       return { role, box, pieces: () => {
         if (type.definition.model) {
-          const shell = partHollowPrisms(type.definition, el.values);
-          if (shell?.length) {
-            const pieces = placePrisms(shell, el, z);
+          const prisms = partClashPrisms(type.definition, el.values);
+          if (prisms?.length) {
+            const pieces = placePrisms(prisms, el, z);
             const extras = placedIntakePrimitives(type, el);
-            if (extras.length === 0) hollowBodies.set(pieces, partThroughRings(shell).map(([entry]) => entry.map(prismPlacement(el, z))));
+            const bores = partThroughRings(prisms);
+            if (bores.length && extras.length === 0) hollowBodies.set(pieces, bores.map(([entry]) => entry.map(prismPlacement(el, z))));
             else pieces.push(...partPieces(el, extras, z));
             return pieces;
           }
-          if (partGeometryReady()) return modeledPartPieces(type, el, z);
+          const mesh = partGeometryReady();
+          const approximate = mesh ? modeledPartPieces(type, el, z) : partPieces(el, resolved.prims, z, el.mount);
+          approximations.set(approximate, mesh ? "mesh hulls" : "feature boxes");
+          return approximate;
         }
         return partPieces(el, resolved.prims, z, el.mount);
       } };

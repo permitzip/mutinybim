@@ -116,6 +116,10 @@ export const COLUMN_HEAD_CONTACT_RULE: RuleDef = {
       emit("missing", `Cannot check this contact. Choose the missing ${column ? "upper member" : "column"} again.`);
       return;
     }
+    if (!ctx.coexists(column.id, target.id)) {
+      emit("phase", "Cannot verify contact. The column and upper member never stand together in the modeled phases.");
+      return;
+    }
     const kinds = cutters(c.targetKind);
     const hasCut = kinds.length && hostedIds(model.elements, target.id).some(id => {
       const cut = model.elements[id];
