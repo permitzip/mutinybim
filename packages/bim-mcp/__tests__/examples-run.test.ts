@@ -626,6 +626,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["slab-head-slab-level"]).toMatchObject({ elevationMm: 4000 });
   }, 120_000);
 
+  it("wall-top-structure-gap reports the slots under the slab and the roof, not the wall under the tee, and clears them by attaching the tops", async () => {
+    const { model, report } = await run("wall-top-structure-gap");
+    const rule = "wall-top-structure-gap";
+    expect(report).toEqual([
+      { label: "Before: tops tied to Level 2", value: expect.objectContaining({ total: 2, by_rule: { [rule]: 2 } }) },
+      { label: "With a 3 in. allowance", value: [expect.stringContaining("Wall P-2 stops")] },
+      { label: "After: tops attached to the structure above", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    // Three stations on each 10 ft wall; the first, 1/6 of the way along, is reported.
+    const found = (report?.[0]?.value as ClashReport).findings ?? [];
+    expect(found.map((f) => [f.elementIds, f.message])).toEqual([
+      [["gap-p-1-1", "gap-slab"], `Wall P-1 stops ${lengthText(2 * 25.4, "imperial")} short of the underside of slab S-1 over it, ${lengthText(10 * 304.8 / 6, "imperial")} from its start. Attach its top to the structure above.`],
+      [["gap-p-2-1", "gap-roof"], `Wall P-2 stops ${lengthText(10 * 25.4, "imperial")} short of the underside of roof R-1 over it, ${lengthText(10 * 304.8 / 6, "imperial")} from its start. Attach its top to the structure above.`],
+    ]);
+    // Attached, each top runs to the underside it was short of: the slab's (Level 2 less 8 in.) and the roof's (Level 2).
+    const level2 = Object.values(model.elements).find((e) => e.kind === "level" && e.name === "Level 2");
+    if (level2?.kind !== "level") throw new Error("Expected Level 2");
+    expect(model.elements["gap-p-1-1"]).toMatchObject({ height: Math.round(level2.elevationMm - 8 * 25.4), placement: { topSurface: { to: "structure" } } });
+    expect(model.elements["gap-p-2-1"]).toMatchObject({ height: Math.round(level2.elevationMm), placement: { topSurface: { to: "structure" } } });
+    // P-3 under the tee keeps its tied top.
+    expect(model.elements["gap-p-3-1"]).toMatchObject({ height: Math.round(level2.elevationMm - 10 * 25.4), placement: { topLevelId: level2.id } });
+  }, 120_000);
+
   it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
     const { report } = await run("clashes-near-ids");
     const [west, east] = report?.[0]?.value as string[];

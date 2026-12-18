@@ -180,7 +180,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
-  junctions: WALL_ATTACHMENT_RULES,
+  junctions: [...WALL_ATTACHMENT_RULES, "wall-top-structure-gap"],
   // "connector-open-end" is not a lint rule: one finding per open run end or free part connector, the
   // same ends checks.openEnds lists, so a connectors check never reports 0 while ends are open.
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch", "connector-open-end"],
