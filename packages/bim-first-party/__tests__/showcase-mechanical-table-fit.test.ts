@@ -19,7 +19,14 @@ describe("Showcase mechanical schedules fit on the printed sheets", () => {
       const loads = scene.itemBounds?.["blk-m301-loads"];
       const coil = scene.itemBounds?.["blk-m301-psych"];
       const vent = scene.itemBounds?.["blk-m301-vent"];
-      if (!loads || !coil || !vent) throw new Error("Missing M-301 schedule bounds");
+      const balance = scene.itemBounds?.["blk-m301-zone-air"];
+      if (!loads || !coil || !vent || !balance) throw new Error("Missing M-301 schedule bounds");
+      expect(vent.y + vent.h).toBeLessThan(balance.y);
+      expect(balance.y + balance.h).toBeLessThan(scene.paper.y);
+      expect(coil.x + coil.w).toBeLessThan(balance.x);
+      const text = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ");
+      expect(text).toContain("ZONE AIR BALANCE");
+      expect(text).toContain(units === "metric" ? "+189" : "+400");
       expect(loads.y + loads.h).toBeLessThan(coil.y);
       expect(loads.x + loads.w).toBeLessThan(vent.x);
       expect(coil.x + coil.w).toBeLessThan(vent.x);

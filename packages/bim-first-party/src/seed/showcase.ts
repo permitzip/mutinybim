@@ -4130,6 +4130,18 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
+    {
+      type: "add_field_block",
+      itemId: "blk-m301-zone-air",
+      sheetId: "sheet-m301",
+      at: { x: 422, y: 350 },
+      block: {
+        template: "Pressurization for the RTU-1 Level 1 zone",
+        title: "ZONE AIR BALANCE • RTU-1 LEVEL 1",
+        table: { kind: "pressurization", scope: { kind: "zone", zoneId: "zone-thermal-rtu1" } },
+      },
+    },
+
     // ---- Sheet M-302: Live Color-Coded HVAC Thermal & Duct Analysis Plans (#354) ----
     {
       type: "create_view",

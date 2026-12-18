@@ -41,6 +41,25 @@ describe("mech.makeup_air_heat", () => {
 });
 
 describe("mech.pressurization", () => {
+  it("limits makeup load detail to the contributors shown in the selected zone or level", () => {
+    const b = sampleGrill();
+    b.ok({ type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 4000 });
+    const run = (inputs: Record<string, string>) => {
+      const r = builtinCalcRegistry().run({ calc: "mech.pressurization", inputs, model: b.head });
+      if (!r.ok) throw new Error(r.reason);
+      return r.run;
+    };
+    const dining = run({ scope: "zone", zone_id: "z-dining" });
+    expect(dining.steps.map((s) => s.label)).toEqual(["RTU-1", "Zone 1 Dining"]);
+    expect(dining.detail).toMatchObject({ building: null, heat: [] });
+    expect(run({ scope: "level", level_id: "L2" }).detail).toMatchObject({ contributors: [], heat: [] });
+    for (const inputs of [{ scope: "zone", zone_id: "z-kitchen" }, { scope: "level", level_id: "L1" }, { scope: "model" }] as const) {
+      const result = run(inputs);
+      expect(result.detail).toMatchObject({ heat: [{ partId: "mua1", heat: { cfm: 2400 } }] });
+      expect(result.steps.map((s) => s.label)).toContain("MUA-1 makeup air load");
+    }
+  });
+
   it("7303 balances from the model: building +100 cfm positive, kitchen −220 negative against the library's kitchen target", () =>
     withTargets(fromLibrary, () => {
       const model = sampleGrill().head;
