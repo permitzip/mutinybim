@@ -121,3 +121,27 @@ export function compactReferenceHints<T extends { kit: string[]; tasks: Record<s
   const short = compactNamespaceHints(concise, keys, limit);
   return compactRecipeTopics(compactTaskHints(short, resolvesTo, limit), recipes, resolvesTo, limit, false);
 }
+
+/** The last rung: every hint is already short and the example names alone
+ * still overflow. List whole names in catalog order while they fit and count
+ * the rest. Any name, listed or not, reads with {example}, and an unknown name
+ * answers with every name, so no example drops out of reach. */
+export function compactExampleNames<T extends { examples: string[] }>(index: T, limit = REFERENCE_INDEX_LIMIT): T {
+  if (JSON.stringify(index).length < limit) return index;
+  const count = index.examples.length;
+  if (!count) return index;
+  const notice = (n: number) => `${n} more; {example:"<name>"} reads any, and an unknown name lists all`;
+  // Measure the empty array once. Each name adds its escaped JSON and a
+  // separator, while the count in the notice may lose a digit (10 to 9).
+  let size = JSON.stringify({ ...index, examples: [], examples_more: notice(count) }).length;
+  let kept = 0;
+  for (const name of index.examples) {
+    const rest = count - kept;
+    size += JSON.stringify(name).length + (kept ? 1 : 0) + String(rest - 1).length - String(rest).length;
+    if (size >= limit) break;
+    kept++;
+  }
+  return Object.fromEntries(Object.entries(index).flatMap(([key, value]) => key === "examples"
+    ? [[key, index.examples.slice(0, kept)], ["examples_more", notice(count - kept)]]
+    : [[key, value]])) as T;
+}

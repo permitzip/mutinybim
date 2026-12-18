@@ -845,6 +845,7 @@ describe("createShowcaseDemoModel", () => {
       "A-107",
       "A-1076",
       "A-1080",
+      "A-1090",
       "A-151",
       "A-201",
       "A-301",
@@ -999,6 +1000,12 @@ describe("createShowcaseDemoModel", () => {
         // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A SCHEMATIC PRINTS AT ITS OWN SIZE");
+      } else if (sh.number === "A-1090") {
+        // Two sightline sections, two eye-level views and the verdict table of the line-of-sight study.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("LINE-OF-SIGHT STUDY");
+        expect(text).toContain("PARTLY VISIBLE");
       } else if (sh.number === "P-109") {
         // One plan of two short walls, two doors and the demo pipes and sinks, with its note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
