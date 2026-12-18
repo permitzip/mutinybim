@@ -6,7 +6,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 
 | Example | What it builds |
 | --- | --- |
-| [`beam-steel-deflection.ts`](beam-steel-deflection.ts) | Runs `struct.simple_beam` with an explicit `struct.steel_sections` lookup-table payload. The single W-shaped row is fabricated and only exercises the success path; it is not AISC data or for engineering use. |
+| [`inspect-decision.ts`](inspect-decision.ts) | Uses the Showcase Receiving Hall to record four ordered clash decisions and camera paths across three edits, then reports whether the checked route is clear. |
 | [`script-parameters.ts`](script-parameters.ts) | Typed parameters: a text, a quantity and a choice, each with a type and a label, read as `run(ctx, values)` (`ctx` has no `params`). Adds one level from the values with the Storybook note a strict-provenance model asks for. `bim_check_output` checks the parameters before a run, in the run's own words. |
 | [`opening-effective-sill.ts`](opening-effective-sill.ts) | Fits two windows with no instance sill override, then shows how to reproduce a head-over-wall refusal. |
 | [`inverse-trig-part-formulas.ts`](inverse-trig-part-formulas.ts) | Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show both atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters. |
@@ -42,6 +42,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`stair-arrival.ts`](stair-arrival.ts) | Binds a stair to its upper slab, opens a 500 mm gap and restores the original opening. Compares `checks.stairArrival` with the junction findings at each step. See Showcase sheet A-102 for the U-stair arrival. |
 | [`stair-move.ts`](stair-move.ts) | Moves a stair and a railing drawn through several points with `set_element_placement`, then reads back the same ids, width, risers, group and phase. A move stays on the element's own level. |
 | [`precast-parking-bay.ts`](precast-parking-bay.ts) | One bay of a precast parking structure: precast columns on pad footings, an L-beam and an inverted-tee girder, three 12DT30 double tees spanning 60 ft on their ledges, and spandrels, each drawn with its real cross-section. Reports concrete cubic yards and tons by member class and prices them with a synthetic private book. |
+| [`beam-steel-deflection.ts`](beam-steel-deflection.ts) | Runs `struct.simple_beam` with an explicit `struct.steel_sections` lookup-table payload. The single W-shaped row is fabricated and only exercises the success path; it is not AISC data or for engineering use. |
 | [`beam-concrete-volume.ts`](beam-concrete-volume.ts) | Cast-in-place beams, an inverted tee drawn as a plain beam that names its section, and an unsized beam, then a beam concrete schedule (`qto.volume` in cubic yards with a total) read back with `documents.scheduleRows`. The tee is measured by its section, not its box; the unsized beam has no volume. |
 
 ## Run one with an assistant
