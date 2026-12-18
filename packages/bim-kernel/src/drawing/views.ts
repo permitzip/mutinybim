@@ -7,7 +7,7 @@ import { disciplineCovers, disciplineDef } from "../disciplines/registry";
 import { memberCategoryOf } from "../annotation/members";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
 import { siteImageryCorners, siteOf } from "../site";
-import { OVERHANG_TOLERANCE_MM, frameOverhang, type ViewportOverhang } from "../layout/sheet-layout";
+import { OVERHANG_TOLERANCE_MM, frameOverhang, sheetDrawingArea, type ViewportOverhang } from "../layout/sheet-layout";
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
 import { drawTitleBlock } from "./title-block";
 import { TITLE_BLOCK_MIN_CAP_MM, fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
@@ -170,6 +170,8 @@ export interface ViewFrame {
   readonly rotationDeg?: number;
   /** Paper size of the unturned window, when it differs from `size` (a turned plan's frame is the turned window's bounds). */
   readonly windowSize?: Vec2;
+  /** Paper-mm adjustment for an unpositioned title when the frame overhangs the sheet. */
+  readonly defaultTitleOffsetMm?: Vec2;
 }
 
 function turn(v: Vec2, deg: number): Vec2 {
@@ -3377,6 +3379,11 @@ function frameOnPaper(model: ModelState, vp: Viewport, frame: ViewFrame): ViewFr
     return Math.min(Math.max(center, lo), hi);
   };
   const center = { x: axis(frame.center.x, frame.size.x, paper.x), y: axis(frame.center.y, frame.size.y, paper.y) };
+  // A fitted plan's blank margin can run off the left edge while all the
+  // geometry fits. Keep its title readable without moving the drawing or
+  // suppressing the frame overhang warning. Authored offsets take precedence.
+  const left = center.x - frame.size.x / 2;
+  if (left < 0) return { ...frame, center, defaultTitleOffsetMm: { x: sheetDrawingArea(sheet).min.x - left, y: 0 } };
   return center.x === frame.center.x && center.y === frame.center.y ? frame : { ...frame, center };
 }
 

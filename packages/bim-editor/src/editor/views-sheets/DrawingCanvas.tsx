@@ -5666,7 +5666,7 @@ function SectionMarkerLinks({
                   const deltaY = drag.curPaper.y - drag.originPaper.y
                   setDrag(null)
                   if (!wasMoved) return
-                  const curOff = vt.viewport.titleOffsetMm ?? { x: 0, y: 0 }
+                  const curOff = vt.viewport.titleOffsetMm ?? vt.frame.defaultTitleOffsetMm ?? { x: 0, y: 0 }
                   submit(
                     { type: 'set_viewport_title', viewportId: vt.viewport.id, titleOffsetMm: { x: Math.round((curOff.x + deltaX) * 10) / 10, y: Math.round((curOff.y + deltaY) * 10) / 10 } },
                     `Move ${vt.view.name} title`,
@@ -5718,7 +5718,7 @@ function SectionMarkerLinks({
                     else onOpenView(vt.backRef!.sourceViewId)
                     return
                   }
-                  const curOff = vt.viewport.titleOffsetMm ?? { x: 0, y: 0 }
+                  const curOff = vt.viewport.titleOffsetMm ?? vt.frame.defaultTitleOffsetMm ?? { x: 0, y: 0 }
                   submit(
                     { type: 'set_viewport_title', viewportId: vt.viewport.id, titleOffsetMm: { x: Math.round((curOff.x + deltaX) * 10) / 10, y: Math.round((curOff.y + deltaY) * 10) / 10 } },
                     `Move ${vt.view.name} title`,

@@ -709,8 +709,14 @@ export interface ViewportTitleLayout {
   readonly hitRect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
+interface TitleFrame {
+  readonly center: Vec2;
+  readonly size: Vec2;
+  readonly defaultTitleOffsetMm?: Vec2;
+}
+
 export function viewportTitleLayout(
-  frame: { readonly center: Vec2; readonly size: Vec2 },
+  frame: TitleFrame,
   viewport: { readonly titleOffsetMm?: Vec2; readonly titleRuleMm?: number; readonly title?: ViewportTitle },
   viewName: string,
   hasBackRef: boolean,
@@ -718,8 +724,9 @@ export function viewportTitleLayout(
   const shown = viewportTitleShows(viewport.title);
   const bubble = hasBackRef && shown.number;
   const shownName = shown.name ? viewName : "";
-  const ox = viewport.titleOffsetMm?.x ?? 0;
-  const oy = viewport.titleOffsetMm?.y ?? 0;
+  const offset = viewport.titleOffsetMm ?? frame.defaultTitleOffsetMm;
+  const ox = offset?.x ?? 0;
+  const oy = offset?.y ?? 0;
   const left = frame.center.x - frame.size.x / 2 + ox;
   const titleY = frame.center.y + frame.size.y / 2 + 8 + oy;
   const ruleY = titleY + 1.5;
@@ -745,12 +752,10 @@ export function viewportTitleLayout(
 
 /** Paper-mm center of a sheet viewport's back-referenced title bubble (single source of truth for sheet rendering and click navigation). */
 export function viewTitleBubbleCenter(
-  frame: { readonly center: Vec2; readonly size: Vec2 },
+  frame: TitleFrame,
   titleOffsetMm?: Vec2,
 ): Vec2 {
-  const left = frame.center.x - frame.size.x / 2 + (titleOffsetMm?.x ?? 0);
-  const titleY = frame.center.y + frame.size.y / 2 + 8 + (titleOffsetMm?.y ?? 0);
-  return { x: left + HEAD_RADIUS_MM, y: titleY + 1.5 };
+  return viewportTitleLayout(frame, { titleOffsetMm }, "", true).bubbleCenter;
 }
 
 /** Paper-mm geometry for a structural grid line and its Revit circular end bubbles (single source of truth for plan rendering and bubble drag grips). */
