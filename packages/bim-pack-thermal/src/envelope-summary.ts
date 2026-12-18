@@ -4,6 +4,7 @@ import {
   describePlanOrientation,
   elementsOfKind,
   materialIn,
+  paperSizeText,
   parseThermalTextValue,
   planAzimuthFromNormal,
   siteBarometricPressurePa,
@@ -501,9 +502,9 @@ function resolveAssemblyLabel(model: ModelState, sourceElementId: ElementId | un
   if (el.kind === "opening") {
     const width = el.width ?? 0;
     const height = el.height ?? 0;
-    const sizeLabel = width <= 0 || height <= 0 ? "" : metric
-      ? ` (${Math.round(width)} × ${Math.round(height)} mm)`
-      : ` (${Math.round(width / 25.4)}"x${Math.round(height / 25.4)}")`;
+    const sizeLabel = width > 0 && height > 0
+      ? ` (${paperSizeText(width, height, metric ? "metric" : "imperial")})`
+      : "";
     return `${el.openingType === "door" ? "Exterior Door" : "Exterior Window"}${sizeLabel}`;
   }
   return fallback;
