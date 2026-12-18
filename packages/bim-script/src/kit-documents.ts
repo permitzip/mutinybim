@@ -1346,7 +1346,11 @@ export interface PlanViewSpec {
   readonly stackedRunSpacingMm?: number;
   /** Draw a combined multi-line callout tag listing each stacked run's service code, size, and elevation (suppresses redundant per-segment labels on grouped runs). */
   readonly stackedRunCallout?: boolean;
-  /** Which vertical-view disciplines (`["architecture"]`, `["all"]`, …) display their section/elevation callout markers on this plan. */
+  /**
+   * Which vertical-view disciplines (`["architecture"]`, `["all"]`, …) display their section/elevation callout markers on this plan.
+   * On a plan with a `discipline`, also which other disciplines' members (beams, columns, walls, slabs, footings) print their
+   * automatic labels (`["structure"]` prints the beam sizes on a mechanical plan); absent, they print as reference without them.
+   */
   readonly showReferenceDisciplines?: readonly string[];
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
@@ -3818,12 +3822,15 @@ export const documents = {
   },
   /**
    * Tags every element of these categories in a view, each head placed clear
-   * of the others and of notes and dimensions, as one edit. Members (beams,
+   * of the others, of notes and dimensions, and on a plan of the words the
+   * plan prints on its own (a panel's working space name, an equipment mark, a
+   * member's size), moving off on its leader when nothing near is clear, as one edit. Members (beams,
    * columns, walls, slabs, footings) print their mark; a line member's tag sits
    * at midspan, on the member itself when it is wide enough on paper to hold it
    * (a double tee whose neighbours abut it). Returns how many it tagged, what it skipped (with why, and a
    * `code` for a member with no mark or a piece already tagged), and any tag
-   * that had to sit across a grid line or section cut (with their ids).
+   * that had to sit across a grid line or section cut (with their ids) or the
+   * plan's own words.
    */
   autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string; readonly code?: "no_mark" | "same_piece" }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
     const { view, plan } = onWorking(ctx, "documents.autoTag", (model) => {
