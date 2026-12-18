@@ -164,11 +164,11 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_set_sheet_properties` | `documents.setSheet`; ctx.edit: `set_sheet_properties` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_delete_sheet` | ctx.edit: `delete_sheet` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_place_viewport` | `documents.place`; ctx.edit: `place_viewport` | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_edit_viewport` | `documents.setViewportTitle` (`title`: `with_line`, `no_scale`, `no_line`, `number_only`, `none`); ctx.edit: `move_viewport`, `resize_viewport`, `set_viewport_scale`, `set_viewport_north_arrow`, `set_viewport_title`, `remove_viewport` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_edit_viewport` | `documents.setViewportTitle` (`title`: `with_line`, `no_scale`, `no_line`, `number_only`, `none`), `documents.moveViewport` (or ctx.edit: `move_viewport`); ctx.edit: `resize_viewport`, `set_viewport_scale`, `set_viewport_north_arrow`, `set_viewport_title`, `remove_viewport` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_preview_sheet_layout` | `documents.packSheet` in `bim_run_script` (the run is the preview) | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_auto_layout_sheet` | `documents.packSheet(ctx, sheet, { mode, fitScales })` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_set_issue_status` | none | host step | issue status is recorded by the host's issuing |
-| `bim_add_sheet_note` | ctx.edit: `create_text_note` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_add_sheet_note` | `drafting.note` with `view`: the sheet id (or ctx.edit: `create_text_note`) | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_edit_text_note` | `drafting.editNote` (or ctx.edit: `edit_text_note`); ctx.edit: `resize_text_note` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_create_3d_view` | `documents.view3d(ctx, spec)` (emits `create_3d_view` with typed units, `lookFrom`, `fovDeg` 5–120°, `projection`, and 3D crop) | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_set_3d_view_camera` | `documents.setCamera3d(ctx, view, camera)` (emits `set_3d_view_camera`; preserves unspecified fields so `{ fovDeg }` updates the lens cleanly) | covered | script covers it → retirement candidate (maintainer's call) |

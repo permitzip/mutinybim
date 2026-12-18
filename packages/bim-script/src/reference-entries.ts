@@ -1924,7 +1924,7 @@ export default defineScript({
   },
   {
     name: "documents.sheet",
-    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).",
+    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. A number takes up to 40 characters, a name up to 200 (a view's name up to 120); bim_check_output warns about a longer literal before the run. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
     example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
     topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "discipline id", "structure", "structural", "sort order", "ISO 216", "DIN A", "title block fields", "long project name", "long sheet title", "text fit", "wrap", "shrink"],
@@ -1938,14 +1938,14 @@ export default defineScript({
   },
   {
     name: "documents.inspectSheet",
-    summary: "Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`).",
+    summary: "Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: \"library\"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.",
     signature: "inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary",
     example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });\n    const info = documents.inspectSheet(ctx, "M-101");\n    ctx.report("Sheet metadata", { id: info.id, discipline: info.discipline, group: info.group, viewportCount: info.viewportCount });`, '{ levels: true, kinds: ["sheet", "viewport"] }'),
-    topics: ["sheet", "inspect sheet", "sheet metadata", "discipline", "sheet group", "sort order", "viewport count", "title block"],
+    topics: ["sheet", "inspect sheet", "sheet metadata", "discipline", "sheet group", "sort order", "viewport count", "title block", "custom title block", "library title block", "paper size"],
   },
   {
     name: "documents.sheets",
-    summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `fields`, `viewportCount`) for every live sheet in the model, sorted by `sortOrder` then numeric sheet number.",
+    summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet in the model, sorted by `sortOrder` then numeric sheet number.",
     signature: "sheets(ctx: ScriptContext): readonly SheetSummary[]",
     example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", discipline: "mechanical", sortOrder: 401 });\n    documents.sheet(ctx, { number: "P-101", name: "Plumbing plan", discipline: "plumbing", sortOrder: 601 });\n    const list = documents.sheets(ctx);\n    ctx.report("Sheets", list.map((s) => ({ number: s.number, discipline: s.discipline, viewports: s.viewportCount })));`, '{ levels: true, kinds: ["sheet", "viewport"] }'),
     topics: ["sheets", "list sheets", "sheet index", "sheet metadata", "discipline", "sort order"],
@@ -2085,7 +2085,7 @@ export default defineScript({
   },
   {
     name: "documents.place",
-    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.",
+    summary: "Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id. Move it later with `documents.moveViewport`.",
     signature: "place(ctx: ScriptContext, sheetId: string, viewId: string, at: SheetPoint, scale?: number, title?: ViewportTitle | { offset?: { x: Measure; y: Measure }; ruleLength?: Measure; northArrowOffset?: { x: Measure; y: Measure }; title?: ViewportTitle }): string",
     example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Mechanical" });\n    documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });`),
     topics: ["viewport", "place", "sheet", "layout", "view title", "north arrow", "no title", "sheet coordinates", "paper coordinates", "top-left", "origin"],
@@ -2103,6 +2103,13 @@ export default defineScript({
     signature: "setViewportNorthArrow(ctx: ScriptContext, viewportId: string, spec: { show?: boolean; offset?: { x: Measure; y: Measure } | null }): void",
     example: layout(`    const s = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Plan" });\n    const vp = documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });\n    documents.setViewportNorthArrow(ctx, vp, { show: true, offset: { x: units.mm(-14), y: units.mm(-10) } });`),
     topics: ["viewport", "north arrow", "sheet", "layout"],
+  },
+  {
+    name: "documents.moveViewport",
+    summary: "Moves a placed viewport on its sheet: `{ x, y }` is its new centre, `{ by: { x, y } }` moves it by that much. Same frame as `documents.place`: paper mm from the sheet's top-left corner, x right, y down (a positive `by.y` moves it down the sheet). Returns the new centre in mm; an edit that runs the frame past the drawing area warns, as in the editor.",
+    signature: "moveViewport(ctx: ScriptContext, viewportId: string, to: SheetPoint | { by: { x: Measure; y: Measure } }): { x: number; y: number }",
+    example: layout(`    const s = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Plan" });\n    const vp = documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });\n    documents.moveViewport(ctx, vp, { by: { x: units.mm(-60), y: units.mm(25) } });\n    const at = documents.moveViewport(ctx, vp, { x: units.mm(380), y: units.mm(320) });\n    ctx.report("Viewport centre", at);`),
+    topics: ["viewport", "move viewport", "move_viewport", "reposition viewport", "drag viewport", "shift view on sheet", "sheet", "layout", "sheet coordinates", "paper coordinates", "top-left", "origin"],
   },
   {
     name: "documents.editSchedule",
@@ -2454,10 +2461,17 @@ export default defineScript({
   },
   {
     name: "documents.staticTable",
-    summary: "Creates a static custom-rows schedule view (`source.kind: \"static\"`) that places on sheets like any schedule.",
+    summary: "Creates a static custom-rows schedule view (`source.kind: \"static\"`) that places on sheets like any schedule. Limits: name up to 120 characters (a view name), up to 60 columns, each `widthMm` 8 to 200 mm (split a wider column or use a sheet note), labels up to 120 characters, up to 2,000 rows. Change its rows later with `documents.editStaticTable`.",
     signature: "staticTable(ctx: ScriptContext, spec: StaticTableSpec): string",
     example: layout(`    const tbl = documents.staticTable(ctx, { name: "DESIGN CRITERIA", columns: [{ key: "item", label: "PARAMETER", widthMm: 50 }, { key: "value", label: "BASIS", widthMm: 70 }], rows: [{ item: "Climate Zone", value: "ASHRAE 4A" }, { item: "Energy Code", value: "IECC 2021" }] });\n    const sh = documents.sheet(ctx, { number: "G-010", name: "Design Basis" });\n    documents.place(ctx, sh, tbl, { x: units.mm(180), y: units.mm(160) });`, "{ ids: [] }"),
-    topics: ["static table", "custom table", "schedule", "design criteria", "code summary", "sheet table"],
+    topics: ["static table", "custom table", "schedule", "design criteria", "code summary", "sheet table", "column width", "200 mm"],
+  },
+  {
+    name: "documents.editStaticTable",
+    summary: "Changes a static table's rows in one undo step: `update` cells of rows picked by 0-based index or by cell values (`{ item: \"Energy Code\" }`, exactly one row), `remove` rows, `add` rows (at `at`, default the end), or replace every row with `rows`. Targets are found in the rows as they stand before the edit; a key that isn't a column is refused with the table's columns. Every placed copy of the table shows the new rows.",
+    signature: "editStaticTable(ctx: ScriptContext, table: string, spec: { update?: readonly { row: number | Record<string, string | number | boolean | null>; values: Record<string, string | number | boolean | null> }[]; remove?: readonly (number | Record<string, string | number | boolean | null>)[]; add?: readonly Record<string, string | number | boolean | null>[]; at?: number; rows?: readonly Record<string, string | number | boolean | null>[] }): { viewId: string; rows: number; updated: number; removed: number; added: number }",
+    example: layout(`    const tbl = documents.staticTable(ctx, { name: "DESIGN CRITERIA", columns: [{ key: "item", label: "PARAMETER", widthMm: 50 }, { key: "value", label: "BASIS", widthMm: 70 }], rows: [{ item: "Climate Zone", value: "4A" }, { item: "Energy Code", value: "IECC 2018" }, { item: "Draft", value: "remove me" }] });\n    const r = documents.editStaticTable(ctx, tbl, { update: [{ row: { item: "Energy Code" }, values: { value: "IECC 2021" } }], remove: [2], add: [{ item: "Occupancy", value: "B" }], at: 1 });\n    ctx.report("Static table rows", r);`, "{ ids: [] }"),
+    topics: ["static table", "edit static table", "static table rows", "edit table row", "add table row", "remove table row", "update table cell", "custom table", "sheet table", "design criteria", "set_view_properties"],
   },
   {
     name: "documents.placeSpecSheet",
@@ -2809,7 +2823,7 @@ export default defineScript({
   },
   {
     name: "documents.proofSheet",
-    summary: "Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only; needs reads: { all: true }.",
+    summary: "Print Proof: check one sheet against the model that printed it. Needs reads: { all: true } (bim_check_output warns before the run when the reads are partial). Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only.",
     signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; kinds?: readonly SheetProofKind[]; maxFindings?: number }): ProofSheetReport",
     example: KIT_EXAMPLE_SOURCES["print-proof"]!,
     topics: ["sheets", "print proof", "labels", "collisions", "review label overlap", "markup covers text", "hidden schedule values", "units", "checks", "title block overflow", "long project name", "text fit", "viewport overhang", "viewport overlap", "schedule footer notes", "drawing area", "issuable"],
@@ -3223,7 +3237,7 @@ export default defineScript({
   },
   {
     name: "documents.editScheduleCells",
-    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows.",
+    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows. A static table's typed-in cells change with `documents.editStaticTable`.",
     signature: "editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult",
     example: layout(`    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(8), y: units.ft(8) }, height: units.ft(9), mark: "SD-1" });\n    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(18), y: units.ft(8) }, height: units.ft(9), mark: "SD-2" });\n    const sched = documents.schedule(ctx, { name: "Diffuser schedule", category: "air_terminal", columns: ["type_name", "count", "neck_diameter"], itemize: false });\n    const row = documents.scheduleRows(ctx, sched).rows[0];\n    if (row) documents.editScheduleCells(ctx, sched, [{ row: row.key, column: "neck_diameter", value: units.in(10) }]);\n    ctx.label("Updated diffuser neck diameter from grouped schedule");`),
     topics: ["schedule edit", "edit schedule cell", "type parameters", "grouped schedule", "itemize false", "bulk edit"],

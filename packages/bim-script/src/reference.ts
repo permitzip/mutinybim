@@ -2797,7 +2797,11 @@ export interface SheetSummary {
   readonly discipline: string | null;
   readonly group: string | null;
   readonly sortOrder: number | null;
+  /** The title block the sheet prints with: a library or custom title block's name, else the built-in id. */
   readonly titleBlock: string | null;
+  readonly titleBlockSource: "library" | "built_in";
+  readonly titleBlockRow: { readonly id: string; readonly revision: number } | null;
+  readonly paperMm: { readonly x: number; readonly y: number };
   readonly fields: Readonly<Record<string, string>>;
   readonly viewportCount: number;
 }

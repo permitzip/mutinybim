@@ -866,6 +866,30 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);
   }, 120_000);
 
+  it("sheet-layout-edits: a viewport moved down the sheet (top-left frame), a static table's rows edited, a sheet note, and the custom title block reported", async () => {
+    const r = await run("sheet-layout-edits");
+    expect(r.label).toBe("Lay out a sheet, move its plan, edit its table and note the frame");
+    const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "G-062");
+    expect(sheet).toBeDefined();
+    const vps = ofKind(r.model, "viewport").filter((v) => field<string>(v, "sheetId") === sheet?.id);
+    const plan = vps.find((v) => field<string>(v, "viewId") === ofKind(r.model, "view").find((x) => field<string>(x, "name") === "Level 1 - Key Plan (Sheet Edits)")?.id);
+    // Placed at (250, 200) and moved by (+40, +60): y grew, so it sits LOWER on the sheet.
+    expect(field<{ x: number; y: number }>(plan, "center")).toEqual({ x: 290, y: 260 });
+    const table = ofKind(r.model, "view").find((x) => field<string>(x, "name") === "DESIGN CRITERIA (SHEET EDITS)");
+    const rows = field<{ scheduleV2: { source: { rows: Record<string, string>[] } } }>(table, "props")?.scheduleV2.source.rows;
+    expect(rows).toEqual([
+      { item: "Climate Zone", value: "4A" },
+      { item: "Occupancy", value: "B (business)" },
+      { item: "Energy Code", value: "IECC 2021" },
+    ]);
+    const notes = ofKind(r.model, "drawing_item").filter((d) => field<string>(d, "ownerId") === sheet?.id && field<string>(d, "shape") === "text");
+    expect(notes).toHaveLength(1);
+    const value = r.report?.find((x) => x.label.startsWith("G-062:"))?.value as { sheet: { titleBlock: string; titleBlockSource: string; viewports: number } };
+    expect(value.sheet.titleBlockSource).toBe("library");
+    expect(value.sheet.titleBlock).not.toBe("arch_d_mutinybim");
+    expect(value.sheet.viewports).toBe(2);
+  }, 120_000);
+
   it("duct-riser-opposed-branches: unit exhaust branches leave a shaft riser north and south at one height; an opposed pair on a level main is a warning (#1247)", async () => {
     const r = await run("duct-riser-opposed-branches");
     const value = (r.report?.find((x) => x.label === "routed")?.value ?? {}) as { opposedTakeoffWarnings?: number; messages?: string[] };
