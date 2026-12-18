@@ -864,8 +864,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const placement = !cli && options.ifcPlacement && options.modelHead ? placementScript({
       ...options.ifcPlacement, projectId: HOSTED_PROJECT_ID, person, grantId: grant.grantId, runId, approvals: host.approvals,
       async access(model) {
-        if (isLinkedAlias(model) || !await db.assistantGrantExists(grant.grantId)) return null;
-        return (await accessToCopy(person.id, model))?.access ?? null;
+        if (isLinkedAlias(model)) return null;
+        const found = await accessToCopy(person.id, model);
+        return found && await db.assistantGrantExists(grant.grantId) ? found.access : null;
       },
       revision: async model => (await options.modelHead?.(model))?.revision,
     }) : undefined;

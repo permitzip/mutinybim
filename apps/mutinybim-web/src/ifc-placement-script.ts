@@ -96,7 +96,10 @@ export function placementScript(ctx: Context) {
       outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
     }, approvalIoFromRequest(extra));
     if (!decision.approved) return refuse(decision.message);
-    const allowed = async () => await ctx.access(model) === access && await ctx.revision(model) === revision;
+    // The native revision read can outlast a revoked grant or model share.
+    // Check before reading and again before the link service may write.
+    const allowed = async () => await ctx.access(model) === access &&
+      await ctx.revision(model) === revision && await ctx.access(model) === access;
     if (!await allowed()) return refuse(stale);
     if (!ctx.allow(person.id)) return refuse("Wait before changing another link.");
     const unconfirmed = () => reply({ status: "not_saved_yet", message: "Could not confirm placement. List links again before retrying." }, true);

@@ -708,6 +708,26 @@ test("hosted IFC placement pins Main, link, version and adjustment through appro
     expect(await call("bim_run_script", target, reader)).toMatchObject({ references: [
       { referenceId, currentVersionId: updated.id, adjustment: after },
     ] });
+
+    // Revoking this assistant while the final model revision loads must still prevent the write.
+    const undo = await call("bim_run_script", { ...target, values: {
+      ...values, ...before, expectedVersionId: updated.id, expectedReferenceRevision: revision,
+    } });
+    const host = app;
+    const change = ifc.change.bind(ifc);
+    jest.spyOn(ifc, "change").mockImplementationOnce(async (...args) => {
+      const head = host.models.headFor.bind(host.models);
+      jest.spyOn(host.models, "headFor").mockImplementationOnce(async (...ids) => {
+        const current = await head(...ids);
+        await host.db.deleteAssistantGrantsOf(ownerId);
+        return current;
+      });
+      return change(...args);
+    });
+    const revoked = await call(tool, undo.apply_with.args);
+    expect(saves).toBe(1);
+    expect(revoked).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(reference.adjustment).toEqual(after);
   } finally { await client.close(); await reader.close(); }
 }, 120000);
 
