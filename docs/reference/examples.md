@@ -530,6 +530,36 @@ export default defineScript({
 });
 ```
 
+## Volume damper in a round supply drop
+
+Inserts an inline damper on a vertical round duct, with ports and body along the drop.
+
+Run it: `npm run example -- vertical-round-damper`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/vertical-round-damper.ts`](../../packages/bim-script/examples/vertical-round-damper.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A vertical damper beside the shaft takeoffs, as on Showcase sheet M-203.
+import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a volume damper on a vertical supply drop." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const at = { x: units.mm(315000), y: units.mm(250000) };
+    const run = routes.along(ctx, {
+      id: "demo-drop", level, domain: "duct", size: routes.round(units.in(6)),
+      system: { id: "demo-drop-supply", name: "Supply drop", kind: "supply_air" },
+      height: units.mm(3500), points: [at, { ...at, height: units.mm(1500) }],
+    });
+    const damper = mechanical.placeDamper(ctx, { segment: run.segment(1), mark: "VD-DROP", kind: "volume", fraction: 0.5 });
+    ctx.report("Vertical damper", { part: damper.id, type: damper.typeId, stationMm: damper.atMm });
+  },
+});
+```
+
 ## Check a duct tap for overhang
 
 Find a conical tap rim wider than its host, change the fitting and check again.
@@ -1629,6 +1659,97 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Draw one precast parking bay from the precast catalogue and price its concrete." });
     ctx.label("Precast parking bay: columns, L-beam, inverted tee, double tees and spandrels");
+  },
+});
+```
+
+## Structural steel section deflection
+
+Runs struct.simple_beam with an explicit struct.steel_sections lookup-table payload and property-specific verification evidence, then reports the elastic deflection with its section-property source. The evidence and fabricated W shape are only a success-path fixture, not AISC data or for engineering use.
+
+Run it: `npm run example -- beam-steel-deflection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-steel-deflection.ts`](../../packages/bim-script/examples/beam-steel-deflection.ts).
+
+```ts
+// This fabricated W-shape row demonstrates the explicit lookup_table input
+// path only. It is not AISC data and must not be used for engineering design.
+import { defineScript } from "@permitzip/bim-script";
+
+const catalogue = {
+  id: "struct.steel_sections.example",
+  slot: "struct.steel_sections",
+  name: "Synthetic structural steel section example",
+  columns: [
+    { key: "record", label: "Record" },
+    { key: "family", label: "Shape family" },
+    { key: "manual", label: "Manual designation" },
+    { key: "edi", label: "EDI designation" },
+    { key: "metric_manual", label: "Metric manual designation" },
+    { key: "metric_edi", label: "Metric EDI designation" },
+    { key: "special_note", label: "Special note" },
+    { key: "source_publication", label: "Source publication" },
+    { key: "source_release", label: "Source release" },
+    { key: "source_consistent_with", label: "Consistent with" },
+    { key: "source_release_date", label: "Source release date" },
+    { key: "source_notice", label: "Source notice" },
+    { key: "verification_state", label: "Verification model" },
+    { key: "verification_note", label: "Legacy verification note" },
+    { key: "customary:Ix", label: "Ix (customary)", unit: "in4" },
+    { key: "metric:Ix", label: "Ix (metric)", unit: "mm4" },
+    { key: "verification:Ix", label: "Ix property verification evidence" },
+  ],
+  rows: [
+    ["catalogue", null, null, null, null, null, null, "Synthetic sample", "example-only", "fabricated row", null, "Invented values; not AISC data.", "property-level", null, null, null, null],
+    ["shape", "W", "W-DEMO", "W-DEMO", "W-DEMO-M", "W-DEMO-M", "F", null, null, null, null, null, null, null, "100", "41.6", JSON.stringify({
+      state: "verified",
+      designation: "W-DEMO",
+      family: "W",
+      propertyKey: "Ix",
+      unit: "in4",
+      kind: "second_moment_of_area",
+      metricUnit: "mm4",
+      metricScale: 1000000,
+      sourcePublication: "Synthetic sample",
+      sourceRelease: "example-only",
+      sourceValue: "100",
+      metricValue: "41.6",
+      evidence: {
+        method: "other",
+        reference: "Synthetic example fixture",
+        location: "W-DEMO Ix row",
+        checkedBy: "Example fixture only",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        note: "Fabricated success-path data; not AISC engineering evidence.",
+      },
+    })],
+  ],
+  citation: { source: "Synthetic sample", section: "fabricated row", edition: "example-only" },
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const answer = ctx.calc({
+      calc: "struct.simple_beam",
+      inputs: {
+        span_ft: 20,
+        uniform_plf: 500,
+        elastic_modulus_ksi: 29000,
+        steel_section: { designation: "W-DEMO", catalogue },
+      },
+    });
+    if (!answer.ok) throw new Error(answer.reason);
+    const value = (key: string) => answer.run.values.find((item) => item.key === key)?.value ?? null;
+    ctx.report("Synthetic catalogue deflection example", {
+      warning: "Fabricated section data; not an engineering design or an AISC shape.",
+      section: "W-DEMO",
+      IxIn4: 100,
+      maxDeflectionIn: value("max_deflection"),
+      source: "Synthetic sample, example-only",
+      verification: "Synthetic property-evidence fixture only; not engineering data.",
+    });
+    ctx.label("Explicit steel lookup-table example; fabricated data only");
   },
 });
 ```
@@ -10493,7 +10614,7 @@ export default defineScript({
 });
 ```
 
-## Indirect waste outlet over a floor sink
+## Indirect waste and condensate above floor sinks
 
 Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.
 
@@ -10501,7 +10622,7 @@ Run it: `npm run example -- indirect-waste-review`, or paste it to an assistant 
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-// One open outlet, two possible floor sinks and an unverified selection.
+// Two open outlets, two possible floor sinks and an unverified selection.
 // The dimensions and limits are study inputs. Confirm actual openings, rim,
 // discharge direction, splash, flow and local requirements separately.
 import { building, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
@@ -10530,7 +10651,17 @@ export default defineScript({
     ctx.report("Centred", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: near }));
     ctx.report("Misses FS-2", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: far }));
     ctx.report("No receptor", plumbing.reviewIndirectWaste(ctx, end));
-    ctx.label("Review an open indirect waste outlet over two candidate receptors");
+    // This 1 in PVC size lacks a listed OD. Its downward drop still has a
+    // known elevation gap, but the edge clearance remains unverified.
+    const drain = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "pvc"),
+      system: { id: "study-cd", name: "Condensate", kind: "condensate" },
+      height: inch(36), points: [at(36), { ...at(36), height: inch(6) }],
+    });
+    ctx.report("Condensate", plumbing.reviewIndirectWaste(ctx, {
+      segment: drain.segment(1), end: "end", opening, receptor: far,
+    }));
+    ctx.label("Review indirect waste and condensate outlets over floor sinks");
   },
 });
 ```
@@ -12164,7 +12295,7 @@ export default defineScript({
 
 ## Opening effective sill
 
-Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.
+In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.
 
 Run it: `npm run example -- opening-effective-sill`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-effective-sill.ts`](../../packages/bim-script/examples/opening-effective-sill.ts).
 
@@ -12177,6 +12308,14 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
   parameters: {},
   run(ctx) {
+    // A-1076 and A-1098 already contain these walls in Showcase. Read them in place so a preview never doubles the quantities.
+    if (ctx.model.find("showcase-sill-wall") || ctx.model.find("showcase-door-hole-wall")) {
+      for (const id of ["showcase-sill-default", "showcase-sill-inherited", "showcase-door-hole-own", "showcase-door-hole-frame", "showcase-door-hole-side"]) {
+        const opening = ctx.model.find(id);
+        if (opening?.kind === "opening") ctx.report(opening.mark || id, building.openingHole(ctx, id));
+      }
+      return;
+    }
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const p = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(260_000) });
     const wall = building.wall(ctx, { level, from: p(0), to: p(6000), height: units.mm(2700), thickness: units.mm(200) });
@@ -12190,7 +12329,25 @@ export default defineScript({
     building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
     // To see the refusal, change the inherited window height from 1500 to 1650 mm.
     // The script stops without offering any edits: 1100 + 1650 > 2700 mm.
-    ctx.note({ publicNote: "Show how a default or inherited window sill changes wall fit." });
+
+    // The hole an opening cuts can also be larger than the opening itself: three 930 x 2100 doors in a second wall.
+    const q = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(275_000) });
+    const doors = building.wall(ctx, { level, from: q(0), to: q(7500), height: units.mm(2700), thickness: units.mm(200) });
+    const leaf = { wall: doors, width: units.mm(930), height: units.mm(2100) };
+    // A: the hole is the door's own size.
+    const own = building.door(ctx, { ...leaf, id: "demo-hole-own", along: units.mm(1500), mark: "D-HOLE-A" });
+    // B: a 930 leaf in a 1045 x 2190 frame opening, as an imported file can draw it. The door keeps its size.
+    const framed = building.door(ctx, {
+      ...leaf, id: "demo-hole-frame", along: units.mm(3750), mark: "D-HOLE-B",
+      hole: { start: units.mm(57.5), end: units.mm(57.5), above: units.mm(90) },
+    });
+    // C: a hole off to one side, set after the door is drawn.
+    const side = building.door(ctx, { ...leaf, id: "demo-hole-side", along: units.mm(6000), mark: "D-HOLE-C" });
+    building.setOpeningHole(ctx, side, { start: units.mm(20), end: units.mm(180) });
+    for (const id of [own, framed, side]) ctx.report(`Hole of ${id}`, building.openingHole(ctx, id));
+    // A hole that runs past the wall's end, below its base or into a neighbour's hole is refused, like a sill that
+    // puts the head above the wall.
+    ctx.note({ publicNote: "Show how a default or inherited window sill changes wall fit, and doors cutting holes larger than themselves." });
     ctx.label("Fit windows using their default or inherited sill");
   },
 });

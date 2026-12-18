@@ -1640,6 +1640,20 @@ export default defineScript({
     topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "overhead door", "glass door", "glazed swing door", "door glazing", "balcony door", "glazedLeaf", "divided glazing", "divided light door", "glass panes"],
   },
   {
+    name: "building.setOpeningHole",
+    summary: "Make the hole a door, window or opening cuts in its wall larger than the door itself: `reach` says how far past it on each side (`start` and `end` along the wall from its start, `below`, `above`), each 0 or more. The door keeps its own size and schedules the same; its frame fills the rest of the hole beside and above it in plan and 3D, and a reach below is left open (the floor's build-up). IFC export writes the opening element at the hole's size and the door at its own, and import reads them back the same. A side not given goes back to 0; null gives the hole the door's size again. Refused: a hole past the wall's end or below its base, or into another opening's hole. Stored as `opening.cut_start_mm`, `cut_end_mm`, `cut_below_mm`, `cut_above_mm`. Or give `hole` when creating with `building.door`, `building.window` or `building.wallOpening`.",
+    signature: "setOpeningHole(ctx: ScriptContext, openingId: string, reach: OpeningHoleReach | null): void",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.mm(930), height: units.mm(2100) });\n    building.setOpeningHole(ctx, door, { start: units.mm(57.5), end: units.mm(57.5), above: units.mm(90) });\n    ctx.report("Hole", building.openingHole(ctx, door));`),
+    topics: ["door", "window", "opening", "rough opening", "hole", "frame opening", "leaf smaller than opening", "fitting gap", "door frame", "wall cut", "imported door size"],
+  },
+  {
+    name: "building.openingHole",
+    summary: "Read the hole a door, window or opening cuts in its wall, mm: `from`..`to` along the wall from its start and `bottom`..`top` above the wall's base, the opening's own `width` and `height`, and `reach`, how far the hole goes past it on each side (all 0 when the hole is its own size). An imported door whose file draws a larger opening around its leaf reads its reach here. Include the opening in reads.",
+    signature: "openingHole(ctx: ScriptContext, openingId: string): OpeningHole",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.mm(930), height: units.mm(2100), hole: { start: units.mm(20), end: units.mm(180) } });\n    ctx.report("Hole", building.openingHole(ctx, door));`),
+    topics: ["door", "window", "opening", "hole", "rough opening", "read hole", "wall cut", "imported door"],
+  },
+  {
     name: "building.glazingDividers",
     summary: "Read the horizontal and vertical divider positions of a glazed single swing door, including values inherited from its type. An undivided pane returns `{}`. Include the door in reads.",
     signature: "glazingDividers(ctx: ScriptContext, doorId: string): GlazingDividers",
@@ -3996,9 +4010,9 @@ export default defineScript({
   },
   {
     name: "plumbing.reviewIndirectWaste",
-    summary: "Compare an open indirect waste pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
+    summary: "Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. An unlisted outside diameter leaves a vertical downward outlet unverified with only the elevation gap, no margin or limit check. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
-    topics: ["indirect waste", "discharge", "air gap", "receptor", "floor sink", "missed drain", "open outlet", "air break", "drain alignment"],
+    topics: ["indirect waste", "condensate", "condensate air gap", "discharge", "air gap", "receptor", "floor sink", "missed drain", "open outlet", "air break", "drain alignment"],
     example: KIT_EXAMPLE_SOURCES["indirect-waste-review"] ?? "",
   },
   {
@@ -4094,10 +4108,10 @@ export default defineScript({
   },
   {
     name: "mechanical.placeDamper",
-    summary: "Inserts an inline volume, fire, smoke, combination fire/smoke, or backdraft damper on a straight duct segment (`at`, `fromEnd`, or `fraction`), auto-sized to the duct and tagged with `damper_kind` for rated-wall checks. Inline accessories (`duct_accessory`, `pipe_accessory`, or explicit `role: \"passthrough\"`) pass downstream airflow/flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit.",
+    summary: "Inserts an inline volume, fire, smoke, combination fire/smoke, or backdraft damper on a straight duct segment (`at`, `fromEnd`, or `fraction`), auto-sized to the duct and tagged with `damper_kind` for rated-wall checks. On vertical round ducts the generated ports and cylinder follow the riser or drop. See vertical-round-damper. Inline accessories (`duct_accessory`, `pipe_accessory`, or explicit `role: \"passthrough\"`) pass downstream airflow/flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit.",
     signature: "placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(24), y: units.ft(0) }] });\n    mechanical.placeDamper(ctx, { segment: main.segment(1), at: units.ft(12), kind: "fire", mark: "FD-1" });`),
-    topics: ["mechanical", "hvac", "damper", "fire damper", "smoke damper", "volume damper", "backdraft damper", "duct accessory", "passthrough", "airflow"],
+    topics: ["mechanical", "hvac", "damper", "vertical damper", "riser damper", "round damper", "duct drop", "fire damper", "smoke damper", "volume damper", "backdraft damper", "duct accessory", "passthrough", "airflow"],
   },
   {
     name: "mechanical.placeAccessory",
