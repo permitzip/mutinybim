@@ -74,6 +74,7 @@ import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { MAX_TOUCHED_IDS, elicitationApproval, type ApprovalIo, type ApprovalProposal } from "../approvals";
 import {
+  MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
   NO_BRANCHES_MESSAGE,
   closeBranchSession,
   listSessionBranches,
@@ -572,6 +573,8 @@ interface ScriptInput {
   readonly branchRef?: BranchRef | null;
   readonly branches?: readonly BranchRef[];
   readonly branchesAvailable?: boolean;
+  /** The model server previews and lands merges (`branches:merge`): a merge proposal has somewhere to go. */
+  readonly mergeAvailable?: boolean;
   /** Uncapped host-provided linked sources when already fetched for this run. */
   readonly hostLinkedSources?: readonly LinkedSurfaceSource[];
   /** Diagnostic note when linked surfaces were requested (`reads.linked` / linked queries) but unavailable or failed to load. */
@@ -915,6 +918,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const branchesAvailable = typeof session.branchesAvailable === "function" && session.branchesAvailable();
     const branchRef = branchesAvailable ? (session.branch?.() ?? null) : null;
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
+    const mergeAvailable = branchesAvailable && typeof session.mergeAvailable === "function" && session.mergeAvailable();
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
@@ -971,6 +975,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       branchRef,
       branches: liveBranches,
       branchesAvailable,
+      mergeAvailable,
       ...(hostLinkedSources !== undefined ? { hostLinkedSources } : {}),
       ...(linkedNote ? { linkedNote } : {}),
       ...(interveningChangedIds ? { interveningChangedIds } : {}),
@@ -1422,6 +1427,8 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
   if (!current) {
     return "Cannot propose a merge from Main. Create or switch to a hosted branch first.";
   }
+  // The editor's check: a branch session without merge reviews can't take a proposal, so none is claimed.
+  if (run.mergeAvailable === false) return MERGE_REVIEWS_UNAVAILABLE_MESSAGE;
   if (!branchAcceptsEdits(current.state)) {
     return `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be proposed for merge.`;
   }
