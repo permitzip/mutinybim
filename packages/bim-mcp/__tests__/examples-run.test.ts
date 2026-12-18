@@ -301,13 +301,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "architecture.railing")).toHaveLength(2);
   }, 120_000);
 
-  it("indirect-waste-review measures waste and reports only a vertical gap for unlisted condensate", async () => {
+  it("indirect-waste-review distinguishes listed, missing and supplied outlet diameters", async () => {
     const result = await run("indirect-waste-review");
     expect(result.report).toMatchObject([
-      { label: "Centred", value: { status: "measured" } },
+      { label: "Centred", value: { status: "measured", diameterSource: "catalog" } },
       { label: "Misses FS-2", value: { status: "review", reasons: ["outside_opening"] } },
       { label: "No receptor", value: { status: "unverified" } },
       { label: "Condensate", value: { status: "unverified", gap: { kind: "length", value: expect.closeTo(0.1524, 8) } } },
+      { label: "Condensate with measured OD", value: {
+        status: "measured", diameterSource: "supplied",
+        outsideDiameter: { kind: "length", value: expect.closeTo(0.0334, 8) },
+        edgeMargin: { kind: "length", value: expect.closeTo(0.1103, 8) },
+        gap: { kind: "length", value: expect.closeTo(0.1524, 8) },
+      } },
     ]);
   }, 120_000);
 
