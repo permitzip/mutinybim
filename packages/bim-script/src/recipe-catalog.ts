@@ -82,6 +82,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
   "Precast concrete framing and its concrete volume": { stage: "model", packs: ["struct"] },
   "Beam concrete volume": { stage: "document", packs: ["struct"] },
+  "A part on its side": { stage: "model" },
   "Line-of-sight study": { stage: "check" },
 } satisfies Record<AuthoredRecipeName, RecipePlanning>;
 
