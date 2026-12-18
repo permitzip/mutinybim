@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  add, boundarySegmentsOnLevel, boxOf, clipPolygonToConvex, componentPlanOutline, coverageLevels, cross, distance, dot,
+  add, boundarySegmentsOnLevel, boxOf, clipPolygonToConvex, componentBaseMm, componentHeightMm, componentPlanOutline,
+  coverageLevels, cross, distance, dot,
   elementLevel, elementsOfKind, findingRefId, findingSubjects, flatSlabTopOffsetMm, isLiveElement, keepsOwnHeight, localFindingId,
   organizationOf, outlineProblem, parseEdgeBoundaryOverrides, perp, phaseStatusAt, planAreaCoverage, pointInPolygon,
   roundVec, scale, slabMaterialProblem, spaceOutlines, SPACE_ROLE_KEY, sub, unit,
@@ -233,7 +234,14 @@ export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBound
   // The scene contains native solids and resolved parts. Standing component
   // boxes (furniture and casework) have a separate plan reader.
   for (const el of elementsOfKind(elements, "component")) {
-    if (keepsOwnHeight(el.category) && present(el) && elementLevel(elements, el)?.id === level.id) barriers.push(componentPlanOutline(el));
+    if (!keepsOwnHeight(el.category) || !present(el) || elementLevel(elements, el)?.id !== level.id) continue;
+    // Match the solid query's (floor, floor + HEIGHT_MM] band. A level inferred
+    // from the partition alone cannot establish vertical clearance.
+    if (el.placement?.kind === "point" && el.placement.levelId === level.id) {
+      const base = componentBaseMm(el), height = componentHeightMm(el);
+      if (height !== null && (base > HEIGHT_MM || base + height <= 0)) continue;
+    }
+    barriers.push(componentPlanOutline(el));
   }
   for (const space of elementsOfKind(elements, "space")) {
     if (space.levelId !== level.id || !present(space) || (space.values?.[SPACE_ROLE_KEY] ?? "occupied") === "occupied") continue;

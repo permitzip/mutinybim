@@ -158,6 +158,23 @@ it("reports the longest remaining run beside a short divider and a column", asyn
   expect(await check(m.head)).toMatchObject(question(800));
 });
 
+it.each([
+  { base: 0, height: 700, blocked: true },
+  { base: 2100, height: 700, blocked: false },
+  { base: 2000, height: 700, blocked: true },
+  { base: 2001, height: 700, blocked: false },
+  { base: -700, height: 700, blocked: false },
+  { base: -699, height: 700, blocked: true },
+  // Legacy casework without its own height is drawn from the floor, regardless of offset.
+  { base: 2100, height: undefined, blocked: true },
+])("checks a cabinet with base $base mm and height $height against the crossing", async ({ base, height, blocked }) => {
+  const m = pair();
+  m.ok({ type: "create_element", kind: "component", category: "casework", elementId: "cabinet", levelId: "L1",
+    placement: { kind: "point", position: { x: 3000, y: 1500 } }, baseOffsetMm: base,
+    size: { widthMm: 400, depthMm: 3000, heightMm: height } });
+  expect(await check(m.head)).toMatchObject(blocked ? clear : question(3000));
+});
+
 it("asks beside a pipe elbow and withholds the result only where an unresolved body decides it", async () => {
   const m = pair();
   // The elbow sits at one point: it has a box and no clash pieces.
