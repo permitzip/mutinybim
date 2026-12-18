@@ -8,7 +8,7 @@ import { draftElements } from "../store";
 import { asElementId, type ModelState } from "../types";
 import { connectorSize, dist3, dot3, hostedPoints, partConnector, segmentAxis, withLink, worldConnector } from "./geometry";
 import { branchFitsTrunk, connectorDomainOf, systemRules } from "./rules";
-import { RUN_FACE_PORT, type RunSegment } from "./types";
+import { RUN_FACE_PORT, TAP_FITTING, type RunSegment } from "./types";
 
 export const RUN_FACE_FEATURE = "routing:run_face";
 
@@ -64,7 +64,7 @@ export function attachRunFace(model: ModelState, cmd: AttachRunFaceCommand): Exe
   const fittingId = asElementId(cmd.fittingId);
   if (!peerReads(RUN_FACE_FEATURE)) refuse("invalid_value", "Update the server before mounting parts directly on runs.");
   if (reader.find(fittingId)) refuse("already_exists", "A fitting needs an unused id.", [fittingId]);
-  if (segment.flex || segment.start.z !== segment.end.z || systemRules(system.systemKind).branch !== "tap") {
+  if (segment.flex || segment.start.z !== segment.end.z || systemRules(system.systemKind).branch !== TAP_FITTING) {
     refuse("unsupported_geometry", "Choose a straight, rigid, level run that accepts taps.", [segment.id]);
   }
   if (part.planned || part.host || part.planeId || part.levelId !== segment.levelId || Object.keys(part.links ?? {}).length || type.definition.connectors.length !== 1) {
@@ -88,7 +88,7 @@ export function attachRunFace(model: ModelState, cmd: AttachRunFaceCommand): Exe
     const expected = at.host.face ? { x: -axis.y, y: axis.x, z: 0 } : axis;
     const actual = worldConnector(part, { ...w.connector, direction: width }).direction;
     if (Math.abs(dot3(actual, expected)) < 0.99999) {
-      refuse("unsupported_geometry", "Align the opening width with the duct on a side or across it on top or bottom.", [part.id]);
+      refuse("unsupported_geometry", "Align the opening width along the run on a side, or across the run on top or bottom.", [part.id]);
     }
   }
   const working = draftElements(model.elements);
@@ -96,7 +96,7 @@ export function attachRunFace(model: ModelState, cmd: AttachRunFaceCommand): Exe
   working[fittingId] = {
     id: fittingId, version: 0, authoredRev: {}, kind: "run_fitting", domain: segment.domain,
     levelId: segment.levelId, systemId: segment.systemId, partition: segment.partition,
-    fittingType: "tap", position: at.onAxis, host: at.host, label: "Face connection",
+    fittingType: TAP_FITTING, position: at.onAxis, host: at.host, label: "Face connection",
     ports: [{ id: RUN_FACE_PORT, position: at.branch, direction: at.outward, size, link: { elementId: part.id, port: cmd.connectorId } }],
   };
   working[part.id] = withLink(part, cmd.connectorId, { elementId: fittingId, port: RUN_FACE_PORT })!;

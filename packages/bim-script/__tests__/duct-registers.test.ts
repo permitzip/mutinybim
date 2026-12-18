@@ -94,3 +94,21 @@ test("a custom rectangular opening must fit the face, even after resizing", asyn
   expect(mounted.elements.tap).toMatchObject({ ports: [{ size: { shape: "rect", width: 350, height: 200 } }] });
   expect(() => edit(mounted, { type: "resize_run", segmentId: host.id, profile: { shape: "oval", width: 600, height: 175 } })).toThrow();
 });
+
+test("a rectangular side opening must fit the round duct diameter on attachment and resize", async () => {
+  const m = await built();
+  const { host } = at(m, "DR-1");
+  const type = builtinPartType("builtin:sidewall-register-10x6@1")!;
+  const place = (height: number) => {
+    const partType = { ...type.definition, connectors: [{ ...type.definition.connectors[0]!, shape: "rect" as const, diameter: undefined,
+      width: 300, height, widthAxis: [1, 0, 0] as [number, number, number] }] };
+    const pose = runFacePlacement(host, 800, "right", resolveConnectors(partType)[0]!);
+    if ("refused" in pose) throw new Error(pose.refused);
+    const free = edit(m, { type: "place_part", partId: "custom", typeId: "test-register", partType, levelId: host.levelId, ...pose });
+    return edit(free, { type: "attach_run_face", partId: "custom", connectorId: "neck", segmentId: host.id, fittingId: "tap", face: "right", s: 800 });
+  };
+  expect(() => place(500)).toThrow(/taller than the run diameter/);
+  const mounted = place(400);
+  expect(mounted.elements.tap).toBeDefined();
+  expect(() => edit(mounted, { type: "resize_run", segmentId: host.id, profile: { shape: "round", diameter: 375 } })).toThrow(/taller than the run diameter/);
+});

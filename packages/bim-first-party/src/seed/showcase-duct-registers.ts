@@ -9,7 +9,7 @@ const sizes: RunSize[] = [
 const x = 550000;
 const y = 220000;
 const system = { id: "sys-m216-sa", name: "Register detail (M-216)", kind: "supply_air" as const };
-const groupId = "group-m216";
+export const REGISTER_DETAIL_GROUP = "group-m216";
 const sheetId = "sheet-m216";
 const viewId = "view-m216";
 export const REGISTER_DETAIL_IDS = [system.id, ...sizes.map((_, i) => "m216-register-" + i)];
@@ -25,6 +25,7 @@ export function showcaseRegisterRuns(): readonly Command[] {
 export function showcaseRegisterSheet(m: ModelState): readonly Command[] {
   const type = builtinPartType("builtin:sidewall-register-10x6@1")!;
   const connector = resolveConnectors(type.definition)[0]!;
+  const groupId = REGISTER_DETAIL_GROUP;
   const commands: Command[] = [];
   const ids: string[] = [];
   sizes.forEach((_, i) => {

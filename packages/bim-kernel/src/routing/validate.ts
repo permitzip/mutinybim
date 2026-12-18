@@ -281,6 +281,11 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     }
     if (isFaceConnection(elements, b)) {
       const opening = b.ports[0]!.size;
+      // A side opening spans the diameter vertically. Check its height
+      // on attachment and whenever the host is resized.
+      if (!b.host.face && el.size.shape === "round" && opening.shape === "rect" && opening.height > el.size.diameter + 0.5) {
+        issues.push({ code: "profile_incompatible", message: "The side opening is taller than the run diameter. Choose a shorter opening or a larger run.", elementIds: [b.id, el.id] });
+      }
       const half = (b.host.face ? sizeHeight(opening) : sizeWidth(opening)) / 2;
       const cut = straightPiece(elements, el);
       if (b.host.s - half < cut.cutStart || b.host.s + half > cut.cutStart + cut.lengthMm) {

@@ -1,7 +1,7 @@
 import { loadPointAt } from "../load-points/model";
 import type { BimElement, ElementId } from "../types";
 import { isPlumbRiserSegment, linksOf } from "./geometry";
-import { RUN_FACE_PORT, type PortRef, type RunFitting, type RunSegment } from "./types";
+import { RUN_FACE_PORT, TAP_FITTING, type PortRef, type RunFitting, type RunSegment } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -16,7 +16,7 @@ export function isBranchTakeoff(el: RunFitting): boolean {
 /** A face-mounted part is served at the tap itself, without a downstream segment. */
 export function isFaceConnection(elements: Elements, f: RunFitting): boolean {
   const link = f.ports[0]?.link;
-  return !!f.host && f.fittingType === "tap" && f.ports.length === 1 && f.ports[0]?.id === RUN_FACE_PORT && !!link && elements[link.elementId]?.kind === "part";
+  return !!f.host && f.fittingType === TAP_FITTING && f.ports.length === 1 && f.ports[0]?.id === RUN_FACE_PORT && !!link && elements[link.elementId]?.kind === "part";
 }
 
 /** True for an inline accessory (`accessory`) still hosted on an existing run segment. */
