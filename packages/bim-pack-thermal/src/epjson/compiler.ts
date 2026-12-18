@@ -7,6 +7,7 @@ import {
   extractModelAnalyticalBoundaries,
   loadAnchorOf,
   normalizeAzimuthDeg,
+  opposingFaceOverlap,
   parseThermalTextValue,
   payloadDigest,
   siteBarometricPressurePa,
@@ -1006,7 +1007,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
 
   // Pair reciprocal inter-zone surfaces before writing BuildingSurface:Detailed
   const pairedPartner = new Map<string, string>();
-  const areaConflicts = new Map<string, PendingSurface>();
+  const conflicts = new Map<string, { partner: string; reason: string }>();
   for (const ps of pendingSurfaces) {
     if (pairedPartner.has(ps.name)) continue;
     if (ps.surface.adjacency.kind !== "surface" && ps.surface.adjacency.kind !== "air_boundary") continue;
@@ -1029,7 +1030,22 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const d = dist3(ps.centroid, cand.centroid);
       if (sameSource || (opposing && d < 600)) {
         if (interzoneAreaMismatch(ps.surface, cand.surface)) {
-          if (!areaConflicts.has(ps.name)) areaConflicts.set(ps.name, cand);
+          if (!conflicts.has(ps.name)) conflicts.set(ps.name, {
+            partner: cand.name,
+            reason: `Interzone areas differ by more than 2% for ${ps.name} (${roundN(ps.surface.netAreaM2, 4)} m²) and ${cand.name} (${roundN(cand.surface.netAreaM2, 4)} m²).`,
+          });
+          continue;
+        }
+        // Equal areas or a shared host cannot prove that the faces align.
+        // Allow the smaller face to be fully contained at the 2% limit.
+        const overlap = opposingFaceOverlap(ps.surface.verticesMm, cand.surface.verticesMm);
+        if (!overlap?.coversSmaller) {
+          if (!conflicts.has(ps.name)) conflicts.set(ps.name, {
+            partner: cand.name,
+            reason: overlap
+              ? `Interzone faces ${ps.name} and ${cand.name} overlap by only ${roundN(overlap.areaM2, 4)} m² of the smaller ${roundN(Math.min(ps.surface.grossAreaM2, cand.surface.grossAreaM2), 4)} m² face.`
+              : `Interzone faces ${ps.name} and ${cand.name} do not face each other in parallel planes.`,
+          });
           continue;
         }
         if (d < bestDist) {
@@ -1063,20 +1079,19 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const subNameBySurfaceAndElement = new Map<string, string>();
   const pendingSubNames = new Map<string, Map<string, string>>();
 
-  let warnedAboutArea = false;
+  let warnedAboutPairing = false;
   for (const ps of pendingSurfaces) {
     const { surface } = ps;
-    const conflict = areaConflicts.get(ps.name);
+    const conflict = conflicts.get(ps.name);
     if (conflict && !pairedPartner.has(ps.name)) {
       // One message per pair. Put the sizing consequence first so a capped
       // BIMScript report still shows it ahead of routine model warnings.
-      if (areaConflicts.get(conflict.name)?.name === ps.name) areaConflicts.delete(conflict.name);
-      const areas = `Interzone areas differ by more than 2% for ${ps.name} (${roundN(surface.netAreaM2, 4)} m²) and ${conflict.name} (${roundN(conflict.surface.netAreaM2, 4)} m²).`;
-      if (!warnedAboutArea) {
-        warnings.unshift(`${areas} Loads are incomplete. Unmatched faces are adiabatic, so the model omits heat transfer even across the overlap and skips their doors and windows. Split or align the boundaries before sizing equipment.`);
-        warnedAboutArea = true;
+      if (conflicts.get(conflict.partner)?.partner === ps.name) conflicts.delete(conflict.partner);
+      if (!warnedAboutPairing) {
+        warnings.unshift(`${conflict.reason} Loads are incomplete. Unmatched faces are adiabatic, so the model omits heat transfer even across the overlap and skips their doors and windows. Split or align the boundaries before sizing equipment.`);
+        warnedAboutPairing = true;
       } else {
-        warnings.push(areas);
+        warnings.push(conflict.reason);
       }
     }
     let outsideBoundaryCondition: string;
