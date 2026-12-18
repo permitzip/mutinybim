@@ -507,8 +507,9 @@ Script exports from a copy are listed under that copy's **Saved copy exports**,
 not in Main's Files. A script proposing edits shows an export manifest but
 cannot produce a download until the exact edit is approved and saved. A
 read-only script can export the copy's saved revision directly. The download
-link does not give access by itself. Each request must still be signed in as
-someone who can open that copy. Issuing or filing drawing sets from a
+link does not give access by itself. Each request must still come from
+someone who can open that copy: a signed-in browser, or the bearer token of
+an assistant or CLI grant that reaches the copy. Issuing or filing drawing sets from a
 restricted copy still does not publish to Main.
 
 **Publish notes** in My models lets a model owner review exact public wording
@@ -552,6 +553,17 @@ the owner, personal shares and team shares, view-only included. Anyone else
 gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
 assistant can hand it to the person.
+
+An assistant or the CLI can fetch the same address itself. It sends the
+`Authorization: Bearer` header it sends to the tool server, and each export
+row says so in `download_auth`. The token gets no more than its tools would:
+a `models` grant reaches the models its person can open, and a CLI grant only
+the model or copy it names. A copy grant reaches only a proposal or private
+copy. The app checks the token and the person's access again after opening
+the file. A bearer request never falls back to the browser's cookie. An
+expired or revoked token gets 401, and a file outside the grant gets the same
+404 as a missing file. Apps that verify the browser session per request
+(`withVerifiedSession`) take no bearer token on these routes.
 
 - By default, PDFs live under `<data>/assistant-files/<account>/sets/`. Only the row goes in the database.
 - Sets stored before the table existed are listed once, at the first start
@@ -718,7 +730,8 @@ leave the linked check unverified. The host accepts up to eight references,
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still
 needs approval. Ordinary read, member, branch and assistant grants have no
-access to the file endpoints. Revoke access from **Connect an assistant**.
+access to the upload endpoints. They can still download the model's printed
+sets and exports, as described under Stored files. Revoke access from **Connect an assistant**.
 For a self-hosted server set `MUTINYBIM_SERVER` to its origin first.
 
 ```sh

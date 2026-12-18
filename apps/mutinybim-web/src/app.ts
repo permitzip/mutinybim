@@ -562,6 +562,119 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     res.end();
   }
 
+  /**
+   * Who is asking for a stored file: the browser's signed-in person, or the
+   * person behind an assistant's or CLI's bearer token, so an assistant can
+   * fetch the `download_url` its own export returned. A bearer request never
+   * falls back to the browser's cookie. A CLI grant reaches only the one model
+   * or copy it names (a copy grant only a proposal or private copy, as its
+   * tools do); a `models` grant reaches what its person can open. `current`
+   * rechecks the session or grant after storage I/O, immediately before bytes
+   * or a signed link leave the app.
+   */
+  interface FileReader {
+    readonly person: UserRow;
+    readonly reaches: (modelId: string, copyRole?: string) => boolean;
+    readonly current: () => Promise<boolean>;
+  }
+  async function fileReader(req: IncomingMessage, user: UserRow | null): Promise<FileReader | "refused" | null> {
+    const bearer = req.headers.authorization;
+    if (bearer === undefined) {
+      return user ? { person: user, reaches: () => true, current: async () => (await sessionUser(req))?.id === user.id } : null;
+    }
+    // Scoped stores verify the browser session only; they take no bearer here, as uploads take none.
+    const signed = options.withVerifiedSession ? null : await verifyAccessToken(bearer, assistantAuth);
+    if (!signed) return "refused";
+    const { cli } = signed;
+    return {
+      person: signed.user,
+      reaches: (modelId, copyRole) => !cli?.target || (cli.target === modelId &&
+        (cli.kind !== "branch" || copyRole === "proposal" || copyRole === "private_option")),
+      current: async () => {
+        const now = await verifyAccessToken(bearer, assistantAuth);
+        return now?.grantId === signed.grantId && now.scope === signed.scope && now.user.id === signed.user.id;
+      },
+    };
+  }
+
+  /** A stored file's download (`/files/<id>`, its issue manifest, or a copy's export): true when this request was one. */
+  async function serveStoredFile(req: IncomingMessage, res: ServerResponse, pathname: string, user: UserRow | null): Promise<boolean> {
+    if (req.method !== "GET") return false;
+    const copyFileRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files\/copy\/([A-Za-z0-9_-]{1,64})\/(f-[0-9a-f]{32})$/);
+    const fileRoute = copyFileRoute ? null : pathname.match(/^\/files\/(f-[0-9a-f]{32})(\/manifest)?$/);
+    if (!copyFileRoute && !fileRoute) return false;
+    const reader = await fileReader(req, user);
+    if (reader === null) return false;
+    if (reader === "refused") {
+      res.writeHead(401, { "content-type": "application/json", "cache-control": "no-store", "www-authenticate": 'Bearer error="invalid_token"' });
+      res.end(JSON.stringify({ error: "This server did not accept that access token. It may have expired or been revoked. Reconnect the assistant, then fetch the link again." }));
+      return true;
+    }
+    const person = reader.person;
+    if (copyFileRoute?.[1] && copyFileRoute[2] && copyFileRoute[3]) {
+      const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
+      const readable = async () => {
+        const copy = await copyExportAccess(person.id, scope);
+        return Boolean(copy && reader.reaches(scope, copy.role));
+      };
+      if (!await readable()) throw new Refusal(404, NO_FILE);
+      const file = await fileStore.copyExport(scope, copyFileRoute[3]);
+      if (!file) throw new Refusal(404, NO_FILE);
+      const stillAllowed = async () => await readable() && await reader.current();
+      if (fileStore.remoteDownloads?.signReadUrl) {
+        await redirectDownload(res, file.id, file.storage_key, file.download_name, file.content_type, stillAllowed, file.size_bytes);
+        return true;
+      }
+      const stored = openedOrRefuse(await fileStore.open(file), file.id);
+      if (!stored) throw new Refusal(404, NO_FILE);
+      let sendable = false;
+      try {
+        // Checked again after opening: access can change while the file opens.
+        sendable = stored.info.sizeBytes === file.size_bytes && await stillAllowed();
+      } finally {
+        if (!sendable) await stored.body.cancel().catch(() => undefined);
+      }
+      if (!sendable) throw new Refusal(404, NO_FILE);
+      await sendStored(res, stored, {
+        "content-type": file.content_type,
+        "content-disposition": `attachment; filename="${file.download_name}"`,
+        etag: `"${file.sha256}"`,
+      });
+      return true;
+    }
+    if (!fileRoute?.[1]) return false;
+    const file = await db.files.byId(fileRoute[1]);
+    const found = file && reader.reaches(file.model_id) ? await db.accessTo(person.id, file.model_id) : null;
+    if (!file || !found) throw new Refusal(404, NO_FILE);
+    const manifest = Boolean(fileRoute[2]);
+    if (manifest && (!fileStore.remoteDownloads || file.kind !== "issued_set" || !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key))) {
+      throw new Refusal(404, NO_FILE);
+    }
+    const key = manifest ? file.storage_key.replace(/[^/]+$/, "manifest.json") : file.storage_key;
+    const name = manifest ? "manifest.json" : downloadName(found.model.name, file);
+    const contentType = manifest ? "application/json" : file.content_type;
+    const stillAllowed = async () => Boolean(await db.accessTo(person.id, file.model_id)) && await reader.current();
+    if (fileStore.remoteDownloads?.signReadUrl) {
+      await redirectDownload(res, file.id, key, name, contentType, stillAllowed);
+      return true;
+    }
+    const stored = openedOrRefuse(await fileStore.open({ storage_key: key }), file.id);
+    if (!stored) {
+      console.error("[mutinybim-web] a listed file's contents are missing from storage", { fileId: file.id, modelId: file.model_id });
+      throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
+    }
+    // A share, session or grant may have changed while the file opened.
+    let sendable = false;
+    try { sendable = await stillAllowed(); }
+    finally { if (!sendable) await stored.body.cancel().catch(() => undefined); }
+    if (!sendable) throw new Refusal(404, NO_FILE);
+    await sendStored(res, stored, {
+      "content-type": contentType,
+      "content-disposition": `attachment; filename="${name}"`,
+    });
+    return true;
+  }
+
   const reachableModel = async (user: UserRow, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess }> => {
     const found = await db.accessTo(user.id, modelId);
     if (!found) throw new Refusal(404, NOT_YOURS);
@@ -1340,6 +1453,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     }
 
+    // Stored files answer a signed-in browser or an assistant's bearer token.
+    if (await serveStoredFile(req, res, pathname, user)) return;
+
     // Everything below needs a signed-in person.
     if (!user) {
       if (pathname.startsWith("/api/")) return json(res, 401, { error: "You are signed out. Log in again." });
@@ -1721,65 +1837,6 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
       return html(res, 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined), {}, uploads?.origin);
-    }
-    const copyFileRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files\/copy\/([A-Za-z0-9_-]{1,64})\/(f-[0-9a-f]{32})$/);
-    if (user && method === "GET" && copyFileRoute?.[1] && copyFileRoute[2] && copyFileRoute[3]) {
-      const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
-      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
-      const file = await fileStore.copyExport(scope, copyFileRoute[3]);
-      if (!file) throw new Refusal(404, NO_FILE);
-      const stillAllowed = async () => Boolean(await liveFileGrant(req, user, copyExportAccess(user.id, scope)));
-      if (fileStore.remoteDownloads?.signReadUrl) {
-        return redirectDownload(res, file.id, file.storage_key, file.download_name, file.content_type, stillAllowed, file.size_bytes);
-      }
-      const stored = openedOrRefuse(await fileStore.open(file), file.id);
-      if (!stored) throw new Refusal(404, NO_FILE);
-      let sendable = false;
-      try {
-        // Checked again after opening: access can change while the file opens.
-        sendable = stored.info.sizeBytes === file.size_bytes && await stillAllowed();
-      } finally {
-        if (!sendable) await stored.body.cancel().catch(() => undefined);
-      }
-      if (!sendable) throw new Refusal(404, NO_FILE);
-      return sendStored(res, stored, {
-        "content-type": file.content_type,
-        "content-disposition": `attachment; filename="${file.download_name}"`,
-        etag: `"${file.sha256}"`,
-      });
-    }
-    const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})(\/manifest)?$/);
-    if (user && method === "GET" && fileRoute?.[1]) {
-      const file = await db.files.byId(fileRoute[1]);
-      const found = file ? await db.accessTo(user.id, file.model_id) : null;
-      if (!file || !found) throw new Refusal(404, NO_FILE);
-      const manifest = Boolean(fileRoute[2]);
-      if (manifest && (!fileStore.remoteDownloads || file.kind !== "issued_set" || !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key))) {
-        throw new Refusal(404, NO_FILE);
-      }
-      const key = manifest ? file.storage_key.replace(/[^/]+$/, "manifest.json") : file.storage_key;
-      const name = manifest ? "manifest.json" : downloadName(found.model.name, file);
-      const contentType = manifest ? "application/json" : file.content_type;
-      const stillAllowed = async () => Boolean(await liveFileGrant(req, user, db.accessTo(user.id, file.model_id)));
-      if (fileStore.remoteDownloads?.signReadUrl) {
-        return redirectDownload(res, file.id, key, name, contentType, stillAllowed);
-      }
-      const stored = openedOrRefuse(await fileStore.open({ storage_key: key }), file.id);
-      if (!stored) {
-        console.error("[mutinybim-web] a listed file's contents are missing from storage", { fileId: file.id, modelId: file.model_id });
-        throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
-      }
-      if (fileStore.remoteDownloads) {
-        // A share may have changed while opening the remote object.
-        let sendable = false;
-        try { sendable = await stillAllowed(); }
-        finally { if (!sendable) await stored.body.cancel().catch(() => undefined); }
-        if (!sendable) throw new Refusal(404, NO_FILE);
-      }
-      return sendStored(res, stored, {
-        "content-type": contentType,
-        "content-disposition": `attachment; filename="${name}"`,
-      });
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);

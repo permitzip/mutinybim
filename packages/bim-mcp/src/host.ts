@@ -79,6 +79,8 @@ export interface ScriptExportedFile {
   readonly scope: ScriptExportRequest["scope"];
   /** Authenticated download URL when stored by a hosted app (e.g. `https://app.mutinybim.com/files/f-...`). */
   readonly downloadUrl?: string;
+  /** How a client fetches `downloadUrl` without a browser, in words (e.g. the tool server's bearer header). */
+  readonly downloadAuth?: string;
   /** Local filesystem path when written by a local MCP host. */
   readonly filePath?: string;
   /** Optional format metadata (triangleCount, meshCount, vertexCount, format, unit, warnings, etc.). */

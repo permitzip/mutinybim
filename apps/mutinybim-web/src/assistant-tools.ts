@@ -143,6 +143,8 @@ function resultText(result: { content?: readonly { type: string; text?: string }
 }
 
 const BODY_LIMIT = 4 * 1024 * 1024;
+/** Shown beside each export's `download_url`: the file route takes this server's own bearer token. */
+const DOWNLOAD_AUTH = "Send the same Authorization: Bearer header you send to this tool server.";
 /** Sessions kept open in memory per person; older ones close and come back from the database when used. */
 const SESSIONS_PER_PERSON = 10;
 const SESSION_IDLE_MS = 60 * 60_000;
@@ -760,7 +762,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
                   });
-                  return { downloadUrl: saved.downloadUrl };
+                  return { downloadUrl: saved.downloadUrl, downloadAuth: DOWNLOAD_AUTH };
                 },
               });
             },
