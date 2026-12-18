@@ -15,6 +15,7 @@ import { installFirstPartyAddOns } from "../src";
 import { createShowcaseDemoModel } from "../src/seed";
 import { ROOFTOP_FOOTPRINT_IDS, ROOFTOP_FOOTPRINT_SHEET, ROOFTOP_FOOTPRINT_VIEW } from "../src/seed/showcase-rooftop-footprint";
 
+const rooftopIds = new Set<string>(Object.values(ROOFTOP_FOOTPRINT_IDS));
 const PLACEMENT = ["outside-building", "floating-equipment", "buried-equipment"];
 
 describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
@@ -63,12 +64,12 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
     const { scene } = buildViewScene(m, ROOFTOP_FOOTPRINT_VIEW);
     const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
     for (const mark of ["M212-1", "M212-2"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
-    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m212-")))).toEqual([]);
+    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => rooftopIds.has(id)))).toEqual([]);
   });
 
   it("groups exactly the four rooftop elements, independently of their ID prefixes", () => {
     const roof = m.elements[ROOFTOP_FOOTPRINT_IDS.roof];
-    const group = "groupId" in roof && roof.groupId;
+    const group = roof && "groupId" in roof && roof.groupId;
     expect(group).toBeTruthy();
     const members = Object.values(m.elements).filter((el) => "groupId" in el && el.groupId === group);
     expect(members.map((el) => el.id).sort()).toEqual(Object.values(ROOFTOP_FOOTPRINT_IDS).sort());
@@ -77,7 +78,7 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
   it("keeps clear of the rest of the Showcase", () => {
     const near = (p: { x: number; y: number }) => p.x > 430_000 && p.x < 480_000 && p.y > 320_000 && p.y < 345_000;
     const others = Object.values(m.elements).filter((el) => {
-      if (el.id.startsWith("m212-") || /m212/.test(el.id)) return false;
+      if (rooftopIds.has(el.id)) return false;
       const r = el as { position?: { x: number; y: number }; outline?: readonly { x: number; y: number }[]; start?: { x: number; y: number } };
       return [r.position, r.start, ...(r.outline ?? [])].some((p) => p && typeof p.x === "number" && near(p));
     });

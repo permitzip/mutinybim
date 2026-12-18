@@ -20,16 +20,17 @@ const Y0 = 330_000;
 const at = (xFt: number, yFt: number) => pt(Math.round(X0 + xFt * FT), Math.round(Y0 + yFt * FT));
 const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
 
-export const ROOFTOP_FOOTPRINT_SHEET = "sheet-m212-rooftop-footprint";
-export const ROOFTOP_FOOTPRINT_VIEW = "view-m212-rooftop-footprint";
+// Keep the published identifiers stable when the printed sheet number changes.
+export const ROOFTOP_FOOTPRINT_SHEET = "sheet-m209-rooftop-footprint";
+export const ROOFTOP_FOOTPRINT_VIEW = "view-m209-rooftop-footprint";
 export const ROOFTOP_FOOTPRINT_IDS = {
-  roof: "m212-roof-wing",
-  shaftCap: "m212-shaft-cap",
-  onRoof: "m212-cu-1",
-  pastEdge: "m212-cu-2",
+  roof: "m209-roof-wing",
+  shaftCap: "m209-shaft-cap",
+  onRoof: "m209-cu-1",
+  pastEdge: "m209-cu-2",
 } as const;
-const ROOFTOP_FOOTPRINT_GROUP = "group-m212-rooftop-footprint";
-export const ROOFTOP_FOOTPRINT_UNIT_TYPE = "showcase:m212-condensing-unit@1";
+const ROOFTOP_FOOTPRINT_GROUP = "group-m209-rooftop-footprint";
+export const ROOFTOP_FOOTPRINT_UNIT_TYPE = "showcase:m209-condensing-unit@1";
 
 /** An air-cooled condensing unit standing on the roof (its `mounting` says so); a plain box. */
 const CONDENSING_UNIT: PartTypeDefinition = {
@@ -85,10 +86,10 @@ export function showcaseRooftopFootprintSheet(): readonly Command[] {
       tag: { elementId: target, template: "equipment", leader: true },
     })),
     { type: "create_sheet", sheetId: ROOFTOP_FOOTPRINT_SHEET, number: "M-212", name: "ROOFTOP EQUIPMENT FOOTPRINT", discipline: "mechanical", group: "Mechanical", sortOrder: 414 },
-    { type: "place_viewport", viewportId: "vp-m212-rooftop-footprint", sheetId: ROOFTOP_FOOTPRINT_SHEET, viewId: ROOFTOP_FOOTPRINT_VIEW, center: { x: 400, y: 330 }, scale: 48, title: "none" },
+    { type: "place_viewport", viewportId: "vp-m209-rooftop-footprint", sheetId: ROOFTOP_FOOTPRINT_SHEET, viewId: ROOFTOP_FOOTPRINT_VIEW, center: { x: 400, y: 330 }, scale: 48, title: "none" },
     {
       type: "create_text_note",
-      itemId: "note-m212-rooftop-footprint",
+      itemId: "note-m209-rooftop-footprint",
       ownerId: ROOFTOP_FOOTPRINT_SHEET,
       at: { x: 45, y: 55 },
       width: 520,
@@ -97,8 +98,8 @@ export function showcaseRooftopFootprintSheet(): readonly Command[] {
         { runs: [{ text: "The coordination check's outside-building rule reports equipment over nothing of the building. It reads slabs, rooms, spaces and the roofs and decks drawn with the Architecture add-on, the same faces building.surfacesAt reads. A unit set on a roof's level stands on that roof." }] },
         { runs: [{ text: "READ IT ON THE PLAN", bold: true }] },
         { runs: [{ text: "1. M212-1 stands on the wing roof. The only slab on this level is the 4 ft shaft cap to the east, but the roof is the footprint here: no finding." }] },
-        { runs: [{ text: "2. M212-2 is 20 ft past the roof's edge, over no slab, roof or room: an ERROR, \"outside the modeled footprint, 20'-0\" past the edge of roof m212-roof-wing\", and a WARNING that it has no floor, roof or curb under it." }] },
-        { runs: [{ text: "Run it: checks.clashes(ctx, { types: [\"placement\"] }) or checks.clashReport(ctx, { types: [\"placement\"] }); building.surfacesAt(ctx, { element: \"m212-cu-1\" }) gives the roof as its floor. The Coordination panel lists the findings." }] },
+        { runs: [{ text: "2. M212-2 is 20 ft past the roof's edge, over no slab, roof or room: an ERROR, \"outside the modeled footprint, 20'-0\" past the edge of roof m209-roof-wing\", and a WARNING that it has no floor, roof or curb under it." }] },
+        { runs: [{ text: "Run it: checks.clashes(ctx, { types: [\"placement\"] }) or checks.clashReport(ctx, { types: [\"placement\"] }); building.surfacesAt(ctx, { element: \"m209-cu-1\" }) gives the roof as its floor. The Coordination panel lists the findings." }] },
       ],
     },
   ];
