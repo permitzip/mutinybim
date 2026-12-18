@@ -36,7 +36,7 @@ import { boxFromAabb, elementsAabb, type Aabb3, type Point3 } from "./view3d";
  * The critical sightline runs from the eye to the target's top at its near
  * edge (the point most likely to be seen over a screen). The lowest clear
  * line from the eye to the vertical through that point grazes the top of
- * what screens it (stacked elements, a parapet on a wall, act as one); where
+ * what screens it (stacked elements, one standing on another, act as one); where
  * it crosses that vertical says how much margin the screen leaves:
  * `clearanceMm` above the target's top (positive, hidden with margin) or
  * below it (negative, exposed).
