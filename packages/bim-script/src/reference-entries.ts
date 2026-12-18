@@ -4587,10 +4587,10 @@ export default defineScript({
   },
   {
     name: "rendering.walkthroughPreset",
-    summary: "Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.",
+    summary: "Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.",
     signature: "walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string",
-    example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    building.room(ctx, { level: lv, number: "101", name: "Reception", outline: [{ x: units.m(0), y: units.m(0) }, { x: units.m(8), y: units.m(0) }, { x: units.m(8), y: units.m(6) }, { x: units.m(0), y: units.m(6) }] });\n    const viewId = rendering.walkthroughPreset(ctx, {\n      roomName: "Reception",\n      eyeHeight: units.m(1.68),\n      lookDirectionDeg: 35,\n    });\n    ctx.report("Walkthrough view", { viewId });`, "{ levels: true }"),
-    topics: ["rendering", "walkthrough", "game walk", "first-person", "camera", "interior", "realistic"],
+    example: layout(`    ctx.note({ publicNote: "Preview a low-body approach in an example room." });\n    const lv = building.level(ctx, { name: "Walk preview", elevation: units.m(0) });\n    const roomId = building.room(ctx, { level: lv, number: "101", name: "Reception", outline: [{ x: units.m(0), y: units.m(0) }, { x: units.m(8), y: units.m(0) }, { x: units.m(8), y: units.m(6) }, { x: units.m(0), y: units.m(6) }] });\n    const viewId = rendering.walkthroughPreset(ctx, {\n      roomId,\n      eyeHeight: units.m(1.2),\n      walkProfile: { bands: [units.mm(50), units.mm(740)], maxStep: units.mm(13) },\n      lookDirectionDeg: 35,\n    });\n    ctx.report("Walkthrough view", { viewId });`, "{ levels: true }"),
+    topics: ["rendering", "walkthrough", "game walk", "low body", "walk profile", "probe bands", "step height", "walkProfile", "maxStep", "first-person", "camera", "interior", "realistic"],
   },
   {
     name: "rendering.exportGlbSummary",
