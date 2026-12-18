@@ -10,6 +10,11 @@ export const tapRimRule: RuleDef = {
   title: "A takeoff rim projects beyond its duct",
   scope: "element",
   kinds: ["run_fitting"],
+  // Without the host or its system defaults a named check can miss the overhang.
+  partialModelReadIssue(_model, scope) {
+    const missing = ["run_fitting", "run_segment", "mep_system", "level"].filter(kind => !scope.holdsAll(kind));
+    return missing.length ? `To check takeoff rims, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+  },
   run(ctx, el) {
     if (el.kind !== "run_fitting" || el.domain !== "duct" || !el.host) return;
     const fit = takeoffRimFit(ctx.model.elements, el);

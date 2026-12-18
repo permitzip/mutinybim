@@ -84,3 +84,13 @@ it("clears a cached rim error on host enlargement and restores it on shrink", ()
     expect(lint(model)).toHaveLength(diameter === 11 ? 0 : 1);
   }
 });
+
+it("requires the host and system defaults before reporting a named rim check", () => {
+  const model = fixture(round(8));
+  const rule = activeLintRules().find(r => r.id === "duct-tap-overhang");
+  const check = (omit?: string) => rule?.partialModelReadIssue?.(model, { holdsAll: kind => kind !== omit });
+  for (const kind of ["run_fitting", "run_segment", "mep_system", "level"]) {
+    expect(check(kind)).toContain(kind);
+  }
+  expect(check()).toBeNull();
+});
