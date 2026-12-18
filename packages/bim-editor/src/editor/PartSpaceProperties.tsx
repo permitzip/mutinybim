@@ -52,8 +52,8 @@ interface Props {
   onCommand: (command: Command) => string | null
 }
 
-const STATUS_BADGE = { seated: 'secondary', floating: 'destructive', buried: 'destructive', missing: 'destructive', over_opening: 'destructive', none: 'outline' } as const
-const STATUS_WORDS = { seated: 'On its host', floating: 'Floating', buried: 'Sunk in', missing: 'Host gone', over_opening: 'Over an opening', none: 'No host' } as const
+const STATUS_BADGE = { seated: 'secondary', floating: 'destructive', buried: 'destructive', missing: 'destructive', unsupported: 'destructive', over_opening: 'destructive', none: 'outline' } as const
+const STATUS_WORDS = { seated: 'On its host', floating: 'Floating', buried: 'Sunk in', missing: 'Host gone', unsupported: 'No support', over_opening: 'Over an opening', none: 'No host' } as const
 const NO_EDIT = "Live editing isn't connected, so changes can't be saved"
 
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places
@@ -68,7 +68,7 @@ export function PartSpaceProperties({ projectId, backgrounds, model, part, type,
   const updated = wall && wallHost ? resolveLinkedWallHost(wallHost, [wall]) : null
   const host = hostState(model, part)
   const zones = partClearances(model, part)
-  const needsDeck = !part.host || host.status === 'missing' || host.status === 'over_opening'
+  const needsDeck = !part.host || host.status === 'missing' || host.status === 'unsupported' || host.status === 'over_opening'
   const decks = needsDeck && !wallHost ? slabsUnder(model, part) : []
   const [curbIn, setCurbIn] = useState(String(round((part.curbMm ?? 0) / MM_PER_IN, 2)))
   const [pickedDeck, setDeck] = useState<string>('')

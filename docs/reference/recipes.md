@@ -16,6 +16,19 @@ Check what bim_apply_output saved using an independent read of the same model an
 
 Uses: `ctx.edit`, `ctx.report`, `documents.sheet`
 
+## Pool, fountain or pond (water as a material)
+
+Task: realistic rendering
+
+A body of water is a basin floor with a slab of water over it whose top is the water line. A water material on that slab (civil.water_pool, civil.water_pond, civil.water_fountain, civil.water_retention) is see-through in realistic views (IOR 1.33, tinted with depth), a flat colour in shaded ones, and draws the water symbol in plan.
+
+1. Basin: building.floor with classId civil.basin_base for the basin floor with baseOffset below the level (a pool 5 ft down; tile it), and building.walls round it with base: { offset } and a height up to the deck's underside. Use classId civil.site_surface for the deck and lawn. Cut the deck with holes: [basin outline]. A pond needs no walls: a thick ground slab (the lawn) with the pond cut out of it is the bank.
+2. Water: building.floor with classId civil.water_body for separate volume takeoff outside building floor area, over the same outline with baseOffset = the water line (6 in. below a pool deck) and thickness = the depth to the floor; then rendering.setMaterial(ctx, waterSlab, "civil.water_pool") (validated) or pass material directly.
+3. rendering.materials(ctx, { pattern: "water" }) lists the water materials; for a liquid body use supportsPlacement: false. Use ripples (still, gentle or agitated) for texture and surfaceHatch "water" for the plan symbol. A top finish alone leaves the supporting slab intact.
+4. Plans: give the view a viewBottom below the basin floor to see it. Realistic: rendering.realisticView. A rectangular pool may add rendering.setMaterialPlanarReflection; not an irregular pond (the reflection covers its bounding rectangle).
+
+Uses: `building.floor`, `building.walls`, `rendering.materials`, `rendering.setMaterial`, `rendering.realisticView`, `documents.planView`
+
 ## Part definition
 
 Task: parts

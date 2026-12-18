@@ -10,7 +10,10 @@ import type { PackClass } from "@permitzip/bim-pack/runtime";
 
 export const ARCHITECTURE_CLASSES: readonly PackClass[] = [
   { id: "arch.wall", label: "Walls", discipline: "architecture", ifc: { entity: "IfcWall", typeEntity: "IfcWallType" }, recognize: { elementKinds: ["wall"] } },
-  { id: "arch.slab", label: "Floors and slabs", discipline: "architecture", ifc: { entity: "IfcSlab", typeEntity: "IfcSlabType" }, recognize: { elementKinds: ["slab"] } },
+  // A prism is a floor by default. Explicit arch.slab and its subclasses
+  // already enter floor schedules through the class index. Other classes
+  // using this geometry must not also export or schedule as building floors.
+  { id: "arch.slab", label: "Floors and slabs", discipline: "architecture", ifc: { entity: "IfcSlab", typeEntity: "IfcSlabType" }, recognize: { elementKinds: ["slab"], where: [{ path: "explicitClassId", op: "absent" }] } },
   { id: "arch.door", label: "Doors", discipline: "architecture", ifc: { entity: "IfcDoor", typeEntity: "IfcDoorType" }, recognize: { elementKinds: ["opening"], where: [{ path: "openingType", op: "equals", value: "door" }] } },
   { id: "arch.window", label: "Windows", discipline: "architecture", ifc: { entity: "IfcWindow", typeEntity: "IfcWindowType" }, recognize: { elementKinds: ["opening"], where: [{ path: "openingType", op: "equals", value: "window" }] } },
   { id: "arch.room", label: "Rooms", discipline: "architecture", ifc: { entity: "IfcSpace", predefinedType: "INTERNAL" }, recognize: { elementKinds: ["room"] } },

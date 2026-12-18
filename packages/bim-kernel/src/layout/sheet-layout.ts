@@ -123,7 +123,7 @@ function band(item: Pick<LayoutItem, "isSchedule" | "hasTitle">): number {
 
 /** The largest standard drawing (smallest scale number, not larger than `current`) whose frame fits `room`. */
 export function fitScale(
-  model: Pick<ModelState, "elements" | "connections">,
+  model: ModelState,
   view: ViewElement,
   current: number,
   room: Vec2,

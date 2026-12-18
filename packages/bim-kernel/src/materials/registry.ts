@@ -238,6 +238,11 @@ export function resolveElementSurfaceMaterial(
   return layerSetFaces(model.elements, ref, materialLayerSetCatalogue(packSet), packSet)?.first ?? null;
 }
 
+/** Placement is a property of the body. Painting the top face does not change what can sit on it. */
+export function supportsPlacement(model: Pick<ModelState, "elements">, el: BimElement): boolean {
+  return resolveElementMaterial(model, el)?.supportsPlacement !== false;
+}
+
 /** Resolved per-face PBR materials for layered or multi-finish elements (walls, slabs, roofs, ceilings). */
 export interface ElementFaceMaterials {
   /** Fallback / core body material. */

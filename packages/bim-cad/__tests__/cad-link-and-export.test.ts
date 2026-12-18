@@ -493,6 +493,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       "m211-ext-wall", // The M-211 opening study sits outside the campus DWG at (460 m, 250 m).
       "a1080-wall-p1-w", "a1080-wall-p1-e", "a1080-wall-p1-s", "a1080-wall-p1-n", "a1080-wall-p2-n", "p109-entry-wall", "p109-interior-wall",
       "a501-wall-s", "a501-wall-e", "a501-wall-n", "a501-wall-w", // The A-501 material sample pavilion, south of the A-1080 garage.
+      // The A-1097 printed 3D pavilion sits outside the campus DWG at (470 m, 560 m): its Level 1 walls and partitions.
+      "a1097-wall-l1-0", "a1097-wall-l1-1", "a1097-wall-l1-2", "a1097-wall-l1-3", "a1097-partition-under-floor", "a1097-partition-under-hole",
       // A-1077's partitions under their own slab at (300 m, 300 m), away from the campus.
       "showcase-heads-as-drawn", "showcase-heads-to-level", "showcase-heads-to-slab",
     ];
@@ -508,17 +510,16 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + 500);
     }
     offCampus.push(...troughWalls);
-    // A-1096's sunken basin and sump pit sit about 230 m east of the campus, east of the entire DWG too.
-    const basinWalls = Object.values(showcase.elements)
-      .filter((el) => el.kind === "wall" && el.groupId === "group-a1096-basin")
-      .map((el) => el.id);
-    expect(basinWalls).toHaveLength(8);
-    for (const id of basinWalls) {
-      const wall = showcase.elements[id];
-      if (wall?.kind !== "wall") throw new Error(`Missing A-1096 wall ${id}`);
-      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    // The two basin examples sit east of the entire DWG. Account for each wall only after checking its position.
+    for (const [groupId, count] of [["group-a1096-basin", 8], ["group-a1095-water", 4]] as const) {
+      const basinWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
+      expect(basinWalls).toHaveLength(count);
+      for (const wall of basinWalls) {
+        if (wall.kind !== "wall") throw new Error(`Missing wall in ${groupId}`);
+        expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+        offCampus.push(wall.id);
+      }
     }
-    offCampus.push(...basinWalls);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
