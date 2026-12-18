@@ -8,8 +8,8 @@
  * from a Level 1 ceiling grille shrank to follow. Wing A is the control, as
  * drawn.
  */
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildSheetSceneFor, executeCommand, hostState, levelElevationOf, sceneToSvg, validateModel, withUpgradePolicy, type BimElement, type PartInstance, type RunSegment, type ServiceLink } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel, showcaseInUnits } from "@permitzip/bim-first-party/seed";
+import { buildSheetSceneFor, executeCommand, hostState, levelElevationOf, sceneToSvg, sheetProof, validateModel, withUpgradePolicy, type BimElement, type PartInstance, type RunSegment, type ServiceLink } from "@permitzip/bim-kernel";
 import { PART_LEVEL_ELEVATION, PART_LEVEL_FAN_STAND_MM, PART_LEVEL_SCHEDULE, PART_LEVEL_SHEET, PART_LEVEL_STAND_MM, PART_LEVEL_WINGS, partLevelId } from "../src/seed/showcase-part-level";
 
 describe("Showcase M-215: move roof equipment to a lowered roof (set_part_level)", () => {
@@ -72,6 +72,12 @@ describe("Showcase M-215: move roof equipment to a lowered roof (set_part_level)
     const ids = new Set(Object.keys(m.elements).filter((id) => id.startsWith("m215-")));
     expect(ids.size).toBeGreaterThanOrEqual(18);
     expect(validateModel(m).filter((i) => i.elementIds.some((id) => ids.has(id)))).toEqual([]);
+  });
+
+  it("keeps both the elevation and its notes in the drawing units", () => {
+    for (const model of [m, showcaseInUnits(m, "metric")]) {
+      expect(sheetProof(model, PART_LEVEL_SHEET, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
+    }
   });
 
   it("M-215 prints the elevation and the schedule with each unit's level, and the wings stay off the building sheets", () => {

@@ -169,10 +169,10 @@ export function showcasePartLevelSheet(model: ModelState): readonly Command[] {
       at: { x: 45, y: 55 },
       width: 640,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: MOVE ROOF EQUIPMENT TO A LOWERED ROOF (ELEVATION AND SCHEDULE BELOW)", bold: true }] },
-        { runs: [{ text: "Two wings' roof equipment, drawn on the Roof (22'-0\"): exhaust fan EF-1 on a cap slab, heat pump HP-1 on a 2'-4\" stand feeding air handler AH-1 on Level 1 through a refrigerant line set (a service link), and exhaust fan EF-2 on a 2'-0\" stand drawing up a duct riser from a ceiling grille on Level 1." }] },
-        { runs: [{ text: "Left (A): as drawn. Right (B): a design revision lowered wing B's roof to Level 2 (12'-0\"). Its equipment moved down in one edit and one undo step, each unit keeping its id, mark, type, place, turn and links: EF-1 stands on the new roof's cap slab, HP-1 keeps its stand and its line set, and the top piece of EF-2's riser is 10'-0\" shorter, still joined. Nothing was deleted and placed again." }] },
-        { runs: [{ text: "Script: equipment.changeLevel({ parts: [\"m215-b-ef-1\"], level: \"Level 2\", onSlab: \"m215-b-cap-l2\" }) and equipment.changeLevel({ parts: [\"m215-b-hp-1\", \"m215-b-ef-2\"], level: \"Level 2\" }). keep: \"elevation\" keeps where a unit is in the building instead. A level duct that would have to move with a unit and stay on the old level is refused, naming its connector and run; the change-level example demonstrates it." }] },
+        { runs: [{ text: "ROOF EQUIPMENT | A ORIGINAL (LEFT) AND B LOWERED (RIGHT)", bold: true }] },
+        { runs: [{ text: "Compare the two wings against the level lines below. In each wing, read from left to right: exhaust fan EF-1 on a cap slab, heat pump HP-1 above air handler AH-1, and exhaust fan EF-2 above its duct riser." }] },
+        { runs: [{ text: "Wing B's roof now sits at Level 2. EF-1 stands on the new cap slab. HP-1 keeps its stand height and refrigerant line to AH-1 on Level 1. Only the top section of the EF-2 riser shortens. Both ends stay connected." }] },
+        { runs: [{ text: "BIMScript example: change-level. Use equipment.changeLevel to keep each unit at its original height above the new roof. Choose keep = elevation to change the level reference without moving the unit." }] },
       ],
     },
   ];
