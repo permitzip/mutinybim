@@ -12,6 +12,7 @@ import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from ".
 import { RunPropagator, carryConnectedRuns } from "../routing/propagate";
 import { partLabelOf } from "../routing/validate";
 import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
+import { setPartLevel, setPartLevelSchema } from "./part-level";
 
 /**
  * Spatial commands:
@@ -29,6 +30,8 @@ import { asElementId, type BimElement, type ElementId, type ModelState, type Par
  *   written to the part, through the same check set_parameters makes, so the
  *   part's shape, its envelopes and its name for where it is all move
  *   together.
+ * - set_part_level: move placed parts to another level, keeping their id,
+ *   type, mark, values, plan position, links and joined runs (part-level.ts).
  */
 
 const idSchema = z.string().min(1).max(200);
@@ -66,6 +69,7 @@ export const spatialCommandSchemas = [
       position: z.string().min(1).max(40),
     })
     .strict(),
+  setPartLevelSchema,
 ] as const;
 
 export type SpatialCommand = z.infer<(typeof spatialCommandSchemas)[number]>;
@@ -77,7 +81,18 @@ export function isSpatialCommand(command: { readonly type: string }): command is
 }
 
 export function executeSpatialCommand(model: ModelState, command: SpatialCommand): ExecuteResult {
-  return guard(() => (command.type === "set_part_host" ? setPartHost(model, command) : command.type === "set_part_position" ? setPartPosition(model, command) : setPartClearances(model, command)));
+  return guard(() => {
+    switch (command.type) {
+      case "set_part_host":
+        return setPartHost(model, command);
+      case "set_part_position":
+        return setPartPosition(model, command);
+      case "set_part_level":
+        return setPartLevel(model, command);
+      case "set_part_clearances":
+        return setPartClearances(model, command);
+    }
+  });
 }
 
 function partName(p: PartInstance): string {
