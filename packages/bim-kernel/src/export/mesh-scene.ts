@@ -336,8 +336,9 @@ function appendLoft(builder: MeshBuilder, r0: Ring, r1: Ring, radialSegments: nu
       const b0 = idx0[next] as number;
       const b1 = idx1[next] as number;
       const a1 = idx1[i] as number;
-      builder.addTriangle(a0, b0, b1);
-      builder.addTriangle(a0, b1, a1);
+      // At the crown a saddle can share a vertex with its tangent rim.
+      if (!r0.saddle || len3(sub3(ring0[next]!, ring1[next]!)) > 1e-7) builder.addTriangle(a0, b0, b1);
+      if (!r0.saddle || len3(sub3(ring0[i]!, ring1[i]!)) > 1e-7) builder.addTriangle(a0, b1, a1);
     }
   } else {
     for (let i = 0; i < n; i++) {

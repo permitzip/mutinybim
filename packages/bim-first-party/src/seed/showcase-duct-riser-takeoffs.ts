@@ -43,6 +43,11 @@ export function showcaseDuctRiserTakeoffRuns(): readonly Command[] {
   });
   return [
     { type: "route_run", idPrefix: RISER_TAKEOFF_RISER, levelId: "L1", domain: "duct", size: { shape: "rect", width: 8 * IN, height: 8 * IN }, elevationMm: Math.round(2 * FT), system, points: [pt(X0, Y0), { ...pt(X0, Y0), elevationMm: Math.round(11.5 * FT) }] },
+    // Separate round sample at the left of the same plan. Both ends capped
+    // downstream. This does not add another branch to the shaft riser.
+    { type: "route_run", idPrefix: "m203-ea-round", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 12 * IN }, elevationMm: RISER_TAKEOFF_HEIGHT_MM, system, points: [pt(X0 - 5 * FT, Y0 - 4 * FT), pt(X0 - 5 * FT, Y0 + 4 * FT)], capEnd: true },
+    { type: "route_run", idPrefix: "m203-ea-saddle", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 6 * IN }, elevationMm: RISER_TAKEOFF_HEIGHT_MM, system,
+      from: { kind: "run_branch", segmentId: "m203-ea-round-s1" }, points: [pt(X0 - 5 * FT, Y0), pt(X0 - 2 * FT, Y0)], capEnd: true },
     off(RISER_TAKEOFF_UNIT_1, 6, 4, pt(X0, Y0 + 6 * FT)),
     off(RISER_TAKEOFF_UNIT_2, 4, 4, pt(X0, Y0 - 6 * FT)),
     off(RISER_TAKEOFF_CORRIDOR, 4, 4, pt(X0 + 6 * FT, Y0)),
@@ -76,6 +81,7 @@ export function showcaseDuctRiserTakeoffSheet(model: ModelState): readonly Comma
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: OPPOSED TAKEOFFS ON A SHAFT RISER (PLAN BELOW)", bold: true }] },
+        { runs: [{ text: "Left sample. A 6 in conical tap seats on a 12 in round main. Inspect the curved edge in 3D with the M-203 group visible. See the round-duct-saddle example." }] },
         { runs: [{ text: "An 8\"x8\" unit exhaust riser in a shaft. Unit 1's 6\"x4\" bath exhaust leaves its north face and unit 2's 4\"x4\" leaves its south face, both at 10'-0\", in the plenum above the ceiling. A 4\"x4\" corridor branch leaves its east face at the same height." }] },
         { runs: [{ text: "The branch spacing (1'-11 5/8\") applies between takeoffs on the same face. Takeoffs on opposite faces never touch; takeoffs on neighbouring faces may share a height when their bodies clear the corner. On a level main, opposed side takeoffs are accepted with a duct-opposed-takeoffs warning." }] },
         { runs: [{ text: "Script: routes.branch from the riser segment, as the duct-riser-opposed-branches example does." }] },
