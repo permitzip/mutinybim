@@ -1390,7 +1390,10 @@ export default defineScript({
     const lav = equipment.place(ctx, { id: "venting-check-lav", level, type: "builtin:plumbing-lavatory@1", at: at(4, -3), mark: "VC-L1" });
     const wc = equipment.place(ctx, { id: "venting-check-wc", level, type: "builtin:plumbing-wc-flush-tank@1", at: at(9, -3), mark: "VC-WC1" });
     const drain = equipment.place(ctx, { id: "venting-check-fd", level, type: "builtin:plumbing-floor-drain@1", at: { x: at(14, 0).x, y: units.mm(Y - Math.round(units.in_(floorDrainArm, "mm"))) }, mark: "VC-FD1" });
-    routes.connectInto(ctx, { id: "venting-check-drains", from: [{ elementId: lav.id, port: "w" }, { elementId: wc.id, port: "w" }, { elementId: drain.id, port: "w" }], into: branch.segment(1) });
+    const drains = routes.connectInto(ctx, { id: "venting-check-drains", from: [{ elementId: lav.id, port: "w" }, { elementId: wc.id, port: "w" }, { elementId: drain.id, port: "w" }], into: branch.segment(1) });
+
+    // The lavatory cleanout adds no tributary to its drain. The other fixtures still use the wet vent.
+    plumbing.placeAccessory(ctx, { segment: `${drains}-1-s2`, at: inch(12), kind: "cleanout_wye", mark: "VC-CO1" });
 
     // The lavatory's dry vent: straight up from its vent connector (55 mm left of and 205 mm behind the fixture's centre) to 7 ft,
     // well over 6 in. above its rim (IPC 905.4), then across and out through the roof.
@@ -10577,6 +10580,48 @@ export default defineScript({
     if (typeof flow !== "number") throw new Error(result.run.issues.map(i => i.message).join(" ") || "No drain flow returned.");
     ctx.report("Grease interceptor sizing", { sink: sink.id, interceptor: gi.id, flowGpm: flow, issues: result.run.issues });
     ctx.label(`Three-bowl sink at two minutes needs ${flow} gpm`);
+  },
+});
+```
+
+## Indirect waste outlet over a floor sink
+
+Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.
+
+Run it: `npm run example -- indirect-waste-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/indirect-waste-review.ts`](../../packages/bim-script/examples/indirect-waste-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// One open outlet, two possible floor sinks and an unverified selection.
+// The dimensions and limits are study inputs. Confirm actual openings, rim,
+// discharge direction, splash, flow and local requirements separately.
+import { building, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "mep_system", "load_point"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare an open pipe with two candidate receptors before selecting its discharge location." });
+    const inch = units.in;
+    const level = building.level(ctx, { name: "Discharge study", elevation: inch(0) });
+    const at = (x: number) => ({ x: inch(x), y: inch(0) });
+    const place = (mark: string, x: number) => equipment.place(ctx, {
+      level, mark, type: "builtin:plumbing-floor-sink@1", at: at(x), height: inch(-8),
+    }).id;
+    const near = place("FS-1", 0), far = place("FS-2", 36);
+    const pipe = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"),
+      system: { id: "study-iw", name: "Indirect waste", kind: "indirect_waste" },
+      height: inch(36), points: [at(0), { ...at(0), height: inch(6) }],
+    });
+    const end = { segment: pipe.segment(1), end: "end" } as const;
+    const opening = { width: inch(10), depth: inch(10), rimOffset: inch(8) };
+    const review = { ...end, opening, minimumGap: inch(3), maximumGap: inch(9) };
+    ctx.report("Centred", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: near }));
+    ctx.report("Misses FS-2", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: far }));
+    ctx.report("No receptor", plumbing.reviewIndirectWaste(ctx, end));
+    ctx.label("Review an open indirect waste outlet over two candidate receptors");
   },
 });
 ```

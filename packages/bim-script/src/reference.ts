@@ -4296,6 +4296,22 @@ export interface PlacePlumbingAccessoryResult {
   readonly id: string; readonly segmentId: string; readonly atMm: number; readonly mode: "accessory" | "inline_part";
   readonly family?: string; readonly partTypeId?: string;
 }
+export interface IndirectWasteReviewSpec {
+  readonly segment: string;
+  readonly end: "start" | "end";
+  readonly receptor?: string;
+  /** Clear rectangle centred on the part insertion point, in its local axes. Rim above the part datum. */
+  readonly opening?: { readonly width: Measure; readonly depth: Measure; readonly rimOffset: Measure };
+  readonly minimumGap?: Measure;
+  readonly maximumGap?: Measure;
+}
+export type IndirectWasteReview = {
+  readonly segment: string; readonly end: "start" | "end"; readonly receptor: string | null;
+} & ({ readonly status: "unverified"; readonly reason: string } | {
+  readonly status: "measured" | "review"; readonly reasons: readonly string[];
+  readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
+});
+
 export interface ProposeCleanoutsSpec {
   readonly segments?: readonly string[]; readonly system?: string; readonly spacing?: Measure | number;
   readonly apply?: boolean; readonly idPrefix?: string;

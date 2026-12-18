@@ -567,6 +567,22 @@ export interface PlacePlumbingAccessoryResult {
   readonly partTypeId?: string;
 }
 
+export interface IndirectWasteReviewSpec {
+  readonly segment: string;
+  readonly end: "start" | "end";
+  readonly receptor?: string;
+  /** Clear rectangle centred on the part insertion point, in its local axes. Rim above the part datum. */
+  readonly opening?: { readonly width: Measure; readonly depth: Measure; readonly rimOffset: Measure };
+  readonly minimumGap?: Measure;
+  readonly maximumGap?: Measure;
+}
+export type IndirectWasteReview = {
+  readonly segment: string; readonly end: "start" | "end"; readonly receptor: string | null;
+} & ({ readonly status: "unverified"; readonly reason: string } | {
+  readonly status: "measured" | "review"; readonly reasons: readonly string[];
+  readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
+});
+
 export interface ProposeCleanoutsSpec {
   /** Specific drainage segment ids to inspect (defaults to horizontal drain segments of `system` or the model). */
   readonly segments?: readonly string[];
@@ -1300,6 +1316,11 @@ function levelElevationMm(model: ModelState, levelId: string): number {
 // ------------------------------------------------------------------ public API
 
 export const plumbing = {
+  /** Compare the bare pipe's end face with an explicit opening. Projection alone cannot prove capture. */
+  reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview {
+    return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
+  },
+
   /**
    * Configures design parameters on a pipe system via `set_system_design`:
    * fuel gas (inlet pressure, allowable drop, longest vs branch length, natural gas / propane, heating value),
