@@ -8,7 +8,7 @@
  * answered from a partial slice.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, segmentOutlineDistance, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, lengthText, segmentOutlineDistance, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, units, type PathOfTravelResult, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { measureIn } from "@permitzip/bim-units";
@@ -118,10 +118,14 @@ describe("building.pathOfTravel", () => {
         }));
       },
     });
-    const route = report<PathOfTravelResult>(await run(empty(), script), "open").routes[0]!;
-    expect(route).toMatchObject({ status: "reached", clear: true, minClearanceIsLowerBound: true });
-    expect(measureIn(route.minClearance!, "mm")).toBeCloseTo(700, 6);
-    expect(measureIn(route.length!, "mm")).toBeCloseTo(2000, 6);
+    for (const unitSystem of ["imperial", "metric"] as const) {
+      const seed = { ...empty(), settings: { ...DEFAULT_SETTINGS, unitSystem } };
+      const route = report<PathOfTravelResult>(await run(seed, script), "open").routes[0]!;
+      expect(route).toMatchObject({ status: "reached", clear: true, minClearanceIsLowerBound: true });
+      expect(route.message).toContain(lengthText(2000, unitSystem));
+      expect(measureIn(route.minClearance!, "mm")).toBeCloseTo(700, 6);
+      expect(measureIn(route.length!, "mm")).toBeCloseTo(2000, 6);
+    }
   });
 
   it("holds a door target to its doorway: a body wider than the door is refused there unless doorWidth lets it narrow", async () => {

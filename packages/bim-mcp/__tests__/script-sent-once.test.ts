@@ -14,9 +14,11 @@
  * The runner here answers every run with one fixed output (the real runner is
  * proved by oss-local-end-to-end), so the cases read what the tools sent it.
  */
+import { assertBudget, indexBudget } from "../scripts/budgets";
 import { compactExampleNames, compactNamespaceHints, compactReferenceHints, compactTaskHints, withExampleTitles } from "../src/scripts/example-index";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { allKitRecipes, formatKitNamespaceLine, kitNamespaceCatalog, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
@@ -69,6 +71,7 @@ describe("script-sent-once", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
     return {
+      listTools: () => c.listTools(),
       call: async (name: string, args: Body) => answerOf(await c.callTool({ name, arguments: args })),
       callRaw: async (name: string, args: Body) => {
         const res = (await c.callTool({ name, arguments: args })) as { content?: { text?: string }[] };
@@ -152,6 +155,41 @@ describe("script-sent-once", () => {
       expect(names).toContain("Grade a vent header back to its stack");
       expect(new Set(names).size).toBe(names.length);
       expect(await c.callRaw("bim_script_reference", { offset: 1 })).toContain("only with a namespace");
+    } finally {
+      await c.close();
+    }
+  });
+
+  it("shows connector recovery in the search hit even when a stale client cannot send topic", async () => {
+    const c = await connect(localHost());
+    try {
+      for (const search of ["connector rejects script.id", "stale tool schema", "script_id", "apply_with.args"]) {
+        const { hits } = await c.call("bim_script_reference", { search });
+        expect((hits as Body[])[0]).toMatchObject({
+          name: "Sending scripts",
+          summary: expect.stringMatching(/script\.id.*tools\/list.*apply_with\.args unchanged/),
+        });
+      }
+    } finally {
+      await c.close();
+    }
+  });
+
+  it("advertises the kept script from a preview on all four script tools", async () => {
+    const c = await connect(localHost());
+    try {
+      const { tools } = await c.listTools();
+      const preview = await c.call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: READS } });
+      const args = argsOf(preview);
+      expect(args.script).toEqual({ id: expect.stringMatching(KEPT_SCRIPT_ID) });
+      const validator = new AjvJsonSchemaValidator();
+      for (const name of ["bim_check_output", "bim_run_script", "bim_apply_output", "bim_save_part_type"]) {
+        const schema = tools.find(tool => tool.name === name)?.inputSchema.properties?.script;
+        if (!schema || typeof schema !== "object") throw new Error(`${name} must advertise script`);
+        const validate = validator.getValidator(schema);
+        expect(validate(args.script)).toMatchObject({ valid: true });
+        expect(validate({ id: "" })).toMatchObject({ valid: false });
+      }
     } finally {
       await c.close();
     }
@@ -478,7 +516,7 @@ describe("script-sent-once", () => {
     const c = await connect(localHost({ scripts: false }));
     try {
       const index = await c.call("bim_script_reference", {});
-      expect(JSON.stringify(index).length).toBeLessThan(7_000);
+      assertBudget("Reference index", indexBudget(index));
       expect(index.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });
       await expectEveryExampleReachable(c, index);
       const tasks = index.tasks as Record<string, string>;
@@ -495,9 +533,7 @@ describe("script-sent-once", () => {
   it("the reference index is short and read once; the rest is fetched one piece at a time", async () => {
     const c = await connect(localHost());
     const index = await c.call("bim_script_reference", {});
-    expect(JSON.stringify(index).length).toBeLessThan(10_000);
-    // O(namespaces) progressive index stays comfortably below the 10k cap even as hundreds of functions are added.
-    expect(JSON.stringify(index).length).toBeLessThan(7_000);
+    assertBudget("Reference index", indexBudget(index));
     expect(index).not.toHaveProperty("part_definition");
     expect(index).not.toHaveProperty("recipes");
     expect(JSON.stringify(index)).not.toContain("export default defineScript({\\n");

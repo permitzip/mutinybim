@@ -7,6 +7,7 @@ import {
   spaceOutlines,
   standingPoint,
   unitSystemOf,
+  type UnitSystem,
   type Command,
   type ModelState,
   type PathOfTravel,
@@ -31,7 +32,7 @@ const WIDTH = 915;
 const DOOR_WIDTH = 813;
 
 /** The routes, or null when the main building isn't in the model. */
-export function showcasePathsOfTravel(model: ModelState): {
+export function showcasePathsOfTravel(model: ModelState, unitSystem: UnitSystem = unitSystemOf(model)): {
   readonly unread: readonly string[];
   readonly routes: readonly PathOfTravel[]; readonly area: { min: Vec2; max: Vec2 }; readonly exits: Record<string, string>;
   readonly obstructed: readonly { readonly opening: string; readonly by: readonly string[] }[];
@@ -54,11 +55,11 @@ export function showcasePathsOfTravel(model: ModelState): {
   };
   const doors = read.openings.filter((o) => (EXITS as readonly string[]).includes(o.id));
   const res = findPathsOfTravel({
+    unitSystem,
     obstacles: read.obstacles,
     origins,
     targets: doors.map((o) => ({ id: o.mark || o.id, at: o.center, snapMm: 0 })),
     widthMm: WIDTH,
-    units: unitSystemOf(model),
     throats: read.openings.map((o) => openingThroat(o, WIDTH / 2, DOOR_WIDTH)),
     area,
   });
@@ -67,8 +68,7 @@ export function showcasePathsOfTravel(model: ModelState): {
   return { unread: read.unread, routes: res.routes, area, exits: Object.fromEntries(read.openings.map((o) => [o.id, o.mark || o.id])), obstructed };
 }
 
-const metres = (mm: number) => `${(mm / 1000).toFixed(1)} m`;
-const feet = (mm: number) => `${Math.round(mm / 304.8)} ft`;
+const metres = (mm: number) => `${(mm / 1000).toFixed(2)} m`;
 
 function nameOf(model: ModelState, id: string | null): string {
   if (!id) return "nothing within 20 m";
@@ -78,13 +78,30 @@ function nameOf(model: ModelState, id: string | null): string {
 }
 
 export function showcasePathOfTravel(model: ModelState): Command[] {
-  const study = showcasePathsOfTravel(model);
+  // The note is a fixed study snapshot. Label SI inputs and results together so it
+  // stays accurate when the model is later switched to another display system.
+  const study = showcasePathsOfTravel(model, "metric");
   if (!study) return [];
   const cmds: Command[] = [
     { type: "create_view", viewId: PATH_OF_TRAVEL_PLAN, name: "Level 1 path of travel", viewType: "floor_plan",
       crop: { min: { x: study.area.min.x + 1500, y: study.area.min.y + 1500 }, max: { x: study.area.max.x - 1500, y: study.area.max.y - 1500 } },
-      props: { level: "Level 1", discipline: "architecture", scale: 96 } },
+      props: {
+        level: "Level 1", discipline: "architecture", scale: 96, showReferenceDisciplines: [],
+        // Retain the actual obstacles, room labels and openings. Unrelated service
+        // marks and section cuts compete with the route lines at this scale.
+        hiddenCategories: ["grids", "run_labels", "part_marks"],
+        showClearanceLabels: false,
+      } },
   ];
+  // Keep the door mark clear of the two disconnect symbols at this opening.
+  const door = model.elements["d-102"];
+  if (door?.kind === "opening") {
+    cmds.push({
+      type: "add_drawing_item", itemId: "tag-a1099-d102", ownerId: PATH_OF_TRAVEL_PLAN, shape: "tag",
+      points: [{ x: door.position.x - 900, y: door.position.y }],
+      tag: { elementId: door.id, template: "mark", textSizeMm: 2, leader: true },
+    });
+  }
   const lines: string[] = [];
   study.routes.forEach((r, i) => {
     if (r.status === "reached") {
@@ -93,9 +110,9 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
       });
       const start = r.route[0]!;
       cmds.push({ type: "add_drawing_item", itemId: `a1099-start-${i}`, ownerId: PATH_OF_TRAVEL_PLAN, shape: "circle", points: [start, { x: start.x + 250, y: start.y }], lineStyle: { weight: "wide" } });
-      const pinch = r.narrowest ? `narrowest ${metres(r.narrowest.widthMm)} between ${nameOf(model, r.narrowest.between[0])} and ${nameOf(model, r.narrowest.between[1])}` : "no narrowing outside doorways";
-      const via = r.through.map((t) => study.exits[t] ?? t).join(", ");
-      lines.push(`${r.origin}: ${metres(r.lengthMm)} (${feet(r.lengthMm)}) to ${r.target} through ${via}; ${pinch}.`);
+      const pinch = r.narrowest ? `narrowest ${metres(r.narrowest.widthMm)} between ${nameOf(model, r.narrowest.between[0])} and ${nameOf(model, r.narrowest.between[1])}` : "no width reading outside doorways";
+      const via = r.through.map((t) => study.exits[t] ?? t).filter((door) => door !== r.target).join(", ");
+      lines.push(`${r.origin}: ${metres(r.lengthMm)} to ${r.target}${via ? ` through ${via}` : ""}; ${pinch}.`);
     } else {
       lines.push(`${r.origin}: ${r.status.replace("_", " ").toUpperCase()}. ${r.message}`);
     }
@@ -107,7 +124,7 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
       type: "create_text_note", itemId: "note-a1099-path-of-travel", ownerId: PATH_OF_TRAVEL_SHEET, at: { x: 240, y: 40 }, width: 108, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "PATH OF TRAVEL: LEVEL 1 ROOMS TO D101 AND D105", bold: true }] },
-        { runs: [{ text: "36 in. route, 32 in. through a doorway. Checks cover obstacles read between 50 mm and 2 m above the floor. Widths exclude doorways." }] },
+        { runs: [{ text: `Study inputs: ${WIDTH} mm route, ${DOOR_WIDTH} mm in doorways. Obstacles checked from 50 mm to 2 m above the floor. Widths sampled outside doorways.` }] },
         ...(study.unread.length ? [{ runs: [{ text: `Incomplete check. Review ${study.unread.slice(0, 3).join(", ")}${study.unread.length > 3 ? " and " + (study.unread.length - 3) + " more" : ""} before relying on these routes.`, bold: true }] }] : []),
         ...lines.map((text) => ({ runs: [{ text }] })),
         ...study.obstructed.map((d) => ({ runs: [{ text: `In doorway ${study.exits[d.opening] ?? d.opening}: ${d.by.map((id) => nameOf(model, id)).join(", ")}.`, bold: true }] })),

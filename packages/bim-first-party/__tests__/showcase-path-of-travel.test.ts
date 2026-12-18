@@ -1,8 +1,7 @@
 /** @jest-environment node */
-import { segmentOutlineDistance } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { planObstaclesInBand, segmentOutlineDistance, sheetProof } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { PATH_OF_TRAVEL_PLAN, PATH_OF_TRAVEL_SHEET, showcasePathOfTravel, showcasePathsOfTravel } from "../src/seed/showcase-path-of-travel";
-import { planObstaclesInBand } from "@permitzip/bim-kernel";
 
 /**
  * A-1099: each Level 1 room of the main building routed to D101 or D105 for a 36 in.
@@ -43,6 +42,11 @@ describe("Showcase A-1099 path of travel", () => {
     const note = showcasePathOfTravel(model).find((c) => c.type === "create_text_note");
     expect(JSON.stringify(note)).toContain("Incomplete check.");
     expect(JSON.stringify(note)).toContain("gs-existing-grade");
+  });
+
+  it.each(["imperial", "metric"] as const)("keeps A-1099 legible with %s project units", (units) => {
+    const proof = sheetProof(showcaseInUnits(model, units), PATH_OF_TRAVEL_SHEET, { projectName: "MutinyBIM Showcase" });
+    expect(proof.findings).toEqual([]);
   });
 
   it("draws the routes on a Level 1 plan placed on A-1099", () => {
