@@ -81,7 +81,7 @@ export function PartsPanel({ catalog, levels, selectedTypeId, selectedPart, onSe
           </div>
         ) : (
           <div className="flex h-full min-w-0 items-center rounded-md border border-dashed px-2.5 text-xs text-muted-foreground">
-            Click a part below to place · Double-click to edit
+            {onEditPart ? 'Click a part below to place · Double-click to edit' : 'Select a part below'}
           </div>
         )}
       </div>
