@@ -143,7 +143,7 @@ describe("bowl dimensions from the fixture's drain connector values (parts:conne
     expect(size(b.head, 1).detail).toMatchObject({ requiredGpm: expect.closeTo(76.36, 2) });
   });
 
-  function sinkWithSheetFields(lengthUnit = "none", custom: typeof BOWL = [], depthIn = 14) {
+  function sinkWithSheetFields(lengthUnit: "none" | "gpm" = "none", custom: typeof BOWL = [], depthIn = 14) {
     const { b } = kitchen();
     const values = { bowl_length_in: 28, bowl_width_in: 20, bowl_depth_in: depthIn, bowl_count: 3 };
     const type: PartTypeDefinition = {
