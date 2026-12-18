@@ -942,6 +942,7 @@ describe("createShowcaseDemoModel", () => {
       "S-504",
       "S-505",
       "S-601",
+      "S-603",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -1373,8 +1374,9 @@ describe("createShowcaseDemoModel", () => {
     // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
     // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load.
     const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS]);
+    // S-603's tees bear on two walls, which the load path doesn't follow yet (#1214).
     const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
-      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b"];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
     expect([...lp.problems].sort()).toEqual(S601_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);

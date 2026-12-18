@@ -797,6 +797,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["double tee", "field-topped", "field topped", "topping", "12DT34+3", "flange width", "narrow tee", "cut down tee", "precast", "parking garage", "concrete volume", "erection plan", "structure"],
   },
   {
+    name: "double-tee-trough-clashes",
+    title: "Jet fans in double tee troughs: clash by section",
+    builds: "Draws two 12DT34 double tees side by side and four jet-fan-sized 24 x 18 in. boxes hung from them: one in a tee's trough between its stems, one in the joint trough between the two tees, one across a stem and one 3 in. below a stem. checks.clashes tests a precast tee by its real section (flange and tapered stems), so only the box across the stem is a hard clash, and the clear ones, 3 in. from the concrete, raise no clearance warning either. A plain rectangular beam is still tested as its box.",
+    topics: ["double tee", "double tee clash", "tee section", "inverted tee", "stem", "stems", "trough", "between stems", "joint trough", "jet fan", "jet fans", "garage ventilation", "sprinkler main", "hung equipment", "headroom", "precast", "parking garage", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "section", "12DT34"],
+  },
+  {
     name: "stair-arrival",
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
