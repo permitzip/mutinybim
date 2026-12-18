@@ -434,16 +434,26 @@ export function findPathsOfTravel(input: PathOfTravelInput): PathsOfTravel {
       const a = route[k]!, b = route[k + 1]!, L = Math.hypot(b.x - a.x, b.y - a.y);
       if (L < 1e-6) continue;
       const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, left = { x: -u.y, y: u.x }, right = { x: u.y, y: -u.x };
-      const near = index.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), reach);
+      // Nearest outline boxes first, by distance from the piece's middle. A sample p is at
+      // most |p - mid| closer to any box than the middle is, and a ray cannot hit an outline
+      // nearer than its box. Once the next box is beyond both rays' hits by that margin, no
+      // later outline can be hit first, so the reading is the same as testing every outline.
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const near = index.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), reach)
+        .map((it, order) => ({ it, order, gap: Math.hypot(Math.max(it.x0 - mid.x, 0, mid.x - it.x1), Math.max(it.y0 - mid.y, 0, mid.y - it.y1)) }))
+        .sort((p, q) => p.gap - q.gap);
       for (let s = Math.min(sample / 2, L / 2); s < L; s += sample) {
         const p = { x: a.x + u.x * s, y: a.y + u.y * s };
         // In a doorway the door's own width governs, and the route was held to its throat's width there.
         if (throats.some((t) => inside(p, t.outline))) continue;
-        let l = reach, rr = reach, lid: string | null = null, rid: string | null = null;
-        for (const it of near) {
+        let l = reach, rr = reach, lid: string | null = null, rid: string | null = null, lo = Infinity, ro = Infinity;
+        const off = Math.abs(s - L / 2);
+        for (const { it, order, gap } of near) {
+          if (gap - off > Math.max(l, rr)) break;
           const dl = rayOutline(p, left, it.o.outline), dr = rayOutline(p, right, it.o.outline);
-          if (dl < l) { l = dl; lid = it.o.id; }
-          if (dr < rr) { rr = dr; rid = it.o.id; }
+          // An exact tie goes to the outline the index lists first, whatever order they were tried in.
+          if (dl < l || (dl === l && lid !== null && order < lo)) { l = dl; lid = it.o.id; lo = order; }
+          if (dr < rr || (dr === rr && rid !== null && order < ro)) { rr = dr; rid = it.o.id; ro = order; }
         }
         if (lid === null || rid === null) continue;
         const w = l + rr;
