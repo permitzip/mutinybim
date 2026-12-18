@@ -6,7 +6,7 @@
  * stopped at the wall-clock cap (and says which cap), not left running.
  */
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { KIT_ENTRIES } from "@permitzip/bim-script";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -65,13 +65,22 @@ describe("local-runner", () => {
   });
 
   it("removes its temporary bundle directory on dispose(), while leaving a caller-supplied outDir intact", async () => {
-    const before = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("mutinybim-script-runner-")));
+    // Other Jest workers can create runner directories at the same time.
+    // Observe only this test's directory, leaving unrelated runners alone.
+    const root = mkdtempSync(join(tmpdir(), "runner-dispose-test-"));
+    const tempPath = jest.spyOn(os, "tmpdir").mockReturnValue(root);
     const tempRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: { memoryMb: 512, wallMs: 3_000, outputBytes: 2 * 1024 * 1024 } });
-    expect(await tempRunner.availability()).toEqual({ ok: true });
-    const created = readdirSync(tmpdir()).filter((n) => n.startsWith("mutinybim-script-runner-") && !before.has(n));
-    expect(created).toHaveLength(1);
-    tempRunner.dispose();
-    expect(existsSync(join(tmpdir(), created[0]!))).toBe(false);
+    try {
+      expect(await tempRunner.availability()).toEqual({ ok: true });
+      const created = readdirSync(root).filter((n) => n.startsWith("mutinybim-script-runner-"));
+      expect(created).toHaveLength(1);
+      tempRunner.dispose();
+      expect(existsSync(join(root, created[0]!))).toBe(false);
+    } finally {
+      tempPath.mockRestore();
+      tempRunner.dispose();
+      rmSync(root, { recursive: true, force: true });
+    }
 
     const callerDir = mkdtempSync(join(tmpdir(), "mutinybim-caller-outdir-"));
     try {
