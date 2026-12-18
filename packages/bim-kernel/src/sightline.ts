@@ -4,12 +4,14 @@ import { lengthText, type UnitSystem } from "./display-units";
 import { elementSolid, type Piece } from "./drawing/solids";
 import { levelOf } from "./fields/providers/level-room";
 import { segmentSpansInOutline } from "./geometry";
+import { kindRowOf } from "./kinds/rows";
 import { viewFloorMm } from "./levels";
 import { resolveElementMaterial } from "./materials";
 import { displayResolver, organizationOf } from "./organization/model";
 import { slabTop } from "./placement/slab-top";
 import type { RunPoint } from "./routing/types";
 import { materialVisibleTransmittance, rayIntersectsAabb, spatialOcclusionOf } from "./spatial-occlusion";
+import { readonlyElementValues } from "./store";
 import type { DrawingItem } from "./documents";
 import type { BimElement, ModelState, Vec2 } from "./types";
 import { boxFromAabb, elementsAabb, type Aabb3, type Point3 } from "./view3d";
@@ -310,7 +312,7 @@ function planBoxes(model: ModelState): readonly PlanBox[] {
   const cached = PLAN_CACHE.get(model.elements);
   if (cached) return cached;
   const out: PlanBox[] = [];
-  for (const el of Object.values(model.elements)) {
+  for (const el of readonlyElementValues(model.elements)) {
     if (NEVER_OCCLUDE.has(el.kind) || isDeleted(el)) continue;
     // Insertion points and path endpoints cannot bound wide parts or curved
     // routes. Keep just the extents here and build ray geometry on demand.
@@ -578,8 +580,8 @@ function topAt(occ: Occluder | undefined, p: Point3): number | null {
 function occluderLabel(model: ModelState, id: string): string {
   const el = model.elements[id] as (BimElement & { readonly mark?: unknown; readonly name?: unknown }) | undefined;
   if (!el) return id;
-  // Add-on kinds are namespaced ("architecture.roof"): the last word names it.
-  const word = (el.kind.split(".").pop() ?? el.kind).replace(/_/g, " ");
+  // Let the add-on name its own kind, falling back to the local part of its key.
+  const word = kindRowOf(el.kind)?.label ?? (el.kind.split(".").pop() ?? el.kind).replace(/_/g, " ");
   const kind = word.charAt(0).toUpperCase() + word.slice(1);
   if (typeof el.mark === "string" && el.mark.trim()) return `${kind} ${el.mark.trim()}`;
   if (typeof el.name === "string" && el.name.trim()) return el.name.trim();

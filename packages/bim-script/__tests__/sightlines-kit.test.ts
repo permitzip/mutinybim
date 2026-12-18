@@ -97,6 +97,20 @@ describe("sightlines kit", () => {
     expect(report(await run(empty(), fixture), "wide")).toEqual(["hidden", "hidden"]);
   });
 
+  it("resolves a named level and preserves the requested order of distinct target marks", async () => {
+    const byMark = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const result = sightlines.visibility(ctx, {
+          viewpoint: { name: "Sidewalk", level: "level 1", at: { x: units.ft(2030), y: units.ft(1975) } },
+          targets: { marks: ["ST-EF-1", "ST-RTU-1", "ST-EF-1"] },
+        });
+        ctx.report("marks", result.targets.map((t) => t.mark));
+      },
+    });
+    expect(report(await run(studied.model, byMark), "marks")).toEqual(["ST-EF-1", "ST-RTU-1"]);
+  });
+
   it("refuses a partial study when a requested target has no measurable body", async () => {
     const invalid = defineScript({
       kind: "layout", reads: { all: true }, parameters: {},

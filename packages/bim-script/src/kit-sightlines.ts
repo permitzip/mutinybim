@@ -1,5 +1,7 @@
 import {
   SIGHTLINE_EYE_HEIGHT_MM,
+  elementsOfKind,
+  readonlyElementValues,
   sightlineClearanceText,
   sightlineSectionCommands,
   sightlineTableCommand,
@@ -152,7 +154,7 @@ function levelElevation(model: ModelState, ref: string): number {
   const direct = model.elements[ref];
   if (direct?.kind === "level") return direct.elevationMm;
   const key = ref.trim().toLowerCase();
-  for (const el of Object.values(model.elements)) if (el.kind === "level" && el.name.trim().toLowerCase() === key) return el.elevationMm;
+  for (const el of elementsOfKind(model.elements, "level")) if (el.name.trim().toLowerCase() === key) return el.elevationMm;
   throw new ScriptRunError(`No level "${ref}" in the model. Give a level id or name, or the ground as a length.`);
 }
 
@@ -183,16 +185,25 @@ function targetIds(model: ModelState, spec: SightlineTargetsSpec): string[] {
     if (!isLive(model.elements[id])) throw new ScriptRunError(`No element "${id}" to test. Check the id, or name the target by mark or category.`);
     out.add(id);
   }
-  const els = spec.marks?.length || spec.category !== undefined || spec.system !== undefined ? Object.values(model.elements).filter(isLive) : [];
-  for (const mark of spec.marks ?? []) {
-    const hits = els.filter((e) => markOf(e) === mark).map((e) => e.id);
-    if (hits.length === 0) throw new ScriptRunError(`No element is marked "${mark}".`);
-    for (const id of hits) out.add(id);
+  const els = spec.marks?.length || spec.category !== undefined ? readonlyElementValues(model.elements) : [];
+  if (spec.marks?.length) {
+    // Collect all requested marks in one pass, retaining the caller's order.
+    const matches = new Map(spec.marks.map((mark) => [mark, [] as string[]]));
+    for (const el of els) {
+      if (!isLive(el)) continue;
+      const mark = markOf(el);
+      if (mark) matches.get(mark)?.push(el.id);
+    }
+    for (const [mark, hits] of matches) {
+      if (hits.length === 0) throw new ScriptRunError(`No element is marked "${mark}".`);
+      for (const id of hits) out.add(id);
+    }
   }
   if (spec.category !== undefined) {
     const cats = new Set((typeof spec.category === "string" ? [spec.category] : spec.category).map((c) => c.trim().toLowerCase()));
     let found = 0;
     for (const el of els) {
+      if (!isLive(el)) continue;
       const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
       const cat = type?.kind === "part_type" ? String(type.definition.category).toLowerCase() : null;
       if ((cat && cats.has(cat)) || cats.has(el.kind.toLowerCase())) {
@@ -204,7 +215,7 @@ function targetIds(model: ModelState, spec: SightlineTargetsSpec): string[] {
   }
   if (spec.system !== undefined) {
     const key = spec.system.trim().toLowerCase();
-    const runs = els.filter((e): e is Extract<BimElement, { kind: "run_segment" | "run_fitting" }> => (e.kind === "run_segment" || e.kind === "run_fitting"));
+    const runs = elementsOfKind(model.elements, "run_segment", "run_fitting").filter(isLive);
     const systemIds = new Set<string>();
     for (const r of runs) {
       const sys = model.elements[r.systemId];
