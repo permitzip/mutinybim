@@ -644,7 +644,7 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
 }
 
 /** Place a run size/flex label avoiding existing marks and symbols in `taken`. */
-function placeRunLabel(base: Vec2, text: string, sizeMm: number, scaleMmPerPaperMm: number, taken: PartLabelIndex): Vec2 {
+function placeRunLabel(base: Vec2, text: string, sizeMm: number, scaleMmPerPaperMm: number, taken: PartLabelIndex, opposite?: Vec2, clip?: PartLabelBox): Vec2 {
   const halfW = Math.max(sizeMm * 0.8, text.length * sizeMm * 0.36) * scaleMmPerPaperMm;
   const halfH = sizeMm * 0.72 * scaleMmPerPaperMm;
   const boxAt = (c: Vec2): PartLabelBox => ({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH } });
@@ -663,6 +663,16 @@ function placeRunLabel(base: Vec2, text: string, sizeMm: number, scaleMmPerPaper
     if (!taken.overlaps(b)) {
       taken.add(b);
       return c;
+    }
+  }
+  // The primary side can be occupied across its full width by a mounted part.
+  // Try the other side of the run before masking the symbol with a label.
+  if (opposite) {
+    const box = boxAt(opposite);
+    const inside = !clip || (box.min.x >= clip.min.x && box.max.x <= clip.max.x && box.min.y >= clip.min.y && box.max.y <= clip.max.y);
+    if (inside && !taken.overlaps(box)) {
+      taken.add(box);
+      return opposite;
     }
   }
   taken.add(boxAt(base));
@@ -914,8 +924,10 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   if (label && run / scaleMmPerPaperMm > 25) {
     const txt = opts?.labelText ?? sizeLabel(seg.size, model.settings.unitSystem);
     const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
-    const baseAt = add(scale(add(a, b), 0.5), scale(n, (!singleLine ? w / 2 : 0) + 6 * scaleMmPerPaperMm));
-    const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes) : baseAt;
+    const mid = scale(add(a, b), 0.5);
+    const offset = scale(n, (!singleLine ? w / 2 : 0) + 6 * scaleMmPerPaperMm);
+    const baseAt = add(mid, offset);
+    const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes, sub(mid, offset), opts.clipBounds) : baseAt;
     label(at, txt, tagSz, "middle", { mask: true });
   }
 }
