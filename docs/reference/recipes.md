@@ -662,7 +662,7 @@ Author feature lines, build Constrained Delaunay TIN grading surfaces, compute s
 4. Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: "grading", elevations: "datum"`). Supply `finishedFloorSlabId` for a verified finished floor.
 5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).
 
-Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
+Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
 
 ## Commercial plumbing and fuel gas kit
 

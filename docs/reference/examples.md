@@ -5219,24 +5219,19 @@ export default defineScript({
 });
 ```
 
-## Which branches wait for merge approval
+## Which branches have a pending merge
 
-Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.
+Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.
 
 Run it: `npm run example -- branch-proposals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-proposals.ts`](../../packages/bim-script/examples/branch-proposals.ts).
 
 ```ts
 /**
- * Where is every hosted branch? Open, merge proposed and awaiting approval,
- * merged, or closed.
+ * Which hosted branches still have a pending merge?
  *
- * A branch whose merge into Main is proposed stays `state: "open"` until a
- * person approves the merge: its changes are not on Main yet, and it has
- * not been lost. `branches.list(ctx)` gives each branch its `proposal`
- * (`{ id, state }` while the merge waits for approval, `null` when there is
- * none, absent when this host can't tell: a standalone server knows only the
- * proposals made through it), so the report below says which branches wait
- * on a reviewer instead of reading them all as "open".
+ * A proposal can remain open after approval. Some parts may already
+ * have merged. Check the editor's Merges list for review decisions.
+ * A standalone server knows only proposals made through it.
  *
  * It changes nothing, so it also runs on a model server without branches.
  *
@@ -5251,22 +5246,26 @@ import { defineScript, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: {},
-  notes: { publicNote: "Report every hosted branch with its state and any merge waiting for approval." },
+  notes: { publicNote: "Report every visible branch with its state and any pending merge." },
   run(ctx) {
     const all = branches.list(ctx);
     const current = branches.current(ctx);
     const ended = (state: string) => state === "merged" || state === "closed";
-    const waits = (b: (typeof all)[number]) => !ended(b.state) && (!!b.proposal || b.state === "merge_proposed");
-    // proposal: { id, state } waiting; null: none; absent (undefined): this host can't tell for that branch.
-    const approval = (b: (typeof all)[number]) => (waits(b) ? "awaiting approval" : b.proposal === undefined && !ended(b.state) ? "not known here" : "none waiting");
-    const row = (b: (typeof all)[number]) => ({ id: b.id, name: b.name, state: b.state, baseRevision: b.baseRevision, merge: approval(b) });
+    const pending = (b: (typeof all)[number]) => !ended(b.state) && (!!b.proposal || b.state === "merge_proposed");
+    const progress = (b: (typeof all)[number]) => {
+      if (ended(b.state)) return b.state;
+      if (b.proposal?.state === "partly_merged") return "partly merged";
+      if (pending(b)) return "pending merge";
+      return b.proposal === undefined ? "not known here" : "none pending";
+    };
+    const row = (b: (typeof all)[number]) => ({ id: b.id, name: b.name, state: b.state, baseRevision: b.baseRevision, merge: progress(b) });
     ctx.report("Branches", {
       current: current ? row(current) : "Main",
-      awaitingApproval: all.filter(waits).map((b) => ({ ...row(b), proposal: b.proposal ?? null, note: "Not on Main yet: a person approves the merge." })),
-      open: all.filter((b) => !ended(b.state) && !waits(b)).map(row),
+      pendingMerge: all.filter(pending).map((b) => ({ ...row(b), proposal: b.proposal, note: "Check Merges in the editor for approval decisions." })),
+      open: all.filter((b) => !ended(b.state) && !pending(b)).map(row),
       merged: all.filter((b) => b.state === "merged").map(row),
       closed: all.filter((b) => b.state === "closed").map(row),
-      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : `${all.length} branches; none is hidden.`,
+      note: all.length === 0 ? "No visible branches on this model." : `${all.length} visible branches.`,
     });
   },
 });
@@ -7624,6 +7623,60 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the terrain at the exterior wall and compared the last 3 m with its design grade." });
     }
     ctx.label("Check terrain contact and design grade along an exterior wall");
+  },
+});
+```
+
+## Spot elevations that build a TIN
+
+Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).
+
+Run it: `npm run example -- civil-spot-elevations`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-spot-elevations.ts`](../../packages/bim-script/examples/civil-spot-elevations.ts).
+
+```ts
+/**
+ * Three spot elevations build a proposed TIN and print on a civil plan.
+ *
+ * A top of curb and a finished-grade spot from the design, and a meet-existing
+ * spot from a survey shot, placed as civil spot elevations. The TIN takes the
+ * three as its vertices, a sample at their centroid reads back the plane they
+ * make, and the plan on sheet C-111 prints each one with its code and its
+ * project elevation. A separate tag names the verified site datum, or says
+ * "datum not set" when the site has none.
+ *
+ * Run it: `npm run example -- civil-spot-elevations`.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.spot_elevation", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Show how two design elevations and one survey shot define a proposed grade on C-111." });
+    ctx.label("Place three spot elevations, build a TIN from them, and print them on a civil plan");
+    const level = building.level(ctx, { id: "spot-demo-site", name: "Spot elevation site", elevation: ft(0) });
+
+    // Synthetic plan points 300 ft east of the model origin, clear of anything else.
+    const spots = [
+      civil.spotElevation(ctx, { id: "spot-demo-tc", role: "top_of_curb", basis: "design", level, x: ft(300), y: ft(0), elevation: ft(100.5) }),
+      civil.spotElevation(ctx, { id: "spot-demo-fg", role: "grade", basis: "design", level, x: ft(340), y: ft(0), elevation: ft(101.3) }),
+      civil.spotElevation(ctx, { id: "spot-demo-me", role: "meet", basis: "survey", level, x: ft(300), y: ft(30), elevation: ft(99.9) }),
+    ];
+    const tin = civil.buildGradingSurface(ctx, { id: "gs-spot-demo", name: "Spot demo grade", role: "proposed", level, featureLineIds: [], spotElevationIds: spots });
+
+    // The plane through the three spots, at their centroid: (100.5 + 101.3 + 99.9) / 3 = 100.5667 ft.
+    const centroid = building.surfaceElevation(ctx, { x: ft(940 / 3), y: ft(10), elementId: tin });
+    ctx.report("Spot TIN", { tin, spots, centroidElevationMm: centroid === null ? null : Math.round(centroid.elevationMm) });
+
+    const sheet = documents.sheet(ctx, { number: "C-111", name: "Spot Elevations (Project Zero)", discipline: "civil", group: "Civil" });
+    const plan = documents.planView(ctx, {
+      level, name: "Spot elevations relative to project zero", scale: 48, discipline: "civil",
+      crop: { from: { x: ft(290), y: ft(-10) }, to: { x: ft(352), y: ft(40) } },
+    });
+    documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(285) });
   },
 });
 ```
@@ -11013,6 +11066,102 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Draw field-topped double tees at their erection-plan widths under a 3 in. topping and read their concrete." });
     ctx.label("Field-topped double tees: 12 ft, cut down to 9'-6\", cast 12'-7\" wide");
+  },
+});
+```
+
+## Jet fans in double tee troughs: clash by section
+
+Draws two 12DT34 double tees side by side and four jet-fan-sized 24 x 18 in. boxes hung from them: one in a tee's trough between its stems, one in the joint trough between the two tees, one across a stem and one 3 in. below a stem. checks.clashes tests a precast tee by its real section (flange and tapered stems), so only the box across the stem is a hard clash, and the clear ones, 3 in. from the concrete, raise no clearance warning either. A plain rectangular beam is still tested as its box.
+
+Run it: `npm run example -- double-tee-trough-clashes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/double-tee-trough-clashes.ts`](../../packages/bim-script/examples/double-tee-trough-clashes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Equipment hung between a double tee's stems is not a clash.
+ *
+ * A precast garage keeps its headroom by hanging jet fans, sprinkler mains and
+ * lights in the troughs: between a tee's two stems, or in the joint between
+ * two tees (one tee's stem to the next one's). The clash check tests a
+ * precast tee by its real section, the flange and each tapered stem, so
+ * equipment in a trough is clear, and equipment that crosses a stem is still
+ * a hard clash. A plain rectangular beam is still its box.
+ *
+ * Two 12DT34 tees (4 in. flange, stems 6 ft apart, 5 3/4 in. at the bottom
+ * and 8 3/4 in. under the flange: typical PCI Design Handbook proportions;
+ * confirm them against the precaster's shop drawings) span 40 ft. Three
+ * jet-fan-sized boxes (24 x 18 in., 6 ft long) hang 3 in. under the flange:
+ * JF-1 in DT-A's trough, JF-2 in the joint trough between DT-A and DT-B, and
+ * JF-3 across DT-A's east stem. JF-4 hangs under that stem, 3 in. below its
+ * bottom. Only JF-3 clashes. 3 in. is past the check's 2 in. structure
+ * clearance, so the clear fans raise no clearance warning either (`"soft"`).
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- double-tee-trough-clashes`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other precast examples.
+const X0 = 1180;
+const Y0 = 900;
+const at = (xIn: number, yFt: number) => ({ x: inch(X0 * 12 + xIn), y: ft(Y0 + yFt) });
+const STORY_IN = 11 * 12;
+const SPAN = 40;
+/** 12DT34: depth, flange and stem centre to stem centre, in. */
+const DEPTH = 34;
+const FLANGE = 4;
+const STEMS = 72;
+/** A jet fan's envelope: 24 in. wide, 18 in. high. */
+const FAN_W = 24;
+const FAN_H = 18;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "part", "part_type", "run_segment", "run_fitting", "mep_system", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Hang jet-fan-sized boxes in a double tee's trough, in the joint between two tees and across a stem, and check which ones clash." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "DT Garage Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "DT Garage Level 2", elevation: inch(STORY_IN) });
+
+    // Two tees side by side, 12 ft on centre, their tops on Level 2.
+    const tee = (mark: string, x: number) => building.beam(ctx, { level: l2, from: at(x, 0), to: at(x, SPAN), section: "12DT34", mark });
+    const dtA = tee("DT-A", 0);
+    const dtB = tee("DT-B", 144);
+
+    // A jet fan's envelope hung from Level 2: `x` its centre across the tees, `drop` its top under the tee tops, in.
+    const marks = new Map<string, string>([[dtA, "DT-A"], [dtB, "DT-B"]]);
+    const fan = (mark: string, x: number, drop: number) => {
+      const run = routes.along(ctx, {
+        level: l1, domain: "duct", size: routes.rect(inch(FAN_W), inch(FAN_H)), height: inch(STORY_IN - drop - FAN_H / 2),
+        system: { id: ctx.id(`dt-trough-${mark}`), kind: "exhaust_air", name: `${mark} jet fan` },
+        points: [at(x, 17), at(x, 23)],
+      });
+      marks.set(run.segment(1), mark);
+      return run.segment(1);
+    };
+    // 3 in. clear of the concrete: past the 2 in. structure clearance.
+    const GAP = 3;
+    const underFlange = FLANGE + GAP;
+    const fans = [
+      fan("JF-1", 0, underFlange), // DT-A's trough, between its stems
+      fan("JF-2", STEMS, underFlange), // the joint trough: DT-A's east stem to DT-B's west stem
+      fan("JF-3", STEMS / 2, underFlange), // straddles DT-A's east stem
+      fan("JF-4", STEMS / 2, DEPTH + GAP), // under DT-A's east stem, 3 in. below it
+    ];
+
+    const found = checks.clashes(ctx, { ids: fans, involving: true, types: ["hard", "soft"], scope: "all", maxFindings: 50 });
+    const hard = found.filter((f) => f.rule === "clash-hard");
+    const name = (id: string) => marks.get(id) ?? id;
+    ctx.report("Hard clashes against the double tees", {
+      hard: hard.map((f) => ({ between: f.elementIds.map(name), rule: f.rule, message: f.message })),
+      clearanceWarnings: found.filter((f) => f.rule === "clash-soft").map((f) => f.message),
+      clear: fans.filter((id) => !found.some((f) => f.elementIds.includes(id))).map(name),
+    });
+    ctx.label(`Double tee troughs: ${hard.length} hard clash(es) among 4 jet fans`);
   },
 });
 ```
