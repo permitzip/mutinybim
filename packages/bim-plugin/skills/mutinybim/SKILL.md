@@ -205,13 +205,17 @@ the job.
 
 ### Approve for this session (low risk only)
 
-`approval` on the preview says how the result is asked for:
+`approval` on the preview is the result's risk tier:
 
-- `session_allowed`: a low-risk result. The person may approve it for the
-  rest of the session; later low-risk results then land without asking.
+- `session_allowed`: a low-risk result. A host that offers "Approve for
+  this session" may cover it.
 - `ask_every_time`: deletes, large batches (more than 50 changes), edits
   across systems, anything touching approvals or sign-offs. Say why
   (`approval_reasons`).
+
+`approval_asks` says what this server does on apply: `every_time` (it asks
+the person on every apply, whatever `approval` says), `host_decides` (your
+host's own approval step) or `not_asked` (`--approve auto`, a local demo).
 
 Saving to the firm library always asks. Never change `approval` in
 `apply_with.args`. A saved script version may be run by other agents only
