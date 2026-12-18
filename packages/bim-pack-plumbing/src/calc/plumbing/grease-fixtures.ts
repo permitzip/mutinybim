@@ -31,6 +31,8 @@ const sheetField: Readonly<Record<string, string>> = {
   compartments: GREASE_SHEET_PARAMS.bowlCount,
 };
 
+const sheetNames = new Set(Object.values(sheetField));
+
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, " ");
 
 /** "plumb.compartment_length" → "compartment length": a connector value key read by its last segment, so any pack namespace works. */
@@ -40,38 +42,44 @@ const keyWords = (key: string) => norm(key.split(/[.:]/).pop() ?? key);
  * A bowl number by name: the load's own values first ("compartment length"
  * in its custom quantities), then the fixture's drain connector `values`
  * (`plumb.compartment_length`, inches; `plumb.compartment_volume`, gallons;
- * `plumb.compartments`), then the fixture's parameters.
+ * `plumb.compartments`), then the fixture's parameters. Undefined means
+ * absent. Null means an explicit invalid value, which must never default.
  */
-function bowlReader(elements: Elements, lp: LoadPointElement): (name: string) => number | undefined {
+function bowlReader(elements: Elements, lp: LoadPointElement): (name: string) => number | undefined | null {
   const custom = loadPointQuantities(elements, lp).custom ?? [];
   const anchor = loadAnchorOf(lp);
   const partId = lp.attachedPartId ?? (anchor.kind === "part" ? anchor.partId : undefined);
   const part = partId ? elements[partId] : undefined;
   const type = part?.kind === "part" ? elements[part.typeId] : undefined;
   const drains = systemKindsServedBy("grease_interceptor");
-  const connectorValues: Array<readonly [string, number]> = [];
+  const connectorValues: Array<readonly [string, number | null]> = [];
   if (part?.kind === "part" && type?.kind === "part_type") {
     for (const c of resolveConnectors(type.definition, part.values)) {
       if (!drains.includes(c.systemKind) || !c.values) continue;
-      for (const [k, v] of Object.entries(c.values)) if (typeof v === "number" && Number.isFinite(v) && v > 0) connectorValues.push([keyWords(k), v]);
+      for (const [k, v] of Object.entries(c.values)) {
+        connectorValues.push([keyWords(k), typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null]);
+      }
     }
   }
   return (name) => {
     const own = custom.find((c) => norm(c.name) === name);
-    if (own) return own.value;
+    if (own) return Number.isFinite(own.value) && own.value > 0 ? own.value : null;
     const onConnector = connectorValues.find(([k]) => k === name);
     if (onConnector) return onConnector[1];
     if (part?.kind !== "part" || type?.kind !== "part_type") return undefined;
     const def = type.definition;
-    // Keep explicit compartment parameters ahead of the live sheet's numeric
-    // bowl fields. Never use the overall footprint as a proxy for bowl size.
+    // Preserve legacy overrides, but a human label cannot change the
+    // meaning or bypass the units of a canonical live-sheet field.
     const params = [...def.instanceParams, ...def.typeParams];
-    const param = params.find((p) => norm(p.name) === name || norm(p.label) === name)
-      ?? params.find((p) => p.name === sheetField[name] && p.kind === "number"
-        && (p.unit === undefined || p.unit === "none" || p.unit === (name === "compartments" ? "count" : "in")));
+    const param = params.find(p => !sheetNames.has(p.name) && (norm(p.name) === name || norm(p.label) === name))
+      ?? params.find(p => p.name === sheetField[name]);
     if (!param) return undefined;
+    if (sheetNames.has(param.name)) {
+      const expected = name === "compartments" ? "count" : "in";
+      if (param.kind !== "number" || (param.unit !== undefined && param.unit !== "none" && param.unit !== expected)) return null;
+    }
     const v = paramValue(def, part.values, param.name);
-    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return undefined;
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
     // Length parameters are stored in millimetres; the calc takes bowl sizes in inches.
     return param.kind === "length" ? v / MM_PER_IN : v;
   };
@@ -97,10 +105,15 @@ export function greaseFixturesPipedTo(model: ModelState, interceptorId: string):
     const label = lp.mark || lp.connectionType || lp.id;
     const volume = read("compartment volume");
     const [l, w, d] = [read("compartment length"), read("compartment width"), read("compartment depth")];
-    const compartments = Math.max(1, Math.round(read("compartments") ?? 1));
+    const count = read("compartments");
+    const compartments = count === undefined ? 1 : count;
+    if (compartments === null || !Number.isSafeInteger(compartments) || compartments < 1 || volume === null) {
+      missing.push(label);
+      continue;
+    }
     const quantity = lp.basis === "count" ? (lp.count ?? 1) : 1;
     if (volume !== undefined) fixtures.push({ label, quantity, volume_gal: volume, compartments });
-    else if (l !== undefined && w !== undefined && d !== undefined) fixtures.push({ label, quantity, length_in: l, width_in: w, depth_in: d, compartments });
+    else if (typeof l === "number" && typeof w === "number" && typeof d === "number") fixtures.push({ label, quantity, length_in: l, width_in: w, depth_in: d, compartments });
     else missing.push(label);
   }
   return { interceptorName: gi.mark || gi.id, fixtures, missing, loadIds: loads.map((lp) => lp.id) };
