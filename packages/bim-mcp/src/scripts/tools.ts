@@ -1706,6 +1706,26 @@ function sliceSummary(slice: ModelSlice) {
 
 const KEPT_HOURS = Math.round(KEPT_SCRIPT_KEEP_MS / 3_600_000);
 
+/** Keep the complete guidance addressable even when an add-on or runner
+ * diagnostic leaves room only for the provenance reminder in the index. */
+const SCRIPT_RULES = {
+  kind: "topic",
+  name: "BIMScript rules",
+  rules: {
+    levels: "ctx.model.levels()",
+    parts: "parts.part+ctx.parts.define->equipment.place",
+    reads: "spaces:walls, routes:segments/fittings/systems",
+    provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    see_values: "ctx.report:50/16KB; await",
+    units: "Kit:units.*; ctx.edit:mm",
+  },
+} as const;
+
+const indexRules = (compact: boolean) => compact
+  ? { provenance: SCRIPT_RULES.rules.provenance, topic: SCRIPT_RULES.name }
+  : SCRIPT_RULES.rules;
+
 /** How a script is sent once and named by id afterwards: the reference's one topic about the tools themselves. */
 const SENDING_SCRIPTS = {
   kind: "topic",
@@ -1737,6 +1757,7 @@ const SENDING_WORDS = ["script id", "script_id", "replace", "replacement", "patc
 
 /** One kit function, recipe or tool topic by its exact name or topic tag (any case), whole; null when there is none. */
 function kitTopic(key: string) {
+  if (key === SCRIPT_RULES.name.toLowerCase()) return SCRIPT_RULES;
   if (key === SENDING_SCRIPTS.name.toLowerCase()) return SENDING_SCRIPTS;
   return kitReferenceTopic(key);
 }
@@ -1951,15 +1972,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
   kit,
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(recipes.map((r) => [r.task, r.name])),
-  rules: {
-    levels: "ctx.model.levels()",
-    parts: "parts.part+ctx.parts.define->equipment.place",
-    reads: "spaces:walls, routes:segments/fittings/systems",
-    provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
-    see_values: "ctx.report:50/16KB; await",
-    units: "Kit:units.*; ctx.edit:mm",
-  },
+  rules: indexRules(false),
   limits: "500 steps,1GB,30s,2MB",
 });
 
@@ -2631,7 +2644,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine), recipes),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
-            return compactExampleNames(compactReferenceHints({
+            const hints = {
               ...index,
               // Before dropping namespace hints, use an actual function when
               // its name costs less than the representative search topic.
@@ -2644,7 +2657,18 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               }),
               module: "@permitzip/bim-script: defineScript",
               ...(index.send_once ? { send_once: `script_id; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-            }, catalog.map((entry) => entry.namespace), (task) => kitTopic(task.toLowerCase())?.name, REFERENCE_INDEX_LIMIT, recipes));
+            };
+            const keys = catalog.map(({ namespace, count }) => namespace ? `${namespace} (${count})` : "");
+            const resolve = (topic: string) => kitTopic(topic.toLowerCase())?.name;
+            const compact = compactReferenceHints(hints, keys, resolve, REFERENCE_INDEX_LIMIT, recipes);
+            if (compact.kit.every((line, i) => line !== keys[i]) && JSON.stringify(compact).length < REFERENCE_INDEX_LIMIT) return compact;
+            // Keep every lookup, namespace count and the runner's reason.
+            // Compact again from the original hints so freed space can go
+            // back to whole namespace examples and recipe titles.
+            return compactExampleNames(compactReferenceHints({
+              ...hints,
+              rules: indexRules(true),
+            }, keys, resolve, REFERENCE_INDEX_LIMIT, recipes));
           }));
         };
         if (!args.target_add_ons) return answer();
