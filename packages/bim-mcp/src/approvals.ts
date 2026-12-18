@@ -169,7 +169,16 @@ export type ApprovalAsks = "every_time" | "host_decides" | "not_asked";
 
 export function approvalAsks(gate: ApprovalGate, call: { readonly exportsFiles: boolean }): ApprovalAsks {
   const mode = gateFor(gate, call).mode;
-  return mode === "elicitation" ? "every_time" : mode === "host_decided" ? "host_decides" : "not_asked";
+  switch (mode) {
+    case "elicitation": return "every_time";
+    case "host_decided": return "host_decides";
+    case "auto": return "not_asked";
+    default: {
+      // A new gate mode must say here what it asks, so a preview never guesses.
+      const unknown: never = mode;
+      throw new Error(`No approval_asks for gate mode ${String(unknown)}.`);
+    }
+  }
 }
 
 const APPROVE_SCHEMA = { type: "object" as const, properties: { approve: { type: "boolean" as const, title: "Approve", description: "Land this change" } }, required: ["approve"] };
