@@ -50,6 +50,7 @@ import {
   SITE_IMAGERY_MAX_URI_CHARS,
   buildSiteImageryDrapeFromGeoBounds,
   buildSiteImageryDrapeFromProjectedBounds,
+  demSurfaceProperties,
   ingestDemGridToLocalPoints,
   prepareSiteMassingImport,
   mergeSiteMassing,
@@ -691,7 +692,7 @@ export interface ImportSiteDemGridOptions {
   readonly name?: string;
   /** Surface role (`"existing"` | `"proposed"`, default `"existing"`). */
   readonly role?: "existing" | "proposed";
-  /** Maximum grid samples along each axis (default 24). */
+  /** Maximum samples per axis for untagged grids (default 24). Tagged grids keep every sample. */
   readonly maxGridDim?: number;
 }
 
@@ -2473,7 +2474,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     ctx.edit({
       type: "civil.build_grading_surface",
       id: surfaceId,
-      name: opts?.name ?? "Existing Ground (DEM)",
+      ...demSurfaceProperties(demGrid, opts?.name),
       role: opts?.role ?? "existing",
       featureLineIds: [],
       spotPoints: sampled.points.map((p) => ({

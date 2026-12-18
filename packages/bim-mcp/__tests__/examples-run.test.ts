@@ -624,6 +624,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(() => evaluateClashReport(model, { types: ["junctions"] }, [], incomplete)).toThrow(/reads.kinds/);
   }, 120_000);
 
+  it("site-dem-grid retains the full C-001 fixture and labels the proposed TIN", async () => {
+    const { model, report } = await run("site-dem-grid");
+    expect(report).toMatchObject([{ value: { pointCount: 441, peakM: 76, coarsePeakM: 54, missedRiseM: 22 } }]);
+    const surface = model.elements["dem-ridge-fixture"];
+    expect(surface).toMatchObject({ role: "proposed", name: expect.stringContaining("Synthetic DEM") });
+    expect(field<unknown[]>(surface!, "points")).toHaveLength(441);
+    expect(field<unknown[]>(surface!, "faces")).toHaveLength(800);
+  }, 120_000);
+
   it("site-aerial-drape anchors the credited aerial and switches it on under the C-001 plan", async () => {
     const { model, report } = await run("site-aerial-drape");
     const site = ofKind(model, "site")[0];
