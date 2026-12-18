@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { builtinPartType, resolveFitting, runFacePlacement, resolveConnectors, DEFAULT_SETTINGS, executeCommand, partConnector, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import { runScript, sliceModel } from "@permitzip/bim-script";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import fixture from "../examples/duct-registers";
@@ -49,6 +50,15 @@ test("one run per terminal, neck seated at the skin, full CFM through its tap", 
     expect(port.position.y).toBeCloseTo(host.start.y + half * 25.4);
     expect(port.direction.y).toBeCloseTo(-1);
     expect(host.flow).toBe(80);
+  }
+});
+
+test("a face connection exports the host and register without a stub back to the axis", async () => {
+  const m = await built();
+  for (const mark of ["DR-1", "DR-2", "DR-3"]) {
+    const { part, host, tap } = at(m, mark);
+    const scene = extractExportScene(m, { kind: "elements", ids: [host.id, part.id, tap.id] });
+    expect(scene.nodes.map(node => node.id).sort()).toEqual([host.id, part.id].sort());
   }
 });
 
