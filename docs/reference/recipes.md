@@ -4,6 +4,18 @@
 
 Worked tasks: which kit functions to call, in which order. Start from the closest one.
 
+## Verify a saved edit
+
+Task: verification
+
+Check what bim_apply_output saved using an independent read of the same model and revision.
+
+1. Check and preview the verify-saved-edit example on Showcase. Expect two new records, a draft note on G-025 and its Storybook entry.
+2. After approval, use apply_with.args unchanged. Compare verification.evidence.read_revision and saved_revision. A verification_note means the save could not be verified.
+3. Review different_values, missing or additional IDs and introduced findings. If anything differs, inspect the saved model before reporting success.
+
+Uses: `ctx.edit`, `ctx.report`, `documents.sheet`
+
 ## Part definition
 
 Task: parts
@@ -650,7 +662,7 @@ Author feature lines, build Constrained Delaunay TIN grading surfaces, compute s
 4. Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: "grading", elevations: "datum"`). Supply `finishedFloorSlabId` for a verified finished floor.
 5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).
 
-Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
+Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
 
 ## Commercial plumbing and fuel gas kit
 

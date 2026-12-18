@@ -205,6 +205,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "schematic", "diagram", "hvac system schematic", "printed size", "fit to sheet", "not to scale", "viewport size", "print proof"],
   },
   {
+    name: "verify-saved-edit",
+    title: "Verify a saved script edit",
+    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.",
+    topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
+  },
+  {
     name: "title-block-fit",
     title: "Fit long title block values and proof the sheet",
     builds: "Two structural sheets on the built-in 36x24 title block. The long project name and sheet title of the first wrap to two lines inside their slots; Print Proof finds nothing. The second has a client line too long even at 1.8 mm text and a plan running under the title block: Print Proof reports one title_block_overflow and one viewport_overhang.",
@@ -396,6 +402,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "site context", "parcel", "4D"],
   },
   {
+    name: "script-parameters",
+    title: "Script parameters: the form before a run",
+    builds: "Declares a text, a quantity and a choice parameter (each with a type and a label; choices as { value, label }), reads them as run(ctx, values), writes the Storybook note a strict-provenance model asks for and adds one level from the values.",
+    topics: ["parameters", "script parameters", "defineScript parameters", "parameter types", "values", "run(ctx, values)", "ctx.params", "ctx.parameters", "choice", "choices", "text parameter", "string parameter", "label", "form", "manifest", "bim_check_output"],
+  },
+  {
     name: "markup-notes",
     title: "Markup notes",
     builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
@@ -427,8 +439,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "branch-proposals",
-    title: "Which branches wait for merge approval",
-    builds: "Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.",
+    title: "Which branches have a pending merge",
+    builds: "Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.",
     topics: ["branch", "branches", "merge proposal", "awaiting approval", "pending merge", "did it merge", "lost branch", "branch status", "merged branch", "closed branch", "hosted branch"],
   },
   {
@@ -599,6 +611,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check terrain against an exterior wall",
     builds: "Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.",
     topics: ["civil", "terrain", "grading", "tin", "exterior wall", "junctions"],
+  },
+  {
+    name: "civil-spot-elevations",
+    title: "Spot elevations that build a TIN",
+    builds: "Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).",
+    topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
   },
   {
     name: "concrete-foundation-design",
@@ -801,6 +819,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Field-topped double tees at their own widths",
     builds: "Draws three field-topped 12DT34+3 tees (2 in. flange, 32 in. stems 6 ft apart) under a 3 in. topping: one at its 12 ft nominal width, one cut down to 9'-6\" and one cast 12'-7\" wide, as a garage's erection plan sizes them. Reports each tee's section area and concrete volume against a pretopped 12DT34, and shows a 6 ft flange (narrower than its stems) refused in words.",
     topics: ["double tee", "field-topped", "field topped", "topping", "12DT34+3", "flange width", "narrow tee", "cut down tee", "precast", "parking garage", "concrete volume", "erection plan", "structure"],
+  },
+  {
+    name: "double-tee-trough-clashes",
+    title: "Jet fans in double tee troughs: clash by section",
+    builds: "Draws two 12DT34 double tees side by side and four jet-fan-sized 24 x 18 in. boxes hung from them: one in a tee's trough between its stems, one in the joint trough between the two tees, one across a stem and one 3 in. below a stem. checks.clashes tests a precast tee by its real section (flange and tapered stems), so only the box across the stem is a hard clash, and the clear ones, 3 in. from the concrete, raise no clearance warning either. A plain rectangular beam is still tested as its box.",
+    topics: ["double tee", "double tee clash", "tee section", "inverted tee", "stem", "stems", "trough", "between stems", "joint trough", "jet fan", "jet fans", "garage ventilation", "sprinkler main", "hung equipment", "headroom", "precast", "parking garage", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "section", "12DT34"],
   },
   {
     name: "stair-arrival",
