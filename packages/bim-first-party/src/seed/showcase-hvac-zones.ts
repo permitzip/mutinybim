@@ -62,9 +62,9 @@ export function showcaseHvacZonesSheet(model: ModelState): readonly Command[] {
         { runs: [{ bold: true, text: `IN THE SIMULATION (${mapped.length})` }] },
         ...mapped.map((e) => ({ runs: [{ text: `${e.equipmentMark || e.equipmentId} (${e.kind.toUpperCase()}): ${rooms(e.zoneNames)}, ${e.mappedBy ? BY_WORDS[e.mappedBy] : "served"}.` }] })),
         { runs: [{ bold: true, text: `NOT IN THE SIMULATION (${unmapped.length})` }] },
-        { runs: [{ text: unmapped.length === 0 ? "None." : `${listed}. No service link, zone servedBy or connected diffuser reaches a room's zone from these units; most are stand-alone demos on other sheets. The export lists each one with the reason instead of dropping it.` }] },
+        { runs: [{ text: unmapped.length === 0 ? "None." : `${listed}. Review each unit's reason in the export. Check service connections, assigned zones and the selected level before relying on the model.` }] },
         { runs: [{ text: "The roof assemblies are roof types (architecture.roof), like the wall and slab types. Run the hvac-zone-map example for a ducted split air handler and a VPAK in adjacent rooms of one apartment." }] },
-        { runs: [{ text: "Zone assignments are energy-model inputs for review by a licensed professional. They are not an equipment selection." }] },
+        { runs: [{ text: "Verify zone assignments with a licensed professional. PTHP is a heat-pump proxy for packaged terminals. A single zone unit serving several rooms can produce independently sized objects, one per thermal zone. Verify shared capacity and controls." }] },
       ],
     },
   ];

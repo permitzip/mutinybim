@@ -432,6 +432,8 @@ const DOMESTIC_OR_NON_HVAC_SYSTEMS: ReadonlySet<string> = new Set([
   "fuel_gas",
 ]);
 
+const PACKAGED_TERMINAL = /\bptac\b|\bvpak\b|\bvtac\b|\bvertical[ _-]?packaged\b|\bpackaged[ _-]?vertical\b|\bpackaged[ _-]?terminal\b/;
+
 function classifyEquipmentPart(part: PartInstance, def: PartTypeDefinition): ClassifiedEquipKind {
   // Category/trade guard before regex matching so plumbing/domestic/electrical parts are never hijacked.
   const cat = String(def.category ?? "").toLowerCase();
@@ -491,17 +493,15 @@ function classifyEquipmentPart(part: PartInstance, def: PartTypeDefinition): Cla
   if (/\bdoas\b|\bdedicated[ _-]?outdoor\b|\berv\b|\bhrv\b|\bmakeup[ _-]?air\b|\bmau\b/.test(sig)) {
     return "doas";
   }
+  // "Packaged terminal unit" is more specific than "terminal unit".
+  if (PACKAGED_TERMINAL.test(sig)) return "pthp";
   if (/\bvav\b|\bvariable[ _-]?air[ _-]?volume\b|\bterminal[ _-]?unit\b/.test(sig) && !/\bahu\b|\brtu\b/.test(sig)) {
     return "vav_box";
   }
   if (/\bfcu\b|\bfan[ _-]?coil\b|\bfour[ _-]?pipe\b/.test(sig)) {
     return "fcu";
   }
-  if (
-    /\bpthp\b|\bptac\b|\bheat[ _-]?pump\b|\bmini[ _-]?split\b|\bvrf[ _-]?indoor\b/.test(sig) ||
-    // Vertical packaged units (VPAK, VTAC) sit in a closet in the zone they condition: a packaged terminal unit.
-    /\bvpak\b|\bvtac\b|\bvertical[ _-]?packaged\b|\bpackaged[ _-]?vertical\b|\bpackaged[ _-]?terminal\b/.test(sig)
-  ) {
+  if (/\bpthp\b|\bheat[ _-]?pump\b|\bmini[ _-]?split\b|\bvrf[ _-]?indoor\b/.test(sig)) {
     return "pthp";
   }
   if (/\brtu\b|\brooftop\b/.test(sig)) {
@@ -1032,13 +1032,17 @@ export function compileHvacTopologyToEpJson(
         if (zoneBySpaceId.has(sid)) return sid;
       }
     }
+    if (served.length > 0) return undefined;
     const located = findSpaceContainingPart(model, rp.part, allSpaces, spaceOutlinesBySpaceId);
     if (located && zoneBySpaceId.has(located)) return located;
     return undefined;
   };
 
-  const spacesServedByEquipment = (rp: ResolvedPart): Set<ElementId> => {
+  // Keep evidence of authored service even when its targets are missing or
+  // filtered out. A level export must never reassign those units by location.
+  const spacesServedByEquipment = (rp: ResolvedPart): { spaces: Set<ElementId>; linked: boolean } => {
     const result = new Set<ElementId>();
+    let linked = zonesByPartId.has(rp.part.id);
     // 1. Explicit Zone.servedBy
     for (const z of zonesByPartId.get(rp.part.id) ?? []) {
       for (const sid of zoneSpaceIds(z)) {
@@ -1050,6 +1054,7 @@ export function compileHvacTopologyToEpJson(
     const walkLogical = (id: ElementId, depth: number): void => {
       if (depth > 4) return;
       for (const childId of airLogicalChildren.get(id) ?? []) {
+        linked = true;
         if (visited.has(childId)) continue;
         visited.add(childId);
         const el = model.elements[childId];
@@ -1084,13 +1089,14 @@ export function compileHvacTopologyToEpJson(
       const childRp = resolvedParts.get(pid);
       if (!childRp) continue;
       if (childRp.kind === "air_terminal" || childRp.kind === "vav_box") {
+        linked = true;
         const sp = directSpaceOfPart(childRp);
         if (sp) result.add(sp);
         visited.add(pid);
         walkLogical(pid, 1);
       }
     }
-    return result;
+    return { spaces: result, linked };
   };
 
   // Detect VAV box associations per AHU/DOAS
@@ -1230,6 +1236,8 @@ export function compileHvacTopologyToEpJson(
   };
   // Grouped into one warning per reason after every unit is mapped, so a large model gets a few lines, not one per unit.
   const assumedByLocation: string[] = [];
+  const packagedProxies: string[] = [];
+  const splitZoneUnits: string[] = [];
   const unmappedByReason = new Map<string, string[]>();
   const recordMapped = (
     rp: ResolvedPart,
@@ -1238,14 +1246,19 @@ export function compileHvacTopologyToEpJson(
     mappedBy: HvacEquipmentMappedBy,
   ): void => {
     equipmentSummaries.push({ equipmentId: rp.part.id, equipmentMark: rp.part.mark, kind, zoneNames: [...zoneNames].sort(byLex), mappedBy });
+    const mark = rp.part.mark || rp.part.id;
+    if (kind === "pthp" && PACKAGED_TERMINAL.test(partTextSignature(rp.part, rp.def))) packagedProxies.push(mark);
+    if ((kind === "pthp" || kind === "fcu") && zoneNames.length > 1) splitZoneUnits.push(`${mark} (${zoneNames.length} zones)`);
     if (mappedBy === "location" && rp.def.connectors.some((c) => String(c.systemKind ?? "").toLowerCase() === "supply_air")) {
       assumedByLocation.push(`${rp.part.mark || rp.part.id} (${zoneNames.join(", ")})`);
     }
   };
-  const scopeLevelId = scope.levelId;
+  const inScope = (rp: ResolvedPart): boolean =>
+    scope.levelId === undefined || rp.part.levelId === undefined || rp.part.levelId === scope.levelId;
+  const NO_EXPORTED_TARGET = "its service connections or assigned zones reach no thermal zone in this export. Check missing targets and the selected level";
   const recordUnmapped = (rp: ResolvedPart, kind: HvacTopologyEquipmentSummary["kind"], reason: string): void => {
     // A one-level compile leaves units on other levels out of scope.
-    if (scopeLevelId !== undefined && rp.part.levelId !== undefined && rp.part.levelId !== scopeLevelId) return;
+    if (!inScope(rp)) return;
     equipmentSummaries.push({ equipmentId: rp.part.id, equipmentMark: rp.part.mark, kind, zoneNames: [], unmapped: reason });
     const list = unmappedByReason.get(reason) ?? [];
     list.push(`${unitWords[kind].toLowerCase()} ${rp.part.mark || rp.part.id}`);
@@ -1260,7 +1273,7 @@ export function compileHvacTopologyToEpJson(
   const primaryAirLoopServedSpaces = new Set<ElementId>();
 
   const emitAirLoop = (rp: ResolvedPart, isDoas: boolean): void => {
-    const servedSpaceIds = spacesServedByEquipment(rp);
+    const { spaces: servedSpaceIds, linked } = spacesServedByEquipment(rp);
     let mappedBy: HvacEquipmentMappedBy = "served";
     // If DOAS cascades to an AHU and has no direct space list, inherit the cascaded AHU's spaces
     if (isDoas && servedSpaceIds.size === 0) {
@@ -1268,13 +1281,13 @@ export function compileHvacTopologyToEpJson(
         if (srcDoasId === rp.part.id) {
           const targetRp = resolvedParts.get(targetId);
           if (targetRp) {
-            for (const sid of spacesServedByEquipment(targetRp)) servedSpaceIds.add(sid);
+            for (const sid of spacesServedByEquipment(targetRp).spaces) servedSpaceIds.add(sid);
           }
         }
       }
     }
     // Single-handler fallback: if only one air handler exists in the model and no explicit links were authored, serve all zones
-    if (servedSpaceIds.size === 0 && !isDoas && ahuUnits.length === 1 && fcuUnits.length === 0 && pthpUnits.length === 0) {
+    if (servedSpaceIds.size === 0 && !linked && inScope(rp) && !isDoas && ahuUnits.length === 1 && fcuUnits.length === 0 && pthpUnits.length === 0) {
       mappedBy = "only_air_handler";
       for (const z of zones) servedSpaceIds.add(z.spaceId);
       warnings.push(
@@ -1286,7 +1299,7 @@ export function compileHvacTopologyToEpJson(
       .filter((z): z is HvacTopologyZoneInput => z !== undefined)
       .sort((a, b) => byLex(a.zoneName, b.zoneName));
     if (servedZones.length === 0) {
-      recordUnmapped(rp, equipmentKindOf(rp, isDoas), NOT_LINKED);
+      recordUnmapped(rp, equipmentKindOf(rp, isDoas), linked ? NO_EXPORTED_TARGET : NOT_LINKED);
       return;
     }
 
@@ -1907,7 +1920,9 @@ export function compileHvacTopologyToEpJson(
   // A zone unit goes to the zones it serves (links, Zone.servedBy, its ducted diffusers); only a unit that
   // serves none is placed in the room it sits in. Whatever is left unmapped is reported, not dropped.
   const zoneUnitTargets = (rp: ResolvedPart): { readonly zones: HvacTopologyZoneInput[]; readonly mappedBy: HvacEquipmentMappedBy } | string => {
-    const served = spacesServedByEquipment(rp);
+    const { spaces: served, linked } = spacesServedByEquipment(rp);
+    if (served.size === 0 && linked) return NO_EXPORTED_TARGET;
+    if (served.size === 0 && !inScope(rp)) return NOT_LINKED;
     const mappedBy: HvacEquipmentMappedBy = served.size > 0 ? "served" : "location";
     const located = served.size > 0 ? undefined : directSpaceOfPart(rp);
     const spaceIds = served.size > 0 ? [...served].sort(byLex) : located ? [located] : [];
@@ -2773,6 +2788,12 @@ export function compileHvacTopologyToEpJson(
     items.length <= 8 ? items.join(", ") : `${items.slice(0, 8).join(", ")} and ${items.length - 8} more`;
   for (const [reason, units] of unmappedByReason) {
     warnings.push(`${units.length} HVAC unit${units.length === 1 ? " is" : "s are"} not in the simulation (${listed(units)}): ${reason}.`);
+  }
+  if (packagedProxies.length > 0) {
+    warnings.push(`${listed(packagedProxies)}: represented as a packaged terminal heat pump. Verify the actual heating source and controls before using the energy results.`);
+  }
+  if (splitZoneUnits.length > 0) {
+    warnings.push(`${listed(splitZoneUnits)}: one physical unit is represented by independently autosized equipment in each zone. Shared capacity and controls are not modeled. Verify the system before using the energy results.`);
   }
   if (assumedByLocation.length > 0) {
     warnings.push(

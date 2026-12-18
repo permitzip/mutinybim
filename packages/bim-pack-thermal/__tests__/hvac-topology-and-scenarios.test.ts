@@ -483,6 +483,43 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(res.summary.idealLoadsFallbackZones).toEqual([]);
   });
 
+  it("retains service evidence across level filters and discloses independently autosized zone units", () => {
+    const base = freshShowcase("hvac-scoped-service");
+    const { zones, levelId } = zoneInputsFromShowcase(base, 2);
+    const [local, remote] = [zones[0]!, zones[1]!];
+    const scope = { levelId };
+    const withUnit = (family: string, links: readonly BimElement[], level = levelId) => withAddedElements(withoutExistingHvac(base), [
+      makePartType("pt-test", { familyName: family, typeName: "Synthetic", category: "mechanical_equipment" }),
+      makePart("eq-test", "pt-test", level, "UNIT-1", { x: 0, y: 0 }, { space_id: local.spaceId }),
+      ...links,
+    ]);
+    const both = makeZone("z-both", "Both", [local.spaceId, remote.spaceId], "eq-test");
+    const outside = makeZone("z-away", "Outside", [remote.spaceId], "eq-test");
+    for (const family of ["Packaged terminal unit", "Fan coil", "Air handler"]) {
+      const model = withUnit(family, [both]);
+      const full = compileHvacTopologyToEpJson(model, zones);
+      expect(full.summary.equipment).toHaveLength(1);
+      expect(full.summary.equipment[0]).toMatchObject({ zoneNames: [local.zoneName, remote.zoneName].sort(), mappedBy: "served" });
+      expect(full.warnings.some((w) => w.includes("independently autosized"))).toBe(family !== "Air handler");
+      if (family === "Packaged terminal unit") {
+        expect(Object.keys(full.objects["ZoneHVAC:PackagedTerminalHeatPump"] ?? {})).toHaveLength(2);
+        expect(full.warnings.some((w) => w.includes("actual heating source"))).toBe(true);
+      }
+      const partial = compileHvacTopologyToEpJson(model, [local], {}, scope);
+      expect(partial.summary.equipment[0]).toMatchObject({ zoneNames: [local.zoneName], mappedBy: "served" });
+      expect(partial.warnings.some((w) => w.includes("independently autosized"))).toBe(false);
+      const omitted = compileHvacTopologyToEpJson(withUnit(family, [outside]), [local], {}, scope);
+      expect(omitted.summary.equipment[0]).toMatchObject({ zoneNames: [], unmapped: expect.stringContaining("no thermal zone in this export") });
+      expect(omitted.summary.idealLoadsFallbackZones).toEqual([local.zoneName]);
+    }
+    for (const target of [remote.spaceId, "missing-target"]) {
+      const linked = withUnit("VPAK", [makeMechLink("link", "eq-test", [target], "Supply")]);
+      expect(compileHvacTopologyToEpJson(linked, [local], {}, scope).summary.equipment[0]?.unmapped).toContain("no thermal zone in this export");
+    }
+    const offLevel = withUnit("Air handler", [], asElementId("another-level"));
+    expect(compileHvacTopologyToEpJson(offLevel, [local], {}, scope).summary.equipment).toEqual([]);
+  });
+
   it("reports a unit placed in a room an air handler already serves instead of dropping it", () => {
     const base = freshShowcase("hvac-zone-mapping-stacked");
     const { zones, levelId } = zoneInputsFromShowcase(base, 2);
