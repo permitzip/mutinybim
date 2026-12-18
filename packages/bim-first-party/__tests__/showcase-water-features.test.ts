@@ -8,19 +8,24 @@
  * is water; the same slab with a concrete top draws none.
  */
 import {
+  activeClassRegistry,
   allMaterials,
+  buildClassIndex,
   buildViewScene,
   executeCommand,
   materialOf,
   materialRowProblems,
+  priceTakeoff,
+  quantityDeltasBetween,
   resolveElementFaceMaterials,
   storedViewportOverhangs,
+  type CostSourceDef,
   type ModelState,
   withUpgradePolicy,
   type Primitive,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { CIVIL_MATERIAL } from "@permitzip/bim-pack-civil";
+import { CIVIL_CLASS, CIVIL_MATERIAL, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import {
   POND_WATER,
@@ -57,6 +62,30 @@ describe("Showcase A-1095: water features", () => {
       // Clear pool water sees through to its floor; turbid stormwater barely does.
       expect(materialOf(CIVIL_MATERIAL.waterPool)!.transmission!).toBeGreaterThan(materialOf(CIVIL_MATERIAL.waterPond)!.transmission!);
       expect(materialOf(CIVIL_MATERIAL.waterPond)!.transmission!).toBeGreaterThan(materialOf(CIVIL_MATERIAL.waterRetention)!.transmission!);
+    });
+  });
+
+  it("keeps the site prisms out of building area, floor schedules and architectural floor prices after reopening", () => {
+    const entries = Object.entries(model.elements).filter(([id, el]) => id.startsWith("a1095-") && el.kind === "slab");
+    expect(entries).toHaveLength(6);
+    const elements = JSON.parse(JSON.stringify(Object.fromEntries(entries))) as ModelState["elements"];
+    inPacks(() => {
+      const index = buildClassIndex(activeClassRegistry(), { elements });
+      expect(index.elementsOf("arch.slab")).toHaveLength(0);
+      expect(index.elementsOf(CIVIL_CLASS.waterBody).map((el) => el.id).sort()).toEqual([POND_WATER, POOL_WATER]);
+      expect(discoverBuildingGeometry({ elements })).toMatchObject({ totalGfaSqFt: 0, buildingFootprintSqFt: 0 });
+      const changes = quantityDeltasBetween({}, elements, Object.keys(elements));
+      expect(changes).toHaveLength(3);
+      expect(changes.find((q) => q.group === "class:civil.water_body")).toMatchObject({ measure: "qto.volume", unit: "m3", delta: expect.closeTo(47.771, 3) });
+      const source: CostSourceDef = {
+        id: "test.floors", party: { kind: "company", id: "test", label: "Test" }, basis: "estimate", currency: "USD",
+        effectiveDate: "2026-01-01", visibility: { kind: "party_only" },
+        rates: () => [{ classId: "arch.slab", measure: "qto.area", per: "m2", unitRate: { minor: 10000, currency: "USD" },
+          provenance: { ownedBy: { party: "test" }, source: "Test floor price", date: "2026-01-01" } }],
+      };
+      const priced = priceTakeoff({ ...model, elements }, source.id, "test", { sources: [source] });
+      expect(priced.lines).toHaveLength(0);
+      expect(priced.total.minor).toBe(0);
     });
   });
 

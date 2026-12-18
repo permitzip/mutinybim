@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
-import { CIVIL_MATERIAL } from "@permitzip/bim-pack-civil";
+import { CIVIL_CLASS, CIVIL_MATERIAL, type CivilClassId } from "@permitzip/bim-pack-civil";
 
 /**
  * A-1095: water as a material. A small pool in a concrete deck and a pond in
@@ -57,10 +57,10 @@ function pondOutline() {
 
 export function showcaseWaterFeatures(): readonly Command[] {
   const ids: string[] = [];
-  const slab = (elementId: string, outline: readonly { x: number; y: number }[], topFt: number, thicknessMm: number, material: string, mark: string, holes?: readonly (readonly { x: number; y: number }[])[]): Command => {
+  const slab = (elementId: string, classId: CivilClassId, outline: readonly { x: number; y: number }[], topFt: number, thicknessMm: number, material: string, mark: string, holes?: readonly (readonly { x: number; y: number }[])[]): Command => {
     ids.push(elementId);
     return {
-      type: "create_element", elementId, kind: "slab", levelId: "L1",
+      type: "create_element", elementId, classId, kind: "slab", levelId: "L1",
       placement: { kind: "area", outline: [...outline], ...(holes ? { holes: holes.map((h) => [...h]) } : {}) },
       baseOffsetMm: Math.round(topFt * FT),
       size: { thicknessMm: Math.round(thicknessMm) },
@@ -83,33 +83,40 @@ export function showcaseWaterFeatures(): readonly Command[] {
   const pond = pondOutline();
   const cmds: Command[] = [
     { type: "create_group", groupId: WATER_FEATURES_GROUP, name: "A-1095 Water Features", description: "A pool and a pond built as a basin floor with a water slab at the water line, shown only on A-1095.", defaultVisibility: "hide" },
-    slab("a1095-deck", rect({ x0: 0, y0: 0, x1: 36, y1: 28 }), 0, 6 * IN, CIVIL_MATERIAL.concreteSidewalk, "POOL DECK", [rect(POOL)]),
-    slab("a1095-pool-floor", rect(POOL), -POOL_FLOOR_FT, 8 * IN, "architecture.ceramic_tile", "POOL FLOOR"),
+    slab("a1095-deck", CIVIL_CLASS.siteSurface, rect({ x0: 0, y0: 0, x1: 36, y1: 28 }), 0, 6 * IN, CIVIL_MATERIAL.concreteSidewalk, "POOL DECK", [rect(POOL)]),
+    slab("a1095-pool-floor", CIVIL_CLASS.basinBase, rect(POOL), -POOL_FLOOR_FT, 8 * IN, "architecture.ceramic_tile", "POOL FLOOR"),
     basinWall("a1095-pool-wall-s", [POOL.x0 - o, POOL.y0 - o], [POOL.x1 + o, POOL.y0 - o]),
     basinWall("a1095-pool-wall-e", [POOL.x1 + o, POOL.y0 - o], [POOL.x1 + o, POOL.y1 + o]),
     basinWall("a1095-pool-wall-n", [POOL.x1 + o, POOL.y1 + o], [POOL.x0 - o, POOL.y1 + o]),
     basinWall("a1095-pool-wall-w", [POOL.x0 - o, POOL.y1 + o], [POOL.x0 - o, POOL.y0 - o]),
     // The water: its top is the water line, its depth reaches the floor.
-    slab(POOL_WATER, rect(POOL), -POOL_FREEBOARD_IN / 12, (POOL_FLOOR_FT * 12 - POOL_FREEBOARD_IN) * IN, CIVIL_MATERIAL.waterPool, "POOL WATER"),
+    slab(POOL_WATER, CIVIL_CLASS.waterBody, rect(POOL), -POOL_FREEBOARD_IN / 12, (POOL_FLOOR_FT * 12 - POOL_FREEBOARD_IN) * IN, CIVIL_MATERIAL.waterPool, "POOL WATER"),
     // The lawn is the pond's bank: a thick ground slab with the pond cut out of it.
-    slab("a1095-lawn", rect({ x0: 36, y0: 0, x1: 64, y1: 28 }), 0, 3.5 * FT, CIVIL_MATERIAL.turfLawn, "LAWN", [pond]),
-    slab("a1095-pond-bottom", pond, -(POND_FREEBOARD_IN / 12 + POND_DEPTH_FT), 6 * IN, CIVIL_MATERIAL.crushedStone, "POND BOTTOM"),
-    slab(POND_WATER, pond, -POND_FREEBOARD_IN / 12, POND_DEPTH_FT * FT, CIVIL_MATERIAL.waterPond, "POND WATER"),
+    slab("a1095-lawn", CIVIL_CLASS.siteSurface, rect({ x0: 36, y0: 0, x1: 64, y1: 28 }), 0, 3.5 * FT, CIVIL_MATERIAL.turfLawn, "LAWN", [pond]),
+    slab("a1095-pond-bottom", CIVIL_CLASS.basinBase, pond, -(POND_FREEBOARD_IN / 12 + POND_DEPTH_FT), 6 * IN, CIVIL_MATERIAL.crushedStone, "POND BOTTOM"),
+    slab(POND_WATER, CIVIL_CLASS.waterBody, pond, -POND_FREEBOARD_IN / 12, POND_DEPTH_FT * FT, CIVIL_MATERIAL.waterPond, "POND WATER"),
   ];
   const show = { [WATER_FEATURES_GROUP]: "show" as const };
+  // The Civil bodies are the subjects of these architectural views, not a
+  // background reference. Keep their outlines and surface symbols legible.
+  const categoryOverrides = {
+    [CIVIL_CLASS.waterBody]: { halftone: false },
+    [CIVIL_CLASS.basinBase]: { halftone: false },
+    [CIVIL_CLASS.siteSurface]: { halftone: false },
+  };
   return [
     ...cmds,
     { type: "assign_elements_to_group", groupId: WATER_FEATURES_GROUP, ids },
     {
       type: "create_view", viewId: WATER_FEATURES_PLAN, name: "Pool and pond plan", viewType: "floor_plan",
       crop: { min: at(-2, -2), max: at(66, 30) },
-      props: { level: "Level 1", discipline: "architecture", scale: 96, viewBottomMm: -Math.round(6 * FT), groupDisplay: show },
+      props: { level: "Level 1", discipline: "architecture", scale: 96, viewBottomMm: -Math.round(6 * FT), groupDisplay: show, categoryOverrides },
     },
     {
       type: "create_view", viewId: WATER_FEATURES_SECTION, name: "Section through the pool and pond", viewType: "section",
       crop: { min: { x: 0, y: -Math.round(6.5 * FT) }, max: { x: Math.round(64 * FT), y: Math.round(1.5 * FT) } },
       props: {
-        scale: 96, discipline: "architecture", groupDisplay: show,
+        scale: 96, discipline: "architecture", groupDisplay: show, categoryOverrides,
         // West to east through the pool and the pond's middle, looking north.
         section: { start: at(-2, 14), end: at(66, 14), depthMm: Math.round(1 * FT), direction: 1, referencingViewId: WATER_FEATURES_PLAN, showInDisciplines: ["architecture"] },
       },
@@ -131,7 +138,7 @@ export function showcaseWaterFeatures(): readonly Command[] {
     },
     {
       type: "set_view_properties", viewId: WATER_FEATURES_3D,
-      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine", groupDisplay: show,
+      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine", groupDisplay: show, categoryOverrides,
         atmosphere: { lightingPreset: "afternoon", hdriMode: "auto", exposureOffset: 0 } },
     },
   ];

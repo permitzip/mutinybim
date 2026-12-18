@@ -7882,8 +7882,9 @@ Run it: `npm run example -- water-features`, or paste it to an assistant connect
  *
  * Every body of water is built the same way: a basin floor, and over it a
  * slab of water whose TOP IS THE WATER LINE (its `baseOffset`) and whose
- * thickness is the depth down to the floor. Put a water material on that
- * slab and the rest follows:
+ * thickness is the depth down to the floor. The class civil.water_body
+ * measures its volume separately from building floors. A water material on that
+ * slab controls its appearance:
  * - realistic 3D views see through it (index of refraction 1.33) to the
  *   basin floor, tinted with depth, and reflect the sky off it;
  * - shaded views draw it a flat water colour;
@@ -7918,8 +7919,8 @@ export default defineScript({
 
     // Pool: a 24 x 12 ft hole in a concrete deck, its tiled floor 5'-0" down, tiled basin walls round it.
     const pool = [at(6, 8), at(30, 8), at(30, 20), at(6, 20)];
-    building.floor(ctx, { level, points: [at(0, 0), at(36, 0), at(36, 28), at(0, 28)], holes: [pool], thickness: inch(6), material: "civil.concrete_sidewalk", mark: "POOL DECK" });
-    building.floor(ctx, { level, points: pool, baseOffset: ft(-5), thickness: inch(8), material: "architecture.ceramic_tile", mark: "POOL FLOOR" });
+    building.floor(ctx, { level, classId: "civil.site_surface", points: [at(0, 0), at(36, 0), at(36, 28), at(0, 28)], holes: [pool], thickness: inch(6), material: "civil.concrete_sidewalk", mark: "POOL DECK" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: pool, baseOffset: ft(-5), thickness: inch(8), material: "architecture.ceramic_tile", mark: "POOL FLOOR" });
     building.walls(ctx, {
       level, closed: true, thickness: inch(8), material: "architecture.ceramic_tile",
       // Centred 4 in. outside the edge, so the inner face is the pool's edge; from the floor up to the deck's underside.
@@ -7927,21 +7928,21 @@ export default defineScript({
       base: { offset: ft(-5) }, height: inch(54),
     });
     // The water: top 6 in. below the deck (the water line), 4'-6" deep to the floor.
-    const poolWater = building.floor(ctx, { level, points: pool, baseOffset: inch(-6), thickness: inch(54), mark: "POOL WATER" });
+    const poolWater = building.floor(ctx, { level, classId: "civil.water_body", points: pool, baseOffset: inch(-6), thickness: inch(54), mark: "POOL WATER" });
     rendering.setMaterial(ctx, poolWater, "civil.water_pool");
 
     // Fountain: a raised round basin 8 ft across, its rim 18 in. up, the water 2 in. under the rim.
     const ring = (r: number) => Array.from({ length: 16 }, (_, i) => at(44 + r * Math.cos((i / 16) * 2 * Math.PI), 14 + r * Math.sin((i / 16) * 2 * Math.PI)));
-    building.floor(ctx, { level, points: ring(4), thickness: inch(6), material: "civil.concrete_sidewalk", mark: "FOUNTAIN FLOOR" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: ring(4), thickness: inch(6), material: "civil.concrete_sidewalk", mark: "FOUNTAIN FLOOR" });
     building.walls(ctx, { level, points: ring(4 + 4 / 12), closed: true, thickness: inch(8), height: inch(18), material: "civil.cmu_masonry" });
-    const fountainWater = building.floor(ctx, { level, points: ring(4), baseOffset: inch(16), thickness: inch(16), mark: "FOUNTAIN WATER" });
+    const fountainWater = building.floor(ctx, { level, classId: "civil.water_body", points: ring(4), baseOffset: inch(16), thickness: inch(16), mark: "FOUNTAIN WATER" });
     rendering.setMaterial(ctx, fountainWater, "civil.water_fountain");
 
     // Pond: a gravel bottom under still water, 4 in. below the lawn; the lawn's edge is the bank.
     const pond = [at(54, 8), at(62, 6), at(68, 10), at(67, 18), at(60, 22), at(53, 19), at(51, 13)];
-    building.floor(ctx, { level, points: [at(50, 0), at(72, 0), at(72, 28), at(50, 28)], holes: [pond], thickness: ft(3.5), material: "civil.turf_lawn", mark: "LAWN" });
-    building.floor(ctx, { level, points: pond, baseOffset: inch(-40), thickness: inch(6), material: "civil.crushed_stone", mark: "POND BOTTOM" });
-    const pondWater = building.floor(ctx, { level, points: pond, baseOffset: inch(-4), thickness: ft(3), mark: "POND WATER" });
+    building.floor(ctx, { level, classId: "civil.site_surface", points: [at(50, 0), at(72, 0), at(72, 28), at(50, 28)], holes: [pond], thickness: ft(3.5), material: "civil.turf_lawn", mark: "LAWN" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: pond, baseOffset: inch(-40), thickness: inch(6), material: "civil.crushed_stone", mark: "POND BOTTOM" });
+    const pondWater = building.floor(ctx, { level, classId: "civil.water_body", points: pond, baseOffset: inch(-4), thickness: ft(3), mark: "POND WATER" });
     rendering.setMaterial(ctx, pondWater, "civil.water_pond");
 
     // A plan deep enough to see the pool floor, and a realistic view over the deck.
