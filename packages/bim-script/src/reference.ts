@@ -1282,7 +1282,7 @@ export function nearNamespaceNames(guess: string, limit = 5): readonly string[] 
   return spelledNear(guess, namespaces).slice(0, limit);
 }
 
-export { COMPACT_NAMESPACE_THRESHOLD, type KitNamespaceFunctionFull, type KitNamespaceFunctionCompact,
+export { COMPACT_NAMESPACE_THRESHOLD, REFERENCE_TOPIC_LIMIT, type KitNamespaceFunctionFull, type KitNamespaceFunctionCompact,
   type KitNamespaceRecipeFull, type KitNamespaceRecipeCompact, type KitNamespaceQueryResult } from "./namespace-page";
 
 /** Match against complete source text before projecting any results for discovery. */
@@ -1615,8 +1615,8 @@ export interface SourceDocumentPin { readonly id: string; readonly revision: str
 export interface MoneyAmount { readonly minor: number; readonly currency: string }
 export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
-/** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its open merge proposal into Main, with the automated checks. */
-export interface SliceBranchInfo { readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal }
+/** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its merge proposal still waiting for approval (state "open" or "partly_merged"), null when none, absent when the host can't tell. A branch awaiting approval stays state "open": its changes are not on Main yet. */
+export interface SliceBranchInfo { readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
@@ -1635,9 +1635,9 @@ export interface MergeProposalChecks {
 }
 /** A branch's open merge proposal into Main, with the automated checks run when it was proposed. */
 export interface SliceBranchProposal {
-  readonly id: string; readonly summary?: string;
-  readonly proposedBy: string; readonly proposedAt: string; readonly branchHead: number; readonly mainHead?: number;
-  readonly checks: MergeProposalChecks;
+  readonly id: string; readonly state: string; readonly summary?: string;
+  readonly proposedBy?: string; readonly proposedAt?: string; readonly branchHead?: number; readonly mainHead?: number;
+  readonly checks?: MergeProposalChecks;
 }
 export interface BranchRebaseResolution { readonly elementId: string; readonly field?: string; readonly choose: "ours" | "theirs" | "custom"; readonly value?: unknown }
 export interface BranchRebaseFromMainSpec { readonly summary?: string; readonly resolutions?: readonly BranchRebaseResolution[] }
@@ -3285,7 +3285,7 @@ export interface OpenEndsReport {
   readonly byDomain: Readonly<Record<string, number>>;
   readonly summary: string;
 }
-export type RoutingZoneKind = "wall_cavity" | "ceiling_plenum" | "under_slab" | "shaft" | "service_space";
+export type RoutingZoneKind = "wall_cavity" | "service_chase" | "ceiling_plenum" | "under_slab" | "shaft" | "service_space";
 export type DetectedRoutingZone = RoutingZoneKind | "exposed";
 export interface RoutingZoneRule {
   readonly id: string; readonly label: string; readonly severity: "error" | "warning" | "info";
@@ -3295,6 +3295,8 @@ export interface RoutingZoneRule {
   readonly exemptSpacePatterns?: readonly string[]; readonly plenumClearanceMm?: number; readonly wallCavityToleranceMm?: number;
   /** Require continuous coverage and this gap in mm between the wrapped run and modeled side faces. Zero accepts a flush fit. */
   readonly wallFaceClearanceMm?: number;
+  /** For service_chase, name each parallel pair, its maximum clear gap and the reserve outside the wrapped radius on all sides. */
+  readonly serviceChases?: readonly { readonly wallIds: readonly [string, string]; readonly maxGapMm: number; readonly clearanceMm: number }[];
 }
 export interface RoutingZoneViolation {
   readonly code: "routing_zone_violation" | "routing_zone_disallowed_wall"; readonly severity: "error" | "warning" | "info";
@@ -3313,7 +3315,7 @@ export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly s
 /** checks.configureRules: settings by rule id (null removes the layer's setting for that rule), for the project (default) or the firm. */
 export interface ConfigureRulesSpec { readonly layer?: "project" | "firm"; readonly rules: Readonly<Record<string, RuleSettingSpec | null>>; readonly replace?: boolean; readonly note?: string; }
 export interface ConfigureRulesResult { readonly layer: "project" | "firm"; readonly changed: readonly string[]; readonly rules: readonly CheckRuleInfo[]; }
-export interface RoutingZonesSpec { readonly rules?: readonly RoutingZoneRule[]; readonly firmRules?: readonly RoutingZoneRule[]; readonly domains?: readonly string[]; readonly onlyRuleIds?: readonly string[]; readonly cellSizeMm?: number; }
+export interface RoutingZonesSpec { readonly segmentIds?: readonly string[]; readonly rules?: readonly RoutingZoneRule[]; readonly firmRules?: readonly RoutingZoneRule[]; readonly domains?: readonly string[]; readonly onlyRuleIds?: readonly string[]; readonly cellSizeMm?: number; }
 export interface SetRoutingZoneRulesResult { readonly ruleCount: number; readonly ruleIds: readonly string[]; }
 export interface ModelSettings {
   readonly minStraightMm: number;

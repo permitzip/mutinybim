@@ -2870,6 +2870,58 @@ export default defineScript({
 });
 ```
 
+## Check insulated pipes between two parallel walls
+
+Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.
+
+Run it: `npm run example -- service-chase`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/service-chase.ts`](../../packages/bim-script/examples/service-chase.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Compare two straight runs inside a named service chase.
+ * Check openings, structure, fittings and other interferences separately. */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check insulated pipes between two walls");
+    ctx.note({ publicNote: "Compare a centered run and an offset run to reserve space for insulation between a pair of parallel walls." });
+    const level = building.level(ctx, { name: "Service chase sample", elevation: units.mm(0) });
+    const xy = (x: number, y: number) => ({ x: units.mm(225_000 + x), y: units.mm(25_000 + y) });
+    const wall = (y: number) => building.wall(ctx, {
+      level, from: xy(0, y), to: xy(5000, y), thickness: units.mm(100), height: units.mm(3000),
+    });
+    const first = wall(0);
+    const second = wall(250);
+    const system = { id: ctx.id("sample"), kind: "domestic_cold_water", name: "Clearance sample" };
+    const sample = (offset: number, height: number) => {
+      const run = routes.along(ctx, {
+        level, domain: "pipe", system, size: routes.pipe(units.in(1), "copper"),
+        height: units.mm(height), points: [xy(500, offset), xy(4500, offset)],
+      });
+      const elementId = run.segment(1);
+      ctx.edit({ type: "set_run_insulation", elementId, scope: "piece", insulation: { kind: "wrap", thicknessMm: 12.7 } });
+      return elementId;
+    };
+    // Inner faces at 50 and 200 mm. The 28.575 mm product OD plus wrap
+    // gives a 26.9875 mm radius. The offset pipe would project past the face.
+    const centered = sample(125, 900);
+    const offset = sample(175, 1500);
+    const report = checks.routingZones(ctx, {
+      segmentIds: [centered, offset], onlyRuleIds: ["sample.chase"],
+      rules: [{ id: "sample.chase", label: "Leave 10 mm around the wrapped pipe", severity: "warning",
+        appliesTo: { domains: ["pipe"] }, citation: { source: "Sample coordination allowance" },
+        allowedZones: ["service_chase"],
+        serviceChases: [{ wallIds: [first, second], maxGapMm: 150, clearanceMm: 10 }] }],
+    });
+    ctx.report("Service chase (mm)", { centered, offset, ...report });
+  },
+});
+```
+
 ## Pipe insulation clearance inside a wall
 
 Check both wall faces for a centered pipe and an offset pipe. Only the offset pipe lacks the 5 mm reserve after wrapping.
@@ -4979,6 +5031,59 @@ export default defineScript({
 });
 ```
 
+## Which branches wait for merge approval
+
+Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.
+
+Run it: `npm run example -- branch-proposals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-proposals.ts`](../../packages/bim-script/examples/branch-proposals.ts).
+
+```ts
+/**
+ * Where is every hosted branch? Open, merge proposed and awaiting approval,
+ * merged, or closed.
+ *
+ * A branch whose merge into Main is proposed stays `state: "open"` until a
+ * person approves the merge: its changes are not on Main yet, and it has
+ * not been lost. `branches.list(ctx)` gives each branch its `proposal`
+ * (`{ id, state }` while the merge waits for approval, `null` when there is
+ * none, absent when this host can't tell: a standalone server knows only the
+ * proposals made through it), so the report below says which branches wait
+ * on a reviewer instead of reading them all as "open".
+ *
+ * It changes nothing, so it also runs on a model server without branches.
+ *
+ * On Showcase (`npm run demo`), sheet G-709 walks through it, and the
+ * Branch menu marks the seeded "Mechanical · West hall · Condensate and
+ * chilled water coordination" branch "Merge proposed, awaiting approval".
+ *
+ * Read-only: npm run example -- branch-proposals
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Report every hosted branch with its state and any merge waiting for approval." },
+  run(ctx) {
+    const all = branches.list(ctx);
+    const current = branches.current(ctx);
+    const ended = (state: string) => state === "merged" || state === "closed";
+    const waits = (b: (typeof all)[number]) => !ended(b.state) && (!!b.proposal || b.state === "merge_proposed");
+    // proposal: { id, state } waiting; null: none; absent (undefined): this host can't tell for that branch.
+    const approval = (b: (typeof all)[number]) => (waits(b) ? "awaiting approval" : b.proposal === undefined && !ended(b.state) ? "not known here" : "none waiting");
+    const row = (b: (typeof all)[number]) => ({ id: b.id, name: b.name, state: b.state, baseRevision: b.baseRevision, merge: approval(b) });
+    ctx.report("Branches", {
+      current: current ? row(current) : "Main",
+      awaitingApproval: all.filter(waits).map((b) => ({ ...row(b), proposal: b.proposal ?? null, note: "Not on Main yet: a person approves the merge." })),
+      open: all.filter((b) => !ended(b.state) && !waits(b)).map(row),
+      merged: all.filter((b) => b.state === "merged").map(row),
+      closed: all.filter((b) => b.state === "closed").map(row),
+      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : `${all.length} branches; none is hidden.`,
+    });
+  },
+});
+```
+
 ## Merge one branch into another
 
 Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). Main is never a target: it only changes through proposeMerge.
@@ -5146,6 +5251,7 @@ export default defineScript({
       proposals: open.flatMap((b) => {
         const p = b.proposal;
         if (!p) return [];
+        if (!p.checks) return [{ id: p.id, branch: b.name, words: "The host confirms a waiting proposal but supplied no checks." }];
         return [{
           id: p.id,
           branch: b.name,
@@ -5160,7 +5266,7 @@ export default defineScript({
           blocking: p.checks.blocking,
         }];
       }),
-      note: open.length === 0 ? 'No open merge proposals here. On a branch, run step "propose" to propose it into Main.' : "Checks inform the review; a merge is never blocked by them.",
+      note: open.length === 0 ? 'This host reports no open proposals. Check the review list in the editor before proposing again.' : "Checks inform the review; a merge is never blocked by them.",
     });
   },
 });

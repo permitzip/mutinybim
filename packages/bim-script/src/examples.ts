@@ -157,6 +157,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "service-chase",
+    title: "Check insulated pipes between two parallel walls",
+    builds: "Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.",
+    topics: ["service chase", "between walls", "two walls", "service_chase", "serviceChases", "pipe chase", "maxGapMm", "chase clearance"],
+  },
+  {
     name: "wall-face-clearance",
     title: "Pipe insulation clearance inside a wall",
     builds: "Check both wall faces for a centered pipe and an offset pipe. Only the offset pipe lacks the 5 mm reserve after wrapping.",
@@ -406,6 +412,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
+  },
+  {
+    name: "branch-proposals",
+    title: "Which branches wait for merge approval",
+    builds: "Reports every hosted branch on the model, none hidden: open, merge proposed and awaiting approval (with the proposal's id and state from branches.list), merged and closed. A branch awaiting approval stays open and its changes are not on Main yet. Changes nothing.",
+    topics: ["branch", "branches", "merge proposal", "awaiting approval", "pending merge", "did it merge", "lost branch", "branch status", "merged branch", "closed branch", "hosted branch"],
   },
   {
     name: "branch-merge-into",

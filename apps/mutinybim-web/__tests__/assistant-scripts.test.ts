@@ -1115,6 +1115,36 @@ test("a deferred approval belongs to one exact selection preview and is marked a
   } finally { await client.close(); }
 }, 120_000);
 
+test("a reconnected assistant can discover and follow namespace pages or open the remaining topics (#1439)", async () => {
+  const access = await signInAssistant(await signUp("reference@example.com", "Reference Reader"));
+  const tool = "bim_script_reference";
+  const args = { namespace: "routes", search: "route a drain", target_add_ons: [] };
+  const first = await connect(access);
+  const page = await call(first, tool, args).finally(() => first.close());
+  expect(page.next_offset).toEqual(expect.any(Number));
+
+  const fresh = await connect(access);
+  try {
+    const { tools } = await fresh.listTools();
+    const schema = tools.find(t => t.name === tool)?.inputSchema;
+    expect(schema?.properties?.offset).toMatchObject({ type: "integer", minimum: 0 });
+    expect(schema?.required ?? []).not.toContain("offset");
+    const next = await call(fresh, tool, { ...args, offset: page.next_offset });
+    expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
+    const names = (next.recipes as { name: string }[]).map(r => r.name);
+    expect(names).toContain("Grade a vent header back to its stack");
+
+    // A cached schema still exposes topic, so both clients can reach the same recipes.
+    expect(page.remaining_topics).toEqual(names);
+    expect(page.read_more).toContain("topic");
+    for (const topic of names) {
+      expect(await call(fresh, tool, { topic, target_add_ons: args.target_add_ons })).toMatchObject({
+        name: topic, kind: "recipe", example: expect.any(String),
+      });
+    }
+  } finally { await fresh.close(); }
+}, 120_000);
+
 test("concurrent first calls after a restart keep both tool families through the next restart", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");
   const access = await signInAssistant(sam);
