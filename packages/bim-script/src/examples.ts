@@ -770,9 +770,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "indirect-waste-review",
-    title: "Indirect waste outlet over a floor sink",
+    title: "Indirect waste and condensate above floor sinks",
     builds: "Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.",
-    topics: ["plumbing", "indirect waste", "air gap", "receptor", "floor sink", "discharge"],
+    topics: ["plumbing", "indirect waste", "condensate", "air gap", "receptor", "floor sink", "discharge"],
   },
   {
     name: "commercial-kitchen-dwv-grease",
@@ -828,6 +828,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Angled air and power connectors",
     builds: "Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
     topics: ["radial connector", "angled connector", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
+  },
+  {
+    name: "duct-registers",
+    title: "Duct-mounted registers",
+    builds: "Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.",
+    topics: ["direct duct attached register", "duct-mounted diffuser", "exposed ductwork", "mountRegister", "air terminal", "sidewall register"],
   },
   {
     name: "native-equipment-interface",
