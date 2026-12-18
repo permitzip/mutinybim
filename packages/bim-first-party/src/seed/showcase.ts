@@ -2300,6 +2300,9 @@ function buildShowcase(modelId: string): ModelState {
     return Math.round(el.start.z + t * (el.end.z - el.start.z));
   };
   m = runCmds(m, [
+    // P-102: cleanouts on the lavatory drains preserve the horizontal wet vent for WC-1 and WC-2.
+    { type: "place_run_accessory", accessoryId: "co-lav1", segmentId: findSeg(m, "san-lav1", (s) => s.start.z > 0 && s.end.z < 0), atMm: 225, family: "dwv.cleanout_tee" },
+    { type: "place_run_accessory", accessoryId: "co-lav2", segmentId: findSeg(m, "san-lav2", (s) => s.start.z > 0 && s.end.z < 0), atMm: 225, family: "dwv.cleanout_tee" },
     // IPC 708.1.5 stack-base cleanout (within 2 ft of base of 3" drainage stack) & IPC 708.1.4 L2 horizontal direction-change cleanout (within 3 ft of 90° bend, between WC-3 & WC-4)
     { type: "place_run_accessory", accessoryId: "co-stack-base", segmentId: sanSeg(), atMm: sanStackBaseAtMm, family: "dwv.cleanout_wye" },
     { type: "place_run_accessory", accessoryId: "co-stack-l2", segmentId: sanL2Header(), atMm: Math.round(2.8 * FT), family: "dwv.cleanout_wye" },
