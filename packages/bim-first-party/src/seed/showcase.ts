@@ -203,6 +203,7 @@ import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showc
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
+import { showcaseSchematicFitSheet, showcaseSchematicFitViews } from "./showcase-schematic-fit";
 import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showcaseVentHeaderDrains, showcaseVentHeaderFixtures, showcaseVentHeaderHeader, showcaseVentHeaderNames, showcaseVentHeaderSheet, showcaseVentHeaderSize, showcaseVentHeaderSizing, showcaseVentHeaderStackVents } from "./showcase-vent-header";
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
@@ -8143,6 +8144,10 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
   ]);
+
+  // Sheet M-213: two typical-floor HVAC schematics placed from the size they print at (a live diagram takes no drawing scale).
+  m = runCmds(m, showcaseSchematicFitViews());
+  m = runCmds(m, showcaseSchematicFitSheet(m));
 
   m = addPresentationFlythrough(m);
   return m;

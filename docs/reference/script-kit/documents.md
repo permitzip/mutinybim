@@ -42,6 +42,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setCrop`](#documentssetcrop): Sets a view's rectangular crop box (`from`/`to`) or custom closed polygonal `cropPolygon` (L-shape / P-line, or `null` to reset back to a rectangle), toggles cropView/showCropBox, or adjusts section/elevation far clip depth, level datum extensions (`levelLeftExtMm`/`levelRightExtMm`), and section mark `headExt`/`tailExt`/`splitGap`.
 - [`documents.duplicateView`](#documentsduplicateview): A copy of a view (another discipline's plan of the same level); returns the new id.
 - [`documents.place`](#documentsplace): Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.
+- [`documents.printedSize`](#documentsprintedsize): The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own).
 - [`documents.setViewportTitle`](#documentssetviewporttitle): Moves a placed viewport's title on its sheet (`offset`), changes the underline length (`ruleLength`, or `null` to reset), or chooses the title (`title`). `with_line` is the usual title (number, name, scale, and the line). `no_scale` drops the scale, `no_line` drops the line, `number_only` keeps the detail number and the line, and `none` prints no title.
 - [`documents.setViewportNorthArrow`](#documentssetviewportnortharrow): Shows, hides, or repositions a placed viewport's north arrow on its sheet (`offset`, or `null` to reset to the default corner).
 - [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter, sort, group, totals; on form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
@@ -1390,7 +1391,7 @@ export default defineScript({
 
 ## documents.place
 
-Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id.
+Puts a view (a plan, a schedule, a detail) on a sheet at a point (its centre, in paper mm from the sheet's top-left corner, y down: the same frame as sheet notes, `inspectSheetLayout` boxes and `renderSheet` regions), with optional scale, viewport title type (`with_line`, `no_scale`, `no_line`, `number_only`, or `none`), and title/north-arrow offsets; returns the viewport's id. A live diagram (schematic, one-line, riser) or schedule prints at its own size and takes no scale: a diagram given one is refused with the size it prints at. Read that size first with `documents.printedSize`.
 
 ```ts
 place(ctx: ScriptContext, sheetId: string, viewId: string, at: SheetPoint, scale?: number, title?: ViewportTitle | { offset?: { x: Measure; y: Measure }; ruleLength?: Measure; northArrowOffset?: { x: Measure; y: Measure }; title?: ViewportTitle }): string
@@ -1410,6 +1411,36 @@ export default defineScript({
     const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });
     const v = documents.planView(ctx, { level: "L1", name: "L1 Mechanical" });
     documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });
+  },
+});
+```
+
+</details>
+
+## documents.printedSize
+
+The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own). A live diagram (HVAC or hydronic schematic, one-line, riser) or a schedule isn't drawn to a scale: it prints at its own size and reports `scale: null`, so read this to fit it to a sheet (or to see that it won't, and narrow what it draws with hints such as `systemScope`). When the view is on a sheet, `placed.box` is its printed frame, the box `inspectSheetLayout` and Print Proof check (example `schematic-sheet-fit`).
+
+```ts
+printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize
+```
+
+Topics: printed size, viewport size, diagram size, schematic size, fit to sheet, fit diagram, not to scale, diagram scale, schematic scale, viewport extents, paper size of a view
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const view = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "AHU-1 schematic", systemScope: "AHU-1" });
+    const size = documents.printedSize(ctx, view.viewId);
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schematics" });
+    documents.place(ctx, sheet, view.viewId, { x: units.mm(30 + size.widthMm / 2), y: units.mm(30 + size.heightMm / 2) });
+    ctx.report("prints at", documents.printedSize(ctx, view.viewId));
   },
 });
 ```

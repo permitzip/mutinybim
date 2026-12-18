@@ -66,7 +66,10 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  DEFAULT_PLAN_SCALE,
   frameForViewport,
+  printsAtOwnSize,
+  viewportFrameSize,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
   issuedSheetDeliverableReceipt,
@@ -2170,6 +2173,24 @@ export interface SheetLayoutItemBox {
   readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number };
 }
 
+/**
+ * The size a view prints at (`documents.printedSize`), paper millimetres. A live diagram or a schedule prints at
+ * its own size (`scale: null`): it isn't drawn to a scale, so no scale makes it smaller.
+ */
+export interface PrintedSize {
+  readonly viewId: ElementId;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  /** The drawing scale it prints at (48 = 1/4" = 1'-0"); null for a live diagram or schedule (not to scale). */
+  readonly scale: number | null;
+  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. */
+  readonly placed: {
+    readonly viewportId: ElementId;
+    readonly sheetId: ElementId;
+    readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number };
+  } | null;
+}
+
 export interface SheetLayoutInspection {
   readonly sheetId: string;
   readonly sheetNumber: string;
@@ -3186,7 +3207,34 @@ export const documents = {
       };
     });
   },
-  /** Puts a view (a plan, a schedule, a detail) on a sheet; returns the viewport's id. */
+  /**
+   * The size a view prints at on paper, before or after you place it: at `scale` (default: its viewport's, else
+   * its own). A live diagram or schedule prints at its own size and ignores `scale` (`scale: null` in the answer).
+   * Read it to fit a diagram to a sheet before `documents.place`. When the view is on a sheet, `placed` is its
+   * printed frame, the box `inspectSheetLayout` and Print Proof check.
+   */
+  printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize {
+    return onWorking(ctx, "documents.printedSize", (model) => {
+      const view = viewIn(model, viewRef, "view");
+      const ownSize = printsAtOwnSize(view);
+      const vp = documentIndex(model).viewportByView.get(view.id);
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const frame = vp ? frameForViewport(model, vp, view) : null;
+      const placed =
+        vp && frame
+          ? { viewportId: vp.id, sheetId: vp.sheetId, box: { xMm: r2(frame.center.x - frame.size.x / 2), yMm: r2(frame.center.y - frame.size.y / 2), widthMm: r2(frame.size.x), heightMm: r2(frame.size.y) } }
+          : null;
+      if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
+      const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
+      const size = frame && (ownSize || s === vp?.scale) ? frame.size : viewportFrameSize(model, view, s);
+      return { viewId: view.id, widthMm: r2(size.x), heightMm: r2(size.y), scale: ownSize ? null : s, placed };
+    });
+  },
+  /**
+   * Puts a view (a plan, a schedule, a detail) on a sheet; returns the viewport's id. A live diagram or schedule
+   * prints at its own size: give it no scale (a live diagram given another scale is refused, with the size it
+   * prints at). `documents.printedSize` gives that size before you place it.
+   */
   place(
     ctx: ScriptContext,
     sheetId: string,
