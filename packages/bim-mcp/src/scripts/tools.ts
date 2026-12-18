@@ -41,6 +41,7 @@ import {
   partTypeItemsFromRun,
   queryKitNamespace,
   RECENT_UNDO_CHANGESETS,
+  REFERENCE_TOPIC_LIMIT,
   bareOfBatch,
   discardOfBatch,
   undoOfBatch,
@@ -870,6 +871,17 @@ function linkedSliceCoverage(input: ScriptInput) {
   };
 }
 
+/** A missing review store leaves waiting status unknown. The branch list and access checks stay authoritative. */
+async function waitingProposals(helpers: ScriptToolHelpers, extra: unknown, projectId: string, session: AgentSession, branches: readonly BranchRef[]) {
+  const actions = await helpers.branches?.(extra as never, projectId);
+  try {
+    return await actions?.proposals?.({ session, branches });
+  } catch {
+    console.warn("[bim-mcp] Merge proposal lookup failed. Branches have no waiting status for this read.");
+    return undefined;
+  }
+}
+
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
 async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript): Promise<ScriptInput> {
   const pin = args.selection_context;
@@ -938,9 +950,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     }
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
-    const proposals = branchesAvailable && helpers.branches && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
-      ? (await (await helpers.branches(extra as never, args.project_id)).proposals?.({ session })) ?? []
-      : [];
+    const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
+      ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
+      : undefined;
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
@@ -1627,7 +1639,7 @@ function valuesOf(v: Record<string, string | number | boolean> | undefined): Rec
 /** The script machine is missing: said before the agent writes a script, and again by any tool that would run one. */
 async function machineWords(helpers: ScriptToolHelpers, extra: unknown): Promise<string | null> {
   const ready = await helpers.runner(extra).availability();
-  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Do the work with the other MutinyBIM tools instead of writing a script.`;
+  return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Use the other MutinyBIM tools instead.`;
 }
 
 /** Plain TypeScript syntax errors with their line (type stripping parses the source; nothing runs). */
@@ -1920,7 +1932,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
     parts: "parts.part+ctx.parts.define->equipment.place",
     reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
@@ -2418,7 +2430,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         search: z.string().min(1).max(200).optional(),
           stage: z.enum(RECIPE_STAGES).optional(),
           target_add_ons: z.array(z.string()).optional(),
-        topic: z.string().min(1).max(120).optional(),
+        topic: z.string().min(1).max(REFERENCE_TOPIC_LIMIT).optional(),
         command: z.string().min(1).max(80).optional(),
         library: z.enum(["list", "read"]).optional(),
         key: z.string().max(120).optional(),

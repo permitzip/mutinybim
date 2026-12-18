@@ -2,17 +2,17 @@ import { parseBranchModelId } from "@permitzip/bim-kernel";
 
 type CliGrant =
   | { readonly kind: "read"; readonly target?: string }
-  | { readonly kind: "branch" | "member"; readonly target: string };
+  | { readonly kind: "branch" | "member" | "files" | "links"; readonly target: string };
 
 /** Member consent names one Main. A branch grant cannot target Main. */
 export function cliGrant(scope: string): CliGrant | null {
   if (scope === "cli:read") return { kind: "read" };
-  const match = /^cli:(read|branch|member):([a-z0-9-]{1,100}(?:~[A-Za-z0-9_-]{1,64})?)$/.exec(scope);
+  const match = /^cli:(read|branch|member|files|links):([a-z0-9-]{1,100}(?:~[A-Za-z0-9_-]{1,64})?)$/.exec(scope);
   const target = match?.[2];
   if (!target || target === "list") return null;
   const kind = match?.[1];
   if (kind === "branch") return parseBranchModelId(target) ? { kind, target } : null;
-  if (kind === "member") return target.includes("~") ? null : { kind, target };
+  if (kind === "member" || kind === "files" || kind === "links") return target.includes("~") ? null : { kind, target };
   return { kind: "read", target };
 }
 
