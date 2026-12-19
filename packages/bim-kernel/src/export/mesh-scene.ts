@@ -7,6 +7,7 @@ import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/cla
 import { kindRowOf } from "../kinds/rows";
 import { loadPointPosition } from "../load-points/model";
 import { materialIn, parseHexColor, resolveElementSurfaceMaterial } from "../materials/registry";
+import type { MaterialDef } from "../materials/contract";
 import { partGeometryReady, partMesh } from "../part-model/engine";
 import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
@@ -69,6 +70,18 @@ export interface ExportMaterial {
   readonly roughnessFactor: number;
   readonly doubleSided: boolean;
   readonly alphaMode: "OPAQUE" | "BLEND";
+  /**
+   * Linear RGB self-illumination per glTF 2.0 `emissiveFactor`, each in [0, 1],
+   * from the material's `emissive` hex. An `emissiveIntensity` below 1 is folded
+   * in here. Absent for a material that gives off no light.
+   */
+  readonly emissiveFactor?: readonly [number, number, number];
+  /**
+   * The material's `emissiveIntensity` when it is above 1: the multiplier on
+   * `emissiveFactor` that glTF's `KHR_materials_emissive_strength` carries.
+   * Absent at 1 or below.
+   */
+  readonly emissiveStrength?: number;
 }
 
 export interface ExportMeshNode {
@@ -136,6 +149,26 @@ function hexToLinearRgb(hex: string): [number, number, number] {
 function clamp01(value: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(0, Math.min(1, value));
+}
+
+type ExportEmission = Pick<ExportMaterial, "emissiveFactor" | "emissiveStrength">;
+
+/**
+ * A material's light as glTF carries it, matching the 3D viewer
+ * (`emissive` colour times `emissiveIntensity`, default 1): the colour in
+ * linear RGB as `emissiveFactor`, an intensity below 1 folded into that
+ * factor, and one above 1 kept as `emissiveStrength`. Nothing when the
+ * material has no valid `emissive`, or no light (black, or intensity 0).
+ */
+function emissionOf(mat: Pick<MaterialDef, "emissive" | "emissiveIntensity">): ExportEmission {
+  if (mat.emissive === undefined || parseHexColor(mat.emissive) === null) return {};
+  const raw = mat.emissiveIntensity ?? 1;
+  const intensity = Number.isFinite(raw) && raw > 0 ? raw : 0;
+  const scale = Math.min(intensity, 1);
+  const [r, g, b] = hexToLinearRgb(mat.emissive);
+  const factor: [number, number, number] = [r * scale, g * scale, b * scale];
+  if (Math.max(...factor) <= 0) return {};
+  return { emissiveFactor: factor, ...(intensity > 1 ? { emissiveStrength: intensity } : {}) };
 }
 
 function levelElevation(model: ModelState, levelId: string | undefined): number {
@@ -685,6 +718,7 @@ function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<Expor
       roughnessFactor: clamp01(mat.roughness ?? 0.8, 0.8),
       doubleSided: false,
       alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
+      ...emissionOf(mat),
     };
   }
 
@@ -706,6 +740,7 @@ function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<Expor
           roughnessFactor: clamp01(resolved.roughness ?? 0.8, 0.8),
           doubleSided: false,
           alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
+          ...emissionOf(resolved),
         };
       }
     }
@@ -726,6 +761,7 @@ function resolveMaterialForExport(model: ModelState, el: BimElement): Omit<Expor
               roughnessFactor: clamp01(resolved.roughness ?? 0.8, 0.8),
               doubleSided: false,
               alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
+              ...emissionOf(resolved),
             };
           }
         }
@@ -1054,6 +1090,8 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
       roughnessFactor: mat.roughnessFactor,
       doubleSided: mat.doubleSided,
       alphaMode: mat.alphaMode,
+      ...(mat.emissiveFactor ? { emissiveFactor: mat.emissiveFactor } : {}),
+      ...(mat.emissiveStrength !== undefined ? { emissiveStrength: mat.emissiveStrength } : {}),
     });
     return idx;
   };

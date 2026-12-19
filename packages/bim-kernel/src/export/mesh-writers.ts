@@ -3,7 +3,8 @@ import { GLB_COORDINATES, OBJ_COORDINATES, STL_COORDINATES } from "./mesh-coordi
 
 /**
  * Pure, zero-dependency, deterministic 3D mesh writers:
- * - glTF 2.0 Binary (`.glb`): metres, right-handed Y-up, named nodes, smooth/flat normals, PBR metallic-roughness materials.
+ * - glTF 2.0 Binary (`.glb`): metres, right-handed Y-up, named nodes, smooth/flat normals, PBR metallic-roughness materials
+ *   with emission (`emissiveFactor`, plus `KHR_materials_emissive_strength` above an intensity of 1).
  * - Wavefront OBJ (`.obj`): named object groups (`o`), vertex normals (`vn`), configurable unit & up-axis.
  * - Binary STL (`.stl`): outward unit facet normals, configurable unit (default millimetres, Z-up).
  */
@@ -27,6 +28,8 @@ const GLB_MAGIC = 0x46546c67; // "glTF"
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a; // "JSON"
 const CHUNK_BIN = 0x004e4942; // "BIN\0"
+/** glTF extension for emission brighter than `emissiveFactor`'s [0, 1] range (an `emissiveIntensity` above 1). */
+const KHR_EMISSIVE_STRENGTH = "KHR_materials_emissive_strength";
 
 function pad4(n: number): number {
   return (n + 3) & ~3;
@@ -214,22 +217,30 @@ export function writeGlb(scene: ExportMeshScene): Uint8Array {
     });
   }
 
-  const materials = scene.materials.map((m) => ({
-    name: cleanName(m.name),
-    pbrMetallicRoughness: {
-      baseColorFactor: [...m.baseColorFactor],
-      metallicFactor: m.metallicFactor,
-      roughnessFactor: m.roughnessFactor,
-    },
-    doubleSided: m.doubleSided,
-    ...(m.alphaMode === "BLEND" ? { alphaMode: "BLEND" } : {}),
-  }));
+  let emissiveStrengthUsed = false;
+  const materials = scene.materials.map((m) => {
+    const strength = m.emissiveFactor && m.emissiveStrength !== undefined && Number.isFinite(m.emissiveStrength) && m.emissiveStrength > 1 ? m.emissiveStrength : undefined;
+    if (strength !== undefined) emissiveStrengthUsed = true;
+    return {
+      name: cleanName(m.name),
+      pbrMetallicRoughness: {
+        baseColorFactor: [...m.baseColorFactor],
+        metallicFactor: m.metallicFactor,
+        roughnessFactor: m.roughnessFactor,
+      },
+      ...(m.emissiveFactor ? { emissiveFactor: [...m.emissiveFactor] } : {}),
+      ...(strength !== undefined ? { extensions: { [KHR_EMISSIVE_STRENGTH]: { emissiveStrength: strength } } } : {}),
+      doubleSided: m.doubleSided,
+      ...(m.alphaMode === "BLEND" ? { alphaMode: "BLEND" } : {}),
+    };
+  });
 
   const gltf: Record<string, unknown> = {
     asset: {
       version: "2.0",
       generator: "MutinyBIM",
     },
+    ...(emissiveStrengthUsed ? { extensionsUsed: [KHR_EMISSIVE_STRENGTH] } : {}),
     scene: 0,
     scenes: [
       {
