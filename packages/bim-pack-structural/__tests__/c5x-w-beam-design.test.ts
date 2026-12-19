@@ -1,0 +1,280 @@
+/** @jest-environment node */
+import { executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { PackSet, runPackCalc, withPackSet } from "@permitzip/bim-pack";
+import { convert, to } from "@permitzip/bim-units";
+import {
+  recordSteelPropertyVerification,
+  runWBeamDesign,
+  SET_W_BEAM_SECTION_COMMAND,
+  steelCatalogueToLookupTable,
+  STEEL_PROPERTY_BY_KEY,
+  STRUCTURAL_PACK,
+  W_BEAM_DESIGN_CALC,
+  W_BEAM_SIZING_SECTION_KEY,
+  W_BEAM_SIZING_STATE_KEY,
+  structuralLoadPath,
+  wBeamDesignInputSchema,
+  type SteelCatalogueFile,
+  type SteelPropertyKey,
+  type WBeamDesignInput,
+} from "../src";
+import { twoBayFrame } from "./two-bay-frame";
+
+const SET = PackSet.create([STRUCTURAL_PACK]);
+const SOURCE = { publication: "Synthetic W-beam design fixtures", release: "test-only", consistentWith: "invented properties for independent equation checks" };
+const RESTRAINTS = {
+  support_rotation: "restrained",
+  segment_ends: "both_ends_lateral_or_twist_braced",
+  load_height: "shear_center",
+  bending_axis: "major",
+  support_condition: "simple_span",
+  composite_action: "none",
+  other_actions: "none",
+  section_condition: "intact",
+  web_transverse_stiffeners: "none",
+} as const;
+const BASE_PROPERTIES = {
+  W: 26,
+  Ix: 301,
+  bf_2tf: 7,
+  h_tw: 44,
+  Zx: 40,
+  Sx: 38,
+  ry: 2,
+  d: 16,
+  tw: 0.25,
+  rts: 2.5,
+  J: 1,
+  ho: 15,
+} as const;
+type Props = Readonly<Partial<Record<SteelPropertyKey, number>>>;
+
+const printed = (value: number) => Number(value.toPrecision(3)).toString();
+function metricSource(key: SteelPropertyKey, value: number): string {
+  const property = STEEL_PROPERTY_BY_KEY.get(key);
+  if (!property) throw new Error("Unknown steel property " + key);
+  if (property.metric) return printed(convert(value, property.unit as never, property.metric.unit as never) / property.metric.scale);
+  return printed(convert(value, "plf", "N/m") / 9.80665);
+}
+
+function makeCatalogue(rows: readonly { designation: string; properties: Props; unverified?: readonly SteelPropertyKey[] }[]) {
+  let file: SteelCatalogueFile = {
+    format: "mutinybim.steel-shapes",
+    version: 3,
+    source: SOURCE,
+    shapes: rows.map(({ designation, properties }) => ({
+      type: "W",
+      manual: designation,
+      edi: designation,
+      metricManual: designation + "-METRIC",
+      metricEdi: designation + "-METRIC",
+      specialNote: "F",
+      values: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, String(value)])),
+      metricValues: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, metricSource(key as SteelPropertyKey, value)])),
+      propertyVerification: {},
+      legacyPropertyVerification: {},
+    })),
+  };
+  for (const row of rows) {
+    for (const key of Object.keys(row.properties) as SteelPropertyKey[]) {
+      if (row.unverified?.includes(key)) continue;
+      file = recordSteelPropertyVerification(file, row.designation, key, {
+        method: "independent_calculation",
+        reference: "Synthetic regression fixture",
+        location: row.designation + " " + key,
+        checkedBy: "Test fixture only; not a licensed reviewer",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        note: "Fabricated data for software verification only; not AISC data or engineering evidence.",
+      });
+    }
+  }
+  return steelCatalogueToLookupTable(file, { id: "struct.steel_sections.w-beam-design-test" });
+}
+
+const TABLE_301 = makeCatalogue([{ designation: "W-SYNTH-301", properties: BASE_PROPERTIES }]);
+function input(overrides: Record<string, unknown> = {}): WBeamDesignInput {
+  return wBeamDesignInputSchema.parse({
+    beam_id: "B2",
+    catalogue: TABLE_301,
+    candidate_designations: ["W-SYNTH-301"],
+    design_basis: "LRFD",
+    fy_ksi: 50,
+    e_ksi: 29000,
+    unbraced_length_ft: 6,
+    mu_excluding_self_weight_kip_ft: 80,
+    vu_excluding_self_weight_kip: 20,
+    strength_self_weight_factor: 1.2,
+    restraints: RESTRAINTS,
+    service_loads_complete: true,
+    // Candidate self-weight is supplied by the section row and added once.
+    service_dead: { uniform_plf: 0, point_loads: [] },
+    service_live: { uniform_plf: 500, point_loads: [] },
+    service_equipment: { uniform_plf: 0, point_loads: [{ p_lbf: 2000, a_ft: 10, label: "synthetic RTU" }] },
+    live_limit_denominator: 360,
+    total_limit_denominator: 240,
+    ...overrides,
+  }) as WBeamDesignInput;
+}
+
+function unassignedModel(): ModelState {
+  const model = twoBayFrame();
+  const beam = model.elements.B2;
+  if (beam?.kind !== "beam") throw new Error("Expected synthetic B2 beam");
+  const { typeId: _typeId, ...untyped } = beam;
+  return { ...model, elements: { ...model.elements, B2: { ...untyped, sectionName: "" } } };
+}
+
+describe("struct.w_beam_design and explicit section application", () => {
+  it("registers a model-linked design calculation", () => {
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.0.0" });
+    expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
+  });
+
+  it("matches independent B2 live and total deflection values and the asymmetric peak station", () => {
+    const model = twoBayFrame();
+    const modeledB2 = withPackSet(SET, () => structuralLoadPath(model)).beams.find((beam) => beam.id === "B2");
+    expect(modeledB2).toBeDefined();
+    if (!modeledB2) throw new Error("Missing modeled B2");
+    expect(to(modeledB2.uniformDead, "plf")).toBeCloseTo(26, 8);
+    expect(to(modeledB2.uniformLive, "plf")).toBeCloseTo(500, 8);
+    expect(modeledB2.pointLoads).toHaveLength(1);
+    const equipment = modeledB2.pointLoads[0];
+    if (!equipment) throw new Error("Missing synthetic RTU load");
+    expect(to(equipment.load, "lbf")).toBeCloseTo(2000, 8);
+    expect(to(equipment.at, "ft")).toBeCloseTo(10, 8);
+    const result = runWBeamDesign(input(), model);
+    const detail = result.detail as { status: string; span_ft: number; candidates: readonly { live_deflection_in: number; live_peak_ft: number; live_ratio: number; total_deflection_in: number; total_peak_ft: number; total_ratio: number; live_pass: boolean; total_pass: boolean }[] };
+    expect(detail.span_ft).toBeCloseTo(30, 10);
+    expect(detail.candidates).toHaveLength(1);
+    const b2 = detail.candidates[0];
+    if (!b2) throw new Error("Missing B2 candidate result");
+    // Independent elastic simple-beam equations: 500 plf live uniform load;
+    // the total case adds 2 kip at 10 ft and candidate self-weight of 26 plf.
+    // The total peak station is the interior shear root for the asymmetric case.
+    expect(b2.live_deflection_in).toBeCloseTo(1.0439340131, 8);
+    expect(b2.live_peak_ft).toBeCloseTo(15, 8);
+    expect(b2.live_ratio).toBeCloseTo(360 / 1.0439340131, 5);
+    expect(b2.live_ratio).toBeCloseTo(345, 0);
+    expect(b2.total_deflection_in).toBeCloseTo(1.2882068803, 8);
+    expect(b2.total_peak_ft).toBeCloseTo(14.799405, 5);
+    expect(b2.total_ratio).toBeCloseTo(360 / 1.2882068803, 5);
+    expect(b2.total_ratio).toBeCloseTo(279, 0);
+    expect(b2.live_pass).toBe(false);
+    expect(b2.total_pass).toBe(true);
+    expect(detail.status).toBe("no_solution");
+  });
+
+  it("selects the lightest candidate passing strength and explicit service limits", () => {
+    const table = makeCatalogue([
+      { designation: "W-SYNTH-LIGHT", properties: { ...BASE_PROPERTIES, W: 26, Ix: 250 } },
+      { designation: "W-SYNTH-STIFF", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
+      { designation: "W-SYNTH-HEAVY", properties: { ...BASE_PROPERTIES, W: 40, Ix: 500 } },
+    ]);
+    const request = input({ catalogue: table, candidate_designations: ["W-SYNTH-LIGHT", "W-SYNTH-STIFF", "W-SYNTH-HEAVY"], live_limit_denominator: 300 });
+    const result = runPackCalc(SET, { calc: "struct.w_beam_design", inputs: request, model: twoBayFrame() });
+    if (!result.ok) throw new Error(result.reason);
+    const detail = result.run.detail as { status: string; selected_designation: string | null; candidates: readonly { designation: string; status: string }[] };
+    expect(detail.status).toBe("selected");
+    expect(detail.selected_designation).toBe("W-SYNTH-STIFF");
+    expect(detail.candidates.map((candidate) => [candidate.designation, candidate.status])).toEqual([
+      ["W-SYNTH-LIGHT", "fail"], ["W-SYNTH-STIFF", "pass"], ["W-SYNTH-HEAVY", "pass"],
+    ]);
+  });
+
+  it("routes explicit ASD required strengths through the ASD resistance factors", () => {
+    const lrfd = input() as Extract<WBeamDesignInput, { design_basis: "LRFD" }>;
+    const { mu_excluding_self_weight_kip_ft: _mu, vu_excluding_self_weight_kip: _vu, ...common } = lrfd;
+    const asd = wBeamDesignInputSchema.parse({
+      ...common,
+      design_basis: "ASD",
+      ma_excluding_self_weight_kip_ft: 80,
+      va_excluding_self_weight_kip: 20,
+      strength_self_weight_factor: 1,
+      live_limit_denominator: 300,
+    }) as WBeamDesignInput;
+    const detail = runWBeamDesign(asd, twoBayFrame()).detail as { status: string; candidates: readonly { flexural_utilization: number | null; shear_utilization: number | null }[] };
+    expect(detail.status).toBe("selected");
+    expect(detail.candidates[0]?.flexural_utilization).toBeCloseTo(82.925 / ((50 * 40 / 12) / 1.67), 8);
+    expect(detail.candidates[0]?.shear_utilization).toBeCloseTo(20.39 / (120 / 1.5), 8);
+  });
+
+  it("refuses unknown loading, out-of-span loads and unverified properties", () => {
+    const unknown = runWBeamDesign(input({ service_loads_complete: false }), twoBayFrame());
+    expect((unknown.detail as { status: string }).status).toBe("incomplete");
+    expect(unknown.issues.some((issue) => issue.message.includes("incomplete or unknown"))).toBe(true);
+
+    const outside = runWBeamDesign(input({ service_equipment: { uniform_plf: 0, point_loads: [{ p_lbf: 2000, a_ft: 31 }] } }), twoBayFrame());
+    expect((outside.detail as { candidates: readonly { status: string }[] }).candidates[0]?.status).toBe("incomplete");
+
+    const unverifiedTable = makeCatalogue([{ designation: "W-SYNTH-301", properties: BASE_PROPERTIES, unverified: ["Ix"] }]);
+    const refused = runWBeamDesign(input({ catalogue: unverifiedTable }), twoBayFrame());
+    const candidate = (refused.detail as { candidates: readonly { status: string; diagnostics: readonly string[] }[] }).candidates[0];
+    expect(candidate).toMatchObject({ status: "incomplete", diagnostics: expect.arrayContaining([expect.stringContaining("Ix")]) });
+    expect((refused.detail as { selected_designation: string | null }).selected_designation).toBeNull();
+  });
+
+  it("does not select a passing section while another supplied candidate is unevaluable", () => {
+    const table = makeCatalogue([
+      { designation: "W-SYNTH-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
+      { designation: "W-SYNTH-UNKNOWN", properties: { W: 20 }, unverified: ["W"] },
+    ]);
+    const result = runWBeamDesign(input({ catalogue: table, candidate_designations: ["W-SYNTH-PASS", "W-SYNTH-UNKNOWN"], live_limit_denominator: 300 }), twoBayFrame());
+    expect((result.detail as { status: string; selected_designation: string | null }).status).toBe("incomplete");
+    expect((result.detail as { selected_designation: string | null }).selected_designation).toBeNull();
+    expect((result.detail as { candidates: readonly { status: string }[] }).candidates.map((candidate) => candidate.status)).toEqual(["pass", "incomplete"]);
+  });
+
+  it("rechecks an automatic sizing selection before application and rejects forged or stale proposals", () => {
+    const model = unassignedModel();
+    const design = input({ live_limit_denominator: 300 });
+    const proposal = runWBeamDesign(design, model).detail as { status: string; selected_designation: string | null };
+    expect(proposal).toMatchObject({ status: "selected", selected_designation: "W-SYNTH-301" });
+    const command = {
+      type: SET_W_BEAM_SECTION_COMMAND,
+      beam_id: "B2",
+      designation: "W-SYNTH-301",
+      mode: "initial",
+      run_key: "preview-run-key",
+      catalogue_publication: SOURCE.publication,
+      catalogue_release: SOURCE.release,
+      reason: "Lightest evaluated synthetic candidate passes the explicit checks.",
+      design_input: design,
+    };
+    const applied = withPackSet(SET, () => executeCommand(model, command));
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) throw new Error(applied.error.message);
+    const assigned = applied.model.elements.B2;
+    if (assigned?.kind !== "beam") throw new Error("The W-beam command removed B2");
+    expect(assigned.values).toMatchObject({
+      "struct.section": "W-SYNTH-301",
+      [W_BEAM_SIZING_STATE_KEY]: "calculation_selected",
+      [W_BEAM_SIZING_SECTION_KEY]: "W-SYNTH-301",
+    });
+
+    const forged = withPackSet(SET, () => executeCommand(model, { ...command, designation: "W-NOT-SELECTED" }));
+    expect(forged.ok).toBe(false);
+    const forgedSource = withPackSet(SET, () => executeCommand(model, { ...command, catalogue_publication: "ANSI/AISC 360-22", catalogue_release: "2022" }));
+    expect(forgedSource.ok).toBe(false);
+    const stale = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W-STALE" }));
+    expect(stale.ok).toBe(false);
+
+    const reoptimized = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W-SYNTH-301" }));
+    expect(reoptimized.ok).toBe(true);
+    if (!reoptimized.ok) throw new Error(reoptimized.error.message);
+    const { design_input: _designInput, ...manualBase } = command;
+    const manual = withPackSet(SET, () => executeCommand(reoptimized.model, {
+      ...manualBase,
+      mode: "manual_override",
+      designation: "W-ENGINEER-SELECTED",
+      expected_current_section: "W-SYNTH-301",
+    }));
+    expect(manual.ok).toBe(true);
+    if (!manual.ok) throw new Error(manual.error.message);
+    const manuallyAssigned = manual.model.elements.B2;
+    if (manuallyAssigned?.kind !== "beam") throw new Error("The manual override removed B2");
+    expect(manuallyAssigned.values).toMatchObject({
+      "struct.section": "W-ENGINEER-SELECTED",
+      [W_BEAM_SIZING_STATE_KEY]: "engineer_selected",
+    });
+  });
+});

@@ -1,0 +1,303 @@
+/** @jest-environment node */
+import { PackSet, runPackCalc } from "@permitzip/bim-pack";
+import { convert } from "@permitzip/bim-units";
+import {
+  STEEL_PROPERTY_BY_KEY,
+  STEEL_PROPERTY_DEFS,
+  STRUCTURAL_PACK,
+  W_BEAM_STRENGTH_CALC,
+  recordSteelPropertyVerification,
+  steelCatalogueToLookupTable,
+  type SteelCatalogueFile,
+  type SteelFamily,
+  type SteelPropertyKey,
+} from "../src";
+
+const SOURCE = { publication: "Synthetic beam-strength fixtures", release: "test-only", consistentWith: "independent arithmetic examples; invented section properties" };
+const SET = PackSet.create([STRUCTURAL_PACK]);
+
+type Properties = Partial<Record<SteelPropertyKey, number>>;
+
+function printed(value: number): string {
+  return Number(value.toPrecision(3)).toString();
+}
+
+function metricSourceValue(key: SteelPropertyKey, value: number): string {
+  const property = STEEL_PROPERTY_BY_KEY.get(key);
+  if (!property) throw new Error(`Test requested unknown property ${key}`);
+  if (property.metric) {
+    const converted = convert(value, property.unit as never, property.metric.unit as never);
+    return printed(converted / property.metric.scale);
+  }
+  return printed(convert(value, "plf", "N/m") / 9.80665);
+}
+
+function table(properties: Properties, options: { family?: SteelFamily; verified?: readonly SteelPropertyKey[] } = {}) {
+  const family = options.family ?? "W";
+  const designation = family === "W" ? "W-SYNTH" : "M-SYNTH";
+  const values = Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, String(value)]));
+  // Paired values are numerically consistent at printed precision; these
+  // fabricated fixtures are deliberately not AISC data.
+  const metricValues = Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, metricSourceValue(key as SteelPropertyKey, value)]));
+  let file: SteelCatalogueFile = {
+    format: "mutinybim.steel-shapes",
+    version: 3,
+    source: SOURCE,
+    shapes: [{
+      type: family,
+      manual: designation,
+      edi: designation,
+      metricManual: `${designation}-METRIC`,
+      metricEdi: `${designation}-METRIC`,
+      specialNote: "F",
+      values,
+      metricValues,
+      propertyVerification: {},
+      legacyPropertyVerification: {},
+    }],
+  };
+  for (const key of options.verified ?? Object.keys(values) as SteelPropertyKey[]) {
+    if (!STEEL_PROPERTY_BY_KEY.has(key)) throw new Error(`Test requested unknown property ${key}`);
+    file = recordSteelPropertyVerification(file, designation, key, {
+      method: "independent_calculation",
+      reference: "Hand-entered synthetic test fixture",
+      location: `${designation} ${key}`,
+      checkedBy: "Test fixture only; not an engineering reviewer",
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      note: "Invented values used only to exercise the API and equations.",
+    });
+  }
+  return steelCatalogueToLookupTable(file);
+}
+
+const SHORT_W = {
+  bf_2tf: 7,
+  h_tw: 44,
+  Zx: 100,
+  Sx: 90,
+  ry: 2.5,
+  d: 24,
+  tw: 0.5,
+};
+const LONG_W = { ...SHORT_W, rts: 3, J: 2, ho: 23 };
+const RESTRAINTS = {
+  support_rotation: "restrained",
+  segment_ends: "both_ends_lateral_or_twist_braced",
+  load_height: "shear_center",
+  bending_axis: "major",
+  support_condition: "simple_span",
+  composite_action: "none",
+  other_actions: "none",
+  section_condition: "intact",
+  web_transverse_stiffeners: "none",
+} as const;
+
+function lrfd(properties: Properties, overrides: Record<string, unknown> = {}) {
+  return {
+    designation: "W-SYNTH",
+    catalogue: table(properties),
+    design_basis: "LRFD",
+    fy_ksi: 50,
+    e_ksi: 29000,
+    member_length_ft: 30,
+    unbraced_length_ft: 8,
+    mu_kip_ft: 300,
+    vu_kip: 160,
+    restraints: RESTRAINTS,
+    ...overrides,
+  };
+}
+
+function run(inputs: unknown) {
+  const result = runPackCalc(SET, { calc: "struct.w_beam_strength", inputs });
+  if (!result.ok) throw new Error(result.reason);
+  return result.run;
+}
+
+const detailOf = (output: ReturnType<typeof run>) => output.detail as {
+  status: string;
+  diagnostics: string[];
+  flexure: null | { available_kip_ft: number; utilization: number; governing_limit_state: string; checks: { limit_state: string; nominal_kip_ft: number }[] };
+  shear: null | { available_kip: number; utilization: number; nominal_kip: number; cv1: number; clause: string };
+};
+
+describe("struct.w_beam_strength on the calc point", () => {
+  it("registers an add-on calculation and independently checks compact W flexure and rolled-web shear", () => {
+    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.0.0" });
+    expect(W_BEAM_STRENGTH_CALC.info.inputSchema).toHaveProperty("oneOf");
+
+    // Independent checks: F2-1 gives Mp = 50·100 = 5,000 kip-in = 416.6667 kip-ft,
+    // φbMn = 375 kip-ft. G2-1/G2-2: Aw = 24·0.5 = 12 in², Vn = 0.6·50·12 = 360 kip;
+    // rolled-web h/tw = 44 ≤ 2.24√(29,000/50), so φv = 1.0 and Cv1 = 1.
+    const output = run(lrfd(SHORT_W));
+    const detail = detailOf(output);
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(375, 10);
+    expect(detail.flexure?.utilization).toBeCloseTo(0.8, 10);
+    expect(detail.flexure?.governing_limit_state).toBe("flexural yielding");
+    expect(detail.shear?.nominal_kip).toBeCloseTo(360, 10);
+    expect(detail.shear?.available_kip).toBeCloseTo(360, 10);
+    expect(detail.shear?.utilization).toBeCloseTo(160 / 360, 10);
+    expect(output.issues.some((issue) => issue.message.includes("does not perform structural analysis"))).toBe(true);
+    expect(output.values.find((value) => value.key === "governing_limit_state")?.value).toBe("flexural yielding");
+  });
+
+  it("ships a runnable synthetic calc example instead of an empty catalogue placeholder", () => {
+    const output = run(W_BEAM_STRENGTH_CALC.info.example);
+    if (detailOf(output).status !== "complete") throw new Error(JSON.stringify(detailOf(output)));
+    expect(detailOf(output)).toMatchObject({ status: "complete" });
+    expect(output.values.find((value) => value.key === "flexural_available")?.value).toBe(375);
+  });
+
+  it("applies F2 lateral-torsional buckling with explicit Cb and matches the independent F2-2 calculation", () => {
+    const output = run(lrfd(LONG_W, { unbraced_length_ft: 12, c_b: 1 }));
+    const detail = detailOf(output);
+    // Independently calculated: Lp = 105.9660 in, Lr = 315.9762 in, then F2-2
+    // at Lb=144 in gives Mn=388.746258 kip-ft and φbMn=349.871632 kip-ft.
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "lateral-torsional buckling")?.nominal_kip_ft).toBeCloseTo(388.746258, 5);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(349.871632, 5);
+    expect(detail.flexure?.governing_limit_state).toBe("lateral-torsional buckling");
+  });
+
+  it("applies F2 elastic lateral-torsional buckling above Lr", () => {
+    const output = run(lrfd(LONG_W, { member_length_ft: 60, unbraced_length_ft: 40, c_b: 1 }));
+    const detail = detailOf(output);
+    // F2-4 independently gives Fcr=19.135415 ksi; F2-3 gives Mn=143.515610 kip-ft.
+    expect(detail.flexure?.governing_limit_state).toBe("lateral-torsional buckling");
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(129.164049, 5);
+  });
+
+  it("applies F3 compression-flange local buckling to a noncompact flange", () => {
+    const properties = { ...LONG_W, bf_2tf: 12, bf: 12, tf: 0.5 };
+    const output = run(lrfd(properties, { unbraced_length_ft: 12, c_b: 1 }));
+    const detail = detailOf(output);
+    // F3-1 independently: λp=9.151612, λr=24.083189, λ=12; Mn=387.257416 kip-ft.
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "compression-flange local buckling")?.nominal_kip_ft).toBeCloseTo(387.257416, 5);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(348.531674, 5);
+    expect(detail.flexure?.governing_limit_state).toBe("compression-flange local buckling");
+  });
+
+  it("applies the F3 slender-flange equation with the prescribed kc bounds", () => {
+    const properties = { ...SHORT_W, bf_2tf: 30 };
+    const output = run(lrfd(properties));
+    const detail = detailOf(output);
+    // F3-2 independently: kc = 4/√44 = 0.60302269, Mn = 0.9·29,000·kc·90/30².
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "compression-flange local buckling")?.nominal_kip_ft).toBeCloseTo(131.157435, 5);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(118.041691, 5);
+  });
+
+  it("applies F4 web plastification, flange local buckling and G2.1(b) shear for a noncompact web", () => {
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    const output = run(lrfd(properties, { unbraced_length_ft: 10, c_b: 1, vu_kip: 70 }));
+    const detail = detailOf(output);
+    // Independent F4 hand calculation: hc=23 in, Iyc/Iy=0.72, Rpc=1.088644,
+    // Lp=85.689 in, Lr=339.619 in; F4-13 controls at Mn=380.439487 kip-ft.
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.governing_limit_state).toBe("compression-flange local buckling");
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(342.395539, 5);
+    expect(detail.flexure?.utilization).toBeCloseTo(300 / 342.3955387, 8);
+    // Independent G2-3/G2-4/G2-5: Cv1=0.6121774; Vn=101.376582 kip; φvVn=91.238923 kip.
+    expect(detail.shear?.clause).toBe("G2.1(b)");
+    expect(detail.shear?.cv1).toBeCloseTo(0.612177425, 7);
+    expect(detail.shear?.nominal_kip).toBeCloseTo(101.376582, 5);
+    expect(detail.shear?.available_kip).toBeCloseTo(91.238923, 5);
+    expect(detail.shear?.utilization).toBeCloseTo(70 / 91.23892346, 8);
+  });
+
+  it("applies F4 elastic LTB above Lr", () => {
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    const output = run(lrfd(properties, { member_length_ft: 60, unbraced_length_ft: 40, c_b: 1 }));
+    const detail = detailOf(output);
+    // F4-5 independently gives Fcr=21.055147 ksi; F4-3 gives Mn=157.913600 kip-ft.
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "lateral-torsional buckling")?.nominal_kip_ft).toBeCloseTo(157.913600, 5);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(142.122240, 5);
+    expect(detail.flexure?.governing_limit_state).toBe("lateral-torsional buckling");
+  });
+
+  it("uses the F4 Iyc/Iy ≤ 0.23 branch without requiring J or ho", () => {
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 500 };
+    const output = run(lrfd(properties, { unbraced_length_ft: 10, c_b: 1 }));
+    const detail = detailOf(output);
+    // Iyc = 72 in⁴, Iyc/Iy=0.144, so F4-10 sets Rpc=1 and F4-5 uses J=0.
+    // The verified table deliberately has neither J nor ho; F4-13 gives Mn=320.722954 kip-ft.
+    expect(detail.status).toBe("complete");
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "lateral-torsional buckling")?.nominal_kip_ft).toBeCloseTo(356.358837, 5);
+    expect(detail.flexure?.checks.find((check) => check.limit_state === "compression-flange local buckling")?.nominal_kip_ft).toBeCloseTo(353.539196, 5);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo(318.185276, 5);
+    expect(detail.flexure?.governing_limit_state).toBe("compression-flange local buckling");
+  });
+
+  it("uses ASD resistance factors only when ASD demands are explicitly selected", () => {
+    const { mu_kip_ft: _mu, vu_kip: _vu, ...shared } = lrfd(SHORT_W);
+    const output = run({
+      ...shared,
+      design_basis: "ASD",
+      ma_kip_ft: 200,
+      va_kip: 100,
+    });
+    const detail = detailOf(output);
+    expect(detail.flexure?.available_kip_ft).toBeCloseTo((5000 / 12) / 1.67, 10);
+    expect(detail.shear?.available_kip).toBeCloseTo(360 / 1.5, 10);
+  });
+
+  it("returns incomplete instead of passing when required property evidence or an applicable Cb is missing", () => {
+    const unverified = table(SHORT_W, { verified: Object.keys(SHORT_W).filter((key) => key !== "Sx") as SteelPropertyKey[] });
+    const noSx = run(lrfd(SHORT_W, { catalogue: unverified }));
+    expect(detailOf(noSx).status).toBe("incomplete");
+    expect(detailOf(noSx).diagnostics.join(" ")).toContain("Sx");
+
+    const noCb = run(lrfd(LONG_W, { unbraced_length_ft: 12 }));
+    expect(detailOf(noCb).status).toBe("incomplete");
+    expect(detailOf(noCb).diagnostics.join(" ")).toContain("C_b is required");
+
+    const lowCb = run(lrfd(LONG_W, { unbraced_length_ft: 12, c_b: 0.8 }));
+    expect(detailOf(lowCb).status).toBe("incomplete");
+    expect(detailOf(lowCb).diagnostics.join(" ")).toContain("F1-1 gives C_b ≥ 1.0");
+  });
+
+  it("requires the steel modulus specified by AISC 360-22", () => {
+    const output = run(lrfd(SHORT_W, { e_ksi: 28000 }));
+    expect(detailOf(output).status).toBe("incomplete");
+    expect(detailOf(output).diagnostics.join(" ")).toContain("Table B4.1a specifies steel E = 29,000 ksi");
+  });
+
+  it("refuses finite inputs whose derived strength is not representable", () => {
+    // Both source pairs remain representable and verified; the extreme but
+    // finite Fy drives the F2 limiting-length expression outside number range.
+    const overflow = run(lrfd({ ...LONG_W, h_tw: 1e-300 }, { fy_ksi: Number.MAX_VALUE, unbraced_length_ft: 12, c_b: 1 }));
+    expect(detailOf(overflow).status).toBe("incomplete");
+    expect(overflow.values).toEqual([]);
+    expect(detailOf(overflow).diagnostics.join(" ")).toContain("finite");
+
+    const invalidWeb = run(lrfd({ ...SHORT_W, tw: -0.5 }));
+    expect(detailOf(invalidWeb).status).toBe("incomplete");
+    expect(invalidWeb.values).toEqual([]);
+    expect(detailOf(invalidWeb).diagnostics.join(" ")).toContain("web thickness");
+  });
+
+  it("returns explicit unsupported results for other shape families, slender webs and unsupported restraints", () => {
+    const nonW = run(lrfd(SHORT_W, { designation: "M-SYNTH", catalogue: table(SHORT_W, { family: "M" }) }));
+    expect(detailOf(nonW).status).toBe("unsupported");
+    expect(detailOf(nonW).diagnostics.join(" ")).toContain("only rolled W shapes");
+
+    const slenderWeb = run(lrfd({ ...SHORT_W, h_tw: 140 }));
+    expect(detailOf(slenderWeb).status).toBe("unsupported");
+    expect(detailOf(slenderWeb).diagnostics.join(" ")).toContain("F5 is outside this check");
+
+    const topFlangeLoad = run(lrfd(SHORT_W, { restraints: { ...RESTRAINTS, load_height: "compression_flange" } }));
+    expect(detailOf(topFlangeLoad).status).toBe("unsupported");
+    expect(detailOf(topFlangeLoad).diagnostics.join(" ")).toContain("destabilizing load-height effects");
+  });
+
+  it("uses only catalogue keys with identity-bound verification and cites the selected source properties", () => {
+    const output = run(lrfd(LONG_W, { unbraced_length_ft: 12, c_b: 1 }));
+    expect(output.values.find((value) => value.key === "flexural_available")?.cite).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: SOURCE.publication, clause: "W-SYNTH Zx" }),
+      expect.objectContaining({ code: SOURCE.publication, clause: "W-SYNTH rts" }),
+    ]));
+    expect(STEEL_PROPERTY_DEFS.find((def) => def.key === "Zx")?.kind).toBe("section_modulus");
+  });
+});

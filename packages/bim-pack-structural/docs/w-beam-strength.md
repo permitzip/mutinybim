@@ -1,0 +1,202 @@
+# Standalone W-shape beam flexure and shear
+
+`struct.w_beam_strength` is a standalone Structural add-on calculation based
+on ANSI/AISC 360-22. It reads an explicit `struct.steel_sections`
+`lookup_table` payload and returns a complete, incomplete, or unsupported
+result. The `w-beam-strength-example` script shows the same explicit payload
+through `ctx.calc`.
+
+The supplied AISC 360-22 specification was checked for the cited equations
+and applicability below. This source check is not a licensed design review.
+No AISC table is reproduced here.
+
+## Supported calculation
+
+The calculation supports an intact, noncomposite, rolled W shape in major-axis
+bending, with a simply supported single span. The caller must state the member
+length, unbraced length, end rotation restraint, compression-flange lateral or
+twist restraint at both ends of the unbraced segment, load height, material
+`Fy` and `E`, and either LRFD `Mu`/`Vu` or ASD `Ma`/`Va`.
+The required strengths are accepted as supplied; no load factors, combinations
+or model-derived demands are inferred.
+The caller supplies steel `E` and `Fy`; AISC 360-22 Table B4.1a specifies
+`E = 29,000 ksi`, so a different value is refused. `Fy` remains an explicit
+material input and is not inferred from the section designation.
+
+Every catalogue property used is requested with property-specific verification
+required. The section itself does not assign a steel grade. The check reports
+the governing flexural limit state, available flexural and shear strengths,
+utilizations, calculation steps, and source citations. Decisions use
+unrounded values.
+
+### Flexure
+
+The flange ratio is `bf/(2tf)` (AISC 360-22 Table B4.1b, Case 10) and the web
+ratio is the verified catalogue `h/tw` (Case 15). The compact/noncompact and
+noncompact/slender limits are computed from the specified `E/Fy`:
+
+- Flange: `λp = 0.38√(E/Fy)`, `λr = 1.0√(E/Fy)`.
+- Web: `λp = 3.76√(E/Fy)`, `λr = 5.70√(E/Fy)`.
+
+For a compact web and compact flange, F2 checks yielding and lateral-torsional
+buckling (LTB). Yielding uses `Mn = Fy Zx`. The limiting lengths are
+`Lp = 1.76 ry√(E/Fy)` and the F2-6 expression; between `Lp` and `Lr`, F2-2
+uses the caller's explicit `Cb`, and above `Lr`, F2-3/F2-4 uses `Fcr Sx`.
+LTB is inapplicable when `Lb ≤ Lp`, so `Cb`, `rts`, `J` and `ho` are not
+required for that case.
+
+For a compact web with a noncompact or slender flange, F3 uses the same F2 LTB
+rules. Compression-flange local buckling uses F3-1 for a noncompact flange
+and F3-2 for a slender flange, with `kc = 4/√(h/tw)` bounded from 0.35 to
+0.76.
+
+For a noncompact web, F4 checks compression-flange yielding (F4-1/F4-9/F4-10),
+LTB (F4-2 through F4-8), and compression-flange local buckling (F4-13/F4-14)
+when applicable. For the doubly symmetric W shape, `Sxc = Sxt = Sx` and
+`FL = 0.7Fy`. The calculation obtains `hc = d − 2kdes`, `rt` from F4-11/F4-12,
+and the compression-flange `Iyc` from the rectangular flange dimensions
+`bf³ tf/12`; all source dimensions and `Iy` must have current property
+verification. Per F4-5, `J` is taken as zero where `Iyc/Iy ≤ 0.23`.
+
+If `Lb > Lp`, explicit `Cb` is mandatory. It is not estimated from a moment
+diagram. The caller must identify restraint at both ends of the unbraced
+segment and state that load is applied at the shear center; destabilizing
+load-height effects are outside this check. For the supported doubly symmetric
+W case, the F1-1 moment-gradient expression yields `Cb ≥ 1.0`; smaller supplied
+values are refused.
+
+### Web shear
+
+Shear follows G2.1, with `Aw = d tw` and `Vn = 0.6FyAwCv1`. With no transverse
+stiffeners, the rolled-I branch G2.1(a) applies for
+`h/tw ≤ 2.24√(E/Fy)`, with `Cv1 = 1`, `φv = 1.00` or `Ωv = 1.50`.
+Otherwise G2.1(b) uses `kv = 5.34`, its `Cv1` limits, and `φv = 0.90` or
+`Ωv = 1.67` (G1). Tension-field action (G2.2) is not used.
+
+Flexure uses `φb = 0.90` for LRFD and `Ωb = 1.67` for ASD (F1). Ratios above
+1.0 are reported as errors; the calculation still returns the numerical
+check.
+
+## Independent synthetic witnesses
+
+The regression tests use fabricated, explicitly verified properties and
+hand-calculated results. They are equation checks, not AISC section data or
+engineering approval.
+
+1. Compact W, `Fy=50 ksi`, `E=29,000 ksi`, `Zx=100 in³`, `Sx=90 in³`,
+   `ry=2.5 in`, `bf/(2tf)=7`, `h/tw=44`, `Lb=8 ft`, `Mu=300 kip·ft`,
+   `Vu=160 kip`: `Lp=105.966 in`, so F2-1 gives `φbMn=375 kip·ft` and
+   utilization `0.800`. `Aw=12 in²`; G2.1(a) gives `φvVn=360 kip` and
+   utilization `0.444444`.
+2. Same synthetic section with `Lb=12 ft`, `Cb=1`: F2-2 gives
+   `Mn=388.746258 kip·ft`, `φbMn=349.871632 kip·ft`.
+3. Compact-web section with `bf/(2tf)=12`, `Lb=12 ft`, `Cb=1`: F3-1 gives
+   `Mn=387.257416 kip·ft`, `φbMn=348.531674 kip·ft`.
+4. Noncompact-web section with `h/tw=100`, `hc/tw=100`, `Iyc/Iy=0.72`,
+   `Lb=10 ft`, `Cb=1`: F4-13 governs at `Mn=380.439487 kip·ft` and
+   `φbMn=342.395539 kip·ft`. G2.1(b) gives `Cv1=0.6121774`,
+   `φvVn=91.238923 kip`, and at `Vu=70 kip`, utilization `0.767216`.
+
+## Explicit refusals and current boundary
+
+Missing or unverified properties, a missing applicable `Cb`, an invalid
+catalogue payload, and nonrepresentable results return incomplete results.
+The following cases return unsupported results:
+
+- Non-W sections, minor-axis bending, slender webs (F5), and modified
+  sections such as openings or cuts.
+- Composite action; axial force, torsion, or other simultaneous actions;
+  support conditions other than the stated simple span; unrestrained supports;
+  unbraced segment ends; unknown or destabilizing load height.
+- Transverse web stiffeners and tension-field shear strength.
+- System stability, second-order effects, local member buckling outside F2/F3/F4,
+  connections, bearing, deflection, load generation and load combinations.
+
+No real AISC workbook property is verified by this feature. The real catalogue
+remains unverified until an engineer records matching property-level evidence.
+The synthetic script's evidence is illustrative only.
+
+## Model-linked candidate design and section application
+
+`struct.w_beam_design` combines the standalone strength checks with explicit
+live and total elastic deflection checks for the beam's placed model span. It
+requires an explicit lookup-table payload, verified section weight and
+strong-axis inertia, `Fy`, `E`, unbraced length, restraint declarations,
+LRFD/ASD required strengths, a self-weight factor, all service load cases, and
+caller-selected live and total `L/Δ` limits. It does not infer load
+combinations, service loads, missing occupancy loads, bracing, or criteria.
+The dead service load supplied by the caller must exclude the candidate's own
+weight; the candidate weight is added once to total service load and once to
+the explicitly factored strength demand.
+
+The calculation evaluates only the supplied candidate designations (or every
+W row in the explicit table when none are listed). It selects the lightest
+passing candidate only when every supplied candidate was evaluable. If any
+candidate is missing a required verified property or is unsupported, no
+automatic selection is returned because that candidate could rank lighter.
+An unevaluable candidate is not treated as a failed candidate. No solution is
+reported only when every supplied candidate was evaluated and none passed.
+
+`struct.set_w_beam_section` stages initial assignment, explicit
+re-optimization, or an engineer-selected override through an ordinary
+approval-controlled edit. Initial assignment refuses an existing section or
+sizing state. Re-optimization and manual override require the section seen in
+the preview. For automatic selection and re-optimization, the command
+re-evaluates the complete explicit design input against the current beam and
+requires that the requested designation is still selected. A manual override
+is separately recorded as engineer-selected. The command is not invoked
+automatically when any beam is created or edited.
+
+The `w-beam-design-workflow` example creates one fabricated beam and catalogue
+row, runs the model-linked calculation, then stages its result for normal
+approval. It is a runnable script demonstration, not engineering data or a
+design.
+
+## Workflow limits
+
+- Required strengths remain explicit inputs. Model-derived LRFD/ASD load
+  combinations and load-path demands are not implemented.
+- Initial selection is available only through an explicit script or command.
+  The kernel has no general beam-created or beam-property-changed hook through
+  which an add-on can safely run sizing automatically.
+- Inspector and schedule results cannot resolve a project-over-firm section
+  table or pin its revision because their current read contracts expose no
+  library resolver or revision. Calculation sheets receive numeric
+  `CalcTable` data, which does not preserve typed steel-property provenance.
+- Reoptimization is never automatic. A person must explicitly rerun the calc,
+  review the proposal and approve its edit. Other direct kernel edits can
+  change beam properties without invoking Structural sizing.
+- Real imported catalogue properties remain unverified. The command and calc
+  refuse to use them until each required property's provenance-bound evidence
+  is explicitly reviewed and recorded.
+
+## Kernel integration questions for Kenny
+
+The standalone calculation and explicit script path need no kernel changes.
+Library-backed Inspector access is blocked by the current field contract:
+`FieldReadContext` exposes model elements and display units, with no resolved
+firm/project library tables or table revision. The calculation-sheet builder
+receives only `ModelState` and a template request. Its evaluation context can
+read a `CalcTable`, but that table is a numeric matrix; it cannot preserve the
+steel `lookup_table`'s designation-keyed rows, property evidence, or provenance
+identity needed for verified structural calculations. Schedules use field
+readers and have the same library-context limitation.
+
+**Architecture decision requested:** should the kernel expose a shared,
+read-only library resolver to field and calculation-sheet extension contexts,
+providing the selected project-over-firm `LookupTable` plus a stable source
+revision for cache keys and issued-sheet pins? If so, what revision identity
+and invalidation contract should add-ons rely on? Until that boundary is
+approved, this PR keeps catalogue input explicit and does not add a parallel
+Structural settings store or library-backed Inspector, schedule, or sheet.
+
+**Automatic-sizing decision requested:** should the kernel add a generic,
+approval-staged post-edit hook for add-ons to propose follow-on edits when a
+beam is created or when a shared sizing input changes? The current pack command
+contract can validate and apply an explicit proposal, but it is invoked only
+when a script or user calls it; it cannot observe every generic
+`set_element_values`, `set_element_type`, import, or scripted create-beam
+path. A generic hook would also need recursion prevention, dependency
+invalidation, actor/approval semantics, and a stable record of which sizing
+inputs the proposal read. Until that contract is designed, section selection
+remains explicit and no sizing result is silently refreshed or overwritten.

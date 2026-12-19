@@ -34,6 +34,27 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   (`struct.simple_beam`: reactions, largest moment, utilisation and, given
   E and I or E with a verified catalogue `Ix`, the largest elastic deflection
   and where it is).
+- **A standalone W-beam strength calc** (`struct.w_beam_strength`): explicit
+  LRFD or ASD moment and shear demands, material properties, restraint inputs
+  and a property-verified section catalogue are required. It applies AISC
+  360-22 flexure Sections F2/F3/F4 and web shear Section G2.1 to intact,
+  noncomposite W shapes under major-axis bending. Slender webs (F5), stiffened
+  webs, other simultaneous actions, composite action and destabilizing load
+  height effects are refused. The check does not analyze a model or derive
+  demands, bracing, Cb or material grades. See
+  [the W-beam strength scope and architectural boundary](docs/w-beam-strength.md)
+  and the synthetic `w-beam-strength-example` script.
+- **A model-linked W-beam design calc** (`struct.w_beam_design`): evaluates
+  explicit LRFD/ASD demands, candidate self-weight, service cases, stated
+  restraint inputs and caller-selected live/total deflection limits for a
+  placed beam's span. It selects the lightest passing candidate only when all
+  supplied candidates are evaluable. `struct.set_w_beam_section` applies an
+  initial result or explicit re-optimization through the normal approval
+  transaction; it rechecks the calc inputs and never runs automatically on
+  beam edits. Required demands, library resolution, change triggers, and
+  Inspector/schedule/sheet integration remain architecture limits. See the
+  [W-beam scope and architecture questions](docs/w-beam-strength.md) and run
+  the fabricated `w-beam-design-workflow` script example.
 - **A prestressed member calc** (`struct.prestressed_member`, #1224): a
   simply supported pretensioned member (double tee, inverted tee, rectangular
   or L beam) with or without a composite topping, to ACI 318-19: strand
