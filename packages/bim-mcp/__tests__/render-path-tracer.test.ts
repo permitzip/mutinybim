@@ -7,6 +7,8 @@
  * the picture and from the light, and the PNG and ZIP it writes read back
  * with readers written apart from the writers.
  */
+import { once } from "node:events";
+import type { RenderJobData } from "../src/render/worker";
 import { encodePng, readPngHeader, storedZip } from "../src/render/encode";
 import { buildTraceScene, toneMap, traceFrame, type TraceCamera, type TraceLighting, type TraceMesh } from "../src/render/path-tracer";
 import { decodePng, readZip } from "../testing/render-files";
@@ -53,6 +55,28 @@ const SETTINGS = { width: 24, height: 16, samples: 8, bounces: 2, seed: 1 };
 const mean = (radiance: Float32Array): number => radiance.reduce((a, b) => a + b, 0) / radiance.length;
 
 describe("CPU path tracer", () => {
+  it("starts both job and helper threads when the host resolves imports to numeric bundle IDs", async () => {
+    // A bundled parent may replace require.resolve with a module ID, unusable in a Node worker.
+    jest.doMock("node:module", () => ({ ...jest.requireActual("node:module"), createRequire: () => ({ resolve: () => 42 }) }));
+    try {
+      const { startRenderThread } = await import("../src/render/thread");
+      const job: RenderJobData = {
+        role: "job", mesh: quads([GROUND]), frames: [{ camera: LOOK_DOWN, lighting: NOON }],
+        width: 8, height: 4, samples: 1, bounces: 1, threads: 2, output: "png", pngText: {},
+      };
+      const worker = startRenderThread(job);
+      try {
+        const [answer] = await once(worker, "message");
+        expect(answer).toMatchObject({ ok: true, frames: 1, threads: 2, triangles: 2 });
+        expect(decodePng(answer.bytes)).toMatchObject({ width: 8, height: 4 });
+      } finally {
+        await worker.terminate();
+      }
+    } finally {
+      jest.dontMock("node:module");
+    }
+  });
+
   it("gives the same pixels for the same scene and seed, and different noise for another seed", () => {
     const scene = buildTraceScene(quads([GROUND, CANOPY]));
     const a = traceFrame(scene, LOOK_DOWN, NOON, SETTINGS);
