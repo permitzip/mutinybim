@@ -25,7 +25,7 @@ import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-ad
 registerOptInAddOns()
 import { AiError, ask, providerName, readAiSettings } from './ai'
 import { ApprovalNotices } from './ApprovalNotices'
-import { hostedResponsibilities } from './merges'
+import { hostedPullRequests, hostedResponsibilities } from './merges'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 
 interface PageData {
@@ -126,7 +126,11 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
 const localHost = { ...editor, data: { ...editor.data, ...uploadPorts } }
 const host = {
   ...localHost,
-  data: { ...localHost.data, responsibilities: hostedResponsibilities(data.modelId, data.userId) },
+  data: {
+    ...localHost.data,
+    responsibilities: hostedResponsibilities(data.modelId, data.userId),
+    ...(data.access === 'view' ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
+  },
   shell: createLocalShellHost({ connectAgentHref: '/connect' }),
   capabilities: { ...localHost.capabilities, hostName: 'MutinyBIM' },
 }
