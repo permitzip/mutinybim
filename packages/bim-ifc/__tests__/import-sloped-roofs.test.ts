@@ -11,7 +11,8 @@
  * linked as "it isn't flat (sloped or shaped)".
  */
 import { asRoof, roofFaceAt } from "@permitzip/bim-pack-architecture";
-import type { BimElement } from "@permitzip/bim-kernel";
+import { IFC_IMPORT_RULE_POINT, type BimElement } from "@permitzip/bim-kernel";
+import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { importIfc } from "../src";
 import { hostModel, IfcText } from "./i9-fixtures";
 
@@ -105,6 +106,25 @@ describe("#925 a sloped roof made of its slabs comes in as a roof", () => {
     expect(roofFaceAt(roof, host.elements, { x: 6000, y: 8000 })?.underside).toBeCloseTo(2400, 3);
     // The roof and both its slabs are counted as brought in.
     expect(plan.report.classes.reduce((s, c) => s + c.converted, 0)).toBe(3);
+  });
+
+  it("keeps the primary refusal when a fallback eligibility check throws", () => {
+    const text = roofFile([
+      { box: [0, 12_000, 0, 4000], up: 1, eaves: 0 },
+      { box: [0, 12_000, 4000, 8000], up: -1, eaves: 0 },
+    ], 40, 2400, "roof");
+    const expected = run(text).plan.report.classes;
+    let calls = 0;
+    const plan = importIfc(text, {
+      model: hostModel(), referenceId: "ref", sourceKey: "v1", sourceId: "ver-1", label: "Sloped roofs", disciplines: ["architecture"],
+      rules: [...activePackSet().items(IFC_IMPORT_RULE_POINT), {
+        id: "test.throw", label: "Faulty eligibility", fallbackForEntities: ["IfcRoof"],
+        canFallback() { calls++; throw new Error("broken gate"); },
+        convert: () => ({ ok: true, records: [] }),
+      }],
+    });
+    expect(calls).toBe(1);
+    expect(plan.report.classes).toEqual(expected);
   });
 
   it.each(["slab", "roof"] as const)("keeps a gable linked when a separate opening cuts the %s", (cut) => {

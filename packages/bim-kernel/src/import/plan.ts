@@ -513,6 +513,16 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
 
   // Parts a product came in with (a roof's slabs), by the part's id: the product's id.
   const cameWith = new Map<string, string>();
+  const fallbackRulesByEntity = new Map<string, ImportRuleDef[]>();
+  for (const rule of rules) {
+    if (!rule.fallbackForEntities?.length) continue;
+    for (const ent of rule.fallbackForEntities) {
+      const list = fallbackRulesByEntity.get(ent) ?? [];
+      list.push(rule);
+      fallbackRulesByEntity.set(ent, list);
+    }
+  }
+
   for (const { product, choice } of chosen) {
     const { cls } = choice;
     const whole = cameWith.get(product.sourceId);
@@ -565,6 +575,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       openingsIn,
     };
     let result;
+    let convertedClass = cls.id;
     try {
       result = choice.rule.convert(product, ctx);
     } catch (err) {
@@ -572,11 +583,33 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       result = { ok: false as const, reason: `the ${choice.rule.label.toLowerCase()} rule failed on it` };
     }
     if (!result.ok) {
+      const primaryReason = result.reason;
+      const fallbacks = fallbackRulesByEntity.get(product.entity);
+      if (fallbacks) {
+        for (const fb of fallbacks) {
+          try {
+            if (fb.canFallback && !fb.canFallback(product, primaryReason, source)) continue;
+            const fbRes = fb.convert(product, ctx);
+            if (fbRes.ok) {
+              const own = fbRes.records[fbRes.records.length - 1];
+              if (own && "classId" in own && typeof own.classId === "string" && registry.getClass(own.classId)) {
+                convertedClass = own.classId;
+              }
+              result = fbRes;
+              break;
+            }
+          } catch {
+            // Keep original refusal reason if fallback throws.
+          }
+        }
+      }
+    }
+    if (!result.ok) {
       stay(cls.id, cls.id, cls.label, result.reason);
       linkedEvidence(product, result.reason);
       continue;
     }
-    const made = namedClass(result.records, cls.id, product, registry, planned);
+    const made = namedClass(result.records, convertedClass, product, registry, planned);
     // Never stop the whole import on one product: one whose records would take an id already planned stays linked.
     const clash = takenId(made.records);
     if (clash) {
