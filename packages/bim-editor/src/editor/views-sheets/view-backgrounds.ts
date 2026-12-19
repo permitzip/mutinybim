@@ -189,7 +189,12 @@ export function useViewBackgroundsFrom(
     return held
   })
   /** Keep old cuts during view edits only. Never show an obsolete placement after source replacement. */
-  const shown = useMemo(() => new Map<string, string>(), [projectId, context?.referenceRevision])
+  const referenceRevision = context?.referenceRevision
+  const shown = useMemo(() => {
+    void projectId
+    void referenceRevision
+    return new Map<string, string>()
+  }, [projectId, referenceRevision])
 
   useEffect(() => {
     // Prune stale cut slots from previously visited views (or views where all linked models were hidden) so React state doesn't retain evicted backgrounds forever.
