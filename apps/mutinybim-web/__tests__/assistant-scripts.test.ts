@@ -1932,3 +1932,63 @@ if (process.env.MUTINY_TEST_KEYCHAIN === "1") test("CLI keychain survives a proc
     await credential(base, "logout", "cli:read", () => {});
   }
 }, 90000);
+
+test("a pinned branch IFC report checks saved geometry and revalidates before publishing any output", async () => {
+  await app?.close();
+  const revision = "a".repeat(64);
+  let stable = true;
+  const verify = jest.fn(async () => stable);
+  const surfaces = jest.fn(async (_model: string, allowed: () => Promise<boolean>, _points?: unknown, pins?: readonly string[]) => {
+    if (!await allowed()) throw new Error("Access denied.");
+    return { sources: [{ modelId: "link", label: "Synthetic", revision, elements: [
+      { kind: "beam" as const, ifcClass: "IfcBeam", globalId: "crossing", name: "Beam", box: [1300, -100, 50, 1700, 100, 500] as const },
+    ] }], note: null, ...(pins ? { verify } : {}) };
+  });
+  app = createApp(config(port), {
+    editor: false, scripts, storage: context => ({
+      ...createLocalWebStorage(context),
+      ifc: { surfaces, open: async () => null, reap: async () => {}, change: async () => null,
+        isCurrentSource: async () => { throw new Error("Unexpected source download"); },
+        panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
+    }),
+  });
+  await app.listen();
+  const owner = await signUp("owner@example.com", "Owner");
+  const model_id = await makeModel(owner, "Example");
+  const client = await connect(await signInAssistant(owner), () => "accept");
+  const run = (action: string, branch?: string, pins?: string[]) => {
+    const reads = branch ? { all: true, linked: true, ...(pins ? { linkedRevisions: pins } : {}) } : {};
+    const source = `import { defineScript, branches, checks, routes, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {}, run(ctx) { ${action} } });`;
+    return call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, ...(branch ? { branch } : {}), script: { source, reads } });
+  };
+  const save = async (preview: Body) => {
+    expect(preview).toMatchObject({ status: "previewed" });
+    const saved = await call(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+    expect(saved).toMatchObject({ status: "saved" });
+    return saved;
+  };
+  try {
+    const made = await save(await run('branches.create(ctx, { name: "Coordination", from: "main" });'));
+    const branch = (made.branch as { id: string }).id;
+    const duct = `routes.along(ctx, {
+      id: "sample-duct", level: ctx.model.levels()[0].id, domain: "duct", size: routes.round(units.mm(150)),
+      system: { id: "supply", kind: "supply_air", name: "Supply" }, height: units.mm(250),
+      points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(3000), y: units.mm(0) }],
+    });`;
+    await save(await run(duct, branch));
+    const report = 'ctx.report("hits", checks.clashes(ctx, { scope: "all", includeLinked: true }).flatMap(f => (f.linked ?? []).map(l => l.globalId)));';
+    expect((await run(report, branch)).linked_note).toMatch(/unverified/);
+    expect(surfaces).not.toHaveBeenCalled();
+    const result = await run(report, branch, [revision]);
+    expect(result).toMatchObject({ status: "reported", report: [{ label: "hits", value: ["crossing"] }] });
+    expect(surfaces).toHaveBeenCalledWith(model_id, expect.any(Function), undefined, [revision]);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect((await run(report, branch, ["e".repeat(64)])).message).toMatch(/Unable to verify/);
+    expect((await run(duct.replace("sample-duct", "second"), branch, [revision])).message).toMatch(/reports only/);
+    stable = false;
+    const stale = await run(report, branch, [revision]);
+    expect(stale.message).toMatch(/registration changed/);
+    expect(stale.report).toBeUndefined();
+  } finally { await client.close(); }
+}, 120000);
