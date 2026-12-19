@@ -1,6 +1,6 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { ScriptPullComment, ScriptPullRequest, LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { BranchActions } from "./branches";
@@ -62,8 +62,16 @@ export type ScriptImageRenderer = (
   context?: ScriptRenderContext,
 ) => Promise<readonly ScriptRenderedImage[]>;
 
+/** Server-only guard on an exact open copy and its current Main registration. Never supplied by a script. */
+export interface PinnedSheetAccess {
+  readonly modelId: string;
+  readonly revisions: readonly string[];
+  readonly verify: () => Promise<boolean>;
+}
+
 /** What `bim_run_script` hands an image renderer besides the model. */
 export interface ScriptRenderContext {
+  readonly pinnedSheet?: PinnedSheetAccess;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
 }
 
@@ -93,7 +101,7 @@ export type ScriptFileExporter = (
   args: { project_id: string; model_id?: string },
   model: ModelState,
   requests: readonly ScriptExportRequest[],
-  context?: { readonly approvedWrite: boolean },
+  context?: { readonly approvedWrite: boolean; readonly pinnedSheet?: PinnedSheetAccess },
 ) => Promise<readonly ScriptExportedFile[]>;
 
 /** A command built against the model the edit will land on, or the refusal in words. */
@@ -283,6 +291,11 @@ export interface ScriptToolHost {
   readonly branches?: BranchActions;
   /** A read-only host can still list and select branches but must not send lifecycle writes through a read session. */
   readonly branchWriteRefusal?: string;
+  /** Scoped to the authenticated host grant. No review decision or merge command. */
+  readonly pullRequests?: {
+    read(modelId: string, selection: true | string): Promise<readonly ScriptPullRequest[]>;
+    comment(modelId: string, action: ScriptPullComment): Promise<{ id: string; version: number }>;
+  };
   /** A host whose review queue requires a person can direct them there before preview or approval. */
   readonly branchProposalRefusal?: (branchName: string, parentName: string | undefined) => string;
   /**
@@ -291,10 +304,26 @@ export interface ScriptToolHost {
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]): Promise<{
+  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], linkedRevisions?: readonly string[]): Promise<{
+    /** Revalidate both access and pinned registration after the untrusted runner exits. Never enters the slice. */
+    readonly verify?: () => Promise<boolean>;
     readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
   }>;
   now?(): Date;
+  /**
+   * How long `bim_apply_output` works before it answers `pending` (default
+   * `APPLY_ANSWER_MS`, under the 60 s an MCP client waits for a tool call).
+   * The apply carries on; the same call again reads its result.
+   */
+  readonly applyAnswerMs?: number;
+  /** Recheck a live connection grant after reading the model, before revealing an approval or cached result. */
+  canReadApplyResult?(extra: unknown): Promise<boolean>;
+  /**
+   * An apply that answered `pending` ended later (saved, refused, not
+   * approved): its result, with the extra of the call that started it, so a
+   * host settles what it tracks for that call (an approval page's outcome).
+   */
+  applyEnded?(extra: unknown, result: ToolResult): void | Promise<void>;
 }
 
 /** A host's requirements graph (code studies and the like), bound while a read asks "why is this here?". */

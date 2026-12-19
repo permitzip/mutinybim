@@ -641,8 +641,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
     expect(count("grid")).toBe(17);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof and A-1097 gable roof.
-    expect(count("architecture.roof")).toBe(8);
+    // A-501 cool roof, A-1097 gable roof and A-1110 clay barrel tile gable.
+    expect(count("architecture.roof")).toBe(9);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -930,6 +930,9 @@ describe("createShowcaseDemoModel", () => {
       "A-1097",
       "A-1099",
       "A-1100",
+      "A-1101",
+      "A-1102",
+      "A-1110",
       "A-151",
       "A-201",
       "A-202",
@@ -965,6 +968,7 @@ describe("createShowcaseDemoModel", () => {
       "G-026",
       "G-027",
       "G-028",
+      "G-029",
       "G-057",
       "G-058",
       "G-059",
@@ -979,6 +983,7 @@ describe("createShowcaseDemoModel", () => {
       "G-709",
       "G-710",
       "G-711",
+      "G-712",
       "G-721",
       "G-901",
       "G-902",
@@ -988,6 +993,7 @@ describe("createShowcaseDemoModel", () => {
       "G-908",
       "G-909",
       "G-910",
+      "G-912",
       "M-101",
       "M-152",
       "M-201",
@@ -1084,8 +1090,13 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711") {
+      } else if (sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711" || sh.number === "G-712") {
         expect(scene.textBlocks).toHaveLength(1);
+        if (sh.number === "G-711") {
+          const guide = sceneToSvg(scene).replace(/\u00a0/g, " ");
+          expect(guide).toContain("target requires passing checks");
+          expect(guide).not.toContain("never block the merge");
+        }
       } else if (sh.number === regionSheet) {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-439") {
@@ -1205,10 +1216,25 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PICTURES AND SOLID FILLS ON A SHEET");
         expect(text.match(/<image\b/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else if (sh.number === "M-305") {
-        // A text sheet: the energy export's HVAC unit-to-zone list, no views.
+      } else if (sh.number === "G-029") {
+        // Two pictures (stills a script had the server path trace: in sun, and at dusk by glowing lights) and their notes: no views, so few primitives.
         expect(scene.primitives.length).toBeGreaterThan(10);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC UNITS IN THE ENERGY MODEL");
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("PRESENTATION RENDER  •  MADE BY A SCRIPT");
+        expect(text).toContain("AMENITY DECK AT DUSK");
+        expect(text.match(/<image\b/g)?.length ?? 0).toBe(2);
+      } else if (sh.number === "G-912") {
+        // One table of what an imported wall kept from its IFC file, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/ /g, " ")).toContain("VALUE AS THE FILE GIVES IT");
+      } else if (sh.number === "M-305") {
+        // A text sheet: the energy export's HVAC systems (object, zones, terminals, control zone, sizing source), no views.
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC SYSTEMS IN THE ENERGY MODEL");
+      } else if (sh.number === "A-1101") {
+        // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1346,6 +1372,12 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("CLOSE A FINISHED BRANCH WITHOUT DELETING IT");
         expect(plainSvg).toContain("MEP test branch (carried into unified set)");
         expect(plainSvg).toContain("nothing is deleted");
+      }
+      if (sh.number === "G-712") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("AN OLD RECORD THE REBASE NEVER CHANGES DOES NOT BLOCK IT");
+        expect(plainSvg).toContain("Access panels (stored material name)");
+        expect(plainSvg).toContain("branch-rebase-warnings");
       }
       if (sh.number === "G-708") {
         const plainSvg = svg.replace(/\u00a0/g, " ");

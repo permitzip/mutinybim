@@ -116,11 +116,11 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.compileEpJson",
-    summary: "Compile the current working model into a deterministic EnergyPlus 26.1 epJSON document with thermal-mass constructions, True North orientation, optional detailed `AirLoopHVAC`/`PlantLoop` topology (`hvacMode: \"auto\" | \"detailed\"`, `hvacOptions`), and offline 8,760-hr EPW RunPeriod synthesis (`annual: true | { weatherRef, beginMonth, beginDay, endMonth, endDay }`). Walls, roofs and slabs with a `material.layer_set` compile layer by layer; glass walls compile as windows. `summary.climate` says where the climate zone came from and `summary.defaultDesignDays` whether generic design days were used (both also in `warnings`); `summary.annualWeather` names the station an annual run uses. `summary.digest` (sha256:...) changes with the annual weather and run period. `summary.hvacTopology.equipment` lists every air handler and zone unit (a VPAK is a packaged terminal unit) with the zones it went to: those it serves (links, `servedBy`, connected diffusers), else, for a zone unit, the room it sits in. A unit it can't map has `unmapped` with why.",
-    topics: ["thermal", "energyplus", "epjson", "compile", "envelope", "hvac", "airloop", "plantloop", "hvacMode", "annual", "epw", "weather", "loads", "thermal mass", "true north", "zone mapping", "vpak", "unmapped equipment"],
-    searchPhrases: ["interzone wall", "interzone walls"],
+    summary: "Set infiltrationAch (0–50 air changes per hour) for a trial envelope rate, or omit it to preserve space values. Compile the current working model into a deterministic EnergyPlus 26.1 epJSON document with thermal-mass constructions, True North orientation, optional detailed `AirLoopHVAC`/`PlantLoop` topology (`hvacMode: \"auto\" | \"detailed\"`, `hvacOptions`), and offline 8,760-hr EPW RunPeriod synthesis (`annual: true | { weatherRef, beginMonth, beginDay, endMonth, endDay }`). Walls, roofs and slabs with a `material.layer_set` compile layer by layer; glass walls compile as windows. `summary.climate` says where the climate zone came from and `summary.defaultDesignDays` whether generic design days were used (both also in `warnings`); `summary.annualWeather` names the station an annual run uses. `summary.digest` (sha256:...) changes with the annual weather and run period. `summary.hvacTopology.equipment` lists every air handler and zone unit with the zones it went to: those it serves (links, `servedBy`, connected diffusers), else, for a zone unit, the room it sits in. A ducted DX unit serving several zones (a split, an RTU) is ONE `AirLoopHVAC` with one `AirLoopHVAC:UnitarySystem` and a constant-volume terminal per zone; a packaged terminal unit (PTAC, VPAK) is `ZoneHVAC:PackagedTerminalHeatPump` only when its data says heat pump, else `ZoneHVAC:PackagedTerminalAirConditioner` with its stated heat. Each row has `systemObject`, `terminals`, `controlZone` (and why), `heating`, and `sizing`: whether capacity, airflow and efficiency are hard-sized from product data (`PartBuilder.hvacRatings`) or autosized. A unit it can't map, or whose heating is unknown, has `unmapped` with why. A window across a room line is written once per room, the part on each room's wall; one reaching past its wall surface (above a ceiling) is cut to fit. Each such part is a row of `summary.openingFits` and a warning: none is dropped.",
+    topics: ["thermal", "energyplus", "epjson", "compile", "envelope", "hvac", "airloop", "plantloop", "hvacMode", "annual", "epw", "weather", "loads", "thermal mass", "true north", "zone mapping", "vpak", "ptac", "pthp", "unitary system", "air loop", "hard-sized", "autosize", "unmapped equipment"],
+    searchPhrases: ["interzone wall", "interzone walls", "infiltration", "air changes per hour", "infiltration ACH", "zero infiltration", "window larger than wall", "window across two rooms", "opening too much area for base surface"],
     signature: "compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits });\n  },\n});\n`,
   },
   {
     name: "thermal.exportEpJson",
@@ -131,10 +131,11 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.runEnergyPlus",
-    summary: "Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`).",
+    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus infiltration", "envelope infiltration"],
+    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`).",
     topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather"],
     signature: "runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Annual detailed HVAC simulation", hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
   {
     name: "thermal.verifyEquipmentCutSheet",
@@ -1557,7 +1558,13 @@ export function searchReference(query: string, requestedLimit?: number): readonl
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
+const KIT_PRELUDE = `/** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
+export interface HvacRatings {
+  readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
+  readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
+}
+export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
 export interface ReviewedTitleProfile {
@@ -1643,20 +1650,36 @@ export interface SliceBranchInfo { readonly id: string; readonly name: string; r
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
+export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
+export interface ScriptPullPerson { id: string; name: string }
+export interface ScriptPullCommentView { purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
+export interface ScriptPullRequest {
+  id: string; number: number; version: number; title: string; body: string;
+  status: "draft" | "open" | "closed" | "merged"; author: ScriptPullPerson; createdAt: string; updatedAt: string;
+  branchId: string; branchName: string; targetId: string | null; targetName: string;
+  branchHead: number; mainHead: number; baseRevision: number; elementIds: string[]; blockers: string[]; canComment: boolean;
+  reviewers: (ScriptPullPerson & { state: "pending" | "approved" | "changes_requested" })[];
+  checks: { revision: number; complete: boolean; total: number; words: string;
+    counts: { error: number; warning: number; info: number };
+    top: { check: string; severity: string; rule: string; message: string; elementIds: string[]; sheet?: string; level?: string }[];
+  } | null;
+  threads: { id: string; anchor?: ScriptPullAnchor & { label?: string }; resolved: boolean; comments: ScriptPullCommentView[] }[];
+  events: (ScriptPullCommentView & { kind: string; branchHead: number; mainHead: number })[];
+}
 export interface BranchProposeMergeSpec { readonly summary?: string }
 export interface MergeCheckCounts { readonly error: number; readonly warning: number; readonly info: number }
 /** ran: false when the check couldn't run (note says why). */
 export interface MergeCheckSummary extends MergeCheckCounts { readonly ran: boolean; readonly note?: string }
 /** check: "clash" (coordination lint), "validation" (model invariants, routing zones) or "sheet" (Print Proof). rule: the lint rule id, validation code or Print Proof kind. */
 export interface MergeCheckFinding { readonly check: "clash" | "validation" | "sheet"; readonly rule: string; readonly severity: "error" | "warning" | "info"; readonly message: string; readonly elementIds: readonly string[]; readonly sheet?: string; readonly level?: string }
-/** Automated checks over what a branch changed, run when it is proposed. blocking is always false: checks inform the review. */
+/** Checks run when a branch is proposed. The blocking flag is false because a proposal can be recorded. Target rules may still prevent merging. */
 export interface MergeProposalChecks {
   readonly version: 1; readonly revision: number; readonly checked: number; readonly removed: number; readonly sheets: readonly string[];
   readonly counts: MergeCheckCounts; readonly total: number; readonly complete: boolean;
   readonly checks: { readonly clash: MergeCheckSummary; readonly validation: MergeCheckSummary; readonly sheet: MergeCheckSummary };
   readonly top: readonly MergeCheckFinding[]; readonly blocking: false; readonly words: string;
 }
-/** A branch's open merge proposal into Main, with the automated checks run when it was proposed. */
+/** A branch's open merge proposal into its parent, with the automated checks run when it was proposed. */
 export interface SliceBranchProposal {
   readonly id: string; readonly state: string; readonly summary?: string;
   readonly proposedBy?: string; readonly proposedAt?: string; readonly branchHead?: number; readonly mainHead?: number;
@@ -2598,7 +2621,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -2998,6 +3021,19 @@ export interface VerticalViewSpec {
 }
 export interface EnlargedPlanSpec { parent: string; name: string; from?: PlanPoint; to?: PlanPoint; polygon?: readonly PlanPoint[]; showLabel?: boolean; scale?: number; label?: string; head?: PlanPoint; discipline?: string; cutHeight?: Measure; id?: string; calloutId?: string }
 export interface CalloutRefSpec { view: string; target: string; from?: PlanPoint; to?: PlanPoint; polygon?: readonly PlanPoint[]; showLabel?: boolean; head?: PlanPoint; label?: string; id?: string }
+export interface SurfaceContactsSpec {
+  readonly min: Point3Spec;
+  readonly max: Point3Spec;
+  readonly triangles: readonly (readonly Point3Spec[])[];
+}
+export interface SurfaceContactsResult {
+  readonly checked: number;
+  readonly contacts: readonly {
+    readonly triangleIndex: number;
+    readonly kind: "interior" | "boundary";
+    readonly pointMm: { readonly x: number; readonly y: number; readonly z: number };
+  }[];
+}
 export interface Point3Spec { readonly x: Measure; readonly y: Measure; readonly z: Measure }
 export type LookFrom3d = "south_west" | "south_east" | "north_west" | "north_east" | "south" | "north" | "east" | "west" | "top";
 export interface Camera3dSpec {
@@ -3613,6 +3649,7 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
 }
 export interface ExportModelSpec {
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet at its paper size. */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
   readonly label?: string;
@@ -4625,6 +4662,8 @@ export interface AnalyticalSubSurface {
   readonly sillMm: number;
   readonly alongStartMm: number;
   readonly alongEndMm: number;
+  /** Set when only part of a wider opening lies on this surface (it crosses onto the next room's face): the whole opening's width, mm. */
+  readonly openingWidthMm?: number;
   readonly withinHostBounds: boolean;
   readonly overlapsSiblingIds: readonly string[];
   readonly uValue: ParsedThermalValue;
@@ -5104,6 +5143,24 @@ export interface CivilSiteStatisticsSpec {
 }
 export interface CivilEscTakeoffSpec { readonly stageId?: string; readonly inletProtectionRadiusFt?: number; readonly perimeterThresholdSqFt?: number; }
 export interface CivilLandscapeSpec { readonly minInteriorPct?: number; readonly peripheralTreeSpacingFt?: number; }
+export type CivilPlantSpecies = "royal_palm" | "sabal_palm" | "foxtail_palm" | "date_palm" | "clipped_hedge" | "ornamental_grass" | "tropical_shrub";
+export type CivilAmenityItem = "chaise_lounge" | "market_umbrella" | "cabana" | "fire_pit";
+export type CivilSiteLightItem = "uplight_2700k" | "uplight_3000k" | "string_lights" | "pool_light";
+export interface CivilSitePlacement { readonly level?: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly onSlab?: string; readonly mark?: string; readonly id?: string }
+export interface CivilPlantSpec extends CivilSitePlacement {
+  readonly species: CivilPlantSpecies; readonly trunkHeight?: Measure; readonly frondLength?: Measure;
+  readonly plantHeight?: Measure; readonly length?: Measure; readonly width?: Measure;
+}
+export interface CivilAmenitySpec extends CivilSitePlacement { readonly item: CivilAmenityItem; readonly open?: boolean }
+export interface CivilScaleFigureSpec extends CivilSitePlacement { readonly pose: "standing" | "seated" }
+export interface CivilSiteLightSpec extends Omit<CivilSitePlacement, "at"> {
+  readonly item: CivilSiteLightItem; readonly at?: PlanPoint; readonly onWall?: WallMountSpec | "nearest"; readonly height?: Measure;
+  readonly span?: Measure; readonly hangHeight?: Measure; readonly sag?: Measure;
+}
+export interface CivilGroundcoverSpec {
+  readonly level?: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[];
+  readonly depth?: Measure; readonly top?: Measure; readonly species?: string; readonly mark?: string; readonly id?: string;
+}
 /** Only the supplied vehicle or project limits are checked on the selected surface. */
 export interface CivilSweptPathTerrain {
   readonly surfaceId: string;
@@ -5487,19 +5544,36 @@ export interface HvacTopologyOptions {
   readonly defaultCwSupplyTempC?: number;
   readonly includeIdealLoadsFallback?: boolean;
 }
+/** Where a size came from: the unit's ratings, the model's diffusers, EnergyPlus autosizing, or a default the data does not state. */
+export interface HvacSizingRow { readonly source: "product_data" | "design_data" | "autosized" | "assumed"; readonly detail: string }
+export interface HvacEquipmentRow {
+  readonly equipmentId: string; readonly equipmentMark: string;
+  /** \`ptac\` / \`pthp\` by the unit's stated heating; \`ptu\`: a packaged terminal unit whose heating is not stated. */
+  readonly kind: "ahu" | "rtu" | "doas" | "fcu" | "pthp" | "ptac" | "ptu" | "dehumidifier";
+  readonly zoneNames: readonly string[]; readonly mappedBy?: "served" | "location" | "only_air_handler"; readonly unmapped?: string;
+  /** "AirLoopHVAC:UnitarySystem", "ZoneHVAC:PackagedTerminalAirConditioner", … */
+  readonly systemObject?: string; readonly systemName?: string; readonly airLoopName?: string;
+  readonly terminals?: readonly { readonly zoneName: string; readonly object: string; readonly name: string; readonly airflow: HvacSizingRow }[];
+  readonly controlZone?: string; readonly controlZoneBasis?: "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone"; readonly controlZoneDetail?: string;
+  readonly heating?: { readonly type: HvacRatings["heating"]; readonly from: string };
+  readonly sizing?: { readonly coolingCapacity?: HvacSizingRow; readonly heatingCapacity?: HvacSizingRow; readonly airflow: HvacSizingRow; readonly coolingEfficiency?: HvacSizingRow; readonly heatingEfficiency?: HvacSizingRow };
+  readonly outdoorAir?: string;
+}
 export interface HvacTopologySummary {
   readonly mode: "detailed" | "hybrid" | "ideal_loads";
   readonly airLoops: readonly Record<string, unknown>[];
   readonly plantLoops: readonly Record<string, unknown>[];
   readonly zoneEquipments: readonly Record<string, unknown>[];
   /** Every air handler and zone unit with the zones it went to; a unit with none has \`unmapped\` (why), never left out. */
-  readonly equipment: readonly { readonly equipmentId: string; readonly equipmentMark: string; readonly kind: "ahu" | "rtu" | "doas" | "fcu" | "pthp"; readonly zoneNames: readonly string[]; readonly mappedBy?: "served" | "location" | "only_air_handler"; readonly unmapped?: string }[];
+  readonly equipment: readonly HvacEquipmentRow[];
   readonly idealLoadsFallbackZones: readonly string[];
   readonly compiledScheduleNames: readonly string[];
   readonly compiledCurveNames: readonly string[];
   readonly simulationControlOverrides: Readonly<Record<string, string>>;
 }
 export interface CompileEpJsonSpec {
+  /** Trial envelope ACH (0–50) for exposed zones. Zero leaves ventilation unchanged. */
+  readonly infiltrationAch?: number;
   readonly version?: string;
   readonly terrain?: BuildingTerrain;
   readonly timestepsPerHour?: number;
@@ -5525,6 +5599,22 @@ export interface CompiledSurfaceThermalAssemblySummary {
   readonly massThicknessMm: number;
   readonly primaryMaterialId?: string;
 }
+export interface EpJsonOpeningFit {
+  readonly elementId: string;
+  /** The opening's mark, else its id. */
+  readonly label: string;
+  readonly openingType: string;
+  readonly zoneName: string;
+  readonly surfaceName: string;
+  /** The FenestrationSurface:Detailed written; absent when no part of it fit this surface. */
+  readonly fenestrationName?: string;
+  /** Only part of the opening lies on this surface; the rest is on the next face of its wall. */
+  readonly split: boolean;
+  /** Cut to fit inside its base surface (above a ceiling, past a wall's end). */
+  readonly clipped: boolean;
+  readonly openingAreaM2: number;
+  readonly exportedAreaM2: number;
+}
 export interface CompileEpJsonSummary {
   readonly version: string;
   readonly digest: string;
@@ -5538,6 +5628,8 @@ export interface CompileEpJsonSummary {
   readonly designDayIds: readonly string[];
   readonly totalSurfaceAssemblies: number;
   readonly truncatedAssemblies: boolean;
+  /** Doors and windows split across wall surfaces (crossing from one room's face onto the next) or cut to fit their base surface, one row per surface; each also has a warning. First 50. */
+  readonly openingFits: readonly EpJsonOpeningFit[];
   readonly hvacTopology?: HvacTopologySummary;
   readonly annualRunPeriod?: {
     readonly name: string;
@@ -5944,8 +6036,29 @@ export interface SightlineStudyRow { readonly viewpoint: string; readonly target
 export interface SightlineStudyResult { readonly viewpoints: readonly SightlineVisibilityResult[]; readonly rows: readonly SightlineStudyRow[]; readonly summary: Readonly<Record<SightlineVerdict, number>> }
 export interface SightlineViewpointViewsSpec { readonly study: SightlineStudyResult; readonly target?: string; readonly fovDeg?: number; readonly nameSuffix?: string }
 export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly id?: string }
+/** A text, number or truth value as an IFC file gives it. */
+export type IfcKeptScalar = string | number | boolean;
+/** The IFC measure type a value was written as (IFCLABEL, IFCLENGTHMEASURE) and the unit code its number is in, when the file settles one. */
+export interface IfcKeptMeasure { readonly measure?: string; readonly unit?: string }
+/** One property or quantity as the file wrote it. */
+export type IfcKeptValue =
+  | (IfcKeptMeasure & { readonly kind: "single"; readonly value: IfcKeptScalar | null })
+  | (IfcKeptMeasure & { readonly kind: "list"; readonly values: readonly IfcKeptScalar[] })
+  | (IfcKeptMeasure & { readonly kind: "bounded"; readonly lower?: IfcKeptScalar; readonly upper?: IfcKeptScalar; readonly setPoint?: IfcKeptScalar })
+  | { readonly kind: "enumerated"; readonly values: readonly IfcKeptScalar[]; readonly measure?: string; readonly enumeration?: { readonly name: string; readonly choices: readonly IfcKeptScalar[] } }
+  | { readonly kind: "table"; readonly defining: readonly IfcKeptScalar[]; readonly defined: readonly IfcKeptScalar[]; readonly definingMeasure?: IfcKeptMeasure; readonly definedMeasure?: IfcKeptMeasure; readonly expression?: string; readonly interpolation?: string }
+  | { readonly kind: "complex"; readonly usage?: string; readonly properties: readonly IfcKeptProperty[] }
+  | { readonly kind: "quantity"; readonly quantity: "length" | "area" | "volume" | "weight" | "time" | "count" | "number"; readonly value: number; readonly unit?: string; readonly formula?: string };
+export interface IfcKeptProperty { readonly name: string; readonly description?: string; readonly value: IfcKeptValue }
+/** A property set ("properties") or quantity set ("quantities") as the file gave it. */
+export interface IfcKeptSet { readonly name: string; readonly kind: "properties" | "quantities"; readonly description?: string; readonly properties: readonly IfcKeptProperty[] }
+export interface IfcKeptSetsRead {
+  readonly elementId: string; readonly ifcGlobalId: string | null;
+  /** False once the element was edited after import or had a door or window added or taken out: an IFC export then leaves out its kept quantity sets and the sizes in its property sets. */
+  readonly quantitiesCurrent: boolean; readonly sets: readonly IfcKeptSet[];
+}
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
-export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; }
+export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }
 export interface RenderingMaterialLayer {
   readonly materialId: string; readonly thicknessMm: number;
@@ -6098,6 +6211,32 @@ export interface CameraPath {
     readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
     readonly fovDeg: number; readonly easing?: CameraPathEasing; readonly label?: string; readonly atmosphere?: ViewAtmosphere;
   }[];
+}
+export interface RenderLightInput {
+  readonly lighting?: ViewLightingPreset; readonly timeOfDay?: number; readonly dayOfYear?: number; readonly exposure?: number;
+}
+export interface RenderStillSpec extends RenderLightInput {
+  /** A saved 3D view (id or name): its camera, 3D box and light. Or give eye and target, or neither (the whole model). */
+  readonly view?: string; readonly viewId?: string; readonly preset?: StillResolutionPreset;
+  /** Default 1280 x 720, 32 samples, 2 bounces. */
+  readonly width?: number; readonly height?: number; readonly samples?: number; readonly bounces?: number;
+  readonly eye?: readonly [Measure, Measure, Measure]; readonly target?: readonly [Measure, Measure, Measure];
+  readonly eyeMm?: { readonly x: number; readonly y: number; readonly z: number }; readonly targetMm?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly fovDeg?: number; readonly atmosphere?: ViewAtmosphere;
+  readonly label?: string; readonly fileName?: string; readonly filename?: string;
+  readonly format?: StillRenderFormat; readonly backendId?: StillRenderBackendId; readonly quality?: number;
+}
+export interface RenderFlythroughSpec extends RenderLightInput {
+  readonly path: CameraPath | CameraPathSpecInput; readonly view?: string; readonly preset?: StillResolutionPreset;
+  /** Default 640 x 360, 4 samples, 2 bounces, 12 fps. */
+  readonly width?: number; readonly height?: number; readonly samples?: number; readonly bounces?: number; readonly fps?: number;
+  readonly atmosphere?: ViewAtmosphere; readonly label?: string; readonly fileName?: string;
+}
+export interface RenderJobInfo {
+  readonly label: string; readonly target: "still" | "flythrough"; readonly viewId: string | null;
+  readonly width: number; readonly height: number; readonly samples: number; readonly bounces: number;
+  readonly frames: number; readonly fps: number | null; readonly durationSec: number | null;
+  readonly pixelSamples: number; readonly qualityTier: "cpu_path_traced"; readonly note: string;
 }
 export interface FlythroughShotInput {
   readonly view?: string;

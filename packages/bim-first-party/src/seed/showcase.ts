@@ -143,6 +143,7 @@ import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
 import { branchProposalsShowcaseCommands } from "./branch-proposals-showcase";
+import { branchRebaseStoredShowcaseCommands } from "./branch-rebase-stored-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_COFFEE_TABLE,
@@ -188,14 +189,18 @@ import { showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
+import { showcaseMediterraneanFacade, showcaseMediterraneanFacadeSheet } from "./showcase-mediterranean-facade";
 import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-water-features";
+import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
 import { showcaseSightlines } from "./showcase-sightlines";
+import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcasePathOfTravel } from "./showcase-path-of-travel";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
+import { showcasePresentationRenderSheet } from "./showcase-presentation-render";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
@@ -230,6 +235,7 @@ import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./sh
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
+import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
 import { showcaseSchematicFitSheet, showcaseSchematicFitViews } from "./showcase-schematic-fit";
@@ -3615,6 +3621,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
     { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },
+    // The footing-clash example previews a pipe through F2B and a second one below this same S-101 pad.
     // Live ACI 318-19 spread footing check (struct.spread_footing, #1225) on the most heavily loaded pad, F2B: its plan size,
     // thickness and load-path dead and live load come from the model; the allowable bearing pressure and the bars are the
     // block's options (assumed for the demo; on a project they come from the geotechnical report and the footing schedule).
@@ -3715,6 +3722,7 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
     // ---- Mechanical Views & Sheets (M-101 + M-201) ----
+    // The export-sheet-pdf example prints this live plan with its schedules at the original paper size.
     // Separate Rooftop Unit Schedule, Exhaust Fan Schedule (only relevant columns per equipment type!), and Type-Based Air Device Schedule!
     {
       type: "create_view",
@@ -4960,8 +4968,11 @@ function buildShowcase(modelId: string): ModelState {
     })),
     {
       type: "create_text_note", itemId: "studio-ifc-label", ownerId: "view-elec-power",
-      at: pt(-13 * FT, 26 * FT), width: 32, textSize: 1.8,
-      paragraphs: [{ runs: [{ text: "IFC WALL MOUNT", bold: true }] }],
+      at: pt(-11 * FT, 26.5 * FT), width: 30, textSize: 1.8,
+      paragraphs: [
+        { runs: [{ text: "IFC WALL MOUNT", bold: true }] },
+        { runs: [{ text: "Pin all IFC revisions." }] },
+      ],
     },
     // ---- New-feature annotations & locks showcase ----
     // Multi-line leader callouts (auto-snapped leader landing + always-draggable elbow grip)
@@ -7484,6 +7495,7 @@ function buildShowcase(modelId: string): ModelState {
     ...branchMergeIntoShowcaseCommands(),
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),
+    ...branchRebaseStoredShowcaseCommands(),
     ...showcaseSpaceRegionReview(m),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
@@ -7652,9 +7664,15 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());
   m = runCmds(m, showcaseDeckLoopSheet());
+  // A-1110: a cornice, a sill course and a ridge cap swept along paths, on a clay barrel tile roof.
+  m = runCmds(m, showcaseMediterraneanFacade());
+  m = runCmds(m, showcaseMediterraneanFacadeSheet());
   // A-1095: a pool and a pond, each a basin floor with a water slab at its water line (civil water materials).
   m = runCmds(m, showcaseWaterFeatures());
   m = runCmds(m, showcaseWaterFeaturesSheet());
+  // A-1102: the Civil landscape library on an amenity deck at dusk (palms, shrubs, groundcover, amenities, figures, emissive site lights).
+  m = runCmds(m, showcaseLandscape());
+  m = runCmds(m, showcaseLandscapeSheet());
   // A-501: the model's own materials and envelope assemblies (project records), on a sample pavilion.
   m = runCmds(m, showcaseProjectMaterials());
   m = runCmds(m, showcaseProjectMaterialsSheet(m));
@@ -7687,7 +7705,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
-  // G-909: an L-shaped unit and two sleepers laid on their side, drawn and clash-checked as their own shape.
+  // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   m = runCmds(m, showcasePartsOnSide());
   m = runCmds(m, showcasePartsOnSideSheet(m));
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.
@@ -7761,6 +7779,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1097: printed 3D views draw the pavilion's floors, roof and ceiling as solids that hide what is behind them.
   m = runCmds(m, showcasePrinted3dFloors());
   m = runCmds(m, showcasePrinted3dFloorsSheet());
+  // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
+  m = runCmds(m, showcaseWindowTrim());
+  m = runCmds(m, showcaseWindowTrimSheet(m));
   // A-1100 uses the saved camera and the existing main stair. No extra obstacles or quantities.
   m = runCmds(m, [
     { type: "create_sheet", sheetId: "sheet-a1100", number: "A-1100", name: "STAIR 1 WALKTHROUGH", discipline: "architecture", group: "Architectural", sortOrder: 1100, titleBlock: "ansi_b_mutinybim" },
@@ -8359,6 +8380,10 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.
   m = runCmds(m, showcaseSightlines(m));
+  // Sheet G-912: a partition brought in from an IFC file, landed as the importer lands it, keeping every property and
+  // quantity set the file gave it; the sheet's table is read from the wall.
+  m = showcaseKeptIfcWall(m);
+  m = runCmds(m, showcaseKeptIfcDataSheet(m));
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcasePathOfTravel(m));
   // M-301: 201 Conference's winter heating duty and heat pump input, worked last from the finished model.
@@ -8369,6 +8394,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
+  // G-029: path-traced stills a script asked the server for (rendering.renderStill), placed as sheet pictures:
+  // the campus hero in sun, and the A-1102 amenity deck at dusk lit by its glowing lights.
+  m = runCmds(m, showcasePresentationRenderSheet());
   return m;
 }
 

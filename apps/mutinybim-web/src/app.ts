@@ -32,6 +32,7 @@ import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { principalForAgentKey, readClientMessage, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
+import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
@@ -159,6 +160,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
   /** How long an assistant's change waits on the approvals page inside its tool call (tests shorten it). */
   readonly approvalWaitMs?: number;
+  /** How long an assistant's bim_apply_output works before it answers pending (tests shorten it; default from bim-mcp). */
+  readonly applyAnswerMs?: number;
   /** Where assistants' scripts run (tests pass a runner on this computer); default from the config. */
   readonly scripts?: HostedScripts;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
@@ -384,6 +387,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
   const { models, creator, files: fileStore, library: libraryAssetStore, uploads, ifc } = storage;
   const bucketTests = new Throttle(6, 60_000);
+  const planCuts = new Throttle(30, 60_000);
   const fileUploads = new Throttle(30, 60_000);
   const libraryWrites = new Throttle(60, 60_000);
   const libraryUploads = new Throttle(12, 60_000);
@@ -1093,6 +1097,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             throw new Refusal(404, NO_FILE);
           }
           return sendStored(res, stored, { "content-type": "application/octet-stream", "content-disposition": "attachment" }, 200);
+        }
+        if (url.searchParams.has("plan")) {
+          if (method !== "POST" || id || signed || req.headers.origin !== config.origin) throw new Refusal(403, "Open plans in this model.");
+          if (!planCuts.allow(actor.id)) throw new Refusal(429, "Wait before requesting another cut.");
+          let input: unknown;
+          try { input = JSON.parse(await readBody(req)); } catch { throw new Refusal(400, "Invalid view settings."); }
+          const result = await ifc.plans(model, input, async () => !!await grant())
+            .catch((error: unknown) => error instanceof PlanCutFailure ? error : null);
+          if (!result || !await grant()) return json(res, 409, { error: "The linked plan is unavailable. Check access and reload the view." });
+          if (result instanceof PlanCutFailure) return json(res, 409, { error: result.message });
+          return json(res, 200, result);
         }
         if (method !== "POST" || id) throw new Refusal(405, "Method not allowed.");
         if (access.access === "view" || (signed ? signed.cli?.kind !== "links" : req.headers.origin !== config.origin))
@@ -2923,6 +2938,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     fetchImpl: createThermalWorkerFetch(),
   });
   const assistantTools = createAssistantTools({
+    ...(models.mergesFor ? { mergesFor: (modelId: string) => models.mergesFor!(modelId) } : {}),
     track,
     auth: assistantAuth, db, dataDir: config.dataDir, approvals, landNotePublication: (item, person) => notePublication.land(item, person), attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf,
     canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
@@ -2931,10 +2947,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
-    ...(ifc ? { ifcSurfaces: ifc.surfaces } : {}),
+    ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces } : {}),
     ...(ifc && uploads ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     runAnalyses: thermalAnalysisRunner,
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
+    ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
   });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
