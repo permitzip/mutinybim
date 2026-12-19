@@ -1770,10 +1770,10 @@ export default defineScript({
   },
   {
     name: "building.spaceUses",
-    summary: "Lists the built-in and add-on space uses (`office_space`, `conference_meeting`, `restaurant_dining`, `toilet_public`, …) with default occupant density per 1,000 ft² where defined.",
+    summary: "Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite. Covers the Education (`classroom_5_8`, `classroom_9_plus`, `art_classroom`, `science_laboratory`, `media_center`, `multiuse_assembly`, `locker_dressing_room`, …), Offices and Sports and amusement (`gym_play_area`, `spectator_area`, `swimming_pool_deck`, …) groups of IMC 2021 Table 403.3.1.1, plus `office_space`, `corridor`, `toilet_public`, `restaurant_dining` and others. Filter by `category`. Rates are engineering defaults, not verified against a code library record. Example `school-ventilation`.",
     signature: "spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]",
-    example: layout(`    const uses = building.spaceUses(ctx);\n    ctx.report("Space uses", uses.map((u) => u.id));`),
-    topics: ["space use", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc"],
+    example: layout(`    const school = building.spaceUses(ctx).filter((u) => u.category === "Education");\n    ctx.report("School space uses", school.map((u) => ({ id: u.id, people: u.occupantsPer1000Ft2, rp: u.outdoorAirCfmPerPerson, ra: u.outdoorAirCfmPerFt2, exhaust: u.exhaustCfmPerFt2, recirculation: u.recirculation?.maxSupplyFraction, cite: u.ventilationCite })));`),
+    topics: ["space use", "space uses", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc", "table 403.3.1.1", "school", "k-8", "classroom", "art room", "science lab", "gym", "gymnasium", "locker room", "auditorium", "media center", "lobby", "outdoor air rate", "exhaust rate", "recirculation", "citation"],
   },
   {
     name: "building.space",
@@ -4203,10 +4203,10 @@ export default defineScript({
   },
   {
     name: "mechanical.ventilationMultiZone",
-    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts.",
+    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after their required or drawn exhaust, against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.",
     signature: "ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult",
     example: route(`    const mz = mechanical.ventilationMultiZone(ctx, { systemLabel: "AHU-1", zones: [{ zoneId: "z1", name: "Office", voz: 200, primaryAirflow: 1000 }, { zoneId: "z2", name: "Conference", voz: 150, primaryAirflow: 300 }] });\n    ctx.report("Multi-zone Ev/Vot", { ev: mz.ev, votCfm: mz.votCfm, critical: mz.criticalZoneName });`, '{ levels: true, calc: ["mech.ventilation_multi_zone"] }'),
-    topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone"],
+    topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone", "recirculation", "exhaust required", "note g", "art room", "science lab", "locker room"],
   },
   {
     name: "mechanical.designDayLoads",

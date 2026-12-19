@@ -369,6 +369,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("school-ventilation lists the school uses and brings the M-306 art room within its recirculation limit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["school-ventilation"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    const [uses, asDrawn, raised, balance] = result.report as readonly { label: string; value: unknown }[];
+    expect(uses).toMatchObject({ label: "Education space uses" });
+    expect(uses?.value).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "classroom_5_8", peoplePer1000Ft2: 25, outdoorAirCfmPerPerson: 10, outdoorAirCfmPerFt2: 0.12, exhaustCfmPerFt2: null, recirculationLimit: null }),
+      expect.objectContaining({ id: "art_classroom", peoplePer1000Ft2: 20, outdoorAirCfmPerFt2: 0.18, exhaustCfmPerFt2: 0.7, recirculationLimit: 0.1, cite: "IMC 2021 Table 403.3.1.1 (Education: Art classroom) (not verified)" }),
+      expect.objectContaining({ id: "science_laboratory", exhaustCfmPerFt2: 1, recirculationLimit: 0.1 }),
+    ]));
+    expect(asDrawn).toMatchObject({ label: "Recirculation as drawn", value: { status: "over", groups: [{ suppliedCfm: 1500, exhaustCfm: 700, returnedCfm: 800, within: false }] } });
+    expect((asDrawn?.value as { warnings: string[] }).warnings.join(" ")).toContain("up to 10.8% of its supply air can be air recirculated from S102 ART ROOM; the limit is 10%");
+    expect(raised).toMatchObject({ label: "Recirculation with the fan raised", value: { status: "within", groups: [{ exhaustCfm: 900, returnedCfm: 600, within: true }], warnings: [] } });
+    expect(balance).toMatchObject({ label: "Art room air balance", value: { zones: [{ zoneId: "zone-m306-art" }] } });
+    expect(result.model.elements["m306-ef-s1"]).toMatchObject({ values: { exhaust_cfm: 900 } });
+  }, 120_000);
+
   it("check-door-travel finds the Showcase stop without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

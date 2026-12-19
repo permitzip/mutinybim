@@ -145,7 +145,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Schematic role glyphs | 32 |
 | Service inline codes | 8 |
 | Services | 15 |
-| Space-use rate values | 20 |
+| Space-use rate values | 26 |
 | Space-use rates | 2 |
 | Symbols | 12 |
 | Tag field aliases | 1 |
