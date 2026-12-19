@@ -600,6 +600,21 @@ conversions update the shared reference. A model can have 50 references and
 50 versions per reference. All branches see the same references. Unlinking
 clears converted views while retaining the uploaded sources.
 
+Hosted floor and reflected ceiling plans use the current IFC source at its
+saved placement. Choose a linked storey in **View properties → Linked models**
+if the level is ambiguous. The sheet canvas and hosted Main script previews
+use the same plan cutter. To compare an existing plan sheet in a script, run
+
+```ts
+documents.renderSheet(ctx, "M-101", { linkedModels: true });
+documents.renderSheet(ctx, "M-101", { linkedModels: false });
+```
+
+A previous upload and a hidden reference are excluded. When a source cannot
+be read, inspect the linked model status before printing. Hosted cuts use at
+most eight links, 150 MiB of visible IFC files and two concurrent requests.
+Section drawings and fabrication clearance checks use separate paths.
+
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
 Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within

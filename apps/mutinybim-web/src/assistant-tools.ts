@@ -31,6 +31,7 @@
  *   a change asks the person here first, exactly as for their own models.
  *   Other families don't reach linked models.
  */
+import { scriptPlans, type HostedPlans } from "./ifc-plan-backgrounds";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -92,6 +93,7 @@ export interface AssistantToolsOptions {
   readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
+  readonly ifcPlans?: HostedPlans;
   readonly ifcSurfaces?: ReturnType<typeof import("./ifc-surfaces").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
   readonly approvalWaitMs?: number;
@@ -726,7 +728,18 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const action = parent ? `“Propose merge to ${parent}”` : "the Propose merge action for its parent";
         return `No proposal was submitted. An editor with access to both copies can open “${branch}” and choose ${action} in the branch header.`;
       },
-      renderImages: (_extra, _args, model, requests, context) => renderScriptRequests(model, requests, context?.linkedSources ? { linked3d: context.linkedSources } : {}),
+      renderImages: async (_extra, args, model, requests, context) => {
+        const read = options.ifcPlans;
+        const id = args.model_id;
+        const linked = read && !cli && id && id === model.modelId && !parseBranchModelId(id);
+        const allowed = async () => !!id && !!await accessTo(id) && await db.assistantGrantExists(grant.grantId);
+        const images = await renderScriptRequests(model, requests, {
+          ...(context?.linkedSources ? { linked3d: context.linkedSources } : {}),
+          ...(linked ? { loadBackgrounds: views => scriptPlans(model, views, read, allowed) } : {}),
+        });
+        if (linked && !await allowed()) throw new Error("The model is no longer available.");
+        return images;
+      },
       ...(options.runAnalyses ? { runAnalyses: options.runAnalyses } : {}),
       ...(options.saveExport
         ? {

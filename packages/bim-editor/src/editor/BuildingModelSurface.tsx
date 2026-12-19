@@ -1033,8 +1033,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The model's levels: a plan's linked background follows the linked level a person chose for its level. */
   const backgroundLevels = useMemo(() => (documentsModel ? modelLevels(documentsModel) : []), [documentsModel])
   const backgroundCutContext = useMemo(
-    () => ({ elements: documentsModel?.elements, projectReferenceIds }),
-    [documentsModel?.elements, projectReferenceIds],
+    () => ({
+      elements: documentsModel?.elements, projectReferenceIds,
+      referenceRevision: JSON.stringify(currentReferences.map(r => [r.id, r.url, r.ifcPlacement, r.discipline])),
+    }),
+    [documentsModel?.elements, projectReferenceIds, currentReferences],
   )
   const { backgrounds, states: backgroundStates } = useViewBackgroundsFrom(
     host.data.viewBackgrounds,

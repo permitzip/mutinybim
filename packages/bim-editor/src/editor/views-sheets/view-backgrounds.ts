@@ -153,6 +153,10 @@ export function pruneViewBackgroundCache(keepKeys?: ReadonlySet<string>): number
   return evicted
 }
 
+function cutKey(req: ViewBackgroundCut, revision?: string) {
+  return revision ? JSON.stringify([revision, req]) : JSON.stringify(req)
+}
+
 const NO_LEVELS: readonly Level[] = []
 
 type Slot = { readonly kind: 'ready'; readonly answer: Answer } | { readonly kind: 'error'; readonly message: string }
@@ -172,9 +176,9 @@ export function useViewBackgroundsFrom(
     () =>
       views.flatMap((v) => {
         const req = backgroundCutFor(v, levels, [], elements || projectReferenceIds ? { elements, projectReferenceIds } : undefined)
-        return req ? [{ viewId: v.id, req, key: JSON.stringify(req) }] : []
+        return req ? [{ viewId: v.id, req, key: cutKey(req, context?.referenceRevision) }] : []
       }),
-    [views, levels, elements, projectReferenceIds],
+    [views, levels, elements, projectReferenceIds, context?.referenceRevision],
   )
   const [slots, setSlots] = useState<Readonly<Record<string, Slot>>>(() => {
     const held: Record<string, Slot> = {}
@@ -299,13 +303,13 @@ export function useWarmViewBackgroundsFrom(
       if (out.length >= warmMax) break
       const req = backgroundCutFor(v, levels, [], cutContext)
       if (!req) continue
-      const key = JSON.stringify(req)
+      const key = cutKey(req, context?.referenceRevision)
       if (seen.has(key)) continue
       seen.add(key)
       out.push({ req, key })
     }
     return out
-  }, [views, levels, warmMax, elements, projectReferenceIds])
+  }, [views, levels, warmMax, elements, projectReferenceIds, context?.referenceRevision])
 
   useEffect(() => {
     if (!port || !enabled || pending.length === 0) return

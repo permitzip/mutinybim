@@ -179,7 +179,7 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
   const fileId = "00000000-0000-4000-8000-000000000003";
   const newer = "00000000-0000-4000-8000-000000000004";
   const otherFile = "00000000-0000-4000-8000-000000000005";
-  const bytes = "ISO-10303-21;\r\nEND-ISO-10303-21;\r\n";
+  const bytes = await readFile(new URL("../../../scripts/bim/studio.ifc", import.meta.url), "utf8");
   const name = "L'entrée (A).ifc";
   const version = { id: versionId, fileId, number: 1, bytes: bytes.length, fragBytes: 8, originalFileName: name,
     createdAt: "2026-01-01", suppliedBy: { name: "Test", organization: null } };
@@ -218,6 +218,21 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
   const session = await (await get(root + "/ifc?session", viewer)).json();
   expect(session[0].url).toBe(root + "/ifc/" + versionId);
   expect(session[0].sourceIfcDownloadPath).toBeUndefined();
+  const plan = (cookie: string, extra = {}) => fetch(base + root + "/ifc?plan", {
+    method: "POST", headers: { cookie, origin: base, "content-type": "application/json" },
+    body: JSON.stringify({ kind: "plan", level: "Level 1", cutHeightMm: 1200, ...extra }),
+  });
+  expect((await plan(stranger)).status).toBe(404);
+  expect((await plan(viewer, { fileId: otherFile })).status).toBe(409);
+  expect((await (await plan(viewer, { excludeReferenceIds: [id] })).json()).backgrounds).toEqual([]);
+  const cut = await plan(viewer);
+  expect(cut.status).toBe(200);
+  expect(cut.headers.get("cache-control")).toContain("no-store");
+  const background = (await cut.json()).backgrounds[0].plan;
+  expect(background.id).toBe(id);
+  // Studio IFC wall spans x=-2134..-2007 and y=5182..7315 mm. Rotate once and translate +2 m.
+  expect(background.bounds).toEqual({ min: { x: -5315, y: -2134 }, max: { x: -3182, y: -2007 } });
+  expect(background.layers[0].segments.length).toBeGreaterThan(0);
   const url = panel.references[0].sourceIfcDownloadPath;
   expect(url).toBe(`${root}/${fileId}?download&referenceId=${id}&versionId=${versionId}`);
   expect((await get(url)).status).toBe(401);
@@ -244,6 +259,7 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
     const removed = await post(`/models/${modelId}/share/${userId("reader@example.com")}/delete`, {}, owner);
     expect(removed.status).toBe(200);
   };
+  expect((await plan(viewer)).status).toBe(409);
   expect((await get(url, viewer)).status).toBe(404);
   onRead = async () => { expect((await post("/logout", {}, owner)).status).toBe(303); };
   expect((await get(url, owner)).status).toBe(404);

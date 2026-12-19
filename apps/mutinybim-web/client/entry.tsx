@@ -87,6 +87,12 @@ const editor = createLocalEditorHost({
 })
 const filesBase = `/api/models/${encodeURIComponent(data.modelId)}/uploads/`
 const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
+  ...(data.ifc ? { viewBackgrounds: {
+    cut: ({ request }) => (request && typeof request === 'object' && 'kind' in request && request.kind === 'plan') ? fetch(filesBase + 'ifc?plan', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request), cache: 'no-store',
+    }) : Promise.resolve(Response.json({ backgrounds: [], skipped: [] })),
+  } } : {}),
   saveRender: data.access === 'view' ? undefined : async (file, signal) => {
     await uploadFile(data.modelId, file, signal)
   },
