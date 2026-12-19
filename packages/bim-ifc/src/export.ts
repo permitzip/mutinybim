@@ -629,7 +629,7 @@ interface Product {
 /** #61: the display-only height of a room or space with no stated ceiling height and no level above (9 ft). */
 const SPACE_DISPLAY_HEIGHT_MM = 2743.2;
 
-/** Export a model to IFC 4.3 ADD2 STEP text. Throws only on a writer defect; anything odd in the model is a warning in the report. */
+/** Export a model to IFC 4.3 ADD2 STEP text. Incomplete pile geometry blocks export before writing. Other recoverable defects are reported as warnings. */
 export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   return writeIfc(opts, IFC_SCHEMA);
 }
@@ -689,7 +689,19 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const g = new StepGraph();
   const units = new UnitSet();
   const index = buildClassIndex(registry, model);
+  // Resolve required dimensions before the per-product writer can downgrade an error to a warning.
+  const pileLengths = new Map<string, number>();
   for (const el of Object.values(model.elements).sort(byId)) {
+    if (el.kind === "component" && (el.category === "pile" || el.classId === "struct.pile")) {
+      const field = fields.field("struct.pile", "pile_length") ?? (opts.registry && fieldProviderRegistry().field("struct.pile", "pile_length"));
+      // Standalone IFC can still export a stored instance or type value without the Structural pack.
+      const length = field?.read
+        ? field.kind === "length" && field.unit === "mm" ? field.read(el, { elements: model.elements }) : null
+        : elementTypeValue(model.elements, el, "struct.pile_length_mm");
+      if (finite(length) <= 0) throw new Error(`IFC export blocked for ${el.id}. Set a positive pile length in millimetres on the pile or its type.`);
+      if (finite(el.size.x) <= 0) throw new Error(`IFC export blocked for ${el.id}. Set a positive pile diameter.`);
+      pileLengths.set(el.id, finite(length));
+    }
     const definition: unknown = el.kind === "part_type" ? el.definition : undefined;
     if (el.kind === "part_type" && (typeof definition !== "object" || definition === null)) {
       warn(`${el.id}: this part type has no definition stored, so parts of this type can't be written. Load the part type again, then export again.`);
@@ -914,7 +926,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       bag.set("MutinyBIM_Source", { kind: "text", name: "Notice", value: element.sourceNotice });
     }
     // Parts and load points have their own value schemas and exporters.
-    if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values, undefined, entity);
+    if (element && element.kind !== "part" && element.kind !== "load_point") {
+      const values = "values" in element ? element.values : undefined;
+      // An unmarked pile can inherit its entire length from the type.
+      const length = pileLengths.get(element.id);
+      if (length !== undefined) parameterValues(bag, { ...values, "struct.pile_length_mm": length }, undefined, entity);
+      else if (values) parameterValues(bag, values, undefined, entity);
+    }
     // An explicit host side overrides handing and swing. It has no registered IFC
     // home of its own, so preserve the divided leaf's face via the native swing field.
     if (element?.kind === "opening" && element.openingType === "door"
@@ -1082,13 +1100,23 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     contain("building", buildingRef, buildingGuid, item);
   };
 
-  const typeObjects = new Map<string, { readonly ref: StepRef; readonly guid: string; readonly members: StepRef[] }>();
+  const typeObjects = new Map<string, { readonly predefinedType: string; readonly ref: StepRef; readonly guid: string; readonly members: StepRef[] }>();
   const typicalMembers = new Map<string, { readonly levelId: string | null; readonly items: StepRef[] }>();
   const groupMembers = new Map<string, StepRef[]>();
 
   // `userDefined` says what a USERDEFINED type is when it has no `elementType` of its own: what its occurrences say in ObjectType.
-  const writeType = (key: string, entity: string, predefined: string | null, name: string, elementType: string | null, bag: PropertyBag | null, extra: Readonly<Record<string, StepValue>> = {}, userDefined: string | null = null): { ref: StepRef; guid: string; members: StepRef[] } => {
-    const existing = typeObjects.get(key);
+  const writeType = (baseKey: string, entity: string, predefined: string | null, name: string, elementType: string | null, bag: PropertyBag | null, extra: Readonly<Record<string, StepValue>> = {}, userDefined: string | null = null): { ref: StepRef; guid: string; members: StepRef[] } => {
+    // One model type can serve several subtypes of the same entity (e.g. pad footings and pile caps).
+    const members = predefinedTypes(entity);
+    const predefinedType = predefined && members.has(predefined) ? predefined : "NOTDEFINED";
+    // Reserve the pre-existing footing type identity for pads, even when
+    // the first (or only) occurrence in a partial export is a pile cap.
+    // Type property sets and relationships derive their IDs from this key too.
+    const footing = entity === "IfcFootingType";
+    const first = typeObjects.get(baseKey);
+    const qualify = footing ? predefinedType !== "PAD_FOOTING" : first && first.predefinedType !== predefinedType;
+    const key = qualify ? `${baseKey}|${predefinedType}` : baseKey;
+    const existing = qualify ? typeObjects.get(key) : first;
     if (existing) return existing;
     const guid = guids.derived(`type:${key}`);
     const sets = bag && !bag.empty ? writeSets(g, units, bag, (n) => guids.derived(`set:type:${key}:${n}`)) : [];
@@ -1096,9 +1124,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       counts.propertySets += bag.psets.size;
       counts.quantitySets += bag.qtos.size;
     }
-    const members = predefinedTypes(entity);
     const own = ownAttributes(entity);
-    const predefinedType = predefined && members.has(predefined) ? predefined : "NOTDEFINED";
     const tail = own.map((a): StepValue => {
       if (a === "PredefinedType") return en(predefinedType);
       // Required on the type, so a type that states none says so.
@@ -1111,7 +1137,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const typeName = name.trim() === "" ? "Unnamed type" : name;
     const typeLabel = elementType?.trim() ? elementType : own.includes("PredefinedType") && predefinedType === "USERDEFINED" ? userDefined?.trim() || typeName : "";
     const ref = g.add(entity.toUpperCase(), [str(guid), $, str255(typeName), $, $, sets.length > 0 ? list(sets.map((s) => s.ref)) : $, $, $, str255(typeLabel), ...tail]);
-    const entry = { ref, guid, members: [] as StepRef[] };
+    const entry = { ref, guid, predefinedType, members: [] as StepRef[] };
     typeObjects.set(key, entry);
     counts.types++;
     return entry;
@@ -1611,6 +1637,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } else {
           warn(`${el.id}: this footing has no block to export. Check its thickness and class. The file keeps the footing without a body.`);
         }
+      } else if (el.kind === "component" && pileLengths.has(el.id)) {
+        const lengthMm = pileLengths.get(el.id)!;
+        body = geo.sweep({ x: 0, y: 0, z: -lengthMm }, { x: 0, y: 0, z: 0 }, { diameter: el.size.x });
       } else if (el.kind === "component" && keepsOwnHeight(el.category) && el.size.x > 0 && el.size.y > 0) {
         // Furniture and casework: the box the 3D view draws, so another tool shows it and a re-import keeps its height.
         const height = componentHeightMm(el);
@@ -1647,7 +1676,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       materialName = spec?.materialId === material.id ? spec.name : material.label;
     } else if (cls.entity === "IfcCovering" && cls.predefinedType === "INSULATION") {
       materialName = resolveElementMaterial(model, el)?.name;
-    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && el.category === "footing")) {
+    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && (el.category === "footing" || el.category === "pile"))) {
       const materialId = elementTypeValue(els, el, MATERIAL_ID_KEY);
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
       else if (typeof materialId === "string" && materialId.trim()) materialName = materialOf(materialId)?.name ?? materialId;

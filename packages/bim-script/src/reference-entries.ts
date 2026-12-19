@@ -1536,10 +1536,17 @@ export default defineScript({
   },
   {
     name: "building.footing",
-    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`. Returns its id. The Pad Footing Schedule leaves footing loads blank until a modeled column bears on the footing. Check the bearing before using the reactions.",
+    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The footing schedule leaves loads blank until a modeled column bears on the footing. Check bearing before using the reactions. Returns its id.",
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
-    topics: ["footing", "foundation", "pad footing", "footing loads", "footing schedule", "concrete", "structure"],
+    topics: ["footing", "foundation", "pad footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
+  },
+  {
+    name: "building.pile",
+    summary: "A round pile (`struct.pile`, IfcPile) of `diameter` at `at`, its top at `level` plus `baseOffset`, running down by `length` (a positive length is required on the pile or its type for takeoff and IFC export), with `mark`. Make its cap with `building.footing` and `classId: \"struct.pile_cap\"`. Returns its id.",
+    signature: "pile(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly diameter: Measure; readonly length?: Measure; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
+    example: layout(`    building.pile(ctx, { level: "L1", at: { x: units.ft(15), y: units.ft(11) }, diameter: units.in(16), length: units.ft(40), baseOffset: units.in(-41), mark: "P1" });`),
+    topics: ["pile", "piles", "pile cap", "deep foundation", "foundation", "drilled shaft", "concrete", "structure"],
   },
   {
     name: "building.furniture",
@@ -5560,7 +5567,7 @@ const authoredRecipes = defineRecipes([
       "struct.wall_footing: width_ft, thickness_in, wall_thickness_in, dead_klf and live_klf per foot of wall, allowable_bearing_psf, transverse_bars { size, spacing_in }, optional longitudinal_bars.",
       "struct.rc_column: b_in, h_in, f'c, bar_size, bars_per_b_face, bars_per_h_face, pu_kip and mu_kip_ft (or dead_kip and live_kip), optional mu_minor_kip_ft (Bresler) and unsupported_length_ft (slenderness flag).",
       "Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues (every failure is an error; an info says a licensed engineer must review). Loads combine only D and L (the larger of 1.4D and 1.2D + 1.6L).",
-      "Footing loads from the model: the Pad Footing Schedule's gravity_dead, gravity_live and gravity_equipment columns (documents.scheduleRows). A live sheet: add_field_block with calc { template: \"struct.spread_footing\" } on a pad footing.",
+      "Footing loads from the model: read gravity_dead, gravity_live and gravity_equipment from the Footing and Pile Cap Schedule (documents.scheduleRows). Use the schedule view id so a rename keeps working. Check that the row belongs to a pad footing before applying a spread footing calculation. A live sheet: add_field_block with calc { template: \"struct.spread_footing\" } on a pad footing.",
     ],
     uses: ["ctx.calc", "ctx.calcs", "documents.scheduleRows", "ctx.report"],
     topics: ["spread footing", "isolated footing", "pad footing", "footing design", "wall footing", "strip footing", "punching shear", "two-way shear", "soil bearing", "concrete column", "tied column", "interaction diagram", "ACI 318", "rebar", "foundation design", "structural calc"],

@@ -33,11 +33,13 @@ export const SHOWCASE_PRECAST_BAY_IDS = {
   existingWall: "pc-existing-wall",
 } as const;
 
+export const SHOWCASE_PRECAST_GROUP = "group-s601-precast-bay";
+
 /** How far each tee sits on its girder's ledge. */
 export const SHOWCASE_PRECAST_SEAT_IN = 4;
 
 export function showcasePrecastBearing(): readonly Command[] {
-  const groupId = "group-s601-precast-bay";
+  const groupId = SHOWCASE_PRECAST_GROUP;
   const sheetId = "sheet-s601-precast-bearing";
   const planId = "view-s601-precast-plan";
   const sectionId = "view-s601-precast-section";

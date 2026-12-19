@@ -713,6 +713,8 @@ const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   curve: ["upsert_performance_curve"],
   north: ["set_true_north"],
   coupling: ["create_service_link"],
+  // Capping a run is an option on the route command, not a separate edit.
+  cap: ["route_run"],
 };
 
 function aliasesOf(type: string): readonly string[] {

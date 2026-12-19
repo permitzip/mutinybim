@@ -247,7 +247,20 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("concrete-foundation-design reads F2B in canonical units even when schedules show metric values", async () => {
     const model = freshShowcase("metric-footing");
-    const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+    // S-101 excludes S-505's separate demonstration by default. Include it
+    // in this fixture to exercise the three known cases with no column reaction.
+    const view = model.elements["view-sched-footings"];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing footing schedule");
+    const schedule = view.props.scheduleV2;
+    const filters = schedule.filters.filter((f) => !(f.path === "group_id" && f.value === "group-s505-footings"));
+    expect(filters).toHaveLength(schedule.filters.length - 1);
+    const metric: ModelState = {
+      ...model, settings: { ...model.settings, unitSystem: "metric" },
+      elements: {
+        ...model.elements,
+        [view.id]: { ...view, props: { ...view.props, scheduleV2: { ...schedule, filters } } },
+      },
+    };
     const result = await runScriptThroughCoreTools(metric, KIT_EXAMPLE_SOURCES["concrete-foundation-design"] ?? "", {
       repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
     });
@@ -272,6 +285,17 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect.objectContaining({ phase: "phase-esc-1", active: expect.arrayContaining(["esc-lod-1"]) }),
       expect.objectContaining({ phase: "phase-esc-2", active: expect.arrayContaining(["esc-ps-1"]) }),
     ]);
+  }, 120_000);
+
+  it("concrete-foundation-design refuses a pile cap at F2B even with the same mark and dimensions", async () => {
+    const model = freshShowcase("cap-at-f2b");
+    const pad = model.elements["ftg-2b"];
+    if (pad?.kind !== "component") throw new Error("Missing F2B");
+    const cap = { ...model, elements: { ...model.elements, [pad.id]: { ...pad, classId: "struct.pile_cap" } } };
+    const result = await runScriptThroughCoreTools(cap, KIT_EXAMPLE_SOURCES["concrete-foundation-design"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+    });
+    expect(result.preview).toMatchObject({ status: "stopped", nothing_changed: true, message: expect.stringContaining("F2B pad footing") });
   }, 120_000);
 
   it("feeder-schedule checks the active design before editing the shared type", async () => {
@@ -1187,6 +1211,23 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       ["101", "Open office"], ["102", "Conference"], ["103", "Office"],
       ["201", "Open office"], ["202", "Conference"], ["203", "Office"],
     ]));
+  }, 120_000);
+
+  it("piles-and-pile-caps: a column on a pile cap over four piles, written as IfcFooting PILE_CAP and IfcPile", async () => {
+    const { model: m, label } = await run("piles-and-pile-caps");
+    const components = ofKind(m, "component");
+    expect(components.filter((c) => field<string>(c, "classId") === "struct.pile_cap")).toHaveLength(1);
+    expect(components.filter((c) => field<string>(c, "category") === "pile")).toHaveLength(4);
+    expect(ofKind(m, "column")).toHaveLength(1);
+    const seat = { kind: "point", offsetMm: -8 * 25.4 };
+    expect(ofKind(m, "column")[0]).toMatchObject({ placement: seat });
+    expect(components.find((c) => field<string>(c, "classId") === "struct.pile_cap")).toMatchObject({ placement: seat });
+    expect(label).toBe("Put a column on a pile cap over four piles");
+    const file = readStep(exportIfc({ model: m, project: { id: "piles-and-pile-caps", name: "Piles" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file)).toMatchObject({ IFCPILE: 4, IFCFOOTING: 1, IFCCOLUMN: 1 });
+    const footing = [...file.entities.values()].find((e) => e.type === "IFCFOOTING");
+    expect(footing?.args[8]).toEqual({ kind: "enum", value: "PILE_CAP" });
   }, 120_000);
 
   it("rooftop-unit: the unit on the roof, ducts sized from airflow down into the rooms, tagged, and scheduled", async () => {

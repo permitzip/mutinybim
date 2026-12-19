@@ -947,6 +947,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole", "opening.sill_mm", "building.openingSill", "building.setOpeningSill"],
   },
   {
+    name: "piles-and-pile-caps",
+    title: "Pile cap on piles",
+    builds: "A steel column on a 7 ft square, 3 ft deep concrete pile cap over four 16 in. piles, 40 ft long. The cap exports as an IfcFooting PILE_CAP and each pile as an IfcPile with its length.",
+    topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",

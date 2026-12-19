@@ -29,7 +29,7 @@ import {
 import { MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
-import { STRUCTURAL_BODIES } from "./bodies";
+import { STRUCTURAL_BODIES, pileLengthMm } from "./bodies";
 import { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_SYMBOLS } from "./detail-components";
 import { SIMPLE_BEAM_CALC } from "./calc";
 import { FOOTING_BLOCK_DEPENDENCY, SPREAD_FOOTING_SHEET } from "./footing-sheet";
@@ -58,6 +58,28 @@ import { TRIBUTARY_PURPOSE, TRIBUTARY_RULE } from "./tributary-zone";
 
 export const STRUCT_PACK_ID = STRUCTURAL_MANIFEST.id;
 export const STRUCT_PACK_VERSION = STRUCTURAL_MANIFEST.version;
+
+const PILE_LENGTH_RULE: RuleDef = {
+  id: "struct.pile_length_required",
+  version: 1,
+  pack: STRUCT_PACK_ID,
+  severity: "error",
+  title: "Pile with no valid length",
+  scope: "element",
+  kinds: ["component"],
+  reads: ["element_type"],
+  run(ctx, el) {
+    if (el.kind !== "component" || (el.category !== "pile" && el.classId !== "struct.pile")) return;
+    if (pileLengthMm(ctx.model.elements, el) !== null) return;
+    ctx.emit({
+      rule: "struct.pile_length_required",
+      severity: "error",
+      elementIds: [el.id],
+      at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 },
+      message: "Set a positive length on this pile or its type. The pile is excluded from takeoff and blocks IFC export.",
+    });
+  },
+};
 
 export const FOOTING_UNSUPPORTED_RULE: RuleDef = {
   id: FOOTING_UNSUPPORTED_RULE_ID,
@@ -101,7 +123,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(SPACE_USE_RATE_VALUE_POINT, STRUCT_RATE_VALUES),
   contribute(ELEMENT_KIND_POINT, [COLUMN_HEAD_CONTACT_ROW]),
   contribute(COMMAND_POINT, [COLUMN_HEAD_CONTACT_COMMAND]),
-  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, COLUMN_HEAD_CONTACT_RULE]),
+  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, COLUMN_HEAD_CONTACT_RULE, PILE_LENGTH_RULE]),
   contribute(CALC_POINT, [SIMPLE_BEAM_CALC, PRESTRESSED_MEMBER_CALC, SPREAD_FOOTING_CALC, WALL_FOOTING_CALC, RC_COLUMN_CALC]),
   contribute(CALC_SHEET_POINT, [PRESTRESSED_MEMBER_SHEET, SPREAD_FOOTING_SHEET]),
   contribute(BLOCK_DEPENDENCY_POINT, [FOOTING_BLOCK_DEPENDENCY]),
