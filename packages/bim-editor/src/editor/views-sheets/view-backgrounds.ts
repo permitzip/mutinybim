@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { isReferencePlan, type Level, type SheetReference, type ViewBackgrounds, type ViewElement } from '@permitzip/bim-kernel'
 import { getDeviceBudgets } from '@permitzip/bim-viewer-3d/light'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -188,19 +188,19 @@ export function useViewBackgroundsFrom(
     }
     return held
   })
-  /** The last cut each view drew, kept on screen while its next cut is made. */
-  const shown = useRef(new Map<string, string>())
+  /** Keep old cuts during view edits only. Never show an obsolete placement after source replacement. */
+  const shown = useMemo(() => new Map<string, string>(), [projectId, context?.referenceRevision])
 
   useEffect(() => {
     // Prune stale cut slots from previously visited views (or views where all linked models were hidden) so React state doesn't retain evicted backgrounds forever.
     const activeViewIds = new Set<string>(keyed.map((entry) => entry.viewId))
-    for (const viewId of [...shown.current.keys()]) {
-      if (!activeViewIds.has(viewId)) shown.current.delete(viewId)
+    for (const viewId of [...shown.keys()]) {
+      if (!activeViewIds.has(viewId)) shown.delete(viewId)
     }
     const activeKeys = new Set<string>()
     for (const { viewId, key } of keyed) {
       activeKeys.add(key)
-      const previousKey = shown.current.get(viewId)
+      const previousKey = shown.get(viewId)
       if (previousKey) activeKeys.add(previousKey)
     }
     setSlots((prev) => {
@@ -218,7 +218,7 @@ export function useViewBackgroundsFrom(
       }
       return next
     })
-  }, [keyed])
+  }, [keyed, shown])
 
   useEffect(() => {
     let live = true
@@ -247,7 +247,7 @@ export function useViewBackgroundsFrom(
     }
     for (const { viewId, key } of keyed) {
       const slot = slotOf(key)
-      const previousKey = shown.current.get(viewId)
+      const previousKey = shown.get(viewId)
       const previous = previousKey && previousKey !== key ? slotOf(previousKey) : undefined
       if (slot?.kind === 'ready') {
         backgrounds[viewId] = slot.answer.references
@@ -265,12 +265,12 @@ export function useViewBackgroundsFrom(
       }
     }
     return { backgrounds, states }
-  }, [keyed, slots, projectId])
+  }, [keyed, slots, projectId, shown])
 
   // Remember what each view drew, once its cut arrived; a later change keeps it on screen until the next one does.
   useEffect(() => {
-    for (const { viewId, key } of keyed) if (slots[key]?.kind === 'ready' || settled.has(cacheKey(projectId, key))) shown.current.set(viewId, key)
-  }, [keyed, slots, projectId])
+    for (const { viewId, key } of keyed) if (slots[key]?.kind === 'ready' || settled.has(cacheKey(projectId, key))) shown.set(viewId, key)
+  }, [keyed, slots, projectId, shown])
 
   return result
 }
