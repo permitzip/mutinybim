@@ -1947,7 +1947,7 @@ test("a pinned branch IFC report checks saved geometry and revalidates before pu
   app = createApp(config(port), {
     editor: false, scripts, storage: context => ({
       ...createLocalWebStorage(context),
-      ifc: { surfaces, open: async () => null, reap: async () => {}, change: async () => null,
+      ifc: { surfaces, plans: async () => { throw new Error("Unexpected plan read during a clash check"); }, open: async () => null, reap: async () => {}, change: async () => null,
         isCurrentSource: async () => { throw new Error("Unexpected source download"); },
         panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
     }),
