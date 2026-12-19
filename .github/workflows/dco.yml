@@ -64,6 +64,14 @@ jobs:
             echo "::error title=No commit range::This $EVENT event names no base and head commit, so the sign-offs cannot be checked."
             exit 1
           fi
+          # Check the walk itself before using any results. A failed command
+          # inside a for-loop expansion can masquerade as an empty range.
+          range="$RUNNER_TEMP/dco-range.txt"
+          if ! bash .github/scripts/dco-range.sh "$BASE" "$HEAD" > "$range"; then
+            echo "::error title=Unreadable commit range::Cannot verify all commits from $BASE to $HEAD. Check the checkout and retry."
+            exit 1
+          fi
+          mapfile -t commits < "$range"
           missing=0
           checked=0
           rows=""
@@ -86,7 +94,7 @@ jobs:
           # Every non-merge commit in base..head, read from the checkout.
           check_git_range() {
             local sha msg="$RUNNER_TEMP/dco-message.txt"
-            for sha in $(git rev-list --no-merges "$1..$2"); do
+            for sha in "${commits[@]}"; do
               git show -s --format='%B' "$sha" > "$msg"
               check_commit "" "$(git show -s --format='%h' "$sha")" "$(git show -s --format='%s' "$sha")" "$(git show -s --format='%ae' "$sha")" "$msg"
             done
@@ -134,18 +142,24 @@ jobs:
             fi
             prs=("$queue_pr")
             unattributed=()
-            for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            queue_pr_named=0
+            for sha in "${commits[@]}"; do
               n=$(git show -s --format='%s' "$sha" | sed -nE 's/.*\(#([0-9]+)\)$/\1/p')
-              if [ -n "$n" ]; then prs+=("$n"); else unattributed+=("$sha"); fi
+              if [ -n "$n" ]; then
+                prs+=("$n")
+                if [ "$n" = "$queue_pr" ]; then queue_pr_named=$((queue_pr_named + 1)); fi
+              else
+                unattributed+=("$sha")
+              fi
             done
-            mapfile -t prs < <(printf '%s\n' "${prs[@]}" | sort -un)
+            printf '%s\n' "${prs[@]}" | sort -un > "$RUNNER_TEMP/dco-prs.txt"
+            mapfile -t prs < "$RUNNER_TEMP/dco-prs.txt"
             echo "Merge group $BASE..$HEAD holds pull request(s): ${prs[*]}"
             for n in "${prs[@]}"; do check_pull_request "$n"; done
             # A squash commit without "(#N)" is the queue branch's own pull request when it
             # is the only one and that pull request has no other commit here. Any other
             # commit that names no pull request is checked as it is.
             set -- "${unattributed[@]}"
-            queue_pr_named=$(git log --no-merges --format='%s' "$BASE..$HEAD" | grep -cE "\(#${queue_pr}\)$" || true)
             if [ "$#" -eq 1 ] && [ "$queue_pr_named" -eq 0 ]; then
               echo "Commit $(git show -s --format='%h' "$1") names no pull request: it is #$queue_pr, checked above."
             else
@@ -156,7 +170,7 @@ jobs:
               done
             fi
           else
-            check_git_range "$BASE" "$HEAD"
+            check_git_range
           fi
 
           if [ "$missing" -ne 0 ]; then
