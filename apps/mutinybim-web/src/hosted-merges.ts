@@ -14,8 +14,8 @@ import { canAct, rightsOn } from "@permitzip/bim-sync/lineages";
 import { proposalView, toApprovalRecord, type MergeApprovalRowForView } from "../../../packages/bim-editor/src/contracts/bim/merge/model";
 import { decideSchema, landedSchema, proposeSchema } from "../../../packages/bim-editor/src/contracts/bim/responsibilities/requests";
 import type { Db } from "./db";
-import { MergeRefusal, stale, unavailable, verifiedAgent, type AgentMergeLogin } from "./hosted-pull-access";
-export { MergeRefusal, type AgentMergeLogin } from "./hosted-pull-access";
+import { errorSummary, MergeRefusal, stale, unavailable, verifiedAgent, type AgentMergeLogin } from "./hosted-pull-access";
+export { errorSummary, MergeRefusal, type AgentMergeLogin } from "./hosted-pull-access";
 import { anchoredAt, changedPull, discussion, pullActions, pullRequest, type PullAuthor, type PullData } from "./hosted-pull-requests";
 import type { ModelStore } from "./models";
 
@@ -89,6 +89,20 @@ function legacyPull(r: Review, author: PullPerson, number: number): PullData {
   };
 }
 
+/** A comparison the stored review can't hold is the same on every retry:
+ * say which field and what to do, never "unavailable". */
+export function previewRefusal(error: z.ZodError) {
+  const issue = error.issues[0];
+  const field = issue?.path.filter(key => typeof key === "string").join(".") || "preview";
+  console.warn("[mutinybim-web] merge preview exceeds the review contract", { path: issue?.path.map(String), code: issue?.code });
+  if (issue?.code === "too_big" && issue.origin === "array") {
+    return new MergeRefusal(422, `This branch is too large for one pull request (${field}: more than ${String(issue.maximum)}). ` +
+      "Split the changes into smaller branches and open a pull request for each.");
+  }
+  return new MergeRefusal(422, `This branch's comparison can't be saved as a pull request (${field}). ` +
+    "Trying again won't help. Report it with the branch name.");
+}
+
 function isPullAction(action: Action): action is Extract<Action, { action: `pull${string}` }> {
   return action.action.startsWith("pull");
 }
@@ -160,7 +174,9 @@ export class HostedMerges {
     if (!session) throw unavailable();
     const { branchName, baseRevision, branchHead, mainHead, parts, conflicts } =
       (await computeMerge(await session.sides(), snapshot)).preview;
-    return proposeSchema.parse({ branchId, branchName, baseRevision, branchHead, mainHead, parts, conflicts });
+    const parsed = proposeSchema.safeParse({ branchId, branchName, baseRevision, branchHead, mainHead, parts, conflicts });
+    if (!parsed.success) throw previewRefusal(parsed.error);
+    return parsed.data;
   }
 
   private updated(next: Review, sequence = this.read().sequence) {
@@ -661,7 +677,7 @@ export class HostedMerges {
                       } catch (err) {
                         // Fail this group closed while retaining any earlier durable landings.
                         if (err instanceof MergeRefusal) return MERGE_WORDS.noEdit;
-                        console.error("[mutinybim-web] merge authority unavailable", err);
+                        console.error("[mutinybim-web] merge authority unavailable", errorSummary(err));
                         return MERGE_WORDS.hostUnavailable;
                       }
                     },
@@ -684,7 +700,7 @@ export class HostedMerges {
         }));
       } catch (err) {
         if (err instanceof MergeRefusal) return refuse(err.message);
-        console.error("[mutinybim-web] merge unavailable", err);
+        console.error("[mutinybim-web] merge unavailable", { type: msg.type, ...errorSummary(err) });
         return refuse(MERGE_WORDS.hostUnavailable);
       }
     };
