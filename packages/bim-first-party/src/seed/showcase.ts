@@ -143,6 +143,7 @@ import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
 import { branchProposalsShowcaseCommands } from "./branch-proposals-showcase";
+import { branchRebaseStoredShowcaseCommands } from "./branch-rebase-stored-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_COFFEE_TABLE,
@@ -1428,8 +1429,8 @@ function buildShowcase(modelId: string): ModelState {
   const rg = { ...rgRaw, definition: { ...rgRaw.definition, typeMark: "RG-1" } };
   const egRaw = mustBuiltin("builtin:exhaust-grille-12@1");
   const eg = { ...egRaw, definition: { ...egRaw.definition, typeMark: "EG-1" } };
-  const swb = mustBuiltin("builtin:switchboard-800-480@2");
-  const hpnl = mustBuiltin("builtin:panelboard-225-480@2");
+  const swb = mustBuiltin("builtin:switchboard-800-480@3");
+  const hpnl = mustBuiltin("builtin:panelboard-225-480@3");
   const xfmr = mustBuiltin("builtin:transformer-75kva@1");
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
@@ -7494,6 +7495,7 @@ function buildShowcase(modelId: string): ModelState {
     ...branchMergeIntoShowcaseCommands(),
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),
+    ...branchRebaseStoredShowcaseCommands(),
     ...showcaseSpaceRegionReview(m),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
@@ -8392,7 +8394,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
-  // G-029: a path-traced still a script asked the server for (rendering.renderStill), placed as a sheet picture.
+  // G-029: path-traced stills a script asked the server for (rendering.renderStill), placed as sheet pictures:
+  // the campus hero in sun, and the A-1102 amenity deck at dusk lit by its glowing lights.
   m = runCmds(m, showcasePresentationRenderSheet());
   return m;
 }

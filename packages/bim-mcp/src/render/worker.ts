@@ -49,6 +49,13 @@ interface HelperTask {
   readonly out: Float32Array;
 }
 
+/** How far the job is, 0 to 1, posted while it traces (at most every `PROGRESS_MS`). */
+export interface RenderJobProgress {
+  readonly progress: number;
+}
+
+const PROGRESS_MS = 250;
+
 export type RenderJobAnswer =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly frames: number; readonly triangles: number; readonly buildMs: number; readonly traceMs: number; readonly threads: number; readonly meanLuma: number }
   | { readonly ok: false; readonly message: string };
@@ -116,13 +123,28 @@ async function runJob(job: RenderJobData): Promise<void> {
     let lumaSum = 0;
     let png: Uint8Array | null = null;
     const pad = Math.max(4, String(job.frames.length).length);
+    // This thread traces every `step`th row from 0, as each helper does from its own: its share is the job's progress.
+    const ownRows = Math.max(1, Math.ceil(job.height / step));
+    let posted = Date.now();
+    const progress = (fraction: number, force = false) => {
+      const at = Date.now();
+      if (!force && at - posted < PROGRESS_MS) return;
+      posted = at;
+      port!.postMessage({ progress: Math.max(0, Math.min(1, fraction)) } satisfies RenderJobProgress);
+    };
     for (let f = 0; f < job.frames.length; f += 1) {
       const spec = job.frames[f]!;
       const out = step > 1 ? new Float32Array(new SharedArrayBuffer(job.width * job.height * 3 * 4)) : new Float32Array(job.width * job.height * 3);
       const waits = helpers.map((w) => helperDone(w, f));
       for (const w of helpers) w.postMessage({ frame: f, spec, out } satisfies HelperTask);
-      traceFrame(scene, spec.camera, spec.lighting, { width: job.width, height: job.height, samples: job.samples, bounces: job.bounces, seed: f + 1 }, { out, start: 0, step });
+      traceFrame(scene, spec.camera, spec.lighting, { width: job.width, height: job.height, samples: job.samples, bounces: job.bounces, seed: f + 1 }, {
+        out,
+        start: 0,
+        step,
+        onRow: (rows) => progress((f + rows / ownRows) / job.frames.length),
+      });
       await Promise.all(waits);
+      progress((f + 1) / job.frames.length, true);
       const rgb = toneMap(out, spec.lighting.exposure);
       lumaSum += meanLuma(rgb);
       const encoded = encodePng(rgb, job.width, job.height, job.output === "png" ? job.pngText : {});

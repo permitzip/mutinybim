@@ -1948,6 +1948,60 @@ test("hosted merge proposals direct the person to the editor before offering app
   } finally { await client.close(); }
 }, 60_000);
 
+test("hosted consent for a nested copy respects a parent's read grant withdrawn after checkout", async () => {
+  const ownerEmail = "review-owner@example.test";
+  const editorEmail = "review-editor@example.test";
+  const owner = await signUp(ownerEmail, "Review owner");
+  const editor = await signUp(editorEmail, "Review editor");
+  const baseId = await makeModel(owner, "Workshop");
+  await shareByInvitation(base, dataDir, { owner, recipient: editor, modelId: baseId, email: editorEmail, role: "edit" });
+  const principal = (await app!.db.userByEmail(ownerEmail))!;
+  const editorRow = (await app!.db.userByEmail(editorEmail))!;
+  const main = await openMain(owner, baseId, principal);
+  const copy = async (name: string, from?: string) => {
+    const created = await main.lineageRequest({ type: "lineage_create", name, role: "private_option", ...(from ? { from } : {}) });
+    if (created.type !== "lineage_saved") throw new Error(JSON.stringify(created));
+    return created.lineage.id;
+  };
+  const prompts: string[] = [];
+  const guest = await connect(await signInAssistant(editor), message => (prompts.push(message), "accept"));
+  const control = await connect(await signInAssistant(owner));
+  try {
+    const parent = await copy("Restricted coordination");
+    const child = await copy("Supply", parent);
+    const childModel = baseId + "~" + child;
+    const parentModel = baseId + "~" + parent;
+    const share = (id: string, data: Record<string, string>) => post("/models/" + baseId + "/copy-access/" + id, data, owner);
+    expect((await share(parent, { email: editorEmail, copy_access: "read" })).status).toBe(303);
+    expect((await share(child, { email: editorEmail, copy_access: "edit" })).status).toBe(303);
+    const heads = () => Promise.all([app!.models.head(baseId), app!.models.headFor(baseId, parentModel), app!.models.headFor(baseId, childModel)]);
+    const before = await heads();
+    const run = (client: Client, model_id: string, body: string) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id,
+      script: { reads: {}, source: `import { defineScript, branches } from "@permitzip/bim-script";
+        export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ${body} } });` },
+    });
+    const propose = 'branches.proposeMerge(ctx, { summary: "Ready for review" });';
+    const checkout = await run(guest, baseId, 'branches.checkout(ctx, { target: "Supply" });');
+    expect(checkout).toMatchObject({ status: "previewed" });
+    expect(await call(guest, "bim_apply_output", (checkout.apply_with as { args: Body }).args)).toMatchObject({ branch_result: "checked_out" });
+    expect((await run(guest, baseId, propose)).message).toContain("Propose merge to Restricted coordination");
+    expect((await share(parent, { recipient: editorRow.id, copy_access: "remove" })).status).toBe(303);
+    prompts.length = 0;
+    const read = await run(guest, baseId, 'ctx.report("Current", branches.current(ctx)); ctx.report("List", branches.list(ctx));');
+    expect(read).toMatchObject({ status: "reported", report: [{ value: { id: child, name: "Supply" } }, { value: [] }] });
+    expect(JSON.stringify(read)).not.toContain("Restricted coordination");
+    const refused = await run(guest, baseId, propose);
+    expect(refused).toMatchObject({ status: "has_issues", nothing_changed: true, message: expect.stringContaining("its parent") });
+    for (const needle of ["Restricted coordination", parent, "to Main", "into Main"]) expect(JSON.stringify(refused)).not.toContain(needle);
+    expect(refused.apply_with).toBeUndefined();
+    expect(refused.proposal_id).toBeUndefined();
+    expect(prompts).toEqual([]);
+    expect((await run(control, childModel, propose)).message).toContain("Propose merge to Restricted coordination");
+    expect(await heads()).toEqual(before);
+  } finally { main.close(); await Promise.all([guest.close(), control.close()]); }
+}, 120_000);
+
 test("CLI saves only to the approved copy or explicitly authorized Main", async () => {
   const email = "cli@example.test";
   const author = await signUp(email, "CLI owner");
