@@ -711,6 +711,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "column-resection",
+    title: "Re-section a column and a beam in place",
+    builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",
+    topics: ["re-section", "resection", "change section", "column section", "beam section", "struct.section", "resize column", "PC24X36", "IT42/24", "precast column", "building.setSection"],
+  },
+  {
     name: "column-head-contact",
     title: "Column head contact",
     builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",

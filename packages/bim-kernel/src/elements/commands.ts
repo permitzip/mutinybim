@@ -39,6 +39,7 @@ import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCore
 import { CREATE_COMMAND_TYPES, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
+import { sectionParameterFor } from "./section-parameter-point";
 import { ELEMENTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
 
 /**
@@ -499,6 +500,45 @@ const sameVec = (a: Vec2, b: Vec2): boolean => a.x === b.x && a.y === b.y;
 /** A dimension as stored: to 0.1 mm. */
 const roundDim = (mm: number): number => Math.round(mm * 10) / 10;
 
+type Member = Extract<CoreElement, { kind: "column" | "beam" }>;
+
+const sameDesignation = (a: string, b: string): boolean => a.trim().toUpperCase() === b.trim().toUpperCase();
+
+/**
+ * A column or beam redrawn from each section parameter this edit sets
+ * (`kernel.section_parameter`): a column's plan size, a beam's width and depth,
+ * and a beam's section name where it shows the section, so the stored value and
+ * the drawn member agree. Everything else (id, placement, mark, phase, stage,
+ * type) stays. The row's words refuse a section the member can't take; a cleared
+ * value leaves the member drawn as it is.
+ */
+function drawnFromSection(el: Member, base: Member, incoming: Readonly<Record<string, ParamValue | null>>, reader: TrackedReader): Member {
+  let out = el;
+  for (const [key, value] of Object.entries(incoming)) {
+    if (!PACK_PARAMETER_KEY.test(key)) continue;
+    const row = sectionParameterFor(key);
+    if (!row) continue;
+    const before = base.values?.[key];
+    const shown = out.kind === "beam" && ((typeof before === "string" && sameDesignation(out.sectionName, before)) || out.sectionName === "Beam" || (before === undefined && out.typeId === undefined));
+    if (value === null) {
+      if (out.kind === "beam" && typeof before === "string" && sameDesignation(out.sectionName, before)) {
+        const type = out.typeId !== undefined ? reader.find(out.typeId) : undefined;
+        out = { ...out, sectionName: type?.kind === "element_type" ? type.name : "Beam" };
+      }
+      continue;
+    }
+    const mark = base.values?.["mark"];
+    const drawn = row.resolve({ kind: out.kind, classId: out.classId, value, values: out.values ?? {}, name: typeof mark === "string" && mark.trim() ? `${elementName(base)} (${mark.trim()})` : elementName(base) });
+    if (typeof drawn === "string") refuse("invalid_value", drawn, [base.id]);
+    const widthMm = roundDim(drawn.widthMm);
+    const depthMm = roundDim(drawn.depthMm);
+    if (!(widthMm > 0 && depthMm > 0)) refuse("invalid_value", `${drawn.name} has no width and depth to draw ${elementName(base)} with`, [base.id]);
+    const values = { ...out.values, [key]: drawn.name };
+    out = out.kind === "column" ? { ...out, values, size: { x: widthMm, y: depthMm } } : { ...out, values, widthMm, depthMm, ...(shown ? { sectionName: drawn.name } : {}) };
+  }
+  return out;
+}
+
 /** A wall at a new thickness, rounded to 0.1 mm. A wall placed by a face keeps that face where it is; its centreline moves with the new thickness. */
 function withWallThickness(wall: Extract<CoreElement, { kind: "wall" }>, thicknessMm: number): CoreElement {
   const thick = { ...wall, thickness: roundDim(thicknessMm) };
@@ -955,6 +995,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           return merged;
         };
+        let redrawn = 0;
         const openingSillEdits = new Map<ElementId, Opening>();
         const openingCutEdits = new Map<ElementId, Opening>();
         const changedSillTypes = new Set<ElementId>();
@@ -1004,7 +1045,9 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             if (v === null) delete values[k];
             else values[k] = v;
           }
-          const next = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          const valued = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          const next = (valued.kind === "column" || valued.kind === "beam") && (base.kind === "column" || base.kind === "beam") ? drawnFromSection(valued, base, effValues, reader) : valued;
+          if (next !== valued) redrawn++;
           write(el, next);
           if (next.kind === "opening" && Object.values(OPENING_CUT_KEYS).some((k) => effValues[k] !== undefined)) {
             const cutWhy = openingCutValuesProblem(next.openingType.replace(/_/g, " "), effValues);
@@ -1064,7 +1107,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           reader.find(asElementId(opening.hostId));
           checkOpeningHole(opening, working, model);
         }
-        summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}`;
+        summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}${redrawn > 0 ? `; redrew ${plural(redrawn, "member")} from ${redrawn === 1 ? "its section" : "their sections"}` : ""}`;
         break;
       }
       case "set_element_placement": {
