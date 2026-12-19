@@ -1,0 +1,93 @@
+import { writeSectionedSolidHorizontalBody } from "../src/alignment-export";
+import { StepGraph } from "../src/step";
+import { MESH_GEOMETRY } from "@permitzip/bim-kernel";
+import { readIfcSource } from "../src";
+
+const SECTIONED_AND_SWEPT_SOLID_IFC = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [Alignment-basedReferenceView]'),'2;1');
+FILE_NAME('sectioned-solid.ifc','2026-12-11T09:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Bridge',$,$,$,$,(#2),#3);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#4,$);
+#3=IFCUNITASSIGNMENT((#5));
+#4=IFCAXIS2PLACEMENT3D(#6,$,$);
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCCARTESIANPOINT((0.,0.,0.));
+#7=IFCSITE('0000000000000000000002',$,'Site',$,$,#8,$,$,.ELEMENT.,$,$,$,$,$);
+#8=IFCLOCALPLACEMENT($,#4);
+#9=IFCRELAGGREGATES('0000000000000000000003',$,$,$,#1,(#7));
+#10=IFCBRIDGE('0000000000000000000004',$,'Viaduct',$,$,#8,$,$,.ELEMENT.,.GIRDER.);
+#11=IFCRELAGGREGATES('0000000000000000000005',$,$,$,#7,(#10));
+#20=IFCCARTESIANPOINT((0.,0.));
+#21=IFCDIRECTION((1.,0.));
+#22=IFCAXIS2PLACEMENT2D(#20,#21);
+#23=IFCVECTOR(#21,1.);
+#24=IFCLINE(#20,#23);
+#25=IFCCURVESEGMENT(.CONTINUOUS.,#22,IFCLENGTHMEASURE(0.),IFCLENGTHMEASURE(40.),#24);
+#26=IFCCOMPOSITECURVE((#25),.F.);
+#30=IFCCARTESIANPOINT((0.,10.));
+#31=IFCDIRECTION((1.,0.));
+#32=IFCAXIS2PLACEMENT2D(#30,#31);
+#33=IFCVECTOR(#31,1.);
+#34=IFCLINE(#30,#33);
+#35=IFCCURVESEGMENT(.CONTINUOUS.,#32,IFCLENGTHMEASURE(0.),IFCLENGTHMEASURE(40.),#34);
+#36=IFCGRADIENTCURVE((#35),.F.,#26,$);
+#40=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,6.,2.);
+#41=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,6.,3.);
+#42=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.),0.,0.,0.,#36);
+#43=IFCAXIS2PLACEMENTLINEAR(#42,$,$);
+#44=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(40.),0.,0.,0.,#36);
+#45=IFCAXIS2PLACEMENTLINEAR(#44,$,$);
+#46=IFCSECTIONEDSOLIDHORIZONTAL(#36,(#40,#41),(#43,#45),.F.);
+#47=IFCSHAPEREPRESENTATION(#2,'Body','AdvancedSweptSolid',(#46));
+#48=IFCPRODUCTDEFINITIONSHAPE($,$,(#47));
+#49=IFCSLAB('0000000000000000000049',$,'Deck-Span-1',$,$,#8,#48,$,.BASESLAB.);
+#50=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000050',$,$,$,(#49),#10);
+#60=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,0.6,0.4);
+#61=IFCDIRECTION((0.,0.,1.));
+#62=IFCFIXEDREFERENCESWEPTAREASOLID(#60,$,#36,$,$,#61);
+#63=IFCSHAPEREPRESENTATION(#2,'Body','AdvancedSweptSolid',(#62));
+#64=IFCPRODUCTDEFINITIONSHAPE($,$,(#63));
+#65=IFCBEAM('0000000000000000000065',$,'Edge-Beam-1',$,$,#8,#64,$,.GIRDER_SEGMENT.);
+#66=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000066',$,$,$,(#65),#10);
+ENDSEC;
+END-ISO-10303-21;`;
+
+describe("IFC 4.3 sectioned & directrix-swept solid import", () => {
+  it("reads inline IfcSectionedSolidHorizontal and IfcFixedReferenceSweptAreaSolid into world-mm meshes", () => {
+    const src = readIfcSource(SECTIONED_AND_SWEPT_SOLID_IFC, {
+      sourceId: "ssh-inline",
+      label: "ssh-inline",
+      disciplines: ["structural", "civil"],
+    });
+    const deck = src.products.find((p) => p.entity === "IfcSlab");
+    const beam = src.products.find((p) => p.entity === "IfcBeam");
+    expect(deck).toBeDefined();
+    expect(beam).toBeDefined();
+    for (const p of [deck!, beam!]) {
+      expect(p.geometry.unread).toBe(MESH_GEOMETRY);
+      expect(p.geometry.meshes).toHaveLength(1);
+      expect(p.geometry.meshes![0]!.indices.length).toBeGreaterThanOrEqual(12);
+      expect(p.geometry.bounds).not.toBeNull();
+      expect(p.geometry.bounds!.max.x - p.geometry.bounds!.min.x).toBeCloseTo(40_000, -1);
+    }
+  });
+});
+
+it("shifts both the outer and inner profile at each section by its own offsets", () => {
+  const g = new StepGraph();
+  const context = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", []);
+  const axis = g.add("IFCCOMPOSITECURVE", []);
+  const ring = (w: number) => [{ x: -w, y: -w }, { x: w, y: -w }, { x: w, y: w }, { x: -w, y: w }];
+  writeSectionedSolidHorizontalBody(g, context, axis, [0, 1].map((i) => ({
+    distanceAlongMm: 10000 * i, outer: ring(1000), holes: [ring(250)],
+    lateralOffsetMm: 2000 + 1000 * i, verticalOffsetMm: 500 + 200 * i,
+  })));
+  const points = g.all().filter((e) => e.type === "IFCCARTESIANPOINT");
+  const starts = points.filter((_, i) => i % 4 === 0).map((e) => e.attrs[0]);
+  expect(starts).toEqual([[1000, -500], [1750, 250], [2000, -300], [2750, 450]]
+    .map(([x, y]) => ({ list: [{ real: x }, { real: y }] })));
+});

@@ -22,6 +22,7 @@ import { ceilingBody, slabBody } from "../drawing/layer-bodies";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
+import { tessellateSweptDisk } from "../math/swept-disk";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
 import { fittingBody, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
@@ -60,6 +61,16 @@ export interface ExportMeshOptions {
   readonly centerAtOrigin?: boolean;
   /** Dihedral crease threshold in degrees for smoothing triangulated meshes (default 38°). */
   readonly creaseAngleDeg?: number;
+  /**
+   * Explicit floating-origin shift `[ox, oy, oz]` in mm subtracted in float64 before writing
+   * `Float32Array` vertex buffers, preventing 32-bit float jitter at km-scale OSGB36/UTM coordinates.
+   */
+  readonly originShiftMm?: readonly [number, number, number];
+  /**
+   * When set and neither `centerAtOrigin` nor `originShiftMm` is given, automatically rebase
+   * to the scene horizontal center (in float64) whenever `hypot(cx, cy) > autoRebaseThresholdMm`.
+   */
+  readonly autoRebaseThresholdMm?: number;
 }
 
 export interface ExportMaterial {
@@ -217,21 +228,28 @@ function elementDisplayName(model: ModelState, el: BimElement): string {
   return `${el.kind}_${el.id}`;
 }
 
+// A class look has no project material ID. Use a separate key that cannot collide with an authored finish.
+const TRANSLUCENT = Symbol("translucent");
+type Surface = string | typeof TRANSLUCENT;
+
 /** Mutable triangle soup accumulator in millimetres (Z-up) with explicit per-vertex normals. */
+// Keep grouped and ungrouped vertices in the same world-space precision
+// until the scene origin is known. Shift once, then cast each vertex once.
+type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
+
 class MeshBuilder {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
   readonly idx: number[] = [];
 
   /** Keep triangles together by finish, even for non-adjacent features. */
-  private readonly surfaces?: Map<string, MeshBuilder>;
+  private surfaces?: Map<Surface, MeshBuilder>;
 
-  constructor(readonly splitMaterials = false) {
-    if (splitMaterials) this.surfaces = new Map();
-  }
+  constructor(readonly splitMaterials = false) {}
 
-  surface(material?: string): MeshBuilder {
-    if (!material || !this.surfaces) return this;
+  surface(material?: Surface): MeshBuilder {
+    if (!material || (material !== TRANSLUCENT && !this.splitMaterials)) return this;
+    this.surfaces ??= new Map();
     let surface = this.surfaces.get(material);
     if (!surface) {
       surface = new MeshBuilder();
@@ -299,12 +317,12 @@ class MeshBuilder {
     this.idx.push(i0, i1, i2, i0, i2, i3);
   }
 
-  build(material: (ref?: string) => number): Omit<ExportMeshNode, "id" | "name" | "kind"> | null {
+  build(material: (ref?: Surface) => number): Omit<WorldMeshNode, "id" | "name" | "kind"> | null {
     if (!this.surfaces?.size) {
       if (this.idx.length < 3 || this.pos.length < 9) return null;
       return {
         materialIndex: material(),
-        positions: Float32Array.from(this.pos),
+        positions: this.pos,
         normals: Float32Array.from(this.nrm),
         indices: Uint32Array.from(this.idx),
       };
@@ -323,7 +341,7 @@ class MeshBuilder {
       totalIndices += part.idx.length;
     }
     if (!byMaterial.size) return null;
-    const positions = new Float32Array(positionCount);
+    const positions = new Float64Array(positionCount);
     const normals = new Float32Array(positionCount);
     const indices = new Uint32Array(totalIndices);
     let vertex = 0, index = 0;
@@ -650,6 +668,14 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
     appendTriMeshWithCreaseNormals(builder, pos, idx, creaseAngleDeg);
     return;
   }
+  if (shape.form === "swept_disk") {
+    const segs = shape.radialSegments ?? Math.max(8, Math.min(radialSegments, 16));
+    const built = tessellateSweptDisk(shape.paths, { radialSegments: segs });
+    if (built.positionsMm.length >= 9 && built.indices.length >= 3) {
+      appendTriMeshWithCreaseNormals(builder, built.positionsMm, built.indices, creaseAngleDeg);
+    }
+    return;
+  }
   const along = sub3(shape.b, shape.a);
   if (len3(along) < 1e-6) return;
   appendLoft(builder, sizeRing(shape.a, along, shape.size), sizeRing(shape.b, along, shape.size), radialSegments, true, true);
@@ -657,7 +683,7 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
 
 function appendClassSolidParts(builder: MeshBuilder, parts: readonly ClassSolidPart[], radialSegments: number, creaseAngleDeg: number): void {
   for (const part of parts) {
-    appendKindSolidShape(builder, part.shape, radialSegments, creaseAngleDeg);
+    appendKindSolidShape(part.look === "translucent" ? builder.surface(TRANSLUCENT) : builder, part.shape, radialSegments, creaseAngleDeg);
   }
 }
 
@@ -870,7 +896,7 @@ function appendElementGeometry(
   const kindRow = kindRowOf(el.kind);
   const kindSolidFace = kindRow?.solid;
   if (kindSolidFace) {
-    const shape = kindSolidFace(el, { elements: model.elements, floorMm });
+    const shape = kindSolidFace(el, { elements: model.elements, floorMm, detail });
     if (shape) appendKindSolidShape(builder, shape, radialSegments, creaseAngleDeg);
     return "handled";
   }
@@ -1113,32 +1139,37 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
   const materialMap = new Map<string, number>();
   const materials: ExportMaterial[] = [];
 
-  const getMaterialIndex = (el: BimElement, ref?: string): number => {
-    const mat = (ref ? materialIn(model.elements, ref) : null) ?? resolveElementSurfaceMaterial(model, el) ?? partTypeMaterial(model, el);
+  const getMaterialIndex = (el: BimElement, ref?: Surface): number => {
+    const translucent = ref === TRANSLUCENT;
+    const mat = (typeof ref === "string" ? materialIn(model.elements, ref) : null) ?? resolveElementSurfaceMaterial(model, el) ?? partTypeMaterial(model, el);
     const fallback = mat ? undefined : fallbackMaterial(model, el);
-    const id = mat ? `mat:${mat.id}` : fallback!.id;
+    const baseId = mat ? `mat:${mat.id}` : fallback!.id;
+    const id = translucent ? `translucent:${baseId}` : baseId;
     const existing = materialMap.get(id);
     if (existing !== undefined) return existing;
     const idx = materials.length;
     materialMap.set(id, idx);
     if (mat) {
-      const alpha = clamp01(mat.opacity ?? 1, 1);
+      const alpha = Math.min(translucent ? 0.32 : 1, clamp01(mat.opacity ?? 1, 1));
       materials.push({
         id, name: mat.name, hexColor: mat.color,
         baseColorFactor: [...hexToLinearRgb(mat.color), alpha],
         metallicFactor: clamp01(mat.metalness ?? 0, 0),
         roughnessFactor: clamp01(mat.roughness ?? 0.8, 0.8),
-        doubleSided: false,
+        doubleSided: translucent,
         alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
         ...emissionOf(mat),
       });
+    } else if (translucent) {
+      const [r, g, b] = fallback!.baseColorFactor;
+      materials.push({ ...fallback!, id, baseColorFactor: [r, g, b, 0.32], doubleSided: true, alphaMode: "BLEND" });
     } else {
       materials.push(fallback!);
     }
     return idx;
   };
 
-  const nodes: ExportMeshNode[] = [];
+  const nodes: WorldMeshNode[] = [];
   const included = meshIdSample();
   let typeDefinitions = 0;
   let skippedPlanned = 0;
@@ -1216,32 +1247,48 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
       ? options.centerAtOrigin
       : scope.kind === "elements" && (nodes.length === 1 || hasPartType);
 
-  let finalNodes = nodes;
   let boundsMm: ExportMeshScene["boundsMm"] =
     nodes.length > 0 && Number.isFinite(minX)
       ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] }
       : null;
 
   let originMm: MeshSceneFacts["originMm"] = boundsMm ? [0, 0, 0] : null;
-  if (shouldCenter && boundsMm) {
-    const cx = (boundsMm.min[0] + boundsMm.max[0]) / 2;
-    const cy = (boundsMm.min[1] + boundsMm.max[1]) / 2;
-    const cz = boundsMm.min[2];
-    originMm = [cx, cy, cz];
-    finalNodes = nodes.map((node) => {
-      const shifted = new Float32Array(node.positions.length);
-      for (let i = 0; i < node.positions.length; i += 3) {
-        shifted[i] = (node.positions[i] ?? 0) - cx;
-        shifted[i + 1] = (node.positions[i + 1] ?? 0) - cy;
-        shifted[i + 2] = (node.positions[i + 2] ?? 0) - cz;
+  let rebased = false;
+  if (boundsMm) {
+    let shift: readonly [number, number, number] | null = null;
+    if (options.originShiftMm) {
+      shift = options.originShiftMm;
+    } else if (shouldCenter) {
+      shift = [(boundsMm.min[0] + boundsMm.max[0]) / 2, (boundsMm.min[1] + boundsMm.max[1]) / 2, boundsMm.min[2]];
+    } else if (options.centerAtOrigin === undefined && options.autoRebaseThresholdMm !== undefined && options.autoRebaseThresholdMm > 0) {
+      const cx = (boundsMm.min[0] + boundsMm.max[0]) / 2;
+      const cy = (boundsMm.min[1] + boundsMm.max[1]) / 2;
+      if (Math.hypot(cx, cy) > options.autoRebaseThresholdMm) {
+        shift = [cx, cy, boundsMm.min[2]];
       }
-      return { ...node, positions: shifted };
-    });
-    boundsMm = {
-      min: [boundsMm.min[0] - cx, boundsMm.min[1] - cy, 0],
-      max: [boundsMm.max[0] - cx, boundsMm.max[1] - cy, boundsMm.max[2] - cz],
-    };
+    }
+    if (shift) {
+      const [ox, oy, oz] = shift;
+      originMm = [ox, oy, oz];
+      rebased = true;
+      boundsMm = {
+        min: [boundsMm.min[0] - ox, boundsMm.min[1] - oy, boundsMm.min[2] - oz],
+        max: [boundsMm.max[0] - ox, boundsMm.max[1] - oy, boundsMm.max[2] - oz],
+      };
+    }
   }
+  const [ox, oy, oz] = originMm ?? [0, 0, 0];
+  const finalNodes: ExportMeshNode[] = nodes.map(node => {
+    const src = node.positions;
+    if (!rebased) return { ...node, positions: Float32Array.from(src) };
+    const positions = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      positions[i] = src[i]! - ox;
+      positions[i + 1] = src[i + 1]! - oy;
+      positions[i + 2] = src[i + 2]! - oz;
+    }
+    return { ...node, positions };
+  });
 
   let triangleCount = 0;
   let vertexCount = 0;
@@ -1258,10 +1305,10 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
     boundsMm,
     triangleCount,
     vertexCount,
-    centered: shouldCenter && boundsMm !== null,
+    centered: rebased,
     facts: {
       detail,
-      centered: shouldCenter && boundsMm !== null,
+      centered: rebased,
       originMm,
       sourceFrame: nodes.length === 0 ? "empty" : typeDefinitions === 0 ? "model" : typeDefinitions === nodes.length ? "part-type-local" : "mixed",
       included: included.read(),
