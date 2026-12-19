@@ -9,6 +9,12 @@
  * apart from the writers.
  */
 import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Worker } from "node:worker_threads";
+import { build } from "esbuild";
+import type { RenderJobData } from "../src/render/worker";
 import { encodePng, readPngHeader, storedZip } from "../src/render/encode";
 import { buildTraceScene, toneMap, traceFrame, type TraceCamera, type TraceLighting, type TraceMesh } from "../src/render/path-tracer";
 import { decodePng, readZip } from "../testing/render-files";
@@ -93,7 +99,62 @@ function closedRoom(panel: { readonly glow: readonly [number, number, number] } 
 
 const IN_ROOM: TraceCamera = { eye: [-1700, -1700, 1500], target: [1000, 1000, 800], fovDeg: 70, projection: "perspective", orthoHeightMm: 1 };
 
+async function checkRender(startRenderThread: typeof import("../src/render/thread").startRenderThread) {
+  const job: RenderJobData = {
+    role: "job", mesh: quads([GROUND]), frames: [{ camera: LOOK_DOWN, lighting: NOON }],
+    width: 8, height: 4, samples: 1, bounces: 1, threads: 2, output: "png", pngText: {},
+  };
+  const worker = startRenderThread(job);
+  try {
+    // The job thread reports progress before its answer; the answer is the message with `ok`.
+    const answer = await new Promise<{ readonly bytes: Uint8Array }>((done, fail) => {
+      worker.on("message", (message: { readonly ok?: boolean; readonly bytes: Uint8Array }) => { if ("ok" in message) done(message); });
+      worker.once("error", fail);
+    });
+    expect(answer).toMatchObject({ ok: true, frames: 1, threads: 2, triangles: 2 });
+    expect(decodePng(answer.bytes)).toMatchObject({ width: 8, height: 4 });
+  } finally {
+    await worker.terminate();
+  }
+}
+
 describe("CPU path tracer", () => {
+  it("starts both job and helper threads when the host resolves imports to numeric bundle IDs", async () => {
+    // A bundled parent may replace require.resolve with a module ID, unusable in a Node worker.
+    jest.doMock("node:module", () => ({ ...jest.requireActual("node:module"), createRequire: () => ({ resolve: () => 42 }) }));
+    try {
+      const { startRenderThread } = await import("../src/render/thread");
+      await checkRender(startRenderThread);
+    } finally {
+      jest.dontMock("node:module");
+    }
+  });
+
+  it("starts a relocated CommonJS bundle from its installed package, even without sibling sources", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "render host #"));
+    try {
+      const scope = join(dir, "node_modules", "@permitzip");
+      await mkdir(scope, { recursive: true });
+      await symlink(resolve(__dirname, ".."), join(scope, "bim-mcp"), "junction");
+      const outfile = join(dir, "server.cjs");
+      await build({
+        stdin: {
+          resolveDir: __dirname,
+          contents: `
+            import { parentPort, workerData } from "node:worker_threads";
+            import { startRenderThread } from "../src/render/thread";
+            startRenderThread(workerData).on("message", answer => { if ("ok" in answer) parentPort.postMessage(answer); });
+          `,
+        },
+        bundle: true, platform: "node", format: "cjs", outfile, define: { "import.meta.url": "undefined" },
+      });
+      // Start the real bundle in a clean Node context outside Jest's transform.
+      await checkRender(workerData => new Worker(outfile, { workerData, execArgv: [] }));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("gives the same pixels for the same scene and seed, and different noise for another seed", () => {
     const scene = buildTraceScene(quads([GROUND, CANOPY]));
     const a = traceFrame(scene, LOOK_DOWN, NOON, SETTINGS);

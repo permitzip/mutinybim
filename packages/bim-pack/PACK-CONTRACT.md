@@ -1036,6 +1036,12 @@ own words. Every name is trade-neutral.
   members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
   parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
 
+- 1.14.0 (Dec 19 2026), additive. `architecture.railing` takes the `polyline` placement too (up to
+  `RAILING_PATH_MAX_POINTS`, 512), beside its `line` placement and `architecture.railing_path`
+  value, which still work for older peers and saved commands; giving the path both ways is refused.
+  A guard along a curved balcony or a rail round a round basin is one railing. A closed loop's
+  length, not the gap between its first corner and its last different one, must reach 100 mm.
+  No stored record changes.
 - 1.14.0 (Dec 19 2026), additive. An element kind's `create` face may list a `polyline` placement
   (`KIND_CREATE_PLACEMENTS`): `create_element` then hands `make` the plan path as geometry,
   `{ kind: "polyline", points, closed }`, up to 2000 points rounded to 0.1 mm, no two neighbours the

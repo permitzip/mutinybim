@@ -1,4 +1,4 @@
-import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
+import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
 import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
@@ -1848,6 +1848,8 @@ export const building = {
    * A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight segment (`from` → `to`) or
    * continuous polyline (`points`); defaults to 42" IBC commercial height; returns its id. `closed: true` (or a last
    * point equal to the first) runs it on round to its first point as one continuous loop, a post at every corner.
+   * The path takes up to 512 points (`RAILING_PATH_MAX_POINTS`), sent as plan geometry (a `polyline` placement), so a
+   * guard round a curved balcony or a fountain drawn as a ring of many sides is one railing with no joints.
    */
   railing(
     ctx: ScriptContext,
@@ -1875,6 +1877,16 @@ export const building = {
     if (!start || !end) {
       throw new Error("building.railing requires either { from, to } or { points } with at least 2 points");
     }
+    const closed = poly !== null && railingPathClosed(poly);
+    const corners = poly ? (closed ? poly.slice(0, -1) : poly) : null;
+    if (corners && corners.length > RAILING_PATH_MAX_POINTS) throw new ScriptRunError(`building.railing: the path has ${corners.length} points; give at most ${RAILING_PATH_MAX_POINTS}.`);
+    // A path through more than two points goes as plan geometry (a polyline placement) wherever the model server takes
+    // it; an older one takes it as text in a value, which holds at most 400 characters.
+    const asPolyline = corners !== null && poly!.length > 2 && hasSliceFeature(ctx, ELEMENTS_CREATE_POLYLINE_FEATURE);
+    const pathText = !asPolyline && poly && poly.length > 2 ? encodeRailingPath(poly) : null;
+    if (pathText !== null && pathText.length > PARAM_TEXT_DEFAULT_MAX) {
+      throw new ScriptRunError(`building.railing: the model server this model is open on is an older version that takes a railing's path as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters, and this path of ${corners!.length} points needs ${pathText.length}. Try again once the server is updated.`);
+    }
     const heightMm = spec.height !== undefined ? mm(spec.height, "Railing height") : undefined;
     const postSpacingMm = spec.postSpacing !== undefined ? mm(spec.postSpacing, "Railing post spacing") : undefined;
     const balusterSpacingMm = spec.balusterSpacing !== undefined ? mm(spec.balusterSpacing, "Railing baluster spacing") : undefined;
@@ -1886,7 +1898,7 @@ export const building = {
       ...(balusterSpacingMm !== undefined ? { "architecture.baluster_spacing_mm": balusterSpacingMm } : {}),
       ...(spec.handrail !== undefined ? { "architecture.rail_handrail": spec.handrail } : {}),
       ...(baseOffsetMm !== undefined ? { "architecture.base_offset_mm": baseOffsetMm } : {}),
-      ...(poly && poly.length > 2 ? { "architecture.railing_path": encodeRailingPath(poly) } : {}),
+      ...(pathText !== null ? { [RAILING_PATH_KEY]: pathText } : {}),
       ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
     };
     const command: CreateElement = {
@@ -1894,7 +1906,7 @@ export const building = {
       elementId: spec.id ?? ctx.id("railing"),
       levelId: levelOf(ctx, spec.level),
       kind: "architecture.railing",
-      placement: { kind: "line", start, end },
+      placement: asPolyline ? { kind: "polyline", points: [...corners!], ...(closed ? { closed: true } : {}) } : { kind: "line", start, end },
       ...(heightMm !== undefined ? { size: { heightMm } } : {}),
       ...(Object.keys(mergedValues).length > 0 ? { values: mergedValues } : {}),
     };
@@ -1965,6 +1977,12 @@ export const building = {
     if (pathText !== null && pathText.length > PARAM_TEXT_DEFAULT_MAX) {
       throw new ScriptRunError(`building.sweep: the model server this model is open on is an older version that takes a sweep's path as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters, and this path of ${corners.length} points needs ${pathText.length}. Try again once the server is updated.`);
     }
+    // The section still travels as text in a value, which holds at most 400 characters: about 30 to 40 corners, not
+    // the 128 the sweep itself takes. Say so in words rather than let the value's limit refuse it.
+    const sectionText = encodeRailingPath(section);
+    if (sectionText.length > PARAM_TEXT_DEFAULT_MAX) {
+      throw new ScriptRunError(`building.sweep: the section has ${section.length} corners, which as text take ${sectionText.length} characters; a sweep's section travels as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters (about 30 to 40 corners), so draw it with fewer corners.`);
+    }
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("sweep"),
@@ -1975,7 +1993,7 @@ export const building = {
         : { kind: "line", start: path[0]!, end: closed ? path[path.length - 2]! : path[path.length - 1]! },
       values: {
         ...(pathText !== null ? { "architecture.sweep_path": pathText } : {}),
-        "architecture.sweep_section": encodeRailingPath(section),
+        "architecture.sweep_section": sectionText,
         ...(baseMm !== 0 ? { "architecture.base_offset_mm": baseMm } : {}),
         ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
         ...(spec.mark ? { mark: spec.mark } : {}),
