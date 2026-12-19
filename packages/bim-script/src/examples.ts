@@ -499,6 +499,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
   },
   {
+    name: "branch-rebase-warnings",
+    title: "Rebase a branch that stores an old record",
+    builds: "Reports the current branch (step \"inspect\"), then (step \"rebase\") pulls its parent's latest changes with branches.rebase. A record the branch already stores that the rebase carries unchanged, such as a part type whose body names a material by display name, is kept as stored: the saved result's warnings name it instead of refusing the rebase.",
+    topics: ["branch", "branches", "rebase", "rebase warnings", "stored record", "legacy material", "material name", "pull from main", "hosted branch"],
+  },
+  {
     name: "branch-approval-rule",
     title: "Branch approval rule",
     builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
