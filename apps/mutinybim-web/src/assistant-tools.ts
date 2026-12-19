@@ -41,7 +41,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -652,6 +652,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         }
         const prior = await reviewReturned();
         if (prior) return prior;
+        // Enabling unattended work does not overturn an explicit return for changes.
+        if (found && branchRuleApplies(proposal)) return { approved: true, by: "branch_rule" };
         const inCall = proposal.previewBinding ? approvedInCall.getStore() : undefined;
         const retry = await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key, inCall !== undefined));
         if (retry) {
@@ -718,12 +720,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       includePrivateNotes,
       reads: { includePrivateNotes },
       ...(options.ifcSurfaces && !cli ? {
-        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string) => {
+        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]) => {
           if (!modelId || parseBranchModelId(modelId)) {
             return { sources: [], note: "Hosted IFC checks require Main. Linked clashes on this copy are unverified." };
           }
           return options.ifcSurfaces!(modelId, async () =>
-            !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
+            !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId), points);
         },
       } : {}),
       ...(cli ? {} : { previews: () => keptScripts }),

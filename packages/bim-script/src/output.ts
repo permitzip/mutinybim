@@ -156,7 +156,7 @@ export type ScriptBranchAction =
   | { readonly action: "rebase"; readonly onto?: "parent" | "main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
   /**
    * #1339: merge branch `source` (absent: the current branch) into branch `target` (ids or exact names). Never Main:
-   * Main only changes through `branches.proposeMerge`. `ours` = target, `theirs` = source. A person approves every merge.
+   * Main only changes through `branches.proposeMerge`. `ours` = target, `theirs` = source. Approval is required unless Main's owner allows unattended work on development branches.
    */
   | {
       readonly action: "merge_into";
