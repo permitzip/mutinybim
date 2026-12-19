@@ -1992,44 +1992,143 @@ function openMain(author: string, baseId: string, principal: { id: string; displ
   });
 }
 
-test("hosted merge proposals direct the person to the editor before offering approval", async () => {
+test("an approved script saves the editor's merge proposal for the person, and only after approval each time", async () => {
   const email = "proposal-author@example.test";
   const author = await signUp(email, "Proposal author");
+  const viewerEmail = "proposal-viewer@example.test";
+  const viewer = await signUp(viewerEmail, "Proposal viewer");
   const baseId = await makeModel(author, "Workshop");
+  await shareByInvitation(base, dataDir, { owner: author, recipient: viewer, modelId: baseId, email: viewerEmail, role: "view" });
   const principal = await app!.db.userByEmail(email);
   if (!principal) throw new Error("No signed-in owner");
   const main = await openMain(author, baseId, principal);
-  const copy = await main.lineageRequest({ type: "lineage_create", name: "Option A", role: "private_option" }).finally(() => main.close());
-  if (copy.type !== "lineage_saved") throw new Error("No copy");
-  const modelId = `${baseId}~${copy.lineage.id}`;
+  const made = await main.request({ type: "branch_create", name: "Option A" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("No branch");
+  const branchId = made.branch.branchId;
+  const modelId = made.branch.modelId;
+  const branch = await openMain(author, modelId, principal);
+  // The editor's own merge requests, as its Propose merge dialog and Checklist send them.
+  const merges = async (request: Body, status = 200) => {
+    const response = await fetch(base + "/api/hosted/merges", {
+      method: "POST", headers: { cookie: author, origin: base, "x-merge-user": principal.id, "content-type": "application/json" },
+      body: JSON.stringify({ projectId: baseId, request }),
+    });
+    expect(response.status).toBe(status);
+    return await response.json() as Body;
+  };
+  const listed = async () => (await merges({ action: "list" })).proposals as Body[];
   const client = await connect(await signInAssistant(author));
+  const viewerClient = await connect(await signInAssistant(viewer), () => "accept");
+  const script = (body: string) => ({ reads: {}, source: `import { defineScript, branches } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ${body} } });` });
+  const run = (agent: Client, body: string, model_id = modelId) => call(agent, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, script: script(body) });
+  const propose = 'branches.proposeMerge(ctx, { summary: "Ready for review" });';
+  const approve = async (args: Body) => {
+    const waiting = await call(client, "bim_apply_output", args);
+    expect(waiting).toMatchObject({ status: "not_approved" });
+    await approveOnPage(author, String(waiting.message).match(/\/approvals\/([0-9a-f-]{36})/)![1]!);
+    return call(client, "bim_apply_output", args);
+  };
   try {
-    const before = await app!.models.head(baseId);
-    const option = await app!.models.headFor(baseId, modelId);
-    const run = (body: string) => call(client, "bim_run_script", {
-      project_id: HOSTED_PROJECT_ID, model_id: modelId,
-      script: { reads: {}, source: `import { defineScript, branches } from "@permitzip/bim-script";
-        export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ${body} } });` },
+    expect(await branch.edit({ type: "create_level", levelId: "option-a-level", name: "Option A level", elevationMm: 3600 },
+      { idempotencyKey: "option-a-level" })).toMatchObject({ status: "saved" });
+    // Main's owner lets agent work on development branches land without a per-step approval.
+    const rule = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: baseId, branch: "main", script: { source: APPROVALS_SCRIPT("none") } });
+    expect(await approve((rule.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const control = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: LEVEL_SCRIPT("rule-control", "Rule control", 7200) } });
+    expect(control).toMatchObject({ status: "previewed", lands_without_approval: true });
+    const mainBefore = await app!.models.head(baseId);
+    const branchBefore = await app!.models.headFor(baseId, modelId);
+    expect(await listed()).toEqual([]);
+    // Other proposals may sit on branches this person can't review: no proposal read is not "none".
+    const unread = await run(client, 'ctx.report("Current", branches.current(ctx));');
+    expect(unread).toMatchObject({ status: "reported", report: [{ value: { id: branchId, name: "Option A" } }] });
+    expect((unread.report as [{ value: Body }])[0].value).not.toHaveProperty("proposal");
+
+    // The preview reads what the editor would propose and submits nothing, even under the branch rule.
+    const preview = await run(client, propose);
+    expect(preview).toMatchObject({
+      status: "previewed", kind: "branch_action", branch_action: { action: "propose_merge", summary: "Ready for review" },
+      approval: "ask_every_time", approval_reasons: ["Saving a proposal requires approval each time. This does not approve or apply the merge."],
+      proposal: { branch: { id: branchId, name: "Option A" }, target: "Main", branch_head: branchBefore!.revision, target_head: mainBefore.revision,
+        parts: [{ element_count: 1, delta_digest: expect.stringMatching(/^[0-9a-f]{64}$/) }], conflicts: [] },
+      nothing_changed: true,
     });
-    const read = await run('ctx.report("Branch", branches.current(ctx)); ctx.report("Branches", branches.list(ctx));');
-    expect(read).toMatchObject({ status: "reported", report: [{ value: { name: "Option A", id: copy.lineage.id } }, { value: expect.any(Array) }] });
-    // This assistant cannot read the browser's decision store. Missing data must not mean "no proposals".
-    const report = read.report as [{ value: unknown }, { value: { id: string }[] }];
-    expect(report[0].value).not.toHaveProperty("proposal");
-    const listed = report[1].value.find(b => b.id === copy.lineage.id);
-    expect(listed).toBeDefined();
-    expect(listed).not.toHaveProperty("proposal");
-    const proposal = await run('branches.proposeMerge(ctx, { summary: "Ready for review" });');
-    expect(proposal).toMatchObject({
-      status: "has_issues", kind: "branch_action", branch_action: { action: "propose_merge" },
-      message: "No proposal was submitted. An editor with access to both copies can open “Option A” and choose “Propose merge to Main” in the branch header.", nothing_changed: true,
-    });
-    expect(proposal.apply_with).toBeUndefined();
-    expect(proposal.proposal_id).toBeUndefined();
-    expect(await app!.models.head(baseId)).toEqual(before);
-    expect(await app!.models.headFor(baseId, modelId)).toEqual(option);
-  } finally { await client.close(); }
-}, 60_000);
+    expect(preview).not.toHaveProperty("lands_without_approval");
+    expect(preview.message).toContain("Nothing is submitted until the person approves it.");
+    const args = (preview.apply_with as { args: Body }).args;
+    expect(args).toMatchObject({ approval: "ask_every_time" });
+    expect(await listed()).toEqual([]);
+    expect(await app!.models.head(baseId)).toEqual(mainBefore);
+    expect(await app!.models.headFor(baseId, modelId)).toEqual(branchBefore);
+
+    // A viewer's assistant can't propose it, and nobody is asked.
+    const refused = await run(viewerClient, propose);
+    expect(refused).toMatchObject({ status: "has_issues", nothing_changed: true,
+      message: "No proposal was made. Proposing “Option A” needs edit access to it and to Main. Ask the model's owner for access." });
+    expect(refused.apply_with).toBeUndefined();
+    expect(await listed()).toEqual([]);
+
+    // The apply asks the person even though the branch rule allows unattended work; until then nothing is saved.
+    const saved = await approve(args);
+    expect(saved).toMatchObject({ status: "saved", kind: "branch_action", action: "propose_merge", branch_result: "proposed", refreshed: false,
+      proposal_id: expect.any(String), message: expect.stringContaining("Nothing was approved or applied") });
+    expect(saved.approved_by).not.toBe("branch_rule");
+    const proposalId = saved.proposal_id as string;
+    const proposals = await listed();
+    expect(proposals).toEqual([expect.objectContaining({
+      id: proposalId, branchId, branchName: "Option A", targetName: "Main", status: "open", proposedBy: principal.id,
+      branchHead: branchBefore!.revision, mainHead: mainBefore.revision, parts: [expect.objectContaining({ elementCount: 1 })],
+    })]);
+
+    // The editor proposing the same heads finds the identical proposal: same id, refreshed.
+    const previewed = await branch.mergeRequest({ type: "merge_preview" });
+    if (previewed.type !== "merge_preview_result") throw new Error(JSON.stringify(previewed));
+    const { branchName, baseRevision, branchHead, mainHead, parts } = previewed.preview;
+    const pin = { branchId, branchName, baseRevision, branchHead, mainHead, digests: parts.map(p => p.deltaDigest) };
+    expect(pin.digests).toEqual([(preview.proposal as { parts: { delta_digest: string }[] }).parts[0]!.delta_digest]);
+    expect(await merges({ action: "propose", body: pin })).toEqual({ id: proposalId, refreshed: true });
+    expect(await listed()).toEqual(proposals);
+
+    // The assistant's proposal names the person, then the assistant acting for them.
+    const agentAgain = await run(client, propose);
+    expect(agentAgain).toMatchObject({ status: "previewed", proposal: { refreshes: proposalId } });
+    const again = await approve((agentAgain.apply_with as { args: Body }).args);
+    expect(again).toMatchObject({ status: "saved", branch_result: "proposed", proposal_id: proposalId, refreshed: true });
+    expect(await listed()).toEqual(proposals);
+    const pull = (await merges({ action: "pullGet", id: proposalId })).pull as Body;
+    expect(pull).toMatchObject({ id: proposalId, author: { id: principal.id }, body: "Ready for review", status: "open",
+      events: [{ kind: "opened", author: { id: principal.id }, agent: { name: "Test Assistant" }, body: "Ready for review" }] });
+
+    // A script reads the waiting proposal on its branch.
+    const read = await run(client, 'ctx.report("Current", branches.current(ctx)); ctx.report("List", branches.list(ctx));');
+    const [current, list] = read.report as [{ value: Body }, { value: Body[] }];
+    expect(current.value).toMatchObject({ id: branchId, proposal: { id: proposalId, state: "open", branchHead: branchBefore!.revision, mainHead: mainBefore.revision } });
+    expect(list.value.find(b => b.id === branchId)).toMatchObject({ proposal: { id: proposalId, state: "open" } });
+    const example = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId,
+      script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! }, values: { step: "checks" } });
+    expect(example).toMatchObject({ status: "reported", report: [{ label: "1 merge proposal", value: { proposals: [{ id: proposalId, branch: "Option A", branchHead: branchBefore!.revision, summary: "Ready for review", checksComplete: expect.any(Boolean) }] } }] });
+    const exampleProposal = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId,
+      script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! }, values: { step: "propose" } });
+    expect(exampleProposal).toMatchObject({ status: "previewed", approval: "ask_every_time", proposal: { target: "Main", refreshes: proposalId } });
+
+    // Nothing landed on Main or changed the branch.
+    expect(await app!.models.head(baseId)).toEqual(mainBefore);
+    expect(await app!.models.headFor(baseId, modelId)).toEqual(branchBefore);
+
+    // Main moves after a preview: the person is asked about the proposal as it stands now, and nothing is saved until then.
+    const late = await run(client, propose);
+    expect(late).toMatchObject({ status: "previewed", proposal: { target_head: mainBefore.revision } });
+    const onMain = await openMain(author, baseId, principal);
+    expect(await onMain.edit({ type: "create_level", levelId: "main-later", name: "Main later", elevationMm: 9000 },
+      { idempotencyKey: "main-later" }).finally(() => onMain.close())).toMatchObject({ status: "saved" });
+    const asked = await call(client, "bim_apply_output", (late.apply_with as { args: Body }).args);
+    expect(asked).toMatchObject({ status: "not_approved" });
+    const page = await (await fetch(base + String(asked.message).match(/\/approvals\/[0-9a-f-]{36}/)![0], { headers: { cookie: author } })).text();
+    expect(page).toContain(`at Rev ${branchBefore!.revision} into Main at Rev ${mainBefore.revision + 1}`);
+    expect(await listed()).toEqual(proposals);
+  } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
+}, 180_000);
 
 test("hosted consent for a nested copy respects a parent's read grant withdrawn after checkout", async () => {
   const ownerEmail = "review-owner@example.test";
@@ -2053,6 +2152,9 @@ test("hosted consent for a nested copy respects a parent's read grant withdrawn 
     const parent = await copy("Restricted coordination");
     const child = await copy("Supply", parent);
     const childModel = baseId + "~" + child;
+    const supply = await openMain(owner, childModel, principal);
+    expect(await supply.edit({ type: "create_level", levelId: "supply-level", name: "Supply level", elevationMm: 3000 },
+      { idempotencyKey: "supply-level" }).finally(() => supply.close())).toMatchObject({ status: "saved" });
     const parentModel = baseId + "~" + parent;
     const share = (id: string, data: Record<string, string>) => post("/models/" + baseId + "/copy-access/" + id, data, owner);
     expect((await share(parent, { email: editorEmail, copy_access: "read" })).status).toBe(303);
@@ -2068,7 +2170,11 @@ test("hosted consent for a nested copy respects a parent's read grant withdrawn 
     const checkout = await run(guest, baseId, 'branches.checkout(ctx, { target: "Supply" });');
     expect(checkout).toMatchObject({ status: "previewed" });
     expect(await call(guest, "bim_apply_output", (checkout.apply_with as { args: Body }).args)).toMatchObject({ branch_result: "checked_out" });
-    expect((await run(guest, baseId, propose)).message).toContain("Propose merge to Restricted coordination");
+    // Like the editor, proposing into the parent needs edit access to it. A visible parent is named.
+    const visible = await run(guest, baseId, propose);
+    expect(visible).toMatchObject({ status: "has_issues", nothing_changed: true,
+      message: "No proposal was made. Proposing “Supply” needs edit access to it and to “Restricted coordination”. Ask the model's owner for access." });
+    expect(visible.apply_with).toBeUndefined();
     expect((await share(parent, { recipient: editorRow.id, copy_access: "remove" })).status).toBe(303);
     prompts.length = 0;
     const read = await run(guest, baseId, 'ctx.report("Current", branches.current(ctx)); ctx.report("List", branches.list(ctx));');
@@ -2080,7 +2186,7 @@ test("hosted consent for a nested copy respects a parent's read grant withdrawn 
     expect(refused.apply_with).toBeUndefined();
     expect(refused.proposal_id).toBeUndefined();
     expect(prompts).toEqual([]);
-    expect((await run(control, childModel, propose)).message).toContain("Propose merge to Restricted coordination");
+    expect(await run(control, childModel, propose)).toMatchObject({ status: "previewed", proposal: { target: "Restricted coordination" } });
     expect(await heads()).toEqual(before);
   } finally { main.close(); await Promise.all([guest.close(), control.close()]); }
 }, 120_000);
