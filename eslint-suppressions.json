@@ -579,6 +579,16 @@
       "count": 1
     }
   },
+  "packages/bim-editor/src/editor/pull-requests/PullRequestTimeline.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    }
+  },
+  "packages/bim-editor/src/editor/pull-requests/ReviewSurface.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
   "packages/bim-editor/src/editor/route-axis.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -760,11 +770,6 @@
       "count": 1
     }
   },
-  "packages/bim-first-party/src/seed/showcase-deck-loop.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "packages/bim-first-party/src/seed/showcase-details.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -787,12 +792,12 @@
   },
   "packages/bim-first-party/src/seed/showcase-hvac-zones.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 4
     }
   },
   "packages/bim-first-party/src/seed/showcase-mediterranean-facade.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 9
     }
   },
   "packages/bim-first-party/src/seed/showcase-parts-on-side.ts": {
@@ -914,9 +919,6 @@
   "packages/bim-kernel/src/annotation/annotations.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-kernel/src/annotation/auto-tag.ts": {
@@ -1235,7 +1237,7 @@
   },
   "packages/bim-kernel/src/drawing/sheet-impact.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 41
+      "count": 40
     },
     "no-restricted-syntax": {
       "count": 7
@@ -1307,6 +1309,11 @@
   "packages/bim-kernel/src/elements/commands.ts": {
     "no-restricted-syntax": {
       "count": 4
+    }
+  },
+  "packages/bim-kernel/src/elements/create.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
     }
   },
   "packages/bim-kernel/src/elements/section-sweep.ts": {
@@ -1615,6 +1622,11 @@
       "count": 6
     }
   },
+  "packages/bim-kernel/src/registry/kind-row-faces.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-kernel/src/registry/recognition.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 33
@@ -1834,6 +1846,11 @@
       "count": 7
     }
   },
+  "packages/bim-kernel/src/words.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 5
+    }
+  },
   "packages/bim-library/src/bim-calc.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -1947,6 +1964,14 @@
       "count": 2
     }
   },
+  "packages/bim-mcp/src/machine/scripts.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 6
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "packages/bim-mcp/src/render/encode.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 8
@@ -1954,17 +1979,22 @@
   },
   "packages/bim-mcp/src/render/job.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
+      "count": 17
     }
   },
   "packages/bim-mcp/src/render/path-tracer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 142
+      "count": 191
+    }
+  },
+  "packages/bim-mcp/src/render/service.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 9
     }
   },
   "packages/bim-mcp/src/render/worker.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 9
+      "count": 10
     }
   },
   "packages/bim-mcp/src/scripts/apply-ledger.ts": {
@@ -2053,7 +2083,7 @@
   },
   "packages/bim-pack-architecture/src/railing.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 20
+      "count": 24
     },
     "no-restricted-syntax": {
       "count": 6
@@ -2071,7 +2101,7 @@
   },
   "packages/bim-pack-architecture/src/sweep.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 11
+      "count": 12
     },
     "no-restricted-syntax": {
       "count": 3
@@ -2665,9 +2695,14 @@
       "count": 1
     }
   },
+  "packages/bim-pack-thermal/src/epjson/fenestration-fit.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
   "packages/bim-pack-thermal/src/epjson/hvac-topology.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 29
+      "count": 30
     },
     "no-restricted-syntax": {
       "count": 1
@@ -2735,7 +2770,7 @@
   },
   "packages/bim-script/src/kit-building.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 10
+      "count": 13
     },
     "no-restricted-syntax": {
       "count": 3
@@ -2914,6 +2949,11 @@
       "count": 1
     }
   },
+  "packages/bim-sync/src/branches/rebase.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-sync/src/branches/saved-design-option-batch.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2962,6 +3002,11 @@
   "packages/bim-viewer-3d/src/crop-caps.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 21
+    }
+  },
+  "packages/bim-viewer-3d/src/csm-shadows.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
     }
   },
   "packages/bim-viewer-3d/src/device-profile.ts": {

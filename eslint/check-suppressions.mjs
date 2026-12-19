@@ -3,9 +3,19 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-const base = process.argv[2] ?? "origin/main";
 const file = "eslint-suppressions.json";
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+
+function branchBase() {
+  try {
+    return git("merge-base", "origin/main", "HEAD").trim();
+  } catch {
+    console.error("Fetch origin/main and its history, or pass a base ref to node eslint/check-suppressions.mjs.");
+    process.exit(1);
+  }
+}
+
+const base = process.argv[2] ?? branchBase();
 
 // The PR introducing bulk suppressions has no earlier counts to compare.
 if (git("ls-tree", "--name-only", base, "--", file).trim() && existsSync(file)) {

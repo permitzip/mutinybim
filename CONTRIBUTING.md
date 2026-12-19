@@ -97,7 +97,9 @@ npm run lint           # TypeScript, React Hooks, boundaries and licenses
 ```
 
 Run `npm run check:quality` for the lint and TypeScript checks together.
-Fetch `origin/main` first. CI compares against the base of the PR merge.
+Fetch `origin/main` first. Local checks compare with the common ancestor of
+your branch and `origin/main`. CI uses the base of the PR or merge group.
+Run `npm run typecheck:authority` separately for the model server.
 
 Mark class members that override a base member with `override`. In product
 TypeScript, use `unknown` for untyped inputs and narrow them before use.
@@ -107,7 +109,8 @@ files in the UI packages and web client.
 Narrow nullable values before use. Check parsed JSON before treating it as a
 domain type and avoid double casts through `unknown`. ESLint records existing
 exceptions in `eslint-suppressions.json` by file and rule. The two cast checks
-share one count. New files start at zero. When you remove a violation, run
+share one count. New paths start at zero, including renamed files.
+When you remove a violation, run
 `npx eslint packages services apps --prune-suppressions` and commit the
 decrease. CI rejects increases even if you regenerate the file.
 

@@ -63,8 +63,7 @@ function Workspace({ desk, port }: { desk: DeskProps; port: PullRequestPort }) {
   const top = useRef<HTMLDivElement>(null)
   const pull = result?.pull
   const request = useCallback(async (action: PullRequestAction, beforeRead?: () => Promise<void>, branchId?: string) => {
-    const turn = sequence.current + 1
-    sequence.current = turn
+    const turn = ++sequence.current
     setBusy(true)
     setError('')
     const read = action.action === 'pullList' || action.action === 'pullGet'
