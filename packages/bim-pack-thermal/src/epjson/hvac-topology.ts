@@ -36,7 +36,7 @@ import {
   mergeEpJsonFragments,
 } from "./curves-and-schedules";
 import {
-  BTUH_TO_W,
+  W_PER_TON,
   CFM_TO_M3S,
   HEATING_TYPE_HOW_TO,
   btuhText,
@@ -1413,7 +1413,6 @@ export function compileHvacTopologyToEpJson(
 
   // ---------------------------------------------------------------- product data, control zone, unitary air loops
 
-  const W_PER_TON = 12_000 * BTUH_TO_W;
   const productDataCache = new Map<ElementId, HvacProductData>();
   const productDataOf = (rp: ResolvedPart): HvacProductData => {
     let d = productDataCache.get(rp.part.id);
@@ -1545,6 +1544,7 @@ export function compileHvacTopologyToEpJson(
     rp: ResolvedPart,
     opts: {
       readonly heatPump: boolean;
+      readonly outdoorAirM3s?: number;
       readonly fanPressurePa: number;
       readonly fanEfficiency: number;
       readonly defaultCoolCop: number;
@@ -1554,7 +1554,7 @@ export function compileHvacTopologyToEpJson(
       /** Hard-sizing off: the unit is modelled in several zones, so the product's single rating can't be applied to each. */
       readonly autosizeOnly?: string;
     },
-  ): DxSizing => {
+  ): DxSizing | string => {
     const data = productDataOf(rp);
     const auto = (what: string): HvacSizingRow => ({ source: "autosized", detail: opts.autosizeOnly ? `${what}: autosized; ${opts.autosizeOnly}` : `${what}: no rating in the product data; EnergyPlus autosizes it` });
     const netCool = opts.autosizeOnly ? undefined : data.coolingCapacityW;
@@ -1570,6 +1570,11 @@ export function compileHvacTopologyToEpJson(
       airflow = opts.designAirflow.m3s;
       airflowRow = { source: "design_data", detail: `${cfmText(airflow)}, ${opts.designAirflow.detail}` };
     } else airflowRow = auto("Supply airflow");
+    // Check the stated pair before DX range checks can replace the supply with Autosize.
+    const supply = data.airflowM3s?.value ?? airflow;
+    if (supply !== undefined && opts.outdoorAirM3s !== undefined && opts.outdoorAirM3s > supply) {
+      return `outdoor air (${cfmText(opts.outdoorAirM3s)}) exceeds the supply airflow (${cfmText(supply)}). Check the outdoor and supply airflow ratings`;
+    }
     // EnergyPlus DX coils take gross capacity; AHRI ratings are net of the indoor fan's heat.
     const nominalFlow = airflow ?? (netCool ? (netCool.value / W_PER_TON) * 400 * CFM_TO_M3S : undefined);
     const fanW = nominalFlow !== undefined ? fanPowerW(nominalFlow, opts.fanPressurePa, opts.fanEfficiency) : 0;
@@ -1580,7 +1585,7 @@ export function compileHvacTopologyToEpJson(
     if (airflow !== undefined && netCool && coolGrossW !== undefined && !dxFlowRatioOk(airflow, coolGrossW)) {
       airflowRow = {
         source: "autosized",
-        detail: `rated ${cfmText(airflow)} is ${cfmPerTon(airflow, netCool.value)} cfm/ton, outside EnergyPlus's 300–450 cfm/ton DX range; autosized instead`,
+        detail: `rated ${cfmText(airflow)} is ${cfmPerTon(airflow, coolGrossW)} cfm/ton at gross cooling capacity, outside EnergyPlus's 300–450 cfm/ton DX range; autosized instead`,
       };
       airflow = undefined;
     }
@@ -1589,6 +1594,13 @@ export function compileHvacTopologyToEpJson(
     }
     const coolEff = coolingCopFromRatings(data, data.coolingCapacityW?.value);
     const heatEff = opts.heatPump ? heatingCopFromRatings(data, data.coolingCapacityW?.value, configurationOf(rp)) : undefined;
+    // The rating correlations can extend outside their valid range. Never
+    // emit a nonpositive COP or silently substitute a default for a bad rating.
+    for (const [mode, efficiency] of [["cooling", coolEff], ["heating", heatEff]] as const) {
+      if (efficiency && (!Number.isFinite(efficiency.cop) || roundN(efficiency.cop, 3) <= 0)) {
+        return `invalid ${mode} COP for EnergyPlus (${efficiency.detail}). Check the equipment rating and its units`;
+      }
+    }
     const rows: HvacUnitSizing = {
       coolingCapacity:
         coolGrossW !== undefined && netCool
@@ -1683,11 +1695,6 @@ export function compileHvacTopologyToEpJson(
       return;
     }
     const data = productDataOf(rp);
-    const loopName = makeUnique(`${rp.kind === "rtu" ? "RTU" : "AHU"}_${rp.part.mark || rp.part.id}`, usedNames);
-    airLoopNameByPartId.set(rp.part.id, loopName);
-    const usName = `${loopName}_UnitarySystem`;
-    const schedName = resolveScheduleFromModel(ctx, rp.def.scheduleKey, "AlwaysOn");
-    const control = chooseControlZone(rp, servedZones);
     const heatPump = heating.value === "heat_pump";
 
     // Design airflow from the diffusers when every zone's diffusers state theirs.
@@ -1697,21 +1704,32 @@ export function compileHvacTopologyToEpJson(
     const fanSec = findSectionByRole(rp.sections, /supply_fan|fan|blower/);
     const fanEff = readPartOrSectionNum(rp, ["fan_total_efficiency", "fan_efficiency"], /fan/) ?? 0.62;
     const fanDeltaP = readPartOrSectionNum(rp, ["fan_pressure_rise_pa", "static_pressure_pa"], /fan/) ?? 600;
+    const foldedData = folded ? productDataOf(folded) : undefined;
+    const oaFlow = data.outdoorAirM3s ?? (foldedData?.airflowM3s ? { value: foldedData.airflowM3s.value, from: `${folded!.part.mark || folded!.part.id} ${foldedData.airflowM3s.from}` } : undefined);
     const sizing = dxSizing(rp, {
       heatPump,
+      ...(oaFlow ? { outdoorAirM3s: oaFlow.value } : {}),
       fanPressurePa: fanDeltaP,
       fanEfficiency: fanEff,
       defaultCoolCop: DEFAULT_DX_COOL_COP,
       defaultHeatCop: DEFAULT_HP_HEAT_COP,
       ...(diffuserTotal !== undefined && diffuserTotal > 0 ? { designAirflow: { m3s: diffuserTotal * CFM_TO_M3S, detail: "the sum of the supply diffusers on its ducts" } } : {}),
     });
+    if (typeof sizing === "string") {
+      recordUnmapped(rp, kind, sizing);
+      if (folded) recordUnmapped(folded, "doas", `it feeds ${rp.part.mark || rp.part.id}'s outdoor air, and that unit is not in the simulation`);
+      return;
+    }
+    const loopName = makeUnique(`${rp.kind === "rtu" ? "RTU" : "AHU"}_${rp.part.mark || rp.part.id}`, usedNames);
+    airLoopNameByPartId.set(rp.part.id, loopName);
+    const usName = `${loopName}_UnitarySystem`;
+    const schedName = resolveScheduleFromModel(ctx, rp.def.scheduleKey, "AlwaysOn");
+    const control = chooseControlZone(rp, servedZones);
     const flow = (v: number | undefined): number | "Autosize" => (v === undefined ? "Autosize" : roundN(v, 5));
 
     // Outdoor air: only what the model shows reaches the unit. Never invented.
     const ervSec = findSectionByRole(rp.sections, /heat_recovery|energy_recovery|\berv\b|\bhrv\b|enthalpy_wheel/);
     const oaConnector = rp.def.connectors.some((c) => /outside_air|outdoor_air/.test(String(c.systemKind ?? "").toLowerCase()));
-    const foldedData = folded ? productDataOf(folded) : undefined;
-    const oaFlow = data.outdoorAirM3s ?? (foldedData?.airflowM3s ? { value: foldedData.airflowM3s.value, from: `${folded!.part.mark || folded!.part.id} ${foldedData.airflowM3s.from}` } : undefined);
     const hasOa = oaConnector || oaFlow !== undefined || ervSec !== undefined || folded !== undefined;
     const economizer = hasOa && data.economizer?.value === true;
     const continuousFan = hasOa;
@@ -3041,18 +3059,24 @@ export function compileHvacTopologyToEpJson(
     const fanDeltaP = readPartOrSectionNum(pt, ["fan_pressure_rise_pa", "static_pressure_pa"], /fan/) ?? 125;
     const sizing = dxSizing(pt, {
       heatPump: isHp,
+      ...(data.outdoorAirM3s ? { outdoorAirM3s: data.outdoorAirM3s.value } : {}),
       fanPressurePa: fanDeltaP,
       fanEfficiency: fanEff,
       defaultCoolCop: 3.2,
       defaultHeatCop: DEFAULT_HP_HEAT_COP,
       ...(shared ? { autosizeOnly: shared } : {}),
     });
+    if (typeof sizing === "string") {
+      recordUnmapped(pt, kind, sizing);
+      continue;
+    }
     const flow = (v: number | undefined): number | "Autosize" => (v === undefined ? "Autosize" : roundN(v, 5));
     const oaConnector = pt.def.connectors.some((c) => /outside_air|outdoor_air/.test(String(c.systemKind ?? "").toLowerCase()));
     const oaFlow = shared ? undefined : data.outdoorAirM3s;
-    const hasOa = oaConnector || oaFlow !== undefined;
+    // A shared unit's outdoor-air rating proves the connection. Do not copy the full rating to every zone.
+    const hasOa = oaConnector || data.outdoorAirM3s !== undefined;
     const outdoorAir = hasOa
-      ? `OutdoorAir:Mixer, ${oaFlow ? `${cfmText(oaFlow.value)} (${oaFlow.from})` : "autosized from the zone's outdoor-air requirement (an outdoor-air connection, no stated airflow)"}`
+      ? `OutdoorAir:Mixer, ${oaFlow ? `${cfmText(oaFlow.value)} (${oaFlow.from})` : `autosized from the zone's outdoor-air requirement (${shared ?? "an outdoor-air connection, no stated airflow"})`}`
       : "not modelled: no outdoor-air connection or outdoor airflow in the product data";
     const objectType = isHp ? "ZoneHVAC:PackagedTerminalHeatPump" : "ZoneHVAC:PackagedTerminalAirConditioner";
     const prefix = isHp ? "PTHP" : "PTAC";

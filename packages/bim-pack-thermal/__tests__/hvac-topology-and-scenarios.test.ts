@@ -1060,6 +1060,58 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(row?.terminals?.map((t) => t.airflow.source)).toEqual(["design_data", "design_data"]);
   });
 
+  it("checks DX inputs before emitting either kind of unit, including when coil airflow would autosize", () => {
+    const base = freshShowcase("hvac-dx-rating-checks");
+    const { zones, levelId } = zoneInputsFromShowcase(base, 1);
+    const z = zones[0]!;
+    const compile = (familyName: string, values: Record<string, number>) => {
+      const model = withAddedElements(withoutExistingHvac(base), [
+        makePartType("pt-dx", { familyName, typeName: "Rated DX", category: "mechanical_equipment", typeValues: {
+          heating_type: "electric_resistance", cooling_capacity_btuh: 24000, supply_airflow_cfm: 800, ...values,
+        } }),
+        makePart("eq-dx", "pt-dx", levelId, "DX-1", { x: 0, y: 0 }),
+        makeZone("z-dx", "Served", [z.spaceId], "eq-dx"),
+      ]);
+      return compileHvacTopologyToEpJson(model, zones);
+    };
+    for (const family of ["Air handler", "Packaged terminal unit"]) {
+      // Applying the quadratic to SEER2 60 would write a negative COP.
+      const invalid = compile(family, { seer2: 60 });
+      expect(invalid.summary.equipment[0]?.unmapped).toContain("invalid cooling COP");
+      expect(invalid.objects["Coil:Cooling:DX:SingleSpeed"]).toBeUndefined();
+      expect(invalid.summary.idealLoadsFallbackZones).toEqual([z.zoneName]);
+      const excess = compile(family, { supply_airflow_cfm: 350, outdoor_cfm: 400 });
+      expect(excess.summary.equipment[0]?.unmapped).toContain("outdoor air (400 cfm) exceeds the supply airflow (350 cfm)");
+      expect(excess.objects["OutdoorAir:Mixer"]).toBeUndefined();
+      const valid = compile(family, { outdoor_cfm: 800, seer2: 15.2 });
+      expect(valid.summary.equipment[0]?.zoneNames).toEqual([z.zoneName]);
+      expect(Object.keys(valid.objects["OutdoorAir:Mixer"] ?? {})).toHaveLength(1);
+    }
+    // 600 cfm at 24,000 Btu/h is 300 cfm/ton net, but only 289 after adding 274 W of fan heat.
+    expect(compile("Air handler", { supply_airflow_cfm: 600 }).summary.equipment[0]?.sizing?.airflow).toMatchObject({
+      source: "autosized", detail: expect.stringContaining("289 cfm/ton at gross cooling capacity"),
+    });
+  });
+
+  it("keeps outdoor air for a shared PTAC without applying its full rating in each zone", () => {
+    const base = freshShowcase("hvac-shared-ptac-oa");
+    const { zones, levelId } = zoneInputsFromShowcase(base, 2);
+    const model = withAddedElements(withoutExistingHvac(base), [
+      makePartType("pt-ptac", {
+        familyName: "Packaged terminal unit", typeName: "DX", category: "mechanical_equipment",
+        typeValues: { heating_type: "electric_resistance", supply_airflow_cfm: 350, outdoor_cfm: 80 },
+      }),
+      makePart("eq-ptac", "pt-ptac", levelId, "PTAC-1", { x: 0, y: 0 }),
+      makeZone("z-both", "Both", zones.map((z) => z.spaceId), "eq-ptac"),
+    ]);
+    const res = compileHvacTopologyToEpJson(model, zones);
+    const units = Object.values(res.objects["ZoneHVAC:PackagedTerminalAirConditioner"] ?? {});
+    expect(units).toHaveLength(2);
+    expect(Object.keys(res.objects["OutdoorAir:Mixer"] ?? {})).toHaveLength(2);
+    for (const unit of units) expect(unit).toMatchObject({ cooling_outdoor_air_flow_rate: "Autosize", heating_outdoor_air_flow_rate: "Autosize" });
+    expect(res.summary.equipment[0]?.outdoorAir).toContain("linked to 2 zones");
+  });
+
   it("refuses a ducted unit or a packaged terminal unit whose heating is unknown, and says how to set it", () => {
     const base = freshShowcase("hvac-heating-unknown");
     const { zones, levelId } = zoneInputsFromShowcase(base, 2);

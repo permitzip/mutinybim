@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { paramValue, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
 
 /**
  * Manufacturer product data on an HVAC part type, read for the energy model.
@@ -77,9 +78,9 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
 export const HEATING_TYPE_HOW_TO =
   `set the part type's heating_type (${HVAC_HEATING_TYPES.join(", ")}): PartBuilder.hvacRatings({ heating: ... }) in a script, or the Heating type parameter`;
 
-export const BTUH_TO_W = 0.29307107;
-export const CFM_TO_M3S = 0.000471947443;
-const W_PER_TON = 12_000 * BTUH_TO_W;
+export const BTUH_TO_W = convert(1, "Btu/h", "W");
+export const CFM_TO_M3S = convert(1, "cfm", "m3/s");
+export const W_PER_TON = convert(1, "ton_r", "W");
 
 /** A value and the product data it came from. */
 export interface Sourced<T> {
@@ -336,9 +337,9 @@ export function dxFlowRatioOk(airflowM3s: number, grossCapacityW: number): boole
   return r >= DX_FLOW_PER_W_MIN && r <= DX_FLOW_PER_W_MAX;
 }
 
-/** cfm per ton of net capacity, for messages. */
-export function cfmPerTon(airflowM3s: number, netCapacityW: number): number {
-  return Math.round((airflowM3s / CFM_TO_M3S) / (netCapacityW / W_PER_TON));
+/** cfm per ton on the same gross basis as the DX airflow check. */
+export function cfmPerTon(airflowM3s: number, grossCapacityW: number): number {
+  return Math.round((airflowM3s / CFM_TO_M3S) / (grossCapacityW / W_PER_TON));
 }
 
 /** Formatting for report rows: "24,000 Btu/h", "800 cfm". */
