@@ -32,8 +32,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.plant`](#civilplant): Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight).
 - [`civil.groundcover`](#civilgroundcover): A groundcover planting as an area fill: a civil.site_surface of civil.groundcover, depth thick (default 6 in.) on the level.
 - [`civil.amenity`](#civilamenity): Places a built-in amenity: sling chaise lounge, 9 ft market umbrella (open: false furls it), 10 ft freestanding cabana, or round fire pit in a curved bench (its fire glows at dusk).
-- [`civil.scaleFigure`](#civilscalefigure): Places a scale figure: standing adult 1750 mm tall, or seated with hips at 450 mm (on a bench or chair).
-- [`civil.siteLight`](#civilsitelight): Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or pool light flush on a pool wall (onWall, height).
+- [`civil.scaleFigure`](#civilscalefigure): Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair).
+- [`civil.siteLight`](#civilsitelight): Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or surface-mount pool light on a pool wall (onWall, height).
 - [`civil.siteZone`](#civilsitezone): Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone.
 - [`civil.siteStatistics`](#civilsitestatistics): Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).
 - [`civil.escTakeoff`](#civilesctakeoff): Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).
@@ -753,7 +753,7 @@ export default defineScript({
 
 ## civil.scaleFigure
 
-Places a scale figure: standing adult 1750 mm tall, or seated with hips at 450 mm (on a bench or chair). Simple massing facing -Y for views and renders.
+Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair). Simple massing facing -Y for views and renders.
 
 ```ts
 scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
@@ -779,7 +779,7 @@ export default defineScript({
 
 ## civil.siteLight
 
-Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or pool light flush on a pool wall (onWall, height). Visual accents for renders, not photometric luminaires.
+Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or surface-mount pool light on a pool wall (onWall, height). Visual accents for renders, not photometric luminaires.
 
 ```ts
 siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): PlacedPart

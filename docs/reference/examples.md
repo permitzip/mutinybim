@@ -9011,18 +9011,20 @@ export default defineScript({
     const water = building.floor(ctx, { level, classId: "civil.water_body", points: pool, baseOffset: inch(-6), thickness: inch(54), mark: "POOL WATER" });
     rendering.setMaterial(ctx, water, "civil.water_pool");
 
-    // Planting: a groundcover bed along the back with the four palms in it, a hedge and shrubs.
-    const bed = civil.groundcover(ctx, { level, species: "Asiatic jasmine", points: [at(0, 30), at(56, 30), at(56, 38), at(0, 38)] });
+    // Planting: a groundcover bed along the back, the four palms staggered in it so no crown runs into
+    // the next, a hedge behind them and shrubs between.
+    const bed = civil.groundcover(ctx, { level, species: "Asiatic jasmine", points: [at(0, 30), at(56, 30), at(56, 44), at(0, 44)] });
+    const spots = [[4, 33], [19, 41], [34, 33], [52, 41]] as const;
     const palms = [
-      civil.plant(ctx, { species: "royal_palm", level, at: at(6, 34), trunkHeight: ft(20), mark: "RP-1" }),
-      civil.plant(ctx, { species: "sabal_palm", level, at: at(20, 34), trunkHeight: ft(14), mark: "SP-1" }),
-      civil.plant(ctx, { species: "foxtail_palm", level, at: at(34, 34), mark: "FP-1" }),
-      civil.plant(ctx, { species: "date_palm", level, at: at(50, 34), trunkHeight: ft(16), frondLength: ft(14), mark: "DP-1" }),
+      civil.plant(ctx, { species: "royal_palm", level, at: at(...spots[0]), trunkHeight: ft(20), frondLength: ft(9), mark: "RP-1" }),
+      civil.plant(ctx, { species: "sabal_palm", level, at: at(...spots[1]), trunkHeight: ft(14), mark: "SP-1" }),
+      civil.plant(ctx, { species: "foxtail_palm", level, at: at(...spots[2]), mark: "FP-1" }),
+      civil.plant(ctx, { species: "date_palm", level, at: at(...spots[3]), trunkHeight: ft(16), frondLength: ft(11), mark: "DP-1" }),
     ];
-    civil.plant(ctx, { species: "clipped_hedge", level, at: at(28, 37), length: ft(52), width: ft(2), plantHeight: ft(3.5), mark: "HG-1" });
-    civil.plant(ctx, { species: "ornamental_grass", level, at: at(13, 32.5), plantHeight: ft(3), mark: "MG-1" });
-    civil.plant(ctx, { species: "ornamental_grass", level, at: at(27, 32.5), plantHeight: ft(3), mark: "MG-2" });
-    civil.plant(ctx, { species: "tropical_shrub", level, at: at(42, 32.5), plantHeight: ft(5), mark: "BP-1" });
+    civil.plant(ctx, { species: "clipped_hedge", level, at: at(28, 45), length: ft(52), width: ft(2), plantHeight: ft(3.5), mark: "HG-1" });
+    civil.plant(ctx, { species: "ornamental_grass", level, at: at(11.5, 37), plantHeight: ft(3), mark: "MG-1" });
+    civil.plant(ctx, { species: "ornamental_grass", level, at: at(26.5, 37), plantHeight: ft(3), mark: "MG-2" });
+    civil.plant(ctx, { species: "tropical_shrub", level, at: at(43, 37), plantHeight: ft(5), mark: "BP-1" });
 
     // Amenities: loungers along the pool, an umbrella open and one furled, a cabana and the fire pit.
     for (const [i, x] of [14, 19, 24].entries()) civil.amenity(ctx, { item: "chaise_lounge", level, at: at(x, 3.5), rotationDeg: 90, mark: `CL-${i + 1}` });
@@ -9035,8 +9037,8 @@ export default defineScript({
     civil.scaleFigure(ctx, { pose: "standing", level, at: at(36, 6) });
     civil.scaleFigure(ctx, { pose: "seated", level, at: at(46, 14 + 7.5) });
 
-    // Dusk lights: uplights under the palms, string lights over the fire pit, a pool light in the north wall.
-    for (let i = 0; i < palms.length; i++) civil.siteLight(ctx, { item: i % 2 === 0 ? "uplight_2700k" : "uplight_3000k", level, at: at(6 + 14 * i + 1.5, 32.5) });
+    // Dusk lights: uplights under the palms, string lights over the fire pit, a pool light on the north wall.
+    for (const [i, [x, y]] of spots.entries()) civil.siteLight(ctx, { item: i % 2 === 0 ? "uplight_2700k" : "uplight_3000k", level, at: at(x + 1.5, y) });
     civil.siteLight(ctx, { item: "string_lights", level, at: at(46, 14), span: ft(18), hangHeight: ft(9), sag: inch(12) });
     civil.siteLight(ctx, { item: "pool_light", level, onWall: { wall: basin.element(3), along: ft(12), toward: at(22, 14) }, height: inch(-24), mark: "PL-1" });
 
