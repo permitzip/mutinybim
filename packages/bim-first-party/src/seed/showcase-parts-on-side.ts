@@ -89,7 +89,7 @@ function slopingBar(): PartTypeDefinition {
 /** The L unit, the two sleepers and the pipe in the L's open corner. */
 export function showcasePartsOnSide(): readonly Command[] {
   return [
-    { type: "place_part", partId: "g909-bar", typeId: "g909-bar-type", partType: slopingBar(), levelId: "L1", position: at(500, 600), offsetMm: 80, mark: "B-1" },
+    { type: "place_part", partId: "g909-bar", typeId: "g909-bar-type", partType: slopingBar(), levelId: "L1", position: at(500, 600), offsetMm: 160, mark: "B-1" },
     { type: "place_part", partId: "g909-l-unit", typeId: "g909-l-type", partType: PARTS_ON_SIDE_L_TYPE, levelId: "L1", position: at(2000, 0), mount: "on_side", mark: "LU-1" },
     { type: "place_part", partId: "g909-sleeper-1", typeId: "g909-sleeper-type", partType: PARTS_ON_SIDE_SLEEPER_TYPE, levelId: "L1", position: at(2600, 1500), mount: "on_side", mark: "SL-1" },
     { type: "place_part", partId: "g909-sleeper-2", typeId: "g909-sleeper-type", levelId: "L1", position: at(2600, 3500), rotationDeg: 30, mount: "on_side", mark: "SL-2" },
