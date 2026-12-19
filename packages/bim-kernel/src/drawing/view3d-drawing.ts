@@ -1,4 +1,4 @@
-import { clipPolygon3, mix, side } from "../polygon-clip3";
+import { clipPolygon3, mix, planeCrossing, side } from "../polygon-clip3";
 import type { RunPoint } from "../routing/types";
 import { cameraFrame, type KeepPlane, type View3dCamera } from "../view3d";
 import { centroid, hullProj, outwardNormal, pieceFaces, planeOf, signedArea, type Face, type ProjEdge, type ProjPoint, type ProjectedSolid, type Projector } from "./projection";
@@ -52,7 +52,7 @@ function capOf(corners: readonly RunPoint[], edges: ReadonlyArray<readonly [numb
     const da = side(plane, a);
     const db = side(plane, b);
     if (Math.abs(da) < EPS) crossings.push(a);
-    if ((da > EPS && db < -EPS) || (da < -EPS && db > EPS)) crossings.push(mix(a, b, da / (da - db)));
+    if ((da > EPS && db < -EPS) || (da < -EPS && db > EPS)) crossings.push(planeCrossing(a, b, da, db));
   }
   if (crossings.length < 3) return [];
   // Order them round their centre within the plane, then clip to the box's other faces.

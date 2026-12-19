@@ -25,3 +25,15 @@ test("refuses bad bounds, bad triangles and oversized or sparse inputs", () => {
     expect(() => referenceSurfaceContacts(bounds, invalid)).toThrow();
   }
 });
+
+test("an exact corner touch survives both windings without turning a gap into a contact", () => {
+  const box = { min: p(0, 0, 0), max: p(10, 10, 10) };
+  // The first edge crosses (0, 0, 5) at 3/187 of its length.
+  const triangle = [p(-3, 3, 5), p(184, -184, 5), p(-3, -184, 5)];
+  for (const face of [triangle, [...triangle].reverse()]) {
+    const shifted = (dy: number) => face.map(q => ({ ...q, y: q.y + dy }));
+    const result = referenceSurfaceContacts(box, [face, shifted(-1e-6), shifted(1e-6)]);
+    expect(result.contacts.map(hit => [hit.triangleIndex, hit.kind])).toEqual([[0, "boundary"], [2, "interior"]]);
+    expect(result.contacts[0]?.pointMm).toEqual(p(0, 0, 5));
+  }
+});

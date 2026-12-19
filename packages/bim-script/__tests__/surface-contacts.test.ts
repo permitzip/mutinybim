@@ -16,3 +16,11 @@ it("converts lengths and retains source indices without closing an open corner",
   expect(at(-1).contacts.map(c => c.kind)).toEqual(["interior", "interior"]);
   expect(() => checks.surfaceContacts({ min: a, max: p(1, 1, 1), triangles: [[a, b]] })).toThrow(/three points/);
 });
+
+it("finds the same edge contact for clockwise and anticlockwise faces", () => {
+  const triangle = [p(-3, 3, 5), p(184, -184, 5), p(-3, -184, 5)];
+  const result = checks.surfaceContacts({
+    min: p(0, 0, 0), max: p(10, 10, 10), triangles: [triangle, [...triangle].reverse()],
+  });
+  expect(result.contacts.map(hit => hit.kind)).toEqual(["boundary", "boundary"]);
+});
