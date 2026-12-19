@@ -150,6 +150,13 @@ export interface LockState {
 export const KNOWN_MATERIAL_LAYER_FUNCTIONS = ["structure", "substrate", "insulation", "membrane", "air_gap", "finish", "air_barrier", "vapor_retarder"] as const;
 export type MaterialLayerFunction = (typeof KNOWN_MATERIAL_LAYER_FUNCTIONS)[number] | (string & {});
 
+const NAMESPACED_LAYER_FUNCTION = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+/** Whether a layer may name `f`: one of the kernel's words, or an add-on's `<pack>.<word>`. Every writer (project sets, add-on rows) checks this one rule. */
+export function isMaterialLayerFunction(f: string): boolean {
+  return (KNOWN_MATERIAL_LAYER_FUNCTIONS as readonly string[]).includes(f) || NAMESPACED_LAYER_FUNCTION.test(f);
+}
+
 export interface MaterialLayer {
   readonly materialId: string;
   readonly thicknessMm: number;

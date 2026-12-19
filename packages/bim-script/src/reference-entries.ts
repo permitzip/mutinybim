@@ -795,7 +795,7 @@ export default defineScript({
   },
   {
     name: "ctx.export",
-    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`. `documents.exportModel` resolves level names and part marks.",
+    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`. `documents.exportModel` resolves level names and part marks.",
     signature: "export(request: ScriptExportRequest): void",
     example: layout(`    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });`),
     topics: ["export", "glb", "gltf", "obj", "stl", "ifc", "3d", "sketchup", "cad", "mesh", "download", "part"],
@@ -3196,10 +3196,10 @@ export default defineScript({
   },
   {
     name: "routes.fittingTypes",
-    summary: "The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints. Includes SMACNA duct tees (`duct.tee.rect`, `duct.tee.rect_vanes`, `duct.tee.bullhead`), curved-throat pants wye (`duct.wye.pants`), taps, elbows, transitions, and offsets. Use an id with `swap_fitting`, `routes.branch({ fittings })`, or a system's design. A cap (`duct.cap.flat`) isn't placed on its own: `capEnd: true` on `routes.along`, `routes.branch` or `routes.drop` closes the route's last point with one.",
+    summary: "The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints. Includes SMACNA duct tees (`duct.tee.rect`, `duct.tee.rect_vanes`, `duct.tee.bullhead`), curved-throat pants wye (`duct.wye.pants`), taps, elbows, transitions, and offsets. For `duct.elbow.mitred_vanes` and `duct.tee.rect_vanes`, `params: { vanes: \"double\" }` adds a schematic straight back to each arc in fine plans and 3D. Single vanes stay open. See `duct-top-bottom-taps-and-tees`. Use an id with `swap_fitting`, `routes.branch({ fittings })`, or a system's design. A cap (`duct.cap.flat`) isn't placed on its own: `capEnd: true` on `routes.along`, `routes.branch` or `routes.drop` closes the route's last point with one.",
     signature: "fittingTypes(ctx: ScriptContext, filter?: { domain?: \"duct\" | \"pipe\"; service?: \"water\" | \"drainage\" | \"vent\" | \"gas\" }): readonly FittingFamily[]",
     example: layout(`    const tees = routes.fittingTypes(ctx, { domain: "duct" }).filter((f) => f.fittingTypes.includes("tee") || f.fittingTypes.includes("tap"));\n    ctx.label(\`Duct takeoffs: \${tees.map((f) => f.name).join(", ")}\`);\n${ROOF}`),
-    topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue", "SMACNA", "rectangular tee", "turning vanes", "bullhead tee", "pants wye", "twin-elbow"],
+    topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue", "SMACNA", "rectangular tee", "turning vanes", "double wall vanes", "duct fittings", "mitred elbow", "bullhead tee", "pants wye", "twin-elbow"],
   },
   {
     name: "routes.fittingSlots",
@@ -4582,14 +4582,14 @@ export default defineScript({
   },
   {
     name: "rendering.setMaterial",
-    summary: "Validates a registered material id and assigns `values[\"material.id\"]` on one or more elements.",
+    summary: "Validates a registered material id and assigns `values[\"material.id\"]` on any number of elements (sent 500 ids per edit).",
     signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void",
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setMaterial(ctx, w, "architecture.plaster_warm");`, "{ levels: true }"),
     topics: ["rendering", "material", "assign", "finish", "pbr", "water", "pool water"],
   },
   {
     name: "rendering.setLayerSet",
-    summary: "Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values[\"material.layer_set\"]` on one or more elements, driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.",
+    summary: "Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values[\"material.layer_set\"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.",
     signature: "setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void",
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setLayerSet(ctx, w, "architecture.ext_wall_cedar_rainscreen");`, "{ levels: true }"),
     topics: ["rendering", "assembly", "layer set", "multi-face", "thermal", "r-value", "wall", "slab", "roof"],
@@ -4603,7 +4603,7 @@ export default defineScript({
   },
   {
     name: "rendering.defineLayerSet",
-    summary: "Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.",
+    summary: "Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). A built-in set's layers (`rendering.layerSets`) copy straight in. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.",
     signature: "defineLayerSet(ctx: ScriptContext, spec: RenderingProjectLayerSetSpec): string",
     example: KIT_EXAMPLE_SOURCES["project-materials-assemblies"] ?? "",
     topics: ["project assembly", "layer set", "wall assembly", "roof assembly", "floor assembly", "wall type", "roof type", "continuous insulation", "ci", "air barrier", "r-value", "u-value", "energy code"],
@@ -5336,7 +5336,7 @@ const authoredRecipes = defineRecipes([
     summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model only. There is no IFC2X3 or IFC4 output.",
     steps: [
       "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model: a level, element, view or sheet scope is refused. It writes IFC 4.3 (IFC4X3_ADD2) only; if the person needs IFC2X3 or IFC4, say it isn't written.",
-      "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`.",
+      "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.",
       "A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.",
       "Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.",
     ],
@@ -5788,7 +5788,7 @@ const authoredRecipes = defineRecipes([
       "Read the elements you want to export (`reads: { levels: true, kinds: [\"part\", \"part_type\"] }`, or `reads: { all: true }` for a full-building, view, or sheet export).",
       "Call `documents.exportModel(ctx, { format: \"dwg\", scope: \"model\", unit: \"in\" })` for 3D AutoCAD DWG (or `format: \"dxf\"`, with optional `version: \"AC1018\" | \"AC1032\"`, `mode: \"3d\" | \"2d\"`), or `scope: { view: \"Level 1 Plan\" }` / `scope: { sheet: \"A-101\" }` for 2D plan/section/sheet CAD drawings.",
       "Use `format: \"glb\"` (default, metres with PBR materials), `format: \"obj\"` (optional `unit` and `upAxis`), `format: \"stl\"`, `format: \"ifc\"`, `format: \"dwg\"`, or `format: \"dxf\"`.",
-      "Export-only scripts work with no edits: `bim_run_script` executes the export and returns download links or file paths in `exported_files`.",
+      "Export-only scripts work with no edits: `bim_run_script` executes the export and returns download links or file paths in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`; never rebuild the file through `ctx.report`.",
       "If the script also changes the model or saves part types, the preview reports the export manifest and approved files are built only from the saved model or saved library definitions.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
