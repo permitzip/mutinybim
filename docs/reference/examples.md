@@ -445,6 +445,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Compare duct takeoffs and single- and double-wall turning vanes on a synthetic supply trunk." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const sa = { id: "sa-smacna", kind: "supply_air", name: "Supply Air" } as const;
 
@@ -6439,6 +6440,75 @@ export default defineScript({
 });
 ```
 
+## Branch approval rule
+
+Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; "each_step" asks, as on Main. Main always asks.
+
+Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-approval-rule.ts`](../../packages/bim-script/examples/branch-approval-rule.ts).
+
+```ts
+/**
+ * The branch approval rule (#1402), like a protected-branch setting.
+ *
+ * By default a person approves every step. On Main a model manager may
+ * enable unattended agent work for all authorized editors on all verified
+ * development branches. This includes edits of any size, deletes, merges
+ * into the active development branch and rebases. The preview then says
+ * `lands_without_approval`. Main still requires a person’s approval.
+ * Sign-offs and locks, library writes, file exports, `branches.proposeMerge`
+ * and `branches.close` ask every time whatever the rule.
+ *
+ * Step "inspect" (the default) reports the rule. Step "set" is for the model's
+ * owner, on Main: it previews setting the rule to `approvals`, a person
+ * approves it, and it lands as one revision in Main's history. The model
+ * server refuses it from anyone who doesn't manage the model, and on a branch.
+ *
+ * On Showcase (`npm run demo`), sheet G-708 step 8 explains it.
+ *
+ * Read-only start: npm run example -- branch-approval-rule
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Set whether agent work on this model's branches asks a person at each step." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Report the branch approval rule" },
+        { value: "set", label: "Set the rule (the model's owner, on Main)" },
+      ],
+    },
+    approvals: {
+      type: "choice", label: "Branches", default: "each_step",
+      choices: [
+        { value: "each_step", label: "Ask a person at each step (default)" },
+        { value: "none", label: "Allow unattended edits, deletes, merges and rebases on all eligible development branches" },
+      ],
+    },
+  },
+  run(ctx, { step, approvals }) {
+    const rule = approvals === "none" ? "none" : "each_step";
+    if (step === "set") {
+      branches.setApprovals(ctx, { approvals: rule });
+      ctx.label(rule === "none" ? "Allow unattended work on all eligible development branches" : "Branches: ask at each step");
+      return;
+    }
+    const current = branches.approvals(ctx);
+    ctx.report("Branch approval rule", {
+      approvals: current,
+      on: branches.current(ctx)?.name ?? "Main",
+      scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
+      meaning: current === "none"
+        ? "Unattended agent work is enabled on eligible development branches, including deletes, merges and rebases. Main always asks."
+        : "Every agent result on a branch asks a person, as on Main.",
+    });
+  },
+});
+```
+
 ## Which branches have a pending merge
 
 Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.
@@ -10750,8 +10820,11 @@ export default defineScript({
       system: { id: "study-cd", name: "Condensate", kind: "condensate" },
       height: inch(36), points: [at(36), { ...at(36), height: inch(6) }],
     });
-    ctx.report("Condensate", plumbing.reviewIndirectWaste(ctx, {
-      segment: drain.segment(1), end: "end", opening, receptor: far,
+    const outlet = { segment: drain.segment(1), end: "end", opening, receptor: far } as const;
+    ctx.report("Condensate", plumbing.reviewIndirectWaste(ctx, outlet));
+    // A synthetic field measurement, never inferred from the nominal size.
+    ctx.report("Condensate with measured OD", plumbing.reviewIndirectWaste(ctx, {
+      ...outlet, outsideDiameter: units.mm(33.4),
     }));
     ctx.label("Review indirect waste and condensate outlets over floor sinks");
   },
@@ -13223,7 +13296,14 @@ export default defineScript({
 
     // The new work: one pipe that crosses an existing pipe, one that runs clear far away.
     const west = pipe("west", { x: 300000, y: 1000 }, { x: 302000, y: 1000 });
-    pipe("west-existing", { x: 301000, y: 0 }, { x: 301000, y: 2000 });
+    // The catalogue lacks this drain's outside diameter. The clash is still
+    // reported, with the nominal diameter assumption in the message.
+    const drop = { x: mm(301000), y: mm(1000) };
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "pvc"), height: mm(3200),
+      system: { id: "clash-ids-west-existing", kind: "condensate", name: "Existing drain" },
+      points: [drop, { ...drop, height: mm(2000) }],
+    });
     // An unrelated crossing between the two new pipes.
     pipe("middle-a", { x: 330000, y: 1000 }, { x: 332000, y: 1000 });
     pipe("middle-b", { x: 331000, y: 0 }, { x: 331000, y: 2000 });
@@ -13232,7 +13312,7 @@ export default defineScript({
     const ids = [west.segment(1), east.segment(1)];
     ctx.report("New pipes", ids);
     const near = checks.clashes(ctx, { ids, types: ["hard", "clearance"] });
-    ctx.report("Clashes near the new pipes", near.map((f) => ({ rule: f.rule, elements: f.elementIds })));
+    ctx.report("Clashes near the new pipes", near.map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message })));
     ctx.report("Report near the new pipes", checks.clashReport(ctx, { scope: "all", ids, types: ["hard", "clearance"], detail: "summary" }));
     // Near is not naming: `involving: true` keeps only findings that name one of the ids.
     ctx.report("Clashes the new pipes are in", checks.clashes(ctx, { ids, involving: true, types: ["hard", "clearance"] }).map((f) => f.elementIds));
