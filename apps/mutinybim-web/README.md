@@ -109,6 +109,14 @@ by address and the person signs in; there is no key to paste.
   under a short id, so the assistant names the id to preview it, to fix it
   (exact replacements) and to land it, also after a restart. Only the
   person who sent it can use the id.
+- **Pending saves.** Repeat the exact `apply_with.args` from a pending
+  `bim_apply_output` to check its result. For an explicit model and branch
+  or a direct copy ID, the same signed-in assistant can reconnect under
+  the same grant and read the original result. Access is checked again.
+  This applies to the native Web assistant, not CLI grants or linked servers.
+  The running app retains up to 256 pending-call results for up to 24 hours.
+  A restart clears this memory. Check the model before retrying after a
+  restart, a new sign-in or a long delay.
 - **Its name.** The assistant's changes, and the editor's list of who is
   here, carry the name it registered with ("Claude", "ChatGPT"), marked as an
   agent.

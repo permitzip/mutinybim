@@ -2748,11 +2748,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   // Keep default proposal storage local to this host, never at module scope.
   const helpers = { ...routed, branches: routed.branches ?? sessionBranchActions() };
   const landedPreviews = createLandedPreviewLedger();
-  const applies = createApplyLedger({
+  const applies = helpers.applyResume?.ledger ?? createApplyLedger({
     ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
     ...(helpers.applyEnded ? { ended: helpers.applyEnded } : {}),
   });
-  /** One apply per conversation, caller and exact apply_with.args: answers in time (pending if need be) and never lands twice. */
+  /** One apply per retry scope, caller and exact apply_with.args. */
   async function applyOnce(args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
     let callerId: string;
     let conversationId: string;
@@ -2763,7 +2763,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       // The apply itself says why it cannot go on.
       return work();
     }
-    const key = createHash("sha256").update(canonicalJson({ kind: "apply", conversationId, callerId, args })).digest("hex");
+    // An unqualified model can follow the current checkout. Only share
+    // concrete targets across sessions, never their active branch state.
+    const resume = helpers.applyResume;
+    const identity = resume?.scopeId && (args.branch || parseBranchModelId(args.model_id))
+      ? { grant: resume.scopeId } : { conversationId };
+    const key = createHash("sha256").update(canonicalJson({ kind: "apply", ...identity, callerId, args })).digest("hex");
     return applies.answer({
       key,
       callerId,
@@ -3717,7 +3722,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args unchanged. The server reruns the script to verify the preview, saves edits as one undo step and exports from the saved revision. " +
         "Success returns the revision and a verification comparing a fresh readback of the saved model with the preview. " +
-        "On revision_requested, revise and preview again. On pending (slow model server or approval not given yet), send the same args again to read the result; it never lands twice. " +
+        "On revision_requested, revise and preview again. On pending, send the same args again to read the result. After a server restart, check the model first. " +
         "Outside clients must pass output and provenance and set approval to ask_every_time.",
       inputSchema: {
         ...target,
