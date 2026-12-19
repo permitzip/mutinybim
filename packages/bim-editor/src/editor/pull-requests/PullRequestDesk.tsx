@@ -88,13 +88,16 @@ function Workspace({ desk, port }: { desk: DeskProps; port: PullRequestPort }) {
       if (sequence.current === turn) setBusy(false)
     }
   }, [port])
+  const invalidate = useCallback(() => {
+    ++sequence.current
+  }, [])
   useEffect(() => {
     const id = desk.focusRecordId
     if (id?.startsWith('branch:')) void request({ action: 'pullList' }, undefined, id.slice(7))
     else void request(id ? { action: 'pullGet', id } : { action: 'pullList' })
     // Invalidate every in-flight turn, including actions started after this effect ran.
-    return () => { sequence.current += 1 }
-  }, [request, desk.focusRecordId])
+    return invalidate
+  }, [request, invalidate, desk.focusRecordId])
   useEffect(() => {
     if (top.current) top.current.scrollTop = 0
   }, [page, pull?.id])
