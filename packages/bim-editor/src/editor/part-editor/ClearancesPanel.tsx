@@ -229,7 +229,7 @@ export function ClearancesPanel({ def, unit, canEdit, change }: Props) {
             <label className="flex items-center gap-2"><Checkbox disabled={!canEdit} aria-label="Stop at structure above" checked={!!zone.toStructure} onCheckedChange={v => update({ toStructure: v === true })} />Stop at structure above</label>
             <label className="flex items-center gap-2"><Checkbox disabled={!canEdit} aria-label="Stop at a suspended ceiling" checked={!!zone.endsAtSuspendedCeiling} onCheckedChange={v => update({ endsAtSuspendedCeiling: v === true })} />Stop at a suspended ceiling</label>
             {zone.purpose === 'dedicated_space' && zone.endsAtSuspendedCeiling &&
-              <p role="status">A removable ceiling does not normally limit dedicated electrical space. Verify this exception before issue.</p>}
+              <p role="status">A removable ceiling does not normally limit dedicated space. Verify this exception before issue.</p>}
           </>}
           <label className="flex flex-col gap-1"><span>Code or installation reference</span>
             <Input key={zone.cite} defaultValue={zone.cite} maxLength={80} placeholder="e.g. Installation guide, page 4"
