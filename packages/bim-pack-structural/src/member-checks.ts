@@ -1,6 +1,7 @@
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
 import { deepestOverlap, distance, effectiveRuleParams, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { sectionNameOf } from "./frame";
 import { beamEndColumn } from "./load-path";
 import { sectionById } from "./sections";
 
@@ -240,9 +241,9 @@ function runMemberClash(ctx: RuleContext, el: BimElement): void {
 }
 
 /** A rolled steel beam frames into its supports with a connection; its end is not a bearing seat. */
-function isRolledSteel(el: Extract<BimElement, { kind: "beam" }>): boolean {
-  const section = typeof el.values?.["struct.section"] === "string" ? (el.values["struct.section"] as string) : el.sectionName;
-  return el.classId === "struct.beam_steel" || sectionById(section) !== null;
+function isRolledSteel(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>): boolean {
+  const section = sectionNameOf(ctx.model.elements, el);
+  return el.classId === "struct.beam_steel" || (section !== null && sectionById(section) !== null);
 }
 
 /** Ranges of `f` with axis `k` set to [a, b]. */
@@ -362,7 +363,7 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
   const me = memberOf(ctx, el.id);
   const f = me?.frame;
   if (!me || !f) return null;
-  const measureSeats = s.checkSteel || !isRolledSteel(el);
+  const measureSeats = s.checkSteel || !isRolledSteel(ctx, el);
   const supports: Member[] = [];
   for (const near of ctx.obstaclesNear(growAabb(me.body.box, s.seatGapMm + s.tolMm))) {
     const id = near.elementId;
@@ -441,11 +442,23 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   }
 }
 
+/** Missing type data must never revive a stale section from the beam itself. */
+export function beamTypeReadIssue(rule: string): NonNullable<RuleDef["partialReadIssue"]> {
+  return (model, subject, scope) => {
+    if (subject.kind === "beam" && subject.typeId && !model.elements[subject.typeId] && !scope.holdsAll("element_type")) {
+      return `To run ${rule}, include beam type "${subject.typeId}" in reads.ids or add element_type to reads.kinds.`;
+    }
+    return null;
+  };
+}
+
 /** A partial script read must hold every member kind a seat or a clash could be with. */
 function membersReadIssue(rule: string): RuleDef["partialReadIssue"] {
-  return (_model, _subject, scope) => {
+  const checkType = beamTypeReadIssue(rule);
+  return (model, subject, scope) => {
     const missing = (["beam", "column", "wall", "slab"] as const).filter((k) => !scope.holdsAll(k));
-    return missing.length ? `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+    if (missing.length) return `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`;
+    return checkType(model, subject, scope);
   };
 }
 
@@ -492,6 +505,7 @@ export function bearingLengthRule(pack: string): RuleDef {
     title: "Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it",
     scope: "element",
     kinds: ["beam"],
+    reads: ["element_type"],
     params: BEARING_PARAMS,
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
@@ -511,6 +525,7 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
     title: "Beam end bearing on nothing: no seat, no member it frames into and no column the load path finds under it (it may be a cantilever)",
     scope: "element",
     kinds: ["beam"],
+    reads: ["element_type"],
     limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Turn this rule off to stop reporting free ends.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,

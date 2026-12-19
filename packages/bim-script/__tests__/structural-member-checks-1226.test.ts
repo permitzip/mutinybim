@@ -207,6 +207,63 @@ describe("#1226 struct.bearing_length", () => {
     building.beam(ctx, { level: l.l2, from: { x: ft(15), y: ft(1 - seatIn / 12) }, to: { x: ft(15), y: ft(39 + seatIn / 12) }, width: ft(12), depth: inch(34), mark: "DT-1" });
   };
 
+  it("explains an omitted steel beam in the structural coordination report", async () => {
+    const result = await check((ctx, l) => {
+      building.beam(ctx, {
+        id: "missing-section", classId: "struct.beam_steel", level: l.l2,
+        from: { x: ft(0), y: ft(0) }, to: { x: ft(30), y: ft(0) },
+      });
+    });
+    expect(brief(result())).toEqual([expect.stringMatching(/^struct\.beam_section_unresolved: .*missing-section.*clash geometry is omitted/)]);
+  });
+
+  it("requires the beam type for a named section check on a partial script read", async () => {
+    const seeded = (await exec(empty(), defineScript({ kind: "layout", parameters: {}, reads: READS, run(ctx) {
+      const level = building.level(ctx, { name: "Roof", elevation: ft(15) });
+      building.beam(ctx, { id: "steel", level, from: { x: ft(0), y: ft(0) }, to: { x: ft(30), y: ft(0) }, section: "W14X22" });
+    } }))).model;
+    const model = runCmds(seeded, [{
+      type: "create_element_type", typeId: "steel-type", name: "Steel", forKinds: ["beam"], values: { "struct.section": "UNKNOWN" },
+    }]);
+    const beam = model.elements.steel;
+    const type = model.elements["steel-type"];
+    if (beam?.kind !== "beam" || type?.kind !== "element_type") throw new Error("Missing steel beam or type");
+    const typed = { ...model, elements: { ...model.elements, steel: { ...beam, values: {}, typeId: type.id } } };
+    const inspect = (kinds: string[]) => defineScript({ kind: "check", parameters: {}, reads: { levels: true, kinds }, run(ctx) {
+      ctx.report("sections", checks.clashReport(ctx, { onlyRules: ["struct.beam_section_unresolved"], detail: "full" }));
+    } });
+    await expect(exec(typed, inspect(["beam"]))).rejects.toThrow(/steel-type.*element_type/);
+    const { output } = await exec(typed, inspect(["beam", "element_type"]));
+    expect(brief(report<ClashReport>(output, "sections"))).toEqual([expect.stringContaining("UNKNOWN")]);
+  });
+
+  it("uses the tee type ahead of a stale steel name for both seats, and requires a partial read to carry that type", async () => {
+    const seeded = (await exec(empty(), defineScript({ kind: "layout", parameters: {}, reads: READS, run(ctx) {
+      const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+      const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+      bay(1)(ctx, { l1, l2 });
+    } }))).model;
+    const typeId = "tee-type";
+    const model = runCmds(seeded, [{
+      type: "create_element_type", typeId, name: "Double tee", forKinds: ["beam"], values: { "struct.section": "12DT34" },
+    }]);
+    const tee = Object.values(model.elements).find(el => el.kind === "beam" && el.values?.mark === "DT-1");
+    if (tee?.kind !== "beam") throw new Error("Missing tee");
+    const type = model.elements[typeId];
+    if (type?.kind !== "element_type") throw new Error("Missing tee type");
+    const legacy = { ...tee, classId: "struct.beam_precast", typeId: type.id, sectionName: "W16X26" };
+    const typed = { ...model, elements: { ...model.elements, [tee.id]: legacy } };
+    const inspect = (kinds: string[]) => defineScript({ kind: "check", parameters: {}, reads: { levels: true, kinds }, run(ctx) {
+      ctx.report("seats", checks.clashReport(ctx, { types: ["structure"], detail: "full" }));
+    } });
+    const { output } = await exec(typed, inspect([...READS.kinds, "element_type"]));
+    expect(brief(report<ClashReport>(output, "seats"))).toEqual([
+      expect.stringMatching(/^struct\.bearing_length: DT-1 bears 1" on IT-1 at its start/),
+      expect.stringMatching(/^struct\.bearing_length: DT-1 bears 1" on IT-2 at its end/),
+    ]);
+    await expect(exec(typed, inspect(READS.kinds))).rejects.toThrow(/tee-type.*element_type/);
+  });
+
   it("a 12DT34 seated 4 in. on each inverted-tee ledge passes; 1 in. is flagged at both ends", async () => {
     expect(brief((await check(bay(4)))())).toEqual([]);
     expect(brief((await check(bay(1)))())).toEqual([

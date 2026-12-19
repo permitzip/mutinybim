@@ -15,8 +15,8 @@
  * Its section came back as a name only: the importer didn't read the add-ons'
  * parameters (`struct.section` in `MutinyBIM_Structural`), so a steel beam
  * landed with the 400 mm fallback body, up to 90 mm off at the bottom on the
- * showcase. It now reads them, and a beam whose body here wouldn't be as deep
- * as the file's (a section this model's library doesn't know) stays linked.
+ * showcase. It now reads them. A beam with an unknown section or a verified
+ * depth different from the file's stays linked.
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asRevision, elementTypeValue, elementsAabb, landImport, planIfcImport, type Beam, type BimElement, type ImportProduct, type ImportSource, type Level, type ModelState } from "@permitzip/bim-kernel";
@@ -128,13 +128,21 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     expect(Math.abs(bodyHeights(after, got).bottom - want.bottom)).toBeLessThan(1);
   });
 
-  it("keeps a beam whose section this model's library doesn't know on the linked model, and says why", () => {
-    // A W12x26 (310 mm deep) named as a section no add-on here has: its body here would be the 400 mm fallback.
-    const text = exported(model).replace(/IFCLABEL\('W12x26'\)/g, "IFCLABEL('X12x99')");
-    const back = importIfc(text, { model: emptyModel(), referenceId: "ref", sourceKey: "rt", ...READ });
+  it.each([
+    ["X12x99", "this model cannot verify its section depth"],
+    ["W16x26", `its section would be 1'-3 11/16" deep here instead of 1'-0 3/16"`],
+  ])("keeps a beam whose section is labelled %s on the linked model, and says why", (section, reason) => {
+    // Keep the W12x26 sweep intact and change only the claimed section.
+    // An unresolved section could draw a placeholder exactly as deep as the sweep.
+    const original = exported(model);
+    const text = original.replace(/IFCLABEL\('W12x26'\)/g, `IFCLABEL('${section}')`);
+    expect(text).not.toBe(original);
+    const { back, after } = landed(model, text);
     const line = back.report.classes.find((c) => c.label === "Steel beams");
     expect(line?.converted).toBe(3);
-    expect(line?.linked).toEqual([{ reason: `its section isn't one this model's library knows, so it would come in 1'-3 3/4" deep instead of 1'-0 3/16"`, count: 1 }]);
+    expect(line?.linked).toEqual([{ reason, count: 1 }]);
+    // The other three steel beams and the plain beam still land.
+    expect(Object.values(after.elements).filter((e) => e.kind === "beam")).toHaveLength(4);
   });
 
   it("keeps a beam whose section is turned about its own length on the linked model, and says why", () => {

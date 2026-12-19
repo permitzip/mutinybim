@@ -1,6 +1,8 @@
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
-import { frameSupportsOf } from "./frame";
+import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
+import { frameSupportsOf, sectionNameOf, STRUCT_KEYS } from "./frame";
 import { supportBearings } from "./load-path";
+import { sectionById } from "./sections";
 
 /**
  * `struct.footing_unsupported`: a column that bears on nothing (no footing
@@ -11,6 +13,8 @@ import { supportBearings } from "./load-path";
 
 export const FOOTING_UNSUPPORTED_RULE_ID = "struct.footing_unsupported";
 export const FOOTING_UNSUPPORTED_RULE_VERSION = 1;
+export const BEAM_SECTION_UNRESOLVED_RULE_ID = "struct.beam_section_unresolved";
+export const BEAM_SECTION_UNRESOLVED_RULE_VERSION = 1;
 
 export interface StructFinding {
   readonly id: string;
@@ -54,4 +58,28 @@ export function footingUnsupportedAll(model: ModelState): StructFinding[] {
     if (f) out.push(f);
   }
   return out;
+}
+
+/** A steel beam whose section dimensions are unavailable for clash geometry. */
+export function beamSectionUnresolved(model: ModelState, el: BimElement): StructFinding | null {
+  if (el.kind !== "beam" || el.classId !== "struct.beam_steel") return null;
+  const sectionName = sectionNameOf(model.elements, el);
+  if (sectionName && sectionById(sectionName)) return null;
+  const placement = elementPlacementOf(model.elements, el)?.placement;
+  const levelId = placement?.levelId ?? "";
+  const level = model.elements[levelId];
+  const levelName = level?.kind === "level" ? level.name : levelId || "Unknown level";
+  const label = `Beam ${el.id}`;
+  const raw = sectionName ?? elementTypeValue(model.elements, el, STRUCT_KEYS.section);
+  const section = sectionName ?? (raw !== undefined && typeof raw !== "string" ? "(invalid non-text value)" : "(not set)");
+  const zMm = (level?.kind === "level" ? level.elevationMm : 0) + (placement?.kind === "line" ? placement.startOffsetMm : 0);
+  return {
+    id: `${BEAM_SECTION_UNRESOLVED_RULE_ID}:${el.id}`,
+    rule: BEAM_SECTION_UNRESOLVED_RULE_ID,
+    severity: "warning",
+    elementIds: [el.id],
+    at: { level: levelName, x_ft: el.start.x / FT, y_ft: el.start.y / FT, z_ft: zMm / FT },
+    message: `${label} section "${section}" isn't in the steel catalogue; clash geometry is omitted`.slice(0, 160),
+    fix: { tool: "bim_set_element", hint: `set ${label}'s struct.section to a supported steel section` },
+  };
 }

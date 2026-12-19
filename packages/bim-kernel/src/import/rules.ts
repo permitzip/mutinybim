@@ -27,7 +27,7 @@ import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
 import { PART_CATEGORIES, connectorSchema, connectorValuesSchema, orientedExtrusionFrame, primitivePlanSymbol, type ParamDef, type PartCategory, type PartConnector, type PartPrimitive, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
-import { elementSolid } from "../drawing/solids";
+import { elementSolid, meshAabbCorners } from "../drawing/solids";
 import { COMPONENT_HEIGHT_MAX_MM, keepsOwnHeight } from "../elements/component-box";
 import { OPENING_CUT_KEYS, OPENING_SILL_KEY, OPENING_VOID_ROW, type OpeningCutSide } from "../hosting/rows";
 import { profileAreaMm2 } from "../placement/geometric-math";
@@ -763,21 +763,29 @@ const beam: ImportRuleDef = {
     const recognised = plain.classId === undefined ? elementClass({}, plain) : null;
     const says = (cls: string | null) => (ctx.saysClass ? ctx.saysClass(p, cls) : p.statedClassId === ctx.cls.id);
     const record: Beam = plain.classId === undefined && recognised !== ctx.cls.id && says(recognised) ? { ...plain, classId: ctx.cls.id } : plain;
-    // Its body here comes from its class and values (a section it names), not from the file: one that wouldn't be as
-    // deep as the file's stays linked rather than landing a different shape.
+    // A placeholder drawn using the incoming rectangle cannot independently
+    // confirm the section depth. Keep the source linked when the class
+    // withholds its body or gives a depth that disagrees with the sweep.
     const drawn = drawnDepth(record, level);
-    if (drawn !== null && Math.abs(drawn - depth) > 1) return fail(`its section isn't one this model's library knows, so it would come in ${lengthText(drawn)} deep instead of ${lengthText(depth)}`);
+    if (drawn === null) return fail("this model cannot verify its section depth");
+    if (Math.abs(drawn - depth) > 1) return fail(`its section would be ${lengthText(drawn)} deep here instead of ${lengthText(depth)}`);
     return { ok: true, records: [record] };
   },
 };
 
-/** How deep a record's body is as the model draws it on its level, or null when it draws none. */
+/** Depth on the record's level, or null when the model has no body for comparison. */
 function drawnDepth(el: BimElement, level: Level): number | null {
   const model = { modelId: "import", revision: asRevision(0), elements: { [level.id]: level, [el.id]: el }, connections: [], settings: DEFAULT_SETTINGS };
-  const solid = elementSolid(model, el, level.elevationMm);
+  const solid = elementSolid(model, el, level.elevationMm, "check");
   let min = Infinity;
   let max = -Infinity;
   for (const piece of solid?.pieces ?? []) for (const q of [...piece.r0, ...piece.r1]) {
+    min = Math.min(min, q.z);
+    max = Math.max(max, q.z);
+  }
+  // Catalogue profiles may supply a mesh instead of lofted rings. Compare
+  // its vertical extent for these level beams, as the model views do.
+  if (solid?.mesh) for (const q of meshAabbCorners(solid.mesh.positions)) {
     min = Math.min(min, q.z);
     max = Math.max(max, q.z);
   }

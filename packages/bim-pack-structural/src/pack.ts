@@ -47,10 +47,10 @@ import { PRESTRESSED_MEMBER_CALC } from "./prestressed-calc";
 import { PRESTRESSED_MEMBER_SHEET } from "./prestressed-sheet";
 import { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 import { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
-import { FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, footingUnsupported } from "./lint";
+import { BEAM_SECTION_UNRESOLVED_RULE_ID, BEAM_SECTION_UNRESOLVED_RULE_VERSION, FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, beamSectionUnresolved, footingUnsupported } from "./lint";
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
-import { beamEndUnsupportedRule, bearingLengthRule, memberClashRule } from "./member-checks";
+import { beamEndUnsupportedRule, beamTypeReadIssue, bearingLengthRule, memberClashRule } from "./member-checks";
 import { STRUCTURAL_MEASURE_RULES } from "./measure";
 import { STRUCTURAL_MATERIALS } from "./materials";
 import { STRUCTURAL_SCHEDULE_TEMPLATES } from "./schedules";
@@ -71,6 +71,34 @@ export const FOOTING_UNSUPPORTED_RULE: RuleDef = {
   reads: ["component", "column"],
   run(ctx, el) {
     const f = footingUnsupported(ctx.model, el);
+    if (f) ctx.emit({ rule: f.rule, severity: f.severity, elementIds: f.elementIds, at: f.at, message: f.message, ...(f.fix ? { fix: f.fix } : {}) });
+  },
+};
+
+const sectionTypeReadIssue = beamTypeReadIssue(BEAM_SECTION_UNRESOLVED_RULE_ID);
+
+export const BEAM_SECTION_UNRESOLVED_RULE: RuleDef = {
+  id: BEAM_SECTION_UNRESOLVED_RULE_ID,
+  version: BEAM_SECTION_UNRESOLVED_RULE_VERSION,
+  pack: STRUCT_PACK_ID,
+  severity: "warning",
+  title: "Beam section isn't in the steel catalogue",
+  scope: "element",
+  kinds: ["beam"],
+  coordinationGroup: "structure",
+  reads: ["element_type", "level"],
+  partialReadIssue(model, subject, scope) {
+    if (subject.kind !== "beam" || subject.classId !== "struct.beam_steel") return null;
+    const typeIssue = sectionTypeReadIssue(model, subject, scope);
+    if (typeIssue) return typeIssue;
+    const levelId = subject.placement?.levelId;
+    if (levelId && !model.elements[levelId] && !scope.holdsAll("level")) {
+      return `To run ${BEAM_SECTION_UNRESOLVED_RULE_ID}, include the beam level "${levelId}" in reads.ids or set reads.levels to true.`;
+    }
+    return null;
+  },
+  run(ctx, el) {
+    const f = beamSectionUnresolved(ctx.model, el);
     if (f) ctx.emit({ rule: f.rule, severity: f.severity, elementIds: f.elementIds, at: f.at, message: f.message, ...(f.fix ? { fix: f.fix } : {}) });
   },
 };
@@ -101,7 +129,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(SPACE_USE_RATE_VALUE_POINT, STRUCT_RATE_VALUES),
   contribute(ELEMENT_KIND_POINT, [COLUMN_HEAD_CONTACT_ROW]),
   contribute(COMMAND_POINT, [COLUMN_HEAD_CONTACT_COMMAND]),
-  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, COLUMN_HEAD_CONTACT_RULE]),
+  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, COLUMN_HEAD_CONTACT_RULE, BEAM_SECTION_UNRESOLVED_RULE]),
   contribute(CALC_POINT, [SIMPLE_BEAM_CALC, PRESTRESSED_MEMBER_CALC, SPREAD_FOOTING_CALC, WALL_FOOTING_CALC, RC_COLUMN_CALC]),
   contribute(CALC_SHEET_POINT, [PRESTRESSED_MEMBER_SHEET, SPREAD_FOOTING_SHEET]),
   contribute(BLOCK_DEPENDENCY_POINT, [FOOTING_BLOCK_DEPENDENCY]),
