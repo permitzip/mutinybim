@@ -637,6 +637,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["4d", "playback", "schedule", "construction stage", "planned progress", "phase", "showcase"],
   },
   {
+    name: "structural-load-path",
+    title: "Structural load path",
+    builds: "A two-beam steel frame (two W16x26 beams on four W10x33 columns and pad footings, under an office floor deck), then reads it back with ctx.read(\"struct.load_path\") and reports each beam's end reactions and deflection and each footing's load.",
+    topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "column loads", "unsupported beam ends", "add-on read"],
+  },
+  {
     name: "swap-terminal-neck-size",
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",

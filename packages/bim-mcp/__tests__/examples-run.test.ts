@@ -296,6 +296,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   }, 120_000);
 
+  // S-301's basis note sends a person here: the read gives the Beam Schedule's typed frame its sections and E.
+  it("structural-load-path with showcase reads the Showcase frame on S-301 and changes nothing", async () => {
+    const start = freshShowcase("showcase-demo");
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["structural-load-path"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const beams = report.find((r) => r.label === "Beam reactions (kips)")?.value as { beam: string; start: number; maxDeflectionIn: number | null }[];
+    const g2b4 = beams.find((b) => b.beam === "G2-B4");
+    expect(g2b4?.start).toBeGreaterThan(0);
+    expect(g2b4?.maxDeflectionIn).toBeGreaterThan(0);
+    expect(beams.filter((b) => (b.maxDeflectionIn ?? 0) > 0).length).toBeGreaterThanOrEqual(12);
+    expect((report.find((r) => r.label === "Footing loads (kips)")?.value as unknown[]).length).toBeGreaterThan(0);
+  }, 120_000);
+
   it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["service-runs"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

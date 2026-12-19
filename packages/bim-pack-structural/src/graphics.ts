@@ -1,7 +1,7 @@
 import { lengthText, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { STRUCT_KEYS } from "./frame";
+import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { drawnFootingThicknessMm, precastSectionOf } from "./bodies";
 import { sectionById } from "./sections";
@@ -26,8 +26,6 @@ import { sectionById } from "./sections";
  *   live-load designation at the deck centroid.
  */
 
-type Elements = Readonly<Record<string, BimElement>>;
-
 const FT = 304.8;
 const IN = 25.4;
 
@@ -47,13 +45,6 @@ function textVal(el: BimElement, key: string): string | null {
   const vals = "values" in el ? el.values : undefined;
   const v = vals?.[key];
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
-}
-
-function sectionTextOf(elements: Elements, el: BimElement): string | null {
-  const v = elementTypeValue(elements, el, STRUCT_KEYS.section);
-  if (typeof v === "string" && v.trim().length > 0) return v.trim();
-  if (el.kind === "beam" && el.sectionName.trim().length > 0) return el.sectionName.trim();
-  return null;
 }
 
 function feetInchesCompact(mm: number): string {
@@ -89,7 +80,7 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    const secName = sectionTextOf(ctx.elements, el);
+    const secName = sectionNameOf(ctx.elements, el);
     const sec = secName ? sectionById(secName) : null;
     const dMm = sec ? to(sec.depth, "mm") : el.size.y;
     const bfMm = sec ? to(sec.flangeWidth, "mm") : el.size.x;
@@ -130,7 +121,7 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const setback = len > 1200 ? Math.min(200, len * 0.08) : 0;
     const a = add(el.start, mul(u, setback));
     const b = add(el.end, mul(u, -setback));
-    const secName = sectionTextOf(ctx.elements, el);
+    const secName = sectionNameOf(ctx.elements, el);
     const sec = secName ? sectionById(secName) : null;
     const out: PlanGraphic[] = [{ form: "line", a, b, pen: "wide" }];
     if (ctx.detail === "fine") {
@@ -141,7 +132,7 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       );
     }
     const labelParts: string[] = [];
-    const secDisplay = sec?.label ?? secName ?? el.sectionName;
+    const secDisplay = sec?.label ?? secName;
     if (secDisplay) labelParts.push(secDisplay);
     const rawCamber = elementTypeValue(ctx.elements, el, "struct.camber");
     if (typeof rawCamber === "number" && rawCamber > 0) {
