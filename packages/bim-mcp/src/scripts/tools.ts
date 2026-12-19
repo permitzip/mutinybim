@@ -978,6 +978,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       }
     }
     const interveningChangedIds = await changesSince(session, args.baseRevision, head.revision);
+    const pullRequests = script.reads.pullRequests !== undefined && helpers.pullRequests
+      ? await readPullRequests(helpers, head.modelId, script.reads.pullRequests)
+      : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
@@ -988,6 +991,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders,
         ...(undo ? { undo } : {}),
+        ...(pullRequests ? { pullRequests } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
@@ -1061,12 +1065,28 @@ async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { 
   return runScriptInput(helpers, extra, args, script, values, input);
 }
 
+async function readPullRequests(host: ScriptToolHost, modelId: string, selection: true | string) {
+  try {
+    if (host.pullRequests) return await host.pullRequests.read(modelId, selection);
+  } catch {
+    // A missing request and one outside the caller's current scope are indistinguishable.
+  }
+  throw new ScriptToolRefusal("This model review is unavailable. Check the model and your current access.");
+}
+
 async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string }, script: ResolvedScript, values: RunValues, input: ScriptInput): Promise<RunOnModel> {
   const allowed = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
   const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
   if (input.slice.includePrivateNotes && (await helpers.includePrivateNotes?.(extra, args.project_id, input.head.modelId)) !== true) {
     throw new ScriptToolRefusal("Access to this model's internal notes changed while the script ran. Run it again with current access.");
+  }
+  // A grant or access to either copy can change while the isolated runner works.
+  if (input.slice.pullRequests && input.slice.reads.pullRequests !== undefined) {
+    const current = await readPullRequests(helpers, input.head.modelId, input.slice.reads.pullRequests);
+    if (canonicalJson(current) !== canonicalJson(input.slice.pullRequests)) {
+      throw new ScriptToolRefusal("The model review or your access changed. Read it again.");
+    }
   }
   // Findings can name records on other copies. The runner is asynchronous,
   // so check access to those copies again before releasing derived output.
@@ -1405,6 +1425,16 @@ async function rebaseMarkupWarning(helpers: ScriptToolHelpers, extra: unknown, p
 
 function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, closeTarget: Checked["closeTarget"], host: ScriptToolHelpers): string | null {
   if (host.branchWriteRefusal && action.action !== "checkout") return host.branchWriteRefusal;
+  if (action.action === "pull_comment") {
+    const pull = run.slice.pullRequests?.find(p => p.id === action.id);
+    if (!host.pullRequests || run.slice.reads.pullRequests !== action.id || !pull?.canComment) return "Open an accessible pull request before commenting.";
+    if (pull.version !== action.version) return "The discussion changed. Preview your comment again.";
+    if (action.purpose === "request_review" && pull.status !== "open") return "Choose a pull request ready for review.";
+    if (action.purpose === "finding" && !action.anchor) return "Anchor the finding to the reviewed revision.";
+    if (action.threadId && (action.purpose || action.anchor || !pull.threads.some(t => t.id === action.threadId && !t.resolved))) return "Reply to one open thread without changing its anchor.";
+    if (action.anchor && action.anchor.revision !== pull.branchHead) return "The anchor must name the reviewed branch revision.";
+    return null;
+  }
   if (!run.branchesAvailable) return NO_BRANCHES_MESSAGE;
   const known = run.branches ?? [];
   if (action.action === "create") {
@@ -1466,6 +1496,13 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
 }
 
 function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction, current: BranchRef | null, closing?: BranchRef, extra?: string): string {
+  if (action.action === "pull_comment") {
+    const target = action.purpose === "request_review" ? "request review from the assigned reviewers"
+      : action.purpose === "finding" ? "record a finding on " + canonicalJson(action.anchor)
+      : action.threadId ? "reply to thread " + action.threadId
+      : action.anchor ? "comment on " + canonicalJson(action.anchor) : "start a thread";
+    return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant with this text: ${JSON.stringify(action.body)}`;
+  }
   if (action.action === "merge_into") {
     return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
@@ -3604,13 +3641,23 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             projectId: normArgs.project_id,
             modelId: onLine(normArgs, run.head.modelId).model_id,
             summary: branchActionApprovalSummary(onLine(normArgs, run.head.modelId).model_id, branchAction, run.branchRef ?? null, got.closeTarget?.branch, approvalExtra),
-            tier: branchAction.action === "propose_merge" || branchAction.action === "close" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
+            ...(branchAction.action === "pull_comment" ? { pullComment: true as const } : {}),
+            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "close" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: ["Proposing a merge to Main requires approval each time."] } : {}),
             ...(branchAction.action === "close" ? { reasons: [BRANCH_CLOSE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
           });
           if (declined) return declined;
+          if (branchAction.action === "pull_comment") {
+            if (!helpers.pullRequests) return json({ status: "refused", message: "Model reviews are unavailable here.", nothing_changed: true });
+            try {
+              const saved = await helpers.pullRequests.comment(run.head.modelId, branchAction);
+              return json({ status: "saved", kind: "branch_action", action: "pull_comment", pull_id: saved.id, version: saved.version });
+            } catch {
+              return json({ status: "refused", message: "Could not confirm publication. Read the review again before retrying." });
+            }
+          }
           const branchActions = await helpers.branches(extra as never, normArgs.project_id);
           const branchResult = await helpers.withModel(
             extra,
@@ -4524,6 +4571,8 @@ function withLandedOn(result: ToolResult, ran: LandingLine | undefined): ToolRes
     return result;
   }
   if (body.status !== "saved" || "landed_on" in body) return result;
+  // A discussion has its own pull_id and version. Posting there edits neither model.
+  if (body.kind === "branch_action" && body.action === "pull_comment") return result;
   const modelId = ran.head.modelId;
   const branchId = parseBranchModelId(modelId)?.branchId;
   const ref = ran.branchRef && ran.branchRef.branchId === branchId ? ran.branchRef : null;

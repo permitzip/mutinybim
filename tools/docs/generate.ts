@@ -55,6 +55,7 @@ const KIT_PAGES: readonly { readonly ns: string; readonly file: string; readonly
   { ns: "rendering", file: "rendering", title: "rendering", about: "Photorealistic PBR material inspection and multi-face finish assignment, glTF/GLB visual asset attachment on part types, realistic 3D presentation views, room-centered eye-level walkthrough presets, and GLB export summaries." },
   { ns: "sightlines", file: "sightlines", title: "sightlines", about: "Line-of-sight studies: from eye-level viewpoints, whether rooftop equipment or exhaust discharges are hidden behind parapets or screens, with eye-level views, sightline sections and a verdict table for a sheet." },
   { ns: "branches", file: "branches", title: "branches", about: "Hosted model branches: inspect the active branch and branch list, create an isolated branch, switch target branches, propose merges back to Main, and close finished branches (read-only, history kept)." },
+  { ns: "pullRequests", file: "pull-requests", title: "pullRequests", about: "Read hosted model reviews and preview comments, replies, findings or requests for human review. A person confirms each assistant post. Only people can approve or merge." },
   { ns: "", file: "define-script", title: "defineScript", about: "The one top-level function: a script's kind, what it reads, its parameters and its `run`." },
 ];
 

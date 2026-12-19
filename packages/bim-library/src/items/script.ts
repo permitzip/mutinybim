@@ -87,6 +87,8 @@ export const scriptReadsSchema = z
     footprint: z.boolean().optional(),
     /** Linked IFC/architectural reference geometry (`ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`, `snapToLinkedWall`). */
     linked: z.boolean().optional(),
+    /** Hosted model pull requests. true lists visible summaries. A UUID requests one full discussion. */
+    pullRequests: z.union([z.literal(true), z.string().uuid()]).optional(),
     /**
      * History for `ctx.edit({ type: "undo", revision })` (#1335): a revision number reads this
      * branch's history from that revision on; `true` reads its recent history (the last 100 saves).

@@ -1,6 +1,6 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { ScriptPullComment, ScriptPullRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { BranchActions } from "./branches";
@@ -280,6 +280,11 @@ export interface ScriptToolHost {
   readonly branches?: BranchActions;
   /** A read-only host can still list and select branches but must not send lifecycle writes through a read session. */
   readonly branchWriteRefusal?: string;
+  /** Scoped to the authenticated host grant. No review decision or merge command. */
+  readonly pullRequests?: {
+    read(modelId: string, selection: true | string): Promise<readonly ScriptPullRequest[]>;
+    comment(modelId: string, action: ScriptPullComment): Promise<{ id: string; version: number }>;
+  };
   /** A host whose review queue requires a person can direct them there before preview or approval. */
   readonly branchProposalRefusal?: (branchName: string, parentName: string | undefined) => string;
   /**

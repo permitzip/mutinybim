@@ -1745,3 +1745,73 @@ if (process.env.MUTINY_TEST_KEYCHAIN === "1") test("CLI keychain survives a proc
     await credential(base, "logout", "cli:read", () => {});
   }
 }, 90000);
+
+test("model pull request scripts read a review and publish only an approved agent comment at that version", async () => {
+  const email = "review-owner@example.test";
+  const owner = await signUp(email, "Robin");
+  const projectId = await makeModel(owner, "Workshop");
+  const principal = await app!.db.userByEmail(email);
+  if (!principal) throw new Error("No signed-in owner");
+  const main = await openMain(owner, projectId, principal);
+  const made = await main.request({ type: "branch_create", name: "Upper floor" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("No branch");
+  const branch = await openMain(owner, made.branch.modelId, principal);
+  // Empty drafts support collaboration before any model edits.
+  branch.close();
+  const request = async (input: Body) => {
+    const response = await fetch(base + "/api/hosted/merges", {
+      method: "POST", headers: { cookie: owner, origin: base, "x-merge-user": principal.id, "content-type": "application/json" },
+      body: JSON.stringify({ projectId, request: input }),
+    });
+    expect(response.status).toBe(200);
+    return (await response.json() as { pull: { id: string; version: number; threads: { id: string }[] } }).pull;
+  };
+  const pull = await request({
+    action: "pullCreate", branchId: made.branch.branchId, title: "Review level elevation", body: "Check Upper",
+    draft: true, branchHead: 0, mainHead: 0, reviewerIds: [],
+  });
+  const read = () => request({ action: "pullGet", id: pull.id });
+  const client = await connect(await signInAssistant(owner));
+  const target = { project_id: HOSTED_PROJECT_ID, model_id: projectId };
+  const source = (body: string) => `import { defineScript, pullRequests } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: { pullRequests: "${pull.id}" }, parameters: {}, run(ctx) { ${body} } });`;
+  const run = (agent: Client, body: string) => call(agent, "bim_run_script", { ...target, script: { source: source(body) } });
+  try {
+    const list = await call(client, "bim_run_script", { ...target, script: { source: KIT_EXAMPLE_SOURCES["model-pull-requests"] } });
+    expect(list).toMatchObject({ status: "reported", report: [{ value: [{ id: pull.id, version: pull.version }] }] });
+    const note = 'pullRequests.comment(ctx, { body: "Confirm the 4200 mm elevation." });';
+    const checked = await call(client, "bim_check_output", { script: { source: source(note) } });
+    expect(checked.status).toBe("ok");
+    const preview = await run(client, note);
+    expect(preview).toMatchObject({
+      status: "previewed", nothing_changed: true, approval: "ask_every_time",
+      branch_action: { action: "pull_comment", id: pull.id, version: pull.version, body: "Confirm the 4200 mm elevation." },
+    });
+    const args = (preview.apply_with as { args: Body }).args;
+    expect(await read()).toEqual(pull);
+    expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "not_approved" });
+    expect(await read()).toEqual(pull);
+    await approveOnPage(owner, await waitingApproval(owner));
+    expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "saved", pull_id: pull.id, version: pull.version + 1 });
+    expect(await call(client, "bim_apply_output", args)).not.toMatchObject({ status: "saved" });
+  } finally { await client.close(); }
+
+  const fresh = await connect(await signInAssistant(owner));
+  try {
+    const saved = await read();
+    const report = await run(fresh, 'ctx.report("Threads", pullRequests.get(ctx)?.threads);');
+    expect(report).toMatchObject({ status: "reported", report: [{ value: [{ comments: [{
+      author: { id: principal.id }, agent: { name: "Test Assistant" }, body: "Confirm the 4200 mm elevation.",
+    }] }] }] });
+    const threadId = saved.threads[0]!.id;
+    const reply = await run(fresh, `pullRequests.reply(ctx, { threadId: "${threadId}", body: "Could you confirm?" });`);
+    expect(reply).toMatchObject({ status: "previewed", branch_action: { threadId, version: saved.version } });
+    const finding = await run(fresh, 'pullRequests.finding(ctx, { anchor: { kind: "revision", id: "0", revision: 0 }, body: "Verify height." });');
+    expect(finding).toMatchObject({ status: "previewed", branch_action: { anchor: { id: "0" }, purpose: "finding", body: "Verify height." } });
+    const review = await run(fresh, 'pullRequests.requestReview(ctx, { body: "Check clearances." });');
+    expect(JSON.stringify(review)).toContain("Choose a pull request ready for review.");
+    expect(await read()).toEqual(saved);
+    expect((await app!.models.head(projectId))?.revision).toBe(0);
+    expect((await app!.models.headFor(projectId, made.branch.modelId))?.revision).toBe(0);
+  } finally { await fresh.close(); }
+}, 120_000);

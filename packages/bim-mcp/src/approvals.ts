@@ -51,6 +51,8 @@ export interface ApprovalProposal {
   readonly previewBinding?: string;
   /** Existing approval gate retry binding for an exact, staged model action. */
   readonly reviewedActionReceipt?: string;
+  /** Publication to a shared review requires the signed-in person's confirmation on the host. */
+  readonly pullComment?: true;
   /**
    * The ids this result changes and the ids its script read explicitly (at
    * most MAX_TOUCHED_IDS; absent when there are more). A host that keeps an
