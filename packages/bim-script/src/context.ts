@@ -71,7 +71,7 @@ import {
 } from "./output";
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
-import { PRESENTATION_RENDER_LIMITS, RENDER_FLYTHROUGH_TARGET, RENDER_STILL_TARGET, presentationRenderIssue, presentationRenderSchema, renderTargetFor } from "./render-job";
+import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
 import { ScriptBuildError, bindWorking } from "./working";
 
@@ -783,19 +783,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (cleanScope.kind === "elements" && cleanScope.ids.length === 0) {
         throw new ScriptRunError('ctx.export elements scope requires at least one non-empty id.');
       }
-      if (request.render !== undefined) {
-        const parsed = presentationRenderSchema.safeParse(request.render);
-        if (!parsed.success) throw new ScriptRunError(`ctx.export render: ${parsed.error.issues.map((i) => `${i.path.join(".") || "render"}: ${i.message}`).join("; ")}.`);
-        if (target !== renderTargetFor(parsed.data)) throw new ScriptRunError(`ctx.export: a ${parsed.data.kind} render exports as target "${renderTargetFor(parsed.data)}", not "${target}".`);
-        if (cleanScope.kind !== "model" && cleanScope.kind !== "view") throw new ScriptRunError("ctx.export: a render's scope is { kind: \"model\" } or a saved 3D view ({ kind: \"view\", viewId }).");
-        const issue = presentationRenderIssue(parsed.data);
-        if (issue) throw new ScriptRunError(issue);
-        if (exportsList.filter((r) => r.render).length >= PRESENTATION_RENDER_LIMITS.maxJobsPerRun) {
-          throw new ScriptRunError(`A script can ask for at most ${PRESENTATION_RENDER_LIMITS.maxJobsPerRun} renders per run. Run the script again for more.`);
-        }
-      } else if (target === RENDER_STILL_TARGET || target === RENDER_FLYTHROUGH_TARGET) {
-        throw new ScriptRunError(`ctx.export target "${target}" is a render: make it with rendering.renderStill(ctx, ...) or rendering.renderFlythrough(ctx, ...).`);
-      }
+      const parsed = request.render === undefined ? undefined : presentationRenderSchema.safeParse(request.render);
+      if (parsed && !parsed.success) throw new ScriptRunError(`ctx.export render: ${parsed.error.issues.map((i) => `${i.path.join(".") || "render"}: ${i.message}`).join("; ")}.`);
+      const render = parsed?.data;
+      const issue = renderExportIssue({ target, scope: cleanScope, ...(render ? { render } : {}) }, exportsList.filter((r) => r.render).length);
+      if (issue) throw new ScriptRunError(issue);
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       exportsList.push({
         target,
@@ -808,7 +800,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
-        ...(request.render !== undefined ? { render: presentationRenderSchema.parse(request.render) } : {}),
+        ...(render ? { render } : {}),
       });
     },
     analyze(request) {

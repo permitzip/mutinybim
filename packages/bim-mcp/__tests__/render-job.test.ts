@@ -8,12 +8,12 @@
  * nothing to draw is refused in words, and nothing is saved.
  */
 import { resolve } from "node:path";
-import { DEFAULT_SETTINGS, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, VIEW_LIGHT_ENVIRONMENTS as RENDER_LIGHT_PRESETS, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
 import { KIT_EXAMPLE_SOURCES, PRESENTATION_RENDER_LIMITS, RENDER_QUALITY_TIER, type ScriptExportRequest } from "@permitzip/bim-script";
 import { PRESENTATION_RENDER_IMAGE, showcasePresentationRenderSheet } from "../../bim-first-party/src/seed/showcase-presentation-render";
 import { SCENE_LIGHTING_PRESETS } from "../../bim-viewer-3d/src/scene-lighting";
 import { runExample } from "../src/examples";
-import { RENDER_LIGHT_PRESETS, RenderJobError, renderLighting, renderPresentation } from "../src/render/job";
+import { RenderJobError, renderLighting, renderPresentation } from "../src/render/job";
 import { exportScriptRequests } from "../src/scripts/export-files";
 import { describeScriptExports } from "../src/scripts/deferred-export";
 import { withSuiteRunner } from "../testing/local-runner";
@@ -67,6 +67,15 @@ describe("presentation render job", () => {
     expect(Number(render.triangles)).toBeGreaterThan(20);
   }, 60_000);
 
+  it("does not expose hidden geometry when rendering a saved view", async () => {
+    const view = model.elements[viewId]!;
+    if (view.kind !== "view") throw new Error("expected a saved view");
+    const hidden = { ...view, props: { ...view.props, hiddenElementIds: Object.keys(model.elements) } };
+    const copy = { ...model, elements: { ...model.elements, [viewId]: hidden } };
+    await expect(renderPresentation(copy, still())).rejects.toThrow(/has no visible geometry/);
+    await expect(renderPresentation(copy, still({}, { kind: "model" }), { threads: 1 })).resolves.toMatchObject({ mime: "image/png" });
+  }, 60_000);
+
   it("gives the same PNG for the same revision, request and thread count", async () => {
     const a = await renderPresentation(model, still(), { threads: 1 });
     const b = await renderPresentation(model, still(), { threads: 3 });
@@ -104,6 +113,16 @@ describe("presentation render job", () => {
     await expect(exportScriptRequests(model, [still(), still({ samples: 999 })], { render: { threads: 1 } })).rejects.toThrow(RenderJobError);
   });
 
+  it("checks every render before it starts the first, independently of the kit", async () => {
+    // The empty model would fail the first scene load if validation ran too late.
+    const empty = { ...model, elements: {} };
+    const job = still({}, { kind: "model" });
+    await expect(exportScriptRequests(empty, [job, job, job])).rejects.toThrow(/at most 2 renders per run/);
+    await expect(exportScriptRequests(empty, [job, still({ width: 4000 })])).rejects.toThrow(/at most 2,560 pixels/);
+    await expect(exportScriptRequests(empty, [{ ...job, target: "glb" }])).rejects.toThrow(/exports as target "still"/);
+    await expect(exportScriptRequests(empty, [still({}, { kind: "sheet", sheetId: "s1" })])).rejects.toThrow(/a render's scope/);
+  });
+
   it("stops a job that runs past its time, and refuses a model over the triangle limit or with nothing to draw", async () => {
     await expect(renderPresentation(model, still({ width: 640, height: 360, samples: 64 }), { threads: 1, timeoutMs: 100 }))
       .rejects.toThrow("The render ran past 0.1 s and was stopped. Nothing was saved. Lower samples, size or bounces, and render again.");
@@ -137,6 +156,14 @@ describe("render light", () => {
       const viewer = SCENE_LIGHTING_PRESETS[id as keyof typeof SCENE_LIGHTING_PRESETS];
       for (const [key, value] of Object.entries(preset)) expect([id, key, viewer[key as keyof typeof viewer]]).toEqual([id, key, value]);
     }
+  });
+
+  it("follows saved solar settings and carries the rounded minute into the hour", () => {
+    expect(renderLighting(model, { lightingPreset: "afternoon", localTimeHours: 16.9999 }).words).toMatch(/^sun at 17:00/);
+    expect(renderLighting(model, { dayOfYear: 100 }).words).toMatch(/^sun at 14:00 on day 100/);
+    expect(renderLighting(model, { useSolarTime: true }).words).toMatch(/^sun at 14:00 on day 172/);
+    expect(renderLighting(model, { localTimeHours: 23.9999 }).words).toMatch(/^sun at 00:00/);
+    expect(renderLighting(model, { lightingPreset: "dusk", localTimeHours: 16.9999, useSolarTime: false }).words).toBe("dusk light preset");
   });
 
   it("puts the noon preset's sun high in the sky and the night preset's light far dimmer", () => {

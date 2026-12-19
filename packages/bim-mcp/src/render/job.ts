@@ -2,6 +2,7 @@
 import { availableParallelism } from "node:os";
 import {
   mergeViewAtmosphere,
+  resolveViewElement,
   sampleCameraPath,
   siteOf,
   solarPositionForSite,
@@ -10,7 +11,9 @@ import {
   type ModelState,
   type ViewAtmosphere,
   type ViewElement,
-  type ViewLightingPreset,
+  VIEW_LIGHT_ENVIRONMENTS as RENDER_LIGHT_PRESETS,
+  resolveViewLighting,
+  solarClockLabel,
 } from "@permitzip/bim-kernel";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import {
@@ -18,7 +21,7 @@ import {
   RENDER_QUALITY_NOTE,
   RENDER_QUALITY_TIER,
   flythroughFrameCount,
-  presentationRenderIssue,
+  renderExportIssue,
   presentationRenderSchema,
   type PresentationRenderJob,
   type ScriptExportRequest,
@@ -65,21 +68,6 @@ export class RenderJobError extends Error {
 }
 
 type Rgb = readonly [number, number, number];
-
-/**
- * The 3D viewer's daylight presets (`SCENE_LIGHTING_PRESETS` in
- * bim-viewer-3d), as this renderer uses them: the sun's angle in the viewer's
- * scene convention (azimuth 0° east, 90° south), its colour and intensity,
- * the sky and ground colours and the exposure. A test keeps them equal.
- */
-export const RENDER_LIGHT_PRESETS = {
-  morning: { sunAzimuthDeg: 55, sunElevationDeg: 28, sunColorHex: 0xffebd0, sunIntensity: 2.15, hemiSkyHex: 0xf2f6fd, hemiGroundHex: 0x86909c, hemiIntensity: 0.8, envIntensity: 0.64, backgroundHex: 0xe7eff8, exposure: 1.05 },
-  noon: { sunAzimuthDeg: 135, sunElevationDeg: 62, sunColorHex: 0xfff6ea, sunIntensity: 2.2, hemiSkyHex: 0xf6f8fc, hemiGroundHex: 0x7d8794, hemiIntensity: 0.85, envIntensity: 0.65, backgroundHex: 0xeef1f5, exposure: 1.05 },
-  afternoon: { sunAzimuthDeg: 235, sunElevationDeg: 24, sunColorHex: 0xffcfa1, sunIntensity: 2.25, hemiSkyHex: 0xfbe8d3, hemiGroundHex: 0x7c6d63, hemiIntensity: 0.72, envIntensity: 0.58, backgroundHex: 0xf0e7dc, exposure: 1.06 },
-  evening: { sunAzimuthDeg: 268, sunElevationDeg: 10, sunColorHex: 0xffa86b, sunIntensity: 0.72, hemiSkyHex: 0x6b86b0, hemiGroundHex: 0x2b3342, hemiIntensity: 0.48, envIntensity: 0.36, backgroundHex: 0x22314a, exposure: 1.02 },
-  night: { sunAzimuthDeg: 210, sunElevationDeg: 48, sunColorHex: 0x9ebae8, sunIntensity: 0.48, hemiSkyHex: 0x4c6896, hemiGroundHex: 0x2a3342, hemiIntensity: 0.42, envIntensity: 0.28, backgroundHex: 0x101929, exposure: 1.04 },
-  night_blackout: { sunAzimuthDeg: 210, sunElevationDeg: 48, sunColorHex: 0x6982ad, sunIntensity: 0.14, hemiSkyHex: 0x1b2840, hemiGroundHex: 0x090d14, hemiIntensity: 0.1, envIntensity: 0.08, backgroundHex: 0x070c16, exposure: 1.05 },
-} as const;
 
 type LightPresetId = keyof typeof RENDER_LIGHT_PRESETS;
 type LightPreset = (typeof RENDER_LIGHT_PRESETS)[LightPresetId];
@@ -134,24 +122,15 @@ function presetLighting(id: LightPresetId, exposureStops: number, overcast = fal
   };
 }
 
-function presetId(preset: ViewLightingPreset | undefined): { readonly id: LightPresetId; readonly overcast: boolean } {
-  if (preset === "dusk") return { id: "evening", overcast: false };
-  if (preset === "overcast") return { id: "noon", overcast: true };
-  if (preset && preset in RENDER_LIGHT_PRESETS) return { id: preset as LightPresetId, overcast: false };
-  return { id: "noon", overcast: false };
-}
-
 /** The light an atmosphere asks for: the site's sun at a clock time, else a named preset (default noon). */
 export function renderLighting(model: ModelState, atmosphere: ViewAtmosphere | undefined): { readonly lighting: TraceLighting; readonly words: string } {
   const stops = atmosphere?.exposureOffset ?? 0;
   const exposureWords = stops ? `, exposure ${stops > 0 ? "+" : ""}${stops} stops` : "";
-  const solar = atmosphere?.useSolarTime === true || (atmosphere?.useSolarTime === undefined && atmosphere?.localTimeHours !== undefined && atmosphere?.lightingPreset === undefined);
-  if (solar) {
-    const hours = atmosphere?.localTimeHours ?? 12;
-    const dayOfYear = atmosphere?.dayOfYear ?? 172;
+  const { preset: id, overcastHdri: overcast, useSolarTime, localTimeHours: hours, dayOfYear } = resolveViewLighting(atmosphere);
+  if (useSolarTime) {
     const sun = solarPositionForSite(siteOf(model), { localTimeHours: hours, dayOfYear });
     const alt = sun.altitudeDeg;
-    const clock = `${String(Math.floor(hours)).padStart(2, "0")}:${String(Math.round((hours % 1) * 60) % 60).padStart(2, "0")}`;
+    const clock = solarClockLabel(hours);
     const words = `sun at ${clock} on day ${dayOfYear} from the site's location (altitude ${alt.toFixed(1)}°)${exposureWords}`;
     if (alt <= 0) {
       // Night: the night sky, with the viewer's moonlight key raised above the horizon.
@@ -184,7 +163,6 @@ export function renderLighting(model: ModelState, atmosphere: ViewAtmosphere | u
       words,
     };
   }
-  const { id, overcast } = presetId(atmosphere?.lightingPreset);
   const named = overcast ? "overcast" : atmosphere?.lightingPreset === "dusk" ? "dusk" : id.replace(/_/g, " ");
   return { lighting: presetLighting(id, stops, overcast), words: `${named} light preset${exposureWords}` };
 }
@@ -196,7 +174,7 @@ function renderViewOf(model: ModelState, request: ScriptExportRequest): ViewElem
   if (!view || view.kind !== "view" || view.deleted || view.viewType !== "three_d") {
     throw new RenderJobError(`"${request.scope.viewId}" isn't a saved 3D view in revision ${model.revision}. Save the view, then render again. Nothing was rendered.`);
   }
-  return view;
+  return resolveViewElement(model.elements, view);
 }
 
 function cropOf(model: ModelState, view: ViewElement | null): TraceCropBox | undefined {
@@ -235,10 +213,10 @@ function stillCamera(model: ModelState, job: Extract<PresentationRenderJob, { ki
 }
 
 /** The saved model's triangles as the trace mesh, on shared memory when threads share it. */
-function traceMeshOf(model: ModelState, shared: boolean, maxTriangles: number): { readonly mesh: TraceMesh; readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } | null; readonly warnings: readonly string[]; readonly skippedNoGeometry: number } {
-  const scene = extractExportScene(model, { kind: "model" }, { detail: "fine" });
+function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolean, maxTriangles: number): { readonly mesh: TraceMesh; readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } | null; readonly warnings: readonly string[]; readonly skippedNoGeometry: number } {
+  const scene = extractExportScene(model, view ? { kind: "view", viewId: view.id } : { kind: "model" }, { detail: "fine" });
   if (scene.triangleCount > maxTriangles) {
-    throw new RenderJobError(`The saved model is ${scene.triangleCount.toLocaleString("en-US")} triangles; a render job traces at most ${maxTriangles.toLocaleString("en-US")}. This job traces the whole saved model, so a cropped view doesn't lower the count. Nothing was rendered.`);
+    throw new RenderJobError(`The saved model is ${scene.triangleCount.toLocaleString("en-US")} triangles; a render job traces at most ${maxTriangles.toLocaleString("en-US")}. Cropping the picture does not lower the triangle count. Nothing was rendered.`);
   }
   const f32 = (n: number) => (shared ? new Float32Array(new SharedArrayBuffer(n * 4)) : new Float32Array(n));
   const vertexCount = scene.nodes.reduce((n, node) => n + node.positions.length / 3, 0);
@@ -293,23 +271,39 @@ function runThread(data: RenderJobData, timeoutMs: number): Promise<Extract<Rend
   });
 }
 
+function checkedRender(request: ScriptExportRequest, previousRenders: number): PresentationRenderJob | undefined {
+  const parsed = request.render === undefined ? undefined : presentationRenderSchema.safeParse(request.render);
+  if (parsed && !parsed.success) throw new RenderJobError(`The render request isn't one this host reads: ${parsed.error.issues.map((i) => (i.path.length ? i.path.join(".") + ": " : "") + i.message).join("; ")}. Nothing was rendered.`);
+  const issue = renderExportIssue(request, previousRenders);
+  if (issue) throw new RenderJobError(issue);
+  return parsed?.data;
+}
+
+/** Check the whole batch before loading a scene or starting any worker. */
+export function preflightRenders(requests: readonly ScriptExportRequest[]): void {
+  let count = 0;
+  for (const request of requests) {
+    if (checkedRender(request, count)) count++;
+  }
+}
+
 /**
  * Render one `ctx.export` request that carries `render`, from `model` (the
  * saved revision the export was confirmed against). Throws `RenderJobError`
  * with words when the job is refused, fails or runs past its time.
  */
 export async function renderPresentation(model: ModelState, request: ScriptExportRequest, options: PresentationRenderOptions = {}): Promise<PresentationRenderArtifact> {
-  const parsed = presentationRenderSchema.safeParse(request.render);
-  if (!parsed.success) throw new RenderJobError(`The render request isn't one this host reads: ${parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ")}. Nothing was rendered.`);
-  const job = parsed.data;
-  const issue = presentationRenderIssue(job);
-  if (issue) throw new RenderJobError(issue);
+  const job = checkedRender(request, 0);
+  if (!job) throw new RenderJobError("Give a still or flythrough request. Nothing was rendered.");
   const view = renderViewOf(model, request);
   const threads = Math.max(1, Math.min(16, Math.floor(options.threads ?? defaultThreads())));
   const timeoutMs = Math.min(options.timeoutMs ?? PRESENTATION_RENDER_LIMITS.maxRuntimeSec * 1000, PRESENTATION_RENDER_LIMITS.maxRuntimeSec * 1000);
   const maxTriangles = Math.min(options.maxTriangles ?? PRESENTATION_RENDER_LIMITS.maxTriangles, PRESENTATION_RENDER_LIMITS.maxTriangles);
-  const { mesh, bounds, warnings, skippedNoGeometry } = traceMeshOf(model, threads > 1, maxTriangles);
-  if (!bounds || mesh.indices.length === 0) throw new RenderJobError("The saved model has nothing to render: no element has 3D geometry. Nothing was rendered.");
+  const { mesh, bounds, warnings, skippedNoGeometry } = traceMeshOf(model, view, threads > 1, maxTriangles);
+  if (!bounds || mesh.indices.length === 0) {
+    if (view) throw new RenderJobError(`3D view "${view.name}" has no visible geometry. Check its visibility settings. Nothing was rendered.`);
+    throw new RenderJobError("The saved model has nothing to render: no element has 3D geometry. Nothing was rendered.");
+  }
   const base = mergeViewAtmosphere(view?.props?.atmosphere, undefined);
   const frames: RenderFrameSpec[] = [];
   let lightWords: string;

@@ -833,7 +833,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "presentation-render",
     title: "Rendered still and flythrough files",
     builds: "A synthetic pavilion on a site pad with a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view in late-afternoon sun and a 2-second approach as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
-    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure"],
+    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "G-029"],
   },
   {
     name: "export-3d-object",

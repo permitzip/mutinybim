@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_EDIT_BATCH_STEPS, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
-import { presentationRenderSchema, renderTargetFor, type PresentationRenderJob } from "./render-job";
+import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 
 /**
  * What a script produces (SCRIPTING-PROPOSAL §5.1): ordinary `batch_edits`
@@ -255,12 +255,15 @@ const exportRequestSchema = z
     mode: z.enum(["3d", "2d"]).optional(),
     render: presentationRenderSchema.optional(),
   })
-  .strict()
-  .superRefine((r, ctx) => {
-    if (r.render && r.target !== renderTargetFor(r.render)) ctx.addIssue({ code: "custom", path: ["target"], message: `A ${r.render.kind} render exports as target "${renderTargetFor(r.render)}".` });
-    if (r.render && r.scope.kind !== "model" && r.scope.kind !== "view") ctx.addIssue({ code: "custom", path: ["scope"], message: "A render's scope is the model or a saved 3D view." });
+  .strict();
+const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).superRefine((requests, ctx) => {
+  let count = 0;
+  requests.forEach((request, index) => {
+    const message = renderExportIssue(request, count);
+    if (message) ctx.addIssue({ code: "custom", path: [index, "render"], message });
+    if (request.render) count++;
   });
-const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).optional();
+}).optional();
 
 const impactFields = z
   .object({

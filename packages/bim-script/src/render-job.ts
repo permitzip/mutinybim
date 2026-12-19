@@ -164,3 +164,23 @@ export function renderAtmosphere(atmosphere: ViewAtmosphere | undefined, light: 
   if (light.exposure !== undefined) patch.exposureOffset = light.exposure;
   return Object.keys(patch).length > 0 ? (patch as ViewAtmosphere) : undefined;
 }
+
+/** The same contract at declaration, runner output and host preflight.
+ * Count only render requests so an IFC or GLB in the batch costs no slot. */
+export function renderExportIssue(
+  request: { readonly target: string; readonly scope: { readonly kind: string }; readonly render?: PresentationRenderJob },
+  previousRenders: number,
+): string | null {
+  const { target, scope, render } = request;
+  if (!render) {
+    return target === RENDER_STILL_TARGET || target === RENDER_FLYTHROUGH_TARGET
+      ? `ctx.export target "${target}" is a render: make it with rendering.renderStill(ctx, ...) or rendering.renderFlythrough(ctx, ...).`
+      : null;
+  }
+  if (target !== renderTargetFor(render)) return `ctx.export: a ${render.kind} render exports as target "${renderTargetFor(render)}", not "${target}".`;
+  if (scope.kind !== "model" && scope.kind !== "view") return `ctx.export: a render's scope is { kind: "model" } or a saved 3D view ({ kind: "view", viewId }).`;
+  if (previousRenders >= PRESENTATION_RENDER_LIMITS.maxJobsPerRun) {
+    return `A script can ask for at most ${PRESENTATION_RENDER_LIMITS.maxJobsPerRun} renders per run. Run the script again for more.`;
+  }
+  return presentationRenderIssue(render);
+}

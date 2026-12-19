@@ -13,6 +13,7 @@ import {
   defineScript,
   rendering,
   runScript,
+  scriptOutputSchema,
   sliceModel,
   units,
   type ScriptContext,
@@ -103,4 +104,14 @@ describe("rendering.renderStill and renderFlythrough", () => {
     expect(flythrough.maxFrames).toBeLessThanOrEqual(flythrough.maxFps * flythrough.maxDurationSec);
     expect(maxRuntimeSec).toBeLessThanOrEqual(180);
   });
+});
+
+it("validates render limits again on runner output and counts only render jobs", () => {
+  const job = { target: "still", scope: { kind: "model" }, label: "Test", render: { kind: "still", width: 32, height: 32, samples: 1, bounces: 1 } };
+  const output = (...requests: unknown[]) => scriptOutputSchema.safeParse({ kind: "edits", label: "Test", steps: 0, batches: [], exports: requests });
+  expect(output(job, { target: "glb", scope: job.scope, label: "Model" }, job).success).toBe(true);
+  expect(output(job, job, job).success).toBe(false);
+  expect(output({ ...job, render: { ...job.render, samples: 512 } }).success).toBe(false);
+  expect(output({ ...job, target: "glb" }).success).toBe(false);
+  expect(output({ target: "still", scope: job.scope, label: "Bare" }).success).toBe(false);
 });

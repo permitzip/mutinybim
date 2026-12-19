@@ -7,7 +7,7 @@ import {
 } from "@permitzip/bim-kernel/formats";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
-import { renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions } from "../render/job";
+import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions } from "../render/job";
 
 export interface ExportArtifactToPersist {
   readonly request: ScriptExportRequest;
@@ -140,6 +140,7 @@ export async function exportScriptRequests(
   opts: ExportScriptRequestsOptions = {},
 ): Promise<readonly ScriptExportedFile[]> {
   if (requests.length === 0) return [];
+  preflightRenders(requests);
   const timeStamp = opts.timeStamp ?? new Date().toISOString();
   const project = opts.project ?? { id: model.modelId || "model", name: model.modelId || "Building Model" };
   const out: ScriptExportedFile[] = [];
