@@ -9,6 +9,7 @@ import { loadPointPosition } from "../load-points/model";
 import { instanceMaterial, materialIn, parseHexColor, resolveElementSurfaceMaterial } from "../materials/registry";
 import type { MaterialDef } from "../materials/contract";
 import { partGeometryReady, partMaterialMeshes, partMesh } from "../part-model/engine";
+import { withModelPacks } from "../packs/scope";
 import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
 import { lyingMesh } from "../part-lying";
@@ -310,30 +311,32 @@ class MeshBuilder {
     }
     // Surfaces that resolve to one material (a lens naming its housing's own finish,
     // or a material that doesn't resolve) share one group: one primitive per material.
-    const resolved = [[undefined, this] as const, ...this.surfaces]
-      .filter(([, part]) => part.idx.length > 0)
-      .map(([ref, part]) => ({ part, materialIndex: material(ref) }));
-    if (!resolved.length) return null;
-    const order = [...new Set(resolved.map((r) => r.materialIndex))];
-    const parts = order.flatMap((materialIndex) => resolved.filter((r) => r.materialIndex === materialIndex));
-    const positions = new Float32Array(parts.reduce((n, { part }) => n + part.pos.length, 0));
-    const normals = new Float32Array(positions.length);
-    const indices = new Uint32Array(parts.reduce((n, { part }) => n + part.idx.length, 0));
-    let vertexStart = 0, indexStart = 0;
+    const byMaterial = new Map<number, MeshBuilder[]>();
+    let positionCount = 0, totalIndices = 0;
+    for (const [ref, part] of [[undefined, this] as const, ...this.surfaces]) {
+      if (!part.idx.length) continue;
+      const key = material(ref);
+      const group = byMaterial.get(key);
+      if (group) group.push(part);
+      else byMaterial.set(key, [part]);
+      positionCount += part.pos.length;
+      totalIndices += part.idx.length;
+    }
+    if (!byMaterial.size) return null;
+    const positions = new Float32Array(positionCount);
+    const normals = new Float32Array(positionCount);
+    const indices = new Uint32Array(totalIndices);
+    let vertex = 0, index = 0;
     const materialGroups: ExportMaterialGroup[] = [];
-    for (const { part, materialIndex } of parts) {
-      positions.set(part.pos, vertexStart * 3);
-      normals.set(part.nrm, vertexStart * 3);
-      for (let i = 0; i < part.idx.length; i++) indices[indexStart + i] = vertexStart + part.idx[i]!;
-      const vertexCount = part.pos.length / 3;
-      const last = materialGroups[materialGroups.length - 1];
-      if (last && last.materialIndex === materialIndex) {
-        materialGroups[materialGroups.length - 1] = { ...last, vertexCount: last.vertexCount + vertexCount, indexCount: last.indexCount + part.idx.length };
-      } else {
-        materialGroups.push({ materialIndex, vertexStart, vertexCount, indexStart, indexCount: part.idx.length });
+    for (const [materialIndex, parts] of byMaterial) {
+      const vertexStart = vertex, indexStart = index;
+      for (const part of parts) {
+        positions.set(part.pos, vertex * 3);
+        normals.set(part.nrm, vertex * 3);
+        for (const i of part.idx) indices[index++] = vertex + i;
+        vertex += part.pos.length / 3;
       }
-      vertexStart += vertexCount;
-      indexStart += part.idx.length;
+      materialGroups.push({ materialIndex, vertexStart, vertexCount: vertex - vertexStart, indexStart, indexCount: index - indexStart });
     }
     return { positions, normals, indices, materialIndex: materialGroups[0]!.materialIndex,
       ...(materialGroups.length > 1 ? { materialGroups } : {}) };
@@ -1084,6 +1087,10 @@ function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (ms
  * Every position is in millimetres (right-handed Z-up) with outward normals.
  */
 export function extractExportScene(model: ModelState, scope: ExportScope, options: ExportMeshOptions & { readonly separatePartMaterials?: boolean } = {}): CollectedExportMeshScene {
+  return withModelPacks(model.modelId, () => extractExportSceneInScope(model, scope, options));
+}
+
+function extractExportSceneInScope(model: ModelState, scope: ExportScope, options: ExportMeshOptions & { readonly separatePartMaterials?: boolean } = {}): CollectedExportMeshScene {
   const detail: ExportDetail = options.detail === "coarse" || options.detail === "medium" ? options.detail : "fine";
   const radialSegments = radialSegmentsFor(detail);
   const creaseAngleDeg = typeof options.creaseAngleDeg === "number" && Number.isFinite(options.creaseAngleDeg) ? options.creaseAngleDeg : 38;

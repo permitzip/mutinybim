@@ -15,8 +15,10 @@ import {
   DEFAULT_SETTINGS,
   asElementId,
   asRevision,
+  exampleFoldingLeaves,
   exampleRooftopUnit,
   executeCommand,
+  partMaterialMeshes,
   partMesh,
   setPartMeshProvider,
   withUpgradePolicy,
@@ -408,6 +410,61 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
       expect(scene.warnings.some((w) => w.includes("solid geometry engine is not loaded"))).toBe(true);
       // The cabinet's box glows in its own finish; the unnamed curb keeps the part's.
       expect(json.meshes[0]!.primitives.map((p) => json.materials[p.material]!.name)).toEqual(["Part default", "Fixture Lens"]);
+    });
+
+    it("keeps the source finish through a pattern and a mirror of that pattern with either geometry provider", async () => {
+      const base = exampleRooftopUnit();
+      if (!base.model) throw new Error("expected example model");
+      const definition: PartTypeDefinition = {
+        ...base, connectors: [], model: {
+          ...base.model, schema: 2, symbols: [],
+          profiles: [{ id: "panel", name: "Panel", sketch: "footprint", outer: { edges: ["footprint_rect"] } }],
+          features: [
+            { kind: "extrude", id: "case", name: "Case", operation: "join", profile: "panel", start: 0, end: 10 },
+            { kind: "extrude", id: "lens", name: "Lens", operation: "join", profile: "panel", start: 20, end: 30, material: "testfixture.lens" },
+            { kind: "pattern", id: "copies", name: "Copies", features: ["lens"], arrangement: { kind: "linear", axis: "x", count: 2, spacing: 3000 } },
+            { kind: "mirror", id: "pair", name: "Pair", plane: "center_lr", features: ["copies"] },
+          ],
+        },
+      };
+      const model = withPart(definition);
+      for (const provider of [null, new MeshCache(await nodeManifoldEngine())]) {
+        setPartMeshProvider(provider);
+        const { scene } = glbOf(model);
+        const groups = scene.nodes[0]!.materialGroups!;
+        expect(groups.map(g => [scene.materials[g.materialIndex]!.name, g.indexCount])).toEqual([
+          ["Part default", 36], ["Fixture Lens", 108],
+        ]);
+      }
+    });
+
+    it("keeps a moving leaf's finish and pose separate from the unpainted track", async () => {
+      setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+      const definition = exampleFoldingLeaves();
+      const design = structuredClone(definition.model);
+      if (!design || !("schema" in design) || design.schema !== 3) throw new Error("expected moving leaves");
+      const leaf = design.features.find(f => f.id === "first_leaf");
+      if (!leaf || !("operation" in leaf)) throw new Error("expected a solid leaf");
+      leaf.material = "testfixture.lens";
+      const painted = { ...definition, model: design };
+      for (const fold_q of [0, 1]) {
+        const parts = partMaterialMeshes(painted, { fold_q });
+        expect(parts.map(part => [part.material, part.mesh.triangleCount])).toEqual([[undefined, 24], ["testfixture.lens", 12]]);
+        const bounds = parts[1]!.mesh.bounds;
+        expect(bounds.max[fold_q]! - bounds.min[fold_q]!).toBeCloseTo(1200);
+      }
+    });
+
+    it("combines non-adjacent surfaces that refer to one finish by name and id", () => {
+      const def = troffer();
+      const [housing, lens] = def.geometry;
+      const { scene } = glbOf(withPart({ ...def, geometry: [
+        { ...lens!, material: "Fixture Lens" }, housing!, { ...lens!, center: [0, 0, 90], kind: "box", size: [100, 30, 8] },
+      ] }));
+      const groups = scene.nodes[0]!.materialGroups!;
+      expect(groups.map(g => [scene.materials[g.materialIndex]!.name, g.indexCount])).toEqual([
+        ["Fixture Housing", 36], ["Fixture Lens", 72],
+      ]);
     });
 
     it("splits a modeled part's solid by feature material, one primitive each", async () => {

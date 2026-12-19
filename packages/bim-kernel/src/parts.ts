@@ -4,7 +4,7 @@ import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
 import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
-import { modelDims, resolvePartModel } from "./part-model/resolve";
+import { featureMaterials, modelDims, resolvePartModel } from "./part-model/resolve";
 import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
@@ -1404,15 +1404,9 @@ export interface ResolvedConnector {
  */
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
   if (def.model) {
-    const materialOf = new Map<string, string>();
-    if ("features" in def.model && Array.isArray(def.model.features)) {
-      for (const f of def.model.features as ReadonlyArray<{ readonly id?: unknown; readonly material?: unknown }>) {
-        if (typeof f.id === "string" && typeof f.material === "string" && f.material.trim()) materialOf.set(f.id, f.material.trim());
-      }
-    }
+    const { forId } = featureMaterials(def.model);
     return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
-      // A pattern copy's bounds carry "<featureId>#<copy>".
-      const material = materialOf.get(b.id.split("#")[0] ?? b.id);
+      const material = forId(b.id);
       return {
         kind: "box",
         center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
