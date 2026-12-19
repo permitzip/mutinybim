@@ -4,7 +4,7 @@ import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
 import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
-import { modelDims, resolvePartModel } from "./part-model/resolve";
+import { featureMaterials, modelDims, resolvePartModel } from "./part-model/resolve";
 import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
@@ -1410,17 +1410,23 @@ export interface ResolvedConnector {
 
 /**
  * The type's 3D primitives with every parameter resolved, in the local frame.
- * A modeled part answers with one box per solid feature (its bounds), so
- * footprints, snapping and picking work without the geometry engine; drawing
- * and rendering use the real mesh (part-model/engine.ts).
+ * A modeled part answers with one box per solid feature (its bounds), in that
+ * feature's material, so footprints, snapping, picking and a stand-in drawing
+ * work without the geometry engine; drawing and rendering use the real mesh
+ * (part-model/engine.ts).
  */
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
   if (def.model) {
-    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b) => ({
-      kind: "box",
-      center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
-      size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
-    }));
+    const { forId } = featureMaterials(def.model);
+    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
+      const material = forId(b.id);
+      return {
+        kind: "box",
+        center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
+        size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
+        ...(material ? { material } : {}),
+      };
+    });
   }
   const r = (d: Dim) => resolveDim(def, values, d);
   const v3 = (t: readonly [Dim, Dim, Dim]): Vec3 => [r(t[0]), r(t[1]), r(t[2])];

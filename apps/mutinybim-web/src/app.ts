@@ -32,6 +32,7 @@ import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { principalForAgentKey, readClientMessage, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
+import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
@@ -1102,8 +1103,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           if (!planCuts.allow(actor.id)) throw new Refusal(429, "Wait before requesting another cut.");
           let input: unknown;
           try { input = JSON.parse(await readBody(req)); } catch { throw new Refusal(400, "Invalid view settings."); }
-          const result = await ifc.plans(model, input, async () => !!await grant()).catch(() => null);
+          const result = await ifc.plans(model, input, async () => !!await grant())
+            .catch((error: unknown) => error instanceof PlanCutFailure ? error : null);
           if (!result || !await grant()) return json(res, 409, { error: "The linked plan is unavailable. Check access and reload the view." });
+          if (result instanceof PlanCutFailure) return json(res, 409, { error: result.message });
           return json(res, 200, result);
         }
         if (method !== "POST" || id) throw new Refusal(405, "Method not allowed.");

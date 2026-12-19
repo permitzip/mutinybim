@@ -121,6 +121,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mediterranean-facade", title: "Mediterranean facade: cornice, sill course, barrel tile roof",
     builds: "Draws a 24 x 16 ft stucco pavilion with a clay barrel tile gable roof, a cornice round its eaves as one closed sweep (building.sweep, side: \"outside\"), a sill course along the south wall (building.sweepAlongWall) and a half-round ridge cap, with sections from building.trimProfile. Reports 82.67 ft of cornice, 24.67 ft of sill course and 27 ft of ridge cap.",
     topics: ["sweep", "profile sweep", "wall sweep", "cornice", "band course", "string course", "sill course", "moulding", "molding", "trim", "facade trim", "ridge cap", "barrel tile", "clay tile", "mission tile", "spanish tile", "terracotta roof", "mediterranean", "building.sweep", "building.sweepAlongWall", "building.trimProfile"] },
+  { name: "rotunda-cornice", title: "Rotunda cornice: one sweep round 48 corners",
+    builds: "Draws a 48-sided rotunda of 8 in. stucco walls, 20 ft to their centreline, with a moulded cornice under the eaves and a band course at the sill line, each one closed sweep through all 48 corners (building.sweep, closed: true, side: \"outside\"), mitred at every corner with no joints. A sweep's path takes up to 512 points, so a ring is never split. Reports 127.67 ft of cornice and 127.67 ft of band course.",
+    topics: ["sweep", "cornice", "band course", "rotunda", "round building", "curved facade", "polygon", "ring", "many corners", "long path", "closed loop", "moulding", "trim", "facade trim", "building.sweep", "building.trimProfile"] },
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
@@ -505,6 +508,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
   },
   {
+    name: "branch-rebase-warnings",
+    title: "Rebase a branch that stores an old record",
+    builds: "Reports the current branch (step \"inspect\"), then (step \"rebase\") pulls its parent's latest changes with branches.rebase. A record the branch already stores that the rebase carries unchanged, such as a part type whose body names a material by display name, is kept as stored: the saved result's warnings name it instead of refusing the rebase.",
+    topics: ["branch", "branches", "rebase", "rebase warnings", "stored record", "legacy material", "material name", "pull from main", "hosted branch"],
+  },
+  {
     name: "branch-approval-rule",
     title: "Branch approval rule",
     builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
@@ -531,7 +540,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
-    builds: "Reports the branches proposed into Main (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. Checks inform the review and never block the merge.",
+    builds: "Reports branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.",
     topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
@@ -850,8 +859,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "presentation-render",
     title: "Rendered still and flythrough files",
-    builds: "A synthetic pavilion on a site pad with a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view in late-afternoon sun and a 2-second approach as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
-    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "G-029"],
+    builds: "A synthetic pavilion on a site pad with dusk lights at its entry (uplights, string lights, a fire pit) and a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view at dusk, lit by the lights' glowing emissive materials, and a 2-second approach in late-afternoon sun as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
+    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "dusk", "night", "emissive", "glow", "uplight", "string lights", "fire pit", "pending", "G-029"],
   },
   {
     name: "export-sheet-pdf",
