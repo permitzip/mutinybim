@@ -27,6 +27,7 @@ import {
   surfaceBoundPlacement,
   threeWayMerge,
   threeWayMergeSettings,
+  withTypeInstances,
   type BimElement,
   type BuildHistoryGraphInput,
   type CollapsedHistoryLayout,
@@ -54,6 +55,7 @@ import {
   type SettingsMergeResult,
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
+import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
@@ -205,7 +207,7 @@ export interface ClashCheckSpec {
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
-  /** "touched" (edited elements and junctions that depend on them), "level", or "all" (default for checks.clashes). */
+  /** "touched" (edited elements, the placed parts of an edited part type, and junctions that depend on them), "level", or "all" (default for checks.clashes). */
   readonly scope?: ClashScope;
   /** One level's findings only (its name). */
   readonly level?: string;
@@ -555,11 +557,13 @@ export function evaluateClashes(
   linkedSources?: readonly LinkedSurfaceSource[],
 ): readonly Finding[] {
   const scope: ClashScope = options.scope ?? "all";
+  // An edited type touches its placed instances: they change shape with it.
+  const scoped = touchedScopeOf(model, options, touchedIds)?.ids ?? touchedIds;
   const ids =
     options.ids && options.ids.length > 0
       ? options.ids
       : scope === "touched"
-        ? touchedIds
+        ? scoped
         : undefined;
   // Named rules are looked for in every rule set unless the script names one.
   const ruleset: Ruleset = options.ruleset ?? (options.onlyRules ? "issue" : "coordination");
@@ -654,7 +658,7 @@ export function evaluateClashes(
     scope,
     ...(options.level ? { level: options.level } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
-  }, touchedIds);
+  }, scoped);
   return [...kept, ...[...ends.runEnds, ...ends.partConnectors].map((e) => openEndFinding(model, e))];
 }
 
@@ -765,7 +769,9 @@ export function evaluateClashReport(
   const resolvedLinked = linkedSources ?? slice?.linkedSources ?? [];
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
   const linkedModels = effectiveIncludeLinked ? resolvedLinked.length : 0;
-  const all = evaluateClashes(model, options, touchedIds, input, linkedSources);
+  const reach = touchedScopeOf(model, options, touchedIds);
+  const scoped = reach?.ids ?? touchedIds;
+  const all = evaluateClashes(model, options, scoped, input, linkedSources);
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -782,10 +788,11 @@ export function evaluateClashReport(
   const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS
     ? `maxFindings is held to ${MAX_CLASH_FINDINGS}; total counts all ${all.length}. Narrow with types, level, ids or onlyRules to list the rest.`
     : undefined;
+  const reachCut = touchedScopeWarning(reach);
   const turnedOff = clashRulesTurnedOff(model, options);
   const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
   const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
-  const notChecked = options.types?.includes("junctions") ? junctionsNotChecked(model, options, touchedIds) : null;
+  const notChecked = options.types?.includes("junctions") ? junctionsNotChecked(model, options, scoped) : null;
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     ...(notChecked ? { not_checked: [notChecked] } : {}),
@@ -793,7 +800,7 @@ export function evaluateClashReport(
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
     ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
-    ...(warning || capped ? { warning: [warning, capped].filter(Boolean).join(" ") } : {}),
+    ...(warning || capped || reachCut ? { warning: [warning, capped, reachCut].filter(Boolean).join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(0, maxFindings);
@@ -918,7 +925,7 @@ function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): El
 }
 
 export interface OpenEndsSpec {
-  /** "touched" (only elements this script created or edited), "level", or "all" (default). */
+  /** "touched" (only elements this script created or edited, and the placed parts of a part type it edited), "level", or "all" (default). */
   readonly scope?: ClashScope;
   /** One level's open ends only (its id or name). */
   readonly level?: string;
@@ -946,7 +953,7 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
     spec.ids && spec.ids.length > 0
       ? spec.ids
       : scope === "touched"
-        ? touchedIds
+        ? withTypeInstances(model.elements, touchedIds).ids
         : undefined;
   if (scope === "touched" && (!ids || ids.length === 0)) {
     return { scope, total: 0, runEnds: [], partConnectors: [], intentionalCount: 0, byDomain: {}, summary: "No open run ends or unconnected part connectors" };
@@ -1156,6 +1163,8 @@ export const checks = {
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
       const slice = sliceOf(ctx);
       const all = evaluateClashes(model, raw, touchedIds, slice);
+      const cut = touchedScopeWarning(touchedScopeOf(model, raw, touchedIds));
+      if (cut) ctx.report("Clash check scope cut short", cut);
       if (slice && !slice.complete && !warnedContexts.has(ctx)) {
         ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);
         warnedContexts.add(ctx);
