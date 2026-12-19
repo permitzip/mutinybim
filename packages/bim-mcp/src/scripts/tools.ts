@@ -112,7 +112,7 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
-import { applyApprovalHooks, createApplyLedger, setApplyPhase } from "./apply-ledger";
+import { applyApprovalHooks, createApplyLedger, pinApplyAccess, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -1056,6 +1056,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const includePrivateNotes = (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
     const branchesAvailable = typeof session.branchesAvailable === "function" && session.branchesAvailable();
     const branchRef = branchesAvailable ? (session.branch?.() ?? null) : null;
+    pinApplyAccess({ modelId: head.modelId, branch: branchRef?.branchId ?? null, script: true, privateNotes: includePrivateNotes });
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
     const mergeAvailable = branchesAvailable && typeof session.mergeAvailable === "function" && session.mergeAvailable();
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
@@ -2464,7 +2465,7 @@ function verificationAfterSave(
   helpers: ScriptToolHost,
   extra: unknown,
   args: ModelArgs,
-  access: Omit<LandingAccess, "callerId">,
+  access: ApplyAccess,
   preview: { readonly base: ModelState; readonly after: ModelState; readonly changedIds: readonly string[]; readonly alternate?: () => ModelState | undefined },
 ): Parameters<ModelAccess["edit"]>[5] {
   return async (saved, readFile) => {
@@ -2518,12 +2519,8 @@ export interface ScriptToolOptions {
 
 const MAX_LANDED_PREVIEWS = 256;
 
-interface LandingAccess {
-  readonly modelId: string;
-  readonly branch: string | null;
+interface LandingAccess extends ApplyAccess {
   readonly callerId: string;
-  readonly script: boolean;
-  readonly privateNotes: boolean;
 }
 
 interface AnalysisBase {
@@ -2544,9 +2541,18 @@ function scriptLandingAccess(run: RunOnModel, callerId: string): LandingAccess {
 
 // A fresh read and a cached receipt carry the same derived details. Recheck
 // access after the asynchronous save, including the linked-model lookup.
-async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access: Omit<LandingAccess, "callerId">): Promise<boolean> {
+async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access: ApplyAccess): Promise<boolean> {
   if (access.script && !(await helpers.authorize(extra, { action: "script.run", projectId: args.project_id })).ok) return false;
   return !access.privateNotes || (await helpers.includePrivateNotes?.(extra, args.project_id, access.modelId)) === true;
+}
+
+// Pending polls and landed-preview retries share the same read boundary.
+async function canReplayLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access?: ApplyAccess): Promise<boolean> {
+  return helpers.withModel(extra, args, async session => {
+    if (!access) return true; // Still checking, before reading a model or creating an approval.
+    if (session.model().modelId !== access.modelId || (session.branch?.()?.branchId ?? null) !== access.branch) return false;
+    return canReadLanding(helpers, extra, args, access);
+  });
 }
 
 // A hit prevents a second write. Only return the saved details after checking current read access.
@@ -2556,10 +2562,8 @@ async function replayLanding(helpers: ScriptToolHost, extra: unknown, args: Mode
   const refused = () => json({ status: "refused", message: "Cannot verify access to the original result. Check the model and your permissions.", nothing_changed: true });
   if (callerId !== access.callerId) return refused();
   try {
-    const allowed = await helpers.withModel(extra, args, async session => {
-      if (session.model().modelId !== access.modelId || (session.branch?.()?.branchId ?? null) !== access.branch) return false;
-      return canReadLanding(helpers, extra, args, access);
-    });
+    pinApplyAccess(access);
+    const allowed = await canReplayLanding(helpers, extra, args, access);
     return allowed === true ? saved.result : refused();
   } catch {
     return refused();
@@ -2689,7 +2693,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       extra,
       modelId: args.model_id,
       work,
-      stillAllowed: () => helpers.withModel(extra, validateBranchModelArgs(args), async () => true),
+      stillAllowed: access => canReplayLanding(helpers, extra, validateBranchModelArgs(args), access),
     });
   }
   const pendingWritebacks = new Map<string, Promise<void>>();
@@ -4469,6 +4473,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   const evaluateOutside = async (expectedModelId?: string) =>
     helpers.withModel(extra, args, async (session) => {
       const head = session.model();
+      pinApplyAccess({ modelId: head.modelId, branch: session.branch?.()?.branchId ?? null, script: false, privateNotes: false });
       if (expectedModelId !== undefined && head.modelId !== expectedModelId) {
         return { stale: "The approved target model changed.", currentRevision: head.revision, modelChanged: true } as const;
       }

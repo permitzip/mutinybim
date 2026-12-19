@@ -36,7 +36,16 @@ export interface ApprovalWaiting {
   readonly message: string;
 }
 
+/** Bind a replay to what the original call actually read, not a mutable branch name. */
+export interface ApplyAccess {
+  readonly modelId: string;
+  readonly branch: string | null;
+  readonly script: boolean;
+  readonly privateNotes: boolean;
+}
+
 interface Running {
+  access: ApplyAccess | undefined;
   readonly id: string;
   readonly callerId: string;
   readonly startedAt: number;
@@ -47,6 +56,11 @@ interface Running {
 }
 
 const current = new AsyncLocalStorage<Running>();
+
+export function pinApplyAccess(access: ApplyAccess): void {
+  const running = current.getStore();
+  if (running) running.access ??= access;
+}
 
 /** Inside an apply: what it waits for now (the gate and the edit say it). */
 export function setApplyPhase(phase: ApplyPhase): void {
@@ -85,7 +99,7 @@ export interface ApplyCall {
   /** The apply itself, run once. */
   readonly work: () => Promise<ToolResult>;
   /** Before an earlier apply's result is shown again: the caller may still read this model (refusal otherwise). */
-  readonly stillAllowed: () => Promise<boolean>;
+  readonly stillAllowed: (access: ApplyAccess | undefined) => Promise<boolean>;
 }
 
 export interface ApplyLedger {
@@ -134,7 +148,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   const now = options.now ?? Date.now;
   const running = new Map<string, Running>();
   /** Results of applies that answered pending, for the call that reads them. */
-  const ended = new Map<string, { readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
+  const ended = new Map<string, { readonly access: ApplyAccess | undefined; readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
 
   const forget = () => {
     const cutoff = now() - ENDED_KEEP_MS;
@@ -146,23 +160,31 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     }
   };
 
-  const refused = () => json({ status: "refused", message: "Cannot verify access to the original result. Check the model and your permissions.", nothing_changed: true });
+  const refused = () => json({ status: "refused", message: "Cannot verify access to the original result. Check the model and your permissions." });
 
-  async function shown(call: ApplyCall, result: ToolResult, applyId?: string): Promise<ToolResult> {
+  async function shown(call: ApplyCall, access: ApplyAccess | undefined, result: ToolResult, applyId?: string, budgetMs = APPLY_ANSWER_MS): Promise<ToolResult> {
     let allowed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      allowed = await call.stillAllowed();
+      // A slow authorization read must not turn a status poll into a client timeout.
+      const timeout = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), budgetMs);
+        timer.unref?.();
+      });
+      allowed = await Promise.race([call.stillAllowed(access), timeout]);
     } catch {
       allowed = false;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     if (!allowed) return refused();
     return applyId ? withApplyId(result, applyId) : result;
   }
 
-  async function await_(call: ApplyCall, entry: Running): Promise<ToolResult> {
+  async function await_(call: ApplyCall, entry: Running, budgetMs = answerMs): Promise<ToolResult> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => resolve("late"), answerMs);
+      timer = setTimeout(() => resolve("late"), budgetMs);
       timer.unref?.();
     });
     try {
@@ -187,19 +209,22 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (before && before.callerId === call.callerId) {
         // A saved result stays readable; any other ending is read once, so the same call can then try again.
         if (statusOf(before.result) !== "saved") ended.delete(call.key);
-        return shown(call, before.result, before.applyId);
+        return shown(call, before.access, before.result, before.applyId);
       }
       const joined = running.get(call.key);
       if (joined) {
         if (joined.callerId !== call.callerId) return refused();
-        const result = await await_(call, joined);
-        // The joined apply ended: the same answer (with its id when it answered pending), once this caller may still read the model.
-        return statusOf(result) === "pending" ? result : shown(call, result, joined.answeredPending ? joined.id : undefined);
+        // Long-poll briefly, leaving the rest of the same answer budget for
+        // the live access check. Even a pending reply can carry an approval link.
+        const waitMs = Math.min(1_000, answerMs);
+        const result = await await_(call, joined, waitMs);
+        return shown(call, joined.access, result, joined.answeredPending ? joined.id : undefined, APPLY_ANSWER_MS - waitMs);
       }
       if (running.size >= MAX_RUNNING_APPLIES) {
         return json({ status: "refused", message: "Too many applies are still running on this connection. Wait for one to end, then send this again.", nothing_changed: true });
       }
       const entry: Running = {
+        access: undefined,
         id: `apply_${call.key.slice(0, 24)}`,
         callerId: call.callerId,
         startedAt: now(),
@@ -219,7 +244,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       void entry.done.then(async (result) => {
         running.delete(call.key);
         if (!entry.answeredPending) return;
-        ended.set(call.key, { callerId: entry.callerId, result, at: now(), applyId: entry.id });
+        ended.set(call.key, { access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id });
         forget();
         try {
           await options.ended?.(call.extra, result);

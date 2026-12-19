@@ -1118,6 +1118,35 @@ test("an apply waiting for approval answers pending with the approvals link in t
   await client.close();
 }, 120_000);
 
+test("a pending apply cannot land after its assistant grant is revoked, even with later page approval", async () => {
+  await app?.close();
+  await start(60_000, 400);
+  const email = "sam@example.com";
+  const sam = await signUp(email, "Sam Example");
+  const modelId = await makeModel(sam, "Sample Warehouse");
+  const before = await app!.models.head(modelId);
+  const client = await connect(await signInAssistant(sam));
+  try {
+    const script = { source: LEVEL_SCRIPT("level-later", "Level later", 4000), reads: { levels: true } };
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script });
+    const args = (preview.apply_with as { args: Body }).args;
+    expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "pending" });
+    const id = await waitingApproval(sam);
+    const owner = (await app!.db.userByEmail(email))!;
+    const [grant] = await app!.db.assistantGrantsOf(owner.id);
+    expect((await post(`/connect/assistants/${grant!.id}/delete`, {}, sam)).status).toBe(200);
+    expect(await app!.db.assistantGrantExists(grant!.id)).toBe(false);
+    await post(`/approvals/${id}`, { decision: "approve" }, sam);
+    for (let i = 0; i < 100 && (await app!.db.assistantApproval(id))?.state === "approved"; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect((await app!.db.assistantApproval(id))?.state).toBe("failed");
+    expect(await app!.models.head(modelId)).toEqual(before);
+  } finally {
+    await client.close();
+  }
+}, 120_000);
+
 test("a deferred approval belongs to one exact selection preview and is marked applied only on its successful retry", async () => {
   const cookie = await signUp("sam@example.com", "Sam Example");
   const model_id = "selection-demo";

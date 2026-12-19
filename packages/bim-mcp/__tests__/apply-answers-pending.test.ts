@@ -49,7 +49,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     await models.close();
   });
 
-  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; ended?: (result: ToolResult) => void }) {
+  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; permissions?: { script: boolean; privateNotes: boolean }; ended?: (result: ToolResult) => void }) {
     const edits = { value: 0 };
     const base = createLocalHost({
       server: models,
@@ -66,6 +66,11 @@ describe("bim_apply_output answers pending instead of timing out", () => {
       ...base,
       approvals: options.approvals,
       applyAnswerMs: ANSWER_MS,
+      async authorize(extra, request) {
+        if (options.permissions?.script === false) return { ok: false, reason: "Scripts are no longer allowed." };
+        return base.authorize(extra, request);
+      },
+      includePrivateNotes: () => options.permissions?.privateNotes === true,
       ...(options.ended ? { applyEnded: (_extra: unknown, result: ToolResult) => options.ended?.(result) } : {}),
       // The model server is slow to take the edit (a large result while the hosted service is slow).
       edit: async (...args: Parameters<BimToolHost["edit"]>) => {
@@ -179,6 +184,38 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     answers[1]!.resolve({ approved: true, by: "person" });
     expect(await waitForAnswer(() => call("bim_apply_output", args))).toMatchObject({ status: "saved", revision: before!.revision + 1 });
     expect(edits.value).toBe(1);
+  });
+
+  it("rechecks script and private-note access before disclosing a pending link or saved receipt", async () => {
+    const answer = Promise.withResolvers<ApprovalDecision>();
+    const permissions = { script: true, privateNotes: true };
+    const { call, edits, args } = await connect({
+      permissions,
+      approvals: {
+        mode: "elicitation",
+        async decide(_extra, _proposal, io) {
+          io.waiting?.({ url: "https://mutiny.example/approvals/private", message: "Awaiting review" });
+          return answer.promise;
+        },
+      },
+    });
+    const send = () => call("bim_apply_output", args);
+    const first = await send();
+    expect(first).toMatchObject({ status: "pending", waiting_for: "approval" });
+    permissions.script = false;
+    const denied = await send();
+    permissions.script = true;
+    answer.resolve({ approved: true, by: "person" });
+    expect(await waitForAnswer(send)).toMatchObject({ status: "saved", apply_id: first.apply_id });
+    permissions.privateNotes = false;
+    const hidden = await send();
+    permissions.privateNotes = true;
+    expect(await send()).toMatchObject({ status: "saved", apply_id: first.apply_id });
+    expect(edits.value).toBe(1);
+    expect(denied.status).toBe("refused");
+    expect(JSON.stringify(denied)).not.toContain("/approvals/private");
+    expect(hidden.status).toBe("refused");
+    expect(hidden).not.toHaveProperty("revision");
   });
 
   it("answers at once when the apply is quick", async () => {

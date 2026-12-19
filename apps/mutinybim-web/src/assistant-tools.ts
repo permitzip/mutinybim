@@ -644,7 +644,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       rebaseUnchangedOutput: true,
       async decide(extra, proposal, io) {
         const modelId = proposal.modelId ?? "";
-        if (cli && (!await db.assistantGrantExists(grant.grantId) || cli.kind === "read" || modelId !== cli.target || !proposal.outputEvidence || proposal.exportDetails)) {
+        if (!await db.assistantGrantExists(grant.grantId)) return { approved: false, message: "This assistant is no longer connected." };
+        if (cli && (cli.kind === "read" || modelId !== cli.target || !proposal.outputEvidence || proposal.exportDetails)) {
           return { approved: false, message: "This grant cannot approve that output." };
         }
         // A library save (a script's part types) changes no model: only the person's own library.
@@ -680,6 +681,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const retry = await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key, inCall !== undefined));
         if (retry) {
           inCall?.add(retry.id);
+          if (!await db.assistantGrantExists(grant.grantId)) return { approved: false, message: "This assistant is no longer connected." };
           return { approved: true, by: "person" };
         }
         const asked = await askPerson(server(), extra, person, grant.clientName, {
@@ -690,8 +692,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           ...(io.waiting ? { waiting: io.waiting } : {}),
           ...(io.answeredPending ? { answeredPending: io.answeredPending } : {}),
         });
-        if (cli && !await db.assistantGrantExists(grant.grantId)) {
-          return { approved: false, message: "This CLI grant ended while awaiting approval." };
+        // A pending apply can outlive its MCP session. A page approval cannot
+        // restore a disconnected assistant's permission to change a model.
+        if (!await db.assistantGrantExists(grant.grantId)) {
+          return { approved: false, message: "This assistant was disconnected while awaiting approval." };
         }
         const returned = await reviewReturned();
         if (returned) return returned;
@@ -727,7 +731,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       withArea: models.withArea,
       async edit(tool, extra, args, editArgs, build, afterSave) {
         const found = await accessTo(args.model_id);
-        if (!found) return refused(NOT_YOURS, args.model_id);
+        if (!found || !await db.assistantGrantExists(grant.grantId)) return refused(NOT_YOURS, args.model_id);
         if (found.access === "view") return refused(viewOnlyWords(found.model.name), args.model_id);
         return models.edit(tool, extra, args, editArgs, build, afterSave);
       },
@@ -779,7 +783,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               if (modelId !== model.modelId) throw new Error("The generated file's source is not the selected model or copy.");
               const authorizeDownload = async () => {
                 const found = await accessTo(modelId);
-                if (!found) throw new Error(NOT_YOURS);
+                if (!found || !await db.assistantGrantExists(grant.grantId)) throw new Error(NOT_YOURS);
                 if (context?.approvedWrite && found.access === "view") throw new Error(viewOnlyWords(found.model.name));
               };
               await authorizeDownload();
