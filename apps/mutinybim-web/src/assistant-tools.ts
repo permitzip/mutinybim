@@ -720,12 +720,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       includePrivateNotes,
       reads: { includePrivateNotes },
       ...(options.ifcSurfaces && !cli ? {
-        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string) => {
+        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]) => {
           if (!modelId || parseBranchModelId(modelId)) {
             return { sources: [], note: "Hosted IFC checks require Main. Linked clashes on this copy are unverified." };
           }
           return options.ifcSurfaces!(modelId, async () =>
-            !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
+            !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId), points);
         },
       } : {}),
       ...(cli ? {} : { previews: () => keptScripts }),

@@ -701,6 +701,13 @@ export default defineScript({
     topics: ["linked", "linked models", "ifc", "architecture", "reference model", "background", "linkedModels"],
   },
   {
+    name: "ctx.model.linkedPointSamples",
+    summary: "Vertical intersections with linked roof, slab and covering meshes in reads.linkedPoints order (1–32 world XY points in mm). Each hit gives ascending world zMm, the occurrence GlobalId and the link revision including placement. Check all layers. Multiple occurrences or more than two elevations are ambiguous. A no_hit can indicate an opening. Treat partial or unavailable as unverified. Hosts without mesh sampling never substitute bounding boxes.",
+    signature: "model.linkedPointSamples(): readonly LinkedPointSample[]",
+    example: layout(`    ctx.report("Roof and ceiling intersections", ctx.model.linkedPointSamples());`, '{ linkedPoints: [{ xMm: 1200, yMm: 2400 }] }'),
+    topics: ["linked", "linkedPoints", "ifc", "roof slope", "ceiling", "mesh", "elevation", "curb"],
+  },
+  {
     name: "ctx.model.linkedWalls",
     summary: "Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run. Use `cutZMm` to require an exact mesh cut. Filter by `levelId` (level id or exact name), `elevationMm`, `toleranceMm`, or `modelId`.",
     signature: "model.linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[]",
