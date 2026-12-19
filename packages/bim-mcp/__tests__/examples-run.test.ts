@@ -22,6 +22,7 @@ import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated"
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
 import { withSuiteRunner } from "../testing/local-runner";
+import { decodePng, readZip } from "../testing/render-files";
 
 const freshShowcase = withShowcaseFixture();
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -1463,18 +1464,30 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.report?.find((x) => x.label === "clashes")?.value).toEqual([]);
   }, 120_000);
 
-  it("hvac-zone-map: the ducted split goes to the zone of its diffusers, the VPAK to its own room, and the roof takes a roof type", async () => {
+  it("hvac-zone-map: the ducted split is one air loop with a terminal per room, the PTAC and the VPAK follow their stated heating, and the roof takes a roof type", async () => {
     const r = await run("hvac-zone-map");
-    const rows = r.report?.find((x) => x.label === "HVAC units by zone")?.value as { unit: string; zones: string[]; by: string; unmapped?: string }[];
-    const spaceOf = (number: string) => ofKind(r.model, "space").find((sp) => field<string>(sp, "number") === number)?.id ?? "";
-    expect(rows).toEqual([
-      expect.objectContaining({ unit: "AHU-1", zones: [expect.stringMatching(new RegExp(`_${spaceOf("101")}$`))], by: "served" }),
-      expect.objectContaining({ unit: "VPAK-1", zones: [expect.stringMatching(new RegExp(`_${spaceOf("102")}$`))], by: "location" }),
-    ]);
-    expect(rows.some((row) => row.unmapped)).toBe(false);
-    // AHU-1 hangs on the bedroom side: its zone comes from what it serves, not where it is.
+    type Row = { unit: string; object: string; zones: string[]; controlZone?: string; controlZoneBasis?: string; heating?: string; capacity?: string; airflow?: string; efficiency?: string; terminals?: string[] };
+    const rows = r.report?.find((x) => x.label === "HVAC units in the energy model")?.value as Row[];
+    const zoneOf = (number: string) => expect.stringMatching(new RegExp(`_${ofKind(r.model, "space").find((sp) => field<string>(sp, "number") === number)?.id ?? "none"}$`));
+    const byUnit = Object.fromEntries(rows.map((row) => [row.unit, row]));
+    expect(Object.keys(byUnit).sort()).toEqual(["AHU-1", "PTAC-1", "VPAK-1"]);
+    // AHU-1: one unitary system for Living and Bedroom, controlled from the larger room, hard-sized from its ratings.
+    expect(byUnit["AHU-1"]).toMatchObject({
+      object: "AirLoopHVAC:UnitarySystem",
+      zones: [zoneOf("101"), zoneOf("102")],
+      controlZone: zoneOf("101"),
+      controlZoneBasis: "largest_floor_area",
+      heating: "heat_pump",
+      capacity: "product_data",
+      airflow: "product_data",
+      efficiency: "product_data",
+    });
+    expect(byUnit["AHU-1"]?.terminals).toEqual([expect.stringMatching(/: 600 cfm, the supply diffusers/), expect.stringMatching(/: 200 cfm, the supply diffusers/)]);
+    expect(byUnit["PTAC-1"]).toMatchObject({ object: "ZoneHVAC:PackagedTerminalAirConditioner", zones: [zoneOf("103")], heating: "electric_resistance", capacity: "product_data" });
+    expect(byUnit["VPAK-1"]).toMatchObject({ object: "ZoneHVAC:PackagedTerminalHeatPump", zones: [zoneOf("104")], heating: "heat_pump", capacity: "product_data" });
+    // AHU-1 hangs on the bedroom side: its zones come from what it serves, not where it is.
     const ahu = ofKind(r.model, "part").find((p) => field<string>(p, "mark") === "AHU-1");
-    expect(field<{ x: number }>(ahu, "position")!.x).toBeGreaterThan((1800 + 16) * 304.8);
+    expect(field<{ x: number }>(ahu, "position")!.x).toBeGreaterThan((1800 + 18) * 304.8);
     const roofType = r.model.elements["example.roof.white-membrane"];
     expect(field<string[]>(roofType, "forKinds")).toEqual(["architecture.roof"]);
     expect(field<string>(ofKind(r.model, "architecture.roof")[0], "typeId")).toBe("example.roof.white-membrane");
@@ -1521,5 +1534,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(spec?.calc?.options).toMatchObject({ strand_count: 12, live_plf: 480, topping_in: 3 });
     // The hand-worked 12DT34 (c5x-prestressed-member.test.ts): φMn 1,152.9 vs Mu 932.5 kip-ft at 25.5 ft, Class U.
     expect(report?.[0]?.value).toMatchObject({ phiMnKipFt: 1152.9, muKipFt: 932.5, serviceClass: "U", checksFailed: 0 });
+  }, 120_000);
+  it("presentation-render saves its view, then the apply returns a path-traced PNG still and a ZIP of 13 frames", async () => {
+    const { model: m, exported, report } = await run("presentation-render");
+    expect(ofKind(m, "view").map((v) => field<string>(v, "name"))).toContain("Pavilion entry");
+    const [still, frames] = exported ?? [];
+    expect([still?.target, still?.mime, still?.fileName, frames?.target, frames?.mime]).toEqual(["still", "image/png", "pavilion-entry.png", "flythrough", "application/zip"]);
+    const png = decodePng(await readFile(still!.filePath!));
+    expect([png.width, png.height, png.text.Software]).toEqual([640, 360, "MutinyBIM CPU path tracer"]);
+    expect(still?.metadata).toMatchObject({ render: { quality_tier: "cpu_path_traced", samples: 16, frames: 1 } });
+    const zip = readZip(await readFile(frames!.filePath!));
+    expect([...zip.keys()].filter((n) => n.endsWith(".png"))).toHaveLength(13);
+    expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
+    expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
 });

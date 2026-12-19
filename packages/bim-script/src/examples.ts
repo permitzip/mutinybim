@@ -806,9 +806,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "hvac-zone-map",
-    title: "HVAC zones in epJSON",
-    builds: "One apartment, two HVAC options side by side: a ducted split air handler ducted to its living-room diffusers from a closet on the bedroom side, and a VPAK in the bedroom, under a roof drawn with its own roof type. Compiles epJSON with hvacMode auto and checks each unit is in the zone it serves and none is unmapped.",
-    topics: ["EnergyPlus", "epJSON", "hvacMode", "zone mapping", "thermal zone", "ducted split", "air handler", "VPAK", "packaged terminal unit", "unmapped equipment", "roof type", "create_element_type"],
+    title: "HVAC systems in epJSON",
+    builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.",
+    topics: ["EnergyPlus", "epJSON", "hvacMode", "zone mapping", "thermal zone", "ducted split", "air handler", "heat pump", "air loop", "unitary system", "PTAC", "PTHP", "VPAK", "packaged terminal unit", "hvacRatings", "heating type", "sizing", "unmapped equipment", "roof type", "create_element_type"],
   },
 
   {
@@ -834,6 +834,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Presentation flythrough video",
     builds: "A synthetic mixed-use block with five realistic shots saved as one presentation flythrough: opening and end title cards, an aerial zoom-in, a pause on the unit mix, fitness over the pool deck, a walk past the dry cleaner to the sandwich shop, a caption on every shot and a soundtrack. Render Export previews it and exports WebM with captions burned in.",
     topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
+  },
+  {
+    name: "presentation-render",
+    title: "Rendered still and flythrough files",
+    builds: "A synthetic pavilion on a site pad with a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view in late-afternoon sun and a 2-second approach as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
+    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "G-029"],
   },
   {
     name: "export-3d-object",

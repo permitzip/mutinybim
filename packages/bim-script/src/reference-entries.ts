@@ -1329,6 +1329,13 @@ export default defineScript({
     topics: ["air terminal", "terminal parameters", "airflow parameter", "room", "cfm", "grille", "register", "diffuser", "custom air terminal", "has no parameter airflow", "tag airflow", "instance parameter"],
   },
   {
+    name: "PartBuilder.hvacRatings",
+    summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
+    signature: "hvacRatings(ratings: HvacRatings): PartBuilder",
+    example: KIT_EXAMPLE_SOURCES["hvac-zone-map"] ?? "",
+    topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
+  },
+  {
     name: "PartBuilder.preserveInstanceParams",
     summary: "Copies declared `instanceParams` from an existing `PartTypeDefinition` (or `part_type` element) when not already declared on this builder, so editing an existing part type keeps placed instance parameter values intact.",
     signature: "preserveInstanceParams(existing: Pick<PartTypeDefinition, \"instanceParams\"> | { readonly definition: Pick<PartTypeDefinition, \"instanceParams\"> }): PartBuilder",
@@ -4807,6 +4814,22 @@ export default defineScript({
     signature: "cameraPath(ctx: ScriptContext, spec: CameraPathSpecInput): CameraPath",
     example: layout(`    const path = rendering.cameraPath(ctx, {\n      name: "Campus Golden Hour Orbit",\n      fps: 30,\n      keyframes: [\n        { timeSec: 0, eye: [units.m(24), units.m(-14), units.m(7)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 14, useSolarTime: true } },\n        { timeSec: 6, eye: [units.m(18), units.m(-18), units.m(5)], target: [units.m(10), units.m(6), units.m(2.5)], atmosphere: { localTimeHours: 17.5, useSolarTime: true } },\n      ],\n    });\n    ctx.report("Camera path", path);`, "{}"),
     topics: ["rendering", "flythrough", "cameraPath", "video", "animation", "keyframe", "walkthrough", "orbit"],
+  },
+  {
+    name: "rendering.renderStill",
+    summary: "Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; fixtures don't emit), saved as a PNG export row with `download_url` like a GLB. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. Over a size, samples or time limit it is refused in words.",
+    signature: "renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo",
+    example: layout(`    const entry = rendering.realisticView(ctx, { name: "Entry at dusk", eye: [units.ft(-30), units.ft(-40), units.ft(6)], target: [units.ft(20), units.ft(10), units.ft(8)] });\n    const still = rendering.renderStill(ctx, { view: entry, width: 1280, height: 720, samples: 32, timeOfDay: 18, exposure: 0.3, fileName: "entry-dusk.png" });\n    ctx.report("Still", still);`, "{ kinds: [\"view\"] }"),
+    topics: ["rendering", "render", "still", "final render", "presentation render", "path tracing", "pathtracer", "path traced", "photorealistic", "image", "png", "picture", "hero shot", "time of day", "sun", "exposure", "download", "export image"],
+    searchPhrases: ["render a still", "final quality render", "path traced still", "presentation render"],
+  },
+  {
+    name: "rendering.renderFlythrough",
+    summary: "Renders a camera path on the server as a ZIP of path-traced PNG frames (with `flythrough.json` and an ffmpeg line), saved as an export row with `download_url`. Frames, fps, size and samples are capped; over a cap it is refused in words.",
+    signature: "renderFlythrough(ctx: ScriptContext, spec: RenderFlythroughSpec): RenderJobInfo",
+    example: layout(`    const path = rendering.cameraPath(ctx, {\n      name: "Approach",\n      keyframes: [\n        { timeSec: 0, eye: [units.ft(-80), units.ft(-60), units.ft(30)], target: [units.ft(20), units.ft(10), units.ft(8)] },\n        { timeSec: 4, eye: [units.ft(-20), units.ft(-50), units.ft(8)], target: [units.ft(20), units.ft(10), units.ft(8)] },\n      ],\n    });\n    const video = rendering.renderFlythrough(ctx, { path, width: 640, height: 360, samples: 4, fps: 12, timeOfDay: 10 });\n    ctx.report("Flythrough", video);`, "{}"),
+    topics: ["rendering", "render", "flythrough", "fly-through", "animation", "video", "frames", "image sequence", "png sequence", "zip", "camera path", "path tracing", "download", "mp4", "webm"],
+    searchPhrases: ["render a flythrough", "render camera path frames"],
   },
   {
     name: "rendering.saveFlythrough",
