@@ -2639,7 +2639,14 @@ export interface LinkedWallSegment {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
   readonly start: { readonly x: number; readonly y: number };
   readonly end: { readonly x: number; readonly y: number };
   readonly thicknessMm: number;
@@ -2654,7 +2661,20 @@ export interface LinkedOpening {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
+  /** Solar heat gain coefficient as the linked file states it, 0 to 1. */
+  readonly shgc?: number;
+  /** GlobalId of the linked wall it sits in, when known. */
+  readonly hostGlobalId?: string;
+  /** "ifc": the file relates them. "geometry": the wall whose plan box holds the opening's centre; check it. */
+  readonly hostSource?: "ifc" | "geometry";
   readonly openingKind: LinkedOpeningKind;
   readonly center: { readonly x: number; readonly y: number };
   readonly widthMm: number;
@@ -2663,14 +2683,26 @@ export interface LinkedOpening {
   readonly box: readonly [number, number, number, number, number, number];
 }
 export interface LinkedSpace {
-  /** Source of polygon and areaM2. Both can enclose space outside the room. */
-  readonly footprintSource: "hull" | "bounding_box";
+  /** Source of polygon, holes and areaM2. "mesh" (the room's body projected to plan), "profile", "boundary" and "outline" are the room's own outline. "hull" and "bounding_box" can enclose floor outside the room. A host may name another source. */
+  readonly footprintSource: "mesh" | "profile" | "boundary" | "outline" | "hull" | "bounding_box" | (string & {});
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** The room's name (IfcSpace LongName, else Name); its IFC class when the file gives none. */
   readonly name: string;
+  /** The room's number (IfcSpace Name). */
+  readonly number?: string;
+  /** The storey the linked file puts it on. */
+  readonly storey?: string;
+  /** Occupancy type and number of occupants as the linked file states them. */
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  readonly isExternal?: boolean;
   readonly box: readonly [number, number, number, number, number, number];
+  /** Counter-clockwise outer ring, model mm. */
   readonly polygon: readonly { readonly x: number; readonly y: number }[];
+  /** Clockwise rings cut out of the polygon; areaM2 leaves them out. */
+  readonly holes?: readonly (readonly { readonly x: number; readonly y: number }[])[];
   readonly baseMm: number;
   readonly topMm: number;
   readonly areaM2: number;
@@ -2684,6 +2716,21 @@ export interface LinkedModelElement {
   readonly kind: string;
   readonly box: readonly [number, number, number, number, number, number];
   readonly hull?: readonly number[];
+  /** Storey name in the linked file. */
+  readonly storey?: string | null;
+  /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */
+  readonly number?: string;
+  readonly typeName?: string;
+  readonly isExternal?: boolean;
+  readonly uValueWPerM2K?: number;
+  readonly shgc?: number;
+  readonly hostGlobalId?: string;
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  /** A room's plan outline, flat [x0, y0, x1, y1, …] in model mm, the rings cut out of it and how the host got it. Prefer linkedSpaces, which checks and winds them. */
+  readonly footprint?: readonly number[];
+  readonly footprintHoles?: readonly (readonly number[])[];
+  readonly footprintSource?: string;
 }
 export interface LinkedWallSnap {
   readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly wallAxis?: { start: { x: number; y: number }; end: { x: number; y: number } }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
