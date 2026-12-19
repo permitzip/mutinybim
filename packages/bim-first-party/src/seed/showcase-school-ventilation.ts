@@ -121,8 +121,9 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
   const { asDrawn, fanRaised } = schoolVentilationStudy(model, run);
   // The engine's own table for each zone: a governing-code line, the column heads, one line per room, the zone's totals and the source of the rates.
   const tables = [zones.classroom, zones.art, zones.gym].map((zoneId) => ventilationTableLines(ventilationTableOf(asDrawn.elements, { kind: "zone", zoneId: zoneId as ElementId })));
-  const heads = tables[0]?.find((line) => line.startsWith("Space | ")) ?? "";
-  const roomLines = tables.map((lines) => lines.find((line) => /^S10\d /.test(line)) ?? "");
+  // The study is stored words in the units it was drawn in, so the area's unit sits once in the column head, not on every number.
+  const heads = (tables[0]?.find((line) => line.startsWith("Space | ")) ?? "").replace(" | Area | ", " | Area ft² | ");
+  const roomLines = tables.map((lines) => (lines.find((line) => /^S10\d /.test(line)) ?? "").replace(/ \| ([\d,]+) ft² \| /, " | $1 | "));
   const rates = tables[0]?.find((line) => line.startsWith("Rates: ")) ?? "";
   const { catalog } = spaceUseCatalog();
   const art = catalog.get("art_classroom");
@@ -145,7 +146,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
     { type: "create_sheet", sheetId, number: "M-306", name: "SCHOOL VENTILATION BY SPACE USE", discipline: "mechanical", group: "Mechanical", sortOrder: 405 },
     note("basis", 34, "SCHOOL VENTILATION BY SPACE USE (IMC 2021 TABLE 403.3.1.1)", [
       "Three rooms of a school wing on rooftop unit RTU-S1 (7,400 cfm supply, 3,000 cfm outdoor air). Each room takes its people, outdoor air and exhaust from its space use: classrooms for ages 5 to 8, art classrooms, and gym play areas. Nothing was typed on a room.",
-      "The numbers below are the ventilation engine's, read from the three rooms drawn in a copy of this model when the Showcase was built. The rooms are not saved here: every whole-building check reads every room, and three bare rooms would count against the campus. Run the school-ventilation example to draw them and read the same numbers live.",
+      "The numbers below are the ventilation engine's, read from the three rooms drawn in a copy of this model when the Showcase was built. The rooms are not saved here: every whole-building check reads every room, and three bare rooms would count against the campus. This sheet does not change when the model does. Run the school-ventilation example to draw the rooms and read the same numbers live.",
     ]),
     note("rooms", 76, "OUTDOOR AIR AND EXHAUST BY ROOM", [heads, ...roomLines, rates]),
     note("cites", 124, "WHERE EACH RATE COMES FROM", [

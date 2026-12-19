@@ -7,7 +7,7 @@
  * return to a unit it shares with other rooms. The rooms are drawn in a copy
  * of the Showcase; the sheet prints what the ventilation engine says of them.
  */
-import { buildSheetSceneFor, executeCommand, sceneToSvg, sheetProof, withUpgradePolicy, type Command, type ElementId, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof, withUpgradePolicy, type Command, type ElementId, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { evaluateMultiZoneSystemFromModel, renderPressurizationTable, renderVentilationTable } from "@permitzip/bim-pack-mechanical";
 import { createShowcaseDemoModel } from "../src/seed";
 import { SCHOOL_VENTILATION as S, schoolVentilationStudy } from "../src/seed/showcase-school-ventilation";
@@ -37,10 +37,10 @@ describe("Showcase M-306 school ventilation by space use", () => {
 
   it("prints each room's people, outdoor air and exhaust as its use sets them", () => {
     // The pipe-separated lines of the engine's table print as a table: one cell per column.
-    expect(sheet).toContain("SPACE USE AREA PEOPLE RP CFM/PERSON RA CFM/FT² VBZ CFM EZ VOZ CFM EXHAUST CFM VOZ BY STANDARD");
-    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 ft² 23 Rp 10 Ra 0.12 Vbz 338 Ez 1 Voz 338 Exh — IMC 338 / 62.1 338");
-    expect(sheet).toContain("S102 ART ROOM Art classrooms 1,000 ft² 20 Rp 10 Ra 0.18 Vbz 380 Ez 1 Voz 380 Exh 700 IMC 380 / 62.1 380");
-    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 ft² 35 Rp 20 Ra 0.18 Vbz 1,600 Ez 1 Voz 1,600 Exh — IMC 1,600 / 62.1 1,600");
+    expect(sheet).toContain("SPACE USE AREA FT² PEOPLE RP CFM/PERSON RA CFM/FT² VBZ CFM EZ VOZ CFM EXHAUST CFM VOZ BY STANDARD");
+    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 23 Rp 10 Ra 0.12 Vbz 338 Ez 1 Voz 338 Exh — IMC 338 / 62.1 338");
+    expect(sheet).toContain("S102 ART ROOM Art classrooms 1,000 20 Rp 10 Ra 0.18 Vbz 380 Ez 1 Voz 380 Exh 700 IMC 380 / 62.1 380");
+    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 35 Rp 20 Ra 0.18 Vbz 1,600 Ez 1 Voz 1,600 Exh — IMC 1,600 / 62.1 1,600");
   });
 
   it("cites the table row each rate comes from and says the rates are not verified", () => {
@@ -63,6 +63,14 @@ describe("Showcase M-306 school ventilation by space use", () => {
     expect(counts.viewport_overhang).toBe(0);
     expect(counts.title_block_overflow).toBe(0);
     expect(counts.collision).toBe(0);
+  });
+
+  it("prints no measurement a metric model would take for one of its own in feet", () => {
+    // The study is stored words in the units it was drawn in; the area's unit is in the column head.
+    const metric = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!metric.ok) throw new Error(metric.error.message);
+    const leaks = sheetProof(metric.model, S.sheetId, { projectName: "Showcase" }).findings.filter((f) => f.kind === "unit_leak" && f.source === "generated");
+    expect(leaks).toEqual([]);
   });
 
   it("saves none of the study's rooms, zones or equipment in the campus", () => {
