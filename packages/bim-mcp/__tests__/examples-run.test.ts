@@ -237,6 +237,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       report: [{ value: {
         mark: "F2B",
         largestDemandOverCapacity: 0.842,
+        footingsWithoutReactions: expect.arrayContaining(["FB-P1", "FB-S1", "FB-T1"]),
         values: { bearing_pressure: "661 psf", pu: "22.8 kip" },
         notices: expect.arrayContaining([expect.stringContaining("licensed engineer"), expect.stringContaining("Not checked")]),
       } }],
