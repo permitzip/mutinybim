@@ -25,7 +25,7 @@ it("clashes with the sensor in a sloping bar, leaving one 2 m off the centreline
       for (const [partId, typeId, x, y, offsetMm] of [["bar", "rod", 0, 0, 0], ["hit", "probe", 3000, 3000, 275], ["clear", "probe", 3000, 1000, 275]] as const) {
         ctx.edit({ type: "place_part", partId, typeId, levelId, position: { x, y }, offsetMm });
       }
-      ctx.report("pairs", checks.clashReport(ctx, { scope: "touched", types: ["hard"] }).findings.map(f => f.elementIds));
+      ctx.report("pairs", checks.clashReport(ctx, { scope: "touched", types: ["hard"] }).findings?.map(f => f.elementIds));
     },
   });
   const out = await runScript(script, { slice: sliceModel(m, { all: true }, [], Object.values(PROTOCOL_FEATURES)), values: {}, scriptHash: "sha256:loft" });
