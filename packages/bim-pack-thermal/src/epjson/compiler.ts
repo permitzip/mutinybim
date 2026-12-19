@@ -5,6 +5,7 @@ import {
   asElementId,
   elementsOfKind,
   extractModelAnalyticalBoundaries,
+  leafSpaceIndex,
   loadAnchorOf,
   normalizeAzimuthDeg,
   opposingFaceOverlap,
@@ -193,6 +194,19 @@ export interface EpJsonOpeningFit {
   readonly exportedAreaM2: number;
 }
 
+/**
+ * A room split into sub-rooms (`split_space`): it keeps its own record but is
+ * not a zone. Its sub-rooms are, so its volume, loads and windows are written
+ * once, through them.
+ */
+export interface EpJsonSplitRoom {
+  readonly spaceId: ElementId;
+  /** "219 OPS OFFICE & BREAK": the room's number and name. */
+  readonly label: string;
+  /** The zones that hold it: one per sub-room in this export. */
+  readonly zoneNames: readonly string[];
+}
+
 export interface EpJsonCompileResult {
   /** The requested envelope ACH, if any, for the design-day input receipt. */
   readonly infiltrationAch?: number;
@@ -207,6 +221,8 @@ export interface EpJsonCompileResult {
   readonly warnings: readonly string[];
   /** Doors and windows split across wall surfaces or cut to fit theirs; never dropped silently. */
   readonly openingFits: readonly EpJsonOpeningFit[];
+  /** Rooms split into sub-rooms, written as their sub-rooms' zones and never as a zone of their own. */
+  readonly splitRooms: readonly EpJsonSplitRoom[];
   readonly counts: EpJsonCompileCounts;
   /** Exact EnergyPlus `Construction` name emitted for each analytical surface id. */
   readonly surfaceConstructionNames: ReadonlyMap<string, string>;
@@ -1524,11 +1540,22 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     jsonText = `${JSON.stringify(epJson, null, 2)}\n`;
     digest = payloadDigest(utf8Bytes(jsonText));
   }
+  // A split room is no zone (extractModelAnalyticalBoundaries reads leaf spaces); say which zones hold it.
+  const leavesOf = leafSpaceIndex(model.elements);
+  const splitRooms: EpJsonSplitRoom[] = [];
+  for (const el of elementsOfKind(model.elements, "space")) {
+    const leaves = leavesOf(el.id);
+    if (leaves.length === 1 && leaves[0] === el.id) continue;
+    const zoneNames = leaves.flatMap((id) => spaceToZoneName.get(id) ?? []);
+    if (zoneNames.length === 0) continue;
+    splitRooms.push({ spaceId: el.id, label: `${el.number} ${el.name}`.trim() || el.id, zoneNames });
+  }
+  splitRooms.sort((a, b) => byLex(a.spaceId, b.spaceId));
   const watchedElementIds = collectWatchedElementIds(
     model,
     sortedSpaces,
     sortedShadings,
-    hvacCompiled?.watchedElementIds,
+    [...(hvacCompiled?.watchedElementIds ?? []), ...splitRooms.map((r) => r.spaceId)],
   );
 
   const counts: EpJsonCompileCounts = {
@@ -1552,6 +1579,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     watchedElementIds,
     warnings,
     openingFits,
+    splitRooms,
     counts,
     surfaceConstructionNames,
     surfaceThermalAssemblies,
