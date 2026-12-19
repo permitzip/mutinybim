@@ -9,8 +9,8 @@
  * The coordination check reads them as the building has them: a part
  * mounted on a face of a wall that is there is held up by that wall, so
  * neither is outside the building or floating, whichever face it is on,
- * and touching the face it is mounted on is no clash. For a part mounted on
- * the wall, a window or door cuts its rough opening through the wall as a
+ * and touching the face it is mounted on is no clash. For a declared opening
+ * accessory mounted on the wall, a window or door cuts its rough opening through the wall as a
  * plain `building.wallOpening` does, so the kit, inside the opening, meets
  * no wall. A kit 100 mm wider than the opening still runs into the jambs: a
  * `clash-hard` that says the window is too small for it. A duct or a loose
@@ -64,6 +64,7 @@ export default defineScript({
     box(surround, [(WINDOW.width + band) / 2, proud / 2, band], [band, proud, WINDOW.height]);
     const kit = (width: number) => {
       const k = parts.part("Window install kit", { type: `Sill pan, sealant and anchors, ${width} mm`, category: "generic", hosting: "wall_face" });
+      k.param("opening_accessory", { label: "Opening accessory", value: true });
       // Sill pan along the rough sill and a sealant joint, both 30 mm back from the face (clear of the surround); an anchor in each jamb.
       box(k, [0, -105, 0], [width, 150, 10]);
       box(k, [0, -40, WINDOW.height / 2], [width, 20, 20]);

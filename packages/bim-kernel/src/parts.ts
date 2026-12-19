@@ -486,6 +486,19 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** A part made to share a filled opening, such as a sill pan or a frame
+ * anchor. Store this as a type parameter so the editor, schedules and
+ * scripts can all read it. The host and physical fit still need checking. */
+export const OPENING_ACCESSORY_PARAM = {
+  name: "opening_accessory", label: "Opening accessory", kind: "boolean",
+} as const satisfies ParamDef;
+
+export function isOpeningAccessory(def: PartTypeDefinition): boolean {
+  const key = OPENING_ACCESSORY_PARAM.name;
+  const param = paramNamed(def, key);
+  return param?.kind === "boolean" && def.typeParams.includes(param) && (def.typeValues[key] ?? param.default) === true;
+}
+
 /** Default mounting/hosting behavior declared by a part type (discipline-neutral). */
 export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor"] as const;
 export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];

@@ -21,7 +21,7 @@
  * window (#847: a run through a door hits the leaf); and a part standing in
  * mid-air outside, on nothing, is outside the building.
  */
-import { asElementId, builtinPartType, OPENING_SILL_KEY, withUpgradePolicy, type BimElement, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, OPENING_ACCESSORY_PARAM, OPENING_SILL_KEY, withUpgradePolicy, type BimElement, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { config, engineFor, Model } from "./fixtures";
 
 const meta = { version: 0, authoredRev: {} };
@@ -55,13 +55,16 @@ const SURROUND = (() => {
 })();
 
 /** Sill pan on the rough sill, a sealant joint and two frame anchors, all inside the face; base on the sill. */
-const kit = (width: number) =>
-  faceType("Window install kit", [
+const kit = (width: number): PartTypeDefinition => ({
+  ...faceType("Window install kit", [
     [[0, -105, 5], [width, 150, 10]],
     [[0, -40, WINDOW.height / 2], [width, 20, 20]],
     [[-(width / 2 - 20), -100, WINDOW.height / 2], [40, 60, 80]],
     [[width / 2 - 20, -100, WINDOW.height / 2], [40, 60, 80]],
-  ]);
+  ]),
+  typeParams: [OPENING_ACCESSORY_PARAM],
+  typeValues: { [OPENING_ACCESSORY_PARAM.name]: true },
+});
 
 /** A room 4 m x 3 m: its slab runs to the walls' outside faces; the window in its south wall. */
 function facade(): Model {
@@ -107,6 +110,22 @@ describe("wall-face trim at a window", () => {
     const m = facade();
     onFace(m, "ik-1", kit(WINDOW.width - 10), WINDOW.sill);
     expect(findingsOf(m, "ik-1").filter((f) => COORDINATION.test(f))).toEqual([]);
+  });
+
+  it("wall mounting alone cannot clear a sleeve through glass", () => {
+    const m = facade();
+    const sleeve = faceType("Wall sleeve", [[[0, -100, 100], [100, 260, 200]]]);
+    onFace(m, "sleeve", sleeve, WINDOW.sill + 400);
+    expect(findingsOf(m, "sleeve").filter((f) => f.startsWith("clash-hard"))).toHaveLength(1);
+  });
+
+  it("a declared accessory cannot clear an adjacent window away from its mount", () => {
+    const m = facade();
+    withUpgradePolicy(() => true, () => m.ok({ type: "create_hosted", elementId: "w2", kind: "opening", openingType: "window", hostId: "w", s: 800, side: 1, size: { widthMm: 900, heightMm: 1200 }, values: { [OPENING_SILL_KEY]: WINDOW.sill } }));
+    // Its mount is at W-1, but the offset body passes entirely through W-2.
+    const offset = faceType("Offset body", [[[1200, -100, 100], [100, 260, 200]]]);
+    onFace(m, "offset", { ...kit(890), geometry: offset.geometry }, WINDOW.sill + 400);
+    expect(findingsOf(m, "offset").filter((f) => f.startsWith("clash-hard"))).toHaveLength(1);
   });
 
   it("a kit 100 mm wider than the opening runs into the jambs: a hard clash that names the window", () => {

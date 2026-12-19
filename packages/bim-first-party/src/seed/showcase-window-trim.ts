@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { levelElevationOf, OPENING_SILL_KEY, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { levelElevationOf, OPENING_ACCESSORY_PARAM, OPENING_SILL_KEY, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
  * A-1101: facade trim at two windows, each drawn as wall-face parts on the
@@ -9,7 +9,7 @@ import { levelElevationOf, OPENING_SILL_KEY, type Command, type ModelState, type
  *
  * The coordination check reads a part mounted on a face of a wall that is
  * there as held up by that wall, so the surrounds, whose centres fall past
- * the slab's edge outside the wall, are not outside the building. For a part
+ * the slab's edge outside the wall, are not outside the building. For an accessory
  * mounted on the wall, a window cuts its rough opening through the wall as a
  * plain wall opening does, so kit IK-1 inside W-1's opening meets no wall. Kit IK-2 is 100 mm wider than
  * W-2's opening and runs into its jambs: still a hard clash, and the message
@@ -66,13 +66,16 @@ const SURROUND = faceType("Stone window surround", "100 mm band, 50 mm proud", [
   [[(w + BAND) / 2, PROUD / 2, BAND + h / 2], [BAND, PROUD, h]],
 ]);
 /** Sill pan on the rough sill, a sealant joint and an anchor in each jamb; its base on the sill. */
-const kit = (width: number) =>
-  faceType("Window install kit", `Sill pan, sealant and anchors, ${width} mm`, [
+const kit = (width: number): PartTypeDefinition => ({
+  ...faceType("Window install kit", `Sill pan, sealant and anchors, ${width} mm`, [
     [[0, -SETBACK - 75, 5], [width, 150, 10]],
     [[0, -SETBACK - 10, h / 2], [width, 20, 20]],
     [[-(width / 2 - 20), -100, h / 2], [40, 60, 80]],
     [[width / 2 - 20, -100, h / 2], [40, 60, 80]],
-  ]);
+  ]),
+  typeParams: [OPENING_ACCESSORY_PARAM],
+  typeValues: { [OPENING_ACCESSORY_PARAM.name]: true },
+});
 
 /** The slab, the facade, its two windows and the four trim parts. */
 export function showcaseWindowTrim(): readonly Command[] {
@@ -140,7 +143,7 @@ export function showcaseWindowTrimSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "Two 900 x 1200 mm windows in a 200 mm facade. Each has a stone surround 50 mm proud of the outside face and an install kit (sill pan, sealant joint, frame anchors) set back in the rough opening. All four are mounted on the outside face (equipment.place with onWall)." }] },
         { runs: [{ text: "READ IT ON THE ELEVATION AND PLAN", bold: true }] },
         { runs: [{ text: "1. SR-1 and SR-2 stand past the slab's edge but are held up by the wall they are mounted on: not outside the building." }] },
-        { runs: [{ text: "2. IK-1 is mounted on the wall and sits inside W-1's rough opening, which the window cuts through the wall as a plain wall opening does: no clash. A duct across the window would still clash: it goes through the glass." }] },
+        { runs: [{ text: "2. IK-1 is mounted on the wall and sits inside W-1's rough opening, as a declared opening accessory. A duct or a wall sleeve passing through the glass still clashes." }] },
         { runs: [{ text: "3. IK-2 is 100 mm wider than W-2's opening and runs into its jambs: a hard clash, and the message says the window is too small for it." }] },
         { runs: [{ text: "Run it: checks.clashes(ctx, { types: [\"placement\", \"hard\", \"soft\"] }), or the window-trim-on-wall-face script." }] },
       ],
