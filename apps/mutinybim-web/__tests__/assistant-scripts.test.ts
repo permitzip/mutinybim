@@ -760,6 +760,15 @@ test("#1402: the owner must opt into unattended development work and can revoke 
     expect(started).toMatchObject({ status: "saved", branch_result: "started" });
     const onBranch = `${modelId}~${(started.branch as { id: string }).id}`;
 
+    // The accepted branch creation has an approval record even when answered in the assistant's box.
+    const editorApprovals = async () => {
+      const page = await fetch(`${base}/approvals`, { headers: { cookie: editor } });
+      expect(page.status).toBe(200);
+      return (await page.text()).match(/\/approvals\/[0-9a-f-]{36}(?=")/g) ?? [];
+    };
+    const created = await editorApprovals();
+    expect(created).toHaveLength(1);
+
     // Creating a branch doesn't move the connection, so name the branch.
     const before = await call(editorClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: onBranch, script: { reads, source: wallScript("protected") } });
     expect(before).toMatchObject({ status: "previewed" });
@@ -773,7 +782,7 @@ test("#1402: the owner must opt into unattended development work and can revoke 
     expect(wall).toMatchObject({ status: "previewed", lands_without_approval: true });
     const landed = await call(editorClient, "bim_apply_output", (wall.apply_with as { args: Body }).args);
     expect(landed).toMatchObject({ status: "saved", approved_by: "branch_rule" });
-    expect(await (await fetch(`${base}/approvals`, { headers: { cookie: editor } })).text()).not.toMatch(/\/approvals\/[0-9a-f-]{36}"/);
+    expect(await editorApprovals()).toEqual(created);
     expect((await app!.models.headFor(modelId, onBranch))?.elements["rule-wall"]).toBeDefined();
 
     // An editor can't change the rule; the model's owner can.
@@ -790,7 +799,10 @@ test("#1402: the owner must opt into unattended development work and can revoke 
     expect(next).not.toHaveProperty("lands_without_approval");
     const waiting = await call(editorClient, "bim_apply_output", (next.apply_with as { args: Body }).args);
     expect(waiting).toMatchObject({ status: "not_approved" });
-    expect(String(waiting.message)).toMatch(/\/approvals\//);
+    const waitingLink = String(waiting.message).match(/\/approvals\/[0-9a-f-]{36}/)?.[0];
+    expect(waitingLink).toBeDefined();
+    expect(created).not.toContain(waitingLink);
+    expect(await editorApprovals()).toContain(waitingLink);
   } finally {
     await ownerClient.close();
     await editorClient.close();
