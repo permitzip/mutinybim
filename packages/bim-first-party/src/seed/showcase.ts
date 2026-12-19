@@ -199,6 +199,7 @@ import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-i
 import { showcasePathOfTravel } from "./showcase-path-of-travel";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
+import { showcasePresentationRenderSheet } from "./showcase-presentation-render";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
@@ -8382,6 +8383,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
+  // G-029: a path-traced still a script asked the server for (rendering.renderStill), placed as a sheet picture.
+  m = runCmds(m, showcasePresentationRenderSheet());
   return m;
 }
 

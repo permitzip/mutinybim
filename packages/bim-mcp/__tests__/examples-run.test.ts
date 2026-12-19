@@ -22,6 +22,7 @@ import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated"
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
 import { withSuiteRunner } from "../testing/local-runner";
+import { decodePng, readZip } from "../testing/render-files";
 
 const freshShowcase = withShowcaseFixture();
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -1508,5 +1509,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(spec?.calc?.options).toMatchObject({ strand_count: 12, live_plf: 480, topping_in: 3 });
     // The hand-worked 12DT34 (c5x-prestressed-member.test.ts): φMn 1,152.9 vs Mu 932.5 kip-ft at 25.5 ft, Class U.
     expect(report?.[0]?.value).toMatchObject({ phiMnKipFt: 1152.9, muKipFt: 932.5, serviceClass: "U", checksFailed: 0 });
+  }, 120_000);
+  it("presentation-render saves its view, then the apply returns a path-traced PNG still and a ZIP of 13 frames", async () => {
+    const { model: m, exported, report } = await run("presentation-render");
+    expect(ofKind(m, "view").map((v) => field<string>(v, "name"))).toContain("Pavilion entry");
+    const [still, frames] = exported ?? [];
+    expect([still?.target, still?.mime, still?.fileName, frames?.target, frames?.mime]).toEqual(["still", "image/png", "pavilion-entry.png", "flythrough", "application/zip"]);
+    const png = decodePng(await readFile(still!.filePath!));
+    expect([png.width, png.height, png.text.Software]).toEqual([640, 360, "MutinyBIM CPU path tracer"]);
+    expect(still?.metadata).toMatchObject({ render: { quality_tier: "cpu_path_traced", samples: 16, frames: 1 } });
+    const zip = readZip(await readFile(frames!.filePath!));
+    expect([...zip.keys()].filter((n) => n.endsWith(".png"))).toHaveLength(13);
+    expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
+    expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
 });

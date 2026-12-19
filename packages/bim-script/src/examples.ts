@@ -842,6 +842,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
   },
   {
+    name: "presentation-render",
+    title: "Rendered still and flythrough files",
+    builds: "A synthetic pavilion on a site pad with a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view in late-afternoon sun and a 2-second approach as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
+    topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "G-029"],
+  },
+  {
     name: "export-3d-object",
     title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
