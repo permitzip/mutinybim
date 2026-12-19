@@ -8025,7 +8025,7 @@ export default defineScript({
     building.beam(ctx, { level, from: at(-1, 7), to: at(15, 7), section: "W16X26", mark: "B2" });
 
     // The panel on the north wall: its working space is in front of it, inside the room.
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(4, 9.5), onWall: "nearest", height: units.in(48), mark: "LP-2" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(4, 9.5), onWall: "nearest", height: units.in(48), mark: "LP-2" });
 
     // Power plan: tag the panel. The tag keeps off the working space's name, on a leader.
     const power = documents.planView(ctx, { level, name: "Level 2 - Power", scale: 96, discipline: "electrical", crop });
@@ -8221,7 +8221,7 @@ export default defineScript({
 
     // The unit's panel, on the bedroom wall: its door faces the room and its working space is in front of it.
     // `height` is the bottom of the enclosure: 48 in. puts the top of this 30 in. load center at 6'-6".
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 13.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 13.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles by code spacing: the add-on proposes them, with the clause for each; the script keeps them all.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: NEC } });
@@ -8346,7 +8346,7 @@ export default defineScript({
     building.walls(ctx, { level, points: [at(24, 0), at(24, 20)], thickness: units.in(4), height: ft(10) });
     const lab = building.room(ctx, { level, number: "101", name: "Lab", outline: box(0, 24) });
     const office = building.room(ctx, { level, number: "102", name: "Office", outline: box(24, 40) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 19.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 19.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles along the walls, each room on its own circuit.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [lab, office], options: { mode: "dwelling", edition: NEC } });
@@ -8431,7 +8431,7 @@ export default defineScript({
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // A dwelling unit's 120/208 V single-phase, 3-wire panel (fed from a 208Y/120 V building service).
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 0), mark: "LP-1A" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 0), mark: "LP-1A" });
 
     // The air handler's part type: one 2-pole power connector rated at both voltages.
     const ah = parts.part("Air handler", { type: "2 ton, 208/230 V", category: "mechanical_equipment" });
@@ -8488,7 +8488,7 @@ export default defineScript({
       mark: "P2",
       values: { panel_name: "P2" },
     });
-    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@2" });
+    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@3" });
     ctx.label("P2 is a panelboard");
   },
 });
@@ -13507,7 +13507,7 @@ export default defineScript({
 
 ## Opening effective sill
 
-In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.
+In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.
 
 Run it: `npm run example -- opening-effective-sill`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-effective-sill.ts`](../../packages/bim-script/examples/opening-effective-sill.ts).
 
@@ -13522,7 +13522,7 @@ export default defineScript({
   run(ctx) {
     // A-1076 and A-1098 already contain these walls in Showcase. Read them in place so a preview never doubles the quantities.
     if (ctx.model.find("showcase-sill-wall") || ctx.model.find("showcase-door-hole-wall")) {
-      for (const id of ["showcase-sill-default", "showcase-sill-inherited", "showcase-door-hole-own", "showcase-door-hole-frame", "showcase-door-hole-side"]) {
+      for (const id of ["showcase-sill-default", "showcase-sill-inherited", "showcase-sill-own", "showcase-door-hole-own", "showcase-door-hole-frame", "showcase-door-hole-side"]) {
         const opening = ctx.model.find(id);
         if (opening?.kind === "opening") ctx.report(opening.mark || id, building.openingHole(ctx, id));
       }
@@ -13537,8 +13537,13 @@ export default defineScript({
       forKinds: ["opening"], values: { "opening.sill_mm": 1100 },
     });
     const spec = { wall, width: units.mm(900) };
-    building.window(ctx, { ...spec, id: "demo-sill-default", along: units.mm(1500), height: units.mm(1700) });
-    building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
+    const fallback = building.window(ctx, { ...spec, id: "demo-sill-default", along: units.mm(1500), height: units.mm(1700) });
+    const inherited = building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
+    // Its own sill over the type's: stored as opening.sill_mm, the one sill the hole, 3D, energy and daylight read.
+    // A sill under any other key (values: { "architecture.sill_height": ... }) is refused.
+    const ownSill = building.window(ctx, { ...spec, id: "demo-sill-own", typeId, along: units.mm(4500), height: units.mm(1000) });
+    building.setOpeningSill(ctx, ownSill, units.mm(1500));
+    for (const id of [fallback, inherited, ownSill]) ctx.report(`Sill of ${id} (mm)`, building.openingSill(ctx, id));
     // To see the refusal, change the inherited window height from 1500 to 1650 mm.
     // The script stops without offering any edits: 1100 + 1650 > 2700 mm.
 
@@ -13559,7 +13564,7 @@ export default defineScript({
     for (const id of [own, framed, side]) ctx.report(`Hole of ${id}`, building.openingHole(ctx, id));
     // A hole that runs past the wall's end, below its base or into a neighbour's hole is refused, like a sill that
     // puts the head above the wall.
-    ctx.note({ publicNote: "Show how a default or inherited window sill changes wall fit, and doors cutting holes larger than themselves." });
+    ctx.note({ publicNote: "Show how a default, inherited or own window sill changes wall fit, and doors cutting holes larger than themselves." });
     ctx.label("Fit windows using their default or inherited sill");
   },
 });
