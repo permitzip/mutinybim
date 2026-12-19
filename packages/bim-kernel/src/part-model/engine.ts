@@ -435,15 +435,27 @@ function translatedPrism(step: SolidStep, pose: Mat4Tuple): HollowPrism[] | null
   // Sketch planes use a fixed UV frame per axis. Distinct planes give the solid depth.
   if (a.frame.normal.some((v, i) => v !== b.frame.normal[i]) ||
       a.frame.origin.every((v, i) => v === b.frame.origin[i])) return null;
-  const du = b.loop[0][0] - a.loop[0][0];
-  const dv = b.loop[0][1] - a.loop[0][1];
+  // PartBuilder rounds each sketch coordinate independently to 0.001 mm.
+  // A single translation then gives one or two adjacent displacements per
+  // axis. Bound their whole spread: comparing only to the first corner can
+  // admit a taper of two steps. Retain both actual loops for projection.
   const epsMm = 1e-7;
-  for (const [i, [u, v]] of a.loop.entries()) {
-    const other = b.loop[i]!;
-    if (Math.abs(other[0] - u - du) > epsMm || Math.abs(other[1] - v - dv) > epsMm) return null;
+  let rounded = false;
+  for (const axis of [0, 1] as const) {
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i < a.loop.length; i++) {
+      const delta = b.loop[i]![axis] - a.loop[i]![axis];
+      min = Math.min(min, delta);
+      max = Math.max(max, delta);
+    }
+    if (max - min > 0.001 + epsMm) return null;
+    if (max - min > epsMm) rounded = true;
   }
-  const ring = a.loop.map(([x, y]) => ({ x, y }));
-  if (areaRingsProblem(ring, []) || !isConvexRing(ring) || Math.abs(signedPolygonArea(ring.slice(0, 3))) <= 1e-9) return null;
+  for (const section of rounded ? [a, b] : [a]) {
+    if (rounded && !section.loop.every(point => point.every(v => Math.abs(v - Math.round(v * 1000) / 1000) <= epsMm))) return null;
+    const ring = section.loop.map(([x, y]) => ({ x, y }));
+    if (areaRingsProblem(ring, []) || !isConvexRing(ring) || Math.abs(signedPolygonArea(ring.slice(0, 3))) <= 1e-9) return null;
+  }
   const cap = (section: NonNullable<typeof a>) => section.loop.map(([u, v]) => {
     const point = inFrame(section.frame, u, v, 0);
     const placed = step.transform ? apply(step.transform, point) : point;

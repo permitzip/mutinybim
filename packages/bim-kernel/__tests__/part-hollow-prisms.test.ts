@@ -110,5 +110,6 @@ it("keeps both offset ends of a straight constant-section loft without a mesh pr
 
 it("defers tapered and coplanar lofts to general geometry", () => {
   expect(partClashPrisms(offsetLoft(8))).toBeNull();
+  expect(partClashPrisms(offsetLoft(10.0004))).toBeNull(); // Sub-grid radius change, not rounded sketch coordinates.
   expect(partClashPrisms(offsetLoft(10, 0))).toBeNull();
 });
