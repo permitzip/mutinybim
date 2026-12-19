@@ -1054,3 +1054,23 @@ context, a changed revision/copy, disconnection or a lost review watch closes
 the comparison. Before/After and Open in model do not apply a proposal or grant
 access to a private branch. Unsupported element kinds are withheld. This path
 does not enable the development proposal queue or its apply/rebase endpoints.
+
+### Export a saved sheet from the core script tools
+
+On Main, use `bim_script_reference({ example: "export-sheet-pdf" })`. The example
+prints Showcase M-101. For another sheet, set its number explicitly in the script.
+
+```ts
+documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } });
+```
+
+This writes one review PDF per request in **Files → Sheet PDFs**. Download it
+while signed in to the model. No revision or issue mark is added. For a script
+that edits the model, the export follows the approved save.
+
+Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
+the web plan renderer. A missing or ambiguous storey must be resolved before
+printing. Check the returned linked plan count and print notes. Section and 3D
+viewports print native geometry only. Keep the original sheet and linked
+sources for coordination. The legacy single-sheet pack tool stores a local
+file and does not use this route.

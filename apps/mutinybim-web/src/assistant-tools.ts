@@ -760,14 +760,24 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 const found = await accessTo(modelId);
                 if (!found) throw new Error(NOT_YOURS);
                 if (context?.approvedWrite && found.access === "view") throw new Error(viewOnlyWords(found.model.name));
+                return found.model.name;
               };
-              await authorizeDownload();
+              const modelName = await authorizeDownload();
               if (parseBranchModelId(modelId) && !await options.keepCopyExportBasis?.(modelId, model.revision)) {
                 throw new Error("The copy's exact saved revision is no longer available. Preview the export again.");
               }
+              const read = options.ifcPlans;
+              const allowed = async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId);
               return exportScriptRequests(model, requests, {
+                ...(requests.some(r => r.target === "pdf") ? { project: { id: modelId, name: modelName } } : {}),
+                async loadBackgrounds(views) {
+                  if (!read) return {};
+                  if (cli || parseBranchModelId(modelId)) throw new Error("Print linked sheets from Main with a web assistant.");
+                  return scriptPlans(model, views, read, allowed);
+                },
                 async persist(artifact) {
                   await authorizeDownload();
+                  if (artifact.request.target === "pdf" && !await allowed()) throw new Error(NOT_YOURS);
                   const saved = await options.saveExport!({
                     personId: person.id,
                     modelId,
