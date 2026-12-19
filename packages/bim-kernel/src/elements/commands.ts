@@ -7,6 +7,7 @@ import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
 import { recognizes } from "../registry/recognition";
 import { kindRowOf } from "../kinds/rows";
+import { incompatibleSection, memberCatalogues } from "./member-catalogue";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, storedComponentHeightMm } from "./component-box";
 import { withPackParameters } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
@@ -373,7 +374,7 @@ function current(el: CoreElement | ClassifiedElement): CoreElement | ClassifiedE
   return next.schemaVersion === at ? next : { ...next, schemaVersion: at };
 }
 
-type CoreField = "classId" | "typeId" | "values" | "placement" | "locked" | "classSource" | "provenance";
+type CoreField = "classId" | "typeId" | "values" | "placement" | "locked" | "classSource" | "provenance" | "sectionOutline";
 
 function without<T extends CoreElement | ClassifiedElement>(el: T, key: CoreField): T {
   const out: Record<string, unknown> = { ...el };
@@ -557,6 +558,17 @@ function checkOpeningHole(opening: Opening, working: Readonly<Record<string, Bim
   }
 }
 
+/** A beam or column without its own section outline; anything else as it is. */
+function withoutSectionOutline<T extends CoreElement>(el: T): T {
+  return (el.kind === "beam" || el.kind === "column") && el.sectionOutline !== undefined ? without(el, "sectionOutline") : el;
+}
+
+/** Catalogue choices affect plain as well as classified members, even on a type. */
+function outlinedSectionFields(el: BimElement): readonly string[] {
+  if ((el.kind !== "beam" && el.kind !== "column") || el.sectionOutline === undefined) return [];
+  return memberCatalogues().filter((c) => c.kind === el.kind).map((c) => c.field);
+}
+
 /** Apply a new ElementType (its name and stated drawn size, when changing type) to any typed core element. */
 function applyElementType(
   base: CoreElement,
@@ -582,7 +594,8 @@ function applyElementType(
       return { next: { ...typed, thickness: t }, resized: t !== typed.thickness };
     }
     case "beam": {
-      const named = label === null ? typed : { ...typed, sectionName: label };
+      // A new type is a new section: the member's own outline goes with the old one (undo brings it back).
+      const named = sameType ? typed : { ...withoutSectionOutline(typed), ...(label === null ? {} : { sectionName: label }) };
       if (sameType || (size?.widthMm === undefined && size?.depthMm === undefined)) return { next: named, resized: false };
       const widthMm = size.widthMm !== undefined ? roundDim(size.widthMm) : named.widthMm;
       const depthMm = size.depthMm !== undefined ? roundDim(size.depthMm) : named.depthMm;
@@ -608,13 +621,15 @@ function applyElementType(
       return { next, resized: x !== named.size.x || y !== named.size.y || next.height !== named.height };
     }
     case "column": {
-      if (sameType || (size?.widthMm === undefined && size?.depthMm === undefined && size?.heightMm === undefined)) return { next: typed, resized: false };
+      if (sameType) return { next: typed, resized: false };
+      const own = withoutSectionOutline(typed);
+      if (size?.widthMm === undefined && size?.depthMm === undefined && size?.heightMm === undefined) return { next: own, resized: false };
       const x = size.widthMm !== undefined ? roundDim(size.widthMm) : typed.size.x;
       const y = size.depthMm !== undefined ? roundDim(size.depthMm) : size.widthMm !== undefined ? roundDim(size.widthMm) : typed.size.y;
       const tiedTop = typed.placement?.kind === "point" && typed.placement.topLevelId !== undefined;
       const height = !tiedTop && size.heightMm !== undefined ? roundDim(size.heightMm) : typed.height;
       const resized = x !== typed.size.x || y !== typed.size.y || height !== typed.height;
-      return { next: { ...typed, size: { x, y }, ...(height !== undefined ? { height } : {}) }, resized };
+      return { next: { ...own, size: { x, y }, ...(height !== undefined ? { height } : {}) }, resized };
     }
     case "opening": {
       if (sameType) return { next: typed, resized: false };
@@ -958,6 +973,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         const openingSillEdits = new Map<ElementId, Opening>();
         const openingCutEdits = new Map<ElementId, Opening>();
         const changedSillTypes = new Set<ElementId>();
+        const clearedSections = new Set<ElementId>();
+        const typeValueEdits = new Map<ElementId, Readonly<Record<string, ParamValue | null>>>();
         const changedShapeTypes = new Set<ElementId>();
         for (const el of targets) {
           if (el.kind === "part") {
@@ -1004,8 +1021,13 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             if (v === null) delete values[k];
             else values[k] = v;
           }
-          const next = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          const valued = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          // Choosing a section from the catalogue replaces the member's own outline (undo brings it back).
+          const fields = outlinedSectionFields(valued);
+          const next = fields.some((key) => typeof effValues[key] === "string") ? without(valued, "sectionOutline") : valued;
+          if (fields.some((key) => effValues[key] === null)) clearedSections.add(el.id);
           write(el, next);
+          if (next.kind === "element_type") typeValueEdits.set(next.id, effValues);
           if (next.kind === "opening" && Object.values(OPENING_CUT_KEYS).some((k) => effValues[k] !== undefined)) {
             const cutWhy = openingCutValuesProblem(next.openingType.replace(/_/g, " "), effValues);
             if (cutWhy) refuse("invalid_value", cutWhy, [next.id]);
@@ -1026,6 +1048,31 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           } else if (next.kind === "element_type" && sill !== undefined && next.values?.[OPENING_SILL_KEY] !== base.values?.[OPENING_SILL_KEY]) {
             changedSillTypes.add(next.id);
           }
+        }
+        // Choosing a section on a type chooses it for the members that take it from the type: it replaces their own
+        // outlines too, as the same edit on a member does (undo brings them back).
+        if (typeValueEdits.size > 0) {
+          for (const member of [...elementsOfKind(working, "beam"), ...elementsOfKind(working, "column")]) {
+            const edit = member.typeId === undefined ? undefined : typeValueEdits.get(member.typeId);
+            // A member that names its own section keeps it: the type's choice isn't its.
+            if (!edit) continue;
+            const inherited = outlinedSectionFields(member).filter((field) => member.values?.[field] === undefined);
+            if (inherited.some((key) => edit[key] === null)) clearedSections.add(member.id);
+            if (!inherited.some((key) => typeof edit[key] === "string")) continue;
+            reader.find(member.id);
+            writable(member);
+            write(member, withoutSectionOutline(current(member)));
+          }
+        }
+        // Removing an override may expose an incompatible inherited weight. Check
+        // after the whole batch so clearing the type in the same edit works.
+        for (const id of clearedSections) {
+          const member = working[id];
+          if ((member?.kind !== "beam" && member?.kind !== "column") || !member.sectionOutline) continue;
+          reader.find(id);
+          if (member.typeId) reader.find(member.typeId);
+          const wrong = incompatibleSection(member, working);
+          if (wrong) refuse("invalid_value", `Clearing the section would give this outline the incompatible section ${wrong.name}. Choose that section explicitly to replace the outline.`, [id]);
         }
         // A clear may inherit from a type also edited by this command. Check
         // wall fit against the complete draft before returning any writes.
