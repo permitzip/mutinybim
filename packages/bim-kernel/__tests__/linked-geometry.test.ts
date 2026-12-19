@@ -224,11 +224,28 @@ describe("linked architectural geometry extraction & wall-face snapping", () => 
     expect(l1Spaces[0]!.name).toBe("Office 101");
     expect(l1Spaces[0]!.areaM2).toBeCloseTo(24, 3);
     expect(l1Spaces[0]!.polygon).toHaveLength(4);
+    expect(l1Spaces[0]!.footprintSource).toBe("bounding_box");
 
     const l2Spaces = extractLinkedSpaces([ARCH_SOURCE], { elevationMm: 3600 });
     expect(l2Spaces).toHaveLength(1);
     expect(l2Spaces[0]!.name).toBe("Conference 201");
     expect(l2Spaces[0]!.areaM2).toBeCloseTo(12, 3);
+    expect(l2Spaces[0]!.footprintSource).toBe("hull");
+  });
+
+  it("reports which footprint produced the area when a linked space has too few hull points", () => {
+    const room = {
+      globalId: "room", name: "Room", ifcClass: "IfcSpace", kind: "space",
+      box: [0, 0, 0, 4000, 3000, 3000] as const,
+    };
+    const spaces = extractLinkedSpaces([{ ...ARCH_SOURCE, elements: [
+      { ...room, hull: [0, 0, 4000, 0, 0, 3000] },
+      { ...room, globalId: "short", hull: [0, 0, 4000, 0] },
+    ] }]);
+    expect(spaces).toMatchObject([
+      { footprintSource: "hull", areaM2: 6 },
+      { footprintSource: "bounding_box", areaM2: 12 },
+    ]);
   });
 
   it("snaps points flush to linked wall finish faces with +Y outward rotation matching native wallFaceFrame", () => {

@@ -724,9 +724,9 @@ export default defineScript({
   },
   {
     name: "ctx.model.linkedSpaces",
-    summary: "Lists rooms/spaces (bounding box, plan polygon, elevation span, and area in m²) extracted from linked IFC/architectural models attached to the run. Filter by `levelId`, `elevationMm`, `toleranceMm`, or `modelId`.",
+    summary: "Lists linked rooms with bounds and elevations. `footprintSource` says whether `polygon` and `areaM2` use a hull (`hull`) or the bounding box (`bounding_box`). Both can overstate room area. Verify the boundary before using it for loads. Filter by `levelId`, `elevationMm`, `toleranceMm`, or `modelId`.",
     signature: "model.linkedSpaces(filter?: LinkedSpacesFilter): readonly LinkedSpace[]",
-    example: layout(`    const spaces = ctx.model.linkedSpaces({ levelId: "L1" });\n    ctx.report("Linked spaces on L1", spaces.map((s) => ({ name: s.name, areaM2: s.areaM2 })));`, '{ levels: true, linked: true }'),
+    example: layout(`    const spaces = ctx.model.linkedSpaces({ levelId: "L1" });\n    ctx.report("Linked spaces on L1", spaces.map((s) => ({ name: s.name, areaM2: s.areaM2, source: s.footprintSource })));`, '{ levels: true, linked: true }'),
     topics: ["linked", "linked spaces", "linked rooms", "ifc", "space", "room", "area", "polygon", "linkedSpaces"],
   },
   {

@@ -47,6 +47,8 @@ export interface LinkedOpening {
 }
 
 export interface LinkedSpace {
+  /** Source of polygon and areaM2. Both can enclose space outside the room. */
+  readonly footprintSource: "hull" | "bounding_box";
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
@@ -385,7 +387,8 @@ export function extractLinkedSpaces(
       const [, , z0, , , z1] = el.box;
       if (!matchesElevation(z0, z1, opts.elevationMm, opts.toleranceMm, false)) continue;
       const rawPts = hullPointsOf(el);
-      const poly = rawPts.length >= 3 ? [...rawPts] : boxFootprint(el.box);
+      const footprintSource = rawPts.length >= 3 ? "hull" : "bounding_box";
+      const poly = footprintSource === "hull" ? [...rawPts] : boxFootprint(el.box);
       const areaMm2 = signedPolygonArea(poly);
       if (areaMm2 < 0) poly.reverse();
       const roundedPoly = poly.map((p) => roundVec(p));
@@ -395,6 +398,7 @@ export function extractLinkedSpaces(
         globalId: el.globalId,
         name: el.name || el.ifcClass,
         box: el.box,
+        footprintSource,
         polygon: roundedPoly,
         baseMm: round(z0),
         topMm: round(z1),

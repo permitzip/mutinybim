@@ -117,6 +117,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
           doorIds: doors.map((d) => d.globalId),
           openingCount: allOpenings.length,
           spaceAreaM2: spaces[0]?.areaM2 ?? 0,
+          footprintSource: spaces[0]?.footprintSource,
           coveringCount: coverings.length,
           snap: snap
             ? {
@@ -150,6 +151,7 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     expect(report.doorIds).toEqual(["d-1"]);
     expect(report.openingCount).toBe(2);
     expect(report.spaceAreaM2).toBeCloseTo(16, 3);
+    expect(report.footprintSource).toBe("bounding_box");
     expect(report.coveringCount).toBe(1);
     expect(report.linkedCeilingMm).toBe(2743);
 
