@@ -3,6 +3,7 @@ import {
   beamDimensions,
   classSolidsOf,
   columnVerticalSpan,
+  kindRowOf,
   slabTop,
   wallBaseAtMm,
   flexPoints,
@@ -651,6 +652,16 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       if (pieces.length === 0) return null;
       return { role: "architecture", ...w.layer, box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
     }
+    case "component": {
+      // A class may supply structural material below its datum. Never use the
+      // generic display box when the class withholds a body from checks.
+      const { floorMm, layer } = placedFloor(elements, el, levelElevationByName);
+      const parts = classSolidsOf(el, { elements, floorMm }, activeClassRegistry(), "check");
+      if (!parts?.length) return null;
+      const pieces = classSolidConvexes(parts.filter(p => p.shape.category === "structure"));
+      if (!pieces.length) return null;
+      return { role: "structure", ...(layer === null ? {} : { layer }), box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces };
+    }
     case "column": {
       const named = levelElevationByName(el.partition?.level ?? "");
       const floor = named ?? 0;
@@ -748,8 +759,32 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       };
     }
     default:
-      return null;
+      return addOnKindShape(elements, el, levelElevationByName);
   }
+}
+
+/**
+ * An add-on kind's body (`kind row solid`) when it is a mesh that carries its convex pieces (a swept cornice: each
+ * convex part of its section along each leg). Those pieces are what the clash check tests, never the mesh's hull,
+ * which would fill the ring a cornice runs round. A kind whose body gives no pieces stays out of the check, as before.
+ */
+function addOnKindShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
+  const face = kindRowOf(el.kind)?.solid;
+  if (!face) return null;
+  const at = placedFloor(elements, el as Parameters<typeof placedFloor>[1], levelElevationByName);
+  let shape: ReturnType<typeof face>;
+  try {
+    shape = face(el, { elements, floorMm: at.floorMm, whole: true });
+  } catch {
+    return null;
+  }
+  if (shape?.form !== "mesh" || !shape.convex?.length) return null;
+  const pieces: Convex[] = [];
+  for (const piece of shape.convex) {
+    if (piece.r0.length >= 3 && piece.r0.length === piece.r1.length) pieces.push(loftConvex(piece.r0.map((q) => p3(q.x, q.y, q.z)), piece.r1.map((q) => p3(q.x, q.y, q.z))));
+  }
+  if (pieces.length === 0) return null;
+  return { role: shape.role, ...(at.layer !== null ? { layer: at.layer } : {}), box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
 }
 
 /** What people call an element, short. */

@@ -1066,7 +1066,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
     const chosen: ScriptBranchAction = pendingBranch;
     const defaultBranchLabel =
-      chosen.action === "merge_into"
+      chosen.action === "pull_comment" ? "Post a model pull request comment"
+        : chosen.action === "merge_into"
         ? `Merge ${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "rebase"
           ? `Rebase current branch onto ${chosen.onto === "main" ? "Main" : "its parent"}${chosen.summary ? `: ${chosen.summary}` : ""}`
@@ -1084,7 +1085,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.summary
               ? `Propose merge: ${chosen.summary}`
-              : "Propose merge to Main";
+              : "Propose merge for review";
     return {
       kind: "branch_action",
       label: (label || defaultBranchLabel).slice(0, 160),

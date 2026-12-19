@@ -10,7 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
 - [`branches.create`](#branchescreate): Requests creating a new hosted branch.
 - [`branches.checkout`](#branchescheckout): Requests switching this connection onto an existing open branch (by branch id or exact name), or `"main"` to return to Main.
-- [`branches.proposeMerge`](#branchesproposemerge): Requests proposing a merge of the current hosted branch into Main (a person approves the merge).
+- [`branches.proposeMerge`](#branchesproposemerge): Request a merge proposal for the current hosted branch.
 - [`branches.rebaseFromMain`](#branchesrebasefrommain): Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge.
 - [`branches.mergeInto`](#branchesmergeinto): Requests merging one hosted branch into another: `source` (default: the current branch) into `target` (id or exact name), with a field-level three-way merge from where they last agreed (the fork point, or the last merge between them).
 - [`branches.setApprovals`](#branchessetapprovals): A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step.
@@ -51,7 +51,7 @@ export default defineScript({
 
 ## branches.list
 
-Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. These checks never block merging. An approved proposal can still be open. Check Merges in the editor for decisions.
+Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions.
 
 ```ts
 list(ctx: ScriptContext): readonly SliceBranchInfo[]
@@ -140,7 +140,7 @@ export default defineScript({
 
 ## branches.proposeMerge
 
-Requests proposing a merge of the current hosted branch into Main (a person approves the merge). When it is proposed the host runs the automated checks over what the branch changed, like CI on a pull request: clashes around the changed elements, validation issues naming them, and Print Proof on the sheets it changed. The result carries them as `checks` (counts by severity and the top findings); read them later on the branch's `proposal` in `branches.list` or `branches.current`. Checks inform the reviewer and never block the merge. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.
+Request a merge proposal for the current hosted branch. Check its parent before proposing. A nested branch targets its parent branch. A top-level branch targets Main. If the host requires an editor to submit, open the source branch and choose Propose merge. A proposal does not approve or apply changes. Where available, read `proposal.checks` in `branches.list` or `branches.current` for clashes, validation and Print Proof on changed sheets. The target branch can require complete checks with no errors on the latest revision. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.
 
 ```ts
 proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void
@@ -159,8 +159,8 @@ export default defineScript({
   reads: {},
   parameters: {},
   run(ctx) {
-    branches.proposeMerge(ctx, { summary: "Ready for review and merge into Main" });
-    ctx.label("Propose merge to Main");
+    branches.proposeMerge(ctx, { summary: "Ready for review" });
+    ctx.label("Propose merge for review");
   },
 });
 ```

@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
-import { asElementId, projectModelForAudience, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, projectModelForAudience, sheetViewports, buildSheetSceneFor, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import {
+  describeExport,
   exportTo,
+  type ExportTargetInput,
   type ExportedArtifact,
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
 import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions } from "../render/job";
+import { reportLongCallProgress } from "./apply-ledger";
 
 export interface ExportArtifactToPersist {
   readonly request: ScriptExportRequest;
@@ -29,6 +32,8 @@ export interface PersistedExportLocation {
 export interface ExportScriptRequestsOptions {
   /** Called for each exported file so the host can save it and return a download URL or file path. */
   readonly persist?: (artifact: ExportArtifactToPersist) => Promise<PersistedExportLocation | void>;
+  /** Authorized plan cuts for the visible sheet viewports. Failure stops the entire batch before storage. */
+  readonly loadBackgrounds?: (views: readonly ViewElement[]) => Promise<ViewBackgrounds>;
   /** Project metadata passed to `EXPORT_TARGET_POINT` writers. */
   readonly project?: { readonly id: string; readonly name: string; readonly number?: string };
   /** ISO 8601 timestamp passed to deterministic export writers (defaults to current time). */
@@ -43,6 +48,7 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   "model/stl": ".stl",
   "application/x-step": ".ifc",
   "model/ifc": ".ifc",
+  "application/pdf": ".pdf",
   "image/vnd.dwg": ".dwg",
   "image/vnd.dxf": ".dxf",
   "image/png": ".png",
@@ -60,6 +66,7 @@ function sanitizeFileName(raw: string, fallbackStem: string, mime: string): stri
     .replace(/^[.-]+/, "")
     .slice(0, 100);
   const base = cleaned || fallbackStem;
+  if (ext === ".pdf") return base.replace(/\.pdf$/i, "").slice(0, 96) + ext;
   if (ext && !base.toLowerCase().endsWith(ext)) return `${base}${ext}`;
   return base;
 }
@@ -124,6 +131,30 @@ async function ensureTargetLoaded(target: string): Promise<void> {
   }
 }
 
+/** The printer loads fonts and linked backgrounds asynchronously. Keep this I/O outside the kernel writers. */
+async function printSheet(input: ExportTargetInput, opts: ExportScriptRequestsOptions): Promise<ExportedArtifact> {
+  const { model, scope } = input;
+  if (scope.kind !== "sheet") throw new Error("PDF requires a sheet scope. Nothing was written.");
+  const sheet = model.elements[scope.sheetId];
+  if (!sheet || sheet.kind !== "sheet" || sheet.deleted) throw new Error("Choose an existing sheet. Nothing was written.");
+  const views = sheetViewports(model, sheet).map(({ view }) => view);
+  const backgrounds = await opts.loadBackgrounds?.(views);
+  const scene = buildSheetSceneFor(model, sheet.id, {
+    projectName: input.project.name, projectNumber: input.project.number, backgrounds,
+  });
+  const { renderSheetPdf, modelPrintOptions, sheetPrintNotes } = await import("@permitzip/bim-sheets");
+  const snapshotSha256 = createHash("sha256").update(JSON.stringify(scene)).digest("hex");
+  const pdf = await renderSheetPdf(scene, {
+    title: sheet.number + " " + sheet.title, modelRevision: model.revision, snapshotSha256, renderer: "mutinybim-mcp",
+  }, undefined, null, modelPrintOptions(model));
+  return describeExport({ id: "pdf", label: "Sheet PDF", mediaType: "application/pdf" }, input, {
+    bytes: pdf.bytes, fileName: input.fileName ?? sheet.number + ".pdf",
+    summary: "Review print of sheet " + sheet.number + " at revision " + model.revision + ".",
+    warnings: sheetPrintNotes(model, sheet.id, sheet.number, pdf),
+    counts: { sheets: 1, viewports: views.length, linkedPlans: Object.values(backgrounds ?? {}).filter(r => r.length > 0).length },
+  });
+}
+
 /**
  * Default host-side exporter for `bim_run_script` (`ctx.export` / `documents.exportModel`).
  * Runs each queued export through `EXPORT_TARGET_POINT` (`glb`, `obj`, `stl`, `ifc`,
@@ -147,15 +178,24 @@ export async function exportScriptRequests(
   // Exported files leave the model's audience: export the outside-reader projection (no private notes).
   const shared = projectModelForAudience(model);
   const built: { readonly req: ScriptExportRequest; readonly artifact: ExportedArtifact; readonly render?: PresentationRenderArtifact }[] = [];
+  const renders = requests.filter((r) => r.render).length;
+  let rendered = 0;
   for (const req of requests) {
     if (req.render) {
       // A presentation render: path traced in a render job from this saved revision, not written by an export target.
-      const render = await renderPresentation(shared, req, opts.render);
+      // Its progress reaches a long tool call (pending answers, MCP progress notifications) and the host's own hook.
+      const nth = rendered++;
+      const what = `${req.render.kind} ${JSON.stringify(req.label)}${renders > 1 ? ` (${nth + 1} of ${renders})` : ""}`;
+      const onProgress = (fraction: number) => {
+        reportLongCallProgress({ done: (nth + fraction) / renders, message: `Rendering ${what} on the server: ${Math.floor(fraction * 100)}% traced.` });
+        opts.render?.onProgress?.(fraction);
+      };
+      const render = await renderPresentation(shared, req, { ...opts.render, onProgress });
       built.push({ req, artifact: renderArtifact(shared, req, render, timeStamp), render });
       continue;
     }
     await ensureTargetLoaded(req.target);
-    const artifact = exportTo(req.target, {
+    const input: ExportTargetInput = {
       model: shared,
       project,
       timeStamp,
@@ -169,7 +209,8 @@ export async function exportScriptRequests(
         ...(req.version !== undefined ? { version: req.version } : {}),
         ...(req.mode !== undefined ? { mode: req.mode } : {}),
       },
-    });
+    };
+    const artifact = req.target === "pdf" ? await printSheet(input, opts) : exportTo(req.target, input);
     built.push({ req, artifact });
   }
   for (const { req, artifact, render } of built) {

@@ -199,6 +199,12 @@ export interface AnalyticalSubSurface {
   /** Horizontal span along the host edge from edge start (mm). */
   readonly alongStartMm: number;
   readonly alongEndMm: number;
+  /**
+   * Set when this sub-surface is only the part of a wider opening that lies on
+   * its host surface (the opening crosses into the next room's or wall's face):
+   * the whole opening's width, mm. `widthMm` and `grossAreaM2` are the part's.
+   */
+  readonly openingWidthMm?: number;
   readonly withinHostBounds: boolean;
   readonly overlapsSiblingIds: readonly ElementId[];
   readonly uValue: ParsedThermalValue;
@@ -1200,6 +1206,8 @@ interface RawSubSurfaceCandidate {
   readonly vHi: number;
   readonly sillMm: number;
   readonly widthMm: number;
+  /** The whole opening's width when only part of it (vLo..vHi) lies on this edge. */
+  readonly openingWidthMm?: number;
   readonly heightMm: number;
   readonly zSill: number;
   readonly zHead: number;
@@ -1264,29 +1272,40 @@ function extractSubSurfacesForWallEdge(
   ): void => {
     if (seenIds.has(el.id)) return;
     const centre = (vLo + vHi) / 2;
+    // A wall can bound several rooms (a room split by a line, partitions meeting it): each
+    // face takes the part of the opening that lies on it, so no part is counted twice.
+    const overlapsSegment = Math.min(vHi, edgeHi) - Math.max(vLo, edgeLo) > SUB_SURFACE_TOL_MM;
     const onThisSegment =
-      (centre >= edgeLo - SUB_SURFACE_TOL_MM && centre <= edgeHi + SUB_SURFACE_TOL_MM) ||
+      overlapsSegment ||
       (centre < 0 && edgeLo <= SUB_SURFACE_TOL_MM) ||
       (centre > wallLen && edgeHi >= wallLen - SUB_SURFACE_TOL_MM);
     if (!onThisSegment) return;
     seenIds.add(el.id);
 
+    // The sill stays measured at the whole opening's centre, so every part shares one sill and head.
     const midBaseZ = wallBaseAt(centre);
     const zSill = midBaseZ + sillMm;
     const zHead = zSill + heightMm;
 
+    // Cut at an edge end inside the wall, where the next face takes over. Past the wall's own
+    // ends nothing does: that overhang stays, flagged by withinHostBounds.
+    const lo = vLo < edgeLo - SUB_SURFACE_TOL_MM && edgeLo > SUB_SURFACE_TOL_MM ? edgeLo : vLo;
+    const hi = vHi > edgeHi + SUB_SURFACE_TOL_MM && edgeHi < wallLen - SUB_SURFACE_TOL_MM ? edgeHi : vHi;
+    const cut = lo !== vLo || hi !== vHi;
+    const width = cut ? Math.max(0, hi - lo) : widthMm;
+
     const horizOk =
-      vLo >= edgeLo - SUB_SURFACE_TOL_MM &&
-      vHi <= edgeHi + SUB_SURFACE_TOL_MM &&
-      vLo >= -SUB_SURFACE_TOL_MM &&
-      vHi <= wallLen + SUB_SURFACE_TOL_MM;
+      lo >= edgeLo - SUB_SURFACE_TOL_MM &&
+      hi <= edgeHi + SUB_SURFACE_TOL_MM &&
+      lo >= -SUB_SURFACE_TOL_MM &&
+      hi <= wallLen + SUB_SURFACE_TOL_MM;
 
     const checkStations = [
-      vLo,
-      vHi,
-      ...profileStationsAlongWall.filter((s) => s > vLo + SUB_SURFACE_TOL_MM && s < vHi - SUB_SURFACE_TOL_MM),
+      lo,
+      hi,
+      ...profileStationsAlongWall.filter((s) => s > lo + SUB_SURFACE_TOL_MM && s < hi - SUB_SURFACE_TOL_MM),
     ];
-    let vertOk = widthMm > 0 && heightMm > 0 && sillMm >= -SUB_SURFACE_TOL_MM;
+    let vertOk = width > 0 && heightMm > 0 && sillMm >= -SUB_SURFACE_TOL_MM;
     for (const s of checkStations) {
       if (zSill < wallBaseAt(s) - SUB_SURFACE_TOL_MM || zHead > wallTopAt(s) + SUB_SURFACE_TOL_MM) {
         vertOk = false;
@@ -1301,13 +1320,14 @@ function extractSubSurfacesForWallEdge(
       elementId: el.id,
       openingType,
       role,
-      vLo,
-      vHi,
+      vLo: lo,
+      vHi: hi,
       sillMm,
-      widthMm,
+      widthMm: width,
       heightMm,
       zSill,
       zHead,
+      ...(cut ? { openingWidthMm: widthMm } : {}),
       withinHostBounds: horizOk && vertOk,
       uValue,
       shgc,
@@ -1397,6 +1417,7 @@ function extractSubSurfacesForWallEdge(
       sillMm: c.sillMm,
       alongStartMm: roundCoord(alongStartMm),
       alongEndMm: roundCoord(alongEndMm),
+      ...(c.openingWidthMm !== undefined ? { openingWidthMm: c.openingWidthMm } : {}),
       withinHostBounds: c.withinHostBounds,
       overlapsSiblingIds: overlaps,
       uValue: c.uValue,
@@ -2355,6 +2376,7 @@ function subdivideWallRun(
       p.openings.push({ ...sub, id: `${id}:sub:${sub.elementId}`, hostSurfaceId: id,
         verticesMm: cleanPoly3([[x0, y0, sill], [x1, y1, sill], [x1, y1, head], [x0, y0, head]]),
         widthMm: sub.widthMm * fraction, grossAreaM2: sub.grossAreaM2 * fraction,
+        ...(clip || sub.openingWidthMm !== undefined ? { openingWidthMm: sub.openingWidthMm ?? sub.widthMm } : {}),
         alongStartMm: roundCoord(lo - p.lo), alongEndMm: roundCoord(hi - p.lo),
         withinHostBounds: sub.withinHostBounds && covered && !crowded,
       });
