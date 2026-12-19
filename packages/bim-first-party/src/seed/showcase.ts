@@ -1286,7 +1286,8 @@ function buildShowcase(modelId: string): ModelState {
     wall("w-l2-para-s", "L2", W_MAIN, 0, W_ALL, 0, EXT_T, PARAPET_H, "type-wall-concrete"),
     wall("w-l2-para-e", "L2", W_ALL, 0, W_ALL, D_ALL, EXT_T, PARAPET_H, "type-wall-concrete"),
     wall("w-l2-para-n", "L2", W_MAIN, D_ALL, W_ALL, D_ALL, EXT_T, PARAPET_H, "type-wall-concrete"),
-    // L2 South Balcony 42" Architectural Glass Guardrail (first-class `architecture.railing` → `IfcRailing`, continuous U-polyline)
+    // L2 South Balcony 42" Architectural Glass Guardrail (first-class `architecture.railing` → `IfcRailing`, continuous U-polyline).
+    // Drawn the older way, a line and its path as text, which still loads: a path of a few points fits in the value.
     {
       type: "create_element",
       elementId: "rail-l2-balcony",

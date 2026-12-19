@@ -42,7 +42,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -255,6 +255,14 @@ const settleWhenEnded = new WeakMap<object, (result: unknown) => Promise<void>>(
 /** An apply that ended before its call's pending answer was handed back. */
 const endedFirst = new WeakMap<object, unknown>();
 
+async function settleApply(extra: unknown, result: unknown): Promise<void> {
+  if (typeof extra !== "object" || extra === null) return;
+  const settleIt = settleWhenEnded.get(extra);
+  settleWhenEnded.delete(extra);
+  if (settleIt) await settleIt(result);
+  else endedFirst.set(extra, result);
+}
+
 function isPendingAnswer(result: unknown): boolean {
   if (typeof result !== "object" || result === null) return false;
   const first = (result as { readonly content?: readonly { type: string; text?: string }[] }).content?.[0];
@@ -406,6 +414,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   const origin = auth.origin;
   const allowedHost = new URL(origin).host;
   const sessions = new Map<string, Session>();
+  // A reconnect creates a fresh MCP server and run id, even when the grant
+  // is unchanged. Keep only pending work and its bounded receipts here.
+  const pendingApplies = createApplyLedger({
+    ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
+    ended: settleApply,
+  });
   const prepareSession = keyedQueue();
   /** One forwarded script run (or landing) at a time per person, like their runs here. */
   const inTurn = keyedQueue();
@@ -790,13 +804,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       approvals: approvalsGate,
       ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
       canReadApplyResult: () => db.assistantGrantExists(grant.grantId),
-      async applyEnded(extra, result) {
-        if (typeof extra !== "object" || extra === null) return;
-        const settleIt = settleWhenEnded.get(extra);
-        settleWhenEnded.delete(extra);
-        if (settleIt) await settleIt(result);
-        else endedFirst.set(extra, result);
-      },
+      applyEnded: settleApply,
+      ...(!cli ? { applyResume: { ledger: pendingApplies, scopeId: grant.grantId } } : {}),
       reviewScriptPlan: buildScriptApprovalPlan,
       includePrivateNotes,
       reads: { includePrivateNotes },

@@ -778,13 +778,13 @@ export default defineScript({
 
 ## building.railing
 
-A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id. A fence round a deck or an opening is one railing: pass its corners as `points` with `closed: true` (or repeat the first point last) for one continuous loop with one post at every corner, not one railing per side. `set_element_placement` moves a railing on its own level; one drawn through several points moves as a whole: give a start and end as far apart as its ends (a closed loop's are its first corner and its last different one).
+A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id. A fence round a deck or an opening is one railing: pass its corners as `points` with `closed: true` (or repeat the first point last) for one continuous loop with one post at every corner, not one railing per side. `points` takes up to 512 corners: a guard along a curved balcony or a rail round a round basin, drawn as many short sides, stays one railing with no joints, so never split it. `set_element_placement` moves a railing on its own level; one drawn through several points moves as a whole: give a start and end as far apart as its ends (a closed loop's are its first corner and its last different one).
 
 ```ts
 railing(ctx: ScriptContext, spec: { readonly level: string; readonly from?: PlanPoint; readonly to?: PlanPoint; readonly points?: readonly PlanPoint[]; readonly closed?: boolean; readonly height?: Measure; readonly style?: 'glass' | 'picket' | 'cable' | 'horizontal_bar' | 'solid'; readonly postSpacing?: Measure; readonly balusterSpacing?: Measure; readonly handrail?: boolean; readonly baseOffset?: Measure; readonly material?: string; readonly id?: string }): string
 ```
 
-Topics: railing, guardrail, handrail, balcony, stairwell, architecture, safety, closed loop, closed railing, fence, deck railing, railing around deck, perimeter railing, loop
+Topics: railing, guardrail, handrail, balcony, stairwell, architecture, safety, closed loop, closed railing, fence, deck railing, railing around deck, perimeter railing, loop, curved railing, curved balcony, round balcony, fountain, many points
 
 <details><summary>Example script</summary>
 

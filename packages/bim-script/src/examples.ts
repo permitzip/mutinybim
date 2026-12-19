@@ -109,6 +109,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "closed-railing-deck", title: "Closed railing round a deck",
     builds: "Draws a raised 28 x 18 ft deck with a light well, a picket railing all the way round it with building.railing({ points, closed: true }) and a glass guard round the well (first corner repeated last): one continuous railing each, a post at every corner. Reports 92 ft and 32 ft of railing and 444 SF of deck net of the well.",
     topics: ["railing", "closed railing", "closed loop", "fence", "deck", "deck railing", "railing around deck", "perimeter railing", "guardrail", "light well", "opening guard", "corner posts", "closed: true", "loop"] },
+  { name: "curved-balcony-railing", title: "Curved railings: a half-round balcony guard and a basin rail",
+    builds: "Draws a half-round balcony 10 ft deep, 30 in. above Level 1, with a glass guard along its curved edge through all 49 points, and a picket rail round a 3 ft radius basin with building.railing({ points, closed: true }) round 40 corners: one continuous railing each, a post at every corner. A railing's path takes up to 512 points, so a curve is never split. Reports 31.41 ft of guard and 18.83 ft of rail.",
+    topics: ["railing", "curved railing", "curved balcony", "round balcony", "half-round balcony", "balcony guard", "curved guard", "glass guard", "fountain", "basin", "ring", "many points", "long path", "arc", "circle", "polygon", "closed: true", "guardrail"] },
   { name: "footing-clash", title: "Check a pipe through a footing", fixture: "showcase",
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
@@ -824,6 +827,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
     topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units", "zero ACH trial"],
+  },
+  {
+    name: "split-room-energy-zones",
+    title: "A split room in the energy model",
+    builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",
+    topics: ["EnergyPlus", "epJSON", "split room", "sub-rooms", "split_space", "thermal zone", "zone count", "splitRooms", "counted twice", "M-305"],
   },
   {
     name: "hvac-zone-map",

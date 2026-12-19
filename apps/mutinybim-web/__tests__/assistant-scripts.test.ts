@@ -1275,7 +1275,8 @@ test("an apply waiting for approval answers pending with the approvals link in t
   const modelId = await makeModel(sam, "Sample Warehouse");
   const before = (await app!.models.head(modelId))!;
   // The assistant shows an approval box but the person never answers there: it must not hold back the link.
-  const client = await connect(await signInAssistant(sam), () => new Promise<"accept">(() => {}));
+  const access = await signInAssistant(sam);
+  const client = await connect(access, () => new Promise<"accept">(() => {}));
   const script = { source: LEVEL_SCRIPT("level-later", "Level later", 4000), reads: { levels: true } };
   const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script });
   const args = (preview.apply_with as { args: Body }).args;
@@ -1298,6 +1299,15 @@ test("an apply waiting for approval answers pending with the approvals link in t
   expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "pending", apply_id: pending.apply_id, approval_url: pending.approval_url });
   expect(await app!.models.head(modelId)).toEqual(before);
 
+  const waiting = await connect(access);
+  try {
+    expect(await call(waiting, "bim_apply_output", args)).toMatchObject({
+      status: "pending", apply_id: applyId, approval_url: pending.approval_url,
+    });
+  } finally {
+    await waiting.close();
+  }
+
   await post(`/approvals/${id}`, { decision: "approve" }, sam);
   let read: Body = {};
   for (let i = 0; i < 50; i++) {
@@ -1313,6 +1323,79 @@ test("an apply waiting for approval answers pending with the approvals link in t
   expect(page).toContain("Approved and applied by your assistant.");
   expect(page).not.toContain("applying it now");
   await client.close();
+
+  // The transport may reconnect after receiving pending, with the same grant.
+  // Read the original result rather than replaying the script on a newer head.
+  const reconnected = await connect(access);
+  try {
+    expect(await call(reconnected, "bim_apply_output", args)).toMatchObject({
+      status: "saved", revision: before.revision + 1, apply_id: applyId,
+    });
+    expect((await app!.models.head(modelId))?.revision).toBe(before.revision + 1);
+  } finally {
+    await reconnected.close();
+  }
+
+  // A second grant belonging to the same person cannot retrieve the receipt.
+  const otherGrant = await connect(await signInAssistant(sam));
+  try {
+    let other = await call(otherGrant, "bim_apply_output", args);
+    for (let i = 0; i < 50 && other.status === "pending"; i++) other = await call(otherGrant, "bim_apply_output", args);
+    expect(other.status).not.toBe("pending");
+    expect(other.apply_id).not.toBe(applyId);
+    expect(other.status).not.toBe("saved");
+  } finally {
+    await otherGrant.close();
+  }
+}, 120_000);
+
+/** A slow script check can answer pending before there is a page to open. */
+async function waitForApplyApproval(client: Client, args: Body): Promise<Body> {
+  let pending = await call(client, "bim_apply_output", args);
+  for (let i = 0; i < 50 && pending.waiting_for === "checking"; i++) pending = await call(client, "bim_apply_output", args);
+  expect(pending).toMatchObject({ status: "pending", waiting_for: "approval" });
+  return pending;
+}
+
+test("a fresh transport reads a pending branch creation and a branch edit without rerunning either", async () => {
+  await app?.close();
+  await start(60_000, 400);
+  const owner = await signUp("owner@example.test", "Owner");
+  const modelId = await makeModel(owner, "Branch reconnect");
+  const access = await signInAssistant(owner);
+  const client = await connect(access);
+  const poller = await connect(access);
+  const apply = async (branch: string, source: string) => {
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch, script: { source } });
+    expect(preview.status).toBe("previewed");
+    const args = (preview.apply_with as { args: Body }).args;
+    const pending = await waitForApplyApproval(client, args);
+    const request = await waitingApproval(owner);
+    await post(`/approvals/${request}`, { decision: "approve" }, owner);
+    let saved = await call(poller, "bim_apply_output", args);
+    for (let i = 0; i < 50 && saved.status === "pending"; i++) saved = await call(poller, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", apply_id: pending.apply_id });
+    expect(await call(poller, "bim_apply_output", args)).toEqual(saved);
+    return saved;
+  };
+  try {
+    const created = await apply("main", `import { defineScript, branches } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        branches.create(ctx, { name: "Review", from: "main" });
+      } });`);
+    expect(created.branch_result).toBe("started");
+    const branch = (created.branch as { id: string }).id;
+    const copy = `${modelId}~${branch}`;
+    const revision = (await app!.models.headFor(modelId, copy))!.revision;
+    await apply(branch, LEVEL_SCRIPT("only-on-copy", "Copy level", 4000));
+    const savedCopy = await app!.models.headFor(modelId, copy);
+    expect(savedCopy?.revision).toBe(revision + 1);
+    expect(savedCopy?.elements["only-on-copy"]).toMatchObject({ kind: "level", name: "Copy level" });
+    expect((await app!.models.head(modelId))?.elements["only-on-copy"]).toBeUndefined();
+  } finally {
+    await client.close();
+    await poller.close();
+  }
 }, 120_000);
 
 test("a pending apply cannot land after its assistant grant is revoked, even with later page approval", async () => {
@@ -1327,7 +1410,7 @@ test("a pending apply cannot land after its assistant grant is revoked, even wit
     const script = { source: LEVEL_SCRIPT("level-later", "Level later", 4000), reads: { levels: true } };
     const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script });
     const args = (preview.apply_with as { args: Body }).args;
-    expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "pending" });
+    await waitForApplyApproval(client, args);
     const id = await waitingApproval(sam);
     const owner = (await app!.db.userByEmail(email))!;
     const [grant] = await app!.db.assistantGrantsOf(owner.id);

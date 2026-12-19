@@ -4,12 +4,13 @@
  * Sheet A-1110: a stucco pavilion's facade trim, each piece one profile swept along a path
  * (`architecture.sweep`): a cornice all the way round its outside faces as one closed loop, a sill course under
  * the south windows and a half-round ridge cap, on a clay barrel tile gable roof, and a fountain basin's curb swept
- * round a ring of 40 corners as one sweep (a path that long travels as plan geometry). The trim schedule reads each
- * sweep's length and section; the 3D body is the kernel's mitred sweep.
+ * round a ring of 40 corners as one sweep (a path that long travels as plan geometry), with a picket rail on the curb
+ * round the same 40 corners as one closed railing. The trim schedule reads each sweep's length and section; the 3D
+ * body is the kernel's mitred sweep.
  */
 import { buildSheetSceneFor, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { SWEEP_KIND_ROW, asSweep, sweepLengthMm } from "@permitzip/bim-pack-architecture";
+import { SWEEP_KIND_ROW, asRailing, asSweep, encodeRailingPath, railingClassParts, railingSpec, sweepLengthMm } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
 import { showcaseInUnits } from "../src/seed/showcase";
 import { MEDITERRANEAN_GROUP, MEDITERRANEAN_IDS, MEDITERRANEAN_SHEET, MEDITERRANEAN_TRIM_SCHEDULE, MEDITERRANEAN_VIEWS } from "../src/seed/showcase-mediterranean-facade";
@@ -45,6 +46,22 @@ it("runs the fountain basin's curb round all 40 corners of its ring as one close
   const body = SWEEP_KIND_ROW.solid!(model.elements[MEDITERRANEAN_IDS.basin]!, { elements: model.elements, floorMm: 0 });
   if (body?.form !== "mesh") throw new Error("no basin body");
   expect(body.convex?.length).toBeGreaterThanOrEqual(40);
+});
+
+it("stands a picket rail on the basin's curb, one closed railing round the same 40 corners", () => {
+  const rail = asRailing(model.elements[MEDITERRANEAN_IDS.basinRail]!)!;
+  expect(rail.points).toHaveLength(41);
+  expect(rail.points![40]).toEqual(rail.points![0]);
+  // Its path travels as plan geometry: as text it would not fit the 400 characters a value holds.
+  expect(rail.values?.["architecture.railing_path"]).toBeUndefined();
+  expect(encodeRailingPath(rail.points!).length).toBeGreaterThan(400);
+  const spec = railingSpec(rail, model.elements);
+  // On the middle of the 6 in. curb's 18 in. top: a 40-gon inscribed in a 1'-9" circle, a post at every corner.
+  expect(spec).toMatchObject({ closed: true, style: "picket", heightMm: Math.round(2 * FT), baseOffsetMm: 18 * 25.4, postCount: 40 });
+  expect(spec.lengthMm / FT).toBeCloseTo(40 * 2 * 1.75 * Math.sin(Math.PI / 40), 2);
+  expect(railingClassParts(model.elements[MEDITERRANEAN_IDS.basinRail]!, { elements: model.elements, floorMm: 0 } as never)?.length).toBeGreaterThan(40);
+  const page = sceneToSvg(buildSheetSceneFor(model, MEDITERRANEAN_SHEET, { projectName: "Showcase" }));
+  expect(page).toContain("BR-1");
 });
 
 it("gives each sweep a closed 3D body that projects out of the faces, with convex pieces for clash checks", () => {
