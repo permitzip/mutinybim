@@ -31,7 +31,7 @@ import {
   type VerticalVoidLink,
   type WallEdgeAdjacency,
 } from "./boundary-semantics";
-import { ancestorsOf } from "./nesting";
+import { ancestorsOf, childrenOf, leafSpaces } from "./nesting";
 import { boxOf, cleanOutline, containsPoint, MM2_PER_M2, outlineAreaMm2, spaceOutlines } from "./space-geometry";
 import { spaceAt, spaceMeasure, spacesOnLevel } from "./space-index";
 import type { BoundaryRef, Space } from "./types";
@@ -2753,7 +2753,9 @@ export function extractSpaceAnalyticalBoundaries(
   if (isDefaultOptions(opts)) {
     const cached = modelBoundariesCache.get(model.elements);
     if (cached && cached.packSet === activePackSet()) {
-      return cached.result.bySpaceId.get(spaceId) ?? null;
+      const hit = cached.result.bySpaceId.get(spaceId);
+      // The model-wide read leaves out a room split into sub-rooms: read that one on its own below.
+      if (hit || childrenOf(model.elements, spaceId).length === 0) return hit ?? null;
     }
   }
   const el = model.elements[spaceId];
@@ -2766,6 +2768,9 @@ export function extractSpaceAnalyticalBoundaries(
 /**
  * Extract 3D analytical boundaries for every geometric space in `model`, plus
  * exterior shading surfaces, vertical void opening links, and model-wide totals.
+ * A room split into sub-rooms is represented by its sub-rooms only (`leafSpaces`),
+ * so energy models, design-day loads and envelope totals count it once; read the
+ * parent on its own with `extractSpaceAnalyticalBoundaries`.
  * Memoized per `model.elements` identity in a `WeakMap` when called with default options.
  */
 export function extractModelAnalyticalBoundaries(
@@ -2781,7 +2786,7 @@ export function extractModelAnalyticalBoundaries(
 
   const allLevels = elementsOfKind(model.elements, "level");
   const lowestStoryZ = lowestBuildingStoryElevation(allLevels);
-  const rawSpaces = elementsOfKind(model.elements, "space").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const rawSpaces = leafSpaces(model.elements);
 
   const spaces: SpaceAnalyticalBoundaries[] = [];
   const bySpaceId = new Map<ElementId, SpaceAnalyticalBoundaries>();

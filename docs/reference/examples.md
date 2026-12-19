@@ -2006,17 +2006,89 @@ export default defineScript({
     // Round the light well: the first corner repeated last closes it too.
     const guard = building.railing(ctx, { level, points: [...well, well[0]!], style: "glass", height: units.in(42), baseOffset: deckTop });
 
-    const path = (id: string) => String((ctx.model.get(id) as { values?: Record<string, unknown> }).values?.["architecture.railing_path"] ?? "")
-      .split(";").map((p) => p.split(",").map(Number) as [number, number]);
+    // A railing keeps its path as plan points in mm; a closed one repeats its first point last.
+    const path = (id: string) => (ctx.model.get(id) as { points?: readonly { x: number; y: number }[] }).points ?? [];
     const railing = (id: string) => {
       const pts = path(id);
-      const mm = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i]![0], p[1] - pts[i]![1]), 0);
-      return { id, corners: pts.length - 1, closed: pts[0]![0] === pts[pts.length - 1]![0] && pts[0]![1] === pts[pts.length - 1]![1], lengthFt: Math.round((mm / 304.8) * 100) / 100 };
+      const mm = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i]!.x, p.y - pts[i]!.y), 0);
+      return { id, corners: pts.length - 1, closed: pts[0]!.x === pts[pts.length - 1]!.x && pts[0]!.y === pts[pts.length - 1]!.y, lengthFt: Math.round((mm / 304.8) * 100) / 100 };
     };
     const area = building.planArea(ctx, deck);
     ctx.report("Deck railings", { fence: railing(fence), guard: railing(guard), deckNetSf: Math.round(units.in_(area.netArea, "ft2") * 100) / 100 });
     ctx.note({ publicNote: "A closed railing round a deck and round a light well in it." });
     ctx.label("Closed railings: round a deck and round its light well");
+  },
+});
+```
+
+## Curved railings: a half-round balcony guard and a basin rail
+
+Draws a half-round balcony 10 ft deep, 30 in. above Level 1, with a glass guard along its curved edge through all 49 points, and a picket rail round a 3 ft radius basin with building.railing({ points, closed: true }) round 40 corners: one continuous railing each, a post at every corner. A railing's path takes up to 512 points, so a curve is never split. Reports 31.41 ft of guard and 18.83 ft of rail.
+
+Run it: `npm run example -- curved-balcony-railing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/curved-balcony-railing.ts`](../../packages/bim-script/examples/curved-balcony-railing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A guard round a curved balcony and a rail round a fountain: railings of
+ * many points, each one railing.
+ *
+ * A curve is drawn as a path of many short sides. `building.railing` takes
+ * a path of up to 512 points, so a guard along a half-round balcony or a
+ * rail round a round basin is one continuous railing with a post at every
+ * corner, never pieces with doubled posts at each joint.
+ *
+ * This script draws a half-round balcony 10 ft deep, 30 in. above Level 1,
+ * with a glass guard along its curved edge (49 points, open at the wall),
+ * and a picket rail round a round basin in front of it (40 corners,
+ * `closed: true`). It reports each railing's points and length: 31.41 ft
+ * of guard and 18.83 ft of rail.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- curved-balcony-railing`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1200;
+const Y0 = 1200;
+
+/** `n` points round a circle of `radius` ft about (`cx`, `cy`) ft, counter-clockwise from `fromDeg` through `spanDeg`. */
+const arc = (n: number, radius: number, cx: number, cy: number, fromDeg = 0, spanDeg = 360) => {
+  const step = spanDeg === 360 ? spanDeg / n : spanDeg / (n - 1);
+  return Array.from({ length: n }, (_, i) => {
+    const t = ((fromDeg + step * i) * Math.PI) / 180;
+    return { x: ft(X0 + cx + radius * Math.cos(t)), y: ft(Y0 + cy + radius * Math.sin(t)) };
+  });
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "architecture.railing"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const level = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const deckTop = units.in(30);
+
+    // The balcony's curved edge: a half circle of 10 ft radius in 48 sides, its straight back on the wall.
+    const edge = arc(49, 10, 0, 0, 0, 180);
+    building.floor(ctx, { level, points: edge, thickness: units.in(6), baseOffset: deckTop, mark: "BAL-1" });
+    // A glass guard along the whole curve: one railing through all 49 points.
+    const guard = building.railing(ctx, { level, points: edge, style: "glass", height: units.in(42), baseOffset: deckTop });
+    // A rail round a 3 ft radius basin in front of it: one closed railing round 40 corners.
+    const rail = building.railing(ctx, { level, points: arc(40, 3, 0, -8), closed: true, style: "picket", height: units.in(36) });
+
+    // A railing keeps its path as plan points in mm; a closed one repeats its first point last.
+    const railing = (id: string) => {
+      const pts = (ctx.model.get(id) as { points?: readonly { x: number; y: number }[] }).points ?? [];
+      const mm = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i]!.x, p.y - pts[i]!.y), 0);
+      const closed = pts.length > 3 && pts[0]!.x === pts[pts.length - 1]!.x && pts[0]!.y === pts[pts.length - 1]!.y;
+      return { id, points: closed ? pts.length - 1 : pts.length, closed, lengthFt: Math.round((mm / 304.8) * 100) / 100 };
+    };
+    ctx.report("Curved railings", { guard: railing(guard), rail: railing(rail) });
+    ctx.note({ publicNote: "A glass guard along a half-round balcony and a picket rail round a round basin, each one railing." });
+    ctx.label("Curved railings: a half-round balcony guard and a basin rail");
   },
 });
 ```
@@ -11550,7 +11622,7 @@ const temp = (value: number) => units.of("temperature", value, "degF");
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["site"] },
   parameters: {},
   run(ctx) {
     ctx.label("Prepare a synthetic EnergyPlus design-day basis");
@@ -11580,7 +11652,79 @@ export default defineScript({
     if (!sealed.summary.valid || sealed.epJson?.["ZoneInfiltration:DesignFlowRate"]) {
       throw new Error("The zero ACH trial did not compile as a sealed envelope.");
     }
+    const site = building.siteLocation(ctx);
+    ctx.report("Solar orientation", {
+      clockwisePlanToTrueNorthDeg: site.trueNorthDeg,
+      energyPlusBuildingNorthAxisDeg: sealed.summary.buildingNorthAxisDeg,
+    });
     ctx.report("Zero ACH trial", { digest: sealed.summary.digest, zones: sealed.summary.counts.zones });
+  },
+});
+```
+
+## A split room in the energy model
+
+Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).
+
+Run it: `npm run example -- split-room-energy-zones`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/split-room-energy-zones.ts`](../../packages/bim-script/examples/split-room-energy-zones.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A room split into sub-rooms, in the energy model. Splitting a room keeps the
+ * room's own record (its number, name and whole area), so the room and its
+ * sub-rooms all exist. The epJSON export writes the sub-rooms as zones and
+ * never the room beside them, so its volume, people, lights, infiltration and
+ * windows count once.
+ *
+ * The script draws a 30 x 20 ft office with a window on its south wall that
+ * crosses the line, splits it into 201A and 201B with a separation line,
+ * compiles epJSON and checks: two zones, none for the room itself, and the
+ * window written once, part in each sub-room. `summary.splitRooms` names each
+ * split room and the zones that hold it; `summary.counts.zones` leaves it out.
+ *
+ * On Showcase the same summary lists room 219 (OPS OFFICE & BREAK), held by
+ * the zones of 219A and 219B (sheet M-305).
+ *
+ * Run it: `npm run example -- split-room-energy-zones`.
+ */
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2000 + x), y: ft(1400 + y) });
+// The split_space command takes model millimetres: convert at the command boundary.
+const mm = (x: number, y: number) => ({ x: units.in_(ft(2000 + x), "mm"), y: units.in_(ft(1400 + y), "mm") });
+const room = "example-split-office";
+const subRooms = ["example-split-office-a", "example-split-office-b"];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Split an office into two sub-rooms and check the energy model writes the sub-rooms as zones, never the office beside them." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const walls = building.walls(ctx, { level, points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)], closed: true, thickness: units.in(8), height: ft(10) });
+    // Wall 1 runs along the south side. The window is 6 ft wide, centred on the line at 15 ft: 3 ft in each sub-room.
+    building.window(ctx, { wall: walls.element(1), along: ft(15), width: ft(6), height: ft(5) });
+    building.spaceInWalls(ctx, { level, inside: at(10, 10), number: "201", name: "Open office", id: room });
+    ctx.edit({ type: "split_space", spaceId: room, childIds: subRooms, separatorId: "example-split-office-line", line: { start: mm(15, -1), end: mm(15, 21) } });
+
+    const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
+    const split = compiled.summary.splitRooms.find((r) => r.spaceId === room);
+    if (!split || split.zoneNames.length !== 2) throw new Error("Room 201 should be held by the zones of 201A and 201B.");
+    if (compiled.summary.zoneNames.some((z) => z.endsWith(`_${room}`))) throw new Error("Room 201 was written as a zone beside its sub-rooms.");
+    const windowParts = compiled.summary.openingFits.filter((f) => split.zoneNames.includes(f.zoneName));
+    const written = windowParts.reduce((a, f) => a + f.exportedAreaM2, 0);
+    ctx.report("Room 201 in the energy model", {
+      zones: compiled.summary.counts.zones,
+      heldBy: split.zoneNames,
+      windowWrittenM2: Math.round(written * 100) / 100,
+      windowAreaM2: windowParts[0]?.openingAreaM2,
+      splitRooms: compiled.summary.splitRooms,
+    });
+    ctx.label("Split an office and check its energy zones");
   },
 });
 ```
