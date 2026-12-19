@@ -7693,7 +7693,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
-  // G-909: a sloping bar clears the sleeper inside its bounding box, as the pipe clears the L.
+  // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   m = runCmds(m, showcasePartsOnSide());
   m = runCmds(m, showcasePartsOnSideSheet(m));
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.
