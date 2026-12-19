@@ -108,10 +108,8 @@ import {
   type VisualAssetFilter,
 } from "@permitzip/bim-kernel";
 import {
-  extractExportScene,
-  writeGlb,
+  exportGlb,
   type ExportDetail,
-  type ExportMeshScene,
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
 import { convert, measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -1928,11 +1926,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     }
 
     return onWorking(ctx, "rendering.exportGlbSummary", (model) => {
-      const scene: ExportMeshScene = extractExportScene(model, scope, {
+      const { bytes: glbBytes, scene } = exportGlb(model, scope, {
         detail,
         ...(opts?.centerAtOrigin !== undefined ? { centerAtOrigin: opts.centerAtOrigin } : {}),
       });
-      const glbBytes = writeGlb(scene);
       const baseSummary = {
         bytes: glbBytes.byteLength,
         nodeCount: scene.nodes.length,

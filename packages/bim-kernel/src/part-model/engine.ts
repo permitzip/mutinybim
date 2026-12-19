@@ -91,7 +91,7 @@ export interface PartMaterialMesh {
  * modeled parts (e.g. wood frame + stone top + metal hardware) keep distinct
  * PBR materials per feature in 3D viewers and glTF exports.
  *
- * When every solid feature shares zero or one material (or the model uses
+ * When every solid feature has the same finish (or the model uses
  * schema 3 moving bodies), returns a single entry using the cached `partMesh`.
  */
 export function partMaterialMeshes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartMaterialMesh[] {
@@ -109,9 +109,10 @@ export function partMaterialMeshes(def: PartTypeDefinition, values: Readonly<Rec
       if (!("operation" in f) || f.operation === "join") distinctMats.add(mat);
     }
   }
-  const namedMats = [...distinctMats].filter((m): m is string => m !== undefined);
-  if (isPartModel3(model) || namedMats.length <= 1) {
-    const singleMat = namedMats[0];
+  // An unpainted solid uses the type finish. It must not inherit a named
+  // finish from a different feature (especially an emissive lens).
+  if (isPartModel3(model) || distinctMats.size <= 1) {
+    const singleMat = distinctMats.values().next().value;
     return [{ ...(singleMat ? { material: singleMat } : {}), mesh: partMesh(def, values, detail) }];
   }
 

@@ -169,6 +169,83 @@ function parseGlbJson(bytes: Uint8Array): { json: Record<string, unknown>; bin: 
 describe("3D mesh export targets (glb, obj, stl)", () => {
   afterEach(() => setPartMeshProvider(null));
 
+  it("keeps the lens distinct from the shell within one named part, unless the instance is painted", () => {
+    const finishes = definePack({ id: "finish", name: "Finishes", version: "1.0.0", kernel: "^1.11.0" }, [
+      contribute(MATERIAL_POINT, [
+        { id: "finish.lens", name: "Lens", color: "#eeeeee", emissive: "#ff0000", emissiveIntensity: 2 },
+        { id: "finish.shell", name: "Shell", color: "#aa9977" },
+      ]),
+    ]);
+    const base = buildModel();
+    const type = base.elements["type-rtu"], part = base.elements["rtu-1"];
+    if (type?.kind !== "part_type" || part?.kind !== "part") throw new Error("expected part and type");
+    const { model: _model, ...definition } = type.definition;
+    const replacement: PartTypeElement = { ...type, definition: {
+      ...definition, typeValues: { ...definition.typeValues, material_id: "finish.shell" },
+      geometry: [
+        { kind: "box", center: [0, 0, 100], size: [1000, 500, 100], material: "finish.shell" },
+        { kind: "box", center: [0, 0, 25], size: [900, 400, 50], material: "finish.lens" },
+        { kind: "box", center: [0, 0, 175], size: [500, 250, 50], material: "finish.shell" },
+      ],
+    } };
+    const model: ModelState = { ...base, elements: { ...base.elements, [type.id]: replacement } };
+    withPackSet(PackSet.create([finishes]), () => {
+      for (const id of [part.id, type.id]) {
+        const scope = { kind: "elements" as const, ids: [id] };
+        const { bytes, scene } = exportGlb(model, scope);
+        const { json } = parseGlbJson(bytes);
+        expect(json.nodes).toHaveLength(1);
+        expect(json.meshes).toMatchObject([{ primitives: [{ material: 0 }, { material: 1 }] }]);
+        expect(scene.materials.map(m => m.name)).toEqual(["Shell", "Lens"]);
+        expect(scene.materials[0]).not.toHaveProperty("emissiveFactor");
+        expect(scene.materials[1]).toMatchObject({ emissiveFactor: [1, 0, 0], emissiveStrength: 2 });
+        expect(scene.nodes[0]?.materialGroups?.map(g => g.indexCount)).toEqual([72, 36]);
+        const read = readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" });
+        expect(read.triangleCount).toBe(36);
+        expect(read.positions.length).toBe(scene.vertexCount * 3);
+        expect(read.bounds.max[2]).toBeCloseTo(200);
+        expect(exportObj(model, scope).scene.triangleCount).toBe(36);
+        expect(exportStl(model, scope).scene.triangleCount).toBe(36);
+      }
+      const painted = { ...part, values: { ...part.values, "material.id": "finish.shell" } };
+      const result = exportGlb({ ...model, elements: { ...model.elements, [part.id]: painted } }, { kind: "elements", ids: [part.id] });
+      expect(result.scene.materials).toHaveLength(1);
+      expect(result.scene.materials[0]).toHaveProperty("name", "Shell");
+      expect(parseGlbJson(result.bytes).json).not.toHaveProperty("extensionsUsed");
+      expect(result.scene.triangleCount).toBe(36);
+    });
+  });
+
+  it("keeps an unpainted solid on its type finish when another feature emits", async () => {
+    setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+    const base = buildModel();
+    const type = base.elements["type-rtu"];
+    if (type?.kind !== "part_type") throw new Error("expected part type");
+    const design = structuredClone(type.definition.model);
+    if (!design || !("features" in design)) throw new Error("expected solid features");
+    // Model a luminous cabinet on an unpainted curb, including a cut in the cabinet.
+    const body = design.features.find(feature => feature.id === "body");
+    if (!body || !("material" in body)) throw new Error("expected cabinet finish");
+    body.material = "lamp.diffuser";
+    const painted = { ...type, definition: { ...type.definition, model: design,
+      typeValues: { ...type.definition.typeValues, material_id: "lamp.steel" } } };
+    const finishes = definePack({ id: "lamp", name: "Lamp", version: "1.0.0", kernel: "^1.11.0" }, [
+      contribute(MATERIAL_POINT, [
+        { id: "lamp.diffuser", name: "Diffuser", color: "#eeeeee", emissive: "#ff0000", emissiveIntensity: 2 },
+        { id: "lamp.steel", name: "Steel", color: "#aa9977" },
+      ]),
+    ]);
+    withPackSet(PackSet.create([finishes]), () => {
+      const model = { ...base, elements: { ...base.elements, [type.id]: painted } };
+      const { scene, bytes } = exportGlb(model, { kind: "elements", ids: [type.id] });
+      expect(scene.materials.map(m => m.name)).toEqual(["Steel", "Diffuser"]);
+      expect(scene.materials[0]).not.toHaveProperty("emissiveFactor");
+      expect(scene.materials[1]).toHaveProperty("emissiveStrength", 2);
+      expect(scene.nodes[0]?.materialGroups).toHaveLength(2);
+      expect(readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" }).triangleCount).toBe(scene.triangleCount);
+    });
+  });
+
   it("carries an emissive material's light into GLB as emissiveFactor and KHR_materials_emissive_strength", () => {
     const lamps = definePack({ id: "testlamp", name: "Test Lamps", version: "1.0.0", kernel: "^1.11.0" }, [
       contribute(MATERIAL_POINT, [
