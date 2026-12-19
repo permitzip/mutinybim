@@ -28,7 +28,7 @@ import {
 } from "@permitzip/bim-script";
 import type { TraceCamera, TraceCropBox, TraceLighting, TraceMesh } from "./path-tracer";
 import { startRenderThread } from "./thread";
-import type { RenderFrameSpec, RenderJobAnswer, RenderJobData } from "./worker";
+import type { RenderFrameSpec, RenderJobAnswer, RenderJobData, RenderJobProgress } from "./worker";
 
 /**
  * A presentation render job (`rendering.renderStill` / `renderFlythrough`):
@@ -47,6 +47,8 @@ export interface PresentationRenderOptions {
   readonly timeoutMs?: number;
   /** Triangles a job traces at most; a host may lower `PRESENTATION_RENDER_LIMITS.maxTriangles`, never raise it. */
   readonly maxTriangles?: number;
+  /** How far the trace is, 0 to 1: once as it starts, then as it goes (a few times a second) and at the end. */
+  readonly onProgress?: (fraction: number) => void;
 }
 
 export interface PresentationRenderArtifact {
@@ -213,8 +215,9 @@ function stillCamera(model: ModelState, job: Extract<PresentationRenderJob, { ki
 }
 
 /** The saved model's triangles as the trace mesh, on shared memory when threads share it. */
-function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolean, maxTriangles: number): { readonly mesh: TraceMesh; readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } | null; readonly warnings: readonly string[]; readonly skippedNoGeometry: number } {
-  const scene = extractExportScene(model, view ? { kind: "view", viewId: view.id } : { kind: "model" }, { detail: "fine" });
+function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolean, maxTriangles: number): { readonly mesh: TraceMesh; readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } | null; readonly warnings: readonly string[]; readonly skippedNoGeometry: number; readonly glowingTriangles: number } {
+  // Each part's own surface materials (a light's glowing lens apart from its housing), as the GLB export and the 3D viewer read them.
+  const scene = extractExportScene(model, view ? { kind: "view", viewId: view.id } : { kind: "model" }, { detail: "fine", separatePartMaterials: true });
   if (scene.triangleCount > maxTriangles) {
     throw new RenderJobError(`The saved model is ${scene.triangleCount.toLocaleString("en-US")} triangles; a render job traces at most ${maxTriangles.toLocaleString("en-US")}. Cropping the picture does not lower the triangle count. Nothing was rendered.`);
   }
@@ -232,6 +235,8 @@ function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolea
     for (let i = 0; i < node.indices.length; i += 1) indices[t * 3 + i] = node.indices[i]! + v;
     const tris = node.indices.length / 3;
     triMaterials.fill(node.materialIndex, t, t + tris);
+    // Surfaces of one element with their own finishes (a light's lens and its housing).
+    for (const group of node.materialGroups ?? []) triMaterials.fill(group.materialIndex, t + group.indexStart / 3, t + (group.indexStart + group.indexCount) / 3);
     v += node.positions.length / 3;
     t += tris;
   }
@@ -239,21 +244,38 @@ function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolea
   scene.materials.forEach((m, i) => {
     materials.set([m.baseColorFactor[0], m.baseColorFactor[1], m.baseColorFactor[2], m.alphaMode === "BLEND" ? m.baseColorFactor[3] : 1, m.metallicFactor, m.roughnessFactor], i * 6);
   });
-  return { mesh: { positions, normals, indices, triMaterials, materials }, bounds: scene.boundsMm, warnings: scene.warnings, skippedNoGeometry: scene.skipped.noGeometry + scene.skipped.noProvider };
+  // A glowing material's radiance: the emissive colour times its intensity, as the 3D viewer draws it (and the GLB export carries it).
+  const glowing = scene.materials.map((m) => (m.emissiveFactor ? scale(m.emissiveFactor, m.emissiveStrength ?? 1) : null));
+  let emission: Float32Array | undefined;
+  let glowingTriangles = 0;
+  if (glowing.some((g) => g !== null)) {
+    emission = f32(Math.max(1, scene.materials.length) * 3);
+    glowing.forEach((g, i) => {
+      if (g) emission!.set(g, i * 3);
+    });
+    for (let i = 0; i < triMaterials.length && i < scene.triangleCount; i += 1) if (glowing[triMaterials[i]!]) glowingTriangles += 1;
+  }
+  return {
+    mesh: { positions, normals, indices, triMaterials, materials, ...(emission && glowingTriangles > 0 ? { emission } : {}) },
+    bounds: scene.boundsMm,
+    warnings: scene.warnings,
+    skippedNoGeometry: scene.skipped.noGeometry + scene.skipped.noProvider,
+    glowingTriangles,
+  };
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
 /** Below this mean luma (of 255) a picture reads as black. */
 const DARK_LUMA = 12;
-const DARK_WORDS = "The picture is nearly black. Light fixtures don't emit in this renderer, so an interior at evening or night, or a view with no sky, comes out dark. Render it in daylight (lighting: \"noon\" or a daytime timeOfDay), or raise exposure.";
+const DARK_WORDS = "The picture is nearly black. At evening or night, or in a view with no sky, only glowing (emissive) materials light the scene, and too few are in view. Render it in daylight (lighting: \"noon\" or a daytime timeOfDay), give the lights an emissive material (rendering.materials(ctx, { emissive: true }) lists them), or raise exposure.";
 
 function defaultThreads(): number {
   return Math.max(1, Math.min(4, availableParallelism() - 1));
 }
 
 /** Run the job's thread, stopping it at the deadline. */
-function runThread(data: RenderJobData, timeoutMs: number): Promise<Extract<RenderJobAnswer, { ok: true }>> {
+function runThread(data: RenderJobData, timeoutMs: number, onProgress?: (fraction: number) => void): Promise<Extract<RenderJobAnswer, { ok: true }>> {
   return new Promise((resolve, reject) => {
     const worker = startRenderThread(data, { resourceLimits: { maxOldGenerationSizeMb: 512 } });
     let settled = false;
@@ -265,7 +287,13 @@ function runThread(data: RenderJobData, timeoutMs: number): Promise<Extract<Rend
       void worker.terminate();
     };
     const timer = setTimeout(() => finish(() => reject(new RenderJobError(`The render ran past ${Number((timeoutMs / 1000).toFixed(timeoutMs < 10000 ? 1 : 0))} s and was stopped. Nothing was saved. Lower samples, size or bounces${data.frames.length > 1 ? ", or fps" : ""}, and render again.`))), timeoutMs);
-    worker.on("message", (answer: RenderJobAnswer) => finish(() => (answer.ok ? resolve(answer) : reject(new RenderJobError(`The render failed: ${answer.message} Nothing was saved.`)))));
+    worker.on("message", (answer: RenderJobAnswer | RenderJobProgress) => {
+      if ("progress" in answer) {
+        if (!settled) onProgress?.(answer.progress);
+        return;
+      }
+      finish(() => (answer.ok ? resolve(answer) : reject(new RenderJobError(`The render failed: ${answer.message} Nothing was saved.`))));
+    });
     worker.on("error", (err) => finish(() => reject(new RenderJobError(/memory/i.test(err.message) ? "The render ran out of memory and was stopped. Nothing was saved. Render a smaller view or a smaller size." : `The render failed: ${err.message} Nothing was saved.`))));
     worker.on("exit", (code) => finish(() => reject(new RenderJobError(`The render stopped early (exit ${code}). Nothing was saved.`))));
   });
@@ -299,7 +327,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
   const threads = Math.max(1, Math.min(16, Math.floor(options.threads ?? defaultThreads())));
   const timeoutMs = Math.min(options.timeoutMs ?? PRESENTATION_RENDER_LIMITS.maxRuntimeSec * 1000, PRESENTATION_RENDER_LIMITS.maxRuntimeSec * 1000);
   const maxTriangles = Math.min(options.maxTriangles ?? PRESENTATION_RENDER_LIMITS.maxTriangles, PRESENTATION_RENDER_LIMITS.maxTriangles);
-  const { mesh, bounds, warnings, skippedNoGeometry } = traceMeshOf(model, view, threads > 1, maxTriangles);
+  const { mesh, bounds, warnings, skippedNoGeometry, glowingTriangles } = traceMeshOf(model, view, threads > 1, maxTriangles);
   if (!bounds || mesh.indices.length === 0) {
     if (view) throw new RenderJobError(`3D view "${view.name}" has no visible geometry. Check its visibility settings. Nothing was rendered.`);
     throw new RenderJobError("The saved model has nothing to render: no element has 3D geometry. Nothing was rendered.");
@@ -329,6 +357,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
     }
     lightWords = words.size === 1 ? [...words][0]! : `${[...words][0]} to ${[...words][words.size - 1]}`;
   }
+  if (glowingTriangles > 0) lightWords += `, with ${glowingTriangles.toLocaleString("en-US")} glowing triangle${glowingTriangles === 1 ? "" : "s"} lighting the scene`;
   const triangles = Math.floor(mesh.indices.length / 3);
   const description = `${RENDER_QUALITY_TIER}: ${job.samples} samples, ${job.bounces} bounces, ${lightWords}`;
   const manifest = job.kind === "flythrough"
@@ -348,6 +377,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
       }
     : null;
   const encodeHint = `Frames are PNG images, ${job.kind === "flythrough" ? job.fps : 0} per second. To make a video: ffmpeg -framerate ${job.kind === "flythrough" ? job.fps : 0} -i frame-%04d.png -pix_fmt yuv420p flythrough.mp4\n`;
+  options.onProgress?.(0);
   const answer = await runThread({
     role: "job",
     mesh,
@@ -360,7 +390,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
     output: job.kind === "still" ? "png" : "zip",
     pngText: { Software: "MutinyBIM CPU path tracer", Description: description, Source: `revision ${model.revision}` },
     ...(manifest ? { extras: [{ name: "flythrough.json", text: `${JSON.stringify(manifest, null, 2)}\n` }, { name: "README.txt", text: `${manifest.name}\n${RENDER_QUALITY_NOTE}\n${encodeHint}` }] } : {}),
-  }, timeoutMs);
+  }, timeoutMs, options.onProgress);
   const kindWords = job.kind === "still" ? `${job.width} × ${job.height} still` : `${frames.length}-frame flythrough at ${job.width} × ${job.height}, ${job.fps} fps`;
   const renderWarnings = [
     ...warnings,
@@ -389,6 +419,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
         ...(camera ? { camera: { eye_mm: camera.eye.map(round), target_mm: camera.target.map(round), fov_deg: round(camera.fovDeg), projection: camera.projection, crop_box: Boolean(camera.cropBox) } } : {}),
         light: lightWords,
         triangles,
+        glowing_triangles: glowingTriangles,
         threads: answer.threads,
         build_ms: answer.buildMs,
         trace_ms: answer.traceMs,
