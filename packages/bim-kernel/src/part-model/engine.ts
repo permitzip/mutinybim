@@ -403,6 +403,23 @@ export function partClashPrisms(
   return remember(clashPieces, key, result);
 }
 
+/**
+ * Before a mesh provider loads, a single translated loft can be drawn from
+ * exactly the rings validated for collision. Other bodies need their Boolean
+ * operations resolved. Keep the bounds fallback for incomplete sketches.
+ */
+export function singleLoftPrism(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): HollowPrism | null {
+  const features = def.model?.features;
+  if (features?.length !== 1 || features[0]?.kind !== "loft") return null;
+  try {
+    const rings = partClashPrisms(def, values);
+    return rings?.length === 1 ? rings[0]! : null;
+  } catch (error) {
+    if (error instanceof PartModelError) return null;
+    throw error;
+  }
+}
+
 function assemblyPrisms(bodies: readonly { program: SolidProgram; transform: Mat4Tuple }[]): HollowPrism[] | null {
   const material: HollowPrism[] = [];
   for (const { program: { steps }, transform } of bodies) {
