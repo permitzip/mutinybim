@@ -15,6 +15,7 @@ import { lyingMesh } from "../part-lying";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
 import { cleanRing2, mergeHolesIntoRing, signedArea2, triangulatePolygon2 } from "../drawing/cap-triangles";
+import { visibleViewLevelElements } from "../drawing/views";
 import { elementFloorMm } from "../view3d";
 import { ceilingBody, slabBody } from "../drawing/layer-bodies";
 import { wallBodyProfile } from "../placement/surface-bind";
@@ -1023,6 +1024,18 @@ function appendElementGeometry(
 }
 
 function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (msg: string) => void, missing: (id: ElementId) => void): BimElement[] {
+  if (scope.kind === "view") {
+    const view = model.elements[scope.viewId];
+    if (!view || view.kind !== "view" || view.deleted) {
+      warn(`View "${scope.viewId}" was not found in the model.`);
+      return [];
+    }
+    // Match the drawing's template, phase, category and individual visibility.
+    // A hidden part type is never a stand-alone body in a placed view.
+    return visibleViewLevelElements(model, view)
+      .filter((el) => el.kind !== "part_type")
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
   if (scope.kind === "elements") {
     const seen = new Set<ElementId>();
     const out: BimElement[] = [];

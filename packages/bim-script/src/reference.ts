@@ -6155,6 +6155,32 @@ export interface CameraPath {
     readonly fovDeg: number; readonly easing?: CameraPathEasing; readonly label?: string; readonly atmosphere?: ViewAtmosphere;
   }[];
 }
+export interface RenderLightInput {
+  readonly lighting?: ViewLightingPreset; readonly timeOfDay?: number; readonly dayOfYear?: number; readonly exposure?: number;
+}
+export interface RenderStillSpec extends RenderLightInput {
+  /** A saved 3D view (id or name): its camera, 3D box and light. Or give eye and target, or neither (the whole model). */
+  readonly view?: string; readonly viewId?: string; readonly preset?: StillResolutionPreset;
+  /** Default 1280 x 720, 32 samples, 2 bounces. */
+  readonly width?: number; readonly height?: number; readonly samples?: number; readonly bounces?: number;
+  readonly eye?: readonly [Measure, Measure, Measure]; readonly target?: readonly [Measure, Measure, Measure];
+  readonly eyeMm?: { readonly x: number; readonly y: number; readonly z: number }; readonly targetMm?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly fovDeg?: number; readonly atmosphere?: ViewAtmosphere;
+  readonly label?: string; readonly fileName?: string; readonly filename?: string;
+  readonly format?: StillRenderFormat; readonly backendId?: StillRenderBackendId; readonly quality?: number;
+}
+export interface RenderFlythroughSpec extends RenderLightInput {
+  readonly path: CameraPath | CameraPathSpecInput; readonly view?: string; readonly preset?: StillResolutionPreset;
+  /** Default 640 x 360, 4 samples, 2 bounces, 12 fps. */
+  readonly width?: number; readonly height?: number; readonly samples?: number; readonly bounces?: number; readonly fps?: number;
+  readonly atmosphere?: ViewAtmosphere; readonly label?: string; readonly fileName?: string;
+}
+export interface RenderJobInfo {
+  readonly label: string; readonly target: "still" | "flythrough"; readonly viewId: string | null;
+  readonly width: number; readonly height: number; readonly samples: number; readonly bounces: number;
+  readonly frames: number; readonly fps: number | null; readonly durationSec: number | null;
+  readonly pixelSamples: number; readonly qualityTier: "cpu_path_traced"; readonly note: string;
+}
 export interface FlythroughShotInput {
   readonly view?: string;
   readonly eye?: readonly [Measure, Measure, Measure]; readonly target?: readonly [Measure, Measure, Measure];

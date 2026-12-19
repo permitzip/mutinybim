@@ -26,14 +26,16 @@ export const SQLITE_MODEL_FILES_SCHEMA = `
 `;
 
 /** The kinds written today. The column is an open string, so later kinds (single sheets and views) need no schema change. */
-export type ModelFileKind = "printed_set" | "issued_set" | "export_3d" | "export_ifc" | "export_pdf";
+export type ModelFileKind = "printed_set" | "issued_set" | "export_3d" | "export_ifc" | "export_render" | "export_pdf";
 
 export function modelExportKind(target: string): ModelFileKind {
+  // A script's presentation renders (rendering.renderStill / renderFlythrough): a PNG still or a ZIP of PNG frames.
+  if (target === "still" || target === "flythrough") return "export_render";
   if (target === "pdf") return "export_pdf";
   return target === "ifc" || target.endsWith(".ifc") ? "export_ifc" : "export_3d";
 }
 
-/** Storage groups several formats under export_3d. Only GLB and IFC accept a model token. */
+/** Storage groups several formats under export_3d. Only GLB and IFC accept a model token; renders, like printed sets, open in the signed-in browser. */
 export function isBearerExport(kind: string, contentType: string): boolean {
   return (kind === "export_3d" && contentType === "model/gltf-binary") ||
     (kind === "export_ifc" && (contentType === "application/x-step" || contentType === "model/ifc"));
@@ -153,6 +155,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   issued_set: "Issued set",
   export_3d: "3D export",
   export_ifc: "IFC export",
+  export_render: "Render",
   export_pdf: "Sheet PDF",
 };
 
@@ -169,6 +172,7 @@ export function fileKindHint(file: Pick<ModelFile, "kind" | "revision">): string
   if (file.kind === "export_3d") return `3D export: GLB, OBJ, or STL mesh exported from the model${at} for SketchUp, Blender, Rhino, or CAD.`;
   if (file.kind === "export_pdf") return `Review print of a single sheet${at}. It has not been issued.`;
   if (file.kind === "export_ifc") return `IFC export: IFC 4.3 coordination file exported from the model${at}.`;
+  if (file.kind === "export_render") return `Render: a path-traced still (PNG) or flythrough frames (ZIP of PNG) made from the saved model${at}.`;
   return fileKindLabel(file.kind);
 }
 
@@ -200,6 +204,7 @@ const GROUPS: readonly { readonly kind: string; readonly title: string; readonly
   { kind: "export_3d", title: "3D exports", about: "High-detail GLB, OBJ, and STL exports ready for SketchUp, Blender, Rhino, and CAD." },
   { kind: "export_pdf", title: "Sheet PDFs", about: "Single sheets printed for review." },
   { kind: "export_ifc", title: "IFC exports", about: "IFC 4.3 coordination exports for BIM software." },
+  { kind: "export_render", title: "Renders", about: "Path-traced stills and flythrough frames a script made from the saved model." },
 ];
 
 /** A model's files by kind, issued sets first, each group in the order given (newest first). Kinds with no file are left out. */
@@ -228,6 +233,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   "model/stl": "stl",
   "application/x-step": "ifc",
   "model/ifc": "ifc",
+  "application/zip": "zip",
 };
 
 /** The name a download is saved under: the model, the file and its revision, in characters every file system takes. */
