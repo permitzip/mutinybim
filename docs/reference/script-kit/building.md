@@ -67,7 +67,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.previewSpaceRejoin`](#buildingpreviewspacerejoin): Rehearses the native rejoin of one saved split by exact parent ID.
 - [`building.layoutSpaceRegion`](#buildinglayoutspaceregion): Generate up to nine placements of one drawn room without changing its shape.
 - [`building.redrawSpaceRegion`](#buildingredrawspaceregion): Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level.
-- [`building.editSpace`](#buildingeditspace): Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
+- [`building.editSpace`](#buildingeditspace): Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
 - [`building.level`](#buildinglevel): Returns a level ID for the requested name and elevation.
 - [`building.setBuildingStory`](#buildingsetbuildingstory): Marks a level a building story (true) or a reference datum (false: a ceiling, beam underside, top of steel, roof bearing), over what its name says; null goes back to reading it from the name.
 - [`building.isBuildingStory`](#buildingisbuildingstory): Whether a level is a building story: its own buildingStory when set, else what its name says ("U.S. 4TH FLOOR BEAM", "B.O.JOIST", "T.O.
@@ -2375,13 +2375,13 @@ export default defineScript({
 
 ## building.editSpace
 
-Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
+Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
 
 ```ts
 editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
 ```
 
-Topics: edit space, space, occupants, occupancy, space use, room
+Topics: edit space, space, occupants, occupancy, space use, room, change use, change the use of a room, assign a space use, set room use
 
 <details><summary>Example script</summary>
 

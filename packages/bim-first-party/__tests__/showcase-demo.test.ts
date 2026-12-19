@@ -638,7 +638,7 @@ describe("createShowcaseDemoModel", () => {
     expect(count("level")).toBe(4);
     expect(count("wall")).toBeGreaterThanOrEqual(25);
     expect(count("opening")).toBeGreaterThanOrEqual(17);
-    expect(count("space")).toBe(24); // 19 parent spaces, the two sub-rooms in 219, and the three M-306 school study rooms.
+    expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
     expect(count("grid")).toBe(17);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof and A-1110 clay barrel tile gable.
@@ -1059,7 +1059,7 @@ describe("createShowcaseDemoModel", () => {
     ].sort());
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
-    expect(normal.spaces.length).toBe(26); // 24 spaces + architect rooms Stair 1 and Roof Mechanical
+    expect(normal.spaces.length).toBe(23); // 21 spaces + architect rooms Stair 1 and Roof Mechanical
     expect(normal.failingSpaces).toBe(0);
     expect(normal.pass).toBe(true);
 

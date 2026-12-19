@@ -180,7 +180,7 @@ export default defineScript({
 
 ## School rooms by space use
 
-Lists the Education space uses with their people, outdoor air, exhaust and code citation from building.spaceUses, reads the recirculation check for the art room on M-306 with mechanical.ventilationMultiZone, then raises exhaust fan EF-S1 from 700 to 900 cfm so the air that can return falls from 10.8% to 8.1% of the unit's supply.
+Lists the Education space uses with their people, outdoor air, exhaust and code citation from building.spaceUses, draws the three school rooms of sheet M-306 (classroom for ages 5 to 8, art room, gym) on one rooftop unit, reads the recirculation check for the art room with mechanical.ventilationMultiZone, then raises exhaust fan EF-S1 from 700 to 900 cfm so the air that can return falls from 10.8% to 8.1% of the unit's supply.
 
 Run it: `npm run example -- school-ventilation --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/school-ventilation.ts`](../../packages/bim-script/examples/school-ventilation.ts).
 
@@ -188,8 +188,10 @@ Run it: `npm run example -- school-ventilation --showcase`, or paste it to an as
 // SPDX-License-Identifier: Apache-2.0
 /**
  * School rooms by space use: a classroom for ages 5 to 8, an art room and a
- * gym on one rooftop unit. On the Showcase these are the rooms of sheet M-306;
- * on any other model the script draws the same three rooms first.
+ * gym on one rooftop unit. The script draws the three rooms, their zones, the
+ * unit and the art room's exhaust fan, then reads them. Showcase sheet M-306
+ * prints the same numbers; the rooms themselves are not saved there, so this
+ * draws them clear of the campus.
  *
  * A room's use sets its people, outdoor air and exhaust, each with the clause
  * it comes from. The art room's use also requires exhaust and limits how much
@@ -207,7 +209,7 @@ const ART_ZONE = "zone-m306-art";
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["part", "part_type", "space", "zone"], calc: ["mech.ventilation_multi_zone", "mech.pressurization"] },
-  notes: { publicNote: "Raised the art room exhaust fan so less of the room's air can return to the unit it shares with other rooms." },
+  notes: { publicNote: "Drew three school rooms by space use on one rooftop unit and raised the art room exhaust fan so less of that room's air can return to the unit." },
   parameters: {
     exhaust_cfm: { type: "number", label: "Art room fan exhaust, cfm (700 is the code minimum here; try 900)", default: 900 },
   },
@@ -227,22 +229,26 @@ export default defineScript({
       })),
     );
 
-    // Off the Showcase: the same three rooms, their zones, the unit and the fan.
+    // Drawn once: a second run finds the unit and only reads and edits the fan.
     if (!ctx.model.find(UNIT)) {
       const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
-      const room = (number: string, name: string, use: string, x: number, w: number, d: number) =>
-        building.space(ctx, { level, number, name, use, outline: [{ x: units.ft(x), y: units.ft(0) }, { x: units.ft(x + w), y: units.ft(0) }, { x: units.ft(x + w), y: units.ft(d) }, { x: units.ft(x), y: units.ft(d) }] });
-      const classroom = room("S101", "CLASSROOM (AGES 5-8)", "classroom_5_8", 0, 30, 30);
-      const art = room("S102", "ART ROOM", "art_classroom", 40, 40, 25);
-      const gym = room("S103", "GYM", "gym_play_area", 90, 100, 50);
+      // Beside a building that is already there, not on top of it.
+      const clear = ctx.model.ofKind("space").length > 0;
+      const mmAt = (xFt: number, yFt: number) => ({ x: Math.round((clear ? 600_000 : 0) + xFt * 304.8), y: Math.round((clear ? 300_000 : 0) + yFt * 304.8) });
+      const at = (xFt: number, yFt: number) => ({ x: units.mm(mmAt(xFt, yFt).x), y: units.mm(mmAt(xFt, yFt).y) });
+      const room = (id: string, number: string, name: string, use: string, x: number, w: number, d: number) =>
+        building.space(ctx, { id, level, number, name, use, outline: [at(x, 0), at(x + w, 0), at(x + w, d), at(x, d)] });
+      const classroom = room("sp-m306-classroom", "S101", "CLASSROOM (AGES 5-8)", "classroom_5_8", 0, 30, 30);
+      const art = room("sp-m306-art", "S102", "ART ROOM", "art_classroom", 40, 40, 25);
+      const gym = room("sp-m306-gym", "S103", "GYM", "gym_play_area", 90, 100, 50);
       const box = (name: string, size: number, airflows: readonly string[]) => {
         const part = parts.part("School ventilation", { type: name, category: "generic" });
         part.box({ length: units.mm(size), width: units.mm(size), height: units.mm(size / 2) });
         for (const key of airflows) part.instanceParam(key, { kind: "number", label: key.replace("_cfm", " airflow"), unit: "cfm", min: 0 });
         return part.build();
       };
-      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm"]), levelId: level, position: { x: -3600, y: 4500 }, mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
-      ctx.edit({ type: "place_part", partId: FAN, typeId: "example.school-fan", partType: box("Exhaust fan", 600, ["exhaust_cfm"]), levelId: level, position: { x: 18300, y: 3600 }, mark: "EF-S1", values: { exhaust_cfm: 700 } });
+      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm"]), levelId: level, position: mmAt(-12, 15), mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
+      ctx.edit({ type: "place_part", partId: FAN, typeId: "example.school-fan", partType: box("Exhaust fan", 600, ["exhaust_cfm"]), levelId: level, position: mmAt(60, 12), mark: "EF-S1", values: { exhaust_cfm: 700 } });
       const zone = (zoneId: string, name: string, spaceId: string, supply_cfm: number) => {
         ctx.edit({ type: "create_zone", zoneId, name, purpose: "ventilation", spaceIds: [spaceId], servedBy: UNIT });
         ctx.edit({ type: "set_element_values", elementIds: [zoneId], values: { supply_cfm } });

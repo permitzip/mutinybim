@@ -369,7 +369,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
-  it("school-ventilation lists the school uses and brings the M-306 art room within its recirculation limit", async () => {
+  it("school-ventilation draws the M-306 school rooms clear of the Showcase and brings the art room within its recirculation limit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["school-ventilation"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
@@ -385,6 +385,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(raised).toMatchObject({ label: "Recirculation with the fan raised", value: { status: "within", groups: [{ exhaustCfm: 900, returnedCfm: 600, within: true }], warnings: [] } });
     expect(balance).toMatchObject({ label: "Art room air balance", value: { zones: [{ zoneId: "zone-m306-art" }] } });
     expect(result.model.elements["m306-ef-s1"]).toMatchObject({ values: { exhaust_cfm: 900 } });
+    expect(result.model.elements["sp-m306-art"]).toMatchObject({ kind: "space", number: "S102", use: { useId: "art_classroom" } });
+    expect(result.model.elements["sp-m306-gym"]).toMatchObject({ kind: "space", number: "S103", use: { useId: "gym_play_area" } });
+    // Beside the campus, not on it: every point of the art room lies far east of the Showcase.
+    const art = result.model.elements["sp-m306-art"] as unknown as { bounds: { outline: readonly { x: number; y: number }[] } };
+    expect(Math.min(...art.bounds.outline.map((p) => p.x))).toBeGreaterThan(500_000);
   }, 120_000);
 
   it("check-door-travel finds the Showcase stop without saving", async () => {

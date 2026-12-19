@@ -6,7 +6,7 @@
  * with an exhausted use keeps exhaust apart from its outdoor air.
  */
 import ts from "typescript";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, pinnedUse, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { building, defineScript, kitDeclarations, runScript, sliceModel, units, type SpaceUseSummary } from "../src";
@@ -86,19 +86,21 @@ describe("school space uses through @permitzip/bim-script", () => {
   it("pins exhaust beside outdoor air, never added into it", async () => {
     const { model } = await runWith(ALL_FEATURES);
     const art = model.elements["sp-art"];
-    if (art?.kind !== "space" || !art.use) throw new Error("Expected the art room with a pinned use");
-    expect(art.use.useId).toBe("art_classroom");
-    expect(art.use.rates.filter((r) => r.key === "cfm").map((r) => r.per).sort()).toEqual(["area", "occupant"]);
-    expect(art.use.parameterRates).toMatchObject([{ key: "exhaust_cfm", per: "area" }]);
+    const use = art?.kind === "space" ? pinnedUse(art) : null;
+    if (!use) throw new Error("Expected the art room with a pinned use");
+    expect(use.useId).toBe("art_classroom");
+    expect((use.rates ?? []).filter((r) => r.key === "cfm").map((r) => r.per).sort()).toEqual(["area", "occupant"]);
+    expect(use.parameterRates).toMatchObject([{ key: "exhaust_cfm", per: "area" }]);
   });
 
   it("still pins the use on a server that cannot store per-parameter rates", async () => {
     const { model } = await runWith(ALL_FEATURES.filter((f) => f !== PROTOCOL_FEATURES.spacesParameterRates));
     const art = model.elements["sp-art"];
-    if (art?.kind !== "space" || !art.use) throw new Error("Expected the art room with a pinned use");
-    expect(art.use.useId).toBe("art_classroom");
-    expect(art.use.parameterRates).toBeUndefined();
-    expect(art.use.rates.filter((r) => r.key === "cfm")).toHaveLength(2);
+    const use = art?.kind === "space" ? pinnedUse(art) : null;
+    if (!use) throw new Error("Expected the art room with a pinned use");
+    expect(use.useId).toBe("art_classroom");
+    expect(use.parameterRates).toBeUndefined();
+    expect((use.rates ?? []).filter((r) => r.key === "cfm")).toHaveLength(2);
   });
 
   it("types a script against the new fields", () => {
