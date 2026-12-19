@@ -29,6 +29,9 @@ import {
 import type { TraceCamera, TraceCropBox, TraceLighting, TraceMesh } from "./path-tracer";
 import { startRenderThread } from "./thread";
 import type { RenderFrameSpec, RenderJobAnswer, RenderJobData, RenderJobProgress } from "./worker";
+import { RenderJobError, ranPastWords } from "./words";
+
+export { RenderJobError } from "./words";
 
 /**
  * A presentation render job (`rendering.renderStill` / `renderFlythrough`):
@@ -43,13 +46,27 @@ import type { RenderFrameSpec, RenderJobAnswer, RenderJobData, RenderJobProgress
 export interface PresentationRenderOptions {
   /** Threads one job uses (default: up to 4, leaving one core free). */
   readonly threads?: number;
-  /** Wall-clock limit, ms (default and most `PRESENTATION_RENDER_LIMITS.maxRuntimeSec`). */
+  /** Wall-clock limit, ms (default and most `PRESENTATION_RENDER_LIMITS.maxRuntimeSec`): the time a refusal names. */
   readonly timeoutMs?: number;
+  /**
+   * When the job must be over (epoch ms), if sooner than `timeoutMs` from the
+   * trace's start: a render machine passes the time its client still has left.
+   */
+  readonly deadlineAt?: number;
   /** Triangles a job traces at most; a host may lower `PRESENTATION_RENDER_LIMITS.maxTriangles`, never raise it. */
   readonly maxTriangles?: number;
   /** How far the trace is, 0 to 1: once as it starts, then as it goes (a few times a second) and at the end. */
   readonly onProgress?: (fraction: number) => void;
+  /** Stops the trace (its threads end, nothing is returned): the abort reason's words, if it is a `RenderJobError`. */
+  readonly signal?: AbortSignal;
 }
+
+/**
+ * Something that makes a render from a saved revision: `renderPresentation`
+ * on this machine, or a client of a render machine (`service.ts`) that
+ * returns the same artifact. Hosts pick one; scripts never see which.
+ */
+export type PresentationRenderer = (model: ModelState, request: ScriptExportRequest, options?: PresentationRenderOptions) => Promise<PresentationRenderArtifact>;
 
 export interface PresentationRenderArtifact {
   readonly bytes: Uint8Array;
@@ -59,14 +76,6 @@ export interface PresentationRenderArtifact {
   readonly warnings: readonly string[];
   readonly counts: Readonly<Record<string, number>>;
   readonly metadata: Readonly<Record<string, unknown>>;
-}
-
-/** A render refused before tracing, or stopped: the words say what happened and what to change. */
-export class RenderJobError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RenderJobError";
-  }
 }
 
 type Rgb = readonly [number, number, number];
@@ -270,12 +279,35 @@ const round = (v: number) => Math.round(v * 10) / 10;
 const DARK_LUMA = 12;
 const DARK_WORDS = "The picture is nearly black. At evening or night, or in a view with no sky, only glowing (emissive) materials light the scene, and too few are in view. Render it in daylight (lighting: \"noon\" or a daytime timeOfDay), give the lights an emissive material (rendering.materials(ctx, { emissive: true }) lists them), or raise exposure.";
 
+/** Under this share of the processor time its threads asked, a render says the server was busy or throttled. */
+const CPU_STARVED_SHARE = 0.5;
+/** Only a render that traced at least this long (ms) says so: a short one's share is mostly start-up. */
+const CPU_STARVED_MIN_MS = 5_000;
+
+/** Words for a render that got `share` (0 to 1) of the processor time its threads asked, or "" when it got enough. */
+export function cpuStarvedWords(share: number, threads: number): string {
+  if (!(share >= 0) || share >= CPU_STARVED_SHARE) return "";
+  const percent = Math.max(1, Math.round(share * 100));
+  return `The server gave this render ${percent}% of the processor time its ${threads} thread${threads === 1 ? "" : "s"} asked: the machine was busy with other work or its CPU is throttled, so the render ran about ${Math.max(2, Math.round(1 / Math.max(share, 0.01)))} times slower than this server can trace. The picture and its settings are not the cause. Render again when the server is less busy, or render smaller.`;
+}
+
 function defaultThreads(): number {
   return Math.max(1, Math.min(4, availableParallelism() - 1));
 }
 
-/** Run the job's thread, stopping it at the deadline. */
-function runThread(data: RenderJobData, timeoutMs: number, onProgress?: (fraction: number) => void): Promise<Extract<RenderJobAnswer, { ok: true }>> {
+/** Words for a trace stopped by its caller's signal. */
+function stoppedError(signal: AbortSignal): RenderJobError {
+  return signal.reason instanceof RenderJobError ? signal.reason : new RenderJobError("The render was stopped before it finished. Nothing was saved.");
+}
+
+/** Run the job's thread, stopping it at its limit (`timeoutMs`, or sooner at `deadlineAt`) or when `signal` aborts. */
+function runThread(data: RenderJobData, limit: { readonly timeoutMs: number; readonly deadlineAt?: number }, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Extract<RenderJobAnswer, { ok: true }>> {
+  const { timeoutMs } = limit;
+  const ranPast = (starved: string) => new RenderJobError(`${ranPastWords(timeoutMs, data.frames.length > 1)}${starved ? ` ${starved}` : ""}`);
+  if (signal?.aborted) return Promise.reject(stoppedError(signal));
+  // A caller that already spent part of the limit (waiting for a render machine) passes when it ends.
+  const waitMs = Math.min(timeoutMs, limit.deadlineAt === undefined ? Infinity : limit.deadlineAt - Date.now());
+  if (!(waitMs > 0)) return Promise.reject(ranPast(""));
   return new Promise((resolve, reject) => {
     const worker = startRenderThread(data, { resourceLimits: { maxOldGenerationSizeMb: 512 } });
     let settled = false;
@@ -283,12 +315,21 @@ function runThread(data: RenderJobData, timeoutMs: number, onProgress?: (fractio
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       fn();
       void worker.terminate();
     };
-    const timer = setTimeout(() => finish(() => reject(new RenderJobError(`The render ran past ${Number((timeoutMs / 1000).toFixed(timeoutMs < 10000 ? 1 : 0))} s and was stopped. Nothing was saved. Lower samples, size or bounces${data.frames.length > 1 ? ", or fps" : ""}, and render again.`))), timeoutMs);
+    // The job thread's own processor time against the wall clock, as its last progress said.
+    let lastCpu: { readonly cpuMs: number; readonly wallMs: number } | undefined;
+    const timer = setTimeout(() => finish(() => {
+      const starved = lastCpu && lastCpu.wallMs >= CPU_STARVED_MIN_MS ? cpuStarvedWords(lastCpu.cpuMs / lastCpu.wallMs, data.threads) : "";
+      reject(ranPast(starved));
+    }), waitMs);
+    const onAbort = () => finish(() => reject(stoppedError(signal!)));
+    signal?.addEventListener("abort", onAbort, { once: true });
     worker.on("message", (answer: RenderJobAnswer | RenderJobProgress) => {
       if ("progress" in answer) {
+        if (answer.cpuMs !== undefined && answer.wallMs !== undefined) lastCpu = { cpuMs: answer.cpuMs, wallMs: answer.wallMs };
         if (!settled) onProgress?.(answer.progress);
         return;
       }
@@ -390,10 +431,14 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
     output: job.kind === "still" ? "png" : "zip",
     pngText: { Software: "MutinyBIM CPU path tracer", Description: description, Source: `revision ${model.revision}` },
     ...(manifest ? { extras: [{ name: "flythrough.json", text: `${JSON.stringify(manifest, null, 2)}\n` }, { name: "README.txt", text: `${manifest.name}\n${RENDER_QUALITY_NOTE}\n${encodeHint}` }] } : {}),
-  }, timeoutMs, options.onProgress);
+  }, { timeoutMs, ...(options.deadlineAt !== undefined ? { deadlineAt: options.deadlineAt } : {}) }, options.onProgress, options.signal);
   const kindWords = job.kind === "still" ? `${job.width} × ${job.height} still` : `${frames.length}-frame flythrough at ${job.width} × ${job.height}, ${job.fps} fps`;
+  // How much of the processor time the threads asked the server gave them while they traced.
+  const cpuShare = answer.traceCpuMs !== undefined && answer.traceMs > 0 ? answer.traceCpuMs / (answer.traceMs * answer.threads) : undefined;
+  const starved = cpuShare !== undefined && answer.traceMs >= CPU_STARVED_MIN_MS ? cpuStarvedWords(cpuShare, answer.threads) : "";
   const renderWarnings = [
     ...warnings,
+    ...(starved ? [starved] : []),
     ...(answer.meanLuma < DARK_LUMA ? [DARK_WORDS] : []),
     ...(skippedNoGeometry > 0 ? [`${skippedNoGeometry} element(s) have no 3D mesh this renderer can draw and are left out.`] : []),
   ];
@@ -423,6 +468,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
         threads: answer.threads,
         build_ms: answer.buildMs,
         trace_ms: answer.traceMs,
+        ...(answer.traceCpuMs !== undefined ? { trace_cpu_ms: answer.traceCpuMs } : {}),
         mean_luma: Math.round(answer.meanLuma),
       },
     },

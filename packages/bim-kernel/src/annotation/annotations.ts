@@ -36,6 +36,7 @@ import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
+import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
  * Associative annotation: dimensions, tags and leaders that live in a view (or
@@ -134,7 +135,7 @@ export interface TagSpec {
 export const LEADER_ARROWS = ["arrow", "filled_arrow", "dot", "filled_dot", "tick", "none"] as const;
 
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
-export const anchorRefSchema = z.object({ elementId: z.string().min(1).max(200), anchor: z.enum(ANCHORS), index: z.number().int().min(0).max(49).optional() }).strict();
+export const anchorRefSchema = z.object({ elementId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH), anchor: z.enum(ANCHORS), index: z.number().int().min(0).max(49).optional() }).strict();
 export const dimensionStyleSchema = z
   .object({ units: z.enum(DIMENSION_UNITS), roundTo: z.number().positive().max(1000), terminator: z.enum(TERMINATORS), textSizeMm: z.number().min(1.5).max(10) })
   .partial()
@@ -163,19 +164,19 @@ export const dimSpecSchema = z
   .strict();
 export const tagSpecSchema = z
   .object({
-    elementId: z.string().min(1).max(200),
+    elementId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH),
     template: z.enum(TAG_TEMPLATES),
     fields: z.array(z.string().min(1).max(60)).max(6).readonly().optional(),
     leader: z.boolean(),
     leaderOverride: z.boolean().optional(),
     mask: z.boolean().optional(),
     textSizeMm: z.number().min(1.5).max(10).optional(),
-    styleId: z.string().min(1).max(200).optional(),
+    styleId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH).optional(),
     elbow: z.union([z.literal("auto"), vec2]).optional(),
     anchorT: z.number().finite().min(0).max(1).optional(),
     anchorPoint: vec2.optional(),
     showDetailRef: z.boolean().optional(),
-    detailViewId: z.string().min(1).max(200).optional(),
+    detailViewId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH).optional(),
   })
   .strict();
 

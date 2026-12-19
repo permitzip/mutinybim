@@ -338,6 +338,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "architecture.railing")).toHaveLength(2);
   }, 120_000);
 
+  it("curved-balcony-railing runs one guard along a 49-point curve and one rail round a 40-corner basin, each sent as plan geometry", async () => {
+    const result = await run("curved-balcony-railing");
+    expect(result.report).toMatchObject([{ label: "Curved railings", value: {
+      guard: { points: 49, closed: false, lengthFt: 31.41 }, rail: { points: 40, closed: true, lengthFt: 18.83 },
+    } }]);
+    const railings = ofKind(result.model, "architecture.railing");
+    expect(railings).toHaveLength(2);
+    // Neither path travels as text in a value (which holds at most 400 characters).
+    for (const r of railings) expect(field<Record<string, unknown>>(r, "values")?.["architecture.railing_path"]).toBeUndefined();
+  }, 120_000);
+
+  it("column-cap-torus sweeps a 96-corner torus and a 128-corner astragal round a pier, each section sent whole as one long value", async () => {
+    const result = await run("column-cap-torus");
+    expect(result.report).toMatchObject([{ label: "Pier mouldings", value: {
+      torus: { corners: 96, sectionIn: [6, 6], lengthFt: 5.33 }, astragal: { corners: 128, sectionIn: [3, 3], lengthFt: 5.33 },
+    } }]);
+    const sweeps = ofKind(result.model, "architecture.sweep");
+    expect(sweeps.map((s) => field<unknown[]>(s, "sectionOutline")?.length).sort()).toEqual([128, 96]);
+    // Neither section is kept as text: as text each is longer than the 400 characters an undeclared value holds.
+    for (const s of sweeps) expect(field<Record<string, unknown>>(s, "values")?.["architecture.sweep_section"]).toBeUndefined();
+  }, 120_000);
+
   it("indirect-waste-review distinguishes listed, missing and supplied outlet diameters", async () => {
     const result = await run("indirect-waste-review");
     expect(result.report).toMatchObject([

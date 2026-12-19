@@ -271,4 +271,10 @@ describe("Showcase G-029", () => {
     expect(L.still.maxPixels).toBe(2560 * 1440);
     expect(L.flythrough.maxPixels).toBe(1280 * 720);
   });
+
+  it("says a hosted server may render on a render machine of its own, and how that one refuses", () => {
+    const words = JSON.stringify(commands);
+    expect(words).toContain("A hosted server may send its renders to a render machine of its own: the same render job, the same file byte for byte");
+    expect(words).toContain("When that machine is busy or out of reach, the render is refused in words.");
+  });
 });

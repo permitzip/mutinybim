@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command, type ScheduleDefinitionV2, type Vec2 } from "@permitzip/bim-kernel";
-import { SWEEP_KIND, encodeSweepPoints, trimProfileSection } from "@permitzip/bim-pack-architecture";
+import { RAILING_KIND, SWEEP_KIND, encodeSweepPoints, trimProfileSection } from "@permitzip/bim-pack-architecture";
 
 /**
  * A-1110: a Mediterranean facade from one primitive, a profile swept along a path (`architecture.sweep`).
@@ -12,6 +12,11 @@ import { SWEEP_KIND, encodeSweepPoints, trimProfileSection } from "@permitzip/bi
  *   half-round ridge cap swept along its ridge.
  * - A round fountain basin in front of the south facade is one curb swept round a ring of 40 corners: a path that
  *   long travels as plan geometry (a `polyline` placement), never split into pieces.
+ * - A low picket rail stands on the basin's curb, one railing round the same 40 corners: its path travels the same
+ *   way, so it is one closed railing with a post at every corner, not pieces.
+ * - A round bead runs along the foot of the curb's inside face, round the same 40 corners: its section is a circle of
+ *   128 corners, the most a section takes, whose text is longer than the 400 characters an undeclared value holds
+ *   (the sweep declares its section long enough, `elements:create_long_values`).
  *
  * The same pavilion is the `mediterranean-facade` script example. Synthetic, far from the campus, in its own group
  * shown only on A-1110.
@@ -42,6 +47,8 @@ export const MEDITERRANEAN_IDS = {
   windowEast: "a1110-window-e",
   door: "a1110-door",
   basin: "a1110-basin-curb",
+  basinRail: "a1110-basin-rail",
+  basinBead: "a1110-basin-bead",
 } as const;
 const WALL_PREFIX = "a1110-wall";
 
@@ -60,9 +67,21 @@ const RIDGE_TOP_IN = ROOF_BASE_IN + ((D + 2 * EAVE) / 2) * 12 * RISE + ROOF_IN;
 const BASIN_CORNERS = 40;
 const BASIN_RADIUS = 1.5;
 const BASIN_CENTRE = { x: W / 2, y: -2.75 };
-const basinRing = (): Vec2[] => Array.from({ length: BASIN_CORNERS }, (_, i) => {
+const basinRing = (radius = BASIN_RADIUS): Vec2[] => Array.from({ length: BASIN_CORNERS }, (_, i) => {
   const t = (2 * Math.PI * i) / BASIN_CORNERS;
-  return at(BASIN_CENTRE.x + BASIN_RADIUS * Math.cos(t), BASIN_CENTRE.y + BASIN_RADIUS * Math.sin(t));
+  return at(BASIN_CENTRE.x + radius * Math.cos(t), BASIN_CENTRE.y + radius * Math.sin(t));
+});
+/** The curb: 6 in. thick, 18 in. tall. Its rail stands on the middle of its top, 2 ft high. */
+const CURB_IN = 6;
+const CURB_TOP_IN = 18;
+
+/** The bead: a round section 4 in. across of 128 corners, standing on the basin floor a quarter inch in from the curb. */
+const BEAD_IN = 4;
+const BEAD_CORNERS = 128;
+const beadSection = (): Vec2[] => Array.from({ length: BEAD_CORNERS }, (_, i) => {
+  const t = (2 * Math.PI * i) / BEAD_CORNERS;
+  const r = (BEAD_IN / 2) * IN;
+  return { x: 0.25 * IN + r + r * Math.cos(t), y: r + r * Math.sin(t) };
 });
 
 /** A section with x mirrored: the stored section's x is to the left of travel, so one facing right of it flips. */
@@ -103,7 +122,7 @@ export const MEDITERRANEAN_TRIM_SCHEDULE: ScheduleDefinitionV2 = {
   display: { textSizeMm: 2.3, emptyText: "NONE" },
 };
 
-/** The pavilion: roof, walls, openings, its three sweeps and the fountain basin's curb. */
+/** The pavilion: roof, walls, openings, its three sweeps and the fountain basin's curb, rail and bead. */
 export function showcaseMediterraneanFacade(): readonly Command[] {
   const loop = rect(-FACE, -FACE, W + FACE, D + FACE);
   const ids = [...Object.values(MEDITERRANEAN_IDS), ...[1, 2, 3, 4].map((n) => `${WALL_PREFIX}-${n}`)];
@@ -137,7 +156,19 @@ export function showcaseMediterraneanFacade(): readonly Command[] {
     // The half-round ridge cap sitting on the ridge.
     sweep(MEDITERRANEAN_IDS.ridgeCap, [at(-EAVE, D / 2), at(W + EAVE, D / 2)], trimProfileSection("half_round", 5 * IN), RIDGE_TOP_IN * IN, "architecture.clay_barrel_tile", "RC-1"),
     // The fountain basin's curb, 6 in. thick and 18 in. tall with a weathered top, out of its counter-clockwise ring.
-    sweep(MEDITERRANEAN_IDS.basin, [...basinRing(), basinRing()[0]!], toRight(trimProfileSection("band", 6 * IN, 18 * IN)), 0, "architecture.plaster_warm", "BF-1"),
+    sweep(MEDITERRANEAN_IDS.basin, [...basinRing(), basinRing()[0]!], toRight(trimProfileSection("band", CURB_IN * IN, CURB_TOP_IN * IN)), 0, "architecture.plaster_warm", "BF-1"),
+    // A 2 ft picket rail on the curb's top, round the same 40 corners as one closed railing (a polyline placement).
+    {
+      type: "create_element", elementId: MEDITERRANEAN_IDS.basinRail, kind: RAILING_KIND, levelId: "L1",
+      placement: { kind: "polyline", points: basinRing(BASIN_RADIUS + CURB_IN / 2 / 12), closed: true },
+      size: { heightMm: mm(2) },
+      values: {
+        "architecture.railing_style": "picket", "architecture.railing_height_mm": mm(2),
+        "architecture.base_offset_mm": Math.round(CURB_TOP_IN * IN * 10) / 10, "material.id": "architecture.aluminum_frame", mark: "BR-1",
+      },
+    },
+    // A round bead along the curb's inside foot (left of the counter-clockwise ring: inside it), its section 128 corners.
+    sweep(MEDITERRANEAN_IDS.basinBead, [...basinRing(), basinRing()[0]!], beadSection(), 0, "architecture.plaster_warm", "BF-2"),
     { type: "assign_elements_to_group", groupId: MEDITERRANEAN_GROUP, ids },
   ];
 }
@@ -196,9 +227,9 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
       width: 150, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: FACADE TRIM AND A BARREL TILE ROOF", bold: true }] },
-        { runs: [{ text: "CR-1 is one cornice swept all the way round the outside faces, mitred at each corner. SC-1 is a sloped sill course under the south windows. RC-1 is a half-round ridge cap. BF-1 is a fountain basin's curb, one sweep round all 40 corners of its ring." }] },
+        { runs: [{ text: "CR-1 is one cornice swept all the way round the outside faces, mitred at each corner. SC-1 is a sloped sill course under the south windows. RC-1 is a half-round ridge cap. BF-1 is a fountain basin's curb, one sweep round all 40 corners of its ring; BR-1, the rail on it, is one closed railing round the same 40 corners. BF-2 is a round bead along the curb's inside foot, its section a circle of 128 corners." }] },
         { runs: [{ text: "The roof is clay barrel tile, drawn in 3D as half-round courses. The trim schedule reads each sweep's length and section." }] },
-        { runs: [{ text: "In BIMScript, use building.sweep, building.sweepAlongWall and building.trimProfile (examples mediterranean-facade and rotunda-cornice). Demonstration only. Do not use for construction." }] },
+        { runs: [{ text: "In BIMScript, use building.sweep, building.sweepAlongWall and building.trimProfile (examples mediterranean-facade, rotunda-cornice and column-cap-torus), and building.railing with closed: true (curved-balcony-railing). Demonstration only. Do not use for construction." }] },
       ],
     },
   ];
