@@ -145,6 +145,20 @@ describe("building.sweep round a ring of many points", () => {
     await expect(run(tight)).rejects.toThrow(/too short for a section .* wide to turn its corners/);
   });
 
+  it("refuses a section too long for the value it travels in, in words", async () => {
+    // A 64-corner round section: the sweep takes 128 corners, but as text it needs more than the 400 characters a value holds.
+    const round = Array.from({ length: 64 }, (_, i) => ({ x: inch(6 * Math.cos((2 * Math.PI * i) / 64)), y: inch(6 + 6 * Math.sin((2 * Math.PI * i) / 64)) }));
+    const tube = defineScript({
+      kind: "layout",
+      reads: READS,
+      run(ctx) {
+        const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        building.sweep(ctx, { level, points: arc(8, 20), closed: true, section: round });
+      },
+    });
+    await expect(run(tube)).rejects.toThrow(/the section has 64 corners, which as text take \d+ characters; a sweep's section travels as text of at most 400 characters/);
+  });
+
   it("refuses more points than a sweep takes, in words", async () => {
     const many = defineScript({
       kind: "layout",
