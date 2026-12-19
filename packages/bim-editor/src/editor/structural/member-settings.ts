@@ -27,6 +27,25 @@ export interface StructuralMemberField {
   readonly key: (typeof STRUCTURAL_MEMBER_SETTING_KEYS)[number]
   readonly def: FieldDef
   readonly applicable: readonly StructuralMember[]
+  readonly excluded: readonly StructuralFieldExclusion[]
+}
+
+export interface StructuralFieldExclusion {
+  readonly member: StructuralMember
+  readonly reason: string
+}
+
+export interface StructuralSelectionExclusion {
+  readonly id: string
+  readonly label: string
+  readonly reason: string
+}
+
+export interface StructuralMemberSelection {
+  readonly members: readonly StructuralMember[]
+  readonly fields: readonly StructuralMemberField[]
+  readonly excluded: readonly StructuralSelectionExclusion[]
+  readonly hasStructuralSelection: boolean
 }
 
 export interface StructuralFieldAggregate {
@@ -43,32 +62,75 @@ export interface StructuralFieldAggregate {
 
 const EDITABLE_VALUE_WRITER = (field: FieldDef): boolean => field.writer.kind === 'command' && field.writer.command === 'set_element_values'
 
-/** Structural beam/column selection and the fields registered for its classes. */
-export function structuralMembersOf(model: ModelState, selectedIds: readonly string[]): { readonly members: readonly StructuralMember[]; readonly fields: readonly StructuralMemberField[] } {
+function elementLabel(element: BimElement, id: string): string {
+  if ('mark' in element && typeof element.mark === 'string' && element.mark.trim()) return `${element.mark.trim()} (${id})`
+  if ('name' in element && typeof element.name === 'string' && element.name.trim()) return `${element.name.trim()} (${id})`
+  if ('sectionName' in element && typeof element.sectionName === 'string' && element.sectionName.trim()) return `${element.sectionName.trim()} (${id})`
+  return id
+}
+
+/** Structural beam/column selection, including an explanation for every excluded selection entry. */
+export function structuralMembersOf(model: ModelState, selectedIds: readonly string[]): StructuralMemberSelection {
   const members: StructuralMember[] = []
+  const excluded: StructuralSelectionExclusion[] = []
   const seen = new Set<string>()
+  const registry = fieldProviderRegistry()
+  let hasStructuralSelection = false
   for (const id of selectedIds) {
     if (seen.has(id)) continue
     seen.add(id)
     const element = model.elements[id]
-    if (!element || (element.kind !== 'beam' && element.kind !== 'column')) continue
+    if (!element) {
+      excluded.push({ id, label: id, reason: 'this selected identifier is not present in the current model' })
+      continue
+    }
     const classId = elementClass(model.elements, element)
-    if (!classId?.startsWith('struct.')) continue
-    members.push({ element, classId })
+    const classRow = classId ? registry.getClass(classId) : undefined
+    const structuralClass = classRow?.discipline === 'structure' || classId?.startsWith('struct.') === true
+    const memberKind = element.kind === 'beam' || element.kind === 'column'
+    if (structuralClass) hasStructuralSelection = true
+    if (structuralClass && memberKind && classId) {
+      members.push({ element, classId })
+      continue
+    }
+    const reason = structuralClass
+      ? `${element.kind} is not a supported beam or column member kind`
+      : memberKind
+        ? classId ? `class ${classId} is not registered as Structural` : 'no Structural class is assigned'
+        : `${element.kind} is not a beam or column member`
+    excluded.push({ id, label: elementLabel(element, id), reason })
   }
 
-  const registry = fieldProviderRegistry()
+  // Use registered structural member fields as the catalogue of settings, not only
+  // the intersection for this selection. This lets the Inspector explain zero-fit
+  // cases (for example, Lb on a precast beam or steel column) instead of hiding them.
+  const registeredDefs = new Map<string, FieldDef>()
+  for (const classRow of registry.listClasses({ discipline: 'structure' })) {
+    for (const key of STRUCTURAL_MEMBER_SETTING_KEYS) {
+      const field = registry.field(classRow.id, key)
+      if (field && EDITABLE_VALUE_WRITER(field) && !registeredDefs.has(key)) registeredDefs.set(key, field)
+    }
+  }
   const fields: StructuralMemberField[] = []
   for (const key of STRUCTURAL_MEMBER_SETTING_KEYS) {
+    const def = registeredDefs.get(key)
+    if (!def) continue
     const applicable = members.filter((member) => {
       const field = registry.field(member.classId, key)
       return field !== undefined && EDITABLE_VALUE_WRITER(field)
     })
-    if (applicable.length === 0) continue
-    const def = registry.field(applicable[0]!.classId, key)
-    if (def) fields.push({ key, def, applicable })
+    const fieldExclusions = members.filter((member) => !applicable.includes(member)).map((member): StructuralFieldExclusion => {
+      const registered = registry.field(member.classId, key)
+      return {
+        member,
+        reason: !registered
+          ? `class ${member.classId} does not define ${def.label}`
+          : `${def.label} is not editable for class ${member.classId}`,
+      }
+    })
+    fields.push({ key, def, applicable, excluded: fieldExclusions })
   }
-  return { members, fields }
+  return { members, fields, excluded, hasStructuralSelection }
 }
 
 /** Resolves the instance-over-type contract for one selected value. */

@@ -23,7 +23,7 @@ import {
   type StructuralMemberField,
 } from './member-settings'
 
-const NOT_SET = '__not_set__'
+const UNSET = '__unset__'
 const MIXED = '__mixed_values__'
 const INSPECTOR_BLOCKED = "Live editing isn't connected, so changes can't be saved"
 
@@ -71,14 +71,11 @@ function uniqueTypes(model: ModelState, fields: readonly StructuralMemberField[]
 }
 
 function sourceDescription(aggregate: ReturnType<typeof aggregateStructuralField>): string {
-  const source = aggregateSourceWords(aggregate)
-  return aggregate.notApplicableCount > 0
-    ? `${source} · Not applicable to ${aggregate.notApplicableCount} selected element${aggregate.notApplicableCount === 1 ? '' : 's'}`
-    : source
+  return aggregateSourceWords(aggregate)
 }
 
 function fieldValue(field: FieldDef, raw: string): ParamValue | null | undefined {
-  if (raw === NOT_SET) return null
+  if (raw === UNSET) return null
   if (field.valueType === 'boolean') {
     if (raw === 'true') return true
     if (raw === 'false') return false
@@ -90,9 +87,9 @@ function fieldValue(field: FieldDef, raw: string): ParamValue | null | undefined
 }
 
 function choiceValue(field: FieldDef, value: ParamValue | undefined): string {
-  if (value === undefined) return NOT_SET
+  if (value === undefined) return UNSET
   if (field.valueType === 'boolean' && typeof value === 'boolean') return value ? 'true' : 'false'
-  return typeof value === 'string' ? value : NOT_SET
+  return typeof value === 'string' ? value : UNSET
 }
 
 function SectionChoice({
@@ -108,8 +105,8 @@ function SectionChoice({
   readonly disabled: boolean
   readonly onChange: (value: string) => void
 }): ReactNode {
-  const [query, setQuery] = useState(value === NOT_SET || value === MIXED ? '' : value)
-  useEffect(() => setQuery(value === NOT_SET || value === MIXED ? '' : value), [value])
+  const [query, setQuery] = useState(value === UNSET || value === MIXED ? '' : value)
+  useEffect(() => setQuery(value === UNSET || value === MIXED ? '' : value), [value])
   const options = useMemo(() => {
     const choices = field.choices ?? []
     if (!query.trim()) return choices.slice(0, 60)
@@ -133,7 +130,7 @@ function SectionChoice({
       <datalist id={listId}>
         {options.map((choice) => <option key={choice} value={choice} />)}
       </datalist>
-      {value !== NOT_SET && value !== MIXED && query === value ? null : <span className="text-xs text-muted-foreground">Enter an exact section designation from the registered catalogue.</span>}
+      {value !== UNSET && value !== MIXED && query === value ? null : <span className="text-xs text-muted-foreground">Enter an exact section designation from the registered catalogue.</span>}
     </div>
   )
 }
@@ -165,8 +162,12 @@ function SettingRow({
   const aggregate = aggregateStructuralField(model, members, selectedCount, field.key)
   const id = safeId(field.key)
   const initial = aggregate.state === 'common' ? aggregate.value : undefined
-  const currentDraft = draft ?? (def.valueType === 'quantity' ? displayedNumber(model, def, initial) : choiceValue(def, initial))
   const mixed = aggregate.state === 'mixed'
+  const currentDraft = draft ?? (mixed
+    ? MIXED
+    : def.valueType === 'quantity'
+      ? displayedNumber(model, def, initial)
+      : choiceValue(def, initial))
   const disabled = !canEdit
   const unit = visibleUnit(model, def)
   const label = unit ? `${def.label} (${unit})` : def.label
@@ -210,13 +211,13 @@ function SettingRow({
           <Input
             id={id}
             inputMode="decimal"
-            value={currentDraft === NOT_SET || currentDraft === MIXED ? '' : currentDraft}
-            placeholder={mixed ? 'Mixed values' : aggregate.state === 'unset' ? 'Not set' : undefined}
+            value={currentDraft === UNSET || currentDraft === MIXED ? '' : currentDraft}
+            placeholder={mixed ? 'Mixed' : aggregate.state === 'unset' ? 'Unset' : undefined}
             disabled={disabled}
             onChange={(event) => onDraft(event.target.value)}
           />
         ) : def.key === 'struct.section' ? (
-          <SectionChoice field={def} value={currentDraft} placeholder={mixed ? 'Mixed section designations' : 'Search catalogue sections'} disabled={disabled} onChange={onDraft} />
+          <SectionChoice field={def} value={currentDraft} placeholder={mixed ? 'Mixed' : 'Search catalogue sections'} disabled={disabled} onChange={onDraft} />
         ) : (
           <Select value={currentDraft === MIXED ? MIXED : currentDraft} disabled={disabled} onValueChange={onDraft}>
             <SelectTrigger id={id} aria-label={label}>
@@ -224,8 +225,8 @@ function SettingRow({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {mixed ? <SelectItem value={MIXED} disabled>Mixed values</SelectItem> : null}
-                <SelectItem value={NOT_SET}>Use type default / unset</SelectItem>
+                {mixed ? <SelectItem value={MIXED} disabled>Mixed</SelectItem> : null}
+                <SelectItem value={UNSET}>Unset</SelectItem>
                 {def.valueType === 'boolean' ? (
                   <>
                     <SelectItem value="true">Yes</SelectItem>
@@ -240,11 +241,21 @@ function SettingRow({
       </Field>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground" data-testid={`${id}-source`}>{description}</span>
+        <p className="text-xs text-muted-foreground" data-testid={`${id}-applicability`}>
+          {field.applicable.length === 0
+            ? `No selected structural members support ${def.label}.`
+            : `Applicable to ${field.applicable.length} of ${selectedCount} selected structural member${selectedCount === 1 ? '' : 's'}.`}
+        </p>
+        {field.excluded.length > 0 ? (
+          <ul className="text-xs text-muted-foreground" data-testid={`${id}-excluded-members`}>
+            {field.excluded.map(({ member, reason }) => <li key={member.element.id}>{member.element.id}: {reason}.</li>)}
+          </ul>
+        ) : null}
         <div className="flex gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={disabled || currentDraft === '' || currentDraft === NOT_SET || currentDraft === MIXED} onClick={apply}>
+          <Button type="button" size="sm" variant="outline" disabled={disabled || field.applicable.length === 0 || currentDraft === '' || currentDraft === UNSET || currentDraft === MIXED} onClick={apply}>
             Apply to {aggregate.applicableCount} member{aggregate.applicableCount === 1 ? '' : 's'}
           </Button>
-          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onClear}>
+          <Button type="button" size="sm" variant="ghost" disabled={disabled || field.applicable.length === 0} onClick={onClear}>
             Use type default
           </Button>
         </div>
@@ -255,7 +266,7 @@ function SettingRow({
 
 /** One or many selected structural members, using registered pack fields and the kernel's existing type inheritance/edit command. */
 export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, onSubmit }: Props): ReactNode {
-  const { members, fields } = useMemo(() => structuralMembersOf(model, selectedIds), [model, selectedIds])
+  const { members, fields, excluded, hasStructuralSelection } = useMemo(() => structuralMembersOf(model, selectedIds), [model, selectedIds])
   const selectionCount = new Set(selectedIds).size
   const signature = useMemo(() => JSON.stringify({
     ids: [...new Set(selectedIds)].sort(),
@@ -276,7 +287,27 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
     setDone(null)
   }, [signature])
 
-  if (members.length === 0 || fields.length === 0) return null
+  if (!hasStructuralSelection) return null
+
+  const exclusions = excluded.length > 0 ? (
+    <div className="rounded border border-amber-500/50 p-2 text-xs" role="status" data-testid="structural-selection-exclusions">
+      <p className="font-medium">{excluded.length} selected element{excluded.length === 1 ? '' : 's'} excluded from structural member settings</p>
+      <ul>
+        {excluded.map((item) => <li key={item.id}>{item.label}: {item.reason}.</li>)}
+      </ul>
+    </div>
+  ) : null
+
+  if (members.length === 0 || fields.length === 0) {
+    return (
+      <section className="flex min-w-0 flex-col gap-3" aria-label="Structural member design settings" data-testid="structural-member-design-settings">
+        <Separator />
+        <h3 className="text-sm font-medium">Structural member design settings</h3>
+        <p role="status">No selected structural beam or column supports these settings.</p>
+        {exclusions}
+      </section>
+    )
+  }
 
   const saveValue = (field: StructuralMemberField, value: ParamValue | null, clear = false) => {
     const validation = clear ? null : validateStructuralMemberValue(field.def, value)
@@ -315,6 +346,7 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
       <p className="text-xs text-muted-foreground">
         {selectionCount} selected · {members.length} structural beam/column{members.length === 1 ? '' : 's'} included. Values are explicit member inputs; geometry does not supply restraint or design assumptions.
       </p>
+      {exclusions}
       <FieldSet disabled={!canEdit}>
         <FieldGroup className="gap-4">
           {fields.map((field) => (
@@ -323,7 +355,7 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
               model={model}
               field={field}
               members={members}
-              selectedCount={selectionCount}
+              selectedCount={members.length}
               canEdit={canEdit}
               draft={drafts[field.key]}
               onDraft={(value) => {
