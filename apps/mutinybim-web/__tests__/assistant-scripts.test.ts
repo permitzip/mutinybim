@@ -257,6 +257,7 @@ test("linkedPointSamples carries only the requested host measurements through an
     editor: false, scripts, storage: context => ({
       ...createLocalWebStorage(context),
       ifc: { surfaces: read, open: async () => null, reap: async () => {}, change: async () => null,
+        plans: async () => { throw new Error("Unexpected plan read during mesh sampling"); },
         isCurrentSource: async () => { throw new Error("Unexpected source download"); },
         panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
     }),
