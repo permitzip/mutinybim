@@ -39,7 +39,7 @@ export function branchRebaseStoredShowcaseCommands(): readonly Command[] {
       type: "create_sheet",
       sheetId,
       number: "G-712",
-      name: "BRANCH REBASE KEEPS STORED RECORDS",
+      name: "REBASE STORED RECORDS",
       discipline: "general",
       group: "Coordination",
       sortOrder: 712,
