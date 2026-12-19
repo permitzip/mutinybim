@@ -5095,6 +5095,24 @@ export interface CivilSiteStatisticsSpec {
 }
 export interface CivilEscTakeoffSpec { readonly stageId?: string; readonly inletProtectionRadiusFt?: number; readonly perimeterThresholdSqFt?: number; }
 export interface CivilLandscapeSpec { readonly minInteriorPct?: number; readonly peripheralTreeSpacingFt?: number; }
+export type CivilPlantSpecies = "royal_palm" | "sabal_palm" | "foxtail_palm" | "date_palm" | "clipped_hedge" | "ornamental_grass" | "tropical_shrub";
+export type CivilAmenityItem = "chaise_lounge" | "market_umbrella" | "cabana" | "fire_pit";
+export type CivilSiteLightItem = "uplight_2700k" | "uplight_3000k" | "string_lights" | "pool_light";
+export interface CivilSitePlacement { readonly level?: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly onSlab?: string; readonly mark?: string; readonly id?: string }
+export interface CivilPlantSpec extends CivilSitePlacement {
+  readonly species: CivilPlantSpecies; readonly trunkHeight?: Measure; readonly frondLength?: Measure;
+  readonly plantHeight?: Measure; readonly length?: Measure; readonly width?: Measure;
+}
+export interface CivilAmenitySpec extends CivilSitePlacement { readonly item: CivilAmenityItem; readonly open?: boolean }
+export interface CivilScaleFigureSpec extends CivilSitePlacement { readonly pose: "standing" | "seated" }
+export interface CivilSiteLightSpec extends Omit<CivilSitePlacement, "at"> {
+  readonly item: CivilSiteLightItem; readonly at?: PlanPoint; readonly onWall?: WallMountSpec | "nearest"; readonly height?: Measure;
+  readonly span?: Measure; readonly hangHeight?: Measure; readonly sag?: Measure;
+}
+export interface CivilGroundcoverSpec {
+  readonly level?: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[];
+  readonly depth?: Measure; readonly top?: Measure; readonly species?: string; readonly mark?: string; readonly id?: string;
+}
 /** Only the supplied vehicle or project limits are checked on the selected surface. */
 export interface CivilSweptPathTerrain {
   readonly surfaceId: string;
@@ -5934,7 +5952,7 @@ export interface SightlineStudyResult { readonly viewpoints: readonly SightlineV
 export interface SightlineViewpointViewsSpec { readonly study: SightlineStudyResult; readonly target?: string; readonly fovDeg?: number; readonly nameSuffix?: string }
 export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly id?: string }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
-export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; }
+export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }
 export interface RenderingMaterialLayer {
   readonly materialId: string; readonly thicknessMm: number;
