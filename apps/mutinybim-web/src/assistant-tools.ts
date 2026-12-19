@@ -58,6 +58,7 @@ import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./
 import { isLinkedAlias, linkedRefusal, type LinkedHosts } from "./linked-hosts";
 import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
 import type { HostedScripts } from "./script-sandbox";
+import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
 import { digest } from "./secrets";
 
 /** What a model connection can do to the side that opened it. */
@@ -92,6 +93,7 @@ export interface AssistantToolsOptions {
   readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
+  readonly ifcPlacement?: PlacementHost;
   readonly ifcSurfaces?: ReturnType<typeof import("./ifc-surfaces").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
   readonly approvalWaitMs?: number;
@@ -904,9 +906,19 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return made;
     });
     const { cli } = grant;
+    const placement = !cli && options.ifcPlacement && options.modelHead ? placementScript({
+      ...options.ifcPlacement, projectId: HOSTED_PROJECT_ID, person, grantId: grant.grantId, runId, approvals: host.approvals,
+      async access(model) {
+        if (isLinkedAlias(model)) return null;
+        const found = await accessToCopy(person.id, model);
+        return found && await db.assistantGrantExists(grant.grantId) ? found.access : null;
+      },
+      revision: async model => (await options.modelHead?.(model))?.revision,
+    }) : undefined;
     const instructions = cli ? "Use the authorized model ID. Script edits require approval in the browser." :
       `Hosted MutinyBIM at ${origin}, signed in as ${person.display_name}. ${await modelsLine(person)}${linkedWords ? ` ${linkedWords}` : ""} This app has no projects: leave project_id out where you can, and where a tool needs one pass ${HOSTED_PROJECT_ID}. ` +
       `Scripts run ${options.scripts.where}: preview with bim_run_script, then land the result with bim_apply_output. ` +
+      (placement ? placementHelp + " " : "") +
       `Every change asks ${person.display_name} first: in your approval box if you have one, otherwise on ${origin}/approvals. Models shared view-only can be read, never changed.`;
     const linkedTool = aroundTool;
     // Not every assistant shows its model the instructions above, so the model list is also one call away.
@@ -924,7 +936,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           for (const id of approved) await approvals.settle(person.id, id, why === null, words);
         };
         try {
-          const result: unknown = await approvedInCall.run(approved, () => (routed as (a: unknown, e: unknown) => unknown)(args, extra));
+          const result: unknown = await approvedInCall.run(approved, () => placement?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
           // Still running (bim_apply_output answered pending): what it approved is settled when it ends.
           if (isPendingAnswer(result) && typeof extra === "object" && extra !== null) {
             const already = endedFirst.get(extra);
@@ -970,7 +982,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     }) } : {};
     made = createBimToolServer({
       host,
-      schemas: HOSTED_SCHEMAS,
+      schemas: placement ? { ...HOSTED_SCHEMAS, scripts: { project_id: LOCAL_SCHEMAS.scripts.project_id.describe(placementHelp) } } : HOSTED_SCHEMAS,
       runsWhere: options.scripts.where,
       instructions,
       families: [...new Set([family, ...turnedOn].filter((f) => f.length > 0))],
