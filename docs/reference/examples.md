@@ -4661,6 +4661,27 @@ export default defineScript({
 });
 ```
 
+## Check assistant selection IDs
+
+Report only selected IDs from the attached revision. A project switch needs a fresh attachment.
+
+Run it: `npm run example -- assistant-selection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/assistant-selection.ts`](../../packages/bim-script/examples/assistant-selection.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Attach a saved selection_context to bim_run_script. Without a selection the list is empty.
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: "selection" },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Selected IDs", ctx.model.selection().map((element) => element.id));
+  },
+});
+```
+
 ## Preview audience-specific issue blockers
 
 An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.

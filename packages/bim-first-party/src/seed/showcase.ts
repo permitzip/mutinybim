@@ -6955,6 +6955,10 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "SYNTHETIC SUBMISSION PREFLIGHT  •  DO NOT ISSUE", bold: true }] },
         { runs: [{ text: "" }] },
+        { runs: [{ text: "ASSISTANT SELECTION REVIEW", bold: true }] },
+        { runs: [{ text: "Select a wall in plan and choose Ask assistant about selection. Check the project, model, branch, revision, view and IDs." }] },
+        { runs: [{ text: "Run assistant-selection with the draft receipt to list only selected IDs. Attach a fresh selection after switching projects." }] },
+        { runs: [{ text: "" }] },
         { runs: [{ text: "AUDIENCE PRIVACY & ARTIFACT SCAN FINDINGS (LOCATIONS ONLY)", bold: true }] },
         { runs: [{ text: "• Review original output files. A finding names its location without copying sensitive text into the report." }] },
         { runs: [{ text: "• PDF page 2, text line 4: internal note. Worksheet 3 cell C9: old supplier code. Worksheet 3: hidden worksheet." }] },

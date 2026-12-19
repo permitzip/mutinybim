@@ -694,6 +694,13 @@ export default defineScript({
     topics: ["read", "model", "model elements", "levels", "selection", "find", "ofKind", "of kind", "elements", "all elements", "elements of a kind", "query", "filter", "get", "by id", "linked", "linked walls", "snapToLinkedWall"],
   },
   {
+    name: "ctx.model.selection",
+    summary: "Review assistant selection IDs with the assistant-selection example. Pass the original selection_context to bim_run_script for the saved project, model, branch, revision and view checks. The draft carries IDs. The script can read selected records within existing access. Attach again after switching projects.",
+    signature: "model.selection(): BimElement[]",
+    example: layout('    ctx.report("Selected IDs", ctx.model.selection().map((e) => e.id));', '{ ids: "selection" }'),
+    topics: ["assistant selection", "selection_context", "attached IDs", "selection draft", "project switch", "assistant context", "selected records", "selection receipt"],
+  },
+  {
     name: "ctx.model.linkedModels",
     summary: "Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources.",
     signature: "model.linkedModels(): readonly LinkedModelSummary[]",

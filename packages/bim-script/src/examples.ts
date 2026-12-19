@@ -290,6 +290,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["project template", "folder schema", "deliverable numbers", "review policy", "scope"],
   },
   {
+    name: "assistant-selection",
+    title: "Check assistant selection IDs",
+    builds: "Report only selected IDs from the attached revision. A project switch needs a fresh attachment.",
+    topics: ["assistant selection", "selection_context", "project switch", "attached IDs"],
+  },
+  {
     name: "audience-issue-review",
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
