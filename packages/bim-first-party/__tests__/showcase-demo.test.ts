@@ -1008,6 +1008,7 @@ describe("createShowcaseDemoModel", () => {
       "M-302",
       "M-303",
       "M-304",
+      "M-305",
       "M-401",
       "M-402",
       "M-403",
@@ -1204,6 +1205,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PICTURES AND SOLID FILLS ON A SHEET");
         expect(text.match(/<image\b/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "M-305") {
+        // A text sheet: the energy export's HVAC unit-to-zone list, no views.
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC UNITS IN THE ENERGY MODEL");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
