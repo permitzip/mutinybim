@@ -10,6 +10,7 @@ import { ToolHintBar } from '../ToolHintBar'
 import { newId } from '../views-sheets/types'
 import { levelButton, type ArchitectureRibbon } from './architecture-tab'
 import { ArchitectureProperties } from './ArchitectureProperties'
+import { ReflectionOverlay } from './ReflectionOverlay'
 import { DraftOverlay } from './DraftOverlay'
 import { EditTypeDialog } from './EditTypeDialog'
 import { WallEndGrips, wallEnds } from './WallEndGrips'
@@ -288,7 +289,13 @@ export function WorkflowHost({ services, outlet }: WorkflowHostProps): ReactNode
 
   const editTypeWhy = editBlocked ?? (selectedType ? null : 'Select one wall, door or window that has a type (pick one in Properties)')
   const level = levelButton({ editBlocked, modelToolsOff, ...(services.requestLevel ? { requestLevel: services.requestLevel } : {}) })
-  const ribbon: ArchitectureRibbon = { tool: draft?.tool.id ?? null, setTool, blocked, editType, editTypeWhy, ...level }
+  const [showPaths, setShowPaths] = useState(false)
+  const reflections = {
+    pressed: showPaths && !!services.view3d,
+    toggle: () => setShowPaths((visible) => !visible),
+    blocked: services.view3d ? null : 'Open a live 3D view to trace reflection paths.',
+  }
+  const ribbon: ArchitectureRibbon = { reflections, tool: draft?.tool.id ?? null, setTool, blocked, editType, editTypeWhy, ...level }
 
   usePublishWorkflow(outlet, {
     data: { ribbon, autoTab: null, shared: {} },
@@ -306,6 +313,9 @@ export function WorkflowHost({ services, outlet }: WorkflowHostProps): ReactNode
 
   return (
     <>
+      {model && services.view3d && showPaths && (
+        <ReflectionOverlay key={model.modelId} viewer={services.view3d} model={model} services={services} close={() => setShowPaths(false)} />
+      )}
       {endWall && model && levelId && planPointOnScreen ? <WallEndGrips model={model} levelId={levelId} wall={endWall} toScreen={planPointOnScreen} pickPlanPointAt={pickPlanPointAt} submit={submit} notify={notify} hintClassName={services.propertiesOpen ? 'right-[21.5rem]' : undefined} /> : null}
       {draft && model && planPointOnScreen ? <DraftOverlay draft={draft} pointer={aimed?.point ?? null} snap={aimed?.snap ?? null} elements={model.elements} toScreen={planPointOnScreen} /> : null}
       {heightEntryOpen && drawHeight && (draft?.tool.mode === 'chain' || draft?.tool.mode === 'rectangle') ? (

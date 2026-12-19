@@ -363,15 +363,13 @@ export function wallBodyProfile(el: BimElement): readonly WallBodyPoint[] | null
   ];
 }
 
-/**
- * The base elevation (mm above the wall's own level) at distance `sMm` along
- * the wall from its start. Matches the base surface `hostSolidBlocks` cuts
- * voids against (`bodyProfile`, `startOffsetMm`, and `endOffsetMm`), or `0`
- * when the wall stands flat on its level.
- */
-export function wallBaseAtMm(el: BimElement, sMm: number): number {
+/** Sample a wall's `bodyProfile` (or flat height) at distance `sMm` from wall start, returning mm above wall's level. */
+export function sampleWallProfileMm(el: BimElement, sMm: number, defaultHeightMm: number): { readonly baseMm: number; readonly topMm: number } {
   const profile = wallBodyProfile(el);
-  if (!profile || profile.length < 2) return 0;
+  if (!profile || profile.length < 2) {
+    const h = el.kind === "wall" && Number.isFinite(el.height) && el.height > 0 ? el.height : defaultHeightMm;
+    return { baseMm: 0, topMm: h };
+  }
   let stretch: readonly [WallBodyPoint, WallBodyPoint] | null = null;
   for (let i = 0; i + 1 < profile.length; i++) {
     const p = profile[i] as WallBodyPoint;
@@ -380,8 +378,24 @@ export function wallBaseAtMm(el: BimElement, sMm: number): number {
     stretch = [p, q];
     if (sMm <= q.atMm) break;
   }
-  if (!stretch) return profile[0]?.baseMm ?? 0;
+  if (!stretch) {
+    const first = profile[0] as WallBodyPoint;
+    return { baseMm: first.baseMm, topMm: first.topMm };
+  }
   const [p, q] = stretch;
-  const run = q.atMm - p.atMm;
-  return p.baseMm + ((q.baseMm - p.baseMm) / run) * (sMm - p.atMm);
+  const t = (sMm - p.atMm) / (q.atMm - p.atMm);
+  return {
+    baseMm: p.baseMm + (q.baseMm - p.baseMm) * t,
+    topMm: p.topMm + (q.topMm - p.topMm) * t,
+  };
+}
+
+/**
+ * The base elevation (mm above the wall's own level) at distance `sMm` along
+ * the wall from its start. Matches the base surface `hostSolidBlocks` cuts
+ * voids against (`bodyProfile`, `startOffsetMm`, and `endOffsetMm`), or `0`
+ * when the wall stands flat on its level.
+ */
+export function wallBaseAtMm(el: BimElement, sMm: number): number {
+  return sampleWallProfileMm(el, sMm, 0).baseMm;
 }
