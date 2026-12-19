@@ -641,8 +641,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
     expect(count("grid")).toBe(17);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof, A-1097 gable roof and A-1110 clay barrel tile gable.
-    expect(count("architecture.roof")).toBe(9);
+    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable and the M-307 stand-in roof.
+    expect(count("architecture.roof")).toBe(10);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -1015,6 +1015,7 @@ describe("createShowcaseDemoModel", () => {
       "M-303",
       "M-304",
       "M-305",
+      "M-307",
       "M-401",
       "M-402",
       "M-403",

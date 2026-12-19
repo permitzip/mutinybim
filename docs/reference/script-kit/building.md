@@ -81,6 +81,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
 - [`building.copyToLevels`](#buildingcopytolevels): Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels).
+- [`building.thermalShellFromLink`](#buildingthermalshellfromlink): Turns a linked IFC's walls, doors, windows and rooms on one level into a native analytical thermal shell, for a model whose architecture is only a link: `building.spaceBoundaries`, `thermal.compileEpJson` and `mechanical.designDayLoads` then have closed rooms to read.
 - [`building.siteLocation`](#buildingsitelocation): Reads the model's site geographic location, climate/weather reference, design-day conditions, Plan North vs True North (`trueNorthDeg`, `planNorthLabel`, `isRotatedFromTrueNorth`), and derived ISA barometric pressure.
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === "air_boundary"`, Open-to-Below voids via `spaceRole === "void_open_to_below"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.
@@ -3099,6 +3100,114 @@ export default defineScript({
     const soffit = building.ceiling(ctx, { id: "soffit-1b-1", level: l1, form: "soffit", height: units.ft(9), outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(3) }, { x: units.ft(0), y: units.ft(3) }] });
     const copy = building.copyToLevels(ctx, { ids: [soffit], levels: [{ level: typical, token: "2b" }], fromToken: "1b" });
     ctx.report("Copied", { ids: copy.copies[0]?.ids, openEnds: copy.openEnds });
+  },
+});
+```
+
+</details>
+
+## building.thermalShellFromLink
+
+Turns a linked IFC's walls, doors, windows and rooms on one level into a native analytical thermal shell, for a model whose architecture is only a link: `building.spaceBoundaries`, `thermal.compileEpJson` and `mechanical.designDayLoads` then have closed rooms to read. It leaves out walls that are too thin, too low or on another floor, squares up near-axis walls, merges side-by-side layers and end-to-end pieces, moves wall ends onto the wall they meet, hosts the doors and windows that face outside (`openings: "all"` for every one), traces one space per linked room (name, number and the linked GlobalId kept), and adds a floor and a roof from the outline. Deterministic. The result says what it did: `dropped` (walls and openings with a reason each), `merged`, `snapped`, `openEnds`, `notClosed` (linked rooms with no space, and why), `shared` (two linked rooms in one traced room) and `unassignedRooms`; report `summary` (the lists can pass the 16 KB report cap). Everything made carries `values["analytical.stand_in"] = true` with `analytical.source_model` and `analytical.source_ids` (the linked GlobalIds): clash checks leave a stand-in out of every pair, because the linked element is the solid that is built; real walls still clash. Clear the value with `ctx.edit({ type: "set_element_values", … })` to make one a real wall. Reads the link where the run has linked geometry; elsewhere pass `linked: { walls, openings, spaces }`, the rows `ctx.model.linkedWalls({ levelId })`, `linkedOpenings` and `linkedSpaces` returned in a report script. Run once per level; a second run on a level with stand-ins from the same link is refused. Read `wall` and `space` (or `reads: { all: true }`). Stand-in geometry for loads: check build-ups, glazing and room uses before relying on results.
+
+```ts
+thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromLinkSpec): ThermalShellResult
+```
+
+Topics: thermal shell, linked ifc, linked model, linked architecture, analytical stand-in, analytical model, energy model from a link, loads from a link, rooms from linked walls, trace linked walls, stand-in wall
+
+Search phrases: thermal shell from linked IFC, loads from linked architecture, energy model from linked ifc walls, copy linked walls for loads, linked ifc has no thermal zones, compileEpJson zero zones linked ifc, analytical stand-in wall clash, native walls duplicate linked walls clash, spaces from linked IfcSpace, trace rooms from linked model, architecture is only a linked IFC and I need rooms for loads, no native walls, the architect's model is linked, heating and cooling loads when the building is a linked IFC
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * A model whose architecture is only a linked IFC has no rooms for loads or
+ * an energy model to read. `building.thermalShellFromLink` draws the linked
+ * walls, outside doors and windows, rooms, floor and roof on one level as
+ * native analytical stand-ins, and reports what it left out, merged, moved
+ * and could not close.
+ *
+ * The linked geometry here is a synthetic school wing, 12 m by 8 m, handed
+ * over as data: the rows `ctx.model.linkedWalls({ levelId })`,
+ * `linkedOpenings` and `linkedSpaces` return. Where the run reads the link
+ * itself, leave `linked` out. Everything made carries `analytical.stand_in`,
+ * so a pipe in a stand-in wall is no hard clash: the linked wall is the one
+ * that is built. A real wall still clashes.
+ *
+ * Run: npm run example -- thermal-shell-from-linked-ifc
+ */
+import { building, checks, defineScript, routes, thermal, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+// Walls as an exported model draws them: outside walls stop at each other's faces, a facing sits beside the south wall.
+const wall = (globalId: string, x0: number, y0: number, x1: number, y1: number, thicknessMm: number, baseMm = 0, topMm = 3300) => ({ globalId, start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thicknessMm, baseMm, topMm });
+const opening = (globalId: string, openingKind: "door" | "window", x: number, y: number, widthMm: number, baseMm: number, topMm: number) => ({ globalId, openingKind, center: { x, y }, widthMm, baseMm, topMm });
+const room = (globalId: string, name: string, x0: number, y0: number, x1: number, y1: number) => ({ globalId, name, box: [x0, y0, 0, x1, y1, 3000] });
+
+const LINKED = {
+  linkedModelId: "synthetic-school-wing",
+  walls: [
+    wall("w-south", 0, 0, 12000, 0, 300),
+    wall("w-south-facing", 0, -240, 12000, -240, 100),
+    wall("w-north", 0, 8000, 12000, 8000, 300),
+    wall("w-west", 0, 150, 0, 7850, 300),
+    wall("w-east", 12000, 150, 12000, 7850, 300),
+    wall("w-corridor", 150, 5000, 11850, 5000, 150),
+    wall("w-partition", 6000, 150, 6000, 4925, 120),
+    wall("w-furring", 165, 150, 165, 4925, 30),
+    wall("w-parapet", 0, 0, 12000, 0, 300, 3300, 4000),
+  ],
+  openings: [
+    opening("win-101", "window", 2750, 0, 1500, 900, 2100),
+    opening("win-102", "window", 8750, 0, 1500, 900, 2100),
+    opening("door-101", "door", 2950, 5000, 900, 0, 2100),
+    opening("door-exit", "door", 12000, 6450, 900, 0, 2100),
+  ],
+  spaces: [
+    room("sp-101", "101 Classroom", 150, 150, 5940, 4925),
+    room("sp-102", "102 Classroom", 6060, 150, 11850, 4925),
+    room("sp-100", "Corridor 100", 150, 5075, 11850, 7850),
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Draw a thermal shell from linked walls");
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+
+    const shell = building.thermalShellFromLink(ctx, { level, linked: LINKED, height: mm(3300), id: "wing" });
+    ctx.report("Thermal shell", shell.summary);
+    ctx.report("Left out", shell.dropped);
+    ctx.report("Merged walls", shell.merged);
+    ctx.report("Rooms", shell.spaces.map((s) => ({ id: s.id, number: s.number, name: s.name, areaM2: s.areaM2, linked: s.source })));
+    if (shell.notClosed.length > 0 || shell.openEnds.length > 0) throw new Error(`The shell did not close: ${JSON.stringify({ notClosed: shell.notClosed, openEnds: shell.openEnds })}`);
+
+    // The shell is what loads read: three zones, each bounded on every side.
+    const energy = thermal.compileEpJson(ctx);
+    ctx.report("Energy model", { valid: energy.summary.valid, counts: energy.summary.counts });
+    if (!energy.summary.valid || energy.summary.counts.zones !== 3) throw new Error("The shell did not compile to three thermal zones.");
+
+    // A pipe in the stand-in corridor wall is no clash. The same pipe in a real wall is.
+    const corridor = shell.walls.find((w) => w.sources.includes("w-corridor"));
+    const real = building.wall(ctx, { id: "wing-real-wall", level, from: at(20000, 0), to: at(26000, 0), thickness: mm(200), height: mm(3300) });
+    const pipe = (name: string, x: number, y: number) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(units.in(1), "copper"), height: mm(1000),
+        system: { id: `wing-${name}`, kind: "domestic_cold_water", name: `Cold water ${name}` },
+        points: [at(x, y - 900), at(x, y + 900)],
+      });
+    pipe("in-stand-in", 9000, 5000);
+    pipe("in-real-wall", 23000, 0);
+    const hard = checks.clashes(ctx, { scope: "all", onlyRules: ["clash-hard"] });
+    ctx.report("Hard clashes", hard.map((f) => ({ elements: f.elementIds, message: f.message })));
+    if (!corridor || hard.some((f) => f.elementIds.includes(corridor.id))) throw new Error("A stand-in wall was in a hard clash.");
+    if (!hard.some((f) => f.elementIds.includes(real))) throw new Error("The real wall should still clash with the pipe in it.");
   },
 });
 ```

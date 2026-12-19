@@ -826,6 +826,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
   },
   {
+    name: "thermal-shell-from-linked-ifc",
+    title: "Thermal shell from a linked IFC",
+    builds: "Draws a synthetic school wing's linked walls, outside windows and door, three rooms, floor and roof as native analytical stand-ins with building.thermalShellFromLink, from linked rows handed over as data. Reports what was left out, merged and moved, compiles a valid three-zone EnergyPlus model, and shows that a pipe in a stand-in wall is no hard clash while one in a real wall is.",
+    topics: ["thermal shell", "linked ifc", "linked architecture", "analytical stand-in", "thermalShellFromLink", "energy model", "loads", "thermal zones", "rooms from linked walls", "clash", "EnergyPlus", "building.thermalShellFromLink"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
