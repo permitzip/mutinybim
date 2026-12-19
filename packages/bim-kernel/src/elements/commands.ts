@@ -181,7 +181,7 @@ export const elementCommandSchemas = strictCommands([
     classId: z.string().max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "a class id (zz.partition)").optional(),
     /**
      * Kinds it may type (ceilings take types too: an acoustic tile, gypsum board, a rated assembly), and any
-     * add-on kind drawn with create_element (`architecture.roof`). Absent: any building or structure kind.
+     * add-on kind drawn with create_element (a pack's roof kind). Absent: any building or structure kind.
      */
     forKinds: z.array(z.string().min(1).max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "an element kind (wall, ceiling, a pack's zz.kind)")).min(1).max(9).optional(),
     values: z.record(paramKey, paramValue).refine((v) => Object.keys(v).length <= 80, { message: "at most 80 values" }).optional(),
@@ -780,7 +780,7 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
   if (reader.find(id)) refuse("already_exists", `${command.typeId} already exists; choose a new id`, [id]);
   if (!peerReads(ELEMENT_TYPES_FEATURE)) refuse("invalid_value", `The type ${command.name} can't be saved yet: the model server this model is open on is an older version that doesn't store element types. Try again once the server is updated`);
   const untypeable = (command.forKinds ?? []).filter((k) => !TYPEABLE_CORE_KINDS.has(k) && !kindRowOf(k)?.create);
-  if (untypeable.length > 0) refuse("invalid_value", `${command.name} can't be a type for ${untypeable.join(" or ")}: a type is for walls, slabs, openings, rooms, grids, columns, beams, components, ceilings, or an add-on kind drawn with create_element (such as architecture.roof)`);
+  if (untypeable.length > 0) refuse("invalid_value", `${command.name} can't be a type for ${untypeable.join(" or ")}: a type is for walls, slabs, openings, rooms, grids, columns, beams, components, ceilings, or an add-on kind drawn with create_element (a pack's zz.kind)`);
   const type: ElementTypeElement = {
     id,
     version: 0,
