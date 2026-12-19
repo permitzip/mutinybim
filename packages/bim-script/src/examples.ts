@@ -1082,6 +1082,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["double tee", "double tee clash", "tee section", "inverted tee", "stem", "stems", "trough", "between stems", "joint trough", "jet fan", "jet fans", "garage ventilation", "sprinkler main", "hung equipment", "headroom", "precast", "parking garage", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "section", "12DT34"],
   },
   {
+    name: "double-tee-column-blockout",
+    title: "A column through a double tee joint: flange blockouts",
+    builds: "Draws two 12DT34 double tees side by side and a continuous 18 in. precast column on a footing that rises through the joint between them to the level above. The structure check reports the column against each whole tee as a member clash; building.setBeamBlockouts blocks out each tee's flange round the column (20 in. long, 10 in. deep: DT-A's right side, DT-B's left), and the same check reports nothing, since the blocked-out solids no longer overlap. Reads the blockouts back, reports the 0.93 ft3 of precast concrete they took out of the takeoff, and shows a blockout deep enough to cut a stem away refused in words.",
+    topics: ["blockout", "blockouts", "flange blockout", "block out", "double tee", "tee joint", "joint between tees", "column through deck", "column through a double tee", "continuous column", "column at tee joint", "pool over garage", "parking deck", "parking garage", "precast", "notch", "member clash", "struct.member_clash", "structure against structure", "12DT34", "PC18X18", "setBeamBlockouts", "beamBlockouts"],
+  },
+  {
     name: "stair-arrival",
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",

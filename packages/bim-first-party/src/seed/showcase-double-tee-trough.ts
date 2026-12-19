@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
+import { BLOCKOUTS_KEY, encodeBlockouts, type Blockout } from "@permitzip/bim-pack-structural";
 import { showcasePrecastBeam } from "./showcase-precast";
 
 /**
@@ -18,8 +19,18 @@ import { showcasePrecastBeam } from "./showcase-precast";
  * soft check is quiet too. The tees bear 8 in. on two 8 in. bearing walls.
  * The clash check tests a precast tee by its section, flange and stems, so only
  * JF-3 is a hard clash. Before, a tee was a solid 12 ft x 34 in. box and all
- * three fans hung from it clashed. Synthetic, far from the campus and hidden in
- * every other view.
+ * three fans hung from it clashed.
+ *
+ * PC-5, an 18 in. precast column on its own pad footing, rises through the
+ * joint between DT-A and DT-B 30 ft along and on up to the roof: one
+ * continuous column, as a column added between girder lines to carry the
+ * structure above is built. Each tee's flange is blocked out round it, 20 in.
+ * long and 10 in. in from the flange edge (`struct.blockouts`, as
+ * `building.setBeamBlockouts` stores it: DT-A's right side, DT-B's left), so
+ * the structure check (`struct.member_clash`) reads no clash: the
+ * blocked-out solids no longer overlap. The framing plan draws the notches.
+ *
+ * Synthetic, far from the campus and hidden in every other view.
  */
 
 const FT = 304.8;
@@ -38,7 +49,12 @@ export const DOUBLE_TEE_TROUGH_IDS = {
   /** 8 in. bearing walls under the tees' ends. */
   walls: { "BW-1": "s603-bw-1", "BW-2": "s603-bw-2" },
   fans: { "JF-1": "s603-jf-1", "JF-2": "s603-jf-2", "JF-3": "s603-jf-3", "JF-4": "s603-jf-4" },
+  /** The continuous column through the tees' joint, and its footing. */
+  column: "s603-pc-5",
+  footing: "s603-ftg-5",
 } as const;
+/** PC-5's place along the tees (ft), its size and the clear space round it inside each blockout (in.). */
+export const DOUBLE_TEE_JOINT_COLUMN = { alongFt: 30, sizeIn: 18, clearIn: 1 } as const;
 /** What the coordination check reports on the bay: JF-3 against DT-A, nothing else. */
 export const DOUBLE_TEE_TROUGH_CLASHES: readonly (readonly [string, string])[] = [["DT-A", "JF-3"]];
 
@@ -64,7 +80,14 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
   const at = (xIn: number, yFt: number) => ({ x: Math.round(X0 + xIn * IN), y: Math.round(Y0 + yFt * FT) });
   const ids = DOUBLE_TEE_TROUGH_IDS;
   // As `building.beam` draws a `section: "12DT34"` tee, its top on Level 2.
-  const tee = (mark: keyof typeof ids.tees, xIn: number): Command => showcasePrecastBeam(ids.tees[mark], "12DT34", mark, at(xIn, 0), at(xIn, SPAN_FT));
+  const col = DOUBLE_TEE_JOINT_COLUMN;
+  // Each tee's flange blocked out round PC-5: looking north along the tees, the joint is DT-A's right and DT-B's left.
+  const blockout = (side: Blockout["side"]): Blockout => ({ alongMm: col.alongFt * FT, side, lengthMm: (col.sizeIn + 2 * col.clearIn) * IN, depthMm: (col.sizeIn / 2 + col.clearIn) * IN });
+  const tee = (mark: keyof typeof ids.tees, xIn: number): Command => {
+    const cmd = showcasePrecastBeam(ids.tees[mark], "12DT34", mark, at(xIn, 0), at(xIn, SPAN_FT));
+    if (cmd.type !== "create_element") throw new Error("showcase: a precast beam is created");
+    return { ...cmd, values: { ...cmd.values, [BLOCKOUTS_KEY]: encodeBlockouts([blockout(mark === "DT-A" ? "right" : "left")]) } };
+  };
   /** A fan hung from Level 2: `xIn` its centre across the tees, `dropIn` its top under the tee tops. */
   const fan = (mark: keyof typeof ids.fans, xIn: number, dropIn: number): Command => ({
     type: "place_part", partId: ids.fans[mark], typeId: "s603-jet-fan-type", partType: JET_FAN_TYPE, levelId: "L1",
@@ -89,8 +112,19 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
     fan("JF-2", STEMS, FLANGE + GAP),
     fan("JF-3", STEMS / 2, FLANGE + GAP),
     fan("JF-4", STEMS / 2, DEPTH + GAP),
+    // PC-5 on its pad, from Level 1 straight up through the tees' joint to the roof.
+    {
+      type: "create_element", elementId: ids.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad",
+      placement: { kind: "point", position: at(STEMS, col.alongFt) }, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) },
+      values: { "struct.footing_thickness_mm": Math.round(18 * IN), mark: "F-5" },
+    },
+    {
+      type: "create_element", elementId: ids.column, levelId: "L1", kind: "column", classId: "struct.column_precast", material: "concrete",
+      placement: { kind: "point", position: at(STEMS, col.alongFt) }, size: { widthMm: Math.round(col.sizeIn * IN), depthMm: Math.round(col.sizeIn * IN) },
+      topLevelId: "ROOF", values: { "struct.section": "PC18X18", "material.id": "struct.precast_concrete", mark: "PC-5" },
+    },
     { type: "create_group", groupId, name: "S-603 Double Tee Troughs", description: "Two 12DT34 tees and four jet fan envelopes hung in, across and under their stems; shown only on S-603.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId, ids: [...Object.values(ids.tees), ...Object.values(ids.walls), ...Object.values(ids.fans)] },
+    { type: "assign_elements_to_group", groupId, ids: [...Object.values(ids.tees), ...Object.values(ids.walls), ...Object.values(ids.fans), ids.footing, ids.column] },
     // The Level 2 framing plan: both tees with their stems dashed below and the section cut.
     {
       type: "create_view", viewId: planId, name: "Double Tee Framing Plan", viewType: "floor_plan",
@@ -121,6 +155,8 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
         { runs: [{ text: "JF-3, ACROSS DT-A'S EAST STEM: HARD CLASH." }] },
         { runs: [{ text: "JF-4, UNDER DT-A'S EAST STEM 3\" BELOW IT: CLEAR." }] },
         { runs: [{ text: "FRAMING PLAN 2 SHOWS THE TEES FROM LEVEL 2 WITH THEIR STEMS DASHED; THE FANS HANG BELOW AND ARE SHOWN IN SECTION 1." }] },
+        { runs: [{ text: "PC-5: A CONTINUOUS 18\" PRECAST COLUMN THROUGH THE JOINT BETWEEN DT-A AND DT-B, 30'-0\" ALONG, TO THE ROOF. EACH TEE'S FLANGE IS BLOCKED OUT 20\" x 10\" ROUND IT (1\" CLEAR), DRAWN NOTCHED IN PLAN 2.", bold: true }] },
+        { runs: [{ text: "STRUCTURE CHECK (struct.member_clash): NO CLASH, THE BLOCKED-OUT TEES NO LONGER OVERLAP THE COLUMN. THROUGH WHOLE TEES IT WOULD CLASH WITH EACH. THE double-tee-column-blockout SCRIPT EXAMPLE (building.setBeamBlockouts) RUNS THE SAME CHECK." }] },
         { runs: [{ text: "THE double-tee-trough-clashes SCRIPT EXAMPLE RUNS THE SAME CHECK. A PLAIN RECTANGULAR BEAM IS STILL TESTED AS ITS BOX. 3\" IS PAST THE CHECK'S 2\" STRUCTURE CLEARANCE, SO NO CLEARANCE WARNING EITHER." }] },
       ],
     },

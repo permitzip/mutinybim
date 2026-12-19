@@ -22,6 +22,8 @@ export const STRUCT_KEYS = {
   section: "struct.section",
   /** A double tee's flange width, mm, where it isn't its section's nominal width. */
   flangeWidth: "struct.flange_width",
+  /** A precast beam's blockouts: compact JSON in mm on the beam itself (`blockouts.ts`). */
+  blockouts: "struct.blockouts",
   elasticModulus: "struct.elastic_modulus",
   occupancy: "struct.occupancy",
   /** The baseline Structural set's operating weight (bim-library parameter-sets.ts), stored on the part as `weight` in pounds. */
