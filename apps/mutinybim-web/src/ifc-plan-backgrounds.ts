@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { execFile } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { z } from "zod";
 import { isReferencePlan, modelLevels, type ModelState, type ReferenceDiscipline, type ReferencePlan, type SheetReference, type ViewElement } from "@permitzip/bim-kernel";
 import { backgroundCutFor, sheetReferenceOf } from "@permitzip/bim-editor/contracts/building-model/view-background-request";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
+import { packagePlanWorker } from "./ifc-plan-package";
 import { matchesRegistration } from "./ifc-surfaces";
 import type { HostedUploads } from "./uploads";
 
@@ -34,7 +35,7 @@ export type CutInput = {
 type Skipped = { referenceId: string; label: string; reason: string; levelChoice?: { linkId: string; level: string; options: string[] } };
 type Drawn = { label: string; plan: ReferencePlan };
 type Allowed = () => Promise<boolean>;
-const worker = fileURLToPath(new URL("./ifc-plan-worker.ts", import.meta.url));
+const imageWorker = fileURLToPath(new URL("./ifc-plan-worker.mjs", import.meta.url));
 
 /** Cut the current source, never a caller-selected object or a box from the clash index. */
 export function hostedPlans(list: (model: string) => Promise<readonly IfcReference[]>,
@@ -67,8 +68,9 @@ export function hostedPlans(list: (model: string) => Promise<readonly IfcReferen
           const discipline = ref.disciplines[0] ?? "other";
           const spec: CutInput = { id: ref.id, label: ref.label, cut, placement: placement(ref.adjustment),
             discipline };
+          const worker = existsSync(imageWorker) ? imageWorker : await packagePlanWorker(folder);
           const { stdout } = await promisify(execFile)(process.execPath,
-            ["--max-old-space-size=1536", "--import", "tsx", worker, file, JSON.stringify(spec)], {
+            ["--max-old-space-size=1536", worker, file, JSON.stringify(spec)], {
               timeout: 45000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
             });
           const result = JSON.parse(stdout) as Drawn | Skipped;
