@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
-import type { ModelAccess, ModelArgs, ScriptExportedFile, ScriptToolHost } from "../host";
+import type { ModelAccess, ModelArgs, PinnedSheetAccess, ScriptExportedFile, ScriptToolHost } from "../host";
 import { exportScriptRequests } from "./export-files";
 
 type ExportTarget = { readonly project_id: string; readonly model_id?: string };
@@ -116,6 +116,7 @@ export async function writeScriptExports(
   model: ModelState,
   requests: readonly ScriptExportRequest[],
   approvedWrite: boolean,
+  pinnedSheet?: PinnedSheetAccess,
 ): Promise<readonly ScriptExportedFile[]> {
   // Name the exact model the files come from: a branch copy, not the base id the caller passed.
   const source = exportSourceArgs(args, model.modelId);
@@ -123,7 +124,7 @@ export async function writeScriptExports(
   const issue = helpers.exportDestinationIssue?.(target);
   if (issue) throw new Error(issue);
   return helpers.exportFiles
-    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite })
+    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}) })
     : exportScriptRequests(model, requests);
 }
 

@@ -1074,7 +1074,7 @@ export default defineScript({
 
 ## Read IFC revisions on Main
 
-Reports every hosted IFC revision for a read-only clash report on an open direct proposal. Refresh on Main after any replacement or placement change.
+Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.
 
 Run it: `npm run example -- branch-ifc-revisions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-ifc-revisions.ts`](../../packages/bim-script/examples/branch-ifc-revisions.ts).
 
@@ -1083,6 +1083,9 @@ import { defineScript } from "@permitzip/bim-script";
 
 // Run on Main. Use the complete reported array as reads.linkedRevisions
 // in a separate report on an open direct proposal. Never use model_reference IDs.
+// On that copy, use reads.all and the full pin array, then call
+// documents.renderSheet(ctx, "M-101") or
+// documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
 export default defineScript({
   kind: "report",
   reads: { linked: true },

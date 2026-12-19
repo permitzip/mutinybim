@@ -42,7 +42,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -566,6 +566,18 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const library = new MemoryScriptLibrary(person.id);
     const { cli } = grant;
     const accessTo = (modelId: string) => accessToCopy(person.id, modelId, cli?.kind === "branch");
+    // The script runner knows which copy was read. Only this host can open its parent's IFC.
+    function planSource(modelId: string, pinned?: PinnedSheetAccess) {
+      const read = options.ifcPlans;
+      const branch = parseBranchModelId(modelId);
+      if (!pinned) return !cli && !branch ? read : undefined;
+      if (!read || cli || !branch || modelId !== pinned.modelId) throw new Error("Pinned plan unavailable.");
+      const fromMain: HostedPlans = async (copy, cut, allowed) => {
+        if (copy !== modelId || !await pinned.verify()) throw new Error("Pinned plan unavailable.");
+        return read(branch.baseModelId, cut, allowed, pinned.revisions);
+      };
+      return fromMain;
+    }
     async function includePrivateNotes(_extra: unknown, _projectId: string, modelId: string): Promise<boolean> {
       if (cli) return false;
       // A model's team/personal view or edit grant is not an internal-note grant.
@@ -746,15 +758,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         return `No proposal was submitted. An editor with access to both copies can open “${branch}” and choose ${action} in the branch header.`;
       },
       renderImages: async (_extra, args, model, requests, context) => {
-        const read = options.ifcPlans;
-        const id = args.model_id;
-        const linked = read && !cli && id && id === model.modelId && !parseBranchModelId(id);
-        const allowed = async () => !!id && !!await accessTo(id) && await db.assistantGrantExists(grant.grantId);
+        const id = model.modelId;
+        const read = context?.pinnedSheet || args.model_id === id ? planSource(id, context?.pinnedSheet) : undefined;
+        const allowed = context?.pinnedSheet?.verify ?? (async () => !!await accessTo(id) && await db.assistantGrantExists(grant.grantId));
         const images = await renderScriptRequests(model, requests, {
           ...(context?.linkedSources ? { linked3d: context.linkedSources } : {}),
-          ...(linked ? { loadBackgrounds: views => scriptPlans(model, views, read, allowed) } : {}),
+          ...(read ? { loadBackgrounds: views => scriptPlans(model, views, read, allowed) } : {}),
         });
-        if (linked && !await allowed()) throw new Error("The model is no longer available.");
+        if (read && !await allowed()) throw new Error("The model is no longer available.");
         return images;
       },
       ...(options.runAnalyses ? { runAnalyses: options.runAnalyses } : {}),
@@ -776,13 +787,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               if (parseBranchModelId(modelId) && !await options.keepCopyExportBasis?.(modelId, model.revision)) {
                 throw new Error("The copy's exact saved revision is no longer available. Preview the export again.");
               }
-              const read = options.ifcPlans;
-              const allowed = async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId);
+              const read = planSource(modelId, context?.pinnedSheet);
+              const allowed = context?.pinnedSheet?.verify ?? (async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
               return exportScriptRequests(model, requests, {
                 ...(requests.some(r => r.target === "pdf") ? { project: { id: modelId, name: modelName } } : {}),
                 async loadBackgrounds(views) {
-                  if (!read) return {};
-                  if (cli || parseBranchModelId(modelId)) throw new Error("Print linked sheets from Main with a web assistant.");
+                  if (!options.ifcPlans) return {};
+                  if (!read) throw new Error("Use a web assistant on Main or pin reads.linkedRevisions on a direct proposal.");
                   return scriptPlans(model, views, read, allowed);
                 },
                 async persist(artifact) {
@@ -799,6 +810,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     sha256: artifact.sha256,
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
+                    ...(context?.pinnedSheet ? { verifySource: context.pinnedSheet.verify } : {}),
                   });
                   const acceptsBearer = options.bearerExportDownloads && (!cli || cli.target === modelId)
                     && isBearerExport(modelExportKind(artifact.request.target), artifact.mime);

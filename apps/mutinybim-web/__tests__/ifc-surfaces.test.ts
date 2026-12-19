@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
+import { hostedPlans } from "../src/ifc-plan-backgrounds";
 import { Elevations } from "../src/ifc-elevations";
 import { fragmentReader, hostedSurfaces } from "../src/ifc-surfaces";
 
@@ -187,4 +188,21 @@ test("branch pins bind the full active set, Main identity, file revision and tra
   allowed = true;
   refs = [second];
   expect(await result.verify?.()).toBe(false);
+});
+
+
+test("a stale or partial branch registration never opens IFC source bytes to cut a plan", async () => {
+  const refs = [fixture("north"), fixture("south")];
+  const list = async () => refs;
+  const load = hostedSurfaces(list, async () => ({ elements: [], skipped: 0 }));
+  const pins = (await load("m-1", allow)).sources.map(s => String(s.revision));
+  const find = jest.fn(async () => null);
+  const plans = hostedPlans(list, { find, open: async () => null }, () => null);
+  const cut = { kind: "plan", level: "Level 1", cutHeightMm: 1200 };
+  await expect(plans("m-1", cut, allow, pins.slice(1))).rejects.toThrow("Plan changed.");
+  await expect(plans("m-2", cut, allow, pins)).rejects.toThrow("Plan changed.");
+  await expect(plans("m-1", cut, async () => false, pins)).rejects.toThrow("Plan unavailable.");
+  expect(find).not.toHaveBeenCalled();
+  await expect(plans("m-1", cut, allow, pins)).rejects.toThrow("Missing IFC.");
+  expect(find).toHaveBeenCalledWith("m-1", "private");
 });

@@ -1191,9 +1191,10 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (!await input.verifyLinks()) throw new ScriptToolRefusal("IFC access or registration changed during the report. Read Main again.");
     if (result.ok) {
       const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
-      if (output.kind !== "edits" || output.steps || output.batches.length || output.renders?.length ||
-          output.exports?.length || output.analyses?.length || output.reviewActions) {
-        throw new ScriptToolRefusal("reads.linkedRevisions supports reports only. Run edits, renders or exports separately.");
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.analyses?.length || output.reviewActions ||
+          output.renders?.some(r => r.kind !== "sheet") ||
+          output.exports?.some(r => r.target !== "pdf" || r.scope.kind !== "sheet")) {
+        throw new ScriptToolRefusal("reads.linkedRevisions supports reports only, including sheet proofs and sheet PDFs. Run edits or other exports separately.");
       }
     }
   }
@@ -3159,6 +3160,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               })),
             }
           : undefined;
+        const pinnedSheet = run.verifyLinks && resolved.script.reads.linkedRevisions
+          ? { modelId: run.head.modelId, revisions: resolved.script.reads.linkedRevisions, verify: run.verifyLinks } : undefined;
         let renderedImages: readonly ScriptRenderedImage[] = [];
         let renderNote: string | undefined;
         let exportedFiles: readonly ScriptExportedFile[] = [];
@@ -3220,7 +3223,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   }
                 }
               }
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, linkedSources && linkedSources.length > 0 ? { linkedSources } : {});
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, {
+                ...(linkedSources?.length ? { linkedSources } : {}),
+                ...(pinnedSheet ? { pinnedSheet } : {}),
+              });
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
@@ -3234,7 +3240,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
-            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false);
+            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, pinnedSheet);
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
@@ -3302,6 +3308,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               }));
             }
           }
+        }
+        if (pinnedSheet && (renderRequests.length || exportRequests.length) && !await pinnedSheet.verify()) {
+          throw new ScriptToolRefusal("IFC access or registration changed during sheet output. Read Main again.");
         }
         // Every preview, including report-only scripts and part generators, shares these source warnings.
         const sheetWarnings = sheetValueWarnings(resolved.script.source);

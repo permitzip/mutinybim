@@ -55,6 +55,12 @@ function sourceRevision(model: string, ref: IfcReference): string {
   return createHash("sha256").update(JSON.stringify([model, ref.id, ref.currentVersionId, ref.adjustment])).digest("hex");
 }
 
+/** Match the entire current registration before opening any fragment or plan source. */
+export function matchesRegistration(model: string, refs: readonly IfcReference[], expected: readonly string[]): boolean {
+  return expected.length > 0 && expected.length === refs.length && new Set(expected).size === expected.length &&
+    refs.every(ref => expected.includes(sourceRevision(model, ref)));
+}
+
 /** No ambient project key, shared selection or persistent geometry cache. */
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
   return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[]): Promise<{
@@ -69,8 +75,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const snapshot = JSON.stringify(refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
-      if (expected && (!expected.length || expected.length !== refs.length || new Set(expected).size !== expected.length ||
-          refs.some(ref => !expected.includes(sourceRevision(model, ref))))) return unavailable;
+      if (expected && !matchesRegistration(model, refs, expected)) return unavailable;
       const verify = async () => {
         try { return await allowed() && snapshot === JSON.stringify(await list(model)) && await allowed(); }
         catch { return false; }

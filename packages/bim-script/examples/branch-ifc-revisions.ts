@@ -2,6 +2,9 @@ import { defineScript } from "@permitzip/bim-script";
 
 // Run on Main. Use the complete reported array as reads.linkedRevisions
 // in a separate report on an open direct proposal. Never use model_reference IDs.
+// On that copy, use reads.all and the full pin array, then call
+// documents.renderSheet(ctx, "M-101") or
+// documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
 export default defineScript({
   kind: "report",
   reads: { linked: true },

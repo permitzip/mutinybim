@@ -13,6 +13,7 @@ import { z } from "zod";
 import { isReferencePlan, modelLevels, type ModelState, type ReferenceDiscipline, type ReferencePlan, type SheetReference, type ViewElement } from "@permitzip/bim-kernel";
 import { backgroundCutFor, sheetReferenceOf } from "@permitzip/bim-editor/contracts/building-model/view-background-request";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
+import { matchesRegistration } from "./ifc-surfaces";
 import type { HostedUploads } from "./uploads";
 
 const mm = z.number().min(-1e8).max(1e8);
@@ -39,10 +40,11 @@ const worker = fileURLToPath(new URL("./ifc-plan-worker.ts", import.meta.url));
 export function hostedPlans(list: (model: string) => Promise<readonly IfcReference[]>,
   uploads: Pick<HostedUploads, "find" | "open">, placement: (a: IfcReference["adjustment"]) => number[][] | null) {
   let active = 0;
-  return async (model: string, input: unknown, allowed: Allowed) => {
+  return async (model: string, input: unknown, allowed: Allowed, expected?: readonly string[]) => {
     const cut = request.parse(input);
     if (active >= 2 || !await allowed()) throw new Error("Plan unavailable.");
     const refs = await list(model);
+    if (expected && !matchesRegistration(model, refs, expected)) throw new Error("Plan changed.");
     if (refs.length > 8 || active >= 2) throw new Error("Plan budget exceeded.");
     active++;
     try {

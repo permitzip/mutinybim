@@ -1076,6 +1076,14 @@ This writes one review PDF per request in **Files → Sheet PDFs**. Download it
 while signed in to the model. No revision or issue mark is added. For a script
 that edits the model, the export follows the approved save.
 
+For a saved sheet on an open proposal based directly on Main, run
+`branch-ifc-revisions` on Main first. With edit access to the proposal,
+use the complete revision array as `reads.linkedRevisions` on the branch.
+A read-only script can call `documents.renderSheet` or export a sheet PDF.
+The web assistant reads the saved proposal views, cuts Main's current IFC
+and keeps the PDF with the proposal. Other exports and edits require a
+separate script. Refresh the revisions if a file or placement changes.
+
 Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
 the web plan renderer. A missing or ambiguous storey must be resolved before
 printing. Check the returned linked plan count and print notes. Section and 3D
