@@ -4,6 +4,7 @@ import type { ConvexLoft } from "../registry/kind-row-faces";
 import { triangulateSimplePolygon } from "../drawing/polygon-clip";
 import { areaConvexPieces, signedPolygonArea } from "../placement/area-pieces";
 import { areaRingsProblem } from "../placement/area-holes";
+import { DEFAULT_UNIT_SYSTEM, lengthText, type UnitSystem } from "../display-units";
 
 /**
  * One closed cross-section swept along a path, as a closed triangle mesh: a
@@ -110,8 +111,8 @@ function mitresOf(legs: readonly Leg[], stations: number, closed: boolean): { re
   return out;
 }
 
-/** Why `section` can't be swept along `path`, in words, or null when it can. */
-export function sectionSweepProblem(section: readonly Vec2[], path: readonly RunPoint[], closed?: boolean): string | null {
+/** Why `section` can't be swept along `path`, in words (lengths in `units`), or null when it can. */
+export function sectionSweepProblem(section: readonly Vec2[], path: readonly RunPoint[], closed?: boolean, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string | null {
   if (!Array.isArray(section) || !Array.isArray(path)) return "Give a section outline and a path";
   if (section.length > SWEEP_SECTION_MAX_CORNERS + 1) return `The section has ${section.length} corners; give at most ${SWEEP_SECTION_MAX_CORNERS}`;
   const ring = areaRingsProblem(section);
@@ -139,7 +140,7 @@ export function sectionSweepProblem(section: readonly Vec2[], path: readonly Run
     for (const x of [xMin, xMax]) {
       const start = -x * from.slide;
       const end = run.closed || i + 1 < stations ? x * to.slide : 0;
-      if (legs[i]!.length + end - start < 1) return `Path leg ${i + 1} is too short for a section ${Math.round(Math.max(Math.abs(xMin), Math.abs(xMax)))} mm wide to turn its corners; lengthen it or use a narrower section`;
+      if (legs[i]!.length + end - start < 1) return `Path leg ${i + 1} is too short for a section ${lengthText(Math.max(Math.abs(xMin), Math.abs(xMax)), units)} wide to turn its corners; lengthen it or use a narrower section`;
     }
   }
   return null;

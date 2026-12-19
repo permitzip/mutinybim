@@ -104,7 +104,9 @@ describe("sweepSection", () => {
     expect(sectionSweepProblem(square(0, 100, 0, 100), flat([[0, 0], [1000, 0], [0, 10]]))).toMatch(/turns more than 150° at point 2/);
     expect(sectionSweepProblem(square(0, 100, 0, 100), flat([[0, 0], [1000, 0], [1000, 0.2], [2000, 0.2]]))).toMatch(/leg 2 is shorter than 1 mm/);
     // A 600 mm deep cornice can't turn the corners of a 1 m wide pier: the inside mitres meet.
-    expect(sectionSweepProblem(square(0, 600, 0, 100), flat([[0, 0], [1000, 0], [1000, 1000], [0, 1000]]), true)).toMatch(/leg 1 is too short for a section 600 mm wide/);
+    const tight = flat([[0, 0], [1000, 0], [1000, 1000], [0, 1000]]);
+    expect(sectionSweepProblem(square(0, 600, 0, 100), tight, true, "metric")).toMatch(/leg 1 is too short for a section 600 mm wide/);
+    expect(sectionSweepProblem(square(0, 609.6, 0, 100), tight, true)).toMatch(/leg 1 is too short for a section 2'-0" wide/);
     expect(sweepSection(square(0, 600, 0, 100), flat([[0, 0], [1000, 0], [1000, 1000], [0, 1000]]), true)).toBeNull();
     // The same cornice outside the pier is fine.
     expect(sectionSweepProblem(square(-600, 0, 0, 100), flat([[0, 0], [1000, 0], [1000, 1000], [0, 1000]]), true)).toBeNull();
