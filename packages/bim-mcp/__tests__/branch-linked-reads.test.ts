@@ -56,7 +56,14 @@ describe("linked models on a working copy through the core MCP tools", () => {
   let admitted = true;
   let onApproval: (() => void) | undefined;
   const reads: { modelId: string | undefined; pins: readonly string[] | undefined }[] = [];
-  const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
+  // An apply that runs past its answer window answers "pending". The same arguments again join it
+  // and read how it ended, so a slow machine decides nothing here.
+  const call = async (name: string, args: Body): Promise<Body> => {
+    for (;;) {
+      const body = bodyOf(await client.callTool({ name, arguments: args }));
+      if (name !== "bim_apply_output" || body.status !== "pending") return body;
+    }
+  };
   const model_id = "linked-branch-demo";
 
   beforeAll(async () => {
