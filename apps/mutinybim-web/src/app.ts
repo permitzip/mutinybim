@@ -2880,6 +2880,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces } : {}),
+    ...(ifc && uploads ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     runAnalyses: thermalAnalysisRunner,
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
   });
