@@ -176,31 +176,34 @@ export function useViewBackgroundsFrom(
     () =>
       views.flatMap((v) => {
         const req = backgroundCutFor(v, levels, [], elements || projectReferenceIds ? { elements, projectReferenceIds } : undefined)
-        return req ? [{ viewId: v.id, req, key: cutKey(req, context?.referenceRevision) }] : []
+        if (!req) return []
+        const cut = cutKey(req, context?.referenceRevision)
+        const scope = JSON.stringify([projectId, context?.referenceRevision, v.id])
+        return [{ viewId: v.id, req, cut, scope, key: cacheKey(projectId, cut) }]
       }),
-    [views, levels, elements, projectReferenceIds, context?.referenceRevision],
+    [views, levels, elements, projectReferenceIds, context?.referenceRevision, projectId],
   )
   const [slots, setSlots] = useState<Readonly<Record<string, Slot>>>(() => {
     const held: Record<string, Slot> = {}
     for (const { key } of keyed) {
-      const answer = settled.get(cacheKey(projectId, key))
+      const answer = settled.get(key)
       if (answer) held[key] = { kind: 'ready', answer }
     }
     return held
   })
   /** Keep old cuts during view edits only. Never show an obsolete placement after source replacement. */
-  const shown = useMemo(() => new Map<string, string>(), [projectId, context?.referenceRevision])
+  const shown = useMemo(() => new Map<string, string>(), [])
 
   useEffect(() => {
     // Prune stale cut slots from previously visited views (or views where all linked models were hidden) so React state doesn't retain evicted backgrounds forever.
-    const activeViewIds = new Set<string>(keyed.map((entry) => entry.viewId))
-    for (const viewId of [...shown.keys()]) {
-      if (!activeViewIds.has(viewId)) shown.delete(viewId)
+    const activeScopes = new Set<string>(keyed.map((entry) => entry.scope))
+    for (const scope of [...shown.keys()]) {
+      if (!activeScopes.has(scope)) shown.delete(scope)
     }
     const activeKeys = new Set<string>()
-    for (const { viewId, key } of keyed) {
+    for (const { scope, key } of keyed) {
       activeKeys.add(key)
-      const previousKey = shown.get(viewId)
+      const previousKey = shown.get(scope)
       if (previousKey) activeKeys.add(previousKey)
     }
     setSlots((prev) => {
@@ -222,9 +225,9 @@ export function useViewBackgroundsFrom(
 
   useEffect(() => {
     let live = true
-    for (const { req, key } of keyed) {
-      if (slots[key] || settled.has(cacheKey(projectId, key))) continue
-      backgroundForFrom(port, projectId, req, key)
+    for (const { req, key, cut } of keyed) {
+      if (slots[key] || settled.has(key)) continue
+      backgroundForFrom(port, projectId, req, cut)
         .then((answer) => {
           if (live) setSlots((prev) => (prev[key]?.kind === 'ready' ? prev : { ...prev, [key]: { kind: 'ready', answer } }))
         })
@@ -242,12 +245,12 @@ export function useViewBackgroundsFrom(
     const backgrounds: Record<string, readonly SheetReference[]> = {}
     const states: Record<string, BackgroundState> = {}
     const slotOf = (key: string): Slot | undefined => {
-      const held = settled.get(cacheKey(projectId, key))
+      const held = settled.get(key)
       return slots[key] ?? (held ? { kind: 'ready', answer: held } : undefined)
     }
-    for (const { viewId, key } of keyed) {
+    for (const { viewId, scope, key } of keyed) {
       const slot = slotOf(key)
-      const previousKey = shown.get(viewId)
+      const previousKey = shown.get(scope)
       const previous = previousKey && previousKey !== key ? slotOf(previousKey) : undefined
       if (slot?.kind === 'ready') {
         backgrounds[viewId] = slot.answer.references
@@ -265,12 +268,12 @@ export function useViewBackgroundsFrom(
       }
     }
     return { backgrounds, states }
-  }, [keyed, slots, projectId, shown])
+  }, [keyed, slots, shown])
 
   // Remember what each view drew, once its cut arrived; a later change keeps it on screen until the next one does.
   useEffect(() => {
-    for (const { viewId, key } of keyed) if (slots[key]?.kind === 'ready' || settled.has(cacheKey(projectId, key))) shown.set(viewId, key)
-  }, [keyed, slots, projectId, shown])
+    for (const { scope, key } of keyed) if (slots[key]?.kind === 'ready' || settled.has(key)) shown.set(scope, key)
+  }, [keyed, slots, shown])
 
   return result
 }

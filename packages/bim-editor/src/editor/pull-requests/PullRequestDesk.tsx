@@ -91,7 +91,8 @@ function Workspace({ desk, port }: { desk: DeskProps; port: PullRequestPort }) {
     const id = desk.focusRecordId
     if (id?.startsWith('branch:')) void request({ action: 'pullList' }, undefined, id.slice(7))
     else void request(id ? { action: 'pullGet', id } : { action: 'pullList' })
-    return () => { ++sequence.current }
+    // Invalidate every in-flight turn, including actions started after this effect ran.
+    return () => { sequence.current += 1 }
   }, [request, desk.focusRecordId])
   useEffect(() => {
     if (top.current) top.current.scrollTop = 0
