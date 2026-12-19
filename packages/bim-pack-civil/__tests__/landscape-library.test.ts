@@ -67,7 +67,7 @@ describe("landscape library: the Civil add-on's built-in site parts", () => {
     }
   });
 
-  it("hosts every part on the floor or site grade, the pool light flush on a pool wall", () => {
+  it("hosts every part on the floor or site grade, the pool light on a pool wall", () => {
     for (const { entry } of CIVIL_LANDSCAPE_PART_TYPE_ROWS) {
       expect([entry.id, entry.definition.hosting]).toEqual([entry.id, entry.id === LANDSCAPE_PART_TYPE_ID.poolLight ? "wall_face" : "floor"]);
     }
@@ -191,6 +191,18 @@ describe("landscape library: the Civil add-on's built-in site parts", () => {
     expect(height(landscapePartType("seatedFigure"))).toBe(1350);
     const standing = bounds(landscapePartType("standingFigure"));
     expect(standing.max[0] - standing.min[0]).toBe(600); // arms included
+    // The seated figure's thighs rest on an 18 in. seat (the fire pit's bench) without sinking into it.
+    const seated = resolveGeometry(landscapePartType("seatedFigure"));
+    const thighs = seated.filter((g) => g.kind === "cylinder" && g.center[1] === -200);
+    expect(thighs).toHaveLength(2);
+    for (const g of thighs) if (g.kind === "cylinder") expect(g.center[2] - g.radius).toBeGreaterThanOrEqual(18 * IN);
+  });
+
+  it("mounts the pool light on the wall face, nothing behind it", () => {
+    // Local +Y is out of the wall's finish face: the light stands off it and never enters the wall.
+    const light = bounds(landscapePartType("poolLight"));
+    expect(light.min[1]).toBeCloseTo(0, 6);
+    expect(light.max[1]).toBeCloseTo(46, 6);
   });
 
   describe("dusk lighting", () => {

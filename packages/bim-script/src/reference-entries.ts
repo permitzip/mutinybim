@@ -4363,14 +4363,14 @@ export default defineScript({
   },
   {
     name: "civil.scaleFigure",
-    summary: "Places a scale figure: standing adult 1750 mm tall, or seated with hips at 450 mm (on a bench or chair). Simple massing facing -Y for views and renders.",
+    summary: "Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair). Simple massing facing -Y for views and renders.",
     signature: "scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart",
     example: layout(`    civil.scaleFigure(ctx, { pose: "standing", level: "L1", at: { x: units.ft(0), y: units.ft(0) } });`),
     topics: ["civil", "scale figure", "person", "people", "entourage", "human scale", "render"],
   },
   {
     name: "civil.siteLight",
-    summary: "Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or pool light flush on a pool wall (onWall, height). Visual accents for renders, not photometric luminaires.",
+    summary: "Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or surface-mount pool light on a pool wall (onWall, height). Visual accents for renders, not photometric luminaires.",
     signature: "siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): PlacedPart",
     example: layout(`    civil.siteLight(ctx, { item: "uplight_2700k", level: "L1", at: { x: units.ft(0), y: units.ft(0) } });\n    civil.siteLight(ctx, { item: "string_lights", level: "L1", at: { x: units.ft(10), y: units.ft(0) }, span: units.ft(24), sag: units.in(10) });`),
     topics: ["civil", "lighting", "dusk", "night", "uplight", "landscape lighting", "string lights", "festoon", "pool light", "emissive", "glow"],

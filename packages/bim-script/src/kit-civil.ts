@@ -173,7 +173,7 @@ export interface CivilSiteLightSpec extends Omit<CivilSitePlacement, "at"> {
   readonly item: CivilSiteLightItem;
   /** Plan point; a pool light may give `onWall` instead. */
   readonly at?: PlanPoint;
-  /** Pool light: the pool wall it sits flush on (`{ wall, along, toward }` or "nearest"). */
+  /** Pool light: the pool wall it mounts on (`{ wall, along, toward }` or "nearest"). */
   readonly onWall?: WallMountSpec | "nearest";
   /** Mounting height above the level: a pool light's centre (negative: below the deck). */
   readonly height?: Measure;
@@ -1227,7 +1227,7 @@ export const civil = {
     return placeSitePart(ctx, type, spec, spec.open !== undefined ? { open: spec.open } : {});
   },
 
-  /** Places a scale figure: a standing adult 1750 mm tall, or a seated one whose hips sit at 450 mm (put it on a bench or chair). Both face −Y. */
+  /** Places a scale figure: a standing adult 1750 mm tall, or a seated one whose hips sit on an 18 in. (457 mm) seat (put it on a bench or chair). Both face −Y. */
   scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart {
     const helper = "civil.scaleFigure";
     assertKnownOptions(spec, FIGURE_OPTIONS, helper);
@@ -1237,7 +1237,7 @@ export const civil = {
 
   /**
    * Places a dusk light whose lens glows with an emissive material: an in-grade uplight at 2700K or 3000K,
-   * a festoon of string lights (`span`, `hangHeight`, `sag`), or a pool light flush on a pool wall (`onWall`,
+   * a festoon of string lights (`span`, `hangHeight`, `sag`), or a surface-mount pool light on a pool wall (`onWall`,
    * `height` below the deck). Visual accents for renders, not photometric luminaires.
    */
   siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): PlacedPart {

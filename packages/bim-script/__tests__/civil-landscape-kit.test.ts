@@ -96,7 +96,7 @@ describe("civil landscape kit", () => {
     expect(glow).toEqual(expect.arrayContaining(["civil.uplight_2700k", "civil.uplight_3000k", "civil.string_light_bulb", "civil.pool_light", "civil.fire_glow"]));
   });
 
-  it("mounts a pool light flush on a pool wall", async () => {
+  it("mounts a pool light on the pool face of a pool wall", async () => {
     const script = defineScript({
       kind: "layout",
       reads: { levels: true },

@@ -594,19 +594,19 @@ const STANDING: BuiltinPartTypeRow = {
   },
 };
 
-/** A seated adult, 1350 mm to the top of the head, hips at a 450 mm seat, facing −Y. */
+/** A seated adult, 1350 mm to the top of the head, hips on an 18 in. (457 mm) seat, facing −Y. */
 const SEATED: BuiltinPartTypeRow = {
   entry: {
     id: LANDSCAPE_PART_TYPE_ID.seatedFigure,
     definition: definition({
       familyName: "Scale Figure",
-      typeName: "Adult seated, 450 mm seat",
+      typeName: "Adult seated, 18 in. seat",
       category: "generic",
-      description: "Simple seated adult massing at real size: hips on a 450 mm seat, 1350 mm to the top of the head, knees toward −Y. Place it on a bench or chair.",
+      description: "Simple seated adult massing at real size: hips on an 18 in. (457 mm) seat, 1350 mm to the top of the head, knees toward −Y. Place it on a bench or chair.",
       typeParams: [], typeValues: {}, instanceParams: [],
       geometry: [
-        cyl(M.scaleFigure, -100, -200, 520, 75, 420, "y"),
-        cyl(M.scaleFigure, 100, -200, 520, 75, 420, "y"),
+        cyl(M.scaleFigure, -100, -200, 535, 75, 420, "y"),
+        cyl(M.scaleFigure, 100, -200, 535, 75, 420, "y"),
         cyl(M.scaleFigure, -100, -400, 225, 60, 450),
         cyl(M.scaleFigure, 100, -400, 225, 60, 450),
         box(M.scaleFigure, 0, 20, 830, 440, 240, 540),
@@ -698,21 +698,21 @@ const STRING_LIGHTS: BuiltinPartTypeRow = (() => {
   };
 })();
 
-/** A 12 in. pool niche light, flush on a pool wall: +Y faces the water. Set its height below the water line. */
+/** A 12 in. surface-mounted pool light on a pool wall: +Y faces the water. Set its height below the water line. */
 const POOL_LIGHT: BuiltinPartTypeRow = {
   entry: {
     id: LANDSCAPE_PART_TYPE_ID.poolLight,
     definition: definition({
       familyName: "Site Lighting, Dusk Accents",
-      typeName: "Pool niche light, 12 in.",
+      typeName: "Pool light, 12 in. surface mount",
       category: "generic",
       hosting: "wall_face",
-      description: "A 12 in. pool light in a wall niche, lens flush with the wall face and glowing cool blue-white. Mount it on the pool wall below the water line. A visual accent.",
+      description: "A 12 in. surface-mounted LED pool light standing 46 mm off the wall face, its lens glowing cool blue-white. Mount it on the pool wall below the water line. A visual accent.",
       typeParams: [], typeValues: {}, instanceParams: [],
       geometry: [
-        cyl(M.darkBronzeMetal, 0, -60, 0, 165, 120, "y"),
         cyl(M.darkBronzeMetal, 0, 4, 0, 170, 8, "y"),
-        cyl(M.poolLight, 0, 12, 0, 140, 10, "y"),
+        cyl(M.darkBronzeMetal, 0, 23, 0, 150, 30, "y"),
+        cyl(M.poolLight, 0, 42, 0, 140, 8, "y"),
       ],
       symbol: [
         { kind: "line", from: [-170, 0], to: [170, 0] },
