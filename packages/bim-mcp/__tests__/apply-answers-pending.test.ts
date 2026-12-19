@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOCAL_SCHEMAS, createBimToolServer, type ApprovalDecision, type ApprovalGate, type BimToolHost, type ToolResult } from "../src";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
+import { createApplyLedger } from "../src/scripts/apply-ledger";
 
 type Body = Record<string, unknown>;
 
@@ -34,6 +35,26 @@ const OUTPUT = {
 
 /** Below what any test waits for an answer: a call that blocks past it would have timed out at the client. */
 const ANSWER_MS = 150;
+
+it("shares the first answer window before switching to short status polls", async () => {
+  jest.useFakeTimers();
+  try {
+    const ended = jest.fn();
+    const ledger = createApplyLedger({ ended });
+    const saved: ToolResult = { content: [{ type: "text", text: '{"status":"saved","revision":1}' }] };
+    const work = jest.fn(() => new Promise<ToolResult>(resolve => setTimeout(() => resolve(saved), 2_000)));
+    const stillAllowed = jest.fn(async () => true);
+    const call = { key: "same-apply", callerId: "owner", modelId: "demo", extra: {}, work, stillAllowed };
+    const answers = Promise.all([ledger.answer(call), ledger.answer(call)]);
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(await answers).toEqual([saved, saved]);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(stillAllowed).toHaveBeenCalledTimes(1);
+    expect(ended).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 describe("bim_apply_output answers pending instead of timing out", () => {
   let models: LocalModelServer;

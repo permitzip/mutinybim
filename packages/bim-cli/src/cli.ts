@@ -308,6 +308,11 @@ async function cmdRun(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
     return apply ? 1 : 0;
   }
   if (!run.ok) {
+    if (run.applied?.status === "pending" || run.applied?.apply_pending === true) {
+      const message = `The apply is unconfirmed. No changes were written to ${file}.`;
+      out({ status: "pending", stage: run.stage, applied: run.applied, file, message }, message);
+      return 1;
+    }
     const stage = { bim_check_output: "The check found problems", bim_run_script: "The script didn't preview", bim_apply_output: "The apply didn't save", bim_save_part_type: "The library save failed" }[run.stage];
     out({ status: "failed", stage: run.stage, checked: run.checked, preview: run.preview ? preview : null, applied: run.applied, file, nothing_changed: true }, `${stage}; ${file} is unchanged.\n  ${stageMessage(run)}`);
     return 1;

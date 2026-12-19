@@ -145,6 +145,8 @@ function pendingBody(running: Running, modelId: string | undefined, now: number)
 
 export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger {
   const answerMs = options.answerMs ?? APPLY_ANSWER_MS;
+  // Reserve time inside the 40 s deadline to check access before revealing a link.
+  const initialWaitMs = Math.min(answerMs, APPLY_ANSWER_MS - 5_000);
   const now = options.now ?? Date.now;
   const running = new Map<string, Running>();
   /** Results of applies that answered pending, for the call that reads them. */
@@ -225,9 +227,10 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       const joined = running.get(call.key);
       if (joined) {
         if (joined.callerId !== call.callerId) return refused();
-        // Long-poll briefly, leaving the rest of the same answer budget for
-        // the live access check. Even a pending reply can carry an approval link.
-        const waitMs = Math.min(1_000, answerMs);
+        // Concurrent callers share the initial wait. Only shorten polls once
+        // a pending answer has actually been sent, or an ordinary concurrent
+        // save would enter the pending cache after just one second.
+        const waitMs = joined.answeredPending ? Math.min(1_000, initialWaitMs) : initialWaitMs;
         const result = await await_(call, joined, waitMs);
         return shown(call, joined.access, result, joined.answeredPending ? joined.id : undefined, APPLY_ANSWER_MS - waitMs);
       }
@@ -263,11 +266,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
           console.error("[mcp:bim_apply_output] settling an apply that answered pending failed", err);
         }
       });
-      // The first call may have lost access since the approval was opened.
-      // Reserve time inside the 40 s deadline for the same check as on polls.
-      // A quick completion or progress without an approval needs no extra read.
-      const waitMs = Math.min(answerMs, APPLY_ANSWER_MS - 5_000);
-      return await_(call, entry, waitMs, true);
+      return await_(call, entry, initialWaitMs, true);
     },
   };
 }
