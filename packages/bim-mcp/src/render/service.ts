@@ -11,6 +11,8 @@ import { renderPresentation, type PresentationRenderArtifact, type PresentationR
 import { MAX_MACHINE_CLOCK_SKEW_MS, MIN_MACHINE_SECRET_CHARS, mac, reasonOf, sameMac, secretIssue, sha384, signingSecret, sizeWords, sleep } from "../machine/signing";
 import { RenderJobError, ranPastWords } from "./words";
 
+export { loadSolidEngine } from "./solid-engine";
+
 /**
  * A render machine: presentation renders (`rendering.renderStill`,
  * `renderFlythrough`) run on a computer of their own, so a large render
