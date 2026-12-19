@@ -986,7 +986,7 @@ export default defineScript({
 
 ## rendering.renderStill
 
-Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. Over a size, samples or time limit it is refused in words. A render still running after about 40 s answers `status: "pending"`: send the same call again to read the file.
+Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. `timeOfDay` reads on `dayOfYear` (default the view's, else 172, June 21, when 18:00 is still daylight at most sites): for a winter dusk give both, such as `timeOfDay: 16.5, dayOfYear: 355`. Over a size, samples or time limit it is refused in words. A render still running after about 40 s answers `status: "pending"`: send the same call again to read the file. The trace runs at the server's lowest processor priority, so other runs on the server stay quick; when the server gives it less than half the processor time its threads ask (a busy or throttled machine), the file's warnings, and a render stopped at the time limit, say so.
 
 ```ts
 renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo
@@ -1006,7 +1006,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const entry = rendering.realisticView(ctx, { name: "Entry at dusk", eye: [units.ft(-30), units.ft(-40), units.ft(6)], target: [units.ft(20), units.ft(10), units.ft(8)] });
-    const still = rendering.renderStill(ctx, { view: entry, width: 1280, height: 720, samples: 32, timeOfDay: 18, exposure: 0.3, fileName: "entry-dusk.png" });
+    const still = rendering.renderStill(ctx, { view: entry, width: 1280, height: 720, samples: 32, timeOfDay: 16.5, dayOfYear: 355, exposure: 0.3, fileName: "entry-dusk.png" });
     ctx.report("Still", still);
   },
 });
