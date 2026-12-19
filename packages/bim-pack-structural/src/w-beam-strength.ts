@@ -1,4 +1,6 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
+import type { ModelState } from "@permitzip/bim-kernel";
+import { elementTypeValue } from "@permitzip/bim-kernel/elements";
 import { convert, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
@@ -35,10 +37,22 @@ export const wBeamStrengthInputSchema = z.discriminatedUnion("design_basis", [
 ]);
 export type WBeamStrengthInput = z.output<typeof wBeamStrengthInputSchema>;
 
+const { designation: _designationInput, ...strengthCommonInput } = commonInput;
+const modelLinkedCommonInput = { ...strengthCommonInput, beam_id: z.string().trim().min(1).max(200) } as const;
+/** Strength inputs for an existing modeled steel beam; designation comes only from its assigned `struct.section`. */
+export const wBeamStrengthModelInputSchema = z.discriminatedUnion("design_basis", [
+  z.object({ ...modelLinkedCommonInput, design_basis: z.literal("LRFD"), mu_kip_ft: z.number().finite().nonnegative(), vu_kip: z.number().finite().nonnegative() }).strict(),
+  z.object({ ...modelLinkedCommonInput, design_basis: z.literal("ASD"), ma_kip_ft: z.number().finite().nonnegative(), va_kip: z.number().finite().nonnegative() }).strict(),
+]);
+export type WBeamStrengthModelInput = z.output<typeof wBeamStrengthModelInputSchema>;
+
 export const W_BEAM_STRENGTH_CALC_ID = "struct.w_beam_strength";
-export const W_BEAM_STRENGTH_CALC_VERSION = "1.0.0";
+export const W_BEAM_STRENGTH_CALC_VERSION = "1.1.0";
+export const W_BEAM_STRENGTH_MODEL_CALC_ID = "struct.w_beam_strength_model";
+export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.0.0";
 
 export type WBeamStrengthStatus = "complete" | "incomplete" | "unsupported";
+export type WBeamStrengthOutcome = "pass" | "fail" | "incomplete" | "unsupported";
 export type WBeamFlexureState = "flexural yielding" | "lateral-torsional buckling" | "compression-flange local buckling";
 
 export interface WBeamLimitCheck {
@@ -50,8 +64,12 @@ export interface WBeamLimitCheck {
 
 export interface WBeamStrengthResult {
   readonly status: WBeamStrengthStatus;
+  /** Explicit disposition of the stated demand against the available strengths. */
+  readonly outcome: WBeamStrengthOutcome;
   readonly design_basis: "LRFD" | "ASD";
   readonly designation: string;
+  /** Present only when the result was resolved from a modeled beam. */
+  readonly beam_id?: string;
   readonly reference: "AISC 360-22";
   readonly diagnostics: readonly string[];
   readonly flexure: null | {
@@ -89,6 +107,7 @@ type Citation = CalcValue["cite"][number];
 
 const emptyResult = (input: WBeamStrengthInput, status: "incomplete" | "unsupported", diagnostics: readonly string[]): WBeamStrengthResult => ({
   status,
+  outcome: status,
   design_basis: input.design_basis,
   designation: input.designation,
   reference: "AISC 360-22",
@@ -402,11 +421,13 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
       `Shear path: AISC ${shearClause}, C_v1 = ${cv1.toFixed(6)}; no transverse stiffeners are assumed because their absence was explicitly supplied.`,
       "Required strengths were supplied directly by the caller; no model loads, combinations, or load factors were inferred.",
     ];
-    const detail: WBeamStrengthResult = { status: "complete", design_basis: input.design_basis, designation: shape.id, reference: "AISC 360-22", diagnostics, flexure, shear, governing_limit_state: governing };
+    const outcome: WBeamStrengthOutcome = flexureUtilization <= 1 && shearUtilization <= 1 ? "pass" : "fail";
+    const detail: WBeamStrengthResult = { status: "complete", outcome, design_basis: input.design_basis, designation: shape.id, reference: "AISC 360-22", diagnostics, flexure, shear, governing_limit_state: governing };
     const sectionKeys: SteelPropertyKey[] = [...new Set<SteelPropertyKey>(["bf_2tf", "h_tw", ...required])];
     const citations = [AISC.basis, AISC.classification, AISC.flexure, AISC.shear, ...sectionKeys.map((key) => propertyCitation(catalogue, shape, key))];
     const value = (key: string, label: string, n: number, unit: CalcValue["unit"], cite: readonly Citation[] = citations): CalcValue => ({ key, label, value: round(n, 5), unit, cite });
     const values = [
+      { key: "strength_outcome", label: "Strength check outcome", value: outcome, unit: null, cite: [AISC.basis] },
       value("flexural_demand", input.design_basis === "LRFD" ? "Mu" : "Ma", demandM, "kip.ft"),
       value("flexural_available", input.design_basis === "LRFD" ? "φbMn" : "Mn/Ωb", flexureAvailable, "kip.ft", [AISC.flexure, ...sectionKeys.map((key) => propertyCitation(catalogue, shape, key))]),
       value("flexural_utilization", "Flexural demand / available", flexureUtilization, "ratio"),
@@ -423,7 +444,7 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
       { label: "Web shear", detail: `AISC ${shearClause}: Aw = d·tw = ${webArea.toFixed(5)} in²; Vn = 0.6FyAwCv1 = ${nominalShear.toFixed(5)} kip; available = ${shearAvailable.toFixed(5)} kip.`, cite: [AISC.shear, propertyCitation(catalogue, shape, "d"), propertyCitation(catalogue, shape, "tw"), propertyCitation(catalogue, shape, "h_tw")] },
     ];
     const issues = [
-      { severity: "info" as const, message: `Standalone AISC 360-22 member check using explicit ${input.design_basis} required strengths and stated restraint inputs; it does not perform structural analysis or determine load combinations.`, cite: [AISC.basis] },
+      { severity: "info" as const, message: `AISC 360-22 member check outcome: ${outcome}. It uses explicit ${input.design_basis} required strengths and stated restraint inputs; it does not determine load combinations.`, cite: [AISC.basis] },
       ...(flexureUtilization > 1 ? [{ severity: "error" as const, message: `Flexural demand is ${(flexureUtilization * 100).toFixed(1)}% of available strength.`, cite: [AISC.flexure] }] : []),
       ...(shearUtilization > 1 ? [{ severity: "error" as const, message: `Shear demand is ${(shearUtilization * 100).toFixed(1)}% of available strength.`, cite: [AISC.shear] }] : []),
     ];
@@ -431,6 +452,60 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
   } catch (error) {
     return incomplete(input, error instanceof Error ? error.message : String(error));
   }
+}
+
+function modelRefusal(input: WBeamStrengthModelInput, outcome: "incomplete" | "unsupported", message: string): Output {
+  const detail: WBeamStrengthResult = {
+    status: outcome,
+    outcome,
+    design_basis: input.design_basis,
+    designation: "(unassigned)",
+    beam_id: input.beam_id,
+    reference: "AISC 360-22",
+    diagnostics: [message],
+    flexure: null,
+    shear: null,
+    governing_limit_state: null,
+  };
+  return {
+    values: [
+      { key: "modeled_beam", label: "Modeled beam", value: input.beam_id, unit: null, cite: [AISC.basis] },
+      { key: "strength_outcome", label: "Strength check outcome", value: outcome, unit: null, cite: [AISC.basis] },
+    ],
+    steps: [{ label: "Model-linked member", detail: message, cite: [AISC.basis] }],
+    issues: [{ severity: outcome === "incomplete" ? "error" : "warning", message, cite: [AISC.basis], elementIds: [input.beam_id] }],
+    detail,
+  };
+}
+
+/** Resolve a modeled steel beam's assigned section, then delegate all engineering checks to the shared strength engine. */
+export function runWBeamStrengthOnModel(input: WBeamStrengthModelInput, model: ModelState | null): Output {
+  if (!model) return modelRefusal(input, "incomplete", "A model is required to resolve the beam's assigned struct.section.");
+  const element = model.elements[input.beam_id];
+  if (!element) return modelRefusal(input, "incomplete", `Modeled beam ${input.beam_id} was not found.`);
+  if (element.kind !== "beam" || element.classId !== "struct.beam_steel") {
+    return modelRefusal(input, "unsupported", `${input.beam_id} is not a modeled structural steel beam.`);
+  }
+  const assigned = elementTypeValue(model.elements, element, "struct.section");
+  if (typeof assigned !== "string" || assigned.trim().length === 0) {
+    return modelRefusal(input, "incomplete", `${input.beam_id} has no assigned struct.section; assign a supported W section before checking strength.`);
+  }
+  const designation = assigned.trim();
+  const evaluated = runWBeamStrength({ ...input, designation });
+  const detail: WBeamStrengthResult = { ...evaluated.detail, beam_id: input.beam_id };
+  return {
+    ...evaluated,
+    values: [
+      { key: "modeled_beam", label: "Modeled beam", value: input.beam_id, unit: null, cite: [AISC.basis] },
+      { key: "assigned_section", label: "Assigned struct.section", value: designation, unit: null, cite: [AISC.basis] },
+      ...evaluated.values,
+    ],
+    steps: [
+      { label: "Model-linked member", detail: `Resolved ${input.beam_id} as a structural steel beam with assigned struct.section ${designation}. The explicit catalogue must contain this designation.`, cite: [AISC.basis] },
+      ...evaluated.steps,
+    ],
+    detail,
+  };
 }
 
 function getF2Ltb(catalogue: SteelCatalogue, shape: SteelShape, E: number, Fy: number, Sx: number, Mp: number, ry: number, Lb: number, Cb: number | undefined): ReturnType<typeof f2Ltb> {
@@ -530,7 +605,7 @@ export const W_BEAM_STRENGTH_CALC = defineCalc({
   version: W_BEAM_STRENGTH_CALC_VERSION,
   domain: "struct",
   title: "W-shape beam flexure and shear strength",
-  summary: "Standalone AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data.",
+  summary: "AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data.",
   codeFamily: null,
   needsModel: false,
   input: wBeamStrengthInputSchema,
@@ -547,4 +622,30 @@ export const W_BEAM_STRENGTH_CALC = defineCalc({
     restraints: { support_rotation: "restrained", segment_ends: "both_ends_lateral_or_twist_braced", load_height: "shear_center", bending_axis: "major", support_condition: "simple_span", composite_action: "none", other_actions: "none", section_condition: "intact", web_transverse_stiffeners: "none" },
   },
   run: (input) => runWBeamStrength(input),
+});
+
+
+export const W_BEAM_STRENGTH_MODEL_CALC = defineCalc({
+  id: W_BEAM_STRENGTH_MODEL_CALC_ID,
+  version: W_BEAM_STRENGTH_MODEL_CALC_VERSION,
+  domain: "struct",
+  title: "Model-linked W-beam flexure and shear strength",
+  summary: "Resolves a modeled structural steel beam's assigned struct.section and checks the matching row in an explicit property-verified catalogue using caller-supplied LRFD or ASD demands, material and restraint inputs.",
+  codeFamily: null,
+  needsModel: true,
+  modelKinds: ["beam", "element_type"],
+  input: wBeamStrengthModelInputSchema,
+  example: {
+    beam_id: "B2",
+    catalogue: syntheticVerifiedWExample(),
+    design_basis: "LRFD",
+    fy_ksi: 50,
+    e_ksi: 29000,
+    member_length_ft: 30,
+    unbraced_length_ft: 8,
+    mu_kip_ft: 300,
+    vu_kip: 160,
+    restraints: { support_rotation: "restrained", segment_ends: "both_ends_lateral_or_twist_braced", load_height: "shear_center", bending_axis: "major", support_condition: "simple_span", composite_action: "none", other_actions: "none", section_condition: "intact", web_transverse_stiffeners: "none" },
+  },
+  run: (input, context) => runWBeamStrengthOnModel(input, context.model),
 });

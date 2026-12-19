@@ -1,6 +1,6 @@
-// A fabricated W row showing the standalone AISC strength calculation's
+// A fabricated W row showing the model-linked AISC strength calculation's
 // explicit-catalogue script path. It is not AISC data or for engineering use.
-import { defineScript } from "@permitzip/bim-script";
+import { building, defineScript, units } from "@permitzip/bim-script";
 
 const source = { publication: "Synthetic beam example", release: "example-only", consistentWith: "fabricated section data" };
 const properties = {
@@ -129,13 +129,31 @@ const catalogue = {
 
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_strength_model"] },
   parameters: {},
   run(ctx) {
+    const beamId = "EXAMPLE-W-BEAM-STRENGTH";
+    const existing = ctx.model.find(beamId);
+    if (existing) {
+      if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel" || existing.values?.["struct.section"] !== designation) {
+        throw new Error(`${beamId} exists but is not the expected synthetic W-SYNTH beam.`);
+      }
+    } else {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W strength level", elevation: units.ft(0) });
+      building.beam(ctx, {
+        id: beamId,
+        level,
+        from: { x: units.ft(0), y: units.ft(0) },
+        to: { x: units.ft(30), y: units.ft(0) },
+        classId: "struct.beam_steel",
+        values: { "struct.section": designation },
+        mark: "SYN-STRENGTH-1",
+      });
+    }
     const answer = ctx.calc({
-      calc: "struct.w_beam_strength",
+      calc: "struct.w_beam_strength_model",
       inputs: {
-        designation,
+        beam_id: beamId,
         catalogue,
         design_basis: "LRFD",
         fy_ksi: 50,
@@ -162,8 +180,10 @@ export default defineScript({
     const get = (key: string) => answer.run.values.find((value) => value.key === key)?.value ?? null;
     ctx.report("Synthetic W-beam strength example", {
       warning: "Invented section properties and evidence; not AISC data, a design, or for engineering use.",
+      beam: beamId,
       section: designation,
       designBasis: "LRFD",
+      outcome: get("strength_outcome"),
       flexuralAvailableKipFt: get("flexural_available"),
       flexuralUtilization: get("flexural_utilization"),
       shearAvailableKip: get("shear_available"),
@@ -172,6 +192,6 @@ export default defineScript({
       catalogueSource: source,
       propertyVerification: "Synthetic fixture only; not licensed engineering review.",
     });
-    ctx.label("AISC 360-22 W-shape strength calc example; synthetic data only");
+    ctx.label("Model-linked AISC 360-22 W-beam strength example; synthetic data only");
   },
 });

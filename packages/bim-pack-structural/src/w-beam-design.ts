@@ -63,7 +63,7 @@ export const wBeamDesignInputSchema = z.discriminatedUnion("design_basis", [
 export type WBeamDesignInput = z.output<typeof wBeamDesignInputSchema>;
 
 export const W_BEAM_DESIGN_CALC_ID = "struct.w_beam_design";
-export const W_BEAM_DESIGN_CALC_VERSION = "1.1.0";
+export const W_BEAM_DESIGN_CALC_VERSION = "1.2.0";
 
 function syntheticDesignCatalogue() {
   const designation = "W-SYNTH-DESIGN";

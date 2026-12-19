@@ -133,7 +133,7 @@ function beamSection(model: ModelState, beamId: string): string | null {
 
 describe("struct.w_beam_design and explicit section application", () => {
   it("registers a model-linked design calculation", () => {
-    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.1.0" });
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.2.0" });
     expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
   });
 

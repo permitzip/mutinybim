@@ -1757,14 +1757,14 @@ export default defineScript({
 
 ## W-shape beam strength example
 
-Runs struct.w_beam_strength through ctx.calc with an explicit synthetic, property-verified W catalogue row, LRFD demands, a stated lateral restraint segment and Cb, and reports AISC 360-22 flexure and web shear results. All section values and evidence are fabricated; this is an API example, not engineering data or for design.
+Creates or verifies a synthetic W-SYNTH beam, then runs struct.w_beam_strength_model through ctx.calc. The calc resolves the model's assigned struct.section against an explicit property-verified W catalogue row and uses stated LRFD demands, restraints and Cb. All section values and evidence are fabricated; this is an API example, not engineering data or for design.
 
 Run it: `npm run example -- w-beam-strength-example`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/w-beam-strength-example.ts`](../../packages/bim-script/examples/w-beam-strength-example.ts).
 
 ```ts
-// A fabricated W row showing the standalone AISC strength calculation's
+// A fabricated W row showing the model-linked AISC strength calculation's
 // explicit-catalogue script path. It is not AISC data or for engineering use.
-import { defineScript } from "@permitzip/bim-script";
+import { building, defineScript, units } from "@permitzip/bim-script";
 
 const source = { publication: "Synthetic beam example", release: "example-only", consistentWith: "fabricated section data" };
 const properties = {
@@ -1798,6 +1798,13 @@ const propertyInfo = {
   ho: { header: "ho", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
 } as const;
 const designation = "W-SYNTH";
+function metricValue(key: keyof typeof properties, value: number): string {
+  const property = propertyInfo[key];
+  const customaryToMetric: Record<string, number> = { "1": 1, in: 25.4, in3: 16387.064, in4: 416231.4256 };
+  const factor = customaryToMetric[property.unit];
+  if (factor === undefined) throw new Error(`No synthetic conversion is defined for ${key} (${property.unit}).`);
+  return Number((value * factor / property.metricScale).toPrecision(3)).toString();
+}
 const propertyColumns = Object.entries(properties).flatMap(([key]) => {
   const property = propertyInfo[key as keyof typeof propertyInfo];
   if (!property) throw new Error(`Unknown synthetic steel property ${key}`);
@@ -1842,7 +1849,10 @@ const row = columns.map((column) => {
   if (column.key === "metric_manual" || column.key === "metric_edi") return `${designation}-METRIC`;
   if (column.key === "special_note") return "F";
   if (column.key.startsWith("customary:")) return String(properties[column.key.slice("customary:".length) as keyof typeof properties]);
-  if (column.key.startsWith("metric:")) return "1";
+  if (column.key.startsWith("metric:")) {
+    const key = column.key.slice("metric:".length) as keyof typeof properties;
+    return metricValue(key, properties[key]);
+  }
   if (column.key.startsWith("verification:")) {
     const key = column.key.slice("verification:".length);
     const property = propertyInfo[key as keyof typeof propertyInfo];
@@ -1859,7 +1869,7 @@ const row = columns.map((column) => {
       sourcePublication: source.publication,
       sourceRelease: source.release,
       sourceValue: String(properties[key as keyof typeof properties]),
-      metricValue: "1",
+      metricValue: metricValue(key as keyof typeof properties, properties[key as keyof typeof properties]),
       evidence: {
         method: "independent_calculation",
         reference: "Synthetic example fixture",
@@ -1883,13 +1893,31 @@ const catalogue = {
 
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_strength_model"] },
   parameters: {},
   run(ctx) {
+    const beamId = "EXAMPLE-W-BEAM-STRENGTH";
+    const existing = ctx.model.find(beamId);
+    if (existing) {
+      if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel" || existing.values?.["struct.section"] !== designation) {
+        throw new Error(`${beamId} exists but is not the expected synthetic W-SYNTH beam.`);
+      }
+    } else {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W strength level", elevation: units.ft(0) });
+      building.beam(ctx, {
+        id: beamId,
+        level,
+        from: { x: units.ft(0), y: units.ft(0) },
+        to: { x: units.ft(30), y: units.ft(0) },
+        classId: "struct.beam_steel",
+        values: { "struct.section": designation },
+        mark: "SYN-STRENGTH-1",
+      });
+    }
     const answer = ctx.calc({
-      calc: "struct.w_beam_strength",
+      calc: "struct.w_beam_strength_model",
       inputs: {
-        designation,
+        beam_id: beamId,
         catalogue,
         design_basis: "LRFD",
         fy_ksi: 50,
@@ -1916,8 +1944,10 @@ export default defineScript({
     const get = (key: string) => answer.run.values.find((value) => value.key === key)?.value ?? null;
     ctx.report("Synthetic W-beam strength example", {
       warning: "Invented section properties and evidence; not AISC data, a design, or for engineering use.",
+      beam: beamId,
       section: designation,
       designBasis: "LRFD",
+      outcome: get("strength_outcome"),
       flexuralAvailableKipFt: get("flexural_available"),
       flexuralUtilization: get("flexural_utilization"),
       shearAvailableKip: get("shear_available"),
@@ -1926,7 +1956,7 @@ export default defineScript({
       catalogueSource: source,
       propertyVerification: "Synthetic fixture only; not licensed engineering review.",
     });
-    ctx.label("AISC 360-22 W-shape strength calc example; synthetic data only");
+    ctx.label("Model-linked AISC 360-22 W-beam strength example; synthetic data only");
   },
 });
 ```

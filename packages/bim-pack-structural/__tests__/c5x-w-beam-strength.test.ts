@@ -6,12 +6,15 @@ import {
   STEEL_PROPERTY_DEFS,
   STRUCTURAL_PACK,
   W_BEAM_STRENGTH_CALC,
+  W_BEAM_STRENGTH_MODEL_CALC,
   recordSteelPropertyVerification,
   steelCatalogueToLookupTable,
   type SteelCatalogueFile,
   type SteelFamily,
   type SteelPropertyKey,
+  wBeamStrengthModelInputSchema,
 } from "../src";
+import { BEAM_TYPE, twoBayFrame } from "./two-bay-frame";
 
 const SOURCE = { publication: "Synthetic beam-strength fixtures", release: "test-only", consistentWith: "independent arithmetic examples; invented section properties" };
 const SET = PackSet.create([STRUCTURAL_PACK]);
@@ -116,6 +119,8 @@ function run(inputs: unknown) {
 
 const detailOf = (output: ReturnType<typeof run>) => output.detail as {
   status: string;
+  outcome: string;
+  beam_id?: string;
   diagnostics: string[];
   flexure: null | { available_kip_ft: number; utilization: number; governing_limit_state: string; checks: { limit_state: string; nominal_kip_ft: number }[] };
   shear: null | { available_kip: number; utilization: number; nominal_kip: number; cv1: number; clause: string };
@@ -123,7 +128,7 @@ const detailOf = (output: ReturnType<typeof run>) => output.detail as {
 
 describe("struct.w_beam_strength on the calc point", () => {
   it("registers an add-on calculation and independently checks compact W flexure and rolled-web shear", () => {
-    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.0.0" });
+    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.1.0" });
     expect(W_BEAM_STRENGTH_CALC.info.inputSchema).toHaveProperty("oneOf");
 
     // Independent checks: F2-1 gives Mp = 50·100 = 5,000 kip-in = 416.6667 kip-ft,
@@ -132,14 +137,22 @@ describe("struct.w_beam_strength on the calc point", () => {
     const output = run(lrfd(SHORT_W));
     const detail = detailOf(output);
     expect(detail.status).toBe("complete");
+    expect(detail.outcome).toBe("pass");
     expect(detail.flexure?.available_kip_ft).toBeCloseTo(375, 10);
     expect(detail.flexure?.utilization).toBeCloseTo(0.8, 10);
     expect(detail.flexure?.governing_limit_state).toBe("flexural yielding");
     expect(detail.shear?.nominal_kip).toBeCloseTo(360, 10);
     expect(detail.shear?.available_kip).toBeCloseTo(360, 10);
     expect(detail.shear?.utilization).toBeCloseTo(160 / 360, 10);
-    expect(output.issues.some((issue) => issue.message.includes("does not perform structural analysis"))).toBe(true);
+    expect(output.issues.some((issue) => issue.message.includes("does not determine load combinations"))).toBe(true);
     expect(output.values.find((value) => value.key === "governing_limit_state")?.value).toBe("flexural yielding");
+  });
+
+  it("reports an explicit fail outcome when flexural utilization exceeds one", () => {
+    const detail = detailOf(run(lrfd(SHORT_W, { mu_kip_ft: 400 })));
+    expect(detail.status).toBe("complete");
+    expect(detail.outcome).toBe("fail");
+    expect(detail.flexure?.utilization).toBeGreaterThan(1);
   });
 
   it("ships a runnable synthetic calc example instead of an empty catalogue placeholder", () => {
@@ -299,5 +312,101 @@ describe("struct.w_beam_strength on the calc point", () => {
       expect.objectContaining({ code: SOURCE.publication, clause: "W-SYNTH rts" }),
     ]));
     expect(STEEL_PROPERTY_DEFS.find((def) => def.key === "Zx")?.kind).toBe("section_modulus");
+  });
+});
+
+function modelWithAssignedSection(section: string | null, classId = "struct.beam_steel") {
+  const model = twoBayFrame();
+  const beam = model.elements.B2;
+  if (beam?.kind !== "beam") throw new Error("Expected synthetic B2 beam");
+  const values = { ...(beam.values ?? {}) };
+  if (section === null) delete values["struct.section"];
+  else values["struct.section"] = section;
+  if (section === null) {
+    const { typeId: _typeId, ...untypedBeam } = beam;
+    return { ...model, elements: { ...model.elements, B2: { ...untypedBeam, classId, values } } };
+  }
+  return { ...model, elements: { ...model.elements, B2: { ...beam, classId, values } } };
+}
+
+function runModelStrengthIn(model: ReturnType<typeof twoBayFrame>, overrides: Record<string, unknown> = {}) {
+  const base = lrfd(SHORT_W, overrides);
+  const { designation: _callerDesignation, ...strengthInputs } = base;
+  const result = runPackCalc(SET, {
+    calc: "struct.w_beam_strength_model",
+    inputs: { ...strengthInputs, beam_id: "B2" },
+    model,
+  });
+  if (!result.ok) throw new Error(result.reason);
+  return result.run;
+}
+
+function runModelStrength(section: string | null, overrides: Record<string, unknown> = {}, classId?: string) {
+  return runModelStrengthIn(modelWithAssignedSection(section, classId), overrides);
+}
+
+describe("struct.w_beam_strength_model", () => {
+  it("registers a model-linked calc that resolves the assigned section and delegates to the strength engine", () => {
+    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "element_type"], version: "1.0.0" });
+    expect(W_BEAM_STRENGTH_MODEL_CALC.info.inputSchema).toHaveProperty("oneOf");
+    const { designation: _designation, ...inputs } = lrfd(SHORT_W);
+    expect(wBeamStrengthModelInputSchema.safeParse({ ...inputs, beam_id: "B2" }).success).toBe(true);
+    expect(wBeamStrengthModelInputSchema.safeParse({ ...inputs, beam_id: "B2", designation: "W-OTHER" }).success).toBe(false);
+    const run = runModelStrength("W-SYNTH");
+    expect(run.detail).toMatchObject({ beam_id: "B2", designation: "W-SYNTH", status: "complete", outcome: "pass" });
+    expect(run.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "modeled_beam", value: "B2" }),
+      expect.objectContaining({ key: "assigned_section", value: "W-SYNTH" }),
+    ]));
+    expect(run.values.find((value) => value.key === "flexural_available")?.value).toBe(375);
+  });
+
+  it("returns incomplete when the modeled beam has no assigned struct.section", () => {
+    const result = runModelStrength(null);
+    expect(result.detail).toMatchObject({ status: "incomplete", outcome: "incomplete", beam_id: "B2" });
+    expect((result.detail as { diagnostics: string[] }).diagnostics.join(" ")).toMatch(/no assigned struct\.section/);
+  });
+
+  it("resolves the effective struct.section inherited from the beam type", () => {
+    const model = twoBayFrame();
+    const beam = model.elements.B2;
+    const type = model.elements[BEAM_TYPE];
+    if (beam?.kind !== "beam" || type?.kind !== "element_type") throw new Error("Expected typed synthetic steel beam");
+    const beamValues = { ...(beam.values ?? {}) };
+    delete beamValues["struct.section"];
+    const typeValues = { ...(type.values ?? {}), "struct.section": "W-SYNTH" };
+    const inherited = {
+      ...model,
+      elements: {
+        ...model.elements,
+        B2: { ...beam, values: beamValues },
+        [BEAM_TYPE]: { ...type, values: typeValues },
+      },
+    };
+    expect(runModelStrengthIn(inherited).detail).toMatchObject({ designation: "W-SYNTH", status: "complete", outcome: "pass" });
+  });
+
+  it("refuses an assigned designation that has no matching row in the explicit catalogue", () => {
+    const result = runModelStrength("W-OTHER");
+    expect(result.detail).toMatchObject({ status: "incomplete", outcome: "incomplete", beam_id: "B2" });
+    expect((result.detail as { diagnostics: string[] }).diagnostics.join(" ")).toMatch(/W-OTHER/);
+  });
+
+  it("returns incomplete when a required property on the matching row is unverified", () => {
+    const unverified = table(SHORT_W, { verified: ["bf_2tf", "h_tw", "Zx", "d", "tw", "ry"] });
+    const result = runModelStrength("W-SYNTH", { catalogue: unverified });
+    expect(result.detail).toMatchObject({ status: "incomplete", outcome: "incomplete", beam_id: "B2" });
+    expect((result.detail as { diagnostics: string[] }).diagnostics.join(" ")).toMatch(/Sx/);
+  });
+
+  it("returns fail when flexural utilization is above one while preserving the computed demands and strengths", () => {
+    const result = runModelStrength("W-SYNTH", { mu_kip_ft: 400 });
+    expect(result.detail).toMatchObject({ status: "complete", outcome: "fail", beam_id: "B2" });
+    expect(result.values.find((value) => value.key === "flexural_utilization")?.value).toBeGreaterThan(1);
+    expect(result.values.find((value) => value.key === "strength_outcome")?.value).toBe("fail");
+  });
+
+  it("returns unsupported for a modeled beam that is not a structural steel beam", () => {
+    expect(runModelStrength("W-SYNTH", {}, "struct.beam_precast").detail).toMatchObject({ status: "unsupported", outcome: "unsupported", beam_id: "B2" });
   });
 });
