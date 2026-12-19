@@ -8383,7 +8383,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
-  // G-029: a path-traced still a script asked the server for (rendering.renderStill), placed as a sheet picture.
+  // G-029: path-traced stills a script asked the server for (rendering.renderStill), placed as sheet pictures:
+  // the campus hero in sun, and the A-1102 amenity deck at dusk lit by its glowing lights.
   m = runCmds(m, showcasePresentationRenderSheet());
   return m;
 }

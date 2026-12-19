@@ -2691,28 +2691,35 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
     ...(helpers.applyEnded ? { ended: helpers.applyEnded } : {}),
   });
-  /** One apply per conversation, caller and exact apply_with.args: answers in time (pending if need be) and never lands twice. */
-  async function applyOnce(args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
+  // A read-only run that renders on the server shares the apply's answer: pending once the render starts, read back by the same call.
+  const runs = createApplyLedger({
+    tool: "bim_run_script",
+    ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
+  });
+  /** One call per conversation, caller and exact arguments: answers in time (pending if need be) and never runs twice at once. */
+  async function onceThrough(kind: "apply" | "run", args: { project_id: string; model_id?: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
     let callerId: string;
     let conversationId: string;
     try {
       callerId = (await helpers.library(extra)).callerId;
       conversationId = helpers.scope(extra, args.project_id).conversationId;
     } catch {
-      // The apply itself says why it cannot go on.
+      // The call itself says why it cannot go on.
       return work();
     }
-    const key = createHash("sha256").update(canonicalJson({ kind: "apply", conversationId, callerId, args })).digest("hex");
-    return applies.answer({
+    const key = createHash("sha256").update(canonicalJson({ kind, conversationId, callerId, args })).digest("hex");
+    const modelId = args.model_id;
+    return (kind === "apply" ? applies : runs).answer({
       key,
       callerId,
       extra,
-      modelId: args.model_id,
+      modelId,
       work,
-      stillAllowed: async access => await canReplayLanding(helpers, extra, validateBranchModelArgs(args), access) &&
+      stillAllowed: async access => (modelId === undefined || await canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access)) &&
         (!helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)),
     });
   }
+  const applyOnce = (args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, work);
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
   const programmable = programmableDiscovery();
@@ -3058,7 +3065,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         "Review changes, requested clashes and planned exports. Keep script_id and apply_with for later calls. Read-only scripts can export the saved revision. If a limit stops the run, change the script or values before retrying.",
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg },
     },
-    async (args, extra) => {
+    async (args, extra) => onceThrough("run", args, extra, async () => {
       try {
         const blocked = await machineWords(helpers, extra);
         if (blocked) return json({ status: "refused", message: blocked, nothing_changed: true });
@@ -3637,7 +3644,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         console.error("[mcp:bim_run_script] failed", err);
         return failure(`The script couldn't be run: ${err instanceof Error ? err.message : String(err)}. Nothing changed.`);
       }
-    },
+    }),
   );
 
   server.registerTool(
