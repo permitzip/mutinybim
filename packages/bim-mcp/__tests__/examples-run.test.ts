@@ -237,6 +237,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       report: [{ value: {
         mark: "F2B",
         largestDemandOverCapacity: 0.842,
+        footingsWithoutReactions: expect.arrayContaining(["FB-P1", "FB-S1", "FB-T1"]),
         values: { bearing_pressure: "661 psf", pu: "22.8 kip" },
         notices: expect.arrayContaining([expect.stringContaining("licensed engineer"), expect.stringContaining("Not checked")]),
       } }],
@@ -718,6 +719,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(field<Record<string, unknown>>(plan, "props")?.siteImagery).toEqual({ show: true, opacityPct: 70, halftone: true });
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toContain("C-001");
     expect(report?.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
+  }, 120_000);
+
+  it("landscape-amenity-deck places the landscape library at real size, lit at dusk, with nothing passing through anything", async () => {
+    const { model, report } = await run("landscape-amenity-deck");
+    const parts = ofKind(model, "part");
+    const types = new Set(parts.map((p) => field<string>(p, "typeId")));
+    expect(parts).toHaveLength(23);
+    expect([...types].every((t) => t?.startsWith("builtin:civil-"))).toBe(true);
+    expect(types.size).toBe(17);
+    expect(ofKind(model, "slab").some((s) => field<Record<string, unknown>>(s, "values")?.["material.id"] === "civil.groundcover")).toBe(true);
+    const glow = report?.find((r) => r.label === "Dusk materials")?.value as { id: string }[];
+    expect(glow.map((m) => m.id)).toEqual(expect.arrayContaining(["civil.uplight_2700k", "civil.uplight_3000k", "civil.string_light_bulb", "civil.pool_light", "civil.fire_glow"]));
+    // Crowns clear each other, the seated figure sits on the bench, the pool light stands on the wall face.
+    const clashes = evaluateClashReport(model, { types: ["hard", "self"], detail: "full" });
+    expect((clashes.findings ?? []).map((f) => f.message)).toEqual([]);
+    expect(clashes.total).toBe(0);
   }, 120_000);
 
   it("water-features puts each water material on a slab whose top is the water line, over its basin floor", async () => {

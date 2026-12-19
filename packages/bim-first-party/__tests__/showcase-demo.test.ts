@@ -931,6 +931,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1099",
       "A-1100",
       "A-1101",
+      "A-1102",
       "A-1110",
       "A-151",
       "A-201",
@@ -1208,10 +1209,6 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PICTURES AND SOLID FILLS ON A SHEET");
         expect(text.match(/<image\b/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else if (sh.number === "A-1101") {
-        // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
-        expect(scene.primitives.length).toBeGreaterThan(50);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
       } else if (sh.number === "G-912") {
         // One table of what an imported wall kept from its IFC file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1220,6 +1217,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the energy export's HVAC unit-to-zone list, no views.
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC UNITS IN THE ENERGY MODEL");
+      } else if (sh.number === "A-1101") {
+        // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

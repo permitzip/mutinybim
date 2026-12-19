@@ -190,6 +190,7 @@ import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcas
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
 import { showcaseMediterraneanFacade, showcaseMediterraneanFacadeSheet } from "./showcase-mediterranean-facade";
 import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-water-features";
+import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
@@ -7661,6 +7662,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1095: a pool and a pond, each a basin floor with a water slab at its water line (civil water materials).
   m = runCmds(m, showcaseWaterFeatures());
   m = runCmds(m, showcaseWaterFeaturesSheet());
+  // A-1102: the Civil landscape library on an amenity deck at dusk (palms, shrubs, groundcover, amenities, figures, emissive site lights).
+  m = runCmds(m, showcaseLandscape());
+  m = runCmds(m, showcaseLandscapeSheet());
   // A-501: the model's own materials and envelope assemblies (project records), on a sample pavilion.
   m = runCmds(m, showcaseProjectMaterials());
   m = runCmds(m, showcaseProjectMaterialsSheet(m));
@@ -7693,7 +7697,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
-  // G-909: a sloping bar clears the sleeper inside its bounding box, as the pipe clears the L.
+  // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   m = runCmds(m, showcasePartsOnSide());
   m = runCmds(m, showcasePartsOnSideSheet(m));
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.

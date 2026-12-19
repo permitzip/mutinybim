@@ -708,6 +708,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site", "aerial", "imagery", "ortho", "naip", "drape", "terrain", "underlay", "site plan", "sheets", "context massing", "georeference", "wgs84"],
   },
   {
+    name: "landscape-amenity-deck",
+    title: "Landscape amenity deck at dusk",
+    builds: "A pool deck with royal, sabal, foxtail and Medjool date palms in a groundcover bed, a clipped hedge, ornamental grass and a tropical shrub, chaise lounges, a market umbrella open and one furled, a cabana, a fire pit in a curved bench, standing and seated scale figures, 2700K and 3000K uplights, string lights and a pool light glowing with emissive materials, a plan and a dusk view.",
+    topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
+  },
+  {
     name: "water-features",
     title: "Pool, fountain and pond with water materials",
     builds: "A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.",
@@ -981,6 +987,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Window trim on a facade's outside face",
     builds: "A stone surround standing proud of a facade's outside face round a window, and an install kit (sill pan, sealant joint, frame anchors) seated in its rough opening, both mounted with `equipment.place` and `onWall`. The coordination check finds neither outside the building nor a clash: a part on a wall face is held up by that wall, and a window cuts its opening through the wall for a part mounted on it. A kit 100 mm too wide for its window is still a hard clash that says the window is too small, and a bench in mid-air outside is still outside the building.",
     topics: ["window trim", "opening accessory", "opening_accessory", "window surround", "stone surround", "facade trim", "sill pan", "window install", "frame anchors", "sealant joint", "rough opening", "wall face", "onWall", "outside-building", "clash-hard", "LOD 400", "placement"],
+  },
+  {
+    name: "open-face-check",
+    title: "Check an opening against folded sheet faces",
+    builds: "Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.",
+    topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
   },
   {
     name: "clashes-near-ids",
