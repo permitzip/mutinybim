@@ -2935,6 +2935,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     fetchImpl: createThermalWorkerFetch(),
   });
   const assistantTools = createAssistantTools({
+    ...(models.mergesFor ? { mergesFor: (modelId: string) => models.mergesFor!(modelId) } : {}),
     track,
     auth: assistantAuth, db, dataDir: config.dataDir, approvals, landNotePublication: (item, person) => notePublication.land(item, person), attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf,
     canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),

@@ -316,7 +316,7 @@ export class ModelStore {
     } while (records !== opened.records);
     records = nextRecords ?? records;
     const file: ModelFile = { format: FILE_FORMAT, host,
-      ...(records.reviews.length ? { mergeRecords: records } : {}),
+      ...(records.reviews.length || records.protection ? { mergeRecords: records } : {}),
       ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) };
     if (requiredRevision !== undefined && file.host.main.head.revision !== requiredRevision) return false;
     const target = this.file(modelId);
@@ -375,7 +375,9 @@ export class ModelStore {
       return writing;
     }, records => { opened.records = records; }) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
-    const host = await InMemoryBranchHost.start(saved.head, {}, merges?.bind ?? null, {}, saved.host ?? undefined, { save: () => saver.save() });
+    const host = await InMemoryBranchHost.start(saved.head, {}, merges?.bind ?? null, {
+      pullRules: () => opened.records.protection,
+    }, saved.host ?? undefined, { save: () => saver.save() });
     const stopSaving = host.onChange((what) => {
       if (what === "records") void saver.save().catch(() => {});
     });

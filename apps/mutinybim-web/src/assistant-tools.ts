@@ -47,6 +47,8 @@ import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServ
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
 import { localDrawingSetToolsHost } from "@permitzip/bim-mcp-packs/drawings/local";
+import { scriptPullRequestSchema } from "@permitzip/bim-script";
+import type { ModelStore } from "./models";
 import type { AgentEditResult, AgentSocketFactory } from "@permitzip/bim-sync";
 import { agentActorId } from "@permitzip/bim-sync";
 import { requestedPlanReview, type RequestedPlanReview } from "./approval-feedback";
@@ -85,6 +87,7 @@ export interface AssistantToolsOptions {
   readonly approvals: ApprovalBook;
   readonly landNotePublication?: (item: PendingApproval, person: UserRow) => Promise<LandingOutcome | null>;
   readonly attach: AttachModel;
+  readonly mergesFor?: ModelStore["mergesFor"];
   /** Retain work that may outlive the HTTP response until app shutdown drains it. */
   readonly track?: (work: Promise<unknown>) => void;
   /** Does the verified person hold edit rights on this exact copy? Null when they cannot read it. */
@@ -688,7 +691,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           ...displayed,
           ...proposal.outputEvidence,
         } : displayed;
-        const key = createHash("sha256").update(canonicalJson(cli ? { grantId: grant.grantId, binding } : binding)).digest("hex");
+        const key = createHash("sha256").update(canonicalJson(cli || proposal.pullComment ? { grantId: grant.grantId, binding } : binding)).digest("hex");
         async function reviewReturned(): Promise<ApprovalDecision | undefined> {
           if (!proposal.outputEvidence) return undefined;
           const returned = await approvals.returnedReview(person.id, key);
@@ -714,7 +717,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           modelId, modelName: where, summary: proposal.summary, details: [...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])],
           ...(proposal.exportDetails ? { elicitationDetails: proposal.exportDetails } : {}), kind: "retry", key,
           ...(proposal.planReview && proposal.outputEvidence ? { plan: { format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId, ...(proposal.touchedIds ? { touchedIds: proposal.touchedIds } : {}) } } : {}),
-          includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli,
+          includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli || proposal.pullComment,
           ...(io.waiting ? { waiting: io.waiting } : {}),
           ...(io.answeredPending ? { answeredPending: io.answeredPending } : {}),
         });
@@ -729,6 +732,21 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (asked.answer === "declined") return { approved: false, declined: true, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
         return { approved: false, message: `Not applied yet: waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link and press Approve, then send exactly the same request again. Nothing changed.` };
       },
+    };
+
+    // The signed-in grant supplies identity. The same service as the editor
+    // authorizes both copies and serializes publication at the reviewed version.
+    const review = async (modelId: string, request: unknown, mayComment: boolean) => {
+      const base = baseModelOf(modelId);
+      const current = async () => {
+        if (cli || !await db.assistantGrantExists(grant.grantId)) return false;
+        const target = await accessTo(modelId);
+        return !!target && (!mayComment || target.access !== "view");
+      };
+      if (!await current()) throw new Error(NOT_YOURS);
+      const merges = await options.mergesFor?.(base);
+      if (!merges) throw new Error(NOT_YOURS);
+      return merges.forAgent({ userId: person.id, actorId, actorName: grant.clientName, mayComment, current }, request);
     };
 
     const keptScripts = keptScriptsOf(person);
@@ -801,6 +819,21 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       } : {}),
       ...(cli ? {} : { previews: () => keptScripts }),
       branches: sessionBranchActions(activeBranches),
+      pullRequests: cli || !options.mergesFor ? undefined : {
+        async read(modelId, selection) {
+          const result = await review(modelId, selection === true ? { action: "pullList" } : { action: "pullGet", id: selection }, false);
+          const rows = selection === true ? result.pulls : result.pull?.id === selection ? [result.pull] : [];
+          const copy = parseBranchModelId(modelId);
+          const visible = copy ? rows.filter(p => p.branchId === copy.branchId) : rows;
+          if (selection !== true && !visible.length) throw new Error(NOT_YOURS);
+          return visible.map(p => scriptPullRequestSchema.parse(p));
+        },
+        async comment(modelId, { id, version, body, threadId, anchor, purpose }) {
+          const result = await review(modelId, { action: "pullComment", id, version, body, threadId, anchor, purpose }, true);
+          if (!result.pull || result.pull.id !== id || result.pull.version <= version) throw new Error("Unconfirmed comment");
+          return { id, version: result.pull.version };
+        },
+      },
       // Script approval does not submit a proposal to the editor's review queue.
       branchProposalRefusal: cli ? undefined : (branch, parent) => {
         const action = parent ? `“Propose merge to ${parent}”` : "the Propose merge action for its parent";

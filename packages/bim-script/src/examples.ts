@@ -523,6 +523,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "merge into", "branch to branch", "merge branch into branch", "branch from branch", "parent branch", "rebase", "integrate trades", "conflicts", "resolutions", "hosted branch", "locked on target", "pinned element", "keep target copy"],
   },
   {
+    name: "model-pull-requests",
+    title: "Review a hosted model pull request",
+    builds: "List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    topics: ["model PR", "pull requests", "review discussion", "comment", "thread", "request review", "finding"],
+  },
+  {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
     builds: "Reports the branches proposed into Main (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. Checks inform the review and never block the merge.",

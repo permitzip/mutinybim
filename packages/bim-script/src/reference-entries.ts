@@ -48,6 +48,7 @@ export interface KitRecipe {
 const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";';
 
 const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
+const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
@@ -4520,6 +4521,65 @@ export default defineScript({
     signature: "checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): void",
     example: layout(`    branches.checkout(ctx, { target: "main" });\n    ctx.label("Switch active branch to Main");`, "{}"),
     topics: ["branch", "branches", "checkout", "switch branch", "main", "hosted branch"],
+  },
+  {
+    name: "pullRequests.list",
+    summary: "List visible hosted model pull request summaries with reads.pullRequests set to true. Returns null on hosts without model reviews. Use the id from a row to read a discussion with pullRequests.get.",
+    signature: "list(ctx: ScriptContext): readonly ScriptPullRequest[] | null",
+    example: pullLayout(`    const rows = pullRequests.list(ctx);
+    ctx.report("Reviews", rows?.map(p => ({ id: p.id, number: p.number, title: p.title, status: p.status })) ?? "Hosted reviews unavailable");`, "{ pullRequests: true }"),
+    searchPhrases: ["list model pull requests", "show open model PRs", "list pull requests", "find reviews for this model"],
+    topics: ["model PR", "pull requests", "review queue", "merge proposals", "branch", "discussion"],
+  },
+  {
+    name: "pullRequests.get",
+    summary: "Read one hosted pull request with discussion threads, participants, blockers, revision checks and events. Set reads.pullRequests to its id from pullRequests.list. Hosts without this service return null.",
+    signature: "get(ctx: ScriptContext): ScriptPullRequest | null",
+    example: pullLayout(`    const pr = pullRequests.get(ctx);
+    ctx.report("Review", pr ? { title: pr.title, version: pr.version, threads: pr.threads.slice(-3), checks: pr.checks } : "Hosted reviews unavailable");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["read pull request discussion", "read model PR", "show pull request checks", "who reviewed this pull request"],
+    topics: ["model PR", "pull request", "review history", "checks", "discussion", "reviewers"],
+  },
+  {
+    name: "pullRequests.comment",
+    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. A person confirms each assistant post. Use one action per script without edits.",
+    signature: "comment(ctx: ScriptContext, spec: { body: string; anchor?: ScriptPullAnchor }): void",
+    example: pullLayout(`    const pr = pullRequests.get(ctx);
+    if (pr?.canComment) pullRequests.comment(ctx, { body: "Please check the clearance at the door." });
+    else ctx.report("Review", "Open a writable model pull request.");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["comment on a model pull request", "add a PR comment", "start a discussion"],
+    topics: ["model PR", "pull request comment", "discussion thread", "review note", "comment"],
+  },
+  {
+    name: "pullRequests.reply",
+    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. The person confirms the reply.",
+    signature: "reply(ctx: ScriptContext, spec: { threadId: string; body: string }): void",
+    example: pullLayout(`    const pr = pullRequests.get(ctx);
+    const thread = pr?.threads.find(t => !t.resolved);
+    if (pr?.canComment && thread) pullRequests.reply(ctx, { threadId: thread.id, body: "Which clearance applies?" });
+    else ctx.report("Review", "Choose an open thread.");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["reply to a review thread", "reply to PR comment", "reply to a pull request comment"],
+    topics: ["model PR", "discussion", "thread", "reply", "respond", "review comments"],
+  },
+  {
+    name: "pullRequests.finding",
+    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. The person confirms the post. Findings do not change automated checks or review decisions.",
+    signature: "finding(ctx: ScriptContext, spec: { anchor: ScriptPullAnchor; body: string }): void",
+    example: pullLayout(`    const pr = pullRequests.get(ctx);
+    if (pr?.canComment) pullRequests.finding(ctx, { anchor: { kind: "revision", id: String(pr.branchHead), revision: pr.branchHead }, body: "The return path needs coordination." });
+    else ctx.report("Review", "Choose a pull request first.");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["flag an element in a review", "post a review finding", "anchor a comment to a sheet"],
+    topics: ["model PR", "pull request finding", "anchor", "element comment", "sheet", "view", "revision"],
+  },
+  {
+    name: "pullRequests.requestReview",
+    summary: "Request human review on an open model pull request. Set reads.pullRequests to its id. A person confirms the assistant’s request. The host selects eligible existing reviewers and records the recipients on a new thread. This leaves assignments and decisions unchanged.",
+    signature: "requestReview(ctx: ScriptContext, spec: { body: string }): void",
+    example: pullLayout(`    const pr = pullRequests.get(ctx);
+    if (pr?.canComment && pr.status === "open") pullRequests.requestReview(ctx, { body: "Please review the revised equipment schedule." });
+    else ctx.report("Review", "Choose a pull request first.");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["ask for a human review", "request review on a pull request", "ask reviewers to check a model PR"],
+    topics: ["model PR", "request review", "reviewers", "human review", "comment"],
   },
   {
     name: "branches.proposeMerge",
