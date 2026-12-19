@@ -189,3 +189,49 @@ test("the proposal, discussion, required reviewers and receipt share a single du
     await rm(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test.each(["main", "defaults"])("a revoked reviewer can be replaced on %s first, then the other destination after reload", async first => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "repair-reviewers-"));
+  const db = openDb(path.join(dir, "records.sqlite"));
+  const projectId = "m-review-repair";
+  let store = new ModelStore(dir, undefined, undefined, db);
+  try {
+    const owner = { userId: randomUUID(), tokenHash: randomUUID() };
+    const former = randomUUID();
+    const replacement = randomUUID();
+    for (const id of [owner.userId, former, replacement]) {
+      await db.createUser({ id, displayName: id.slice(0, 8), email: id + "@example.test", passwordHash: null });
+    }
+    await db.createSession(owner.tokenHash, owner.userId, new Date(Date.now() + 120_000), "password");
+    await db.createModel({ id: projectId, ownerId: owner.userId, name: "Library" });
+    await store.create(projectId, "blank");
+    for (const userId of [former, replacement]) {
+      await db.share({ modelId: projectId, userId, invitedBy: owner.userId, role: "edit" });
+    }
+    const send = async (request: PullRequestAction) => {
+      const book = (await store.mergesFor(projectId))!;
+      const result = await book.handle(owner, mergeRequest.parse({ projectId, request }).request);
+      if (!("rules" in result) || !result.rules) throw new Error("Missing owner rules");
+      return result.rules;
+    };
+    const rule = { reviewerIds: [former], minimumApprovals: 0, requireResolved: false, blockDirectEdits: true, requireChecks: false };
+    const fixed = { ...rule, reviewerIds: [replacement] };
+    const original = await send({ action: "pullRules", rules: { version: 0, defaults: rule, branches: { main: rule } } });
+    await db.unshare(projectId, former, owner.userId);
+    const partial = { version: original.version, defaults: first === "main" ? rule : fixed, branches: { main: first === "main" ? fixed : rule } };
+    await send({ action: "pullRules", rules: partial });
+    await store.flush();
+    store = new ModelStore(dir, undefined, undefined, db);
+    const saved = await send({ action: "pullList" });
+    expect(saved).toEqual({ ...partial, version: 2 });
+    const invalid = { ...fixed, reviewerIds: [replacement, former] };
+    await expect(send({ action: "pullRules", rules: { ...saved, ...(first === "main" ? { branches: { main: invalid } } : { defaults: invalid }) } }))
+      .rejects.toMatchObject({ status: 400 });
+    const repaired = { version: saved.version, defaults: fixed, branches: { main: fixed } };
+    expect(await send({ action: "pullRules", rules: repaired })).toEqual({ ...repaired, version: 3 });
+  } finally {
+    await store.flush();
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 60_000);

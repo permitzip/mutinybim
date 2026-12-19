@@ -91,7 +91,7 @@ export function branchRuleApplies(proposal: ApprovalProposal): boolean {
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
   return !!on && grant?.approvals === "none" && grant.projectId === proposal.projectId &&
     grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
-    !proposal.changesBranchApprovals && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+    !proposal.changesBranchApprovals && !proposal.pullComment && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
 }
 
 /** Said on a result that landed under the branch rule. */
