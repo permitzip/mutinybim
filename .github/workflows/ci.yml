@@ -272,7 +272,7 @@ jobs:
             "$RUNNER_TEMP/energyplus/energyplus" --version'
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
-      # A ducted split as one air loop, a PTAC and a PTHP, simulated on design days: no severe error.
+      # A ducted split as one air loop, a PTAC and a PTHP, then the full Showcase export, simulated on design days: no severe error.
       - name: EnergyPlus smoke test
         env:
           MUTINYBIM_ENERGYPLUS: required
