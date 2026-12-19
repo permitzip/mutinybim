@@ -9,7 +9,7 @@
  * the old way (a line placement and the path as text) still loads, and an older model server still gets the old way.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CREATE_POLYLINE_FEATURE, SWEEP_PATH_MAX_POINTS, asRevision, gatedRecordFeatures, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, SWEEP_PATH_MAX_POINTS, asRevision, gatedRecordFeatures, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { SWEEP_KIND, SWEEP_KIND_ROW, asSweep, encodeSweepPoints, sweepClosed, sweepLengthMm, sweepPath, trimProfileSection } from "@permitzip/bim-pack-architecture";
 import { exportGlb } from "@permitzip/bim-kernel/formats";
 import type { Measure } from "@permitzip/bim-units";
@@ -145,18 +145,19 @@ describe("building.sweep round a ring of many points", () => {
     await expect(run(tight)).rejects.toThrow(/too short for a section .* wide to turn its corners/);
   });
 
-  it("refuses a section too long for the value it travels in, in words", async () => {
-    // A 64-corner round section: the sweep takes 128 corners, but as text it needs more than the 400 characters a value holds.
+  it("takes a section longer than 400 characters as text, and refuses it on an older model server in words", async () => {
+    // A 64-corner round section: as text it needs more than the 400 characters an older server's value holds.
     const round = Array.from({ length: 64 }, (_, i) => ({ x: inch(6 * Math.cos((2 * Math.PI * i) / 64)), y: inch(6 + 6 * Math.sin((2 * Math.PI * i) / 64)) }));
     const tube = defineScript({
       kind: "layout",
       reads: READS,
       run(ctx) {
         const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-        building.sweep(ctx, { level, points: arc(8, 20), closed: true, section: round });
+        building.sweep(ctx, { level, points: arc(8, 20), closed: true, section: round, id: "tube" });
       },
     });
-    await expect(run(tube)).rejects.toThrow(/the section has 64 corners, which as text take \d+ characters; a sweep's section travels as text of at most 400 characters/);
+    expect(sweepOf((await run(tube)).model, "tube").sectionOutline).toHaveLength(64);
+    await expect(run(tube, FEATURES.filter((f) => f !== ELEMENTS_CREATE_LONG_VALUES_FEATURE))).rejects.toThrow(/older version that takes a sweep's section as text of at most 400 characters \(about 30 to 40 corners\), and this section of 64 corners needs \d+/);
   });
 
   it("refuses more points than a sweep takes, in words", async () => {

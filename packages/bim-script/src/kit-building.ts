@@ -1,10 +1,11 @@
-import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
+import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
   ELEMENT_BOUNDARY_CONDITION_KEY,
   ELEMENT_TYPES_FEATURE,
+  ELEMENTS_CREATE_LONG_VALUES_FEATURE,
   ELEMENTS_CREATE_POLYLINE_FEATURE,
   HOST_VOID_POINT,
   LOCKABLE_CATEGORIES,
@@ -1141,6 +1142,12 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   flightRisers: true, flight1Risers: true, form: true, turn: true,
   landingDepth: true, wellGap: true, material: true, id: true,
 });
+/** A section's corners, the first one repeated last not counted again (a sweep's section is closed either way). */
+function sweepSectionCorners(section: readonly { readonly x: number; readonly y: number }[]): number {
+  const first = section[0];
+  const last = section[section.length - 1];
+  return section.length > 3 && first && last && first.x === last.x && first.y === last.y ? section.length - 1 : section.length;
+}
 const SWEEP_OPTIONS = knownOptionKeys<Parameters<typeof building.sweep>[1]>({ level: true, points: true, closed: true, section: true, side: true, base: true, material: true, mark: true, id: true });
 const SWEEP_ALONG_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.sweepAlongWall>[2]>({ section: true, side: true, height: true, extend: true, material: true, mark: true, id: true });
 const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
@@ -1934,7 +1941,9 @@ export const building = {
    * `"right"`, or for a closed loop `"outside"` / `"inside"`. `base` is the path's height above the level. Corners are
    * mitred; `closed: true` (or the first point repeated last) runs round with no ends. The path takes up to 512 points
    * (`SWEEP_PATH_MAX_POINTS`), sent as plan geometry (a `polyline` placement), so a cornice round a ring of many corners
-   * is one sweep with no joints.
+   * is one sweep with no joints. The section takes up to 128 corners (`SWEEP_SECTION_MAX_CORNERS`): a round bead or a
+   * torus drawn with 96 to 128 corners is one section (`elements:create_long_values`; an older model server takes about
+   * 30 to 40).
    */
   sweep(
     ctx: ScriptContext,
@@ -1977,11 +1986,16 @@ export const building = {
     if (pathText !== null && pathText.length > PARAM_TEXT_DEFAULT_MAX) {
       throw new ScriptRunError(`building.sweep: the model server this model is open on is an older version that takes a sweep's path as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters, and this path of ${corners.length} points needs ${pathText.length}. Try again once the server is updated.`);
     }
-    // The section still travels as text in a value, which holds at most 400 characters: about 30 to 40 corners, not
-    // the 128 the sweep itself takes. Say so in words rather than let the value's limit refuse it.
+    // The section travels as text in a value the sweep declares long enough for its 128 corners
+    // (`elements:create_long_values`); an older model server takes 400 characters, about 30 to 40 corners.
+    const sectionCorners = sweepSectionCorners(section);
+    if (sectionCorners > SWEEP_SECTION_MAX_CORNERS) throw new ScriptRunError(`building.sweep: the section has ${sectionCorners} corners; give at most ${SWEEP_SECTION_MAX_CORNERS}.`);
     const sectionText = encodeRailingPath(section);
-    if (sectionText.length > PARAM_TEXT_DEFAULT_MAX) {
-      throw new ScriptRunError(`building.sweep: the section has ${section.length} corners, which as text take ${sectionText.length} characters; a sweep's section travels as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters (about 30 to 40 corners), so draw it with fewer corners.`);
+    if (sectionText.length > PARAM_TEXT_DEFAULT_MAX && !hasSliceFeature(ctx, ELEMENTS_CREATE_LONG_VALUES_FEATURE)) {
+      throw new ScriptRunError(`building.sweep: the model server this model is open on is an older version that takes a sweep's section as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters (about 30 to 40 corners), and this section of ${sectionCorners} corners needs ${sectionText.length} characters. Try again once the server is updated, or draw the section with fewer corners.`);
+    }
+    if (sectionText.length > SWEEP_SECTION_MAX_LENGTH) {
+      throw new ScriptRunError(`building.sweep: the section's ${sectionCorners} corners take ${sectionText.length} characters as text, and a sweep's section holds at most ${SWEEP_SECTION_MAX_LENGTH}; keep every corner within 20 m of the path.`);
     }
     const command: CreateElement = {
       type: "create_element",
