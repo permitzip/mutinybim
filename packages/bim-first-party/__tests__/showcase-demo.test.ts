@@ -990,6 +990,7 @@ describe("createShowcaseDemoModel", () => {
       "G-908",
       "G-909",
       "G-910",
+      "G-912",
       "M-101",
       "M-152",
       "M-201",
@@ -1213,6 +1214,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PRESENTATION RENDER  •  MADE BY A SCRIPT");
         expect(text.match(/<image\b/g)?.length ?? 0).toBe(1);
+      } else if (sh.number === "G-912") {
+        // One table of what an imported wall kept from its IFC file, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/ /g, " ")).toContain("VALUE AS THE FILE GIVES IT");
       } else if (sh.number === "M-305") {
         // A text sheet: the energy export's HVAC unit-to-zone list, no views.
         expect(scene.primitives.length).toBeGreaterThan(10);
