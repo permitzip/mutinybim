@@ -41,12 +41,13 @@ export default defineScript({
         ? { ...g, center: [x, y, (h - lower_mm) / 2] as [number, number, number], size: [w, d, h - lower_mm] as [number, number, number] }
         : { ...g, center: [x, y, z - lower_mm] as [number, number, number] };
     });
-    ctx.note({ publicNote: `Pergola frame type saved with its beam ${lower_mm} mm lower; every frame of the type redraws.` });
-    ctx.edit({ type: "save_part_types", label: "Pergola frame: beam lowered", types: [{ typeId: TYPE, definition: { ...type.definition, geometry } }] });
+    const move = `${lower_mm >= 0 ? "Lower" : "Raise"} the pergola frames' beam ${Math.abs(lower_mm)} mm`;
+    ctx.note({ publicNote: `${move}: the pergola frame type is saved, and every frame of the type redraws.` });
+    ctx.edit({ type: "save_part_types", label: move, types: [{ typeId: TYPE, definition: { ...type.definition, geometry } }] });
 
     // The type is all the script edited; the touched scope still reads PG-1 and PG-2.
     const found = checks.clashes(ctx, { scope: "touched", types: ["hard"] });
     ctx.report("G-911 | touched-scope clashes", found.map((f) => [...f.elementIds].sort()));
-    ctx.label(`Lower the pergola frames' beam ${lower_mm} mm`);
+    ctx.label(move);
   },
 });
