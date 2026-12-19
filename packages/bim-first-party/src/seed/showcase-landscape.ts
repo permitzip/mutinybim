@@ -148,7 +148,8 @@ export function showcaseLandscape(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: LANDSCAPE_GROUP, ids },
     {
       type: "create_view", viewId: LANDSCAPE_PLAN, name: "Amenity deck landscape plan", viewType: "floor_plan",
-      crop: { min: at(-2, -2), max: at(88, 40) },
+      // The sabal at y = 2 ft spreads beyond the south edge of the bed.
+      crop: { min: at(-2, -9), max: at(88, 41) },
       props: { level: "Level 1", discipline: "architecture", scale: 128, viewBottomMm: -Math.round(6 * FT), groupDisplay: show, categoryOverrides },
     },
     {
@@ -159,8 +160,8 @@ export function showcaseLandscape(): readonly Command[] {
         up: { x: 0, y: 0, z: 1 }, fovDeg: 55, orthoHeightMm: Math.round(50 * FT),
       },
       cropBox: {
-        center: { x: Math.round(X0 + 43 * FT), y: Math.round(Y0 + 19 * FT), z: Math.round(15 * FT) },
-        halfSize: { x: Math.round(46 * FT), y: Math.round(22 * FT), z: Math.round(21 * FT) },
+        center: { x: Math.round(X0 + 43 * FT), y: Math.round(Y0 + 16 * FT), z: Math.round(15 * FT) },
+        halfSize: { x: Math.round(46 * FT), y: Math.round(26 * FT), z: Math.round(21 * FT) },
         rotationDeg: 0,
       },
       showCropBox: false,

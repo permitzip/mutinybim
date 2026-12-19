@@ -6,7 +6,7 @@
  * the model at its real size; the groundcover is a planted site surface; the
  * lights' materials glow; the pool light sits on the pool face of its wall.
  */
-import { allMaterials, buildViewScene, executeCommand, materialOf, resolveGeometry, storedViewportOverhangs, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { allMaterials, boxAabb, buildViewScene, elementsAabb, executeCommand, materialOf, partToWorld, resolveGeometry, resolveSymbol, storedViewportOverhangs, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { CIVIL_EMISSIVE_MATERIAL_IDS, CIVIL_MATERIAL, LANDSCAPE_PART_TYPE_ID } from "@permitzip/bim-pack-civil";
@@ -74,6 +74,33 @@ describe("Showcase A-1102: landscape library", () => {
     });
     const view = model.elements[LANDSCAPE_3D];
     expect(view).toMatchObject({ kind: "view", props: { visualStyle: "realistic", atmosphere: { lightingPreset: "dusk" } } });
+  });
+
+  it("keeps the entire crown of each palm inside both view crops", () => {
+    const plan = model.elements[LANDSCAPE_PLAN];
+    const view = model.elements[LANDSCAPE_3D];
+    if (plan?.kind !== "view" || view?.kind !== "view" || !view.props?.cropBox3d) throw new Error("Missing landscape crops");
+    const box = boxAabb(view.props.cropBox3d);
+    for (const id of ["a1102-royal-palm", "a1102-sabal-palm", "a1102-foxtail-palm", "a1102-date-palm"]) {
+      const tree = part(id);
+      const type = model.elements[tree.typeId];
+      if (type?.kind !== "part_type") throw new Error(`Missing palm type for ${id}`);
+      const crown = resolveSymbol(type.definition, tree.values ?? {}).find(s => s.kind === "polyline");
+      if (crown?.kind !== "polyline") throw new Error(`Missing crown symbol for ${id}`);
+      for (const point of crown.points) {
+        const world = partToWorld(tree, point);
+        for (const axis of ["x", "y"] as const) {
+          expect(world[axis]).toBeGreaterThan(plan.cropMin[axis]);
+          expect(world[axis]).toBeLessThan(plan.cropMax[axis]);
+        }
+      }
+      const bounds = elementsAabb(model, [id]);
+      if (!bounds) throw new Error(`Missing bounds for ${id}`);
+      for (const axis of ["x", "y", "z"] as const) {
+        expect(bounds.min[axis]).toBeGreaterThan(box.min[axis]);
+        expect(bounds.max[axis]).toBeLessThan(box.max[axis]);
+      }
+    }
   });
 
   it("draws each part's plan symbol in the plan", () => {
