@@ -56,10 +56,10 @@ const CORNICE_IN = 10; // cornice projection
 // The roof's soffit meets the cornice's outer top edge at 10 ft and clears it inward.
 const ROOF_BASE_IN = 120 - (EAVE - FACE - CORNICE_IN / 12) * 12 * RISE;
 const RIDGE_TOP_IN = ROOF_BASE_IN + ((D + 2 * EAVE) / 2) * 12 * RISE + ROOF_IN;
-/** The fountain basin: its curb's inside face, a ring of 40 corners round a 2 ft radius in front of the south wall. */
+/** The fountain basin: its curb's inside face, a ring of 40 corners round a 1.5 ft radius in front of the south wall. */
 const BASIN_CORNERS = 40;
-const BASIN_RADIUS = 2;
-const BASIN_CENTRE = { x: W / 2, y: -3.25 };
+const BASIN_RADIUS = 1.5;
+const BASIN_CENTRE = { x: W / 2, y: -2.75 };
 const basinRing = (): Vec2[] => Array.from({ length: BASIN_CORNERS }, (_, i) => {
   const t = (2 * Math.PI * i) / BASIN_CORNERS;
   return at(BASIN_CENTRE.x + BASIN_RADIUS * Math.cos(t), BASIN_CENTRE.y + BASIN_RADIUS * Math.sin(t));
@@ -154,7 +154,7 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
   return [
     {
       type: "create_view", viewId: MEDITERRANEAN_VIEWS.plan, name: "Mediterranean pavilion plan", viewType: "floor_plan",
-      crop: { min: at(-4, -6.5), max: at(W + 4, D + 4) },
+      crop: { min: at(-4, -5), max: at(W + 4, D + 4) },
       props: { level: "Level 1", discipline: "architecture", scale: 96, groupDisplay: show },
     },
     {

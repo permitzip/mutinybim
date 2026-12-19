@@ -39,8 +39,8 @@ it("runs the fountain basin's curb round all 40 corners of its ring as one close
   const curb = asSweep(model.elements[MEDITERRANEAN_IDS.basin]!)!;
   expect(curb.points).toHaveLength(41);
   expect(curb.points![40]).toEqual(curb.points![0]);
-  // Its inside face: a 40-gon inscribed in a 2 ft circle.
-  expect(sweepLengthMm(curb) / FT).toBeCloseTo(40 * 2 * 2 * Math.sin(Math.PI / 40), 2);
+  // Its inside face: a 40-gon inscribed in a 1'-6" circle.
+  expect(sweepLengthMm(curb) / FT).toBeCloseTo(40 * 2 * 1.5 * Math.sin(Math.PI / 40), 2);
   expect((curb.values as Record<string, unknown>)["architecture.sweep_path"]).toBeUndefined();
   const body = SWEEP_KIND_ROW.solid!(model.elements[MEDITERRANEAN_IDS.basin]!, { elements: model.elements, floorMm: 0 });
   if (body?.form !== "mesh") throw new Error("no basin body");
@@ -77,6 +77,6 @@ it("schedules each sweep's length and section, in both unit systems", () => {
     expect(sheetProof(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
     const page = sceneToSvg(buildSheetSceneFor(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     for (const text of ["A-1110 FACADE TRIM", "CR-1", "SC-1", "RC-1", "BF-1"]) expect(page).toContain(text);
-    for (const length of m === model ? ["82'-8", "24'-8", "27'-0", "12'-6 5/8"] : ["25 197 mm", "8 230 mm", "3 826 mm"]) expect(page).toContain(length);
+    for (const length of m === model ? ["82'-8", "24'-8", "27'-0", "9'-5"] : ["25 197 mm", "8 230 mm", "2 870 mm"]) expect(page).toContain(length);
   }
 });
