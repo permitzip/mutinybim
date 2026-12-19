@@ -35,7 +35,7 @@ import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/
 import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
-import { mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
+import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalTitle } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
@@ -1514,7 +1514,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return json(res, 200, result);
       } catch (err) {
         if (err instanceof MergeRefusal) return json(res, err.status, { error: err.message });
-        console.error("[mutinybim-web] merge review unavailable", err);
+        console.error("[mutinybim-web] merge review unavailable", { action: input.request.action, ...errorSummary(err) });
         return json(res, 503, { error: "Merge review is unavailable. Try again." });
       }
     }

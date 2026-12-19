@@ -30,7 +30,7 @@ import { DEFAULT_BRANCH_APPROVALS, readModelSettings, type BimElement, type Conn
 import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
-import { MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { boundedConflict, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -751,7 +751,7 @@ export function threeWayMerge(
     removeConnections: merged.remove,
     alreadyOnMain,
     ...(autoMerged.length > 0 ? { autoMerged } : {}),
-    conflicts,
+    conflicts: conflicts.map(boundedConflict),
   };
 }
 
@@ -940,7 +940,7 @@ export function resolveMergeConflicts(
     removeConnections: initial.removeConnections,
     alreadyOnMain,
     ...(autoMerged.length > 0 ? { autoMerged } : {}),
-    conflicts: remainingConflicts,
+    conflicts: remainingConflicts.map(boundedConflict),
   };
 }
 
@@ -1098,14 +1098,14 @@ export function threeWayMergeSettings(
 
   const conflict: MergeConflict | null =
     conflictFields.length > 0
-      ? {
+      ? boundedConflict<MergeConflict>({
           elementId: MODEL_SETTINGS_MERGE_ID,
           kind: "both_modified",
           fields: conflictFields,
           words: sides
             ? `${sides.receiving} and ${sides.incoming} both changed model settings (${conflictFields.map((f) => f.path).join(", ")}), differently. Resolve ${MODEL_SETTINGS_MERGE_ID} with "ours" to keep the settings on ${sides.receiving}, "theirs" to take those on ${sides.incoming}, or "custom", ${PREVIEW_AGAIN}.`
             : `Main and this branch both changed model settings (${conflictFields.map((f) => f.path).join(", ")}), differently. Reconcile them on the branch, then propose again.`,
-        }
+        })
       : null;
 
   if (conflict) {

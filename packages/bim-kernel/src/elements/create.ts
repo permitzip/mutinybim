@@ -17,11 +17,12 @@ import { areaHolesProblem } from "../placement/area-holes";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
 import { kindRowOf } from "../kinds/rows";
-import type { KindCreateInput } from "../registry/kind-row-faces";
+import { kindCreateValueMax, type KindCreateInput } from "../registry/kind-row-faces";
 import { currentSchemaVersion } from "../schema-version/registry";
 import { elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type Beam, type Column, type Component, type ElementId, type ElementTypeElement, type GridLine, type Level, type Opening, type ParamValue, type Partition, type Slab, type Vec2, type Wall } from "../types";
-import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE } from "./create-feature";
+import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE } from "./create-feature";
+import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "../text-limits";
 import { ELEMENT_TYPES_FEATURE, isCoreElement, peerReads, type CoreElement } from "./feature";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm } from "./component-box";
@@ -41,7 +42,15 @@ const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() }).
 const kindSchema = z.string().min(1).max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "an element kind (wall, grid, reference_plane, a pack's zz.partition)");
 const paramKey = z.string().max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "a parameter key (zz.section, material.layer_set)");
 const valuesSchema = z
-  .record(paramKey, z.union([z.number().finite(), z.string().max(400), z.boolean()]))
+  .record(paramKey, z.union([z.number().finite(), z.string().max(PARAM_TEXT_DEFAULT_MAX), z.boolean()]))
+  .refine((v) => Object.keys(v).length <= 80, { message: "at most 80 values" });
+/**
+ * A drawn element's values. Each text holds 400 characters unless the add-on kind's create face declares a longer
+ * `maxLength` for it (`elements:create_long_values`), up to the ceiling here; `checkValueLengths` holds each value to
+ * its own limit before the kind's make runs.
+ */
+const drawValuesSchema = z
+  .record(paramKey, z.union([z.number().finite(), z.string().max(PARAM_TEXT_LONG_MAX), z.boolean()]))
   .refine((v) => Object.keys(v).length <= 80, { message: "at most 80 values" });
 const MAX_POINTS = 500;
 /** Most points a `polyline` placement carries. The kind may take fewer (a sweep: `SWEEP_PATH_MAX_POINTS`). */
@@ -113,7 +122,8 @@ const common = {
   /** Optional explicit class id (`zz.partition`). Absent: recognised from kind and values. */
   classId: z.string().max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "a namespaced class id").optional(),
   typeId: idSchema.optional(),
-  values: valuesSchema.optional(),
+  /** Text holds 400 characters, or the longer `maxLength` an add-on kind's create face declares for that value. */
+  values: drawValuesSchema.optional(),
   size: sizeSchema.optional(),
   /** A name or label (a grid's "A", a beam's section name, a component's type name). Absent: a grid takes the next label. */
   label: z.string().trim().min(1).max(120).optional(),
@@ -245,6 +255,24 @@ function drawnAs(kind: string, as: "line" | "polyline" | "area" | "point" | "cha
   if (as === "chain" && drawn !== "line") refuse("unsupported_geometry", `${words(kind)}s aren't drawn as a chain; a chain is for elements drawn on a line (walls, beams, grid lines, reference planes)`);
   if (as !== "chain" && as !== drawn) refuse("unsupported_geometry", `${article(words(kind))} is drawn ${drawn === "area" ? "as an area" : `on a ${drawn}`}, not ${as === "area" ? "as an area" : `on a ${as}`}`);
   return drawn;
+}
+
+/**
+ * Refuses, in words, a text value longer than it may be: the `maxLength` the add-on kind's create face declares for
+ * it, else 400 characters (every kernel kind's value, and every value a face doesn't list). A value over 400 goes only
+ * to a peer advertising `elements:create_long_values`.
+ */
+function checkValueLengths(kind: string, values: Readonly<Record<string, unknown>> | undefined): void {
+  if (!values) return;
+  const face = DRAWN[kind] === undefined ? kindRowOf(kind)?.create : undefined;
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value !== "string") continue;
+    const limit = kindCreateValueMax(face, key, PARAM_TEXT_DEFAULT_MAX);
+    if (value.length > limit) refuse("invalid_value", `${article(words(kind))}'s ${key} holds at most ${limit} characters, and this one has ${value.length}`);
+    if (value.length > PARAM_TEXT_DEFAULT_MAX && !peerReads(ELEMENTS_CREATE_LONG_VALUES_FEATURE)) {
+      refuse("invalid_value", `${article(words(kind))}'s ${key} can't take text longer than ${PARAM_TEXT_DEFAULT_MAX} characters yet: the model server this model is open on is an older version. Try again once the server is updated`);
+    }
+  }
 }
 
 function gate(kind: string): void {
@@ -591,6 +619,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
 function createOne(d: Draft, c: CreateElement): string {
   drawnAs(c.kind, c.placement.kind);
   gate(c.kind);
+  checkValueLengths(c.kind, c.values);
   const level = levelOf(d, c.levelId, c.kind);
   const el = draw(d, c.elementId, level, c, c.placement);
   return `Drew ${el.kind === "grid" ? `grid line ${el.label}` : `${words(c.kind).toLowerCase()} ${el.id}`} on ${level.name}`;
@@ -599,6 +628,7 @@ function createOne(d: Draft, c: CreateElement): string {
 function createChain(d: Draft, c: CreateElements): string {
   drawnAs(c.kind, "chain");
   gate(c.kind);
+  checkValueLengths(c.kind, c.values);
   const level = levelOf(d, c.levelId, c.kind);
   const corners = c.points.map(roundVec);
   const n = c.closed ? corners.length : corners.length - 1;
