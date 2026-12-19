@@ -1074,29 +1074,76 @@ export default defineScript({
 
 ## Read IFC revisions on Main
 
-Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.
+Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
 
 Run it: `npm run example -- branch-ifc-revisions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-ifc-revisions.ts`](../../packages/bim-script/examples/branch-ifc-revisions.ts).
 
 ```ts
 import { defineScript } from "@permitzip/bim-script";
 
-// Run on Main. Use the complete reported array as reads.linkedRevisions
-// in a separate report on an open direct proposal. Never use model_reference IDs.
-// On that copy, use reads.all and the full pin array, then call
+// Run on Main: the revision of every linked model the host registers.
+// A script on an open proposal reads the same models with reads: { linked: true }
+// and its preview names them as linked_revisions (see branch-linked-register).
+// To pin a run on the proposal to exactly this registration, use the complete
+// reported array as reads.linkedRevisions: an edit, a report with reads.all,
 // documents.renderSheet(ctx, "M-101") or
 // documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
+// Never use model_reference IDs.
 export default defineScript({
   kind: "report",
   reads: { linked: true },
   parameters: {},
   run(ctx) {
     const linked = ctx.model.linkedModels().filter(m => m.source === "host");
-    if (!linked.length || linked.some(m => !m.revision || !/^[a-f0-9]{64}$/.test(m.revision))) {
+    if (!linked.length || linked.some(m => !m.revision)) {
       ctx.report("IFC", "No complete hosted revision set. Branch linked checks are unverified.");
       return;
     }
     ctx.report("linkedRevisions", linked.map(m => m.revision));
+  },
+});
+```
+
+## Linked wall register on a branch
+
+Hosts a sidewall register on the first linked wall of the first level, on Main or an open proposal, and reports the branch and the linked revisions the preview is bound to.
+
+Run it: `npm run example -- branch-linked-register`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-linked-register.ts`](../../packages/bim-script/examples/branch-linked-register.ts).
+
+```ts
+import { branches, defineScript, equipment, units } from "@permitzip/bim-script";
+
+// Run on Main or on an open proposal, made from Main or from another open proposal.
+// reads.linked reads the linked models Main registers. On a proposal the preview
+// returns linked_revisions, and bim_apply_output refuses and names the current
+// revisions once a linked file or its placement changes. To hold a run to one
+// registration, add the complete array as reads.linkedRevisions
+// (branch-ifc-revisions reports it on Main).
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    // Three quarters along the wall, clear of the Showcase receptacles on the same partition.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) * 0.75, y: wall.start.y + (wall.end.y - wall.start.y) * 0.75 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Host a sidewall register on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:sidewall-register-10x6@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.ft(7), values: { airflow: 75 } });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.label("Sidewall register on the linked wall");
+    ctx.report("Linked wall", {
+      branch: branches.current(ctx)?.name ?? "Main", partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm,
+      linkedRevisions: ctx.model.linkedModels().filter(m => m.source === "host").map(m => m.revision ?? null),
+    });
   },
 });
 ```

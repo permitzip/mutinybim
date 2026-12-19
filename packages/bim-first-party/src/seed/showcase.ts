@@ -4974,7 +4974,7 @@ function buildShowcase(modelId: string): ModelState {
       at: pt(-11 * FT, 26.5 * FT), width: 30, textSize: 1.8,
       paragraphs: [
         { runs: [{ text: "IFC WALL MOUNT", bold: true }] },
-        { runs: [{ text: "Pin all IFC revisions." }] },
+        { runs: [{ text: "On Main or a branch." }] },
       ],
     },
     // ---- New-feature annotations & locks showcase ----
