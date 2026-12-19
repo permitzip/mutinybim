@@ -4414,12 +4414,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const documents = showBranches ? (
         <ModelFromStore store={modelStore}>
-          {(shown) => (
-            <BranchHeader
+          {(shown) => {
+            const main = sessionChrome.canSetBranchApprovals && !pageBranch && !problem && !loadError && syncChannel ? readConfirmedHead(syncChannel) : null
+            return <BranchHeader
               channel={syncChannel}
               connected={socketLive}
               canEdit={canEdit}
               revision={shown?.revision ?? null}
+              {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
+                approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule) },
+              } : {})}
               versions={versionEntries}
               versionError={versions.state.status === 'error' ? versions.state.message : undefined}
               retryVersions={versions.reload}
@@ -4512,7 +4516,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             >
               {documentTabs}
             </BranchHeader>
-          )}
+          }}
         </ModelFromStore>
       ) : (
         <div className={studio ? "flex h-12 min-w-0 items-center" : "flex min-w-0 items-center border-b border-border bg-(--mutiny-panel)"}>
