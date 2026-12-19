@@ -58,6 +58,52 @@ export default defineScript({
 });
 ```
 
+## Read Structural Codes of Record
+
+Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
+
+Run it: `npm run example -- structural-code-of-record --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-code-of-record.ts`](../../packages/bim-script/examples/structural-code-of-record.ts).
+
+```ts
+/** Read the four independent Structural Code of Record slots without supplying defaults. */
+import { defineScript } from "@permitzip/bim-script";
+
+const CODES = [
+  { key: "code_of_record.structural", label: "IBC" },
+  { key: "code_of_record.structural.asce7", label: "ASCE 7" },
+  { key: "code_of_record.structural.aisc360", label: "AISC 360" },
+  { key: "code_of_record.structural.aci318", label: "ACI 318" },
+] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    const determinations = ctx.model.ofKind("determination");
+    const records = CODES.map(({ key, label }) => {
+      const record = determinations.find((item) =>
+        item.kind === "determination" &&
+        item.determination.subject.kind === "model" &&
+        item.determination.key === key &&
+        item.determination.status === "recorded",
+      );
+      if (!record || record.kind !== "determination") return { family: label, status: "unresolved" };
+      const sourceReference = record.determination.inputs.find((input) => input.key === "source_reference")?.value;
+      return {
+        family: label,
+        status: "recorded",
+        code: record.determination.value,
+        edition: record.determination.edition ?? null,
+        sourceReference: typeof sourceReference === "string" ? sourceReference : null,
+      };
+    });
+    ctx.report("Structural Codes of Record", records);
+    ctx.label("Read the project's independent Structural code records");
+  },
+});
+```
+
 ## Link and reload a model drawing
 
 Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
