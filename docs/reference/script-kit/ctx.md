@@ -11,7 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.model.linkedPointSamples`](#ctxmodellinkedpointsamples): Vertical intersections with linked roof, slab and covering meshes in reads.linkedPoints order (1–32 world XY points in mm).
 - [`ctx.model.linkedWalls`](#ctxmodellinkedwalls): Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run.
 - [`ctx.model.linkedOpenings`](#ctxmodellinkedopenings): Lists doors, windows, and wall openings extracted from linked IFC/architectural models attached to the run.
-- [`ctx.model.linkedSpaces`](#ctxmodellinkedspaces): Lists linked rooms with bounds and elevations. `footprintSource` says whether `polygon` and `areaM2` use a hull (`hull`) or the bounding box (`bounding_box`).
+- [`ctx.model.linkedSpaces`](#ctxmodellinkedspaces): Lists linked rooms with usable plan geometry. `footprintSource` identifies the basis of `polygon` and `areaM2` (m²).
 - [`ctx.model.linkedElements`](#ctxmodellinkedelements): Lists raw elements from linked IFC/architectural models attached to the run, optionally filtered by `ifcClass`, `kind`, `levelId`, `elevationMm`, `toleranceMm`, or `modelId`.
 - [`ctx.model.snapToLinkedWall`](#ctxmodelsnaptolinkedwall): Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`.
 - [`ctx.id`](#ctxid): A new id, the same on every run with the same script, values and model revision.
@@ -179,7 +179,7 @@ export default defineScript({
 
 ## ctx.model.linkedSpaces
 
-Lists linked rooms with bounds and elevations. `footprintSource` says whether `polygon` and `areaM2` use a hull (`hull`) or the bounding box (`bounding_box`). Both can overstate room area. Verify the boundary before using it for loads. Filter by `levelId`, `elevationMm`, `toleranceMm`, or `modelId`.
+Lists linked rooms with usable plan geometry. `footprintSource` identifies the basis of `polygon` and `areaM2` (m²). A valid linked outline uses `hull`. A missing, incomplete, crossed or collapsed outline uses `bounding_box`. Both can overstate room area. Verify the boundary before using it for loads. Filter by `levelId`, `elevationMm`, `toleranceMm`, or `modelId`.
 
 ```ts
 model.linkedSpaces(filter?: LinkedSpacesFilter): readonly LinkedSpace[]
