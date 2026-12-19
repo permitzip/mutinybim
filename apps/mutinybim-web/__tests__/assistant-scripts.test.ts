@@ -42,6 +42,7 @@ import { seedTeamShare } from "../__fixtures__/team-share";
 import { ApprovalNotices } from "../client/ApprovalNotices";
 import { createApp, type App } from "../src/app";
 import { approvalStanding, type ApprovalPlanEvidence } from "../src/approval-plan";
+import { createLocalWebStorage } from "../src/web-storage";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import type { WebConfig } from "../src/config";
 import { localScripts, type HostedScripts } from "../src/script-sandbox";
@@ -247,6 +248,44 @@ async function hostedFiles(owner: string, modelId: string) {
     dom.window.close();
   }
 }
+
+test("linkedPointSamples carries only the requested host measurements through an authorized script", async () => {
+  await app?.close();
+  const read = jest.fn(async (model: string, allowed: () => Promise<boolean>, points?: readonly { xMm: number; yMm: number }[]) => {
+    if (!await allowed()) throw new Error("Access denied.");
+    const samples = points?.map(p => ({ ...p, status: "hit" as const, hits: [{
+      modelId: "ref-" + model, revision: "aligned", globalId: "roof", ifcClass: "IFCROOF", zMm: [7000, 7220],
+    }] }));
+    return { sources: [{ modelId: "ref-" + model, label: "Synthetic", elements: [] }], samples, note: null };
+  });
+  app = createApp(config(port), {
+    editor: false, scripts, storage: context => ({
+      ...createLocalWebStorage(context),
+      ifc: { surfaces: read, open: async () => null, reap: async () => {}, change: async () => null,
+        isCurrentSource: async () => { throw new Error("Unexpected source download"); },
+        panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
+    }),
+  });
+  await app.listen();
+  const owner = await signUp("owner@example.com", "Owner");
+  const allowed = await makeModel(owner, "Mine");
+  const denied = await makeModel(await signUp("other@example.com", "Other"), "Other");
+  const client = await connect(await signInAssistant(owner));
+  try {
+    const source = [
+      'import { defineScript } from "@permitzip/bim-script";',
+      'export default defineScript({ kind: "report", reads: { linkedPoints: [{ xMm: 100, yMm: -200 }] }, parameters: {},',
+      '  run(ctx) { ctx.report("mesh", ctx.model.linkedPointSamples()); } });',
+    ].join("\n");
+    const run = (model_id: string) => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, script: { source } });
+    const report = await run(allowed);
+    expect(report).toMatchObject({ status: "reported", report: [{ label: "mesh", value: [
+      { xMm: 100, yMm: -200, status: "hit", hits: [{ modelId: "ref-" + allowed, globalId: "roof", zMm: [7000, 7220] }] },
+    ] }] });
+    expect((await run(denied)).report).toBeUndefined();
+    expect(read.mock.calls.map(c => c[0])).toEqual([allowed]);
+  } finally { await client.close(); }
+}, 120000);
 
 test("authenticated action review binds allowed levels and native writes to the separately downloaded saved IFC", async () => {
   const owner = await signUp("author@example.com", "Example Author");

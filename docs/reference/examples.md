@@ -97,6 +97,34 @@ export default defineScript({
 });
 ```
 
+## Check a sloping bar over a sleeper
+
+On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.
+
+Run it: `npm run example -- offset-loft-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/offset-loft-clash.ts`](../../packages/bim-script/examples/offset-loft-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check a sloping bar over a sleeper. Both occupy the same box near the crossing. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const ids = ["g909-bar", "g909-sleeper-1"];
+    const missing = ids.filter(id => !ctx.model.ofKind("part").some(p => p.id === id));
+    if (missing.length) {
+      ctx.report("Open Showcase to check these parts", missing);
+      return;
+    }
+    const report = checks.clashReport(ctx, { scope: "all", ids, involving: true, types: ["hard"] });
+    ctx.report("G-909 bar and sleeper", { ids, clashes: report.total, pairs: report.findings?.map(f => f.elementIds) });
+  },
+});
+```
+
 ## Check the Showcase hinge door
 
 Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
@@ -2120,6 +2148,98 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Lay an L-shaped part on its side and check pipes against its real shape, not its box." });
     ctx.label("A part on its side: an L-shaped precast unit, a pipe in its open corner and one through its foot");
+  },
+});
+```
+
+## Mediterranean facade: cornice, sill course, barrel tile roof
+
+Draws a 24 x 16 ft stucco pavilion with a clay barrel tile gable roof, a cornice round its eaves as one closed sweep (building.sweep, side: "outside"), a sill course along the south wall (building.sweepAlongWall) and a half-round ridge cap, with sections from building.trimProfile. Reports 82.67 ft of cornice, 24.67 ft of sill course and 27 ft of ridge cap.
+
+Run it: `npm run example -- mediterranean-facade`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/mediterranean-facade.ts`](../../packages/bim-script/examples/mediterranean-facade.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A Mediterranean facade: stucco walls, a moulded cornice round the eaves, a
+ * sill course, and a clay barrel tile gable roof with a half-round ridge cap.
+ *
+ * The trim is one primitive, `building.sweep`: a closed section carried along
+ * a plan path, mitred at every corner. `building.trimProfile` makes the usual
+ * sections (cornice, band, sill, half round). `side: "outside"` turns a
+ * closed loop's section out of the footprint, and `building.sweepAlongWall`
+ * runs one along a wall's face. The roof's `material` is the clay barrel
+ * tile, drawn in 3D as half-round courses.
+ *
+ * This script draws a 24 x 16 ft pavilion, 8 in. walls standing to the roof,
+ * and reports the length of each sweep: 82.67 ft of cornice, 24.67 ft of sill
+ * course and 27 ft of ridge cap.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- mediterranean-facade`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1300;
+const Y0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+const WALL_IN = 8; // wall thickness, in.
+const FACE = WALL_IN / 2 / 12; // centreline to exterior face, ft
+const EAVE = 1.5; // roof edge past the wall centreline, ft
+const RISE = 4 / 12; // 4 in 12
+const ROOF_IN = 6;
+const CORNICE_IN = 10; // cornice projection
+// The roof's soffit meets the cornice's outer top edge at 10 ft and clears it inward.
+const roofBaseIn = 120 - (EAVE - FACE - CORNICE_IN / 12) * 12 * RISE;
+const ridgeTopIn = roofBaseIn + ((16 + 2 * EAVE) / 2) * 12 * RISE + ROOF_IN;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "architecture.roof", "architecture.sweep"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const level = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A 4 in 12 gable of clay barrel tile, its ridge running east-west.
+    const roof = building.roof(ctx, {
+      level, form: "gable", slopeRise: RISE, slopeDirectionDeg: 90, baseOffset: inch(roofBaseIn), thickness: inch(ROOF_IN),
+      points: rect(-EAVE, -EAVE, 24 + EAVE, 16 + EAVE), material: "architecture.clay_barrel_tile",
+    });
+    // Stucco walls, counter-clockwise, their tops running up to the roof (the gable ends fill in).
+    const walls = building.walls(ctx, { level, points: rect(0, 0, 24, 16), closed: true, thickness: inch(WALL_IN), top: "roof", material: "architecture.stucco_white" });
+    const south = walls.element(1);
+    building.window(ctx, { wall: south, along: ft(6), width: ft(3), height: ft(5), sill: ft(3) });
+    building.window(ctx, { wall: south, along: ft(18), width: ft(3), height: ft(5), sill: ft(3) });
+    building.door(ctx, { wall: walls.element(3), along: ft(12), width: ft(3), height: ft(7) });
+
+    // A cornice all the way round the outside faces, its top at 10 ft: one sweep, mitred at the four corners.
+    const cornice = building.sweep(ctx, {
+      level, points: rect(-FACE, -FACE, 24 + FACE, 16 + FACE), closed: true, side: "outside", base: ft(10),
+      section: building.trimProfile("cornice", { projection: inch(CORNICE_IN), height: inch(12) }), material: "architecture.plaster_warm", mark: "CR-1",
+    });
+    // A sill course under the south windows on the wall's outside face (right of its start → end), out to its
+    // corners, its top at the 3 ft sills.
+    const sill = building.sweepAlongWall(ctx, south, { side: "right", height: inch(33), extend: inch(WALL_IN / 2), section: building.trimProfile("sill"), material: "architecture.plaster_warm", mark: "SC-1" });
+    // A half-round clay ridge cap sitting on the ridge.
+    const ridge = building.sweep(ctx, {
+      level, points: [at(-EAVE, 8), at(24 + EAVE, 8)], base: inch(ridgeTopIn),
+      section: building.trimProfile("half_round", { projection: inch(5) }), material: "architecture.clay_barrel_tile", mark: "RC-1",
+    });
+
+    const lengthFt = (id: string) => {
+      const s = ctx.model.get(id) as unknown as { start: { x: number; y: number }; end: { x: number; y: number }; points?: { x: number; y: number }[] };
+      const pts = s.points ?? [s.start, s.end];
+      const mm = pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - pts[i]!.x, p.y - pts[i]!.y), 0);
+      return Math.round((mm / 304.8) * 100) / 100;
+    };
+    ctx.report("Mediterranean facade", { roof, corniceFt: lengthFt(cornice), sillCourseFt: lengthFt(sill), ridgeCapFt: lengthFt(ridge) });
+    ctx.note({ publicNote: "A stucco pavilion with a cornice, a sill course and a clay barrel tile roof with a ridge cap." });
+    ctx.label("Mediterranean facade: cornice, sill course and barrel tile roof");
   },
 });
 ```
@@ -11093,6 +11213,104 @@ export default defineScript({
 });
 ```
 
+## HVAC zones in epJSON
+
+One apartment, two HVAC options side by side: a ducted split air handler ducted to its living-room diffusers from a closet on the bedroom side, and a VPAK in the bedroom, under a roof drawn with its own roof type. Compiles epJSON with hvacMode auto and checks each unit is in the zone it serves and none is unmapped.
+
+Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-zone-map.ts`](../../packages/bim-script/examples/hvac-zone-map.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * HVAC zones in the energy model: one apartment, two HVAC options in rooms
+ * side by side, checked in the epJSON the energy export compiles.
+ *
+ * - Living (101) is served by AHU-1, a ducted split air handler. It hangs in
+ *   a closet on the bedroom side of the partition; its supply duct runs over
+ *   the partition to two ceiling diffusers in the living room.
+ * - Bedroom (102) has VPAK-1, a vertical packaged unit in a closet in the
+ *   room it conditions.
+ *
+ * `thermal.compileEpJson(ctx, { hvacMode: "auto" })` puts each unit in the
+ * zone it serves: AHU-1 in 101 by its diffusers, not 102 where it hangs;
+ * VPAK-1 in 102, the room it sits in, because nothing else links it. Its
+ * `summary.hvacTopology.equipment` lists every unit with its zones and how
+ * they were found; a unit it can't map is listed with why (`unmapped`), and
+ * named in `warnings`, never left out.
+ *
+ * The roof takes a type of its own: `create_element_type` with
+ * `forKinds: ["architecture.roof"]`, then `building.roof(..., { typeId })`.
+ *
+ * Sizes, airflows and the roof's R-value are placeholders for a layout.
+ *
+ * Run it: `npm run example -- hvac-zone-map`.
+ */
+import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(1800 + x), y: ft(1400 + y) });
+const outline = [at(0, 0), at(32, 0), at(32, 20), at(0, 20)];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compile one apartment's two HVAC options to epJSON and check each unit lands in the zone it serves." },
+  reads: { levels: true, kinds: ["wall", "space", "zone", "part", "part_type", "mep_system", "run_segment", "run_fitting", "service_link", "element_type", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Apartment level", elevation: ft(0) });
+
+    // 1. The apartment: 32 ft x 20 ft, a partition at 16 ft that stops at the 8 ft ceiling, a typed roof over both rooms.
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(6), height: ft(10) });
+    building.wall(ctx, { level, from: at(16, 0), to: at(16, 20), thickness: inch(4.5), height: ft(8) });
+    const living = building.spaceInWalls(ctx, { level, inside: at(8, 10), number: "101", name: "Living" });
+    const bedroom = building.spaceInWalls(ctx, { level, inside: at(24, 10), number: "102", name: "Bedroom" });
+    ctx.edit({
+      type: "create_element_type",
+      typeId: "example.roof.white-membrane",
+      name: "Roof, white membrane on polyiso (R-30)",
+      forKinds: ["architecture.roof"],
+      values: { "architecture.thermal_transmittance": 0.19, "architecture.r_value": 5.28 },
+      size: { thicknessMm: 254 },
+    });
+    building.roof(ctx, { level, points: outline, form: "flat", typeId: "example.roof.white-membrane", baseOffset: ft(10) });
+
+    // 2. The two units: a ducted split air handler and a vertical packaged unit.
+    const ahu = parts.part("Air handler, ducted split", { type: "2 ton", category: "mechanical_equipment" });
+    ahu.box({ length: inch(24), width: inch(22), height: inch(48) });
+    ahu.connector("top", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "round", diameter: inch(10), flowDirection: "out" });
+    const vpak = parts.part("Vertical packaged unit", { type: "VPAK 1.5 ton", category: "mechanical_equipment" });
+    vpak.box({ length: inch(24), width: inch(24), height: inch(60) });
+    ctx.edit({ type: "save_part_types", label: "Ducted split and VPAK", types: [{ typeId: "example.ducted-split-2t", definition: ahu.build() }, { typeId: "example.vpak-1-5t", definition: vpak.build() }] });
+
+    // AHU-1 hangs in a closet on the bedroom side; VPAK-1 stands in the bedroom closet.
+    const ahu1 = equipment.place(ctx, { level, type: "example.ducted-split-2t", at: at(24, 2), mark: "AHU-1" });
+    equipment.place(ctx, { level, type: "example.vpak-1-5t", at: at(28, 3), mark: "VPAK-1" });
+
+    // 3. AHU-1's supply runs over the partition at 9'-6" to two ceiling diffusers in the living room.
+    const diffusers = [5, 12].map((x, i) =>
+      equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 10), height: ft(8), mark: `SD-${i + 1}`, values: { airflow: 200, room: "Living" } }),
+    );
+    const run = routes.along(ctx, { id: "ahu1-sa", level, domain: "duct", size: routes.round(inch(10)), system: { id: "ahu1-supply", kind: "supply_air", name: "AHU-1 supply" }, height: ft(9.5), from: ahu1.connector("sa"), points: [at(24, 12), at(1.5, 12)] });
+    mechanical.connectDiffusers(ctx, { from: diffusers, into: run.segment(3) });
+
+    // 4. Compile and check: each unit is in the zone it serves, and nothing is left out.
+    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", includeEpJson: false });
+    const units_ = compiled.summary.hvacTopology?.equipment ?? [];
+    const zoneOf = (space: string) => compiled.summary.zoneNames.find((z) => z.endsWith(`_${space}`));
+    const byMark = new Map(units_.map((u) => [u.equipmentMark, u]));
+    const ahuZones = byMark.get("AHU-1")?.zoneNames ?? [];
+    const vpakZones = byMark.get("VPAK-1")?.zoneNames ?? [];
+    if (ahuZones.join() !== zoneOf(living) || vpakZones.join() !== zoneOf(bedroom) || units_.some((u) => u.unmapped)) {
+      throw new Error(`Units in the wrong zone: ${JSON.stringify(units_)}`);
+    }
+    ctx.report("HVAC units by zone", units_.map((u) => ({ unit: u.equipmentMark, kind: u.kind, zones: u.zoneNames, by: u.mappedBy, unmapped: u.unmapped })));
+    ctx.label("AHU-1 in 101 Living by its diffusers; VPAK-1 in 102 Bedroom; roof typed");
+  },
+});
+```
+
 ## Typical bath group stack
 
 A three-storey soil stack and building drain with typical bath-group load points from a load template (5 DFU, 3 in. waste connection) instead of drawn fixtures, drains laid at the nominal 1/8 and 1/4 in per ft, and plumbing.sizeSystem's proposal showing no drain below a bath group under 3 in.
@@ -11807,6 +12025,7 @@ Run it: `npm run example -- duct-registers`, or paste it to an assistant connect
 ```ts
 import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
 
+// The 3D opening follows the 6-inch round neck of this 10 by 6 register.
 // Generic boot and collar for coordination only. For a selected saddle, define its geometry
 // with parts.part(...).terminalParams() and put its one connector at the skin joint.
 export default defineScript({
@@ -12779,7 +12998,7 @@ const liningId = "deck-roof-east";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east", "type-slab-concrete"] },
+  reads: { levels: true, ids: ["roof-east-flat", "type-roof-flat-concrete", "deck-roof-east", "type-slab-concrete"] },
   parameters: {},
   run(ctx) {
     // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
