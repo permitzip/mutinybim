@@ -194,6 +194,7 @@ const GROUP_STYLE: Record<RenderGroup, { color: number; roughness: number; metal
   mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
   filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
+  translucent: { color: 0xb8c0c8, roughness: 0.78, metalness: 0.05, opacity: 0.28 },
 };
 
 /** Plan symbols sit this far under the cut, so the cut never clips them. */
@@ -1376,7 +1377,7 @@ export class ModelViewer3D {
       if (s.tint !== undefined || provisional.has(s.elementId) || tones.has(s.elementId) || needsIndividualSolid(s) || skip(s)) return null;
       if (beam) batchedBeams++;
       return `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`;
-    });
+    }, "auto");
     const instance = rest.length + batchedBeams > INSTANCE_THRESHOLD;
     for (const b of batches) this.drawBatch(b, b.group === "wall" || !instance);
 
@@ -2624,7 +2625,7 @@ export class ModelViewer3D {
       }
     }
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = s.group !== "glazing" && s.group !== "mounting_plane";
+    mesh.castShadow = s.group !== "glazing" && s.group !== "translucent" && s.group !== "mounting_plane";
     mesh.receiveShadow = true;
     placeSolid(mesh, s);
     mesh.userData.elementId = s.elementId;
@@ -2698,6 +2699,8 @@ export class ModelViewer3D {
     geometry.computeVertexNormals();
     ensureBoxUVs(geometry);
     const mesh = new THREE.Mesh(geometry, this.material(b.group, undefined, b.materialId));
+    // Keep vertex data local. Rendering, picking and child outlines all use the same world transform.
+    if (b.originM) mesh.position.set(...b.originM);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;
