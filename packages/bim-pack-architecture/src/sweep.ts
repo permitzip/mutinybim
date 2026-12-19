@@ -1,4 +1,4 @@
-import { sectionSweepProblem, sweepOffsetLine, sweepSection, type BimElement, type ElementKindItem, type KindSolidShape, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { SWEEP_SECTION_MAX_CORNERS, sectionSweepProblem, sweepOffsetLine, sweepSection, type BimElement, type ElementKindItem, type KindSolidShape, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
 import { encodeRailingPath, parseRailingPath } from "./railing";
 
@@ -19,8 +19,20 @@ export const SWEEP_KIND = "architecture.sweep";
  * carries up to `SWEEP_PATH_MAX_POINTS` (512) points as plan geometry.
  */
 export const SWEEP_PATH_KEY = "architecture.sweep_path";
-/** The section outline, `"x,y;x,y;…"` mm (x to the left of travel, y up): read when the sweep is made. */
+/**
+ * The section outline, `"x,y;x,y;…"` mm (x to the left of travel, y up): read when the sweep is made. The create face
+ * declares it `SWEEP_SECTION_MAX_LENGTH` long (`elements:create_long_values`), so a section of up to
+ * `SWEEP_SECTION_MAX_CORNERS` (128) corners travels whole; an older peer takes 400 characters, about 30 to 40 corners.
+ */
 export const SWEEP_SECTION_KEY = "architecture.sweep_section";
+/** The widest corner a section's text holds: 0.1 mm, as far from the path as a corner may be (20 m). */
+const WIDEST_SECTION_CORNER = "-19999.9,-19999.9";
+/**
+ * The most characters `architecture.sweep_section` holds: `SWEEP_SECTION_MAX_CORNERS` corners and the first one
+ * repeated, each the widest a corner can be written (`encodeSweepPoints`), so every section the sweep takes fits
+ * (2,321). A 128-corner round section 12 in. across takes about 1,400 to 1,500.
+ */
+export const SWEEP_SECTION_MAX_LENGTH = (SWEEP_SECTION_MAX_CORNERS + 1) * (WIDEST_SECTION_CORNER.length + 1) - 1;
 
 export interface SweepRecord {
   readonly id: string;
@@ -172,6 +184,8 @@ export const SWEEP_KIND_ROW: ElementKindItem = {
   },
   create: {
     placements: ["line", "polyline"],
+    // The section's text is the one value longer than 400 characters; the path's text (older peers) stays at 400.
+    values: { [SWEEP_SECTION_KEY]: { maxLength: SWEEP_SECTION_MAX_LENGTH } },
     make(input, elements) {
       const placement = input.placement;
       if (placement.kind !== "line" && placement.kind !== "polyline") return { refused: "A sweep is drawn along a path: click its start, then each corner" };

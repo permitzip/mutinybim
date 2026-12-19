@@ -6,6 +6,8 @@ import type { SolidRole } from "../drawing/solids";
 import type { Tilt } from "../geometry";
 import type { RunPoint, RunSize } from "../routing/types";
 import type { BimElement, ConnectorRef, ElementId, Vec2 } from "../types";
+import { REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
+import { PARAM_TEXT_LONG_MAX } from "../text-limits";
 
 /**
  * Three element kind row faces added in contract 1.10.0, on
@@ -263,6 +265,16 @@ export type TrackKindRead = (id: string, span?: Omit<StoryRead, "topId">) => voi
 export const KIND_CREATE_PLACEMENTS = ["point", "line", "polyline", "area"] as const;
 
 /**
+ * Contract 1.14.0: a value `create_element` / `create_elements` hands `make` whose text may be longer than the 400
+ * characters (`PARAM_TEXT_DEFAULT_MAX`) every other value holds: a section's outline through many corners, as text.
+ * `maxLength` is the most characters it holds, from 1 to `PARAM_TEXT_LONG_MAX` (the ceiling a part parameter's
+ * `maxLength` has). A value over 400 characters goes only to peers advertising `elements:create_long_values`.
+ */
+export interface KindCreateValueDef {
+  readonly maxLength: number;
+}
+
+/**
  * Contract 1.11.0: how `create_element` / `create_elements` make one record
  * of an add-on kind. `make` returns the whole record (the command stamps its
  * id and revision fields) or a refusal in words. For both operations, call
@@ -271,6 +283,12 @@ export const KIND_CREATE_PLACEMENTS = ["point", "line", "polyline", "area"] as c
  */
 export interface KindCreateFace {
   readonly placements: readonly (typeof KIND_CREATE_PLACEMENTS)[number][];
+  /**
+   * Contract 1.14.0, optional: the values `make` reads that may hold more than 400 characters, by key, each with
+   * its own `maxLength`. The kernel checks each value against its own limit before `make` runs; every value not
+   * listed holds 400. Declare only a value that needs it.
+   */
+  readonly values?: Readonly<Record<string, KindCreateValueDef>>;
   make(input: KindCreateInput, elements: Elements, trackRead?: TrackKindRead): BimElement | { readonly refused: string };
   /**
    * Optional: how `set_element_placement` moves a saved record on its own level. It gets the record as stored and
@@ -300,5 +318,29 @@ function createFaceProblems(kind: string, face: unknown): string[] {
   if (typeof (face as { make?: unknown }).make !== "function") out.push(`element kind ${kind}: create.make must be a function`);
   const relocate: unknown = (face as { relocate?: unknown }).relocate;
   if (relocate !== undefined && typeof relocate !== "function") out.push(`element kind ${kind}: create.relocate must be a function`);
+  out.push(...createValuesProblems(kind, (face as { values?: unknown }).values));
   return out;
+}
+
+function createValuesProblems(kind: string, values: unknown): string[] {
+  if (values === undefined) return [];
+  if (typeof values !== "object" || values === null || Array.isArray(values)) return [`element kind ${kind}: create.values must map each value's key to { maxLength }`];
+  const out: string[] = [];
+  for (const [key, def] of Object.entries(values)) {
+    if (key.length > REGISTRY_ID_MAX_LENGTH || !REGISTRY_ID_PATTERN.test(key)) {
+      out.push(`element kind ${kind}: create.values key "${key}" must be a value key (zz.section, material.layer_set)`);
+      continue;
+    }
+    const max: unknown = typeof def === "object" && def !== null ? (def as { maxLength?: unknown }).maxLength : undefined;
+    if (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > PARAM_TEXT_LONG_MAX) {
+      out.push(`element kind ${kind}: create.values["${key}"].maxLength must be a whole number of characters from 1 to ${PARAM_TEXT_LONG_MAX}`);
+    }
+  }
+  return out;
+}
+
+/** The most characters `key`'s text may hold when `create_element` makes a record of a kind with this create face: what the face declares, else `fallback`. */
+export function kindCreateValueMax(face: Pick<KindCreateFace, "values"> | undefined, key: string, fallback: number): number {
+  const values = face?.values;
+  return values !== undefined && Object.hasOwn(values, key) ? values[key]!.maxLength : fallback;
 }

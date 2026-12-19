@@ -11,11 +11,11 @@ import type { ToolResult } from "../host";
  * longer than that. The client then reports a timeout while the apply goes
  * on and may still save, so the agent cannot tell whether anything landed.
  *
- * Every apply runs once per conversation and exact `apply_with.args`. It
- * answers within `APPLY_ANSWER_MS`: with its result, or with `pending`
+ * Each key binds the exact `apply_with.args` to the caller and conversation
+ * or a host-supplied reconnect scope. The ledger answers within `APPLY_ANSWER_MS`: with its result, or with `pending`
  * (what it waits for, the approval link when the host has one, an
  * `apply_id`). The apply carries on. The same call again (same
- * `apply_with.args`) joins it and never lands it twice: `pending` while it
+ * `apply_with.args`) joins a retained apply: `pending` while it
  * runs, then the result it ended with. Nothing about approval changes: the
  * apply still lands only after the person approves it.
  *
@@ -130,7 +130,7 @@ export interface ApplyLedgerOptions {
 }
 
 export interface ApplyCall {
-  /** The apply's identity: the conversation, the caller and the exact apply_with.args. */
+  /** The apply's identity: retry scope, caller and exact apply_with.args. */
   readonly key: string;
   readonly callerId: string;
   readonly extra: unknown;
@@ -158,7 +158,7 @@ function statusOf(result: ToolResult): string | undefined {
   }
 }
 
-const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. It never lands twice: while it runs the answer is pending again; once it ends you get what it ended with (saved, refused or not approved). Do not preview it again or split the script.";
+const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. While the server retains the apply, this joins it or reads its ending. Do not preview it again or split the script. After a restart, sign-in change or long delay, check the model before retrying.";
 const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The render goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer with its exported_files, once. Changing the script, values or model starts a new render.";
 
 interface ToolWords {

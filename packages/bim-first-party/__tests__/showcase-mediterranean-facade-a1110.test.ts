@@ -5,12 +5,14 @@
  * (`architecture.sweep`): a cornice all the way round its outside faces as one closed loop, a sill course under
  * the south windows and a half-round ridge cap, on a clay barrel tile gable roof, and a fountain basin's curb swept
  * round a ring of 40 corners as one sweep (a path that long travels as plan geometry), with a picket rail on the curb
- * round the same 40 corners as one closed railing. The trim schedule reads each sweep's length and section; the 3D
+ * round the same 40 corners as one closed railing, and a round bead along the curb's inside foot whose section is a
+ * circle of 128 corners, sent whole as one value longer than 400 characters. The trim schedule reads each sweep's length and section; the 3D
  * body is the kernel's mitred sweep.
  */
 import { buildSheetSceneFor, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { SWEEP_KIND_ROW, asRailing, asSweep, encodeRailingPath, railingClassParts, railingSpec, sweepLengthMm } from "@permitzip/bim-pack-architecture";
+import { SWEEP_KIND_ROW, SWEEP_SECTION_MAX_LENGTH, asRailing, asSweep, encodeRailingPath, encodeSweepPoints, railingClassParts, railingSpec, sweepLengthMm, sweepSectionSize } from "@permitzip/bim-pack-architecture";
+import { SWEEP_SECTION_MAX_CORNERS } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import { showcaseInUnits } from "../src/seed/showcase";
 import { MEDITERRANEAN_GROUP, MEDITERRANEAN_IDS, MEDITERRANEAN_SHEET, MEDITERRANEAN_TRIM_SCHEDULE, MEDITERRANEAN_VIEWS } from "../src/seed/showcase-mediterranean-facade";
@@ -64,10 +66,33 @@ it("stands a picket rail on the basin's curb, one closed railing round the same 
   expect(page).toContain("BR-1");
 });
 
+it("runs a round bead of 128 corners along the curb's inside foot, its section too long for an undeclared value", () => {
+  const bead = asSweep(model.elements[MEDITERRANEAN_IDS.basinBead]!)!;
+  expect(bead.sectionOutline).toHaveLength(SWEEP_SECTION_MAX_CORNERS);
+  expect(bead.points).toHaveLength(41);
+  // Its section as the command carried it: longer than 400 characters, within what the sweep declares.
+  const text = encodeSweepPoints(bead.sectionOutline);
+  expect(text.length).toBeGreaterThan(400);
+  expect(text.length).toBeLessThanOrEqual(SWEEP_SECTION_MAX_LENGTH);
+  expect((bead.values as Record<string, unknown>)["architecture.sweep_section"]).toBeUndefined();
+  // 4 in. round, inside the ring: it runs round the curb's 40 corners, so it is a little shorter than the curb.
+  const size = sweepSectionSize(bead);
+  expect(size.widthMm / 25.4).toBeCloseTo(4, 1);
+  expect(size.heightMm / 25.4).toBeCloseTo(4, 1);
+  expect(sweepLengthMm(bead)).toBeCloseTo(sweepLengthMm(asSweep(model.elements[MEDITERRANEAN_IDS.basin]!)!), 6);
+  const body = SWEEP_KIND_ROW.solid!(model.elements[MEDITERRANEAN_IDS.basinBead]!, { elements: model.elements, floorMm: 0 });
+  if (body?.form !== "mesh") throw new Error("no bead body");
+  expect(body.convex?.length).toBeGreaterThanOrEqual(40);
+  // It stays inside the curb: every point of it is nearer the basin's centre than the curb's inside face.
+  const centre = { x: 440_000 + 12 * FT, y: -440_000 - 2.75 * FT };
+  const radii = Array.from({ length: body.positionsMm.length / 3 }, (_, i) => Math.hypot(body.positionsMm[3 * i]! - centre.x, body.positionsMm[3 * i + 1]! - centre.y));
+  expect(Math.max(...radii)).toBeLessThan(1.5 * FT);
+});
+
 it("gives each sweep a closed 3D body that projects out of the faces, with convex pieces for clash checks", () => {
   const elementSolid = (el: (typeof model.elements)[string], ctx: { elements: typeof model.elements; floorMm: number }) => SWEEP_KIND_ROW.solid!(el, ctx);
   {
-    for (const id of [MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.sillCourse, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.basin]) {
+    for (const id of [MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.sillCourse, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.basin, MEDITERRANEAN_IDS.basinBead]) {
       const solid = elementSolid(model.elements[id]!, { elements: model.elements, floorMm: 0 });
       expect(solid?.form).toBe("mesh");
       if (solid?.form !== "mesh") continue;
@@ -89,11 +114,11 @@ it("schedules each sweep's length and section, in both unit systems", () => {
   const ctx = { viewId: MEDITERRANEAN_VIEWS.trim, revision: model.revision, registry: fieldProviderRegistry() };
   expect(validateScheduleDefinition(model, MEDITERRANEAN_TRIM_SCHEDULE, ctx)).toEqual([]);
   const result = evaluateScheduleV2(buildRowSet(model, MEDITERRANEAN_TRIM_SCHEDULE, ctx), MEDITERRANEAN_TRIM_SCHEDULE);
-  expect(result.elementIds.flat().sort()).toEqual([MEDITERRANEAN_IDS.basin, MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.sillCourse].sort());
+  expect(result.elementIds.flat().sort()).toEqual([MEDITERRANEAN_IDS.basin, MEDITERRANEAN_IDS.basinBead, MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.sillCourse].sort());
   for (const m of [model, showcaseInUnits(model, "metric")]) {
     expect(sheetProof(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
     const page = sceneToSvg(buildSheetSceneFor(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
-    for (const text of ["A-1110 FACADE TRIM", "CR-1", "SC-1", "RC-1", "BF-1"]) expect(page).toContain(text);
+    for (const text of ["A-1110 FACADE TRIM", "CR-1", "SC-1", "RC-1", "BF-1", "BF-2"]) expect(page).toContain(text);
     for (const length of m === model ? ["82'-8", "24'-8", "27'-0", "9'-5"] : ["25 197 mm", "8 230 mm", "2 870 mm"]) expect(page).toContain(length);
   }
 });

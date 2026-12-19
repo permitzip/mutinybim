@@ -2466,6 +2466,95 @@ export default defineScript({
 });
 ```
 
+## Pier mouldings: a torus and an astragal of 96 and 128 corners
+
+Draws a 16 in. square stucco pier 10 ft tall with two round mouldings round it, each one closed sweep mitred at its four corners (building.sweep, closed: true, side: "outside"): a torus at its base, a round section 6 in. across of 96 corners, and an astragal 8 ft up, a round bead 3 in. across of 128 corners, the most a section takes. A section that round is longer than 400 characters as text, so it needs a model server with elements:create_long_values. Reports 96 corners 6 x 6 in. and 128 corners 3 x 3 in., each 5.33 ft round.
+
+Run it: `npm run example -- column-cap-torus`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/column-cap-torus.ts`](../../packages/bim-script/examples/column-cap-torus.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A pier's round mouldings: a torus at its base and an astragal under its cap.
+ *
+ * A 16 in. square stucco pier, 10 ft tall. Round it run two `building.sweep`
+ * loops (`closed: true`, `side: "outside"`), each mitred at the pier's four
+ * corners: a torus at the base, a round section 6 in. across drawn with 96
+ * corners, and an astragal 8 ft up, a round bead 3 in. across drawn with 128
+ * corners. A sweep's section takes up to 128 corners, so a round moulding
+ * stays smooth. As text a section that round is longer than 400 characters;
+ * a model server older than `elements:create_long_values` refuses it in
+ * words, so draw it with fewer corners there.
+ *
+ * This script reports each moulding's corners, its section's size and its
+ * length round the pier: 96 corners 6 x 6 in. and 128 corners 3 x 3 in., each
+ * 5.33 ft round.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- column-cap-torus`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1700;
+const Y0 = 1500;
+const PIER_IN = 16;
+
+/** The pier's outside faces, counter-clockwise from its south-west corner. */
+const faces = () => {
+  const h = PIER_IN / 2 / 12;
+  return [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => ({ x: ft(X0 + x!), y: ft(Y0 + y!) }));
+};
+
+/** A round section `diameterIn` across drawn with `corners` corners, standing on the path and out from it. */
+const roundSection = (corners: number, diameterIn: number) => {
+  const r = diameterIn / 2;
+  return Array.from({ length: corners }, (_, i) => {
+    const t = (2 * Math.PI * i) / corners;
+    return { x: inch(r + r * Math.cos(t)), y: inch(r + r * Math.sin(t)) };
+  });
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["column", "architecture.sweep"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const level = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    building.column(ctx, { level, at: { x: ft(X0), y: ft(Y0) }, width: inch(PIER_IN), depth: inch(PIER_IN), height: ft(10), columnMaterial: "concrete", material: "architecture.stucco_white", mark: "P-1" });
+    // A torus round the pier's foot: one closed sweep, its 96-corner round section 6 in. across.
+    const torus = building.sweep(ctx, {
+      level, points: faces(), closed: true, side: "outside", base: ft(0),
+      section: roundSection(96, 6), material: "architecture.plaster_warm", mark: "TO-1",
+    });
+    // An astragal 8 ft up, under the cap: a 128-corner round bead 3 in. across, the most corners a section takes.
+    const astragal = building.sweep(ctx, {
+      level, points: faces(), closed: true, side: "outside", base: ft(8),
+      section: roundSection(128, 3), material: "architecture.plaster_warm", mark: "AS-1",
+    });
+
+    const read = (id: string) => {
+      const s = ctx.model.get(id) as unknown as { points: { x: number; y: number }[]; sectionOutline: { x: number; y: number }[] };
+      const xs = s.sectionOutline.map((p) => p.x);
+      const ys = s.sectionOutline.map((p) => p.y);
+      const inches = (mm: number) => Math.round((mm / 25.4) * 100) / 100;
+      const mm = s.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - s.points[i]!.x, p.y - s.points[i]!.y), 0);
+      return {
+        corners: s.sectionOutline.length,
+        sectionIn: [inches(Math.max(...xs) - Math.min(...xs)), inches(Math.max(...ys) - Math.min(...ys))],
+        lengthFt: Math.round((mm / 304.8) * 100) / 100,
+      };
+    };
+    ctx.report("Pier mouldings", { torus: read(torus), astragal: read(astragal) });
+    ctx.note({ publicNote: "A square pier with a round torus at its base and a round astragal under its cap, each one sweep round the pier." });
+    ctx.label("Pier: torus and astragal of 96 and 128 corners");
+  },
+});
+```
+
 ## A railing of many pieces keeps each piece's shape
 
 Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.
@@ -11662,6 +11751,73 @@ export default defineScript({
       energyPlusBuildingNorthAxisDeg: sealed.summary.buildingNorthAxisDeg,
     });
     ctx.report("Zero ACH trial", { digest: sealed.summary.digest, zones: sealed.summary.counts.zones });
+  },
+});
+```
+
+## A split room in the energy model
+
+Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).
+
+Run it: `npm run example -- split-room-energy-zones`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/split-room-energy-zones.ts`](../../packages/bim-script/examples/split-room-energy-zones.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A room split into sub-rooms, in the energy model. Splitting a room keeps the
+ * room's own record (its number, name and whole area), so the room and its
+ * sub-rooms all exist. The epJSON export writes the sub-rooms as zones and
+ * never the room beside them, so its volume, people, lights, infiltration and
+ * windows count once.
+ *
+ * The script draws a 30 x 20 ft office with a window on its south wall that
+ * crosses the line, splits it into 201A and 201B with a separation line,
+ * compiles epJSON and checks: two zones, none for the room itself, and the
+ * window written once, part in each sub-room. `summary.splitRooms` names each
+ * split room and the zones that hold it; `summary.counts.zones` leaves it out.
+ *
+ * On Showcase the same summary lists room 219 (OPS OFFICE & BREAK), held by
+ * the zones of 219A and 219B (sheet M-305).
+ *
+ * Run it: `npm run example -- split-room-energy-zones`.
+ */
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2000 + x), y: ft(1400 + y) });
+// The split_space command takes model millimetres: convert at the command boundary.
+const mm = (x: number, y: number) => ({ x: units.in_(ft(2000 + x), "mm"), y: units.in_(ft(1400 + y), "mm") });
+const room = "example-split-office";
+const subRooms = ["example-split-office-a", "example-split-office-b"];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Split an office into two sub-rooms and check the energy model writes the sub-rooms as zones, never the office beside them." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const walls = building.walls(ctx, { level, points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)], closed: true, thickness: units.in(8), height: ft(10) });
+    // Wall 1 runs along the south side. The window is 6 ft wide, centred on the line at 15 ft: 3 ft in each sub-room.
+    building.window(ctx, { wall: walls.element(1), along: ft(15), width: ft(6), height: ft(5) });
+    building.spaceInWalls(ctx, { level, inside: at(10, 10), number: "201", name: "Open office", id: room });
+    ctx.edit({ type: "split_space", spaceId: room, childIds: subRooms, separatorId: "example-split-office-line", line: { start: mm(15, -1), end: mm(15, 21) } });
+
+    const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
+    const split = compiled.summary.splitRooms.find((r) => r.spaceId === room);
+    if (!split || split.zoneNames.length !== 2) throw new Error("Room 201 should be held by the zones of 201A and 201B.");
+    if (compiled.summary.zoneNames.some((z) => z.endsWith(`_${room}`))) throw new Error("Room 201 was written as a zone beside its sub-rooms.");
+    const windowParts = compiled.summary.openingFits.filter((f) => split.zoneNames.includes(f.zoneName));
+    const written = windowParts.reduce((a, f) => a + f.exportedAreaM2, 0);
+    ctx.report("Room 201 in the energy model", {
+      zones: compiled.summary.counts.zones,
+      heldBy: split.zoneNames,
+      windowWrittenM2: Math.round(written * 100) / 100,
+      windowAreaM2: windowParts[0]?.openingAreaM2,
+      splitRooms: compiled.summary.splitRooms,
+    });
+    ctx.label("Split an office and check its energy zones");
   },
 });
 ```
