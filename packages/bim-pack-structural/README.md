@@ -47,12 +47,14 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
 - **A model-linked W-beam design calc** (`struct.w_beam_design`): evaluates
   explicit LRFD/ASD demands, candidate self-weight, service cases, stated
   restraint inputs and caller-selected live/total deflection limits for a
-  placed beam's span. It selects the lightest passing candidate only when all
-  supplied candidates are evaluable. `struct.set_w_beam_section` applies an
-  initial result or explicit re-optimization through the normal approval
-  transaction; it rechecks the calc inputs and never runs automatically on
-  beam edits. Required demands, library resolution, change triggers, and
-  Inspector/schedule/sheet integration remain architecture limits. See the
+  placed beam's span. It distinguishes verified passes/failures from
+  unevaluable candidates, and reports a provisional recommendation when an
+  unevaluable candidate could be lighter. Only a proven lightest passing
+  candidate can be staged by `struct.set_w_beam_section`. Section edits pass
+  through the normal approval transaction and the design rechecks its explicit
+  inputs; sizing is not triggered automatically on beam edits. Required
+  demands, library resolution, change triggers, and Inspector/schedule/sheet
+  integration remain architecture limits. See the
   [W-beam scope and architecture questions](docs/w-beam-strength.md) and run
   the fabricated `w-beam-design-workflow` script example.
 - **A prestressed member calc** (`struct.prestressed_member`, #1224): a

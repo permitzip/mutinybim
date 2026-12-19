@@ -63,7 +63,7 @@ export const wBeamDesignInputSchema = z.discriminatedUnion("design_basis", [
 export type WBeamDesignInput = z.output<typeof wBeamDesignInputSchema>;
 
 export const W_BEAM_DESIGN_CALC_ID = "struct.w_beam_design";
-export const W_BEAM_DESIGN_CALC_VERSION = "1.0.0";
+export const W_BEAM_DESIGN_CALC_VERSION = "1.1.0";
 
 function syntheticDesignCatalogue() {
   const designation = "W-SYNTH-DESIGN";
@@ -96,9 +96,12 @@ function syntheticDesignCatalogue() {
 }
 
 export type WBeamCandidateStatus = "pass" | "fail" | "incomplete" | "unsupported";
+export type WBeamCandidateEvaluation = "verified_pass" | "verified_fail" | "unevaluable";
 export interface WBeamCandidateResult {
   readonly designation: string;
   readonly status: WBeamCandidateStatus;
+  /** A check is verified only when every required property and calculation completed. */
+  readonly evaluation: WBeamCandidateEvaluation;
   readonly weight_plf: number | null;
   /** Full strength response, including each available flexural limit-state check and source citations. */
   readonly strength: WBeamStrengthResult | null;
@@ -121,12 +124,15 @@ export interface WBeamCandidateResult {
 }
 
 export interface WBeamDesignResult {
-  readonly status: "selected" | "no_solution" | "incomplete";
+  readonly status: "selected" | "provisional" | "no_solution" | "incomplete";
   readonly beam_id: string;
   readonly span_ft: number | null;
   readonly design_basis: "LRFD" | "ASD";
   readonly selected_designation: string | null;
   readonly selected_weight_plf: number | null;
+  /** Best verified passing candidate when an unevaluable candidate could still be lighter. */
+  readonly provisional_designation: string | null;
+  readonly provisional_weight_plf: number | null;
   readonly governing_check: "flexure" | "shear" | "live deflection" | "total deflection" | null;
   readonly catalogue: { readonly publication: string; readonly release: string; readonly scope: "explicit payload" };
   readonly load_basis: string;
@@ -152,7 +158,8 @@ const SERVICE_METHOD: Citation = {
 function incomplete(input: WBeamDesignInput, message: string, spanFt: number | null = null): Output {
   const detail: WBeamDesignResult = {
     status: "incomplete", beam_id: input.beam_id, span_ft: spanFt, design_basis: input.design_basis,
-    selected_designation: null, selected_weight_plf: null, governing_check: null,
+    selected_designation: null, selected_weight_plf: null,
+    provisional_designation: null, provisional_weight_plf: null, governing_check: null,
     catalogue: { publication: "unavailable", release: "unavailable", scope: "explicit payload" },
     load_basis: "Explicit service-level dead, live, and equipment loads; LRFD/ASD required strengths are separately supplied.",
     service_criteria: { live: `L/${input.live_limit_denominator}`, total: `L/${input.total_limit_denominator}` },
@@ -199,7 +206,7 @@ function evaluateCandidate(input: WBeamDesignInput, designation: string, catalog
   const liveLimitIn = spanFt * 12 / input.live_limit_denominator;
   const totalLimitIn = spanFt * 12 / input.total_limit_denominator;
   const blank = (status: WBeamCandidateStatus, diagnostics: readonly string[], weightPlf: number | null = null): WBeamCandidateResult => ({
-    designation, status, weight_plf: weightPlf, strength: null, strength_steps: [], strength_status: null, flexural_utilization: null, shear_utilization: null,
+    designation, status, evaluation: "unevaluable", weight_plf: weightPlf, strength: null, strength_steps: [], strength_status: null, flexural_utilization: null, shear_utilization: null,
     strength_governing_limit_state: null, live_deflection_in: null, live_peak_ft: null, live_ratio: null,
     live_limit_in: liveLimitIn, live_pass: null, total_deflection_in: null, total_peak_ft: null, total_ratio: null,
     total_limit_in: totalLimitIn, total_pass: null, diagnostics,
@@ -260,7 +267,10 @@ function evaluateCandidate(input: WBeamDesignInput, designation: string, catalog
       ...(totalPass ? [] : ["Total-load deflection exceeds its explicitly supplied limit."]),
     ];
     return {
-      designation: found.shape.id, status: strengthPass && livePass && totalPass ? "pass" : "fail", weight_plf: weightPlf,
+      designation: found.shape.id,
+      status: strengthPass && livePass && totalPass ? "pass" : "fail",
+      evaluation: strengthPass && livePass && totalPass ? "verified_pass" : "verified_fail",
+      weight_plf: weightPlf,
       strength: strengthResult, strength_steps: strengthOutput.steps,
       strength_status: strengthResult.status, flexural_utilization: strengthResult.flexure?.utilization ?? null,
       shear_utilization: strengthResult.shear?.utilization ?? null, strength_governing_limit_state: strengthResult.governing_limit_state,
@@ -292,23 +302,39 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   const candidateNames = input.candidate_designations ?? catalogue.shapes("W").map((shape) => shape.id);
   if (candidateNames.length === 0) return incomplete(input, "The selected catalogue contains no W-shape candidates.", spanFt);
   const candidates = [...new Set(candidateNames)].map((name) => evaluateCandidate(input, name, catalogue, spanFt));
-  const passing = candidates.filter((candidate) => candidate.status === "pass" && candidate.weight_plf !== null)
+  const passing = candidates.filter((candidate) => candidate.evaluation === "verified_pass" && candidate.weight_plf !== null)
     .sort((a, b) => (a.weight_plf as number) - (b.weight_plf as number) || (a.designation < b.designation ? -1 : a.designation > b.designation ? 1 : 0));
-  const hasUnevaluable = candidates.some((candidate) => candidate.status === "incomplete" || candidate.status === "unsupported");
-  // Do not call a candidate the lightest size while a supplied alternative
-  // has unknown weight, missing verified properties, or unsupported behavior.
-  const selected = hasUnevaluable ? null : passing[0] ?? null;
-  const status: WBeamDesignResult["status"] = selected ? "selected" : hasUnevaluable ? "incomplete" : "no_solution";
+  const unevaluable = candidates.filter((candidate) => candidate.evaluation === "unevaluable");
+  const bestPassing = passing[0] ?? null;
+  // An unevaluable candidate can disprove the ranking only when it could weigh
+  // less (or tie) the best passing candidate. Unknown weights always block proof.
+  const rankingBlocked = bestPassing !== null && unevaluable.some((candidate) =>
+    candidate.weight_plf === null || candidate.weight_plf <= (bestPassing.weight_plf as number));
+  const selected = bestPassing && !rankingBlocked ? bestPassing : null;
+  const provisional = bestPassing && rankingBlocked ? bestPassing : null;
+  const status: WBeamDesignResult["status"] = selected
+    ? "selected"
+    : provisional
+      ? "provisional"
+      : unevaluable.length > 0
+        ? "incomplete"
+        : "no_solution";
   const diagnostics = [
     ...(status === "selected"
-      ? ["This is the lightest passing W section among all supplied candidate designations; no global optimum outside the supplied catalogue and supported scope is implied."]
+      ? ["This is the proven lightest passing W section among the supplied candidates: every candidate that could be lighter was evaluated."]
+      : status === "provisional"
+        ? [`${bestPassing?.designation} is a provisional passing recommendation only; one or more unevaluable candidates have unknown weight or weigh no more than the recommendation.`]
       : status === "incomplete"
-        ? ["No section was selected because each supplied candidate must be evaluable before a lightest passing section can be established."]
+        ? ["No passing candidate was found, and one or more supplied candidates were unevaluable; a no-solution conclusion cannot be established."]
         : ["Every supplied candidate was evaluated, and none passes all required checks."]),
+    ...candidates.filter((candidate) => candidate.evaluation === "verified_fail")
+      .map((candidate) => `Verified failing candidate ${candidate.designation}: ${candidate.diagnostics.join(" ")}`),
+    ...unevaluable.map((candidate) => `Unevaluable candidate ${candidate.designation} (${candidate.status}; ${candidate.weight_plf === null ? "weight unknown" : `verified weight ${candidate.weight_plf} plf`}): ${candidate.diagnostics.join(" ")}`),
+    `Candidate ranking covers ${input.candidate_designations ? "only the supplied designation list" : "all W rows in the explicit lookup table"}; no optimum outside that set or supported check scope is claimed.`,
     "The calculation uses an explicit lookup-table payload; it does not resolve a firm or project library table or its revision.",
     "Model-derived LRFD/ASD load combinations are not available here. Required strengths and the candidate self-weight coefficient are supplied explicitly.",
     "Serviceability uses the explicit dead, live and equipment cases with Euler–Bernoulli simple-span bending only; results are not a complete building-code compliance determination.",
-    ...(selected ? [] : status === "no_solution" ? ["No evaluated candidate passes strength, live deflection, and total deflection."] : ["No passing candidate was established because one or more required properties, inputs, or supported conditions could not be evaluated."]),
+    ...(status === "no_solution" ? ["No evaluated candidate passes strength, live deflection, and total deflection."] : []),
   ];
   const governingCheck = selected ? (() => {
     const normalized = [
@@ -322,6 +348,7 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   const detail: WBeamDesignResult = {
     status, beam_id: input.beam_id, span_ft: spanFt, design_basis: input.design_basis,
     selected_designation: selected?.designation ?? null, selected_weight_plf: selected?.weight_plf ?? null,
+    provisional_designation: provisional?.designation ?? null, provisional_weight_plf: provisional?.weight_plf ?? null,
     governing_check: governingCheck,
     catalogue: { publication: catalogue.source.publication, release: catalogue.source.release, scope: "explicit payload" },
     load_basis: "Explicit service-level dead, live and equipment loads. Strength required demands exclude candidate beam self-weight and receive only the explicitly stated self-weight coefficient.",
@@ -332,7 +359,11 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   const criterionCitation = (basis: "live" | "total", denominator: number): Citation => ({ source: "design_criteria", code: "User-supplied serviceability criterion", edition: null, clause: `L/${denominator}`, detail: `${basis} load case`, text: `Explicit ${basis}-load deflection limit L/${denominator}` });
   const values: Value[] = [
     { key: "w_beam_design_status", label: "Sizing result", value: status, unit: null, cite: [DESIGN_BASIS, sourceCitation] },
-    { key: "w_beam_selected_section", label: "Lightest passing W section", value: selected?.designation ?? null, unit: null, cite: [DESIGN_BASIS, sourceCitation] },
+    { key: "w_beam_selected_section", label: "Proven lightest passing W section", value: selected?.designation ?? null, unit: null, cite: [DESIGN_BASIS, sourceCitation] },
+    ...(provisional ? [
+      { key: "w_beam_provisional_section", label: "Provisional passing recommendation", value: provisional.designation, unit: null, cite: [DESIGN_BASIS, sourceCitation] },
+      { key: "w_beam_provisional_section_weight", label: "Provisional section weight", value: Number(provisional.weight_plf?.toFixed(3)), unit: "plf" as const, cite: [sourceCitation] },
+    ] : []),
     ...(selected ? [
       { key: "w_beam_section_weight", label: "Section weight", value: Number(selected.weight_plf?.toFixed(3)), unit: "plf" as const, cite: [sourceCitation] },
       { key: "w_beam_live_deflection", label: "Live-load max deflection", value: Number(selected.live_deflection_in?.toFixed(5)), unit: "in" as const, cite: [SERVICE_METHOD, criterionCitation("live", input.live_limit_denominator)] },
@@ -351,15 +382,17 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   const output: Output = {
     values,
     steps: [
-      { label: "Candidate evaluation", detail: `${candidates.length} W candidate(s) evaluated from ${catalogue.source.publication} ${catalogue.source.release}. Candidates without verified weight or required strength/deflection properties were not treated as passes.`, cite: [sourceCitation] },
+      { label: "Candidate evaluation", detail: `${candidates.length} W candidate(s): ${passing.length} verified passing, ${candidates.filter((candidate) => candidate.evaluation === "verified_fail").length} verified failing, ${unevaluable.length} unevaluable. Each candidate's diagnostics are included in the result.`, cite: [sourceCitation] },
       ...(selected?.strength_steps ?? []),
-      ...(selected ? [{ label: "Selection", detail: `${selected.designation} is the lightest passing evaluated candidate at ${selected.weight_plf?.toFixed(3)} plf. Its live deflection is ${selected.live_deflection_in?.toFixed(5)} in (${selected.live_ratio?.toFixed(1) ?? "zero-load"} ratio) and total deflection is ${selected.total_deflection_in?.toFixed(5)} in (${selected.total_ratio?.toFixed(1) ?? "zero-load"} ratio).`, cite: [DESIGN_BASIS, SERVICE_METHOD, sourceCitation, criterionCitation("live", input.live_limit_denominator), criterionCitation("total", input.total_limit_denominator)] }] : []),
+      ...(selected ? [{ label: "Selection", detail: `${selected.designation} is the proven lightest passing supplied candidate at ${selected.weight_plf?.toFixed(3)} plf. Its live deflection is ${selected.live_deflection_in?.toFixed(5)} in (${selected.live_ratio?.toFixed(1) ?? "zero-load"} ratio) and total deflection is ${selected.total_deflection_in?.toFixed(5)} in (${selected.total_ratio?.toFixed(1) ?? "zero-load"} ratio).`, cite: [DESIGN_BASIS, SERVICE_METHOD, sourceCitation, criterionCitation("live", input.live_limit_denominator), criterionCitation("total", input.total_limit_denominator)] }] : []),
+      ...(provisional ? [{ label: "Provisional recommendation", detail: `${provisional.designation} passes the evaluated checks at ${provisional.weight_plf?.toFixed(3)} plf, but an unevaluable candidate could tie or be lighter. This recommendation is not eligible for automatic application.`, cite: [DESIGN_BASIS, SERVICE_METHOD, sourceCitation] }] : []),
       { label: "Application boundary", detail: "This calculation is read-only. Initial assignment must be staged as an explicit model edit and accepted through the host's normal approval transaction.", cite: [] },
     ],
     issues: [
       { severity: "info", message: "The design includes only the explicit service load cases and demands supplied by the caller; it does not infer serviceability criteria, LRFD/ASD combinations, restraint, material grade, or catalogue provenance.", cite: [DESIGN_BASIS, SERVICE_METHOD] },
       ...(status === "no_solution" ? [{ severity: "error" as const, message: "No evaluated W candidate passes all required checks.", cite: [DESIGN_BASIS, SERVICE_METHOD] }] : []),
       ...(status === "incomplete" ? [{ severity: "warning" as const, message: "No passing design was established because at least one candidate or input was incomplete or unsupported.", cite: [DESIGN_BASIS, SERVICE_METHOD] }] : []),
+      ...(status === "provisional" ? [{ severity: "warning" as const, message: "A passing W section is provisional because an unevaluable candidate could tie or be lighter; review the candidate diagnostics before proceeding.", cite: [DESIGN_BASIS, SERVICE_METHOD] }] : []),
     ],
     detail,
   };
@@ -371,7 +404,7 @@ export const W_BEAM_DESIGN_CALC = defineCalc({
   version: W_BEAM_DESIGN_CALC_VERSION,
   domain: "struct",
   title: "W-beam strength, serviceability, and candidate selection",
-  summary: "Model-linked W-shape candidate evaluation using explicit LRFD/ASD required strengths, verified catalogue properties, explicit service loads, and user-selected live and total deflection limits. The read-only calc selects the lightest passing candidate within the supplied catalogue and supported scope.",
+  summary: "Model-linked W-shape candidate evaluation using explicit LRFD/ASD required strengths, verified catalogue properties, explicit service loads, and user-selected live and total deflection limits. The read-only calc distinguishes a proven lightest passing candidate from a provisional recommendation.",
   codeFamily: null,
   needsModel: true,
   modelKinds: ["beam", "level", "element_type"],

@@ -124,9 +124,16 @@ function unassignedModel(): ModelState {
   return { ...model, elements: { ...model.elements, B2: { ...untyped, sectionName: "" } } };
 }
 
+function beamSection(model: ModelState, beamId: string): string | null {
+  const beam = model.elements[beamId];
+  if (beam?.kind !== "beam") return null;
+  const section = beam.values?.["struct.section"];
+  return typeof section === "string" && section.trim() ? section.trim() : null;
+}
+
 describe("struct.w_beam_design and explicit section application", () => {
   it("registers a model-linked design calculation", () => {
-    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.0.0" });
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.1.0" });
     expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
   });
 
@@ -173,12 +180,14 @@ describe("struct.w_beam_design and explicit section application", () => {
     const request = input({ catalogue: table, candidate_designations: ["W-SYNTH-LIGHT", "W-SYNTH-STIFF", "W-SYNTH-HEAVY"], live_limit_denominator: 300 });
     const result = runPackCalc(SET, { calc: "struct.w_beam_design", inputs: request, model: twoBayFrame() });
     if (!result.ok) throw new Error(result.reason);
-    const detail = result.run.detail as { status: string; selected_designation: string | null; candidates: readonly { designation: string; status: string }[] };
+    const detail = result.run.detail as { status: string; selected_designation: string | null; diagnostics: readonly string[]; candidates: readonly { designation: string; status: string; evaluation: string; diagnostics: readonly string[] }[] };
     expect(detail.status).toBe("selected");
     expect(detail.selected_designation).toBe("W-SYNTH-STIFF");
-    expect(detail.candidates.map((candidate) => [candidate.designation, candidate.status])).toEqual([
-      ["W-SYNTH-LIGHT", "fail"], ["W-SYNTH-STIFF", "pass"], ["W-SYNTH-HEAVY", "pass"],
+    expect(detail.candidates.map((candidate) => [candidate.designation, candidate.status, candidate.evaluation])).toEqual([
+      ["W-SYNTH-LIGHT", "fail", "verified_fail"], ["W-SYNTH-STIFF", "pass", "verified_pass"], ["W-SYNTH-HEAVY", "pass", "verified_pass"],
     ]);
+    expect(detail.diagnostics.join(" ")).toContain("Verified failing candidate W-SYNTH-LIGHT");
+    expect(detail.candidates[0]?.diagnostics.join(" ")).toContain("Live-load deflection exceeds");
   });
 
   it("routes explicit ASD required strengths through the ASD resistance factors", () => {
@@ -213,20 +222,67 @@ describe("struct.w_beam_design and explicit section application", () => {
     expect((refused.detail as { selected_designation: string | null }).selected_designation).toBeNull();
   });
 
-  it("does not select a passing section while another supplied candidate is unevaluable", () => {
+  it("marks a passing recommendation provisional when an unknown-weight candidate could be lighter", () => {
     const table = makeCatalogue([
       { designation: "W-SYNTH-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
       { designation: "W-SYNTH-UNKNOWN", properties: { W: 20 }, unverified: ["W"] },
     ]);
     const result = runWBeamDesign(input({ catalogue: table, candidate_designations: ["W-SYNTH-PASS", "W-SYNTH-UNKNOWN"], live_limit_denominator: 300 }), twoBayFrame());
-    expect((result.detail as { status: string; selected_designation: string | null }).status).toBe("incomplete");
-    expect((result.detail as { selected_designation: string | null }).selected_designation).toBeNull();
-    expect((result.detail as { candidates: readonly { status: string }[] }).candidates.map((candidate) => candidate.status)).toEqual(["pass", "incomplete"]);
+    const detail = result.detail as {
+      status: string;
+      selected_designation: string | null;
+      provisional_designation: string | null;
+      diagnostics: readonly string[];
+      candidates: readonly { status: string; evaluation: string; diagnostics: readonly string[] }[];
+    };
+    expect(detail).toMatchObject({
+      status: "provisional",
+      selected_designation: null,
+      provisional_designation: "W-SYNTH-PASS",
+    });
+    expect(detail.candidates.map((candidate) => [candidate.status, candidate.evaluation])).toEqual([
+      ["pass", "verified_pass"], ["incomplete", "unevaluable"],
+    ]);
+    expect(detail.diagnostics.join(" ")).toContain("Unevaluable candidate W-SYNTH-UNKNOWN");
+    expect(detail.candidates[1]?.diagnostics.join(" ")).toContain("W");
+    expect(result.values.find((value) => value.key === "w_beam_provisional_section")?.value).toBe("W-SYNTH-PASS");
+    expect(result.issues.some((issue) => issue.message.includes("is provisional"))).toBe(true);
+
+    const refused = withPackSet(SET, () => executeCommand(unassignedModel(), {
+      type: SET_W_BEAM_SECTION_COMMAND,
+      beam_id: "B2",
+      designation: "W-SYNTH-PASS",
+      mode: "initial",
+      run_key: "provisional-run",
+      catalogue_publication: SOURCE.publication,
+      catalogue_release: SOURCE.release,
+      reason: "A provisional candidate must not be applied.",
+      design_input: input({ catalogue: table, candidate_designations: ["W-SYNTH-PASS", "W-SYNTH-UNKNOWN"], live_limit_denominator: 300 }),
+    }));
+    expect(refused.ok).toBe(false);
   });
 
-  it("rechecks an automatic sizing selection before application and rejects forged or stale proposals", () => {
+  it("proves the lightest passing candidate when unevaluable candidates have greater verified weight", () => {
+    const table = makeCatalogue([
+      { designation: "W-SYNTH-LIGHT-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
+      { designation: "W-SYNTH-HEAVY-UNKNOWN", properties: { W: 45 } },
+    ]);
+    const result = runWBeamDesign(input({ catalogue: table, candidate_designations: ["W-SYNTH-LIGHT-PASS", "W-SYNTH-HEAVY-UNKNOWN"], live_limit_denominator: 300 }), twoBayFrame());
+    const detail = result.detail as { status: string; selected_designation: string | null; candidates: readonly { evaluation: string; weight_plf: number | null }[]; diagnostics: readonly string[] };
+    expect(detail).toMatchObject({ status: "selected", selected_designation: "W-SYNTH-LIGHT-PASS" });
+    expect(detail.candidates.map((candidate) => [candidate.evaluation, candidate.weight_plf])).toEqual([
+      ["verified_pass", 30], ["unevaluable", 45],
+    ]);
+    expect(detail.diagnostics.join(" ")).toContain("Unevaluable candidate W-SYNTH-HEAVY-UNKNOWN");
+  });
+
+  it("rechecks sizing proposals, preserves engineer overrides, and rejects forged or stale edits", () => {
     const model = unassignedModel();
-    const design = input({ live_limit_denominator: 300 });
+    const table = makeCatalogue([
+      { designation: "W-SYNTH-301", properties: BASE_PROPERTIES },
+      { designation: "W-SYNTH-LARGE", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75 } },
+    ]);
+    const design = input({ catalogue: table, candidate_designations: ["W-SYNTH-301", "W-SYNTH-LARGE"], live_limit_denominator: 300 });
     const proposal = runWBeamDesign(design, model).detail as { status: string; selected_designation: string | null };
     expect(proposal).toMatchObject({ status: "selected", selected_designation: "W-SYNTH-301" });
     const command = {
@@ -265,7 +321,7 @@ describe("struct.w_beam_design and explicit section application", () => {
     const manual = withPackSet(SET, () => executeCommand(reoptimized.model, {
       ...manualBase,
       mode: "manual_override",
-      designation: "W-ENGINEER-SELECTED",
+      designation: "W-SYNTH-LARGE",
       expected_current_section: "W-SYNTH-301",
     }));
     expect(manual.ok).toBe(true);
@@ -273,8 +329,48 @@ describe("struct.w_beam_design and explicit section application", () => {
     const manuallyAssigned = manual.model.elements.B2;
     if (manuallyAssigned?.kind !== "beam") throw new Error("The manual override removed B2");
     expect(manuallyAssigned.values).toMatchObject({
-      "struct.section": "W-ENGINEER-SELECTED",
+      "struct.section": "W-SYNTH-LARGE",
       [W_BEAM_SIZING_STATE_KEY]: "engineer_selected",
     });
+
+    // Recalculation is read-only. An automatic proposal may identify a lighter
+    // size, but it must not replace the engineer-selected section in the model.
+    const modelBeforeRecalculation = JSON.stringify(manual.model);
+    const sameLoads = runWBeamDesign(design, manual.model);
+    expect((sameLoads.detail as { status: string; selected_designation: string | null }).selected_designation).toBe("W-SYNTH-301");
+    expect(JSON.stringify(manual.model)).toBe(modelBeforeRecalculation);
+    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+
+    // A load change that makes the manually selected section fail is reported;
+    // calculation does not mutate or silently replace the engineer's choice.
+    const changedLoads = input({
+      catalogue: table,
+      candidate_designations: ["W-SYNTH-LARGE"],
+      live_limit_denominator: 300,
+      mu_excluding_self_weight_kip_ft: 1_000_000,
+      vu_excluding_self_weight_kip: 1_000_000,
+      service_live: { uniform_plf: 1_000_000, point_loads: [] },
+    });
+    const failedManual = runWBeamDesign(changedLoads, manual.model);
+    expect((failedManual.detail as { status: string; selected_designation: string | null }).status).toBe("no_solution");
+    expect((failedManual.detail as { candidates: readonly { designation: string; evaluation: string; status: string }[] }).candidates).toMatchObject([
+      { designation: "W-SYNTH-LARGE", evaluation: "verified_fail", status: "fail" },
+    ]);
+    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+
+    const failedReoptimization = withPackSet(SET, () => executeCommand(manual.model, {
+      ...command,
+      mode: "reoptimize",
+      expected_current_section: "W-SYNTH-LARGE",
+      design_input: changedLoads,
+    }));
+    expect(failedReoptimization.ok).toBe(false);
+    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+
+    const initialAfterOverride = withPackSet(SET, () => executeCommand(manual.model, {
+      ...command,
+      design_input: design,
+    }));
+    expect(initialAfterOverride.ok).toBe(false);
   });
 });

@@ -130,22 +130,33 @@ weight; the candidate weight is added once to total service load and once to
 the explicitly factored strength demand.
 
 The calculation evaluates only the supplied candidate designations (or every
-W row in the explicit table when none are listed). It selects the lightest
-passing candidate only when every supplied candidate was evaluable. If any
-candidate is missing a required verified property or is unsupported, no
-automatic selection is returned because that candidate could rank lighter.
-An unevaluable candidate is not treated as a failed candidate. No solution is
-reported only when every supplied candidate was evaluated and none passed.
+W row in the explicit table when none are listed). It distinguishes verified
+passing, verified failing, and unevaluable candidates; an unevaluable
+candidate is never treated as a failure. A passing candidate is reported as
+the **proven lightest** when every unevaluable candidate has a verified weight
+greater than the passing candidate. If an unevaluable candidate has unknown
+weight or a weight no greater than the best verified pass, that pass is
+reported only as a **provisional recommendation**. A provisional result has no
+selected designation and cannot be applied by the assignment command. The
+result includes the status and diagnostic for every rejected or unevaluable
+candidate. “Lightest” is limited to the supplied candidate set and supported
+check scope. No solution is reported only when every supplied candidate is
+evaluable and none passes.
 
 `struct.set_w_beam_section` stages initial assignment, explicit
 re-optimization, or an engineer-selected override through an ordinary
 approval-controlled edit. Initial assignment refuses an existing section or
 sizing state. Re-optimization and manual override require the section seen in
-the preview. For automatic selection and re-optimization, the command
+the preview. For proven automatic selection and re-optimization, the command
 re-evaluates the complete explicit design input against the current beam and
-requires that the requested designation is still selected. A manual override
-is separately recorded as engineer-selected. The command is not invoked
-automatically when any beam is created or edited.
+requires that the requested designation is still selected. Provisional
+recommendations are refused. A manual override is separately recorded as
+engineer-selected. Recalculation is read-only and cannot replace that section;
+only a separately proposed and approved re-optimization can change it. The
+example integration test follows the core check → preview → `bim_apply_output`
+path and asserts the section in the resulting model. That local test uses the
+example runner's approval adapter; it does not attest to a live human approval
+dialog.
 
 The `w-beam-design-workflow` example creates one fabricated beam and catalogue
 row, runs the model-linked calculation, then stages its result for normal
@@ -156,6 +167,28 @@ design.
 
 - Required strengths remain explicit inputs. Model-derived LRFD/ASD load
   combinations and load-path demands are not implemented.
+- The only design input derived from the model is the beam's identity and
+  geometric span. The caller supplies the catalogue payload and candidate list,
+  `Fy`, `E`, unbraced length and applicable `Cb`, all restraint declarations,
+  LRFD/ASD required strengths, the candidate self-weight coefficient,
+  dead/live/equipment service cases, a completeness assertion, and live/total
+  deflection limits. Service loads are never converted into strength demands.
+  The calc checks that the self-weight coefficient is finite and positive, but
+  does not validate its load-combination source or the provenance of supplied
+  required strengths. Zero service load is meaningful only when the caller
+  knows the applicable case is genuinely zero and marks the cases complete.
+  The calc cannot determine that from the model: the completeness flag is a
+  caller assertion, and unknown or incomplete modeled loads must be passed as
+  incomplete.
+- Candidate self-weight is added once to the total service case and once to
+  the strength demands using the explicit caller coefficient. Caller-supplied
+  dead service load must exclude candidate self-weight.
+- Script previews are pinned to the model revision used by the host. The normal
+  apply transaction can reject a stale preview if the model changes before
+  approval. The catalogue, loads, factors, restraints, and criteria are explicit
+  caller inputs, not revisioned model records; callers must resubmit and review
+  them when they change. The current read contract cannot pin a library-table
+  revision.
 - Initial selection is available only through an explicit script or command.
   The kernel has no general beam-created or beam-property-changed hook through
   which an add-on can safely run sizing automatically.
@@ -191,12 +224,16 @@ approved, this PR keeps catalogue input explicit and does not add a parallel
 Structural settings store or library-backed Inspector, schedule, or sheet.
 
 **Automatic-sizing decision requested:** should the kernel add a generic,
-approval-staged post-edit hook for add-ons to propose follow-on edits when a
-beam is created or when a shared sizing input changes? The current pack command
-contract can validate and apply an explicit proposal, but it is invoked only
-when a script or user calls it; it cannot observe every generic
-`set_element_values`, `set_element_type`, import, or scripted create-beam
-path. A generic hook would also need recursion prevention, dependency
-invalidation, actor/approval semantics, and a stable record of which sizing
-inputs the proposal read. Until that contract is designed, section selection
-remains explicit and no sizing result is silently refreshed or overwritten.
+approval-staged post-edit proposal hook for add-ons? It must run after every
+supported beam-create and relevant property-edit path, including generic
+`set_element_values`, `set_element_type`, import, and scripted beam creation;
+carry the changed model revision and affected element IDs; and submit a
+proposal to the existing approval/apply transaction without directly mutating
+the model. The hook also needs recursion prevention, dependency invalidation,
+actor/approval semantics, and a stable record of the sizing inputs the
+proposal read. The existing `COMMAND_POINT` dispatches only when a script or
+user invokes a command, while `registerEditHook` is internal and is not a
+published add-on extension contract. These lifecycle gaps prevent safe
+automatic initial sizing. Until Kenny chooses that shared contract, sizing
+remains explicit; no polling, hidden mutation, or parallel event system is
+introduced.
