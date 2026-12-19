@@ -19,7 +19,7 @@ import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messag
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
 import { BUTTONS_RIGHT, panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
 import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
-import { currentHeapUtilization, elevationCut, getDeviceBudgets, kernelToScene, livePlanCutMm, liveView, type Projection } from '@permitzip/bim-viewer-3d/light'
+import { currentHeapUtilization, elevationCut, getDeviceBudgets, kernelToScene, type Projection } from '@permitzip/bim-viewer-3d/startup'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
@@ -1224,6 +1224,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         return
       }
       if (!view || !current) return
+      // Saved plans need native solids to set their cut. Keep that geometry
+      // out of the editor shell and ignore a late import after a tab change.
+      const { livePlanCutMm, liveView } = await import('@permitzip/bim-viewer-3d/light')
+      if (cancelled) return
       const props = view.props ?? {}
       // The same levels and floor the view's drawing uses, so what prints is what you edit.
       const shown = liveView(current, view)
