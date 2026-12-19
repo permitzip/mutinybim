@@ -1,4 +1,4 @@
-import { executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { executeCommand, withTypeInstances, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { Severity } from "@permitzip/bim-lint";
 import { evaluateClashes } from "./kit-checks";
@@ -71,7 +71,8 @@ export function evaluateSelfClashesOnModel(
   touchedIds: readonly string[],
   options: SelfClashOptions = {},
 ): SelfClashReport {
-  const checkedIds = touchedIds.filter((id) => {
+  // An edited part type reshapes its placed parts: they are checked as touched.
+  const checkedIds = withTypeInstances(after.elements, touchedIds).ids.filter((id) => {
     const el = after.elements[id];
     return el !== undefined && !("deleted" in el && el.deleted) && SELF_CLASH_KIND_SET.has(el.kind);
   });
