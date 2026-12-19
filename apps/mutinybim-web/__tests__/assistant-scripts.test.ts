@@ -760,7 +760,8 @@ test("#1402: the owner must opt into unattended development work and can revoke 
     expect(started).toMatchObject({ status: "saved", branch_result: "started" });
     const onBranch = `${modelId}~${(started.branch as { id: string }).id}`;
 
-    const before = await call(editorClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { reads, source: wallScript("protected") } });
+    // Creating a branch doesn't move the connection, so name the branch.
+    const before = await call(editorClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: onBranch, script: { reads, source: wallScript("protected") } });
     expect(before).toMatchObject({ status: "previewed" });
     expect(before).not.toHaveProperty("lands_without_approval");
     const enable = await call(ownerClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: "main", script: { source: APPROVALS_SCRIPT("none") } });
@@ -768,7 +769,7 @@ test("#1402: the owner must opt into unattended development work and can revoke 
     expect(await call(ownerClient, "bim_apply_output", (enable.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
 
     // A wall with a plan review: on Main it waits for the approvals page; on the editor's branch it lands.
-    const wall = await call(editorClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { reads, source: wallScript("rule-wall") } });
+    const wall = await call(editorClient, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: onBranch, script: { reads, source: wallScript("rule-wall") } });
     expect(wall).toMatchObject({ status: "previewed", lands_without_approval: true });
     const landed = await call(editorClient, "bim_apply_output", (wall.apply_with as { args: Body }).args);
     expect(landed).toMatchObject({ status: "saved", approved_by: "branch_rule" });
