@@ -13266,6 +13266,35 @@ export default defineScript({
 });
 ```
 
+## Check an opening against folded sheet faces
+
+Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.
+
+Run it: `npm run example -- open-face-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/open-face-check.ts`](../../packages/bim-script/examples/open-face-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check two measured faces without closing their open corner or assigning thickness.
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number, z: number) => ({ x: units.mm(x), y: units.mm(y), z: units.mm(z) });
+    const a = p(0, 0, 0), b = p(400, 0, 0);
+    const c = p(400, 100, 0), d = p(0, 100, 0);
+    const e = p(400, 0, 100), f = p(0, 0, 100);
+    const triangles = [[a, b, c], [a, c, d], [a, b, e], [a, e, f]];
+    const at = (y: number) => checks.surfaceContacts({
+      min: p(190, y - 10, 40), max: p(210, y + 10, 60), triangles,
+    });
+    ctx.report("Open corner", { clear: at(50), touching: at(10), crossing: at(0) });
+  },
+});
+```
+
 ## Check clashes near new pipes
 
 Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.

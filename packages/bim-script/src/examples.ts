@@ -964,6 +964,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
   },
   {
+    name: "open-face-check",
+    title: "Check an opening against folded sheet faces",
+    builds: "Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.",
+    topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
+  },
+  {
     name: "clashes-near-ids",
     title: "Check clashes near new pipes",
     builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
