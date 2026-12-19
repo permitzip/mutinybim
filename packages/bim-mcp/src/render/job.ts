@@ -270,6 +270,18 @@ const round = (v: number) => Math.round(v * 10) / 10;
 const DARK_LUMA = 12;
 const DARK_WORDS = "The picture is nearly black. At evening or night, or in a view with no sky, only glowing (emissive) materials light the scene, and too few are in view. Render it in daylight (lighting: \"noon\" or a daytime timeOfDay), give the lights an emissive material (rendering.materials(ctx, { emissive: true }) lists them), or raise exposure.";
 
+/** Under this share of the processor time its threads asked, a render says the server was busy or throttled. */
+const CPU_STARVED_SHARE = 0.5;
+/** Only a render that traced at least this long (ms) says so: a short one's share is mostly start-up. */
+const CPU_STARVED_MIN_MS = 5_000;
+
+/** Words for a render that got `share` (0 to 1) of the processor time its threads asked, or "" when it got enough. */
+export function cpuStarvedWords(share: number, threads: number): string {
+  if (!(share >= 0) || share >= CPU_STARVED_SHARE) return "";
+  const percent = Math.max(1, Math.round(share * 100));
+  return `The server gave this render ${percent}% of the processor time its ${threads} thread${threads === 1 ? "" : "s"} asked: the machine was busy with other work or its CPU is throttled, so the render ran about ${Math.max(2, Math.round(1 / Math.max(share, 0.01)))} times slower than this server can trace. The picture and its settings are not the cause. Render again when the server is less busy, or render smaller.`;
+}
+
 function defaultThreads(): number {
   return Math.max(1, Math.min(4, availableParallelism() - 1));
 }
@@ -286,9 +298,15 @@ function runThread(data: RenderJobData, timeoutMs: number, onProgress?: (fractio
       fn();
       void worker.terminate();
     };
-    const timer = setTimeout(() => finish(() => reject(new RenderJobError(`The render ran past ${Number((timeoutMs / 1000).toFixed(timeoutMs < 10000 ? 1 : 0))} s and was stopped. Nothing was saved. Lower samples, size or bounces${data.frames.length > 1 ? ", or fps" : ""}, and render again.`))), timeoutMs);
+    // The job thread's own processor time against the wall clock, as its last progress said.
+    let lastCpu: { readonly cpuMs: number; readonly wallMs: number } | undefined;
+    const timer = setTimeout(() => finish(() => {
+      const starved = lastCpu && lastCpu.wallMs >= CPU_STARVED_MIN_MS ? cpuStarvedWords(lastCpu.cpuMs / lastCpu.wallMs, data.threads) : "";
+      reject(new RenderJobError(`The render ran past ${Number((timeoutMs / 1000).toFixed(timeoutMs < 10000 ? 1 : 0))} s and was stopped. Nothing was saved. Lower samples, size or bounces${data.frames.length > 1 ? ", or fps" : ""}, and render again.${starved ? ` ${starved}` : ""}`));
+    }), timeoutMs);
     worker.on("message", (answer: RenderJobAnswer | RenderJobProgress) => {
       if ("progress" in answer) {
+        if (answer.cpuMs !== undefined && answer.wallMs !== undefined) lastCpu = { cpuMs: answer.cpuMs, wallMs: answer.wallMs };
         if (!settled) onProgress?.(answer.progress);
         return;
       }
@@ -392,8 +410,12 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
     ...(manifest ? { extras: [{ name: "flythrough.json", text: `${JSON.stringify(manifest, null, 2)}\n` }, { name: "README.txt", text: `${manifest.name}\n${RENDER_QUALITY_NOTE}\n${encodeHint}` }] } : {}),
   }, timeoutMs, options.onProgress);
   const kindWords = job.kind === "still" ? `${job.width} × ${job.height} still` : `${frames.length}-frame flythrough at ${job.width} × ${job.height}, ${job.fps} fps`;
+  // How much of the processor time the threads asked the server gave them while they traced.
+  const cpuShare = answer.traceCpuMs !== undefined && answer.traceMs > 0 ? answer.traceCpuMs / (answer.traceMs * answer.threads) : undefined;
+  const starved = cpuShare !== undefined && answer.traceMs >= CPU_STARVED_MIN_MS ? cpuStarvedWords(cpuShare, answer.threads) : "";
   const renderWarnings = [
     ...warnings,
+    ...(starved ? [starved] : []),
     ...(answer.meanLuma < DARK_LUMA ? [DARK_WORDS] : []),
     ...(skippedNoGeometry > 0 ? [`${skippedNoGeometry} element(s) have no 3D mesh this renderer can draw and are left out.`] : []),
   ];
@@ -423,6 +445,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
         threads: answer.threads,
         build_ms: answer.buildMs,
         trace_ms: answer.traceMs,
+        ...(answer.traceCpuMs !== undefined ? { trace_cpu_ms: answer.traceCpuMs } : {}),
         mean_luma: Math.round(answer.meanLuma),
       },
     },
