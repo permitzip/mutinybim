@@ -44,7 +44,7 @@ it("leaves test doubles outside product lint", () => {
   expect(lint("packages/bim-editor/src/__tests__/panel.test.tsx", "let mock: any;")).toEqual([]);
 });
 
-it.each(["packages/tsconfig.bim.json", "apps/mutinybim-web/tsconfig.json"])(
+it.each(["packages/tsconfig.bim.json", "apps/mutinybim-web/tsconfig.json", "services/bim-authority/tsconfig.json"])(
   "requires explicit overrides in %s", (file) => {
     const project = ts.getParsedCommandLineOfConfigFile(file, {}, {
       ...ts.sys, onUnRecoverableConfigFileDiagnostic: (diagnostic) => { throw Error(String(diagnostic.messageText)); },
@@ -68,4 +68,10 @@ it("allows narrowing and treating JSON as unknown", () => {
     const value = JSON.parse(raw) as unknown;
     if (isModel(value)) read(value.name);
   `)).toEqual([]);
+});
+
+it("checks plumbing fixtures but excludes test data", () => {
+  const root = "packages/bim-pack-plumbing/src";
+  expect(lint(root + "/fixtures/tap.ts", "let x: any;")).toEqual([["@typescript-eslint/no-explicit-any", 2]]);
+  expect(lint(root + "/__fixtures__/tap.ts", "let x: any;")).toEqual([]);
 });

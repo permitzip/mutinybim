@@ -6,7 +6,7 @@ import * as tsParser from "@typescript-eslint/parser";
 import mutinybimOssBoundaryPlugin from "./eslint/plugins/mutinybim-oss-boundary.mjs";
 import mutinybimNoProprietaryPlugin from "./eslint/plugins/mutinybim-no-proprietary.mjs";
 
-const nonProductFiles = ["**/{__tests__,__mocks__,fixtures}/**", "**/*.{test,spec,generated,d}.{ts,tsx,mts,cts}"];
+const nonProductFiles = ["**/{__tests__,__mocks__,__fixtures__}/**", "**/*.{test,spec,generated,d}.{ts,tsx,mts,cts}"];
 
 export default [
   { ignores: ["**/node_modules/**", "**/dist/**", "**/.next/**", "coverage/**"] },
