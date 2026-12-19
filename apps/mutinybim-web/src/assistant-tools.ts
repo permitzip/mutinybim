@@ -56,6 +56,7 @@ import { permitsTool } from "./cli-grant";
 import { bearerChallenge, exchangeToken, protectedResourceMetadata, authorizationServerMetadata, registerClient, toolPathOf, verifyAccessToken, type AssistantGrant, type AssistantAuthOptions } from "./assistant-auth";
 import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./db";
 import { isLinkedAlias, linkedRefusal, type LinkedHosts } from "./linked-hosts";
+import { isBearerExport, modelExportKind } from "./model-files";
 import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
 import type { HostedScripts } from "./script-sandbox";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
@@ -105,6 +106,8 @@ export interface AssistantToolsOptions {
   readonly setFiles?: (personId: string) => DrawingSetFilesFor;
   /** Stores 3D/BIM script exports in the model's Files list and returns their authenticated download links. */
   readonly saveExport?: (input: SaveModelExportInput) => Promise<SavedModelExport>;
+  /** Advertise the bearer header only when the file routes accept it. */
+  readonly bearerExportDownloads?: boolean;
   /** Optional host-side executor for `ctx.analyze` / `thermal.runEnergyPlus` script requests. */
   readonly runAnalyses?: ScriptAnalysisRunner;
   /** Client IP lookup (uses Fly-Client-IP behind a trusted proxy). */
@@ -147,6 +150,8 @@ function resultText(result: { content?: readonly { type: string; text?: string }
 }
 
 const BODY_LIMIT = 4 * 1024 * 1024;
+/** Shown beside an eligible export's `download_url`: the file route takes this server's own bearer token. */
+const DOWNLOAD_AUTH = "Send this tool server's Authorization: Bearer header only to its own origin.";
 /** Sessions kept open in memory per person; older ones close and come back from the database when used. */
 const SESSIONS_PER_PERSON = 10;
 const SESSION_IDLE_MS = 60 * 60_000;
@@ -807,7 +812,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
                   });
-                  return { downloadUrl: saved.downloadUrl };
+                  const acceptsBearer = options.bearerExportDownloads && (!cli || cli.target === modelId)
+                    && isBearerExport(modelExportKind(artifact.request.target), artifact.mime);
+                  return { downloadUrl: saved.downloadUrl, ...(acceptsBearer ? { downloadAuth: DOWNLOAD_AUTH } : {}) };
                 },
               });
             },
