@@ -1,6 +1,6 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { BranchActions } from "./branches";
@@ -79,6 +79,8 @@ export interface ScriptExportedFile {
   readonly scope: ScriptExportRequest["scope"];
   /** Authenticated download URL when stored by a hosted app (e.g. `https://app.mutinybim.com/files/f-...`). */
   readonly downloadUrl?: string;
+  /** How a client fetches `downloadUrl` without a browser, in words (e.g. the tool server's bearer header). */
+  readonly downloadAuth?: string;
   /** Local filesystem path when written by a local MCP host. */
   readonly filePath?: string;
   /** Optional format metadata (triangleCount, meshCount, vertexCount, format, unit, warnings, etc.). */
@@ -284,11 +286,14 @@ export interface ScriptToolHost {
   /** A host whose review queue requires a person can direct them there before preview or approval. */
   readonly branchProposalRefusal?: (branchName: string, parentName: string | undefined) => string;
   /**
+   * The third argument is the resolved model or copy. A hosted provider must fail closed without it.
    * Optional host-side provider of linked IFC/architectural surface sources for
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]): Promise<{
+    readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
+  }>;
   now?(): Date;
 }
 
@@ -314,11 +319,12 @@ export interface ReadExtensions {
    */
   includePrivateNotes?(extra: unknown, projectId: string, modelId: string): boolean | Promise<boolean>;
   /**
+   * The third argument is the resolved model or copy. A hosted provider must fail closed without it.
    * Optional host-side provider of linked IFC/architectural surface sources for
    * `bim_model_summary`'s `linked_models` block when `ReadToolHost` is wired
    * standalone without `ScriptToolHost`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+  linkedSurfaces?: ScriptToolHost["linkedSurfaces"];
 }
 
 /** What the read tools need from a host. */
@@ -326,7 +332,7 @@ export interface ReadToolHost {
   readonly withArea: ModelAccess["withArea"];
   readonly reads?: ReadExtensions;
   /** Optional host-side provider of linked IFC/architectural surface sources (identical to `ScriptToolHost.linkedSurfaces`). */
-  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
+  linkedSurfaces?: ScriptToolHost["linkedSurfaces"];
 }
 
 /** Everything the core pack needs: one object a host builds once. */

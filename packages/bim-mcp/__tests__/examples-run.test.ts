@@ -208,6 +208,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("opening-effective-sill reads the five existing Showcase openings without duplicating either wall", async () => {
+    const model = freshShowcase();
+    const read = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["opening-effective-sill"]!, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true,
+    });
+    expect(read.checked.findings).toEqual([]);
+    expect(read.applied).toBeNull();
+    expect(read.preview).not.toHaveProperty("apply_with");
+    expect(read.preview).toMatchObject({ status: "reported", report: [
+      { label: "W-SILL-A", value: { bottom: 900 } },
+      { label: "W-SILL-B", value: { bottom: 1100 } },
+      { label: "D-HOLE-A", value: { width: 930, from: 1035, to: 1965, top: 2100 } },
+      { label: "D-HOLE-B", value: { width: 930, from: 3227.5, to: 4272.5, top: 2190 } },
+      { label: "D-HOLE-C", value: { width: 930, from: 5515, to: 6645, top: 2100 } },
+    ] });
+    expect(read.model).toEqual(model);
+  }, 120_000);
+
   it("concrete-foundation-design reads F2B in canonical units even when schedules show metric values", async () => {
     const model = freshShowcase("metric-footing");
     const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
@@ -283,6 +301,32 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "architecture.railing")).toHaveLength(2);
   }, 120_000);
 
+  it("indirect-waste-review distinguishes listed, missing and supplied outlet diameters", async () => {
+    const result = await run("indirect-waste-review");
+    expect(result.report).toMatchObject([
+      { label: "Centred", value: { status: "measured", diameterSource: "catalog" } },
+      { label: "Misses FS-2", value: { status: "review", reasons: ["outside_opening"] } },
+      { label: "No receptor", value: { status: "unverified" } },
+      { label: "Condensate", value: { status: "unverified", gap: { kind: "length", value: expect.closeTo(0.1524, 8) } } },
+      { label: "Condensate with measured OD", value: {
+        status: "measured", diameterSource: "supplied",
+        outsideDiameter: { kind: "length", value: expect.closeTo(0.0334, 8) },
+        edgeMargin: { kind: "length", value: expect.closeTo(0.1103, 8) },
+        gap: { kind: "length", value: expect.closeTo(0.1524, 8) },
+      } },
+    ]);
+  }, 120_000);
+
+  it("zone-air-balance reads the RTU-1 Level 1 zone on M-301 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["zone-air-balance"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ label: "Zone air balance", value: {
+      ok: true, run: { detail: { zones: [{ zoneId: "zone-thermal-rtu1" }], building: null, heat: [] } },
+    } }]);
+  }, 120_000);
+
   it("check-door-travel finds the Showcase stop without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -290,6 +334,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([{ label: "HD-1 swing", value: {
       kind: "contact-bracket", obstacleId: "showcase-hinge-stop",
+    } }]);
+  }, 120_000);
+
+  it("inspect-decision records four Showcase clash decisions across three edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["review-bollard"]).toMatchObject({ position: { x: 181350 } });
+    expect(result.model.elements["review-guide"]).toMatchObject({ position: { x: 178380 } });
+    expect(result.model.elements["review-duct"]).toMatchObject({ offsetMm: 3490 });
+    expect(result.report).toMatchObject([{ label: "Receiving Hall", value: {
+      decisions: [
+        { sequence: 0, subjectId: "review-load", obstacleId: "review-bollard", verdict: "blocked" },
+        { sequence: 1, subjectId: "review-load", obstacleId: "review-guide", verdict: "blocked" },
+        { sequence: 2, subjectId: "review-load", obstacleId: "review-duct", verdict: "blocked" },
+        { sequence: 3, subjectId: "review-load", obstacleId: "review-duct", verdict: "clear" },
+      ],
+      paths: Array.from({ length: 4 }, () => expect.objectContaining({ fps: 30, loop: false, keyframes: expect.any(Array) })),
+      remaining: 0,
     } }]);
   }, 120_000);
 
@@ -569,6 +632,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.map(({ label, value }) => label === "Wall top under the gable" ? "profile" : (value as ClashReport).total)).toEqual([1, 0, "profile", 0]);
   }, 120_000);
 
+  it("column-head-contact saves a check and reports both edges of the post", async () => {
+    const { model, report } = await run("column-head-contact");
+    const rule = "struct.column_head_contact";
+    const contacts = ofKind(model, rule);
+    expect(contacts).toHaveLength(1);
+    // Replay the script's exact selection, including its search scope in the saved report.
+    const saved = evaluateClashReport(model, { ids: [contacts[0]!.id], types: ["junctions"], detail: "full", toleranceIn: 2 / 25.4 });
+    expect(saved.ids).toEqual({ given: 1, match: "near" });
+    expect(saved.by_rule).toEqual({ [rule]: 2 });
+    expect(report).toEqual([{ label: "Post edges", value: saved }]);
+  }, 120_000);
+
   it("civil-spot-elevations builds a TIN from three spots and prints them on C-111", async () => {
     const { model, report } = await run("civil-spot-elevations");
     expect(report).toEqual([{ label: "Spot TIN", value: { tin: "gs-spot-demo", spots: ["spot-demo-tc", "spot-demo-fg", "spot-demo-me"], centroidElevationMm: 30653 } }]);
@@ -603,6 +678,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(hard.by_rule).not.toHaveProperty(["civil.terrain_wall_grade"]);
     const incomplete = sliceModel(model, { kinds: ["civil.terrain_wall_contact"] });
     expect(() => evaluateClashReport(model, { types: ["junctions"] }, [], incomplete)).toThrow(/reads.kinds/);
+  }, 120_000);
+
+  it("site-dem-grid retains the full C-001 fixture and labels the proposed TIN", async () => {
+    const { model, report } = await run("site-dem-grid");
+    expect(report).toMatchObject([{ value: { pointCount: 441, peakM: 76, coarsePeakM: 54, missedRiseM: 22 } }]);
+    const surface = model.elements["dem-ridge-fixture"];
+    expect(surface).toMatchObject({ role: "proposed", name: expect.stringContaining("Synthetic DEM") });
+    expect(field<unknown[]>(surface!, "points")).toHaveLength(441);
+    expect(field<unknown[]>(surface!, "faces")).toHaveLength(800);
   }, 120_000);
 
   it("site-aerial-drape anchors the credited aerial and switches it on under the C-001 plan", async () => {
@@ -730,12 +814,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["gap-p-3-1"]).toMatchObject({ height: Math.round(level2.elevationMm - 10 * 25.4), placement: { topLevelId: level2.id } });
   }, 120_000);
 
+  it.each(["pipe clearance", "nominal pipe diameter"])("%s finds the coordination check", (query) => {
+    expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
+  });
+
   it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
     const { report } = await run("clashes-near-ids");
     const [west, east] = report?.[0]?.value as string[];
     const near = report?.[1]?.value as { rule: string; elements: string[] }[];
     expect(near).toHaveLength(1);
-    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
+    expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]), message: expect.stringContaining("nominal pipe diameter") });
     expect(near[0]?.elements).not.toContain(east);
     expect(report?.slice(2)).toEqual([
       { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 }, ids: { match: "near", given: 2 } }) },
