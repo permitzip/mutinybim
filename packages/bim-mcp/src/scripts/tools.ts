@@ -397,7 +397,8 @@ export function validateScriptArg(raw: unknown): { readonly ok: true; readonly s
 /** The reads a script's text declares as plain values: valid, or what is wrong with them; null when they aren't plain values. */
 function readDeclaredReads(source: string): DeclaredReads | null {
   if (typeof source !== "string") return null;
-  const literal = /\breads\s*:\s*(\{[^{}]*\})/.exec(source)?.[1];
+  // One inner object level admits literal { xMm, yMm } points. Keep parsing data only.
+  const literal = /\breads\s*:\s*(\{(?:[^{}]|\{[^{}]*\})*\})/.exec(source)?.[1];
   if (!literal) return null;
   const asJson = literal
     .replace(/'/g, '"')
@@ -1060,13 +1061,17 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
-    const usesLinked = script.reads.linked === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
+    let linkedSamples: ModelSlice["linkedSamples"];
+    const usesLinked = !!script.reads.linkedPoints || script.reads.linked === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
     if (usesLinked || script.reads.all === true) {
       if (!helpers.linkedSurfaces) {
         if (usesLinked) linkedNote = NO_LINKED_GEOMETRY;
       } else {
         try {
-          const fetched = await helpers.linkedSurfaces(extra, args.project_id, head.modelId);
+          const fetched = script.reads.linkedPoints
+            ? await helpers.linkedSurfaces(extra, args.project_id, head.modelId, script.reads.linkedPoints)
+            : await helpers.linkedSurfaces(extra, args.project_id, head.modelId);
+          linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
@@ -1094,6 +1099,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(linkedSamples ? { linkedSamples } : {}),
       }), readSurfaces, script);
     return {
       slice,

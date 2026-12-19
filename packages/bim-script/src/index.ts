@@ -15,6 +15,7 @@ export {
   sliceModel,
   sliceAsModel,
   sliceReader,
+  type LinkedPointSample,
   type LinkedElementsFilter,
   type LinkedModelElement,
   type LinkedModelSummary,
