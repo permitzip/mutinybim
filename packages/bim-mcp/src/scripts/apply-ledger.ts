@@ -160,7 +160,12 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     }
   };
 
-  const refused = () => json({ status: "refused", message: "Cannot verify access to the original result. Check the model and your permissions." });
+  const refused = (pending = false) => json({
+    status: "refused",
+    message: "Cannot verify access to the original result. Check the model and your permissions.",
+    // Refusing to disclose the link does not cancel the original apply.
+    ...(pending ? { apply_pending: true } : {}),
+  });
 
   async function shown(call: ApplyCall, access: ApplyAccess | undefined, result: ToolResult, applyId?: string, budgetMs = APPLY_ANSWER_MS): Promise<ToolResult> {
     let allowed = false;
@@ -177,11 +182,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (!allowed) return refused();
+    if (!allowed) return refused(statusOf(result) === "pending");
     return applyId ? withApplyId(result, applyId) : result;
   }
 
-  async function await_(call: ApplyCall, entry: Running, budgetMs = answerMs): Promise<ToolResult> {
+  async function await_(call: ApplyCall, entry: Running, budgetMs: number, initial = false): Promise<ToolResult> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => resolve("late"), budgetMs);
@@ -196,7 +201,13 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
         return first;
       }
       entry.answeredPending = true;
-      return pendingBody(entry, call.modelId, now());
+      const result = pendingBody(entry, call.modelId, now());
+      // Check the same snapshot that produced the link, before a later
+      // transition to "saving" can change the phase. Polls check below.
+      if (initial && entry.phase === "approval" && entry.approval) {
+        return shown(call, entry.access, result, undefined, APPLY_ANSWER_MS - budgetMs);
+      }
+      return result;
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -252,7 +263,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
           console.error("[mcp:bim_apply_output] settling an apply that answered pending failed", err);
         }
       });
-      return await_(call, entry);
+      // The first call may have lost access since the approval was opened.
+      // Reserve time inside the 40 s deadline for the same check as on polls.
+      // A quick completion or progress without an approval needs no extra read.
+      const waitMs = Math.min(answerMs, APPLY_ANSWER_MS - 5_000);
+      return await_(call, entry, waitMs, true);
     },
   };
 }

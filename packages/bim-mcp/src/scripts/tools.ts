@@ -2693,7 +2693,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       extra,
       modelId: args.model_id,
       work,
-      stillAllowed: access => canReplayLanding(helpers, extra, validateBranchModelArgs(args), access),
+      stillAllowed: async access => await canReplayLanding(helpers, extra, validateBranchModelArgs(args), access) &&
+        (!helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)),
     });
   }
   const pendingWritebacks = new Map<string, Promise<void>>();

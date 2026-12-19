@@ -49,7 +49,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     await models.close();
   });
 
-  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; permissions?: { script: boolean; privateNotes: boolean }; ended?: (result: ToolResult) => void }) {
+  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; permissions?: { script: boolean; privateNotes: boolean }; grant?: () => Promise<boolean>; ended?: (result: ToolResult) => void }) {
     const edits = { value: 0 };
     const base = createLocalHost({
       server: models,
@@ -66,6 +66,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
       ...base,
       approvals: options.approvals,
       applyAnswerMs: ANSWER_MS,
+      ...(options.grant ? { canReadApplyResult: options.grant } : {}),
       async authorize(extra, request) {
         if (options.permissions?.script === false) return { ok: false, reason: "Scripts are no longer allowed." };
         return base.authorize(extra, request);
@@ -186,6 +187,33 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     expect(edits.value).toBe(1);
   });
 
+  it.each(["script", "grant"])("does not expose the first approval URL if %s access ended while waiting", async revoked => {
+    const answer = Promise.withResolvers<ApprovalDecision>();
+    const ended: ToolResult[] = [];
+    let connected = true;
+    const permissions = { script: true, privateNotes: false };
+    const { call, edits, args } = await connect({
+      permissions,
+      grant: async () => connected,
+      ended: result => ended.push(result),
+      approvals: {
+        mode: "elicitation",
+        async decide(_extra, _proposal, io) {
+          io.waiting?.({ url: "https://mutiny.example/approvals/private", message: "Awaiting review" });
+          if (revoked === "script") permissions.script = false;
+          else connected = false;
+          return answer.promise;
+        },
+      },
+    });
+    const first = await call("bim_apply_output", args);
+    answer.resolve({ approved: false, declined: true, message: "Declined." });
+    expect(first).toMatchObject({ status: "refused", apply_pending: true });
+    await waitFor(() => ended.length === 1);
+    expect(JSON.stringify(first)).not.toContain("/approvals/private");
+    expect(edits.value).toBe(0);
+  });
+
   it("rechecks script and private-note access before disclosing a pending link or saved receipt", async () => {
     const answer = Promise.withResolvers<ApprovalDecision>();
     const permissions = { script: true, privateNotes: true };
@@ -219,10 +247,12 @@ describe("bim_apply_output answers pending instead of timing out", () => {
   });
 
   it("answers at once when the apply is quick", async () => {
-    const { call, args } = await connect({ approvals: { mode: "auto", decide: async () => ({ approved: true, by: "auto" }) } });
+    const grant = jest.fn(async () => true);
+    const { call, args } = await connect({ grant, approvals: { mode: "auto", decide: async () => ({ approved: true, by: "auto" }) } });
     const saved = await call("bim_apply_output", args);
     expect(saved).toMatchObject({ status: "saved" });
     expect(saved).not.toHaveProperty("apply_id");
+    expect(grant).not.toHaveBeenCalled();
   });
 });
 

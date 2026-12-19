@@ -299,6 +299,8 @@ export interface ScriptToolHost {
    * The apply carries on; the same call again reads its result.
    */
   readonly applyAnswerMs?: number;
+  /** Recheck a live connection grant after reading the model, before revealing an approval or cached result. */
+  canReadApplyResult?(extra: unknown): Promise<boolean>;
   /**
    * An apply that answered `pending` ended later (saved, refused, not
    * approved): its result, with the extra of the call that started it, so a

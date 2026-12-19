@@ -255,7 +255,10 @@ function isPendingAnswer(result: unknown): boolean {
   const first = (result as { readonly content?: readonly { type: string; text?: string }[] }).content?.[0];
   if (first?.type !== "text" || !first.text?.trimStart().startsWith("{")) return false;
   try {
-    return (JSON.parse(first.text) as { status?: unknown }).status === "pending";
+    // Losing access hides the link, but the original request still needs to
+    // settle against the actual outcome, not the refusal to show its status.
+    const body = JSON.parse(first.text) as { status?: unknown; apply_pending?: unknown };
+    return body.status === "pending" || (body.status === "refused" && body.apply_pending === true);
   } catch {
     return false;
   }
@@ -752,6 +755,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       },
       approvals: approvalsGate,
       ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
+      canReadApplyResult: () => db.assistantGrantExists(grant.grantId),
       async applyEnded(extra, result) {
         if (typeof extra !== "object" || extra === null) return;
         const settleIt = settleWhenEnded.get(extra);
