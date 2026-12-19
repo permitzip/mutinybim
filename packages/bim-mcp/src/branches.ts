@@ -746,7 +746,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
           return { status: "refused", message: answer.message };
         }
         const preview = answer.type === "merge_preview_result" ? answer.preview : null;
-        // Like CI on a pull request: the cheap checks over what the branch changed, on its head. They never block.
+        // Check the branch head. Findings do not prevent recording the proposal.
         const changed = await branchChangedIds(session, current, preview);
         const head = session.model();
         const live = session.branch();

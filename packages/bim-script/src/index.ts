@@ -15,6 +15,7 @@ export {
   sliceModel,
   sliceAsModel,
   sliceReader,
+  type LinkedPointSample,
   type LinkedElementsFilter,
   type LinkedModelElement,
   type LinkedModelSummary,
@@ -32,6 +33,7 @@ export {
 } from "./slice";
 export * from "./output";
 export { scriptPullRequestSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment } from "./pull-requests";
+export * from "./render-job";
 // Automated checks on a merge proposal (the host runs them when a branch is proposed; `branches.list` carries them on the branch).
 export { mergeProposalChecks, type MergeCheckFinding, type MergeCheckKind, type MergeCheckSummary, type MergeProposalCheckOptions, type MergeProposalChecks } from "@permitzip/bim-lint";
 export * from "./context";
@@ -44,6 +46,7 @@ export * from "./kit-parts";
 export * from "./kit-acoustics";
 export * from "./kit-routes";
 export * from "./kit-building";
+export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";
 export type { MaterialFlowZone, MaterialFlowRoute, MaterialFlowEquipment, MaterialFlowFootprints, MaterialFlowSpec, MaterialFlowReport } from "./kit-material-flow";
 export type { FloorRoomCoverage, FloorRoomCoverageAreas, FloorRoomCoverageExclusion, FloorRoomCoverageRegion, ConnectorDisposition, ConnectorDispositionStatus, ConnectorRole, OpenEnd, OpenEndDisposition, OpenEndKind } from "@permitzip/bim-kernel";
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
@@ -59,13 +62,15 @@ export * from "./kit-cost";
 export * from "./kit-schedule";
 export * from "./kit-electrical";
 export * from "./kit-plumbing";
+export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
 export * from "./kit-mechanical";
 export * from "./kit-thermal";
 export * from "./kit-civil";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";
 export { pullRequests } from "./kit-pull-requests";
-export { branches, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec } from "./kit-branches";
+export * from "./kit-ifc";
+export { branches, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec } from "./kit-branches";
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./sheet-values-check";
@@ -74,6 +79,7 @@ export { sheetNameWarnings, sheetReadsWarnings, type SheetCheckWarning } from ".
 export * from "./preflight";
 export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx";
 export * from "./reference";
+export * from "./discovery";
 export * from "./recipe-catalog";
 export * from "./starters";
 export * from "./examples";

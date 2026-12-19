@@ -278,10 +278,16 @@ export class HostedMerges {
     if (request.action === "pullRules") {
       if (!canConfigure) throw forbidden();
       if (request.rules.version !== (stored.protection?.version ?? 0)) throw changed();
-      await validateReviewers(request.rules.defaults.reviewerIds);
+      // Each save sends every visible rule. Let owners replace a revoked reviewer
+      // one destination at a time. At merge, protection() still checks every required reviewer.
+      if (canonicalJson(request.rules.defaults.reviewerIds) !== canonicalJson(allRules.defaults.reviewerIds)) {
+        await validateReviewers(request.rules.defaults.reviewerIds);
+      }
       for (const [id, rule] of Object.entries(request.rules.branches)) {
         if (!visibleRule(id)) throw unavailable();
-        await validateReviewers(rule.reviewerIds);
+        if (!Object.hasOwn(allRules.branches, id) || canonicalJson(rule.reviewerIds) !== canonicalJson(allRules.branches[id]!.reviewerIds)) {
+          await validateReviewers(rule.reviewerIds);
+        }
       }
       await ensureCurrent();
       result.rules = { ...request.rules, version: request.rules.version + 1 };

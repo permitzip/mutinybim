@@ -80,6 +80,14 @@ test("a protected branch receives a peer's changes only through a reviewed child
     expect(await apply()).toMatchObject({ type: "merge_refused" });
     expect((await target.sequencer.head()).revision).toBe(0);
     await send({ ...approve, version: first.pull!.version }, reviewer);
+    await db.unshare(projectId, reviewer.userId, owner.userId);
+    // An unrelated edit cannot remove the requirement, even after this reviewer approved.
+    await send({ action: "pullRules", rules: { version: 1, defaults: { ...defaults, requireResolved: true },
+      branches: { [parent.branchId]: protectedRule } } });
+    expect((await send({ action: "pullGet", id: pull.id })).pull?.blockers).toContain("A required reviewer cannot independently review these changes.");
+    expect(await apply()).toMatchObject({ type: "merge_refused" });
+    expect((await target.sequencer.head()).revision).toBe(0);
+    await db.share({ modelId: projectId, userId: reviewer.userId, role: "edit", invitedBy: owner.userId });
     expect(await apply()).toMatchObject({ type: "merge_apply_result", allLanded: true });
     expect((await target.sequencer.head()).elements.roof).toBeDefined();
     expect((await host.main.sequencer.head()).revision).toBe(0);

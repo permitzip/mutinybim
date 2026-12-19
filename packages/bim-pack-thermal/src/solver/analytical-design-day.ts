@@ -16,6 +16,7 @@ import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLo
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
   computeThermalInputFingerprint,
+  solveCompileOptions,
   sumThermalSpaceLoads,
   type ThermalAnalysisDiagnostic,
   type ThermalSolveRequest,
@@ -213,8 +214,11 @@ function surfaceUValueSi(surface: AnalyticalSurface): number {
   if (surface.rValue?.parsedNumericSi !== undefined && surface.rValue.parsedNumericSi > 0) {
     return 1 / (surface.rValue.parsedNumericSi + 0.17);
   }
-  if (surface.assemblyThermal && surface.assemblyThermal.uValueWPerM2K > 0) {
-    return surface.assemblyThermal.uValueWPerM2K;
+  // A glass wall with no authored value conducts like the default window, not a default opaque wall.
+  if (surface.glazedWall) return DEFAULT_WINDOW_U_SI;
+  const layered = surface.assemblyThermal?.uValueWPerM2K;
+  if (layered !== null && layered !== undefined && layered > 0) {
+    return layered;
   }
   return DEFAULT_U_SI[surface.category] ?? 0.4;
 }
@@ -571,7 +575,7 @@ export class AnalyticalDesignDaySolver implements ThermalSolver {
 
   async solve(request: ThermalSolveRequest): Promise<ThermalSolveResult> {
     const startMs = Date.now();
-    const compiled = compileModelToEpJson(request.model, request.compileOptions);
+    const compiled = compileModelToEpJson(request.model, solveCompileOptions(request));
     const inputFingerprint = computeThermalInputFingerprint(request.model, compiled.watchedElementIds, {
       engine: this.engine,
       engineVersion: this.engineVersion,
@@ -580,7 +584,7 @@ export class AnalyticalDesignDaySolver implements ThermalSolver {
       indoorHeatingTempC: request.indoorHeatingTempC ?? 21.1,
       indoorRelativeHumidity: request.indoorRelativeHumidity ?? 0.5,
       supplyAirDeltaTC: request.supplyAirDeltaTC ?? 11.1,
-      infiltrationAch: request.infiltrationAch ?? 0.3,
+      infiltrationAch: compiled.infiltrationAch ?? 0.3,
     });
     const floorAreaBySpace = new Map<ElementId, number>(compiled.boundaries.spaces.map((s) => [s.spaceId, s.floorAreaM2]));
 
@@ -615,7 +619,7 @@ export class AnalyticalDesignDaySolver implements ThermalSolver {
       ...(request.indoorHeatingTempC !== undefined ? { indoorHeatingTempC: request.indoorHeatingTempC } : {}),
       ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
       ...(request.supplyAirDeltaTC !== undefined ? { supplyAirDeltaTC: request.supplyAirDeltaTC } : {}),
-      ...(request.infiltrationAch !== undefined ? { infiltrationAch: request.infiltrationAch } : {}),
+      ...(compiled.infiltrationAch !== undefined ? { infiltrationAch: compiled.infiltrationAch } : {}),
     });
 
     const diagnostics: ThermalAnalysisDiagnostic[] = [

@@ -28,6 +28,8 @@ import {
   resolveGeometry,
   sizeNameCollision,
   localBounds,
+  orientedExtrusionFrame,
+  simplePrismRing,
   type ImportedBodyRef,
   type LibraryEntry,
   type RefreshBuiltinPartTypesOptions,
@@ -48,11 +50,12 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import type { ScriptContext } from "./context";
+import { HVAC_HEATING_TYPES, HVAC_RATING_PARAMS, HVAC_RATING_PARAM_DEFS, type HvacHeatingType } from "@permitzip/bim-pack-thermal";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
 import { partConnectorAt, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorking } from "./working";
+import { onWorking, onWorkingIfAny } from "./working";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
 export type { PartConnectorRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
@@ -164,6 +167,54 @@ function mm(v: Length, what: string): Dim {
   }
   if (isParamDim(v) || isFormulaDim(v)) return v;
   throw new PartBuildError(`${what} must be a length (e.g. units.in(12)), a number in mm, or a parameter dimension (got ${describeInvalidValue(v)}).`);
+}
+
+/** A point in a part's own frame, for `parts.pieceAlong`. */
+export interface PiecePoint {
+  readonly x: Length;
+  readonly y: Length;
+  readonly z: Length;
+}
+
+/** A solid of a part type's simple geometry (`PartTypeDefinition.geometry`), as `parts.pieceAlong` makes one. */
+export type PiecePrimitive = PartTypeDefinition["geometry"][number];
+
+/**
+ * One solid of a part type pushed from `from` to `to` (points in the part's own frame): a level or sloped rail, a
+ * raked baluster, a post. `section` is its outline across the push, from the line: its x level and square across the
+ * push (to the left, looking along it), its y the rest of the frame (up, for a level or sloped push). Pushed
+ * straight up, it is an upright `extrusion` and `section` is its plan outline from `from`; any other way, an
+ * `oriented_extrusion`. Every reader (3D, sections, clash, exports) draws it where it is, and an IFC railing of
+ * several solids comes in as these.
+ */
+function pieceAlong(from: PiecePoint, to: PiecePoint, section: readonly (readonly [Length, Length])[], opts: { readonly material?: string } = {}): PiecePrimitive {
+  const a = [fixed(from.x, "from.x"), fixed(from.y, "from.y"), fixed(from.z, "from.z")] as const;
+  const b = [fixed(to.x, "to.x"), fixed(to.y, "to.y"), fixed(to.z, "to.z")] as const;
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
+  const length = Math.hypot(...d);
+  if (!(length > 0)) throw new PartBuildError("pieceAlong: `from` and `to` are the same point; a piece needs a length.");
+  if (section.length < 3 || section.length > 64) throw new PartBuildError(`pieceAlong: a section needs 3 to 64 corners (got ${section.length}).`);
+  const corners = section.map(([u, v], i) => [fixed(u, `section[${i}][0]`), fixed(v, `section[${i}][1]`)] as const);
+  const material = opts.material ? { material: opts.material } : {};
+  const round = (n: number) => Math.round(n * 1000) / 1000 + 0;
+  const height = round(length);
+  if (!Number.isFinite(height) || height <= 0) throw new PartBuildError("pieceAlong: the piece needs a finite positive length after rounding to 0.001 mm.");
+  // A direction to nine places: what the importer keeps, so a piece drawn here and one brought in read alike.
+  const axis: [number, number, number] = [d[0], d[1], d[2]].map((n) => Math.round((n / length) * 1e9) / 1e9 + 0) as [number, number, number];
+  const frame = orientedExtrusionFrame(axis);
+  // Each corner from the part's point, read along the frame the stored direction gives.
+  const along = (p: readonly [number, number, number], f: readonly [number, number, number]) => p[0] * f[0] + p[1] * f[1] + p[2] * f[2];
+  const sectionPoints = corners.map(([u, v]) => {
+    if (!frame) return { x: round(a[0] + u), y: round(a[1] + v) };
+    const p = [0, 1, 2].map((i) => a[i]! + frame.y[i]! * u + frame.z[i]! * v) as unknown as [number, number, number];
+    return { x: round(along(p, frame.y)), y: round(along(p, frame.z)) };
+  });
+  // Check the actual stored coordinates. A tiny edge can disappear when rounded to 0.001 mm.
+  const ring = simplePrismRing(sectionPoints);
+  if (!Array.isArray(ring)) throw new PartBuildError("pieceAlong: draw a section with positive area whose edges do not cross or touch.");
+  const profile = ring.map(({ x, y }): [number, number] => [x, y]);
+  if (!frame) return { kind: "extrusion", profile, z: round(a[2]), height, ...material };
+  return { kind: "oriented_extrusion", profile, z: round(along(a, frame.x)), height, axis, ...material };
 }
 
 /** A fixed length in millimetres; a parameter's dimension is refused in words (paths and polygon corners are fixed per size). */
@@ -493,6 +544,48 @@ const PARAMETER_OPTIONS = {
 const PART_PARAM_OPTIONS = knownOptionKeys<TypeParameter>({ ...PARAMETER_OPTIONS, value: true });
 const PART_INSTANCE_PARAM_OPTIONS = knownOptionKeys<InstanceParameter>({ ...PARAMETER_OPTIONS, default: true, showDefaultAsBlank: true });
 const TERMINAL_PARAM_OPTIONS = knownOptionKeys<{ readonly airflow?: number }>({ airflow: true });
+
+/**
+ * A unit's manufacturer ratings for the energy model (`PartBuilder.hvacRatings`).
+ * `heating` is required: the export never guesses a packaged terminal unit's or
+ * an air handler's heat. Capacities are AHRI net ratings.
+ */
+export interface HvacRatings {
+  readonly heating: HvacHeatingType;
+  /** Rated (AHRI, net) cooling capacity, Btu/h. */
+  readonly coolingBtuh?: number;
+  /** Rated heating output, Btu/h (a heat pump at 47 °F, a furnace's output, an electric coil's output). */
+  readonly heatingBtuh?: number;
+  /** A heat pump's supplemental electric heat, kW. */
+  readonly supplementalHeatKw?: number;
+  /** Rated supply airflow, cfm. */
+  readonly airflowCfm?: number;
+  /** Outdoor airflow, cfm, when the unit brings in outdoor air. */
+  readonly outdoorAirCfm?: number;
+  readonly seer2?: number;
+  readonly eer2?: number;
+  readonly hspf2?: number;
+  /** EER (AHRI 310/380, packaged terminal units). */
+  readonly eer?: number;
+  /** Heating COP at 47 °F (AHRI 310/380). */
+  readonly cop47?: number;
+  /** AFUE or thermal efficiency, percent. */
+  readonly afue?: number;
+}
+const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, string>> = {
+  coolingBtuh: HVAC_RATING_PARAMS.coolingCapacityBtuh,
+  heatingBtuh: HVAC_RATING_PARAMS.heatingCapacityBtuh,
+  supplementalHeatKw: HVAC_RATING_PARAMS.supplementalHeatKw,
+  airflowCfm: HVAC_RATING_PARAMS.airflowCfm,
+  outdoorAirCfm: HVAC_RATING_PARAMS.outdoorAirCfm,
+  seer2: HVAC_RATING_PARAMS.seer2,
+  eer2: HVAC_RATING_PARAMS.eer2,
+  hspf2: HVAC_RATING_PARAMS.hspf2,
+  eer: HVAC_RATING_PARAMS.eer,
+  cop47: HVAC_RATING_PARAMS.cop47,
+  afue: HVAC_RATING_PARAMS.afue,
+};
+const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
 /** The built-in air terminals' instance parameter names and airflow ceiling (bim-pack-mechanical library/mechanical.ts). */
 const TERMINAL_AIRFLOW = "airflow";
 const TERMINAL_ROOM = "room";
@@ -837,6 +930,33 @@ export class PartBuilder {
     this.instanceParam(TERMINAL_AIRFLOW, { kind: "number", label: "Airflow", unit: "cfm", min: 0, max: TERMINAL_MAX_CFM, default: cfm });
     this.instanceParam(TERMINAL_ROOM, { kind: "text", label: "Room" });
     this.terminal = true;
+    return this;
+  }
+
+  /**
+   * The unit's manufacturer ratings as typed type parameters the energy export
+   * reads (`thermal.compileEpJson`): `heating_type` (heat_pump,
+   * electric_resistance, gas, hot_water, none) and, where given, rated
+   * capacities, airflow and SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE. A rated
+   * value becomes a hard-sized EnergyPlus input; one left out is autosized.
+   */
+  hvacRatings(ratings: HvacRatings): this {
+    assertKnownOptions(ratings, HVAC_RATING_OPTIONS, "PartBuilder.hvacRatings");
+    if (!(HVAC_HEATING_TYPES as readonly string[]).includes(ratings.heating)) {
+      throw new PartBuildError(`hvacRatings: heating is one of ${HVAC_HEATING_TYPES.join(", ")} (got ${describeInvalidValue(ratings.heating)}).`);
+    }
+    const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
+    const heating = def(HVAC_RATING_PARAMS.heatingType);
+    this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
+    for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating">, string][]) {
+      const v = ratings[key];
+      if (v === undefined) continue;
+      const d = def(name);
+      if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || (d.max !== undefined && v > d.max)) {
+        throw new PartBuildError(`hvacRatings: ${key} is a positive number${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
+      }
+      this.param(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
+    }
     return this;
   }
 
@@ -1787,6 +1907,22 @@ export const parts = {
     connectorId: string,
     disposition: ConnectorDisposition | null,
   ): void {
+    onWorkingIfAny(ctx, (model) => {
+      // A run end ("<segmentId>:end") or a run segment/fitting has no connector dispositions: say so
+      // instead of writing a value no check reads.
+      const colon = partId.lastIndexOf(":");
+      const baseId = colon > 0 ? partId.slice(0, colon) : partId;
+      const el = model.elements[partId] ?? model.elements[baseId];
+      const isRun = el?.kind === "run_segment" || el?.kind === "run_fitting" || (!model.elements[partId] && /:(start|end|in|out|branch|\d+)$/i.test(partId));
+      if (isRun) {
+        throw new ScriptRunError(
+          `parts.setConnectorDisposition: "${partId}" is a duct/pipe run${colon > 0 ? " end" : ""}, not a placed part. Run ends take no disposition: connect the end, cap it with routes.capEnd(ctx, { at: routes.atRunEnd(segmentId, end) }), or trim/extend it with routes.trimExtend. checks.openEnds lists them.`,
+        );
+      }
+      if (el && el.kind !== "part") {
+        throw new ScriptRunError(`parts.setConnectorDisposition: "${partId}" is a ${el.kind}, not a placed part. Only part connectors take a disposition.`);
+      }
+    });
     ctx.edit({
       type: "set_parameters",
       id: partId,
@@ -1810,6 +1946,12 @@ export const parts = {
   rect: rectProfile,
   /** A circle of a diameter, centred unless `center` moves it. */
   circle: circleProfile,
+  /**
+   * One solid of a simple part type pushed from one point to another, with its section across the push: a level or
+   * sloped rail, a raked baluster, a post (`parts.pieceAlong({ x, y, z }, { x, y, z }, [[u, v], …])`). Put several in
+   * one part type's `geometry` for a railing of posts, rails and balusters.
+   */
+  pieceAlong,
   /** Any closed polygon of fixed corners, wound either way; corners filleted or chamfered. */
   polygon: polygonProfile,
   faces: FACES,
