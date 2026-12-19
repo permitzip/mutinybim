@@ -48,6 +48,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test merge queue commit validation
+        run: bash .github/scripts/test-dco-queue.sh
       - name: Check sign-offs
         env:
           EVENT: ${{ github.event_name }}
@@ -90,12 +92,17 @@ jobs:
             done
           }
 
+          pr_snapshot() {
+            gh api "repos/$REPO/pulls/$1" --jq '{login: .user.login, total: .commits, head: .head.sha}'
+          }
+
           # Every non-merge commit of pull request <n>, read through the REST API
           # (the same commits the pull_request run checks).
           check_pull_request() {
-            local n="$1" login total i count msg="$RUNNER_TEMP/dco-message.txt" list="$RUNNER_TEMP/dco-pr-commits.json"
-            login=$(gh api "repos/$REPO/pulls/$n" --jq '.user.login')
-            total=$(gh api "repos/$REPO/pulls/$n" --jq '.commits')
+            local n="$1" before after login total i count msg="$RUNNER_TEMP/dco-message.txt" list="$RUNNER_TEMP/dco-pr-commits.json"
+            before=$(pr_snapshot "$n")
+            login=$(jq -er '.login' <<< "$before")
+            total=$(jq -er '.total' <<< "$before")
             if [ "$login" = "dependabot[bot]" ]; then
               echo "Pull request #$n is from dependabot[bot]: its commits are not checked, as on pull requests."
               return
@@ -105,7 +112,11 @@ jobs:
               missing=1
               return
             fi
-            gh api --paginate "repos/$REPO/pulls/$n/commits?per_page=100" --jq '.[] | select((.parents | length) < 2)' | jq -s '.' > "$list"
+            # Collect every page, including merges, between two reads of the PR.
+            echo "Checking all $total commits of pull request #$n."
+            gh api --paginate "repos/$REPO/pulls/$n/commits?per_page=100" --jq '.[]' > "$list.rows"
+            after=$(pr_snapshot "$n")
+            jq -se --argjson before "$before" --argjson after "$after" -f .github/scripts/dco-queue.jq "$list.rows" > "$list"
             count=$(jq 'length' "$list")
             echo "Pull request #$n: $count non-merge commit(s) of $total."
             for i in $(seq 0 $((count - 1))); do
