@@ -1255,7 +1255,7 @@ export default defineScript({
     summary: "A solid through two or more sections, each a profile on its own plane: square-to-round transitions, hoods, cones, wye legs.",
     signature: "loft(sections: { profile: Profile; on?: View; at: Length }[], opts?: BodyOptions): PartBuilder",
     example: part(`    const b = parts.part("Square to round", { type: "24-16", category: "duct_accessory" });\n    b.loft([{ profile: parts.rect(v.width, v.width), at: units.in(0) }, { profile: parts.circle(units.in(16)), at: units.in(18) }]);\n    ctx.parts.define("acme.s2r.24", b.build());`),
-    topics: ["loft", "square to round", "transition", "taper", "wye", "cone"],
+    topics: ["loft", "square to round", "transition", "taper", "wye", "cone", "offset loft", "sloping bar"],
   },
   {
     name: "PartBuilder.pattern",
