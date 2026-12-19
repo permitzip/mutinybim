@@ -74,6 +74,7 @@ import {
   isBoundFormKind,
   issuedSheetDeliverableReceipt,
   isCalibrated,
+  underlayHostLevelId,
   fieldProviderRegistry,
   SCHEDULE_CATEGORIES,
   layoutOneLine,
@@ -272,7 +273,7 @@ import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_M
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
-import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
+import { editElementValues, type ScriptExportRequest, type ScriptRenderRequest } from "./output";
 import {
   formatStandardNoteSet,
   listStandardNoteSets,
@@ -2588,6 +2589,8 @@ export interface UnderlaySummary {
   /** Original file SHA-256, if recorded at intake. */
   readonly sourceFileDigest?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
+  /** Level used for plan tracing. A custom or vertical plane has no host level. */
+  readonly hostLevelId: string | null;
   readonly hostLabel: string;
   readonly orientation: "horizontal" | "vertical" | "oblique" | null;
   readonly calibrated: boolean;
@@ -4993,7 +4996,7 @@ export const documents = {
   },
   /** Gives elements a keynote (its key, "P1"): a keynote tag on a view prints it and the sheet's keynote list words it. */
   keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void {
-    ctx.edit({ type: "set_element_values", elementIds: [...elementIds], values: { [KEYNOTE_FIELD]: key } });
+    editElementValues(ctx, elementIds, { [KEYNOTE_FIELD]: key });
   },
   /** Places a keynote (Plan Reference Note) tag on an element in a view, optionally assigning `spec.key` first; returns the tag id. */
   keynoteTag(ctx: ScriptContext, spec: KeynoteTagSpec): string {
@@ -5831,6 +5834,7 @@ export const documents = {
           format: u.source.format,
           ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
           hostKind: u.placement?.kind ?? "level",
+          hostLevelId: underlayHostLevelId(u) ?? null,
           hostLabel: frame?.hostLabel ?? u.levelId,
           orientation: frame?.orientation ?? null,
           calibrated: isCalibrated(u),

@@ -10,6 +10,7 @@ import { cost } from "./kit-cost";
 import { documents } from "./kit-documents";
 import { drafting } from "./kit-drafting";
 import { electrical } from "./kit-electrical";
+import { ifc } from "./kit-ifc";
 import { markups } from "./kit-markups";
 import { mechanical } from "./kit-mechanical";
 import { parts } from "./kit-parts";
@@ -54,6 +55,7 @@ export const KIT_NAMESPACES: Readonly<Record<string, object>> = {
   civil,
   rendering,
   sightlines,
+  ifc,
   branches,
   pullRequests,
 };

@@ -89,6 +89,8 @@ export const scriptReadsSchema = z
     linked: z.boolean().optional(),
     /** Hosted model pull requests. true lists visible summaries. A UUID requests one full discussion. */
     pullRequests: z.union([z.literal(true), z.string().uuid()]).optional(),
+    /** Vertical mesh samples at explicit world XY points in mm. The host samples before the script runs. */
+    linkedPoints: z.array(z.object({ xMm: z.number().finite(), yMm: z.number().finite() }).strict()).min(1).max(32).optional(),
     /**
      * History for `ctx.edit({ type: "undo", revision })` (#1335): a revision number reads this
      * branch's history from that revision on; `true` reads its recent history (the last 100 saves).

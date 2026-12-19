@@ -23,20 +23,38 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",
+    builds: "Reviews hard clashes against a fixed load envelope. Three edits clear the bollard, guide and duct. Each check records its revision, reconstructed focus and standard camera path.",
+    topics: ["inspect decision", "decision review", "camera path", "receiving hall", "clash witness"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
+  { name: "offset-loft-clash", title: "Check a sloping bar over a sleeper", fixture: "showcase",
+    builds: "On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.",
+    topics: ["offset loft", "sloping bar", "clash report", "checks.clashReport", "PartBuilder.loft", "G-909"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
+  { name: "zone-air-balance", title: "Zone air balance", fixture: "showcase",
+    builds: "Checks exhaust and makeup air for one zone on M-301 with mechanical.airBalance. Reports the zone’s contributors and makeup air load without building totals.",
+    topics: ["zone air balance", "zone pressurization", "kitchen exhaust", "makeup air load", "mechanical.airBalance", "M-301"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
   { name: "air-terminals-and-wall-caps", title: "Small air terminals, exterior wall caps and intake hood",
     builds: "Lays out a one-bedroom apartment: 12x12 and 10x10 ceiling diffusers, a 10x6 sidewall register, a 20x20 return filter grille, and on the facade a 6\" hooded wall cap with a damper and bird screen, a dryer cap and a screened intake hood, all built-in, each through a wall opening cut for its sleeve or boot (no hard clash); draws a bath grille with part.terminalParams() so it takes airflow and room; ducts an ERV to the hood, the cap, the bath and the bedroom; and links the ERV to what it serves with mechanical.linkSystems.",
     topics: ["air terminal", "small air terminal", "apartment", "office", "diffuser", "small diffuser", "10x10 diffuser", "12x12 diffuser", "sidewall register", "wall register", "return filter grille", "filter grille", "wall cap", "exterior wall cap", "duct collar", "wall hood", "backdraft damper", "bird screen", "dryer vent", "dryer cap", "intake hood", "outdoor air intake", "ERV", "bath exhaust", "terminalParams", "airflow", "room", "linkSystems", "facade", "wallOpening", "wall penetration"] },
+  { name: "round-duct-saddle", title: "Round duct saddle on a spiral main",
+    builds: "Seats a conical tap and a straight collar on a round duct. Inspect the curved rim in 3D.",
+    topics: ["round duct saddle", "spiral duct", "curved collar", "conical tap", "straight tap", "round takeoff", "saddle connection", "tap gap", "duct saddle"] },
   { name: "duct-top-bottom-taps-and-tees", title: "Duct top/bottom face taps and SMACNA tees",
     builds: "Routes a rectangular supply trunk with a bottom-face drop branch turning horizontally, SMACNA vaned tee, bullhead tee, curved pants wye, and a branch off a rectangular vertical riser.",
     topics: ["duct", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "rectangular tee", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "branch"] },
+  { name: "vertical-round-damper", title: "Volume damper in a round supply drop",
+    builds: "Inserts an inline damper on a vertical round duct, with ports and body along the drop.",
+    topics: ["vertical damper", "round damper", "volume damper", "duct drop", "riser damper", "mechanical.placeDamper"] },
+  { name: "duct-tap-fit", title: "Check a duct tap for overhang",
+    builds: "Find a conical tap rim wider than its host, change the fitting and check again.",
+    topics: ["duct-tap-overhang", "duct tap fit", "tap rim", "branch too wide", "conical tap", "takeoff overhang", "tap overhang", "fitting clearance"] },
   { name: "duct-riser-opposed-branches", title: "Duct riser with opposed branches",
     builds: "Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6\" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.",
     topics: ["duct", "riser", "shaft", "exhaust", "bath exhaust", "opposed takeoff", "opposite faces", "same height", "tap spacing", "tap_spacing", "branch spacing", "takeoff spacing", "closer than", "face", "bullhead", "duct-opposed-takeoffs", "SMACNA", "branch"] },
@@ -76,6 +94,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "precast-parking-bay", title: "Precast parking bay",
     builds: "Draws one bay of a precast parking structure from the precast catalogue: PC24X24 columns on pad footings, an L42/24 exterior beam and an IT42/24 interior girder, three 12DT30 double tees spanning 60 ft on their ledges, and SP72/8 spandrels. Reports concrete cubic yards and tons by member class from the true sections and prices them with a synthetic private estimator's book.",
     topics: ["precast", "prestressed", "double tee", "12DT30", "inverted tee", "L-beam", "spandrel", "parking garage", "parking structure", "precast column", "concrete volume", "cubic yards", "takeoff", "pricing", "cost"] },
+  { name: "beam-steel-deflection", title: "Structural steel section deflection",
+    builds: "Runs struct.simple_beam with an explicit struct.steel_sections lookup-table payload and property-specific verification evidence, then reports the elastic deflection with its section-property source. The evidence and fabricated W shape are only a success-path fixture, not AISC data or for engineering use.",
+    topics: ["steel-section-deflection", "structural", "steel catalogue", "steel property verification", "property-level verification", "verification evidence", "provenance", "wide flange", "lookup table", "struct.steel_sections", "struct.simple_beam", "elastic deflection", "explicit catalogue", "section property Ix"] },
   { name: "beam-concrete-volume", title: "Beam concrete volume",
     builds: "Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.",
     topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "struct.beam", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "takeoff", "measured from", "documents.schedule", "scheduleRows", "width x depth"] },
@@ -91,6 +112,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "part-on-its-side", title: "A part on its side keeps its shape",
     builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
     topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
+  { name: "mediterranean-facade", title: "Mediterranean facade: cornice, sill course, barrel tile roof",
+    builds: "Draws a 24 x 16 ft stucco pavilion with a clay barrel tile gable roof, a cornice round its eaves as one closed sweep (building.sweep, side: \"outside\"), a sill course along the south wall (building.sweepAlongWall) and a half-round ridge cap, with sections from building.trimProfile. Reports 82.67 ft of cornice, 24.67 ft of sill course and 27 ft of ridge cap.",
+    topics: ["sweep", "profile sweep", "wall sweep", "cornice", "band course", "string course", "sill course", "moulding", "molding", "trim", "facade trim", "ridge cap", "barrel tile", "clay tile", "mission tile", "spanish tile", "terracotta roof", "mediterranean", "building.sweep", "building.sweepAlongWall", "building.trimProfile"] },
+  { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
+    builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
+    topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
@@ -400,6 +427,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pro forma", "development pro forma", "yield on cost", "residual land value", "noi", "cap rate", "rent", "units", "parking stalls", "gsf", "mixed-use", "phasing", "developer", "feasibility"],
   },
   {
+    name: "utility-demand-letter",
+    title: "Water and sewer demand for a utility service-availability letter",
+    builds: "Draws eight dwelling units as spaces (Unit 1BR, Unit 2BR, Unit 3BR) with a pool and a clubhouse, saves each unit type's load template, then plumbing.serviceDemand reads the unit mix from the spaces and works total WSFU, peak gpm (ASHRAE Curve C), average-day gpd, the meter and service size, and the sewer flow by bedroom and use with its Harmon peak factor, every rate cited, and prints a preliminary utility demand summary on a sheet.",
+    topics: ["service availability", "will serve", "utility letter", "water demand", "sewer flow", "gpd", "wsfu", "peak gpm", "meter size", "service size", "unit mix", "bedrooms", "peak factor", "multifamily"],
+  },
+  {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
     builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
@@ -464,6 +497,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
+  },
+  {
+    name: "branch-approval-rule",
+    title: "Branch approval rule",
+    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
     name: "branch-proposals",
@@ -651,16 +690,34 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "column-head-contact",
+    title: "Column head contact",
+    builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",
+    topics: ["column head", "post edges", "rafter", "timber joint", "sloped beam", "junctions"],
+  },
+  {
     name: "sheet-cover-logo",
     title: "Cover sheet with a logo, a title block picture and solid fills",
     builds: "Makes an ANSI B cover sheet with a custom title block whose top panel carries a made-up studio mark as a picture (PNG kept in the model), places the mark on the sheet by its top-left corner 40 mm wide (height from its shape), draws a solid black band (grey 0) and a mid-grey swatch, and lists the title block fonts the host serves.",
     topics: ["image", "picture", "logo", "png", "jpeg", "cover sheet", "title block logo", "title block image", "documents.placeImage", "solid fill", "black fill", "grey", "drafting.region", "fonts", "documents.titleBlockFonts"],
   },
   {
+    name: "site-dem-grid",
+    title: "Catch a ridge missed by a coarser elevation grid",
+    builds: "Replays the synthetic 21 by 21 DEM on C-001, builds a proposed Civil TIN and compares centreline peaks at two spacings. Runs offline.",
+    topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
+  },
+  {
     name: "site-aerial-drape",
     title: "Drape a georeferenced aerial on the site and print it",
     builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
     topics: ["site", "aerial", "imagery", "ortho", "naip", "drape", "terrain", "underlay", "site plan", "sheets", "context massing", "georeference", "wgs84"],
+  },
+  {
+    name: "landscape-amenity-deck",
+    title: "Landscape amenity deck at dusk",
+    builds: "A pool deck with royal, sabal, foxtail and Medjool date palms in a groundcover bed, a clipped hedge, ornamental grass and a tropical shrub, chaise lounges, a market umbrella open and one furled, a cabana, a fire pit in a curved bench, standing and seated scale figures, 2700K and 3000K uplights, string lights and a pool light glowing with emissive materials, a plan and a dusk view.",
+    topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
     name: "water-features",
@@ -730,6 +787,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "domestic water", "dhwr", "recirculation", "rpz", "backflow", "pressure loss", "flow test", "water heater", "insulation", "riser"],
   },
   {
+    name: "grease-bowl-sizing",
+    title: "Size a grease interceptor from sink bowls",
+    builds: "Uses plumbing.grease_interceptor and the live sheet’s numeric bowl parameters on a synthetic three-compartment sink. One drain load names its interceptor before routing. Check the two-minute drain flow in gpm.",
+    topics: ["grease trap sizing", "grease interceptor sizing", "three compartment sink", "bowl dimensions", "sink drain flow", "drain down time", "bowl count", "interceptor_id", "bowl_length_in", "PDI G101"],
+  },
+  {
+    name: "indirect-waste-review",
+    title: "Indirect waste and condensate above floor sinks",
+    builds: "Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.",
+    topics: ["plumbing", "indirect waste", "condensate", "air gap", "receptor", "floor sink", "discharge"],
+  },
+  {
     name: "commercial-kitchen-dwv-grease",
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
@@ -740,6 +809,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
     topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units"],
+  },
+  {
+    name: "hvac-zone-map",
+    title: "HVAC zones in epJSON",
+    builds: "One apartment, two HVAC options side by side: a ducted split air handler ducted to its living-room diffusers from a closet on the bedroom side, and a VPAK in the bedroom, under a roof drawn with its own roof type. Compiles epJSON with hvacMode auto and checks each unit is in the zone it serves and none is unmapped.",
+    topics: ["EnergyPlus", "epJSON", "hvacMode", "zone mapping", "thermal zone", "ducted split", "air handler", "VPAK", "packaged terminal unit", "unmapped equipment", "roof type", "create_element_type"],
   },
 
   {
@@ -768,7 +843,6 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "export-3d-object",
-    // Spelled as its name, so the reference index lists the name alone and keeps its size budget.
     title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
     topics: ["export", "export 3d", "3d export", "exportmodel", "3d", "glb", "gltf", "obj", "stl", "sketchup", "blender", "rhino", "cad", "mesh", "part"],
@@ -784,6 +858,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Angled air and power connectors",
     builds: "Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
     topics: ["radial connector", "angled connector", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
+  },
+  {
+    name: "duct-registers",
+    title: "Duct-mounted registers",
+    builds: "Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.",
+    topics: ["direct duct attached register", "duct-mounted diffuser", "exposed ductwork", "mountRegister", "air terminal", "sidewall register"],
   },
   {
     name: "native-equipment-interface",
@@ -824,8 +904,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "opening-effective-sill",
     title: "Opening effective sill",
-    builds: "Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.",
-    topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit"],
+    builds: "In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.",
+    topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole"],
   },
   {
     name: "sleeve-openings",
@@ -877,6 +957,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
   },
   {
+    name: "ifc-kept",
+    title: "Read what an imported element kept from its IFC file",
+    builds: "Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "property set", "pset", "quantity set", "qto", "IfcElementQuantity", "type properties", "kept data", "source data", "round trip"],
+  },
+  {
     name: "floor-finish-coverage",
     title: "Check floor finish coverage",
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",
@@ -900,6 +987,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Roof exhaust fans over shaft openings",
     builds: "Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).",
     topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
+  },
+  {
+    name: "open-face-check",
+    title: "Check an opening against folded sheet faces",
+    builds: "Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.",
+    topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
   },
   {
     name: "clashes-near-ids",
@@ -960,6 +1053,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.",
     topics: ["structural", "precast", "prestressed", "pretensioned", "double tee", "12DT34", "inverted tee", "parking garage", "strand", "camber", "transfer stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "calc block", "struct.prestressed_member"],
+  },
+  {
+    name: "path-of-travel",
+    title: "Path of travel from every seat of a full dining room",
+    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.",
+    topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {
     name: "sightline-study",

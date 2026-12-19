@@ -24,6 +24,7 @@ import {
   assemblyMissingLayerWords,
   assemblyThermalSummary,
   boxOf,
+  cameraPoseHeightMm,
   canonicalJson,
   containsPoint,
   dayOfYearFromMonthDay,
@@ -49,6 +50,7 @@ import {
   SITE_IMAGERY_MAX_URI_CHARS,
   buildSiteImageryDrapeFromGeoBounds,
   buildSiteImageryDrapeFromProjectedBounds,
+  demSurfaceProperties,
   ingestDemGridToLocalPoints,
   prepareSiteMassingImport,
   mergeSiteMassing,
@@ -97,6 +99,7 @@ import {
   type StillRenderSpec,
   type StillResolutionPreset,
   type View3dCamera,
+  type WalkProfile,
   type ViewAtmosphere,
   type ViewLightingPreset,
   type VisualAssetBoundsMm,
@@ -105,14 +108,13 @@ import {
   type VisualAssetFilter,
 } from "@permitzip/bim-kernel";
 import {
-  extractExportScene,
-  writeGlb,
+  exportGlb,
   type ExportDetail,
-  type ExportMeshScene,
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
 import { convert, measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { editElementValues } from "./output";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { mayBeScriptContext, onWorking, onWorkingIfAny, sliceOf } from "./working";
@@ -287,6 +289,8 @@ export interface MaterialFilter {
   readonly pattern?: MaterialPattern;
   /** Case-insensitive substring filter over material id, name, category, or pattern. */
   readonly query?: string;
+  /** `true`: only self-lit materials (an `emissive` colour; `emissiveIntensity` is how bright they draw). */
+  readonly emissive?: boolean;
 }
 
 /** Per-face material assignments written by `rendering(ctx).setFaceMaterials(...)`. */
@@ -355,6 +359,8 @@ export interface RealisticViewSpec {
 
 /** Eye-level walkthrough camera preset centered inside a room or space. */
 export interface WalkthroughPresetSpec {
+  /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
+  readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   /** Optional explicit view id; generated deterministically via `ctx.id("view3d")` when omitted. */
   readonly id?: string;
   /** Target room or space element id. */
@@ -687,7 +693,7 @@ export interface ImportSiteDemGridOptions {
   readonly name?: string;
   /** Surface role (`"existing"` | `"proposed"`, default `"existing"`). */
   readonly role?: "existing" | "proposed";
-  /** Maximum grid samples along each axis (default 24). */
+  /** Maximum samples per axis for untagged grids (default 24). Tagged grids keep every sample. */
   readonly maxGridDim?: number;
 }
 
@@ -857,6 +863,7 @@ export interface SavedFlythroughInfo {
 const MATERIAL_FILTER_OPTIONS = knownOptionKeys<MaterialFilter>({
   pattern: true,
   query: true,
+  emissive: true,
 });
 
 const LAYER_SET_FILTER_OPTIONS = knownOptionKeys<LayerSetFilter>({
@@ -949,7 +956,13 @@ const REALISTIC_VIEW_OPTIONS = knownOptionKeys<RealisticViewSpec>({
   discipline: true,
 });
 
+const WALK_PROFILE_OPTIONS = knownOptionKeys<NonNullable<WalkthroughPresetSpec["walkProfile"]>>({
+  bands: true,
+  maxStep: true,
+});
+
 const WALKTHROUGH_PRESET_OPTIONS = knownOptionKeys<WalkthroughPresetSpec>({
+  walkProfile: true,
   id: true,
   roomId: true,
   roomName: true,
@@ -1476,6 +1489,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return all
       .filter((m) => {
         if (filter?.pattern !== undefined && m.pattern !== filter.pattern) return false;
+        if (filter?.emissive !== undefined && (m.emissive !== undefined) !== filter.emissive) return false;
         if (query) {
           const hay = `${m.id} ${m.name} ${m.category ?? ""} ${m.pattern ?? ""}`.toLowerCase();
           if (!hay.includes(query)) return false;
@@ -1611,21 +1625,13 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   function setMaterial(elementIds: string | readonly string[], materialId: string): void {
     const ids = normalizeElementIds(elementIds, "rendering.setMaterial");
     const resolved = requireMaterial(ctx, materialId, "rendering.setMaterial");
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: ids,
-      values: { [MATERIAL_ID_KEY]: resolved.id },
-    });
+    editElementValues(ctx, ids, { [MATERIAL_ID_KEY]: resolved.id });
   }
 
   function setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void {
     const ids = normalizeElementIds(elementIds, "rendering.setLayerSet");
     if (layerSetId === null) {
-      ctx.edit({
-        type: "set_element_values",
-        elementIds: ids,
-        values: { [MATERIAL_LAYER_SET_KEY]: null },
-      });
+      editElementValues(ctx, ids, { [MATERIAL_LAYER_SET_KEY]: null });
       return;
     }
     const trimmed = layerSetId.trim();
@@ -1642,11 +1648,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         `rendering.setLayerSet: unknown layer set "${layerSetId}". Registered layer sets include: ${available || "(none)"}.`,
       );
     }
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: ids,
-      values: { [MATERIAL_LAYER_SET_KEY]: found.id },
-    });
+    editElementValues(ctx, ids, { [MATERIAL_LAYER_SET_KEY]: found.id });
   }
 
   function setFaceMaterials(elementIds: string | readonly string[], faces: FaceMaterialsSpec): void {
@@ -1684,11 +1686,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       );
     }
 
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: ids,
-      values,
-    });
+    editElementValues(ctx, ids, values);
   }
 
   function attachVisualAsset(partTypeId: string, asset: VisualAssetSpec): void {
@@ -1773,6 +1771,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   }
 
   function realisticView(spec: RealisticViewSpec): string {
+    return savePerspective(spec);
+  }
+
+  function savePerspective(spec: RealisticViewSpec, walkProfile?: WalkProfile): string {
     assertKnownOptions(spec, REALISTIC_VIEW_OPTIONS, "rendering.realisticView");
     const cleanName = typeof spec.name === "string" ? spec.name.trim() : "";
     if (!cleanName) {
@@ -1819,6 +1821,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       type: "set_3d_view_camera",
       viewId,
       camera,
+      ...(walkProfile ? { walkProfile } : {}),
       projection: "perspective",
     });
 
@@ -1868,7 +1871,17 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const targetYMm = plan.center.y + Math.sin(rad) * plan.lookDistMm;
     const viewName = spec.name?.trim() || `Walkthrough - ${plan.label}`;
 
-    return realisticView({
+    const body = spec.walkProfile;
+    if (body !== undefined && (!body || !Array.isArray(body.bands) || body.bands.length > 16)) {
+      throw new ScriptRunError("rendering.walkthroughPreset: provide 1 to 16 walkProfile bands.");
+    }
+    if (body) assertKnownOptions(body, WALK_PROFILE_OPTIONS, "rendering.walkthroughPreset walkProfile");
+    const profile = body && {
+      eyeHeightMm,
+      bandsMm: body.bands.map(h => mm(h, "rendering.walkthroughPreset probe")),
+      maxStepMm: mm(body.maxStep, "rendering.walkthroughPreset maxStep"),
+    };
+    return savePerspective({
       ...(spec.id !== undefined ? { id: spec.id } : {}),
       name: viewName,
       eye: [measure("length", plan.center.x, "mm"), measure("length", plan.center.y, "mm"), measure("length", eyeZMm, "mm")],
@@ -1881,7 +1894,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(spec.atmosphere !== undefined ? { atmosphere: spec.atmosphere } : {}),
       ...(plan.levelName !== undefined ? { level: plan.levelName } : {}),
       ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
-    });
+    }, profile);
   }
 
   function exportGlbSummary(opts: ExportGlbSummaryOptions & { readonly includeBase64: false }): GlbExportSummaryWithoutBase64;
@@ -1917,11 +1930,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     }
 
     return onWorking(ctx, "rendering.exportGlbSummary", (model) => {
-      const scene: ExportMeshScene = extractExportScene(model, scope, {
+      const { bytes: glbBytes, scene } = exportGlb(model, scope, {
         detail,
         ...(opts?.centerAtOrigin !== undefined ? { centerAtOrigin: opts.centerAtOrigin } : {}),
       });
-      const glbBytes = writeGlb(scene);
       const baseSummary = {
         bytes: glbBytes.byteLength,
         nodeCount: scene.nodes.length,
@@ -2287,7 +2299,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       target: first.targetMm,
       up: Math.abs((first.targetMm.z - first.eyeMm.z) / dist) > 0.999 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
       fovDeg: first.fovDeg,
-      orthoHeightMm: Math.min(MAX_CAMERA_MM, Math.max(1000, Math.round(2 * dist * Math.tan(((first.fovDeg * Math.PI) / 180) / 2)))),
+      orthoHeightMm: Math.min(MAX_CAMERA_MM, Math.max(1000, Math.round(cameraPoseHeightMm(first)))),
     };
     const lookAtmosphere = viewAtmosphere ?? first.atmosphere;
 
@@ -2347,17 +2359,13 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   function setMaterialUv(elementIds: string | readonly string[], uv: MaterialUvInput | null): void {
     const ids = normalizeElementIds(elementIds, "rendering.setMaterialUv");
     if (uv === null) {
-      ctx.edit({
-        type: "set_element_values",
-        elementIds: ids,
-        values: {
+      editElementValues(ctx, ids, {
           [MATERIAL_UV_SCALE_U_KEY]: null,
           [MATERIAL_UV_SCALE_V_KEY]: null,
           [MATERIAL_UV_OFFSET_U_KEY]: null,
           [MATERIAL_UV_OFFSET_V_KEY]: null,
           [MATERIAL_UV_ROTATION_DEG_KEY]: null,
-        },
-      });
+        });
       return;
     }
     const patch: Record<string, number> = {};
@@ -2388,11 +2396,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       patch[MATERIAL_UV_ROTATION_DEG_KEY] = uv.rotationDeg;
     }
     if (Object.keys(patch).length === 0) return;
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: ids,
-      values: patch,
-    });
+    editElementValues(ctx, ids, patch);
   }
 
   function resolveGeoOrigin(override?: SiteGeoOrigin, caller = "rendering"): SiteGeoOrigin {
@@ -2448,7 +2452,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     ctx.edit({
       type: "civil.build_grading_surface",
       id: surfaceId,
-      name: opts?.name ?? "Existing Ground (DEM)",
+      ...demSurfaceProperties(demGrid, opts?.name),
       role: opts?.role ?? "existing",
       featureLineIds: [],
       spotPoints: sampled.points.map((p) => ({
@@ -2564,14 +2568,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   ): void {
     const ids = normalizeElementIds(elementIds, "rendering.setMaterialPlanarReflection");
     if (spec === null) {
-      ctx.edit({
-        type: "set_element_values",
-        elementIds: ids,
-        values: {
+      editElementValues(ctx, ids, {
           [MATERIAL_PLANAR_REFLECTION_KEY]: null,
           [MATERIAL_PLANAR_REFLECTION_OPACITY_KEY]: null,
-        },
-      });
+        });
       return;
     }
     const values: Record<string, boolean | number> = {
@@ -2583,11 +2583,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       }
       values[MATERIAL_PLANAR_REFLECTION_OPACITY_KEY] = spec.opacity;
     }
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: ids,
-      values,
-    });
+    editElementValues(ctx, ids, values);
   }
 
   return {
