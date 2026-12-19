@@ -67,6 +67,10 @@ interface Review {
   readonly checks?: PullChecks;
   readonly id: string;
   readonly proposedBy: string;
+  /** The assistant that submitted the proposal for `proposedBy`, who approved it. Absent: proposed in the editor. */
+  readonly agent?: PullPerson;
+  /** The assistant's note on the proposal. The editor's propose has none. */
+  readonly summary?: string;
   readonly created: string;
   readonly preview: Preview;
   readonly decisions: readonly MergeApprovalRowForView[];
@@ -77,15 +81,37 @@ export interface MergeRecords {
   readonly sequence: number;
   readonly reviews: readonly Review[];
 }
+type Pin = z.infer<typeof pin>;
+/** What an assistant's `branches.proposeMerge` would save, read before the person approves it. Nothing is saved. */
+export interface AgentProposalPlan {
+  readonly pin: Pin;
+  readonly targetName: string;
+  readonly parts: Preview["parts"];
+  readonly conflicts: Preview["conflicts"];
+  readonly checks: PullChecks;
+  /** This person's open proposal for the branch, which saving refreshes. */
+  readonly refreshes?: string;
+}
+/** An open proposal on a branch the assistant's person can review or propose, as `branches.list` reports it. */
+export interface AgentWaitingProposal {
+  readonly branchId: string;
+  readonly id: string;
+  readonly state: string;
+  readonly proposedAt: string;
+  readonly branchHead: number;
+  readonly mainHead: number;
+  readonly summary?: string;
+  readonly checks?: PullChecks;
+}
 const statusOf = (r: Review) => r.receipts.at(-1)?.allLanded ? "merged" : r.receipts.length ? "partly_merged" : "open";
 const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 
 function legacyPull(r: Review, author: PullPerson, number: number): PullData {
   const heads = { branchHead: r.preview.branchHead, mainHead: r.preview.mainHead };
   return {
-    id: r.id, author, number, version: 1, title: r.preview.branchName, body: "", state: "open",
+    id: r.id, author, number, version: 1, title: r.preview.branchName, body: r.summary ?? "", state: "open",
     reviewerIds: [], checks: r.checks ?? null, threads: [],
-    events: [{ id: r.id, author, ...heads, kind: "opened", body: r.preview.branchName, createdAt: r.created }],
+    events: [{ id: r.id, author, ...(r.agent ? { agent: r.agent } : {}), ...heads, kind: "opened", body: r.summary ?? r.preview.branchName, createdAt: r.created }],
   };
 }
 
@@ -197,6 +223,82 @@ export class HostedMerges {
       throw new MergeRefusal(403, "This action needs a person in the editor.");
     }
     return this.serialize(() => this.pulls(login, action));
+  }
+
+  /** The proposal `propose` would save for this branch now, for an assistant
+   * acting for a signed-in editor. Same access, preview and checks; saves nothing. */
+  async planForAgent(login: AgentMergeLogin, branchId: string): Promise<AgentProposalPlan> {
+    return this.serialize(async () => {
+      const { person, owner } = await this.access(login);
+      const scope = await this.scope(branchId, person.id);
+      if (!scope?.editable) throw unavailable();
+      const previous = await this.replaceable(branchId, person.id);
+      const { preview, checks } = await this.checkedPreview(branchId, owner);
+      if (!preview.parts.length) throw new MergeRefusal(409, `“${preview.branchName}” has no changes to merge into ${scope.targetName}. Make a change on the branch first.`);
+      return {
+        pin: previewPin(preview), targetName: scope.targetName, parts: preview.parts, conflicts: preview.conflicts, checks,
+        ...(previous ? { refreshes: previous.id } : {}),
+      };
+    });
+  }
+
+  /** Saves the proposal a person approved through their assistant, pinned to the
+   * planned heads and parts. The person is the proposer; the assistant is recorded. */
+  async proposeForAgent(login: AgentMergeLogin, planned: unknown, summary?: string): Promise<{ id: string; refreshed: boolean }> {
+    const body = pin.safeParse(planned);
+    if (!body.success) throw new MergeRefusal(400, "Invalid merge proposal.");
+    return this.serialize(async () => {
+      const { person, owner } = await this.access(login);
+      return this.propose(person.id, owner, body.data, { agent: { id: login.actorId, name: login.actorName.slice(0, 120) }, ...(summary ? { summary: summary.slice(0, 400) } : {}) });
+    });
+  }
+
+  /** Open proposals on the branches this person may propose or review, newest first. */
+  async waitingForAgent(login: AgentMergeLogin): Promise<readonly AgentWaitingProposal[]> {
+    return this.serialize(async () => {
+      const { person } = await this.access(login);
+      const scopes = await this.models.mergeScopes(this.modelId);
+      const waiting: AgentWaitingProposal[] = [];
+      for (const r of this.read().reviews) {
+        const status = statusOf(r);
+        const state = r.pull && status !== "merged" ? r.pull.state : status;
+        if (state === "merged" || state === "closed") continue;
+        const p = r.preview;
+        const scope = await this.scope(p.branchId, person.id, false, scopes);
+        if (!scope || !(r.proposedBy === person.id ? scope.editable : await this.stillEditable(p.branchId, r.proposedBy, scopes))) continue;
+        const checks = r.pull?.checks ?? r.checks;
+        waiting.push({
+          branchId: p.branchId, id: r.pull?.id ?? r.id, state, proposedAt: r.created, branchHead: p.branchHead, mainHead: p.mainHead,
+          ...(r.summary ? { summary: r.summary } : {}), ...(checks ? { checks } : {}),
+        });
+      }
+      return waiting.sort((a, b) => b.proposedAt.localeCompare(a.proposedAt));
+    });
+  }
+
+  /** The earlier proposal on a branch that a new one from this person replaces, or a refusal. */
+  private async replaceable(branchId: string, viewerId: string): Promise<Review | undefined> {
+    const previous = this.read().reviews.find(r => r.preview.branchId === branchId);
+    if (previous?.pull) throw new MergeRefusal(409, "Refresh this branch in Pull requests.");
+    if (previous && previous.proposedBy !== viewerId) {
+      if (await this.stillEditable(branchId, previous.proposedBy)) throw new MergeRefusal(409, "Another editor proposed this branch.");
+      return undefined;
+    }
+    return previous;
+  }
+
+  /** The editor's propose and an approved assistant proposal both save here. */
+  private async propose(viewerId: string, owner: string, b: Pin | Preview, via?: Pick<Review, "agent" | "summary">) {
+    if (!(await this.scope(b.branchId, viewerId))?.editable) throw unavailable();
+    const previous = await this.replaceable(b.branchId, viewerId);
+    const receipts = this.read().reviews.find(r => r.preview.branchId === b.branchId)?.receipts ?? [];
+    const { preview, checks } = await this.checkedPreview(b.branchId, owner);
+    if (!preview.parts.length || !same("digests" in b ? previewPin(preview) : preview, b)) throw stale();
+    const id = previous && same(previous.preview, preview) ? previous.id : randomUUID();
+    const decisions = (previous?.decisions ?? []).filter(d => d.approver_id === owner &&
+      preview.parts.some(p => p.deltaDigest === d.delta_digest)).map(d => ({ ...d, proposal_id: id }));
+    await this.save(this.updated({ id, proposedBy: viewerId, created: previous?.created ?? new Date().toISOString(), preview, decisions, receipts, checks, ...via }));
+    return { id, refreshed: !!previous };
   }
 
   private async checkedPreview(branchId: string, owner: string) {
@@ -547,24 +649,7 @@ export class HostedMerges {
         }
         return { ...common, proposals };
       }
-      if (request.action === "propose") {
-        const b = request.body;
-        if (!(await this.scope(b.branchId, viewerId))?.editable) throw unavailable();
-        let previous = reviews.find(r => r.preview.branchId === b.branchId);
-        if (previous?.pull) throw new MergeRefusal(409, "Refresh this branch in Pull requests.");
-        const receipts = previous?.receipts ?? [];
-        if (previous && previous.proposedBy !== viewerId) {
-          if (await this.stillEditable(b.branchId, previous.proposedBy)) throw new MergeRefusal(409, "Another editor proposed this branch.");
-          previous = undefined;
-        }
-        const { preview, checks } = await this.checkedPreview(b.branchId, owner);
-        if (!preview.parts.length || !same("digests" in b ? previewPin(preview) : preview, b)) throw stale();
-        const id = previous && same(previous.preview, preview) ? previous.id : randomUUID();
-        const decisions = (previous?.decisions ?? []).filter(d => d.approver_id === owner &&
-          preview.parts.some(p => p.deltaDigest === d.delta_digest)).map(d => ({ ...d, proposal_id: id }));
-        await this.save(this.updated({ id, proposedBy: viewerId, created: previous?.created ?? new Date().toISOString(), preview, decisions, receipts, checks }));
-        return { id, refreshed: !!previous };
-      }
+      if (request.action === "propose") return this.propose(viewerId, owner, request.body);
       const r = reviews.find(item => item.id === request.proposalId);
       if (!r || !await this.scope(r.preview.branchId, viewerId, request.action === "record")) throw unavailable();
       if (request.action === "record") {

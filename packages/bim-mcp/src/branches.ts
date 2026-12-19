@@ -62,6 +62,8 @@ export type AgentBranchResult =
   | {
       readonly status: "proposed";
       readonly proposalId: string;
+      /** True when it replaced this person's earlier proposal for the branch (the same id when nothing changed). */
+      readonly refreshed?: boolean;
       readonly message: string;
       /** The automated checks run over what the branch changed, attached to the proposal (absent: the host couldn't tell what changed). Never blocking. */
       readonly checks?: MergeProposalChecks;
@@ -124,7 +126,15 @@ export interface CallerBranchActions {
     readonly parentName?: string | undefined;
     readonly userId: string;
     readonly summary?: string;
+    /** The plan the person approved (from `planProposal`). A host saves exactly it or refuses as stale. */
+    readonly plan?: BranchProposalPlan;
   }): Promise<AgentBranchResult>;
+  /**
+   * What `proposeMerge` would save for the session's branch, read without saving: the preview of
+   * `bim_run_script` and the words of its approval. Optional: a host whose review store computes the
+   * proposal itself supplies it, and the approved plan is passed back to `proposeMerge`.
+   */
+  planProposal?(input: { readonly session: AgentSession }): Promise<BranchProposalPlanResult>;
   /**
    * Open merge proposals on the session's model, newest first, each with the automated checks run when it was
    * proposed (a script reads them on the branch's `proposal` in `branches.list`). Optional: a host that keeps
@@ -132,6 +142,27 @@ export interface CallerBranchActions {
    */
   proposals?(input: { readonly session: AgentSession; readonly branches?: readonly BranchRef[] }): Promise<readonly MergeProposalRecord[] | BranchProposalsRead>;
 }
+
+/** A proposal as the host's review store would save it: the branch and target heads and the parts it pins. */
+export interface BranchProposalPlan {
+  readonly branchId: string;
+  readonly branchName: string;
+  /** "Main", or the parent branch's name for a nested branch. */
+  readonly targetName: string;
+  readonly baseRevision: number;
+  readonly branchHead: number;
+  /** The target's revision the proposal compares against. */
+  readonly targetHead: number;
+  /** One per part a reviewer decides, with the digest that pins its changes. */
+  readonly parts: readonly { readonly discipline: string; readonly elementIds: readonly string[]; readonly deltaDigest: string }[];
+  readonly conflicts: readonly { readonly elementId: string; readonly words: string }[];
+  /** This person's open proposal for the branch, which saving refreshes. */
+  readonly refreshes?: string;
+  readonly checksWords?: string;
+}
+export type BranchProposalPlanResult =
+  | { readonly status: "planned"; readonly plan: BranchProposalPlan }
+  | { readonly status: "refused"; readonly message: string };
 
 /** A merge proposal a host keeps: the branch's proposal as scripts read it, and which branch it is. */
 export type MergeProposalRecord = Omit<SliceBranchProposal, "state"> & {
