@@ -5,7 +5,7 @@ import { nextGridLabel } from "../datums/grid-labels";
 import type { ReferencePlane } from "../datums/reference-plane";
 import { lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
-import { REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
+import { ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
 import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingWallFit } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
@@ -37,7 +37,7 @@ import { upgradeToElementCore } from "./upgrade";
  * `elements:create`; undo removes exactly what was made.
  */
 
-const idSchema = z.string().min(1).max(200);
+const idSchema = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
 const kindSchema = z.string().min(1).max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "an element kind (wall, grid, reference_plane, a pack's zz.partition)");
 const paramKey = z.string().max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "a parameter key (zz.section, material.layer_set)");
@@ -625,6 +625,22 @@ function createOne(d: Draft, c: CreateElement): string {
   return `Drew ${el.kind === "grid" ? `grid line ${el.label}` : `${words(c.kind).toLowerCase()} ${el.id}`} on ${level.name}`;
 }
 
+/**
+ * A chain's ids are `<idPrefix>-1` … `<idPrefix>-<n>`. Refuse, before anything
+ * is drawn, a prefix whose longest id in this batch would pass the element-id
+ * limit, naming the longest prefix this batch allows. Ids are never cut short.
+ */
+function chainIdsFit(idPrefix: string, n: number, word: string): void {
+  const suffix = `-${n}`;
+  const longest = idPrefix.length + suffix.length;
+  if (longest <= ELEMENT_ID_MAX_LENGTH) return;
+  const whose = n === 1 ? `the ${word.toLowerCase()}` : `the last of the ${plural(n, word)}`;
+  refuse(
+    "invalid_value",
+    `The id prefix is ${idPrefix.length} characters, so ${whose} would get an id of ${longest} characters (the prefix, then "${suffix}"); an element id holds at most ${ELEMENT_ID_MAX_LENGTH}. Use a prefix of ${ELEMENT_ID_MAX_LENGTH - suffix.length} characters or fewer`,
+  );
+}
+
 function createChain(d: Draft, c: CreateElements): string {
   drawnAs(c.kind, "chain");
   gate(c.kind);
@@ -633,6 +649,7 @@ function createChain(d: Draft, c: CreateElements): string {
   const corners = c.points.map(roundVec);
   const n = c.closed ? corners.length : corners.length - 1;
   if (c.closed && corners.length < 3) refuse("invalid_value", "A closed chain needs at least three corners");
+  chainIdsFit(c.idPrefix, n, words(c.kind));
   if (c.closed && corners.length > 0 && sameVec(corners[0] as Vec2, corners[corners.length - 1] as Vec2)) refuse("invalid_value", "The last corner is the first one again; leave it out and close the chain instead");
   if (c.endOffsetMm !== undefined) refuse("invalid_value", "Beams in a chain share their ends, so one end offset can't slope them all; draw each sloped beam on its own");
   if (c.kind === "grid" && c.label !== undefined) refuse("invalid_value", "Grid lines in a chain take the next labels by themselves; leave the label out, or draw the grid line on its own");

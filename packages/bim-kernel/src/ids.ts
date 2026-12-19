@@ -21,6 +21,13 @@ export const REGISTRY_ID_PATTERN = /^[a-z][a-z0-9_]*(?:[.:][a-z0-9][a-z0-9_]*)*$
 
 export const REGISTRY_ID_MAX_LENGTH = 96;
 
+/**
+ * The longest element id, in characters. Every id a command makes for an
+ * element, its own or one it derives (`<idPrefix>-<n>`), fits this whole:
+ * a command refuses in words rather than make a longer id or cut one short.
+ */
+export const ELEMENT_ID_MAX_LENGTH = 200;
+
 /** A stored registry id this release's readers accept, whether or not this release knows the row. */
 export function isRegistryIdShape(id: unknown): id is string {
   return typeof id === "string" && id.length <= REGISTRY_ID_MAX_LENGTH && REGISTRY_ID_PATTERN.test(id);
