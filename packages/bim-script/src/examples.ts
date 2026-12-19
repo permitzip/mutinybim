@@ -818,6 +818,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
   },
   {
+    name: "export-sheet-pdf",
+    title: "Print a sheet to PDF",
+    builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
+    topics: ["pdf", "print pdf", "sheet pdf", "print sheet", "review print", "export pdf", "vector pdf"],
+  },
+  {
     name: "export-3d-object",
     title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",

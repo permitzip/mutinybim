@@ -93,7 +93,10 @@ export async function scriptPlans(model: ModelState, views: readonly ViewElement
     const key = JSON.stringify(cut);
     if (!byCut.has(key)) {
       if (byCut.size >= 8) throw new Error("Render fewer linked plans together.");
-      const answer = await read(model.modelId, cut, allowed);
+      // Process failures can include the command line, local paths and user-supplied linked file labels.
+      const answer = await read(model.modelId, cut, allowed).catch(() => {
+        throw new Error("The linked plan is unavailable. Check access and retry with fewer sheets.");
+      });
       if (answer.skipped.length) throw new Error("Choose a linked storey in view properties before rendering.");
       byCut.set(key, answer.backgrounds.map(b => sheetReferenceOf(b.plan)));
     }

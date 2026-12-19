@@ -732,6 +732,29 @@ test("the base model file store refuses private-copy exports and drawing PDFs be
   await expect(stat(root)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+test("sheet exports have their own review grouping, authenticated PDF link and original bytes", async () => {
+  await start();
+  const owner = await signUp("print@example.com", "Alex");
+  const other = await signUp("elsewhere@example.com", "Dee");
+  const modelId = await makeModel(owner, "Plan print");
+  const db = openDb(path.join(dataDir, "accounts.sqlite"));
+  const store = createModelFileStore({ ...onDisk(path.join(dataDir, "assistant-files")), files: db.files, origin: base });
+  const bytes = Buffer.from("%PDF-1.7\nreview fixture\n");
+  const saved = await store.saveExport({
+    personId: userId("print@example.com"), modelId, target: "pdf",
+    label: "M-101", fileName: "M-101.pdf", mime: "application/pdf", bytes, sha256: sha(bytes), revision: 2,
+  });
+  await db.close();
+  const pathName = new URL(saved.downloadUrl).pathname;
+  expect((await get(pathName, other)).status).toBe(404);
+  const page = await (await get(`/models/${modelId}/files`, owner)).text();
+  expect(page).toContain("Sheet PDFs");
+  const file = await get(pathName, owner);
+  expect(file.headers.get("content-type")).toBe("application/pdf");
+  expect(file.headers.get("content-disposition")).toContain(".pdf");
+  expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+});
+
 test("3D exports saved via saveExport appear in model files and download exact bytes", async () => {
   await start();
   const cookie = await signUp("exporter@example.com", "Alex");
