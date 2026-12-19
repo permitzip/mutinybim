@@ -54,6 +54,8 @@ type CompareLoadState =
     }
 
 const MAIN_VALUE = '__main__'
+const LOADING: CompareLoadState = { status: 'loading' }
+
 const SIDES = [
   { side: 'both', label: 'Both' },
   { side: 'before', label: 'Base' },
@@ -179,7 +181,7 @@ function Comparison({
   const [nonce, setNonce] = useState(0)
   const [liveLoad, setLoad] = useState<CompareLoadState>({ status: 'idle' })
   const [saved, setSaved] = useState<{ channel: BranchChannel; nonce: number; result: CompareLoadState } | null>(null)
-  const load = pinned ? (saved?.channel === channel && saved.nonce === nonce ? saved.result : { status: 'loading' as const }) : liveLoad
+  const load = pinned ? (saved?.channel === channel && saved.nonce === nonce ? saved.result : LOADING) : liveLoad
   useEffect(() => {
     if (!open || !pinned || !channel) return
     let live = true
