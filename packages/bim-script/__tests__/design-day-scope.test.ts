@@ -19,7 +19,7 @@ async function calculate(scope: "empty" | "missing" | "room", apply: boolean) {
         const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
         building.space(ctx, {
           id: "room", level, number: "1", name: "Room",
-          outline: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]].map(([x, y]) => ({ x: units.mm(x), y: units.mm(y) })),
+          outline: ([[0, 0], [4000, 0], [4000, 3000], [0, 3000]] as const).map(([x, y]) => ({ x: units.mm(x), y: units.mm(y) })),
           ceilingHeight: units.mm(3000),
         });
       }
