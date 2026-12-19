@@ -138,7 +138,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
     itemId: `note-m306-${key}`,
     ownerId: sheetId,
     at: { x: 45, y },
-    width: 760,
+    width: 730,
     textSize: 3.2,
     paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.filter((line) => line !== "").map((line) => ({ runs: [{ text: line }] }))],
   });
