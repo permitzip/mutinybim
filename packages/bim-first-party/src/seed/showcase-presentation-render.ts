@@ -66,6 +66,7 @@ export function showcasePresentationRenderSheet(): readonly Command[] {
         p("HOW IT WORKS", true),
         p("• The script only asks. Once the run (or the approved edit) is saved, the server path traces that saved revision in a render job with its own memory and time limits, and returns the PNG as an export file row: a download link on a hosted server, a file path on your own computer."),
         p("• The render's threads run at the server's lowest processor priority, so other people's runs stay quick. When the server gives a render less than half the processor time its threads ask (a busy or throttled machine), its warnings say so, with trace_cpu_ms in its metadata."),
+        p("• A hosted server may send its renders to a render machine of its own: the same render job, the same file byte for byte, and the editor never waits on a render. When that machine is busy or out of reach, the render is refused in words."),
         p("• rendering.renderFlythrough renders a camera path the same way, as a ZIP of numbered PNG frames with flythrough.json and an ffmpeg line for video. The server has no video encoder, so it writes no MP4 or WebM."),
         p(""),
         p("QUALITY: CPU PATH TRACED", true),
