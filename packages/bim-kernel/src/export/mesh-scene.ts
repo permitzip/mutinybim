@@ -22,6 +22,7 @@ import { ceilingBody, slabBody } from "../drawing/layer-bodies";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
+import { tessellateSweptDisk } from "../math/swept-disk";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
 import { fittingBody, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
@@ -217,6 +218,10 @@ function elementDisplayName(model: ModelState, el: BimElement): string {
   return `${el.kind}_${el.id}`;
 }
 
+// A class look has no project material ID. Use a separate key that cannot collide with an authored finish.
+const TRANSLUCENT = Symbol("translucent");
+type Surface = string | typeof TRANSLUCENT;
+
 /** Mutable triangle soup accumulator in millimetres (Z-up) with explicit per-vertex normals. */
 class MeshBuilder {
   readonly pos: number[] = [];
@@ -224,14 +229,13 @@ class MeshBuilder {
   readonly idx: number[] = [];
 
   /** Keep triangles together by finish, even for non-adjacent features. */
-  private readonly surfaces?: Map<string, MeshBuilder>;
+  private surfaces?: Map<Surface, MeshBuilder>;
 
-  constructor(readonly splitMaterials = false) {
-    if (splitMaterials) this.surfaces = new Map();
-  }
+  constructor(readonly splitMaterials = false) {}
 
-  surface(material?: string): MeshBuilder {
-    if (!material || !this.surfaces) return this;
+  surface(material?: Surface): MeshBuilder {
+    if (!material || (material !== TRANSLUCENT && !this.splitMaterials)) return this;
+    this.surfaces ??= new Map();
     let surface = this.surfaces.get(material);
     if (!surface) {
       surface = new MeshBuilder();
@@ -299,7 +303,7 @@ class MeshBuilder {
     this.idx.push(i0, i1, i2, i0, i2, i3);
   }
 
-  build(material: (ref?: string) => number): Omit<ExportMeshNode, "id" | "name" | "kind"> | null {
+  build(material: (ref?: Surface) => number): Omit<ExportMeshNode, "id" | "name" | "kind"> | null {
     if (!this.surfaces?.size) {
       if (this.idx.length < 3 || this.pos.length < 9) return null;
       return {
@@ -650,6 +654,14 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
     appendTriMeshWithCreaseNormals(builder, pos, idx, creaseAngleDeg);
     return;
   }
+  if (shape.form === "swept_disk") {
+    const segs = shape.radialSegments ?? Math.max(8, Math.min(radialSegments, 16));
+    const built = tessellateSweptDisk(shape.paths, { radialSegments: segs });
+    if (built.positionsMm.length >= 9 && built.indices.length >= 3) {
+      appendTriMeshWithCreaseNormals(builder, built.positionsMm, built.indices, creaseAngleDeg);
+    }
+    return;
+  }
   const along = sub3(shape.b, shape.a);
   if (len3(along) < 1e-6) return;
   appendLoft(builder, sizeRing(shape.a, along, shape.size), sizeRing(shape.b, along, shape.size), radialSegments, true, true);
@@ -657,7 +669,7 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
 
 function appendClassSolidParts(builder: MeshBuilder, parts: readonly ClassSolidPart[], radialSegments: number, creaseAngleDeg: number): void {
   for (const part of parts) {
-    appendKindSolidShape(builder, part.shape, radialSegments, creaseAngleDeg);
+    appendKindSolidShape(part.look === "translucent" ? builder.surface(TRANSLUCENT) : builder, part.shape, radialSegments, creaseAngleDeg);
   }
 }
 
@@ -1113,25 +1125,30 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
   const materialMap = new Map<string, number>();
   const materials: ExportMaterial[] = [];
 
-  const getMaterialIndex = (el: BimElement, ref?: string): number => {
-    const mat = (ref ? materialIn(model.elements, ref) : null) ?? resolveElementSurfaceMaterial(model, el) ?? partTypeMaterial(model, el);
+  const getMaterialIndex = (el: BimElement, ref?: Surface): number => {
+    const translucent = ref === TRANSLUCENT;
+    const mat = (typeof ref === "string" ? materialIn(model.elements, ref) : null) ?? resolveElementSurfaceMaterial(model, el) ?? partTypeMaterial(model, el);
     const fallback = mat ? undefined : fallbackMaterial(model, el);
-    const id = mat ? `mat:${mat.id}` : fallback!.id;
+    const baseId = mat ? `mat:${mat.id}` : fallback!.id;
+    const id = translucent ? `translucent:${baseId}` : baseId;
     const existing = materialMap.get(id);
     if (existing !== undefined) return existing;
     const idx = materials.length;
     materialMap.set(id, idx);
     if (mat) {
-      const alpha = clamp01(mat.opacity ?? 1, 1);
+      const alpha = Math.min(translucent ? 0.32 : 1, clamp01(mat.opacity ?? 1, 1));
       materials.push({
         id, name: mat.name, hexColor: mat.color,
         baseColorFactor: [...hexToLinearRgb(mat.color), alpha],
         metallicFactor: clamp01(mat.metalness ?? 0, 0),
         roughnessFactor: clamp01(mat.roughness ?? 0.8, 0.8),
-        doubleSided: false,
+        doubleSided: translucent,
         alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
         ...emissionOf(mat),
       });
+    } else if (translucent) {
+      const [r, g, b] = fallback!.baseColorFactor;
+      materials.push({ ...fallback!, id, baseColorFactor: [r, g, b, 0.32], doubleSided: true, alphaMode: "BLEND" });
     } else {
       materials.push(fallback!);
     }

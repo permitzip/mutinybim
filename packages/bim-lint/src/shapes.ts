@@ -23,6 +23,7 @@ import {
   placedIntakePrimitives,
   resolveGeometry,
   runLabel,
+  sampleSweptDiskCenterline,
   sizeHeight,
   sizeWidth,
   sweepWitnessPrisms,
@@ -296,6 +297,18 @@ function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
           out.push(prismConvex(b.outline, b.z0, b.z1));
         }
       }
+    } else if (s.form === "swept_disk") {
+      for (const path of s.paths) {
+        if (!(path.radiusMm > 0)) continue;
+        const pts = sampleSweptDiskCenterline(path, 2);
+        const size: RunSize = { shape: "round", diameter: path.radiusMm * 2 };
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const a = pts[i]!;
+          const b = pts[i + 1]!;
+          const along = sub3(b, a);
+          if (len3(along) >= 1e-6) out.push(loftConvex(ring(a, along, size), ring(b, along, size)));
+        }
+      }
     } else if (s.form === "mesh" && s.convex) {
       // A mesh is tested by the convex pieces its add-on gives (a double tee's flange and each stem), never by its hull,
       // which would fill the troughs between the stems. A mesh with none gives no piece here: the record keeps its own box.
@@ -356,6 +369,9 @@ function partWithinWall(part: ClassSolidPart, w: WallBody): boolean {
     const along = sub3(s.b, s.a);
     if (len3(along) < 1e-6) return true;
     return [...ring(s.a, along, s.size), ...ring(s.b, along, s.size)].every((q) => pointWithinWall(q.x, q.y, q.z, w));
+  }
+  if (s.form === "swept_disk") {
+    return s.paths.every((path) => sampleSweptDiskCenterline(path, 2).every((q) => pointWithinWall(q.x, q.y, q.z, w)));
   }
   return false;
 }
