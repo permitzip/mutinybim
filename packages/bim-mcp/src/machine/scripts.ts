@@ -317,7 +317,7 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
       run.expire.unref();
       log(`run ${short(id)} accepted: ${body.length} bytes (${inflated.length} unpacked), ${running} running, ${waiting()} waiting`);
       pump();
-      return reply.json(run.status === "done" ? 200 : 202, answerOf(run));
+      return reply.json(202, answerOf(run));
     } catch (err) {
       drop();
       throw err;
