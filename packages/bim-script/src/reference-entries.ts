@@ -4591,7 +4591,7 @@ export default defineScript({
   },
   {
     name: "branches.rebaseFromMain",
-    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. Run in its own script without model edits.",
+    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. A stored record it carries unchanged is kept with a `warnings` entry, as `branches.rebase`. Run in its own script without model edits.",
     signature: "rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void",
     example: layout(`    branches.rebaseFromMain(ctx, {\n      summary: "Pull latest Main updates into this branch",\n      // Optional explicit conflict resolutions (ours = Main, theirs = branch):\n      // resolutions: [{ elementId: "part-1", choose: "ours" }],\n    });\n    ctx.label("Rebase current branch from Main");`, "{}"),
     topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch", "resolutions", "conflicts"],
@@ -4622,10 +4622,10 @@ export default defineScript({
   },
   {
     name: "branches.rebase",
-    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. Run in its own script without model edits.",
+    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. A record this branch already stores that the rebase carries unchanged (the parent never touched it) is kept as stored even when it breaks a rule it was saved before (a part type body naming a material by display name): the saved result's `warnings` (`element_ids`, `words`) name each, so fix it on the branch. A record the rebase changes, a resolved conflict, or one the parent's change breaks is still checked and refused. Run in its own script without model edits.",
     signature: "rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void",
     example: layout(`    branches.rebase(ctx, { summary: "Pick up the unified set's latest changes" });\n    ctx.label("Rebase this branch onto its parent");`, "{}"),
-    searchPhrases: ["rebase onto parent", "pull parent changes", "update from parent branch", "rebase branch"],
+    searchPhrases: ["rebase onto parent", "pull parent changes", "update from parent branch", "rebase branch", "rebase refused old record", "rebase warnings"],
     topics: ["branch", "branches", "rebase", "parent branch", "pull", "update", "hosted branch", "resolutions", "conflicts"],
   },
   {
