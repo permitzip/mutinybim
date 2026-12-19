@@ -169,7 +169,7 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
     },
     { type: "create_view", viewId: MEDITERRANEAN_VIEWS.trim, name: "A-1110 Facade Trim", viewType: "schedule", props: { discipline: "architecture", scheduleV2: MEDITERRANEAN_TRIM_SCHEDULE } },
     {
-      type: "create_sheet", sheetId: MEDITERRANEAN_SHEET, number: "A-1110", name: "MEDITERRANEAN FACADE: TRIM & BARREL TILE", discipline: "architecture",
+      type: "create_sheet", sheetId: MEDITERRANEAN_SHEET, number: "A-1110", name: "MEDITERRANEAN FACADE", discipline: "architecture",
       group: "Architectural", sortOrder: 1110, titleBlock: "ansi_b_mutinybim",
     },
     { type: "place_viewport", viewportId: "vp-a1110-south", sheetId: MEDITERRANEAN_SHEET, viewId: MEDITERRANEAN_VIEWS.south, center: { x: 255, y: 64 }, scale: 64 },
