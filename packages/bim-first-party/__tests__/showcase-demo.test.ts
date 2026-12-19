@@ -641,8 +641,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
     expect(count("grid")).toBe(17);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof and A-1097 gable roof.
-    expect(count("architecture.roof")).toBe(8);
+    // A-501 cool roof, A-1097 gable roof and A-1110 clay barrel tile gable.
+    expect(count("architecture.roof")).toBe(9);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -908,6 +908,7 @@ describe("createShowcaseDemoModel", () => {
 
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
+    const doorHoleSheet = "A-1098";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -927,7 +928,11 @@ describe("createShowcaseDemoModel", () => {
       "A-1095",
       "A-1096",
       "A-1097",
+      "A-1099",
       "A-1100",
+      "A-1101",
+      "A-1102",
+      "A-1110",
       "A-151",
       "A-201",
       "A-202",
@@ -963,6 +968,7 @@ describe("createShowcaseDemoModel", () => {
       "G-026",
       "G-027",
       "G-028",
+      "G-029",
       "G-057",
       "G-058",
       "G-059",
@@ -986,6 +992,7 @@ describe("createShowcaseDemoModel", () => {
       "G-908",
       "G-909",
       "G-910",
+      "G-912",
       "M-101",
       "M-152",
       "M-201",
@@ -1006,6 +1013,7 @@ describe("createShowcaseDemoModel", () => {
       "M-302",
       "M-303",
       "M-304",
+      "M-305",
       "M-401",
       "M-402",
       "M-403",
@@ -1042,6 +1050,7 @@ describe("createShowcaseDemoModel", () => {
       "S-505",
       "S-601",
       "S-603",
+      doorHoleSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -1126,6 +1135,12 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === "A-1099") {
+        // Level 1 with each room's route to D101 or D105 drawn on it, and the note of lengths, pinches and doorways.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("PATH OF TRAVEL: LEVEL 1 ROOMS TO D101 AND D105");
+        expect(text).toContain("In doorway D102");
       } else if (sh.number === "A-1100") {
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WALK PROFILE");
@@ -1137,6 +1152,11 @@ describe("createShowcaseDemoModel", () => {
         // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
+      } else if (sh.number === doorHoleSheet) {
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const mark of ["D-HOLE-A", "D-HOLE-B", "D-HOLE-C"]) expect(text).toContain(mark);
+        expect(text).toContain("1045 x 2190");
+        expect(text).toContain("1130 x 2100");
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -1190,6 +1210,24 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PICTURES AND SOLID FILLS ON A SHEET");
         expect(text.match(/<image\b/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "G-029") {
+        // One picture (a still a script had the server path trace) and its notes: no views, so few primitives.
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("PRESENTATION RENDER  •  MADE BY A SCRIPT");
+        expect(text.match(/<image\b/g)?.length ?? 0).toBe(1);
+      } else if (sh.number === "G-912") {
+        // One table of what an imported wall kept from its IFC file, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/ /g, " ")).toContain("VALUE AS THE FILE GIVES IT");
+      } else if (sh.number === "M-305") {
+        // A text sheet: the energy export's HVAC systems (object, zones, terminals, control zone, sizing source), no views.
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC SYSTEMS IN THE ENERGY MODEL");
+      } else if (sh.number === "A-1101") {
+        // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

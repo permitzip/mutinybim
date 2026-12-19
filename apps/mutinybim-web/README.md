@@ -507,8 +507,9 @@ Script exports from a copy are listed under that copy's **Saved copy exports**,
 not in Main's Files. A script proposing edits shows an export manifest but
 cannot produce a download until the exact edit is approved and saved. A
 read-only script can export the copy's saved revision directly. The download
-link does not give access by itself. Each request must still be signed in as
-someone who can open that copy. Issuing or filing drawing sets from a
+link does not give access by itself. Each request must still come from
+someone who can open that copy: a signed-in browser, or the bearer token of
+an assistant or CLI grant that reaches the copy. Issuing or filing drawing sets from a
 restricted copy still does not publish to Main.
 
 **Publish notes** in My models lets a model owner review exact public wording
@@ -552,6 +553,18 @@ the owner, personal shares and team shares, view-only included. Anyone else
 gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
 assistant can hand it to the person.
+
+For a GLB or IFC export marked `download_auth`, the assistant or CLI can
+fetch `download_url` using the tool server's `Authorization: Bearer` header.
+Send that header only to the tool server's own origin, never to an external
+redirect. Other formats, printed and issued sets and their manifests require
+a browser session. A `models` grant reaches the models its person can open.
+A CLI grant must name the exact model or copy. A `cli:branch` grant reaches
+only the named proposal or private copy. The app checks the token and the
+person's access again after opening the file. A bearer request never falls back to the browser's cookie. An
+expired or revoked token gets 401, and a file outside the grant gets the same
+404 as a missing file. Apps that verify the browser session per request
+(`withVerifiedSession`) take no bearer token on these routes.
 
 - By default, PDFs live under `<data>/assistant-files/<account>/sets/`. Only the row goes in the database.
 - Sets stored before the table existed are listed once, at the first start
@@ -599,6 +612,52 @@ process with a ten-minute timeout, one conversion at a time. Only successful
 conversions update the shared reference. A model can have 50 references and
 50 versions per reference. All branches see the same references. Unlinking
 clears converted views while retaining the uploaded sources.
+
+Hosted floor and reflected ceiling plans use the current IFC source at its
+saved placement. Choose a linked storey in **View properties → Linked models**
+if the level is ambiguous. The sheet canvas and hosted Main script previews
+use the same plan cutter. To compare an existing plan sheet in a script, run
+
+```ts
+documents.renderSheet(ctx, "M-101", { linkedModels: true });
+documents.renderSheet(ctx, "M-101", { linkedModels: false });
+```
+
+A previous upload and a hidden reference are excluded. When a source cannot
+be read, inspect the linked model status before printing. Hosted cuts use at
+most eight links, 150 MiB of visible IFC files and two concurrent requests.
+Section drawings and fabrication clearance checks use separate paths.
+
+With managed IFC references, a signed-in assistant can use the built-in
+Web script on `/mcp`. Get examples with
+`bim_script_reference({topic:"ifc-placement"})`. Use a native model on Main.
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.ifc-placement", version: "1" },
+};
+await bim_check_output(target);
+const { references } = await bim_run_script(target);
+const link = references.find(r => r.referenceId === chosenReferenceId);
+const preview = await bim_run_script({
+  ...target,
+  values: {
+    referenceId: link.referenceId,
+    expectedVersionId: link.currentVersionId,
+    expectedReferenceRevision: link.referenceRevision,
+    ...link.adjustment, z: link.adjustment.z + 0.15,
+  },
+});
+```
+
+The example raises a selected link by 150 mm. Inputs are absolute XYZ
+translations in metres after rotation in degrees around the file's +Z axis.
+Show the person `preview.before` and `preview.after`. Only editors can request
+the change. Send `preview.apply_with.args` unchanged to `bim_apply_output` for
+approval. Refresh the model to check the result. Placement is shared across
+copies and persists through **Update file** on the same link. Check alignment
+again if the replacement has a different origin. To revert, preview the old
+values against the current link revision and request approval again.
 
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
@@ -693,6 +752,13 @@ drawing without labels still works, and a text-only underlay can receive
 revised text. Check parser warnings for omitted or truncated content.
 References to other files in a CAD drawing are not opened.
 
+For hosted IFCs, the linked models panel can offer **Download source IFC**.
+Its `sourceIfcDownloadPath` uses the original upload, with the reference ID
+and selected version checked again on download. Switching versions or
+unlinking invalidates that menu link. The model's **Files** page retains its
+usual access to individual uploads. Source files keep their original coordinates.
+The viewer's Fragments endpoint serves converted geometry.
+
 For hosted IFCs, use `mutiny auth login --model "$MODEL" --links` to authorize
 immediate reference management on this model. Use `files put` first, then
 `mutiny files ifc-link "$FILE" --model "$MODEL"`. Supply `--reference "$REF"`
@@ -718,7 +784,8 @@ leave the linked check unverified. The host accepts up to eight references,
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still
 needs approval. Ordinary read, member, branch and assistant grants have no
-access to the file endpoints. Revoke access from **Connect an assistant**.
+access to the upload endpoints. For GLB and IFC download permissions,
+see Stored files. Revoke access from **Connect an assistant**.
 For a self-hosted server set `MUTINYBIM_SERVER` to its origin first.
 
 ```sh
@@ -814,6 +881,14 @@ once: 8 GB for the default two.
 
 The image starts as root only to give the mounted `/data` to its own user
 (`docker-entrypoint.sh`), then runs the app as that user.
+
+Before it listens, the server builds the sample starter (the Showcase) once
+and keeps a copy, so the first model made from it does not hold up other
+requests; the start-up log gives the time as `starterTemplatesMs` (several
+seconds; Fly's health check allows 30). The **Start from** cards on My models
+never build it: they show the levels and sheets the Showcase seed declares
+(`SHOWCASE_OUTLINE` in `@permitzip/bim-first-party/seed`, checked against the
+real build by `packages/bim-first-party/__tests__/showcase-outline.test.ts`).
 
 ### Fly.io
 
@@ -987,3 +1062,31 @@ context, a changed revision/copy, disconnection or a lost review watch closes
 the comparison. Before/After and Open in model do not apply a proposal or grant
 access to a private branch. Unsupported element kinds are withheld. This path
 does not enable the development proposal queue or its apply/rebase endpoints.
+
+### Export a saved sheet from the core script tools
+
+On Main, use `bim_script_reference({ example: "export-sheet-pdf" })`. The example
+prints Showcase M-101. For another sheet, set its number explicitly in the script.
+
+```ts
+documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } });
+```
+
+This writes one review PDF per request in **Files → Sheet PDFs**. Download it
+while signed in to the model. No revision or issue mark is added. For a script
+that edits the model, the export follows the approved save.
+
+For a saved sheet on an open proposal based directly on Main, run
+`branch-ifc-revisions` on Main first. With edit access to the proposal,
+use the complete revision array as `reads.linkedRevisions` on the branch.
+A read-only script can call `documents.renderSheet` or export a sheet PDF.
+The web assistant reads the saved proposal views, cuts Main's current IFC
+and keeps the PDF with the proposal. Other exports and edits require a
+separate script. Refresh the revisions if a file or placement changes.
+
+Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
+the web plan renderer. A missing or ambiguous storey must be resolved before
+printing. Check the returned linked plan count and print notes. Section and 3D
+viewports print native geometry only. Keep the original sheet and linked
+sources for coordination. The legacy single-sheet pack tool stores a local
+file and does not use this route.
