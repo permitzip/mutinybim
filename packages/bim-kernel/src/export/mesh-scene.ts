@@ -308,21 +308,33 @@ class MeshBuilder {
         indices: Uint32Array.from(this.idx),
       };
     }
-    const parts = [[undefined, this] as const, ...this.surfaces].filter(([, part]) => part.idx.length > 0);
-    if (!parts.length) return null;
-    const positions = new Float32Array(parts.reduce((n, [, part]) => n + part.pos.length, 0));
+    // Surfaces that resolve to one material (a lens naming its housing's own finish,
+    // or a material that doesn't resolve) share one group: one primitive per material.
+    const resolved = [[undefined, this] as const, ...this.surfaces]
+      .filter(([, part]) => part.idx.length > 0)
+      .map(([ref, part]) => ({ part, materialIndex: material(ref) }));
+    if (!resolved.length) return null;
+    const order = [...new Set(resolved.map((r) => r.materialIndex))];
+    const parts = order.flatMap((materialIndex) => resolved.filter((r) => r.materialIndex === materialIndex));
+    const positions = new Float32Array(parts.reduce((n, { part }) => n + part.pos.length, 0));
     const normals = new Float32Array(positions.length);
-    const indices = new Uint32Array(parts.reduce((n, [, part]) => n + part.idx.length, 0));
+    const indices = new Uint32Array(parts.reduce((n, { part }) => n + part.idx.length, 0));
     let vertexStart = 0, indexStart = 0;
-    const materialGroups = parts.map(([ref, part]) => {
+    const materialGroups: ExportMaterialGroup[] = [];
+    for (const { part, materialIndex } of parts) {
       positions.set(part.pos, vertexStart * 3);
       normals.set(part.nrm, vertexStart * 3);
       for (let i = 0; i < part.idx.length; i++) indices[indexStart + i] = vertexStart + part.idx[i]!;
-      const group = { materialIndex: material(ref), vertexStart, vertexCount: part.pos.length / 3, indexStart, indexCount: part.idx.length };
-      vertexStart += group.vertexCount;
-      indexStart += group.indexCount;
-      return group;
-    });
+      const vertexCount = part.pos.length / 3;
+      const last = materialGroups[materialGroups.length - 1];
+      if (last && last.materialIndex === materialIndex) {
+        materialGroups[materialGroups.length - 1] = { ...last, vertexCount: last.vertexCount + vertexCount, indexCount: last.indexCount + part.idx.length };
+      } else {
+        materialGroups.push({ materialIndex, vertexStart, vertexCount, indexStart, indexCount: part.idx.length });
+      }
+      vertexStart += vertexCount;
+      indexStart += part.idx.length;
+    }
     return { positions, normals, indices, materialIndex: materialGroups[0]!.materialIndex,
       ...(materialGroups.length > 1 ? { materialGroups } : {}) };
   }
