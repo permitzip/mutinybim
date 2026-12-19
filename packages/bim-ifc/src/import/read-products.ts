@@ -1,4 +1,4 @@
-import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint } from "@permitzip/bim-kernel";
+import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint } from "@permitzip/bim-kernel";
 import { UNITS, parameterUnit, fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
 import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
@@ -14,6 +14,13 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence, pieceEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
+import { revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
+
+/** Read as "its shape is …": a faced box whose stated length names none of its edges, or more than one. */
+const FACED_BOX_UNREAD = "a box of flat faces, and the file states no length that is one of its edges alone, so which way it runs is unknown";
+
+/** The group entities that are systems, as the file writes them. */
+const SYSTEM_GROUPS = new Set(["IFCSYSTEM", "IFCDISTRIBUTIONSYSTEM", "IFCDISTRIBUTIONCIRCUIT", "IFCBUILDINGSYSTEM"]);
 
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
@@ -669,6 +676,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   }
   const groupsOf = new Map<number, string[]>();
   const groupIds = new Set<number>();
+  /** The GlobalIds of the groups that are systems (a plain group, a Revit model group, holds no system). */
+  const systemGroups = new Set<string>();
   /** What the file assigns to each group, by GlobalId, each once, in the file's order (a set, so a group of every product in the file is still read in one pass). */
   const membersOf = new Map<number, Set<string>>();
   for (const r of all("IFCRELASSIGNSTOGROUP")) {
@@ -677,6 +686,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const id = gid(g);
     if (!id) continue;
     groupIds.add(g);
+    if (SYSTEM_GROUPS.has(file.entities.get(g)?.type ?? "")) systemGroups.add(id);
     const members = membersOf.get(g) ?? new Set<string>();
     membersOf.set(g, members);
     for (const o of refs(r.args[4])) {
@@ -975,8 +985,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     readonly unit: { readonly unit: string; readonly scale: number } | null;
     /** The property or quantity names a unit of its own, read or not. */
     readonly unitNamed: boolean;
-    /** In a property set (not a quantity set): counted when the file names no parameter for it. */
-    readonly property: boolean;
+    /** Quantity entity, or null for a property set value. */
+    readonly quantity: string | null;
   }
   /** Every value in some sets, with the unit the file settles for each number. */
   const readValues = (setIds: readonly number[]): ReadValue[] => {
@@ -996,7 +1006,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const named = refs(prop.args[3])[0];
           const measure = token?.kind === "typed" ? token.type : null;
           const unit = typeof v !== "number" ? null : named === undefined && measure && isRatioMeasure(measure) ? RATIO : unitOf(measure ? unitTypeOfMeasure(measure) : null, named);
-          out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, property: true });
+          out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, quantity: null });
         }
       } else if (set.type === "IFCELEMENTQUANTITY") {
         for (const qId of refs(set.args[5])) {
@@ -1006,7 +1016,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const v = q ? value(q.args[3]) : null;
           if (!q || type === undefined || !key || typeof v !== "number") continue;
           const named = refs(q.args[2])[0];
-          out.push({ set: name, name: key, value: v, unit: unitOf(type, named), unitNamed: named !== undefined, property: false });
+          out.push({ set: name, name: key, value: v, unit: unitOf(type, named), unitNamed: named !== undefined, quantity: q.type });
         }
       }
     }
@@ -1185,12 +1195,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   /** Every property and quantity set of an object, its type's first, as the file writes them (`mergeKeptSets` reads them). */
   const keptSetsOf = (type: ReadEntity | undefined, own: readonly number[]): IfcKeptSet[] =>
     [...(type ? refs(type.args[5]) : []), ...own].flatMap((id) => keptSetOnce(id) ?? []);
-  /** Every length property in some sets whose unit the file settles, in SI metres. Later sets override earlier ones. */
-  const readLengths = (setIds: readonly number[]): Record<string, Record<string, Quantity<"length">>> | undefined => {
-    if (setIds.length === 0) return undefined;
+  /** Every length property or quantity in some sets whose unit the file settles, in SI metres. Later sets override earlier ones. */
+  const readLengths = (values: readonly ReadValue[]): Record<string, Record<string, Quantity<"length">>> | undefined => {
     let out: Record<string, Record<string, Quantity<"length">>> | undefined;
-    for (const measured of readValues(setIds)) {
-      if (!measured.property) continue;
+    for (const measured of values) {
+      if (measured.quantity !== null && measured.quantity !== "IFCQUANTITYLENGTH") continue;
       const unit = measured.unit?.unit;
       if (typeof measured.value === "number" && measured.unit && unit && isUnitCode(unit) && unitAllowed("length", unit)) {
         const si = toSI(measured.value * measured.unit.scale, unit);
@@ -1224,7 +1233,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       if (isParameterKeysSet(r.set)) continue;
       const parameter: ImportValueParameter | null = keyAt?.(r) ?? baselinePartParameter(r.set, r.name);
       if (!parameter) {
-        if (r.property && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
+        if (r.quantity === null && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
         continue;
       }
       if (typeof r.value !== "number") {
@@ -1411,6 +1420,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   };
 
   const products: ImportProduct[] = [];
+  /** Systems the file has no object for, made from what their pieces' own properties name, by `revitSystemKey`. */
+  const madeSystems = new Map<string, { readonly system: { readonly name: string; readonly classification: string }; readonly members: string[] }>();
   const unreadable: ImportSource["unreadable"][number][] = [];
   const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
   const checkedIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
@@ -1469,12 +1480,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A wall, column, slab or ceiling drawn as a brep that is a straight upright prism reads as that prism (a wall's, thin slots and all; hollow tubes/walls stay linked as "an outline with holes"); a beam, as a prism along its length.
     const column = entity === "IfcColumn" || entity === "IfcColumnStandardCase" || general.includes("IfcColumn");
     const slab = /^IfcSlab(StandardCase|ElementedCase)?$/.test(entity) || general.includes("IfcSlab");
-    const material = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
+    const fileMaterial = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
     const readOpts = {
       boundsFrame: frame,
       // A room drawn as faces reads as its floor outline only when they close round one upright prism (`explainFaces`).
       meshPrisms: entity === "IfcSpace" || column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
       meshPrismsAlong: entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam"),
+      // A pipe or duct piece drawn as a closed tube of flat faces (Revit's IFC2X3 export), as the straight piece it is.
+      meshRuns: entity === "IfcPipeSegment" || entity === "IfcDuctSegment",
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
       notchedPrisms: slab,
       footprints: entity === "IfcSpace",
@@ -1529,6 +1542,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const common = openingThermalPset(entity);
     const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
     const sets = properties(e.id, type, opening);
+    // A piece the file puts in no system, whose own properties name the one it is in (Revit's IFC2X3 export).
+    const madeSystem = (groupsOf.get(e.id) ?? []).some((g) => systemGroups.has(g)) ? null : revitSystemOf(sets);
+    if (madeSystem) {
+      const key = revitSystemKey(madeSystem);
+      const made = madeSystems.get(key) ?? { system: madeSystem, members: [] };
+      made.members.push(sourceId);
+      madeSystems.set(key, made);
+    }
     const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacy) : undefined;
     // Let the normal field mapping consume the visual evidence. An authored choice, including false, wins.
     const op = enumAttributes?.OperationType?.value;
@@ -1542,26 +1563,40 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       : undefined;
     const sectionName = typeof section === "string" && section.trim() ? section.trim() : undefined;
     const pipe = entity === "IfcPipeSegment" || general.includes("IfcPipeSegment");
-    const nominalMm = pipe ? runNominalMm(e.id, type) : undefined;
+    // A nominal size the file states: its own (the IFC set, ours), else the size label Revit writes (`revitNominalMm`).
+    const runValues = readValues([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
+    const fileNominalMm = pipe ? runNominalMm(e.id, type) : undefined;
+    const labelNominalMm = pipe && fileNominalMm === undefined ? revitNominalMm(runValues) : undefined;
+    const nominalMm = fileNominalMm ?? labelNominalMm ?? undefined;
     const storedRun = pipe ? sets.MutinyBIM_Run : undefined;
     const fittingMake = fittingMakeOf(sets, ownSets?.values ?? []);
     const lineFace = lineFaceOf(sets[PLACEMENT_SET]);
     const topStorey = sets[PLACEMENT_SET]?.TopStorey;
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
-    const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
+    const lengths = readLengths(runValues);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
+    // A straight piece's stated length: it says which way a piece drawn as a box runs.
+    const runLength = pipe || entity === "IfcDuctSegment" || general.includes("IfcDuctSegment") || general.includes("IfcFlowSegment") ? statedRunLengthMm(lengths) : undefined;
+    // A box read from flat faces runs along the one edge its stated length names; with no such edge, which way it runs is unknown.
+    if (shape.facedBoxEdges && shape.facedBoxEdges.filter((edge) => matchesStatedRunLength(edge, runLength)).length !== 1) shape.unread ??= FACED_BOX_UNREAD;
+    // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
+    const revitMaterial = pipe && fileMaterial === null && typeof storedRun?.material !== "string" && typeof storedRun?.materialId !== "string" ? revitPipeMaterialOf(runValues) : undefined;
     // A circular envelope on its own is insufficient. Use the declared trade size in the file's length unit.
     const diameter = entity === "IfcCableCarrierSegment" ? lengths?.MutinyBIM_Run?.diameter : undefined;
     const trade = diameter === undefined ? undefined : runSizeSchema.safeParse({
       shape: "conduit", tradeSizeMm: Number(fromSI(diameter, "mm").toPrecision(12)), conduitType: sets.MutinyBIM_Run?.conduitType,
     });
     const tradeSize = trade?.success && trade.data.shape === "conduit" ? trade.data : undefined;
-    const runSizing = nominalMm !== undefined || storedRun || tradeSize ? {
+    const runSizing = labelNominalMm === null || nominalMm !== undefined || storedRun || tradeSize || revitMaterial === null || revitMaterial?.material ? {
+      ...(revitMaterial === null ? { conflictingMaterialLabels: true } : {}),
       ...(tradeSize ? { tradeSize } : {}),
       ...(nominalMm !== undefined ? { nominalMm } : {}),
+      ...(labelNominalMm === null ? { conflictingNominalLabels: true } : {}),
+      ...(typeof labelNominalMm === "number" ? { nominalFromLabel: true } : {}),
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
+      ...(revitMaterial?.material ? { material: revitMaterial.material, materialWords: revitMaterial.words } : {}),
     } : undefined;
     // Dedicated rules can place a whole from mesh or box points alone. Use the same
     // shape reading, including mapped fallback, even when no representation is named Body.
@@ -1601,7 +1636,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),
-      groupIds: groupsOf.get(e.id) ?? [],
+      groupIds: [...(groupsOf.get(e.id) ?? []), ...(madeSystem ? [revitSystemKey(madeSystem)] : [])],
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(pieces ? { pieces } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
@@ -1621,9 +1656,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         width: widthIndex !== null ? numberOf(e.args[widthIndex], scale) : null,
         height: heightIndex !== null ? numberOf(e.args[heightIndex], scale) : null,
       },
-      material,
+      material: fileMaterial ?? (revitMaterial && !revitMaterial.material ? revitMaterial.words : null),
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
       ...(runSizing ? { runSizing } : {}),
+      ...(runLength !== undefined ? { runLength } : {}),
       ports,
       ...(parts.length > 0 ? { parts } : {}),
     });
@@ -1634,6 +1670,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (layer && drawnByWhole(id)) products[index] = { ...layer, physical: false };
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
+  for (const { system, members } of madeSystems.values()) groups.push(revitSystemGroup(system, members));
   return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
     ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }

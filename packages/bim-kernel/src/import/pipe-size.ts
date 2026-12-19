@@ -1,7 +1,8 @@
 import { activePackSet } from "../packs/scope";
-import { pipeProductTable } from "../registry/pipe-product-point";
+import { PIPE_BODY_MATCH_MM, pipeProductTable, pipeRow, pipeSpec, reviewPipeBody } from "../routing/pipe/specs";
 import { PIPE_MATERIAL_POINT, pipeMaterialRow, type PipeMaterialRow } from "../routing/pipe/material-rows";
 import { runSizeSchema, type RunSize } from "../routing/types";
+import type { ImportRuleContext } from "./rule-point";
 import type { ImportProduct } from "./types";
 
 type MaterialMatch = { readonly material: PipeMaterialRow; readonly spec?: string };
@@ -35,9 +36,11 @@ function namedMaterial(name: string): MaterialMatch | null {
   return names.get(nameKey(name)) ?? null;
 }
 
-/** A stated nominal diameter wins. A bare shape gives an outside diameter, which has to identify one listed size. */
-export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize | string {
+/** A stated nominal diameter wins. Otherwise preserve the drawn outside diameter of a listed size. */
+export function importedPipeSize(p: ImportProduct, outsideMm: number, review?: ImportRuleContext["reviewPipeSize"]): RunSize | string {
   const stated = p.runSizing;
+  if (stated?.conflictingMaterialLabels) return "its material labels disagree";
+  if (stated?.conflictingNominalLabels) return "its size labels give different nominal diameters";
   const exactId = stated?.materialId?.trim() || stated?.material?.trim();
   const name = p.material?.trim();
   if (!exactId && !name) return "the file doesn't say what material it is made of";
@@ -49,11 +52,27 @@ export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize |
   const materialId = material.id !== material.fallback ? material.id : undefined;
   const selection = { material: material.fallback, ...(materialId !== undefined ? { materialId } : {}), ...(spec !== undefined ? { spec } : {}) };
   let nominalMm = stated?.nominalMm;
+  if (nominalMm !== undefined && stated?.nominalFromLabel) {
+    // A label alone never authorizes a change to the drawn body.
+    const size = { shape: "pipe" as const, nominalMm, ...selection };
+    const product = pipeSpec(material.id, spec);
+    const result = reviewPipeBody(size, outsideMm);
+    if (!product || !result) return `the size its label gives isn't one this model lists for ${product?.name ?? material.label}`;
+    if (result.status !== "matches") {
+      const row = pipeRow(size);
+      // Invalidate a prior selection if the product or its physical dimensions change.
+      const key = JSON.stringify([product.id, product.spec, nominalMm, result.outsideMm, row?.wallMm, row?.idMm, product.nominalBodyReviewToleranceMm]);
+      if (result.status !== "review_required" || !review?.(key, result.product, nominalMm, result.outsideMm, outsideMm)) {
+        return "the size its label gives doesn't match how wide the file draws it";
+      }
+    }
+  }
   if (nominalMm === undefined) {
-    const product = pipeProductTable().ofSize(selection);
-    const listed = product?.sizes.filter((size) => Math.abs(size.odMm - outsideMm) < 1);
-    if (listed?.length !== 1) return "the file doesn't give a nominal diameter and its outside diameter doesn't identify a size in its material";
-    nominalMm = Number((listed[0]!.nominalIn * 25.4).toPrecision(15));
+    const product = pipeSpec(material.id, spec);
+    const listed = product?.sizes.filter((size) => Math.abs(size.odMm - outsideMm) < PIPE_BODY_MATCH_MM);
+    const only = listed?.length === 1 ? listed[0] : undefined;
+    if (!only) return "the file doesn't give a nominal diameter and its outside diameter doesn't identify a size in its material";
+    nominalMm = Number((only.nominalIn * 25.4).toPrecision(15));
   }
   const size = runSizeSchema.safeParse({ shape: "pipe", nominalMm, ...selection });
   return size.success ? size.data : "the file's nominal diameter, material or product spec isn't a size this model can store";

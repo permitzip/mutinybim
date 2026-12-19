@@ -15,13 +15,17 @@ import { IFC_SET_KIND, ifcSetRecord, keptSetKey, withKeptSets } from "./kept-set
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
+import type { PlannedFitting } from "./extension-origins";
+import { meetAtFittings, stageFitting } from "./fitting-meets";
+import { runSweep } from "./shape";
+import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
 import { closeLinks } from "./links";
 import { CAVITY_LINKED_HOST, hostFinder } from "./host-from-shape";
 import { importElementId, importedAngledWalls, importedPartPortId, importedUnclassedBoxes, importedUnnamedValues } from "./rules";
 import { unnamedValuesNote } from "./values";
 import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
 import { openingFieldProbes, wallFieldProbes } from "./field-evidence";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPort, ImportProduct, ImportSource } from "./types";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSizeGroup, ImportPipeSlopeReviewRow, ImportPoint, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
@@ -47,6 +51,8 @@ export interface PlanImportOptions {
   readonly collectLinkedReasons?: boolean;
   /** Exact source-group GlobalIds whose stated system slope criteria were independently reviewed for this import. */
   readonly reviewedPipeSlopeGroups?: readonly string[];
+  /** Selected catalog groups from a previous review of this exact source. */
+  readonly reviewedPipeSizeGroups?: readonly string[];
   /** Part disciplines that the destination peers cannot store, with the reason to report. */
   readonly blockedPartDisciplines?: ReadonlyMap<string, string>;
   /** Override the classes (tests); default: the model's set's registry. */
@@ -187,6 +193,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   }
   const push = (r: BimElement) => {
     if (exists(r.id)) throw new Error(`[bim-kernel/import] the planned id ${r.id} is already used; the import key must be unique per source`);
+    placeOf?.set(r.id, records.length);
     records.push(r);
     byId.set(r.id, r);
     const from = "provenance" in r ? r.provenance?.ifcGlobalId : undefined;
@@ -342,6 +349,9 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return byElevation[Math.max(0, lo - 1)] ?? null;
   };
 
+  const selectedSizes = new Set(opts.reviewedPipeSizeGroups);
+  type SizeGroup = { -readonly [K in keyof ImportPipeSizeGroup]: K extends "examples" ? string[] : ImportPipeSizeGroup[K] };
+  const sizeGroups = new Map<string, SizeGroup>();
   const reviewedPipeSlopeGroups = new Set(opts.reviewedPipeSlopeGroups);
   const slopeReviewGroups: ImportPipeSlopeReviewRow[] = [];
   let slopeGroupCount = 0;
@@ -457,6 +467,12 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (partIds.has(product.sourceId)) unhomed.push({ product, leave });
     else leave();
   }
+  // Only the native fitting rule stages run extensions. Retain the original products for all other rules.
+  const kinds = new Map(chosen.map(({ product, choice }) => [product.sourceId, choice.rule]));
+  const proposals = meetAtFittings(source.products, (p) => kinds.get(p.sourceId)?.id === "kernel.run_fitting", (p) => !!kinds.get(p.sourceId)?.forKinds?.includes("run_segment"));
+  const hosts = new Set<string>();
+  const acceptedPoints = new Map<string, ImportPoint>();
+  let extended = 0;
   // A product's parts (a roof's slabs) go after it, so they can come in with it.
   const wholeOrder = new Map<string, number>();
   for (const c of chosen) for (const part of c.product.parts ?? []) wholeOrder.set(part, c.choice.rule.order ?? 10);
@@ -467,7 +483,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   chosen.sort((a, b) => {
     const [ao, ap] = orderOf(a);
     const [bo, bp] = orderOf(b);
-    return ao - bo || ap - bp;
+    // Settle elbows and transitions before seating taps measured along their runs.
+    return ao - bo || ap - bp || (proposals.get(b.product.sourceId)?.moves.length ?? 0) - (proposals.get(a.product.sourceId)?.moves.length ?? 0);
   });
   // A repeated GlobalId names no single product. Neither a product nor a
   // group rule should get whichever object happened to come last in the file.
@@ -532,7 +549,23 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       linkedEvidence(product, blocked);
       continue;
     }
+    let selectedGroup: string | undefined;
     const ctx: ImportRuleContext = {
+      reviewPipeSize: (id, name, nominalMm, outsideMm, drawnMm) => {
+        if (id.length > 512) return false;
+        let row = sizeGroups.get(id);
+        if (!row) {
+          row = { id, product: name, nominalMm, outsideMm, minDrawnMm: drawnMm, maxDrawnMm: drawnMm,
+            count: 0, planned: 0, reviewed: selectedSizes.has(id), examples: [] };
+          sizeGroups.set(id, row);
+        }
+        row.count++;
+        row.minDrawnMm = Math.min(row.minDrawnMm, drawnMm);
+        row.maxDrawnMm = Math.max(row.maxDrawnMm, drawnMm);
+        if (row.examples.length < 3) row.examples.push(product.sourceId);
+        if (row.reviewed) selectedGroup = id;
+        return row.reviewed;
+      },
       cls,
       fields: choice.fields,
       options: choice.options,
@@ -564,9 +597,12 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       hostFromShape,
       openingsIn,
     };
+    const proposal = proposals.get(product.sourceId);
+    let staged;
     let result;
     try {
-      result = choice.rule.convert(product, ctx);
+      staged = proposal ? stageFitting(product, proposal, ctx, hosts) : null;
+      result = choice.rule.convert(staged?.product ?? product, staged?.ctx ?? ctx);
     } catch (err) {
       console.error("[bim-kernel/import] an import rule threw; the product stays linked", { rule: choice.rule.id, entity: product.entity, sourceId: product.sourceId, err });
       result = { ok: false as const, reason: `the ${choice.rule.label.toLowerCase()} rule failed on it` };
@@ -595,6 +631,19 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       for (const r of made.records) push(r);
     }
     if (own) converted.set(product.sourceId, own.id);
+    if (selectedGroup && own?.kind === "run_segment") sizeGroups.get(selectedGroup)!.planned++;
+    if (own?.kind === "run_fitting") {
+      if (own.host) hosts.add(own.host.segmentId);
+      if (staged && proposal) {
+        for (const run of staged.runs.values()) replace(run);
+        for (const [id, point] of proposal.points) acceptedPoints.set(id, point);
+        if (staged.origins.length > 0) {
+          const fitting: PlannedFitting = { ...own, extensionOrigins: staged.origins };
+          replace(fitting);
+          extended++;
+        }
+      }
+    }
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     const landed = made.landsAs === cls.id ? cls : (registry.getClass(made.landsAs) ?? cls);
     if (own && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
@@ -625,7 +674,12 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   if (inferred > 0) note(`${inferred === 1 ? "1 door or window" : `${inferred} doors or windows`}: the file doesn't say which wall ${inferred === 1 ? "it is" : "each is"} in, so it was put in the one wall it sits inside; check ${inferred === 1 ? "it" : "them"}`);
   const inCavity = [...hostedInCavity].filter((id) => converted.has(id)).length;
   if (inCavity > 0) note(`${inCavity === 1 ? "1 door or window" : `${inCavity} doors or windows`}: the file doesn't say which wall ${inCavity === 1 ? "it is" : "each is"} in, and ${inCavity === 1 ? "it stands" : "each stands"} in a wall's cavity, so it was put in the leaf it stands in front of; check ${inCavity === 1 ? "it" : "them"}`);
+  if (extended > 0) note(`${extended === 1 ? "1 fitting the file draws with length was" : `${extended} fittings the file draws with length were`} read at the point where the runs ${extended === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
+  // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
+  const fileJoins = runEndsJoinedInFile(source.products, converted, acceptedPoints);
+  const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
+  if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square, no end moved more than the model's connector tolerance`);
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
   // Once every wall is planned, say so for each such wall that won't be drawn as the file has it.
@@ -690,7 +744,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   // Groups a class takes that no record came from: one note per class and reason, ahead of the per-product notes, so what the file grouped isn't lost silently.
   const leftGroups = new Map<string, { label: string; why: string; names: string[] }>();
   for (const group of source.groups) {
-    if (sourced.has(group.sourceId)) continue;
+    // A group the reader made up (the file has no object for it) is nothing the file had to lose.
+    if (sourced.has(group.sourceId) || group.madeFrom) continue;
     const cls = map.candidates(group)[0];
     if (!cls) continue;
     // Why its rule didn't bring it in; none when no rule converts groups of its class.
@@ -743,6 +798,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     classes,
     notes: [...boxNotes, ...groupNotes, ...valueNotes, ...notes],
     summary,
+    ...(sizeGroups.size ? { pipeSizeReview: {
+      total: sizeGroups.size,
+      groups: [...sizeGroups.values()].sort((a, b) => Number(b.reviewed) - Number(a.reviewed)).slice(0, 32),
+    } } : {}),
     ...(slopeGroupCount > 0 ? {
       pipeSlopeReview: {
         total: slopeGroupCount,
@@ -794,6 +853,31 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
   return { records, converted, ...(linked ? { linked } : {}), report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
+}
+
+/**
+ * Which ends of each converted run the file joins to something (`FileJoins`): a joined connection point at the end
+ * of the piece's line it is nearer, or, with no place, both ends (it can't be told which).
+ */
+function runEndsJoinedInFile(products: readonly ImportProduct[], converted: ReadonlyMap<string, ElementId>, acceptedPoints: ReadonlyMap<string, ImportPoint>): FileJoins {
+  const sourceOf = new Map([...converted].map(([sourceId, id]) => [id as string, sourceId]));
+  const productOf = new Map(products.map((p) => [p.sourceId, p]));
+  return (r) => {
+    const p = productOf.get(sourceOf.get(r.id as string) ?? "");
+    const joined = { start: false, end: false };
+    const sweep = p ? runSweep(p.geometry, p.runLength) : null;
+    for (const port of p?.ports ?? []) {
+      if (port.connectedTo.length === 0) continue;
+      const position = acceptedPoints.get(port.id) ?? port.position;
+      if (!position || !sweep || typeof sweep === "string") {
+        joined.start = joined.end = true;
+        continue;
+      }
+      const to = (q: ImportPoint) => Math.hypot(q.x - position.x, q.y - position.y, q.z - position.z);
+      joined[to(sweep.start) <= to(sweep.end) ? "start" : "end"] = true;
+    }
+    return joined;
+  };
 }
 
 /** How far a drawn corner may be from the file's before a wall's angled end is said not to come out as drawn, mm. */

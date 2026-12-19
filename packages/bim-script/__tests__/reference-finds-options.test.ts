@@ -58,6 +58,9 @@ describe("reference-finds-options", () => {
     ["run height", "routes.along"],
     ["vent riser", "aav-trap-arm"],
     ["pipe size", "routes.pipe"],
+    ["copper clearance", "routes.reviewPipeBody"],
+    ["plastic clearance", "routes.reviewPipeBody"],
+    ["PVC clearance", "routes.reviewPipeBody"],
   ])('"%s" finds %s in the first three results', (query, target) => {
     expect(names(searchReference(query, 3))).toContain(target);
   });

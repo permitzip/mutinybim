@@ -23,7 +23,9 @@ import {
   type ImportSetAside,
   type ImportSource,
   type ModelState,
+  type PlanImportOptions,
 } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import type { Sequencer } from "../sequencer";
 
 /**
@@ -48,12 +50,13 @@ export interface ImportLandDeps {
   openBranch(modelId: string): Promise<Pick<Sequencer, "head" | "submit"> & Partial<Pick<Sequencer, "upgradePolicy">>>;
 }
 
-export interface ImportLandInput {
+export type ReviewedPipeGroups = Pick<PlanImportOptions, "reviewedPipeSlopeGroups" | "reviewedPipeSizeGroups">;
+
+export interface ImportLandInput extends ReviewedPipeGroups {
   readonly main: ModelState;
   readonly source: ImportSource;
   readonly referenceId: string;
   readonly sourceKey: string;
-  readonly reviewedPipeSlopeGroups?: readonly string[];
   readonly branchName: string;
   readonly actor: Actor;
   readonly chunkSize?: number;
@@ -74,9 +77,39 @@ export class ImportRefusal extends Error {
   }
 }
 
+const maxReviewGroups = 32;
+const groupReview = (id: z.ZodString) => z.object({
+  runId: z.string().uuid(),
+  groupIds: z.array(id).min(1).max(maxReviewGroups),
+}).optional();
+
+export const pipeSlopeReviewSchema = groupReview(z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/));
+export const pipeSizeReviewSchema = groupReview(z.string().min(1).max(512));
+
+/**
+ * Each host binds the prior run to the person, model and linked file before
+ * passing it here. Only unreviewed groups visible in its report can be chosen.
+ * A failed run may have a report when nothing converted without review.
+ */
+export function reviewedImportGroups(
+  kind: "slope" | "pipe size",
+  prior: { readonly status: string; readonly report: IfcImportReport | null } | null,
+  groupIds: readonly string[],
+): readonly string[] {
+  const mismatch = `The ${kind} review no longer matches this linked file or its report. Open a new report and review the source criteria again.`;
+  if (!prior?.report || (prior.status !== "done" && prior.status !== "failed")) throw new ImportRefusal(mismatch);
+  const candidates = new Set(kind === "slope"
+    ? prior.report.pipeSlopeReview?.groups.filter((group) => group.status === "not_reviewed").map((group) => group.sourceGroupId)
+    : prior.report.pipeSizeReview?.groups.filter((group) => group.reviewed === false).map((group) => group.id));
+  if (!groupIds.length || groupIds.length > maxReviewGroups
+    || new Set(groupIds).size !== groupIds.length || !groupIds.every((id) => candidates.has(id))) throw new ImportRefusal(mismatch);
+  return [...groupIds];
+}
+
 export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLandInput): Promise<ImportLandResult> {
   const options = {
     model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey,
+    ...(input.reviewedPipeSizeGroups ? { reviewedPipeSizeGroups: input.reviewedPipeSizeGroups } : {}),
     ...(input.reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups: input.reviewedPipeSlopeGroups } : {}),
   };
   let plan = planIfcImport(input.source, options);
