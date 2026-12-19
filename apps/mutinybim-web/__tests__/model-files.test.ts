@@ -736,7 +736,7 @@ test("sheet exports have their own review grouping, authenticated PDF link and o
   await start();
   const owner = await signUp("print@example.com", "Alex");
   const other = await signUp("elsewhere@example.com", "Dee");
-  const modelId = await makeModel(owner, "Plan print", "sample");
+  const modelId = await makeModel(owner, "Plan print");
   const db = openDb(path.join(dataDir, "accounts.sqlite"));
   const store = createModelFileStore({ ...onDisk(path.join(dataDir, "assistant-files")), files: db.files, origin: base });
   const bytes = Buffer.from("%PDF-1.7\nreview fixture\n");
