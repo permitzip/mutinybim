@@ -45,7 +45,7 @@ function railing(elementId: string, corners: readonly Vec2[], style: "picket" | 
     levelId: "L1",
     kind: RAILING_KIND,
     // A closed loop travels as its corners, the first not repeated: a polyline placement, as building.railing sends it.
-    placement: { kind: "polyline", points: corners, closed: true },
+    placement: { kind: "polyline", points: [...corners], closed: true },
     size: { heightMm: Math.round(42 * IN) },
     values: {
       "architecture.railing_style": style,
