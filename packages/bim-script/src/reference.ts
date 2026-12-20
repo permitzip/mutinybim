@@ -1564,6 +1564,8 @@ export interface HvacRatings {
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
 }
+/** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
+export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
@@ -4494,9 +4496,21 @@ export interface AirBalanceResult {
   readonly ok: boolean; readonly scope: "model" | "level" | "zone";
   readonly building: { readonly netCfm: number | null; readonly exhaustCfm: number | null; readonly makeupCfm: number | null; readonly outdoorCfm: number | null; readonly state: string | null } | null;
   readonly zones: readonly unknown[]; readonly issues: readonly { readonly severity: string; readonly message: string }[];
-  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
+  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly criticalPath: readonly AirPressureStep[]; readonly partsWithoutDrop: readonly { readonly elementId: string; readonly label: string }[]; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
   readonly raw: unknown;
 }
+/** One step of a duct system's critical path; kind "part" is an inline part or terminal counted from its entered pressure drop. Losses in in. w.g. */
+export interface AirPressureStep { readonly elementId: string; readonly label: string; readonly kind: "duct" | "fitting" | "part"; readonly lossInWc: number; readonly cumulativeInWc: number }
+export interface SetPressureDropSpec {
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** A pressure measure, or a number in inches of water. null clears this placement's own drop. */
+  readonly drop?: Measure | number | null;
+  /** The airflow the drop is rated at, CFM; omit when the drop is at the design airflow. */
+  readonly atCfm?: number | null;
+  /** Loss coefficient C on the velocity pressure at the part's fan-side duct connector. */
+  readonly lossCoefficient?: number | null;
+}
+export interface SetPressureDropResult { readonly partIds: readonly string[]; readonly updated: Readonly<Record<string, number | null>> }
 export type DamperKind = "volume" | "fire" | "smoke" | "fire_smoke" | "backdraft";
 export interface MountRegisterSpec {
   readonly segment: string;

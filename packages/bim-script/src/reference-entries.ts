@@ -1337,6 +1337,13 @@ export default defineScript({
     topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
   },
   {
+    name: "PartBuilder.airPressureDrop",
+    summary: "Put a part's air pressure drop on its type, for the duct pressure report: `{ inWc, atCfm? }` (inches of water at the airflow it is rated at; leave `atCfm` out when the drop is already at the design airflow) or `{ lossCoefficient }` (C on the velocity pressure at the part's fan-side duct connector). Declares the type parameters `pressure_drop` (in. w.g.), `pressure_drop_airflow` (CFM) or `loss_coefficient`. Use it on a damper, sound attenuator, filter, coil or modeled fitting the air passes through, and on the diffuser, grille, register or louver a path ends on. `mechanical.airBalance(ctx, { system })` and the air schematic's required ESP then count it on every placement: the drop scaled by (airflow / rated airflow)², or C x velocity pressure. The value is the manufacturer's published figure or the engineer's own; nothing is built in. One placement can carry its own value with `mechanical.setPressureDrop`.",
+    signature: "airPressureDrop(spec: AirPressureDrop): PartBuilder",
+    example: KIT_EXAMPLE_SOURCES["duct-pressure-part-losses"] ?? "",
+    topics: ["pressure drop", "air pressure drop", "static pressure", "fan esp", "damper", "sound attenuator", "silencer", "filter", "coil", "diffuser", "grille", "louver", "loss coefficient", "type parameter", "pressure_drop", "manufacturer data"],
+  },
+  {
     name: "PartBuilder.preserveInstanceParams",
     summary: "Copies declared `instanceParams` from an existing `PartTypeDefinition` (or `part_type` element) when not already declared on this builder, so editing an existing part type keeps placed instance parameter values intact.",
     signature: "preserveInstanceParams(existing: Pick<PartTypeDefinition, \"instanceParams\"> | { readonly definition: Pick<PartTypeDefinition, \"instanceParams\"> }): PartBuilder",
@@ -4161,10 +4168,17 @@ export default defineScript({
   },
   {
     name: "mechanical.airBalance",
-    summary: "Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system. For one zone, pass scope: \"zone\" and zoneId. The raw calculation detail limits makeup heat to contributors in scope. See zone-air-balance.",
+    summary: "Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system. For one zone, pass scope: \"zone\" and zoneId. The raw calculation detail limits makeup heat to contributors in scope. See zone-air-balance. With `system`, `pressure.requiredEspInWc` is duct friction and routed fittings plus every inline part and terminal that has a pressure drop entered; `pressure.criticalPath` lists each step (`kind`: duct, fitting or part) with what it adds in in. w.g., and `pressure.partsWithoutDrop` names the parts the total leaves out (also one warning in `pressure.issues`). Enter them with `mechanical.setPressureDrop` or `PartBuilder.airPressureDrop`. See duct-pressure-part-losses.",
     signature: "airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult",
     example: route(`    equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    const bal = mechanical.airBalance(ctx, { scope: "model" });\n    ctx.report("Air balance", bal.building);`, '{ levels: true, calc: ["mech.pressurization"] }'),
-    topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure"],
+    topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure", "external static pressure", "critical path", "duct pressure"],
+  },
+  {
+    name: "mechanical.setPressureDrop",
+    summary: "Enter the air pressure drop of placed parts on a duct system so the fan's external static pressure counts them: inline balancing, fire and smoke dampers, sound attenuators, filters and coils, and the diffuser, grille, register or louver a path ends on. `drop` is a pressure measure or a number in inches of water (in. w.g.), with `atCfm` when it is rated at another airflow (the report scales it by the square of the flow ratio); or give `lossCoefficient` (C on the velocity pressure at the part's fan-side duct connector). Stored on each part as `mechanical.pressure_drop`, `mechanical.pressure_drop_airflow` and `mechanical.loss_coefficient` (also accepted in `equipment.place(..., { values })`); a value on a placed part wins over its type's (`PartBuilder.airPressureDrop`). Pass `null` to clear. The value is the manufacturer's or the engineer's; nothing is looked up. Read the result with `mechanical.airBalance(ctx, { system })`.",
+    signature: "setPressureDrop(ctx: ScriptContext, spec: SetPressureDropSpec): SetPressureDropResult",
+    example: KIT_EXAMPLE_SOURCES["duct-pressure-part-losses"] ?? "",
+    topics: ["mechanical", "hvac", "pressure drop", "air pressure drop", "static pressure", "external static pressure", "fan esp", "critical path", "balancing damper", "volume damper", "fire damper", "smoke damper", "sound attenuator", "silencer", "filter", "coil", "diffuser", "grille", "register", "louver", "terminal pressure drop", "loss coefficient", "mechanical.pressure_drop", "in. w.g.", "parts carry no pressure drop"],
   },
   {
     name: "mechanical.mountRegister",
