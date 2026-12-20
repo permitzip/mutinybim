@@ -785,6 +785,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report).toEqual([{ label: "Post edges", value: saved }]);
   }, 120_000);
 
+  it("column-resection re-sections a column and a tee in place and reports the refusal in words", async () => {
+    const { model, report } = await run("column-resection");
+    const value = report?.[0]?.value as { columns: { mark: string; section: string; sizeIn: number[] }[]; beam: { section: string; sectionName: string; widthIn: number; depthIn: number }; refused: string };
+    expect(value.columns.map((c) => [c.mark, c.section, c.sizeIn])).toEqual([["C1", "PC24X24", [24, 24]], ["C2", "PC24X36", [24, 36]]]);
+    expect(value.beam).toMatchObject({ section: "IT42/24", sectionName: "IT42/24", widthIn: 36, depthIn: 42 });
+    expect(value.refused).toContain(`"PC99X99" isn't a section in the Structural catalogue`);
+    expect(value.refused).toContain("precast columns (PC18X18");
+    // The edit landed on the same element: one column carries mark C2, at its first id.
+    const c2 = Object.values(model.elements).filter((el) => el.kind === "column" && (el.values as Record<string, unknown> | undefined)?.["mark"] === "C2");
+    expect(c2).toHaveLength(1);
+    expect(c2[0]).toMatchObject({ size: { x: 609.6, y: 914.4 } });
+  }, 120_000);
+
   it("civil-spot-elevations builds a TIN from three spots and prints them on C-111", async () => {
     const { model, report } = await run("civil-spot-elevations");
     expect(report).toEqual([{ label: "Spot TIN", value: { tin: "gs-spot-demo", spots: ["spot-demo-tc", "spot-demo-fg", "spot-demo-me"], centroidElevationMm: 30653 } }]);
@@ -1594,6 +1607,29 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // Each cap, hood and register passes its wall through the opening cut for it, and the ducts clear the partitions and each other.
     expect(ofKind(r.model, "opening")).toHaveLength(4);
     expect(r.report?.find((x) => x.label === "clashes")?.value).toEqual([]);
+  }, 120_000);
+
+  it("duct-pressure-part-losses: the attenuator's type value, then the damper's and the diffuser's own, are counted in the fan's external static", async () => {
+    const r = await run("duct-pressure-part-losses");
+    interface Side { requiredEspInWc: number; partsCounted: { part: string; addsInWc: number }[]; partsLeftOut: string[] }
+    const value = r.report?.find((x) => x.label === "fanStaticPressure")?.value as { before: Side; after: Side; criticalPath: { step: string; kind: string; addsInWc: number; runningInWc: number }[] };
+    // Before: only the attenuator's type carries a drop. 0.12 in. w.g. at 1,000 CFM, carrying 800: 0.12 x 0.8² = 0.0768.
+    expect(value.before.partsCounted).toEqual([{ part: "SA-1 sound attenuator", addsInWc: 0.0768 }]);
+    expect([...value.before.partsLeftOut].sort()).toEqual(["S-101", "VD-1"]);
+    // After: the damper adds 0.05 x 0.8² = 0.032 and the diffuser 0.08 at its own airflow, in path order from the unit.
+    expect(value.after.partsCounted).toEqual([
+      { part: "SA-1 sound attenuator", addsInWc: 0.0768 },
+      { part: "VD-1 volume damper", addsInWc: 0.032 },
+      { part: "S-101 ceiling diffuser", addsInWc: 0.08 },
+    ]);
+    expect(value.after.partsLeftOut).toEqual([]);
+    expect(value.after.requiredEspInWc - value.before.requiredEspInWc).toBeCloseTo(0.032 + 0.08, 3);
+    // The running total ends at the fan's required external static.
+    expect(value.criticalPath[value.criticalPath.length - 1]?.runningInWc).toBeCloseTo(value.after.requiredEspInWc, 3);
+    // The values are on the model where a schedule or the Inspector reads them.
+    const byMark = (mark: string) => ofKind(r.model, "part").find((p) => field<string>(p, "mark") === mark);
+    expect(field<Record<string, unknown>>(byMark("VD-1"), "values")).toMatchObject({ "mechanical.pressure_drop": 0.05, "mechanical.pressure_drop_airflow": 1000 });
+    expect(field<Record<string, unknown>>(byMark("S-101"), "values")).toMatchObject({ "mechanical.pressure_drop": 0.08 });
   }, 120_000);
 
   it("hvac-zone-map: the ducted split is one air loop with a terminal per room, the PTAC and the VPAK follow their stated heating, and the roof takes a roof type", async () => {

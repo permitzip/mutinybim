@@ -99,6 +99,15 @@ describe("a continuous column through the joint between two double tees", () => 
     expect(brief(wrong.structure)).toEqual(["struct.member_clash: DT-A and PC-5 overlap 4\", away from either one's end: not a joint"]);
   });
 
+  it("keeps the cuts and column clearance when re-sectioned to another tee of the same width", async () => {
+    const changed = await joint((ctx, { dtA, dtB }) => {
+      building.setSection(ctx, [dtA, dtB], "12DT30");
+      expect(building.beamBlockouts(ctx, dtA)).toHaveLength(1);
+      expect(building.beamBlockouts(ctx, dtB)).toHaveLength(1);
+    }, { dtA: [round("right")], dtB: [round("left")] });
+    expect(brief(changed.structure)).toEqual([]);
+  });
+
   it("stores the blockouts on the beam, reads them back and clears them", async () => {
     let read: readonly BeamBlockout[] = [];
     let cleared: readonly BeamBlockout[] = [{ ...round("left") }];
@@ -152,6 +161,10 @@ describe("a continuous column through the joint between two double tees", () => 
       const id = building.beam(ctx, { ...beam, outline, blockouts: [] });
       building.setBeamBlockouts(ctx, id, [round("right")]);
     })).toMatch(/has its own section outline/);
+    expect(await refusal((ctx, { dtA }) => {
+      building.setBeamBlockouts(ctx, dtA, [round("right")]);
+      building.setSection(ctx, dtA, "SP60/8");
+    })).toMatch(/SP60\/8.*blockouts.*cut it through/);
     // A list stored straight on the beam that no longer fits it (past its end) is refused on read, and the tee is drawn whole.
     expect(await refusal((ctx, { dtA }) => {
       ctx.edit({ type: "set_element_values", elementIds: [dtA], values: { [BLOCKOUTS_KEY]: '[{"along":13000,"side":"right","length":508,"depth":254}]' } });
